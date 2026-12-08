@@ -1,4 +1,4 @@
-import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -45,6 +45,8 @@ export async function build(output = join(source, "dist"), input = source) {
     await copyFile(join(root, "brand/icons/LICENSE-phosphor"), join(stage, "LICENSE-phosphor"));
     await writeFile(join(stage, "picker-tokens.css"), scopePickerTokens(await readFile(join(stage, "tokens.css"), "utf8")));
     for (const name of sharedModules) await writeFile(join(stage, `${name}.js`), await sharedSource(name));
+    // Real app captures, light and dark, from the Mac review gallery.
+    await cp(join(input, "shots"), join(stage, "shots"), { recursive: true });
     for (const file of PUBLIC) {
       const target = join(stage, "assets", file);
       await mkdir(dirname(target), { recursive: true });

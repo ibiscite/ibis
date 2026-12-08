@@ -8,17 +8,13 @@
   <div class="text"><h2 id="terminal-h">Search and cite from a terminal</h2>
     <p>The command line and your connected AI apps share a local engine, so repeated searches can reuse an open library.</p>
     {{terminal}}
-    <p class="small">Ibis includes access dates from RIS libraries when the citation style calls for them.</p>
-    <p class="small">The Linux and Windows pickers show journal volume and issue when available. For web pages they show the publication date, or label the access date “read” when the publication date is missing.</p>
-    <p class="small">Use <code>ibis pack</code> to send up to 1,000 references as a reading list in HTML and Markdown, with BibTeX and RIS import files and optional PDFs.</p>
-    <p class="small">On Mac, run <code>ibis toggle</code> to show or hide the native picker. The command waits for the app to handle the request.</p>
+    <p class="small">The same command checks citations in a draft, looks up and adds references, quotes from PDFs, exports bibliographies and builds reading packs. See the <a href="https://github.com/ibiscite/ibis/blob/main/docs/cli.md">command line guide</a>.</p>
     <p class="small">Ibis prints to standard output and errors to standard error; it never copies by itself. Pipe it to <code>pbcopy</code>, <code>clip</code> or <code>wl-copy</code> to copy.</p></div>
 </section>
 <section id="shorthand" class="row" aria-labelledby="shorthand-h" data-shorthand data-references='[{"key":"vale2024lanterns","label":"Vale 2024","words":"vale lantern lanterns gardens"},{"key":"fen2023clouds","label":"Fen 2023","words":"fen clouds clockwork"},{"key":"reed2025maps","label":"Reed and Vale 2025","words":"reed maps islands"}]'>
   <p class="margin"><span class="key">@shorthand</span></p>
   <div class="text"><h2 id="shorthand-h">Type it the fast way</h2>
     <p>In the picker, put the details right in the search: a word before the reference, the reference, then a page.</p>
-    <p class="small">In the Mac picker, Undo restores a removed reference in its original place and keeps later edits to other references.</p>
     <figure class="picker shorthand-picker"><div class="picker-panel" data-app-tokens data-platform="macos"><div class="picker-search"><div class="picker-field"><span class="picker-mark" aria-hidden="true"><img class="logo-light" src="/assets/ibis-mark.svg" alt="" width="24" height="24"><img class="logo-dark" src="/assets/ibis-mark-on-dark.svg" alt="" width="24" height="24"></span><input type="search" value="see vale 417" placeholder="Try see vale 417" aria-label="Search, as you would in the picker" spellcheck="false" autocomplete="off" data-shorthand-input></div></div></div></figure>
     <ol class="gloss" data-shorthand-parts aria-live="polite" data-before="before" data-empty="No match in the sample references. Try vale, fen or reed."></ol>
     <div class="draft-stack">
@@ -34,6 +30,7 @@
   <p class="margin"><span class="key">@agents</span></p>
   <div class="text"><h2 id="agents-h">Your library, in your AI assistant</h2>
     <p>Find references and format citations from the libraries you choose.</p>
+    <p>An AI app can add references but never edit or delete them, and Ibis asks you before adding anything it can’t verify.</p>
     <p>Open <strong>Settings › AI Apps</strong> in Ibis to manage local connections or copy setup for another MCP app.</p>
     <p class="small">Try asking</p>
     <p class="draft">“Find the lantern gardens paper in my library and cite it as Pandoc.”</p>
@@ -74,7 +71,7 @@
 <section id="install" class="row" aria-labelledby="install-h">
   <p class="margin"><span class="key">@install</span></p>
   <div class="text"><h2 id="install-h">Install the command</h2>
-    <p>Homebrew on Mac or Linux:</p>
+    <p>The Mac app already includes the <code>ibis</code> command. To install it on its own, use Homebrew on Mac or Linux:</p>
     <div class="code single"><pre><code>brew install ibiscite/tap/ibis</code></pre><button class="copy" type="button" data-copy="brew install ibiscite/tap/ibis" data-copied="Copied" data-failed="Select to copy" title="Copy"><svg class="icon icon-copy" viewBox="0 0 24 24" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg><svg class="icon icon-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>Copy</span></button></div>
     <p>On Windows, or without Homebrew, download the command for your system from the <a href="https://github.com/ibiscite/ibis/releases/latest">release page</a>. <a href="https://github.com/ibiscite/ibis/blob/main/docs/cli.md">Command line guide</a>.</p></div>
 </section>

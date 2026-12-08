@@ -21,6 +21,8 @@ class Modal {
   setPlaceholder() {}
   open() { this.opened = true; }
 }
+// Obsidian runs the plugin in a window; Node has its timers on globalThis.
+globalThis.window ??= globalThis;
 const notices = [];
 const obsidian = {
   Plugin: class {
@@ -62,6 +64,7 @@ const obsidian = {
   PluginSettingTab: class {},
   Setting: class {},
   SuggestModal: Modal,
+  Modal,
   Notice: class { constructor(text) { notices.push(text); } },
 };
 const load = Module._load;
@@ -112,6 +115,83 @@ test("searching and choosing inserts the citation in Obsidian's format", { skip:
   assert.deepEqual(rendered, ["Synthetic signals", "Taylor and Dale, 2026", "Imaginary Press", "taylor2026"]);
   await opened.onChooseSuggestion(found[0]);
   assert.equal(editor.value, "See [@taylor2026].");
+});
+
+test("a DOI, arXiv ID or ISBN typed whole is offered for looking up", () => {
+  const { identifierIn } = IbisPlugin;
+  assert.equal(identifierIn("10.5555/lantern.2026"), "10.5555/lantern.2026");
+  assert.equal(identifierIn(" https://doi.org/10.5555/lantern.2026. "), "10.5555/lantern.2026");
+  assert.equal(identifierIn("doi: 10.5555/lantern.2026"), "10.5555/lantern.2026");
+  assert.equal(identifierIn("arXiv:2601.01234v2"), "arXiv:2601.01234v2");
+  assert.equal(identifierIn("https://arxiv.org/abs/2601.01234"), "arXiv:2601.01234");
+  assert.equal(identifierIn("978-0-00-000000-2"), "ISBN 9780000000002");
+  assert.equal(identifierIn("ISBN 000000000X"), "ISBN 000000000X");
+  for (const words of ["vale lanterns", "vale 2026 p 12", "12345", "see 10.5555/lantern.2026"]) assert.equal(identifierIn(words), null, words);
+  assert.match(IbisPlugin.onlineProblem({ message: "x", data: { reason: "online-actions-off" } }), /Online actions/);
+  assert.equal(IbisPlugin.onlineProblem({ message: "Ibis: no record for that DOI.", data: { reason: "online-not-found" } }), "Ibis: no record for that DOI.");
+});
+
+test("a DOI no library has is looked up, shown, added on yes, and found again", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
+  const { opened, plugin } = await modal({ file: references });
+  const found = await opened.getSuggestions("10.5555/nowhere.2026");
+  assert.deepEqual(found, [{ lookup: "10.5555/nowhere.2026" }]);
+  // Ibis answers the lookup and the addition; nothing reaches the network or the fixture.
+  const calls = [];
+  const record = { DOI: "10.5555/nowhere.2026", title: "Nowhere" };
+  plugin.engine.call = async (method, params) => {
+    calls.push([method, params]);
+    if (method === "lookup") return { record, citation: "Nowhere (2026)" };
+    if (params.confirm) return { destination: "bibtex", key: "nowhere2026", record: {}, undo: { addition: "a" } };
+    return { destination: "preview", preview: { contents: "@article{nowhere2026}", changes: { confirm: "f".repeat(64), apply: "Apply 1 Change" } } };
+  };
+  const open = Modal.prototype.open;
+  let shown = null;
+  Modal.prototype.open = function () {
+    if (this.preview?.contents) {
+      shown = this.preview.contents;
+      this.done(true);
+    }
+  };
+  opened.inputEl.dispatchEvent = () => {};
+  await opened.onChooseSuggestion(found[0]);
+  Modal.prototype.open = open;
+  assert.equal(shown, "@article{nowhere2026}");
+  assert.deepEqual(calls.map(([method, params]) => [method, params.destination?.kind, !!params.confirm]), [
+    ["lookup", undefined, false],
+    ["add", "bibtex", false],
+    ["add", "bibtex", true],
+  ]);
+  assert.equal(calls[1][1].destination.path, references);
+  assert.equal(opened.inputEl.value, "nowhere2026");
+});
+
+test("words typed from a reference's PDF go in quoted, cited with their printed page", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
+  const notebook = join(here, "../../fixtures/native-macos/Tidal Notebook.bib");
+  const plugin = new IbisPlugin();
+  plugins.push(plugin);
+  plugin.app.local["ibis-command"] = process.env.IBIS;
+  plugin.data = { file: notebook };
+  await plugin.onload();
+  // The cursor on the key in "As @tidal-notebook writes: ."
+  const editor = {
+    value: "As @tidal-notebook writes: .",
+    getCursor() { return { line: 0, ch: 6 }; },
+    getLine() { return this.value; },
+    getValue() { return this.value; },
+    replaceRange(text, from, to = from) { this.value = this.value.slice(0, from.ch) + text + this.value.slice(to.ch); },
+  };
+  let opened;
+  const open = Modal.prototype.open;
+  Modal.prototype.open = function () { opened = this; };
+  await plugin.commands.find((c) => c.id === "quote-from-pdf").editorCallback(editor);
+  Modal.prototype.open = open;
+  assert.ok(opened instanceof IbisPlugin.QuoteModal, "the reference under the cursor is quoted without a search");
+  const found = await opened.getSuggestions("each tide rewrote the edge of the harbour");
+  assert.equal(found[0].quote, "Each tide rewrote the edge of the harbour");
+  assert.equal(found[0].cite_page, "42");
+  opened.at = { line: 0, ch: 27 };
+  await opened.onChooseSuggestion(found[0]);
+  assert.equal(editor.value, "As @tidal-notebook writes: “Each tide rewrote the edge of the harbour” [@tidal-notebook, p. 42].");
 });
 
 test("a reused citation key leaves the note alone", { skip: !process.env.IBIS && "IBIS is not set" }, async (t) => {

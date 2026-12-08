@@ -91,6 +91,13 @@ Download the disk image from the workflow's release link. Compare its
 SHA-256 with the accompanying `SHA256SUMS-*.txt`. Run
 `gh attestation verify FILE --repo ibiscite/ibis --source-ref refs/heads/main`
 to check its provenance. See [first run](docs/first-run.md) for opening and updating.
+Obsidian's community directory installs the plugin from
+[ibiscite/obsidian-ibis](https://github.com/ibiscite/obsidian-ibis). When the
+plugin changes, raise `version` in `plugins/obsidian/manifest.json`, run
+`node scripts/obsidian-mirror.mjs FOLDER` into a checkout of that repository,
+commit and push, then publish a release tagged with the version alone, such as
+`0.3.14`, with `main.js`, `manifest.json` and `styles.css` attached.
+
 Versions follow [SemVer](https://semver.org/). Dependabot sends security
 updates only. Keep signing keys private. Ask before changing secrets or removing releases
 or tags. Use the **CodeQL** and **Nix** workflows by hand when needed.

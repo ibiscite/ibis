@@ -3722,8 +3722,8 @@ cli-bib-damaged-at = The entry at line { $line } cannot be read, so Ibis leaves 
 obsidian-no-matches = No matching references
 obsidian-type-to-search = Type to search your references
 obsidian-too-long = This note is longer than the panel reads at once (64 KB), so its citations are not listed.
-obsidian-update-ibis = Ibis: editing a citation needs a newer ibis command. Update Ibis, then try again.
-obsidian-not-installed = Ibis: the ibis command was not found. Install it in Ibis › Settings › AI Apps › Command line, or set its path in this plugin’s settings.
+obsidian-update-ibis = Ibis: this needs a newer ibis command. Update Ibis, then try again.
+obsidian-not-installed = Ibis: the ibis command was not found. Install Ibis from ibiscite.org, or set the command’s path in this plugin’s settings.
 obsidian-failed = Ibis: { $reason }
 obsidian-no-citation = Ibis: no citation for this reference
 obsidian-untitled = Untitled
@@ -3811,6 +3811,24 @@ obsidian-open-note-for = Open note for { $key }
 obsidian-cited-count = { $count } cited
 # How many of a note's citations are not in the libraries, after the above.
 obsidian-missing-count = { $count } missing
+# A picker row for a DOI, arXiv ID or ISBN that no library has.
+obsidian-look-up = Look up { $id } online
+obsidian-look-up-about = Not in your libraries. Ibis shows the entry before adding it.
+obsidian-online-off = Ibis: looking up references online is off. Turn on Online actions in Ibis › Settings › Permissions, then try again.
+obsidian-service-off = Ibis: the online service this lookup needs is off. Turn it on in Ibis › Settings › Online › Online services, then try again.
+obsidian-add-where = Ibis: to add a reference, name a .bib file under Library files, or turn on Zotero, in this plugin’s settings.
+obsidian-add-to = Add to { $library }
+obsidian-cancel = Cancel
+# Quoting a reference's PDF, with the page the quotation is printed on.
+obsidian-quote-from-pdf = Quote from a reference’s PDF
+obsidian-quote-reference-placeholder = Search for the reference to quote
+obsidian-quote-placeholder = Type words from { $key }’s PDF
+obsidian-quote-type-words = Type three or more letters of the words to quote
+obsidian-quote-no-pdf = Ibis: { $key } has no PDF whose text Ibis can read.
+obsidian-quote-page = p. { $page }
+obsidian-quote-pdf-page = PDF page { $page }
+obsidian-quoted = “{ $quote }”
+obsidian-quote-page-unknown = Ibis: this PDF does not say which printed page the quotation is on, so the citation names none. Add the page by hand.
 
 ## The Word pane. `ibis word serve` hands the pane these in the app's
 ## interface language, each by its name after `word-pane-` in camel case,

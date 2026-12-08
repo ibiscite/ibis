@@ -5,7 +5,7 @@
 // Obsidian loads as it is, with no build step and no dependencies.
 "use strict";
 
-const { EditorSuggest, HoverPopover, ItemView, MarkdownRenderChild, MarkdownView, Notice, Plugin, PluginSettingTab, Setting, SuggestModal, TFile, normalizePath, setIcon } = require("obsidian");
+const { EditorSuggest, HoverPopover, ItemView, MarkdownRenderChild, MarkdownView, Modal, Notice, Plugin, PluginSettingTab, Setting, SuggestModal, TFile, normalizePath, setIcon } = require("obsidian");
 const { execFile, spawn } = require("child_process");
 const { homedir } = require("os");
 const { join } = require("path");
@@ -16,11 +16,14 @@ const LANGUAGES = {};
 // Each language's words, every one in English where a translation lacks it.
 const WORDS = {
   "en-US": {
+    "addTo": "Add to {library}",
+    "addWhere": "Ibis: to add a reference, name a .bib file under Library files, or turn on Zotero, in this plugin’s settings.",
     "after": "After",
     "afterExample": "emphasis added",
     "authorLeftOut": "author left out",
     "before": "Before",
     "beforeExample": "see",
+    "cancel": "Cancel",
     "chip": "{title}. Click to change its page or wording.",
     "chosen": "chosen",
     "citations": "Citations",
@@ -59,6 +62,8 @@ const WORDS = {
     "libraryFiles": "Library files",
     "libraryFilesAbout": "A .bib, CSL-JSON or RIS file to search, one path per line. Leave empty to use the libraries chosen in the Ibis app.",
     "listCopied": "Ibis: reference list copied.",
+    "lookUp": "Look up {id} online",
+    "lookUpAbout": "Not in your libraries. Ibis shows the entry before adding it.",
     "missing": "Not in your libraries.",
     "missingCount": {
       "forms": {
@@ -79,10 +84,11 @@ const WORDS = {
     "noNoteNamed": "No note named {links}.",
     "notInLibraries": "Ibis: {key} is not in your libraries.",
     "notInLibrariesToEdit": "Ibis: {key} is not in your libraries, so this citation cannot be edited here.",
-    "notInstalled": "Ibis: the ibis command was not found. Install it in Ibis › Settings › AI Apps › Command line, or set its path in this plugin’s settings.",
+    "notInstalled": "Ibis: the ibis command was not found. Install Ibis from ibiscite.org, or set the command’s path in this plugin’s settings.",
     "noteChanged": "Ibis: the note changed while citing, so nothing was inserted. Try again.",
     "noteLink": "note",
     "noteUnreadable": "Ibis could not read this note’s citations: {reason}",
+    "onlineOff": "Ibis: looking up references online is off. Turn on Online actions in Ibis › Settings › Permissions, then try again.",
     "openANote": "Open a note to see what it cites.",
     "openNoteFor": "Open note for {key}",
     "openNotePlaceholder": "Open the note for a reference: search by author, title, year or key",
@@ -92,12 +98,22 @@ const WORDS = {
     "paragraphUnreadable": "Ibis could not read this paragraph’s citations.",
     "partlyRead": "The note is longer than Ibis reads at once; later citations are not listed.",
     "putCursor": "Ibis: put the cursor in a citation such as [@key, p. 4] to edit it.",
+    "quoteFromPdf": "Quote from a reference’s PDF",
+    "quoteNoPdf": "Ibis: {key} has no PDF whose text Ibis can read.",
+    "quotePage": "p. {page}",
+    "quotePageUnknown": "Ibis: this PDF does not say which printed page the quotation is on, so the citation names none. Add the page by hand.",
+    "quotePdfPage": "PDF page {page}",
+    "quotePlaceholder": "Type words from {key}’s PDF",
+    "quoteReferencePlaceholder": "Search for the reference to quote",
+    "quoteTypeWords": "Type three or more letters of the words to quote",
+    "quoted": "“{quote}”",
     "recent": "recent",
     "referenceNotes": "Reference notes",
     "remove": "Remove",
     "render": "Show citations in the style",
     "renderAbout": "In reading view and Live Preview, show each citation as the style prints it in the note, such as (Vale, 2024a, p. 4) or a note’s number. The source shows when the cursor enters it.",
     "searchPlaceholder": "Search by author, title, year or key; add a page such as p 12",
+    "serviceOff": "Ibis: the online service this lookup needs is off. Turn it on in Ibis › Settings › Online › Online services, then try again.",
     "showReferences": "Show references in this note",
     "style": "Citation style",
     "styleAbout": "How notes show citations, and the references panel’s list and Insert reference list write them. A note’s own csl and lang properties, as Pandoc reads them, take its place in that note.",
@@ -111,7 +127,7 @@ const WORDS = {
     "triggerBrackets": "[@ inside brackets",
     "typeToSearch": "Type to search your references",
     "untitled": "Untitled",
-    "updateIbis": "Ibis: editing a citation needs a newer ibis command. Update Ibis, then try again.",
+    "updateIbis": "Ibis: this needs a newer ibis command. Update Ibis, then try again.",
     "updateRow": "Update to {citation}",
     "updates": "Updates to {citation}",
     "view": "References",
@@ -283,20 +299,26 @@ class Engine {
         const waiting = this.pending.get(message.id);
         if (!waiting) continue;
         this.pending.delete(message.id);
-        if (message.error) waiting.reject(Object.assign(new Error(message.error.message), { data: message.error.data }));
+        // A method this ibis does not know, or a parameter it refuses without a
+        // reason: it is older than the plugin.
+        const older = message.error?.code === -32601 || (message.error?.code === -32602 && !message.error.data?.reason && !message.error.data?.detail);
+        if (older) waiting.reject(new Error(UPDATE_IBIS));
+        else if (message.error) waiting.reject(Object.assign(new Error(message.error.message), { data: message.error.data }));
         else waiting.resolve(message.result);
       }
     });
     child.stderr.on("data", () => {});
     child.stdin.on("error", () => {});
-    const gone = () => {
+    const gone = (error) => {
       if (this.child !== child) return;
       this.child = null;
-      for (const waiting of this.pending.values()) waiting.reject(new Error("ibis serve stopped"));
+      // A command path that names nothing says so, as the one-off command does.
+      const why = error?.code === "ENOENT" ? NOT_INSTALLED : "ibis serve stopped";
+      for (const waiting of this.pending.values()) waiting.reject(new Error(why));
       this.pending.clear();
     };
     child.on("error", gone);
-    child.on("exit", gone);
+    child.on("exit", () => gone());
     return child;
   }
 
@@ -556,6 +578,71 @@ async function offered(plugin, text) {
 }
 
 /**
+ * The DOI, arXiv ID or ISBN a whole search names, as `lookup` takes it; null
+ * for any other search. Only these are offered for looking up online.
+ */
+function identifierIn(query) {
+  const text = query.trim();
+  const doi = /^(?:doi:\s*|https?:\/\/(?:dx\.)?doi\.org\/)?(10\.\d{4,9}\/\S+)$/i.exec(text);
+  if (doi) return doi[1].replace(/[.,;]+$/, "");
+  const arxiv = /^(?:arxiv:\s*|https?:\/\/arxiv\.org\/abs\/)(\d{4}\.\d{4,5}(?:v\d+)?)$/i.exec(text);
+  if (arxiv) return `arXiv:${arxiv[1]}`;
+  const isbn = /^(?:isbn:?\s*)?([\d][\d -]{8,15}[\dX])$/i.exec(text);
+  const digits = isbn?.[1].replace(/[ -]/g, "");
+  if (digits && /^(\d{9}[\dX]|97[89]\d{10})$/i.test(digits)) return `ISBN ${digits}`;
+  return null;
+}
+
+/** Where a looked-up reference is added: the first .bib file named, else Zotero. */
+function destination(settings) {
+  const bib = settings.file
+    .split("\n")
+    .map((line) => line.trim())
+    .find((line) => /\.bib(tex)?$/i.test(line));
+  if (bib) return { kind: "bibtex", path: bib };
+  if (settings.zotero) return { kind: "zotero" };
+  return null;
+}
+
+/** Words for a failed lookup or addition, from the reason Ibis gives. */
+function onlineProblem(error) {
+  if (error.data?.reason === "online-actions-off") return word("onlineOff");
+  if (error.data?.reason === "online-service-off") return word("serviceOff");
+  return error.message;
+}
+
+/** Shows what an addition writes, and makes it only on the person's yes. */
+class AddModal extends Modal {
+  constructor(app, preview, library, done) {
+    super(app);
+    this.preview = preview;
+    this.library = library;
+    this.done = done;
+    this.answered = false;
+  }
+
+  onOpen() {
+    this.titleEl.setText(word("addTo", { library: this.library }));
+    this.contentEl.addClass("ibis-add");
+    this.contentEl.createEl("pre", { cls: "ibis-add-entry", text: this.preview.contents.trim() });
+    const buttons = this.contentEl.createDiv({ cls: "modal-button-container" });
+    buttons.createEl("button", { cls: "mod-cta", text: this.preview.changes?.apply || word("addTo", { library: this.library }) }).addEventListener("click", () => this.answer(true));
+    buttons.createEl("button", { text: word("cancel") }).addEventListener("click", () => this.answer(false));
+  }
+
+  answer(yes) {
+    this.answered = true;
+    this.close();
+    this.done(yes);
+  }
+
+  onClose() {
+    this.contentEl.empty();
+    if (!this.answered) this.done(false);
+  }
+}
+
+/**
  * The citation picker. Search by author, title, year or key, with a page and
  * a signal typed after: `see vale lanterns p 12`. Chosen references wait as
  * chips above the search, each opening to change its page, the words around
@@ -725,11 +812,11 @@ class CiteModal extends SuggestModal {
   /** Shows the citation as it will be written, in the format Ibis uses here. */
   preview() {
     this.insertEl?.setText?.(this.label());
-    clearTimeout(this.previewing);
+    window.clearTimeout(this.previewing);
     const el = this.previewEl;
     if (!el) return;
     const picks = this.picks.slice();
-    this.previewing = setTimeout(async () => {
+    this.previewing = window.setTimeout(async () => {
       try {
         const text = await cite(this.plugin, picks);
         if (el.isConnected === false) return;
@@ -743,7 +830,7 @@ class CiteModal extends SuggestModal {
   }
 
   usable(item) {
-    if (!item) return false;
+    if (!item || item.lookup) return false;
     if (!item.key) {
       new Notice(word("noKeyToCite"));
       return false;
@@ -775,7 +862,7 @@ class CiteModal extends SuggestModal {
       message = word("typeToSearch");
     } else {
       // Typing fast asks once, for the words as they are when the typing pauses.
-      await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
+      await new Promise((resolve) => window.setTimeout(resolve, PAUSE_MS));
       if (asked !== this.asked) return this.newest.asked === this.asked ? this.newest.found : [];
       // A leading `-` leaves out the author: `-vale p 12` writes [-@vale, p. 12].
       const suppress = /^\s*-(?=\S)/.test(query);
@@ -785,6 +872,9 @@ class CiteModal extends SuggestModal {
       } catch (error) {
         message = error.message;
       }
+      // A DOI, arXiv ID or ISBN no library has: offer to look it up and add it.
+      const identifier = !found.length && message !== NOT_INSTALLED ? identifierIn(query) : null;
+      if (identifier) found = [{ lookup: identifier }];
     }
     if (asked === this.asked) {
       this.newest = { asked, found };
@@ -795,6 +885,13 @@ class CiteModal extends SuggestModal {
 
   renderSuggestion(item, el) {
     el.addClass?.("ibis-row");
+    if (item.lookup) {
+      el.addClass?.("ibis-row-lookup");
+      const main = el.createDiv({ cls: "ibis-row-main" });
+      main.createDiv({ cls: "ibis-row-title", text: word("lookUp", { id: item.lookup }) });
+      main.createDiv({ cls: "ibis-row-meta", text: word("lookUpAbout") });
+      return;
+    }
     if (item.chosen) {
       el.addClass?.("ibis-row-insert");
       this.insertEl = el.createDiv({ cls: "ibis-row-title", text: this.label() });
@@ -823,6 +920,7 @@ class CiteModal extends SuggestModal {
   /** Writes the chosen references, with this one last, and closes. */
   async choose(item, how = {}) {
     if (this.choosing) return;
+    if (item?.lookup) return this.lookUp(item.lookup);
     if (item && !item.chosen && !this.repeats(item) && !this.usable(item)) return;
     const fresh = item && !item.chosen && !this.repeats(item);
     const picks = fresh ? [...this.picks, { ...item, ...how }] : this.picks;
@@ -831,6 +929,43 @@ class CiteModal extends SuggestModal {
     this.close?.();
     await this.write(() => cite(this.plugin, picks));
     remember(this.plugin, picks).catch(() => {});
+  }
+
+  /**
+   * Looks the identifier up online through Ibis, shows the entry it would add
+   * to the library, adds it on yes, and opens the picker again on its key.
+   */
+  async lookUp(identifier) {
+    // The picker closes while the entry is shown; it is not a choice of nothing.
+    this.writing = true;
+    const reopen = (query) => {
+      this.writing = false;
+      this.open();
+      if (query && this.inputEl) {
+        this.inputEl.value = query;
+        this.inputEl.dispatchEvent(new Event("input"));
+      }
+    };
+    const where = destination(this.plugin.settings);
+    if (!where) {
+      new Notice(word("addWhere"));
+      return reopen(identifier);
+    }
+    const library = where.kind === "bibtex" ? where.path.split(/[\\/]/).pop() : "Zotero";
+    try {
+      const found = await this.plugin.engine.call("lookup", { identifier });
+      const first = await this.plugin.engine.call("add", { record: found.record, destination: where });
+      // The search that opens again: the key it now has, else the identifier.
+      const keyOf = (record) => record?.citation_keys?.[0]?.value;
+      if (first.destination === "existing") return reopen(keyOf(first.record) || identifier);
+      const yes = await new Promise((resolve) => new AddModal(this.plugin.app, first.preview, library, resolve).open());
+      if (!yes) return reopen(identifier);
+      const added = await this.plugin.engine.call("add", { record: found.record, destination: where, confirm: first.preview.changes.confirm });
+      reopen(added.key || keyOf(added.record) || identifier);
+    } catch (error) {
+      new Notice(onlineProblem(error));
+      reopen(identifier);
+    }
   }
 
   /** Writes a link to the chosen reference's note instead of a citation. */
@@ -875,7 +1010,7 @@ function pick(plugin) {
       finish(null);
     };
     // Obsidian closes the picker before it writes, so wait a turn to see whether it will.
-    modal.onClose = () => setTimeout(() => modal.choosing || modal.writing || finish(null), 0);
+    modal.onClose = () => window.setTimeout(() => modal.choosing || modal.writing || finish(null), 0);
     modal.open();
   });
 }
@@ -969,7 +1104,7 @@ class KeySuggest extends EditorSuggest {
     this.ticket = {};
     try {
       if (!query) return (await offered(this.plugin, editor?.getValue?.() || "")).slice(0, this.limit);
-      await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
+      await new Promise((resolve) => window.setTimeout(resolve, PAUSE_MS));
       if (asked !== this.asked) return [];
       return (await search(this.plugin, query, this.ticket, this.limit)).filter((item) => item.key);
     } catch {
@@ -1315,15 +1450,15 @@ class Bibliography extends MarkdownRenderChild {
     this.registerEvent(
       this.plugin.app.metadataCache.on("changed", (file) => {
         if (!this.paths.includes(file.path)) return;
-        clearTimeout(this.waiting);
-        this.waiting = setTimeout(() => this.render(), PAUSE_MS * 4);
+        window.clearTimeout(this.waiting);
+        this.waiting = window.setTimeout(() => this.render(), PAUSE_MS * 4);
       }),
     );
     this.render();
   }
 
   onunload() {
-    clearTimeout(this.waiting);
+    window.clearTimeout(this.waiting);
     this.plugin.blocks.delete(this);
   }
 
@@ -1471,8 +1606,8 @@ function livePreview(plugin) {
     eq(other) {
       return other.one.source === this.one.source && other.one.note === this.one.note && JSON.stringify(other.one.runs) === JSON.stringify(this.one.runs);
     }
-    toDOM() {
-      const span = document.createElement("span");
+    toDOM(editor) {
+      const span = editor.dom.ownerDocument.createElement("span");
       writtenInto(plugin, span, this.one);
       return span;
     }
@@ -1505,8 +1640,8 @@ function livePreview(plugin) {
       }
 
       ask(editor) {
-        clearTimeout(this.waiting);
-        this.waiting = setTimeout(async () => {
+        window.clearTimeout(this.waiting);
+        this.waiting = window.setTimeout(async () => {
           const text = editor.state.doc.toString();
           if (!plugin.settings.render || !text.includes("@")) {
             this.ranges = [];
@@ -1559,7 +1694,7 @@ function livePreview(plugin) {
       }
 
       destroy() {
-        clearTimeout(this.waiting);
+        window.clearTimeout(this.waiting);
       }
     },
     { decorations: (value) => value.decorations },
@@ -1819,18 +1954,20 @@ async function openNote(plugin, key, csl) {
 
 /** Searches, then opens the chosen reference's note. */
 class NoteModal extends SuggestModal {
-  constructor(plugin) {
+  /** `chosen` takes the reference picked; without it, its note opens. */
+  constructor(plugin, chosen = null, placeholder = word("openNotePlaceholder")) {
     super(plugin.app);
     this.plugin = plugin;
+    this.chosen = chosen;
     this.asked = 0;
-    this.setPlaceholder(word("openNotePlaceholder"));
+    this.setPlaceholder(placeholder);
     this.emptyStateText = NO_MATCHES;
   }
 
   async getSuggestions(query) {
     const asked = ++this.asked;
     if (!query.trim()) return [];
-    await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
+    await new Promise((resolve) => window.setTimeout(resolve, PAUSE_MS));
     if (asked !== this.asked) return [];
     try {
       const answer = await this.plugin.engine.call("search", { query, limit: 20 });
@@ -1847,8 +1984,99 @@ class NoteModal extends SuggestModal {
   }
 
   async onChooseSuggestion(item) {
+    if (this.chosen) return this.chosen(item);
     if (!item.key) return new Notice(word("noKeyToName"));
     await openNote(this.plugin, item.key, item.csl);
+  }
+}
+
+/**
+ * Quotes a reference's PDF: the reference under the cursor, or one searched
+ * for, then words typed find passages in its text. The passage chosen goes
+ * in quoted, cited with the printed page it is on.
+ */
+async function quoteFromPdf(plugin, editor) {
+  const at = editor.getCursor("to");
+  const start = async (item) => {
+    try {
+      const answer = await plugin.engine.call("attachments", { item: { by: "id", value: item.id } });
+      const pdf = answer.attachments.find((one) => one.media_type === "application/pdf" && one.text === "available");
+      if (!pdf) return new Notice(word("quoteNoPdf", { key: item.key || item.title }));
+      new QuoteModal(plugin, editor, at, item, pdf.id).open();
+    } catch (error) {
+      new Notice(error.message);
+    }
+  };
+  const cursor = editor.getCursor("from");
+  const found = keyAt(editor.getLine(cursor.line), cursor.ch);
+  if (found) {
+    try {
+      const shown = await lookUp(plugin, found.key, true);
+      if (shown) return start(reference({ item: shown }));
+    } catch {
+      // A key no library has: search for the reference instead.
+    }
+  }
+  new NoteModal(plugin, start, word("quoteReferencePlaceholder")).open();
+}
+
+class QuoteModal extends SuggestModal {
+  constructor(plugin, editor, at, item, attachment) {
+    super(plugin.app);
+    this.plugin = plugin;
+    this.editor = editor;
+    this.at = at;
+    this.item = item;
+    this.attachment = attachment;
+    this.asked = 0;
+    this.setPlaceholder(word("quotePlaceholder", { key: item.key || item.title }));
+    this.emptyStateText = word("quoteTypeWords");
+    this.modalEl?.addClass?.("ibis-picker");
+  }
+
+  async getSuggestions(query) {
+    const asked = ++this.asked;
+    if (query.trim().length < 3) {
+      this.emptyStateText = word("quoteTypeWords");
+      return [];
+    }
+    await new Promise((resolve) => window.setTimeout(resolve, PAUSE_MS));
+    if (asked !== this.asked) return [];
+    try {
+      const answer = await this.plugin.engine.call("find", { attachment: this.attachment, query });
+      if (asked !== this.asked) return [];
+      this.emptyStateText = NO_MATCHES;
+      return answer.passages;
+    } catch (error) {
+      if (asked === this.asked) this.emptyStateText = error.message;
+      return [];
+    }
+  }
+
+  renderSuggestion(passage, el) {
+    el.addClass?.("ibis-row");
+    const main = el.createDiv({ cls: "ibis-row-main" });
+    main.createDiv({ cls: "ibis-row-title", text: passage.quote });
+    main.createDiv({ cls: "ibis-row-meta ibis-quote-context", text: passage.text });
+    const page = passage.cite_page ? word("quotePage", { page: passage.cite_page }) : passage.pdf_page ? word("quotePdfPage", { page: passage.pdf_page }) : "";
+    if (page) el.createDiv({ cls: "ibis-row-side" }).createSpan({ cls: "ibis-badge", text: page });
+  }
+
+  async onChooseSuggestion(passage) {
+    try {
+      const request = { attachment: this.attachment, quote: passage.quote, expected_cite: this.item.fingerprint || null };
+      if (passage.pdf_page) request.pdf_page = passage.pdf_page;
+      const quoted = await this.plugin.engine.call("quote", request);
+      const page = quoted.cite_page;
+      const citation = await cite(this.plugin, [{ ...this.item, locator: page ? { term: "page", value: page } : undefined }]);
+      const text = `${word("quoted", { quote: quoted.quote })} ${citation}`;
+      this.editor.replaceRange(text, this.at);
+      this.editor.setCursor?.({ line: this.at.line, ch: this.at.ch + text.length });
+      if (!page) new Notice(word("quotePageUnknown"));
+      remember(this.plugin, [this.item]).catch(() => {});
+    } catch (error) {
+      new Notice(error.message);
+    }
   }
 }
 
@@ -1858,8 +2086,12 @@ class IbisSettings extends PluginSettingTab {
     this.plugin = plugin;
   }
 
-  display() {
-    const { containerEl } = this;
+  /**
+   * The rows of the tab in their groups, each drawn by its own `render`.
+   * Obsidian 1.13 and later draw them from `getSettingDefinitions`, which also
+   * puts them in the settings search; older versions call `display`.
+   */
+  groups() {
     const settings = this.plugin.settings;
     const save = (key) => async (value) => {
       settings[key] = value;
@@ -1869,58 +2101,110 @@ class IbisSettings extends PluginSettingTab {
       this.plugin.restyle();
       this.plugin.refresh(600);
     };
+    return [
+      {
+        items: [
+          {
+            name: word("libraryFiles"),
+            desc: word("libraryFilesAbout"),
+            aliases: ["BibTeX", "BibLaTeX", "CSL-JSON", "RIS"],
+            render: (setting) => setting.addTextArea((text) => text.setPlaceholder("/path/to/references.bib").setValue(settings.file).onChange(save("file"))),
+          },
+          {
+            name: "Zotero",
+            desc: word("zoteroAbout"),
+            render: (setting) => setting.addToggle((toggle) => toggle.setValue(settings.zotero).onChange(save("zotero"))),
+          },
+          {
+            name: word("command"),
+            desc: word("commandAbout"),
+            aliases: ["ibis", "PATH"],
+            render: (setting) => setting.addText((text) => text.setPlaceholder("ibis").setValue(settings.command).onChange(save("command"))),
+          },
+        ],
+      },
+      {
+        heading: word("citations"),
+        items: [
+          {
+            name: word("suggest"),
+            desc: word("suggestAbout"),
+            aliases: ["@"],
+            render: (setting) =>
+              setting
+                .addDropdown((menu) => {
+                  for (const [value, label] of Object.entries(TRIGGERS)) menu.addOption(value, label);
+                  menu.setValue(settings.trigger).onChange(save("trigger"));
+                })
+                .addToggle((toggle) => toggle.setValue(settings.suggest).onChange(save("suggest"))),
+          },
+          {
+            name: word("style"),
+            desc: word("styleAbout"),
+            aliases: ["CSL"],
+            render: (setting) =>
+              setting.addDropdown((menu) => {
+                menu.addOption(settings.style, settings.style).setValue(settings.style).onChange(save("style"));
+                // The styles Ibis carries, curated ones first, once the command answers.
+                this.plugin.engine
+                  .call("styles", {})
+                  .then((answer) => {
+                    menu.selectEl.empty();
+                    const styles = answer.styles.filter((one) => one.curated);
+                    if (!styles.some((one) => one.id === settings.style)) styles.unshift({ id: settings.style, title: settings.style });
+                    for (const one of styles) menu.addOption(one.id, one.title);
+                    menu.setValue(settings.style);
+                  })
+                  .catch(() => {});
+              }),
+          },
+          {
+            name: word("render"),
+            desc: word("renderAbout"),
+            render: (setting) => setting.addToggle((toggle) => toggle.setValue(settings.render).onChange(save("render"))),
+          },
+        ],
+      },
+      {
+        heading: word("referenceNotes"),
+        items: [
+          {
+            name: word("folder"),
+            desc: word("folderAbout"),
+            render: (setting) => setting.addText((text) => text.setPlaceholder("References").setValue(settings.notes).onChange(save("notes"))),
+          },
+          {
+            name: word("template"),
+            desc: word("templateAbout", { fields: TEMPLATE_FIELDS.map((field) => `{{${field}}}`).join(", ") }),
+            render: (setting) => setting.addText((text) => text.setPlaceholder("Templates/Reference.md").setValue(settings.template).onChange(save("template"))),
+          },
+        ],
+      },
+    ];
+  }
+
+  getSettingDefinitions() {
+    // A row's `render` returns its Setting, which Obsidian would take for a cleanup function.
+    return this.groups().map(({ heading, items }) => ({
+      type: "group",
+      id: heading ?? "general",
+      heading,
+      items: items.map((item) => ({
+        ...item,
+        render: (setting) => {
+          item.render(setting);
+        },
+      })),
+    }));
+  }
+
+  display() {
+    const { containerEl } = this;
     containerEl.empty();
-    new Setting(containerEl)
-      .setName(word("libraryFiles"))
-      .setDesc(word("libraryFilesAbout"))
-      .addTextArea((text) => text.setPlaceholder("/path/to/references.bib").setValue(settings.file).onChange(save("file")));
-    new Setting(containerEl)
-      .setName("Zotero")
-      .setDesc(word("zoteroAbout"))
-      .addToggle((toggle) => toggle.setValue(settings.zotero).onChange(save("zotero")));
-    new Setting(containerEl)
-      .setName(word("command"))
-      .setDesc(word("commandAbout"))
-      .addText((text) => text.setPlaceholder("ibis").setValue(settings.command).onChange(save("command")));
-    new Setting(containerEl).setName(word("citations")).setHeading();
-    new Setting(containerEl)
-      .setName(word("suggest"))
-      .setDesc(word("suggestAbout"))
-      .addDropdown((menu) => {
-        for (const [value, label] of Object.entries(TRIGGERS)) menu.addOption(value, label);
-        menu.setValue(settings.trigger).onChange(save("trigger"));
-      })
-      .addToggle((toggle) => toggle.setValue(settings.suggest).onChange(save("suggest")));
-    const style = new Setting(containerEl)
-      .setName(word("style"))
-      .setDesc(word("styleAbout"));
-    style.addDropdown((menu) => {
-      menu.addOption(settings.style, settings.style).setValue(settings.style).onChange(save("style"));
-      // The styles Ibis carries, curated ones first, once the command answers.
-      this.plugin.engine
-        .call("styles", {})
-        .then((answer) => {
-          menu.selectEl.empty();
-          const styles = answer.styles.filter((one) => one.curated);
-          if (!styles.some((one) => one.id === settings.style)) styles.unshift({ id: settings.style, title: settings.style });
-          for (const one of styles) menu.addOption(one.id, one.title);
-          menu.setValue(settings.style);
-        })
-        .catch(() => {});
-    });
-    new Setting(containerEl)
-      .setName(word("render"))
-      .setDesc(word("renderAbout"))
-      .addToggle((toggle) => toggle.setValue(settings.render).onChange(save("render")));
-    new Setting(containerEl).setName(word("referenceNotes")).setHeading();
-    new Setting(containerEl)
-      .setName(word("folder"))
-      .setDesc(word("folderAbout"))
-      .addText((text) => text.setPlaceholder("References").setValue(settings.notes).onChange(save("notes")));
-    new Setting(containerEl)
-      .setName(word("template"))
-      .setDesc(word("templateAbout", { fields: TEMPLATE_FIELDS.map((field) => `{{${field}}}`).join(", ") }))
-      .addText((text) => text.setPlaceholder("Templates/Reference.md").setValue(settings.template).onChange(save("template")));
+    for (const { heading, items } of this.groups()) {
+      if (heading) new Setting(containerEl).setName(heading).setHeading();
+      for (const { name, desc, render } of items) render(new Setting(containerEl).setName(name).setDesc(desc));
+    }
   }
 }
 
@@ -1971,6 +2255,11 @@ class IbisPlugin extends Plugin {
       id: "open-reference-note",
       name: word("openReferenceNote"),
       callback: () => openNoteAtCursor(this),
+    });
+    this.addCommand({
+      id: "quote-from-pdf",
+      name: word("quoteFromPdf"),
+      editorCallback: (editor) => quoteFromPdf(this, editor),
     });
     this.addCommand({
       id: "show-references",
@@ -2056,8 +2345,8 @@ class IbisPlugin extends Plugin {
   }
 
   refresh(wait) {
-    clearTimeout(this.waiting);
-    this.waiting = setTimeout(() => {
+    window.clearTimeout(this.waiting);
+    this.waiting = window.setTimeout(() => {
       this.count();
       // A hidden panel reads the note again only when it shows.
       for (const leaf of this.app.workspace.getLeavesOfType(VIEW)) {
@@ -2078,7 +2367,13 @@ class IbisPlugin extends Plugin {
     try {
       if (text && text.includes("@")) found = await written(this, text, note.file?.path);
     } catch {
-      found = null;
+      // An older ibis writes no style: count what the panel counts.
+      found = await cited(this, text)
+        .then((answer) => ({
+          entries: answer.rows.filter((row) => row.status !== "not-found"),
+          citations: [{ missing: answer.rows.filter((row) => row.status === "not-found").map((row) => row.key) }],
+        }))
+        .catch(() => null);
     }
     if (asked !== this.counted || !this.status) return;
     const missing = new Set((found?.citations || []).flatMap((one) => one.missing));
@@ -2128,13 +2423,16 @@ class IbisPlugin extends Plugin {
   }
 
   onunload() {
-    clearTimeout(this.waiting);
+    window.clearTimeout(this.waiting);
     this.engine.stop();
   }
 }
 
 module.exports = IbisPlugin;
 module.exports.keyAt = keyAt;
+module.exports.identifierIn = identifierIn;
+module.exports.QuoteModal = QuoteModal;
+module.exports.onlineProblem = onlineProblem;
 module.exports.cited = cited;
 module.exports.citedSummary = citedSummary;
 module.exports.fill = fill;

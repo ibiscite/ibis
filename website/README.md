@@ -32,8 +32,10 @@ server or network access is needed.
 Use Cloudflare Workers static assets with its Git integration, on the free plan.
 Connect `ibiscite/ibis`, production branch `main`, root directory the repository
 root, build command `node website/build.mjs`, deploy command
-`npx wrangler deploy`. `wrangler.jsonc` sets the output to `website/dist`;
-there is no Worker script. Use Node 22.13 or newer in the build environment.
+`npx wrangler deploy`. `wrangler.jsonc` sets the output to `website/dist`.
+A small Worker, `worker.mjs`, runs only for `/download/*`: `/download/mac`
+reads the Mac update feed and redirects to that release's disk image, or to
+the `nightly` disk image if the feed is missing or odd. Use Node 22.13 or newer in the build environment.
 Cloudflare manages deployment credentials; no GitHub workflow or secrets are
 needed. Installers remain on GitHub Releases.
 
@@ -44,7 +46,7 @@ Always Use HTTPS on. Domain and DNS settings are the maintainer's.
 it also sets `text/markdown; charset=utf-8` for both setup paths and
 `text/plain; charset=utf-8` for `/llms.txt`. Workers static assets apply these
 overrides to the extensionless `/setup` file and inherit the wildcard security
-headers; the existing assets-only Wrangler configuration needs no Worker script.
+headers.
 Brand assets cache for one hour. SVGs have a separate sandboxed policy allowing
 their embedded animation styles, and workers.dev preview links send
 `X-Robots-Tag: noindex`. Missing paths get `404.html` with a 404 status. Pull
@@ -133,8 +135,8 @@ client IP addresses as well as aggregate statistics.
    pointer, one shared cycle measures each form and eases the pill's width with
    the site's short timing; neighbours slide with it. Make room before showing
    longer text, centre it, and restore natural sizing on return or pointer leave.
-7. Show real Ibis output only, with Copy on every command. Label nightly
-   features as nightly.
+7. Show real Ibis output only, with Copy on every command. Present one app,
+   Ibis; say plainly what is coming instead of naming release channels.
 8. A PR that changes the app's picker updates the demo in the same PR, using
    the shared app tokens scoped by the build and `demo.css`.
 9. Keep controls visually slim on touch screens; invisible hit areas provide
@@ -181,8 +183,11 @@ A page's label, its `@key` and its address agree: the key is the label's main wo
 `content.mjs` supplies navigation and the sitemap. Download detection changes
 only the home button's label; all three systems stay visible on Get.
 
-`pages/features.html` describes the main workflows. It links to compatibility
-for platform details, releases for shipped changes and the roadmap for plans.
+`pages/features.html` is the plain list of what Ibis does today, grouped by
+job (`@find` to `@mac`), then what comes next and what Ibis leaves to other
+tools. Each claim matches the docs it links to; when a feature ships or
+changes, update its row in the same PR. Home links its integration rows to
+these anchors.
 
 `content/terminal.txt` contains real plain-output CLI transcripts using
 `fixtures/website/sample.bib`. Successful output is stdout; refusals are stderr.

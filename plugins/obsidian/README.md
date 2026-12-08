@@ -1,5 +1,11 @@
 # Ibis for Obsidian
 
+Cite from Zotero, BibTeX, CSL-JSON or RIS while you write in Obsidian, and see
+each citation and the reference list in the style you choose. The plugin works
+with [Ibis](https://ibiscite.org), a free and open-source reference app, which
+must be installed on the same computer. It runs on Obsidian for Mac, Windows
+and Linux, not on phones and tablets.
+
 **Ibis: Insert citation** searches your references with the `ibis` command
 and inserts the citation at the cursor, in the format Ibis uses for Obsidian:
 Pandoc keys such as `[@vale2024lanterns]` unless you chose another in Ibis.
@@ -20,6 +26,11 @@ Assign the command a hotkey in Obsidian's settings.
   shows; its × removes it. The line below them is the citation as it will be
   written.
 - An empty search lists the references you cited lately.
+- A DOI, arXiv ID or ISBN that no library has gets one row, **Look up …
+  online**. Ibis looks it up, shows the entry it would add, and on **Apply**
+  adds it to the first `.bib` file under Library files, or else to Zotero. The
+  picker then shows the new reference, ready to cite. This needs Online actions
+  turned on in Ibis › Settings › Permissions.
 
 If a reference changes in the library before you insert it, Ibis leaves the
 note alone and asks you to search again.
@@ -78,6 +89,15 @@ Keys no library has, and notes that are not found, are named under the list.
 **Ibis: Insert reference list** writes the list as plain text instead, which
 stays as it is.
 
+**Ibis: Quote from a reference's PDF** quotes the reference under the cursor,
+or one you search for. Type words from its PDF, and each passage that holds
+them is listed with the page it is printed on. Enter writes the words as the
+PDF has them, in quotation marks, with the citation and that page:
+`“Each tide rewrote the edge of the harbour” [@lee2026tidal, p. 42]`. A PDF
+that does not say which printed page a passage is on gets a citation with no
+page, and a notice asks you to add it. It reads the PDF files your library
+links to, on this computer, with nothing sent anywhere.
+
 **Ibis: Open reference note** opens one note for each reference, named by its
 citation key: the key under the cursor, or one you search for, in the folder you choose (`References` unless you change it).
 The first time, Ibis makes it from your template or its own: title, authors,
@@ -85,12 +105,15 @@ year, DOI and abstract. It never changes a note that is already there. The
 panel's **note** link opens the same note.
 
 It needs Obsidian 1.8.7 or later on a desktop and an `ibis` command that
-supports `cite --request --for-app` ([install](../../docs/cli.md#install)). It does not run on Obsidian's phone
+supports `cite --request --for-app` ([install](https://github.com/ibiscite/ibis/blob/main/docs/cli.md#install)). It does not run on Obsidian's phone
 and tablet apps.
 
 ## Install
 
-The plugin comes with Ibis. Install it in a vault and turn it on:
+Install [Ibis](https://ibiscite.org) first. Then, in Obsidian, open
+Settings › Community plugins, search for **Ibis**, install it and turn it on.
+
+The plugin also comes with Ibis. To install that copy in a vault and turn it on:
 
 ```sh
 ibis obsidian setup --vault ~/Notes
@@ -133,7 +156,7 @@ computer's path to another. Every other setting is in the vault's
 `data.json` and syncs with it.
 
 To turn the inserted keys into a document, export with Pandoc and the
-[Ibis filter](../pandoc/README.md), for example through the Pandoc plugin for
+[Ibis filter](https://github.com/ibiscite/ibis/blob/main/plugins/pandoc/README.md), for example through the Pandoc plugin for
 Obsidian.
 
 ## For other plugins and scripts
@@ -155,6 +178,20 @@ A reference from `search` can carry a page: `cite({ ...found, locator: { term:
 the template runs.
 
 ## What it runs and reads
+
+- **A program outside Obsidian.** The plugin needs the `ibis` command, which
+  comes with the Ibis app, and runs it.
+- **Files outside the vault.** Through `ibis`, it searches the library files
+  you name and your local Zotero library, to find what you cite, and reads a
+  reference's PDF when you quote from it. A reference
+  you look up and apply is written to the first `.bib` file you name, or to
+  Zotero. The plugin itself reads and writes none of them.
+- **Network, only when you look a reference up.** Choosing **Look up … online**
+  asks Ibis to resolve that one identifier with the services Ibis lists under
+  Settings › Online: Crossref and DataCite for a DOI, arXiv for an arXiv ID,
+  Open Library for an ISBN. Ibis sends nothing while Online actions is off,
+  which is its default. The plugin itself makes no network requests.
+- **No account, payment, ads or telemetry.**
 
 The plugin is plain JavaScript with no build step and no dependencies. While
 it is on, it keeps one `ibis serve --stdio` running so results follow your

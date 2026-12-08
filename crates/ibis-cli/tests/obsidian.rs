@@ -29,7 +29,7 @@ fn obsidian_plugin_searches_and_inserts_a_citation() {
         "{report}\n{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(report.lines().any(|line| line == "# pass 28"), "{report}");
+    assert!(report.lines().any(|line| line == "# pass 31"), "{report}");
 }
 
 /// Runs `ibis obsidian ARGS --json` against an invented Obsidian profile.
@@ -134,6 +134,18 @@ fn obsidian_setup_installs_updates_and_removes_the_plugin_in_a_vault() {
     assert_eq!(
         std::fs::read_to_string(by_hand.join("main.js")).unwrap_or_default(),
         "by hand"
+    );
+
+    // A later version, from Obsidian's own updater, is not taken back.
+    let later = r#"{"id": "ibis", "version": "99.0.0"}"#;
+    std::fs::write(folder.join("manifest.json"), later).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::write(folder.join("main.js"), "later").unwrap_or_else(|e| panic!("{e}"));
+    let (ok, updated) = obsidian(&home, &profile, &["update"]);
+    assert!(ok, "{updated}");
+    assert_eq!(updated["vaults"][0]["current"], true);
+    assert_eq!(
+        std::fs::read_to_string(folder.join("main.js")).unwrap_or_default(),
+        "later"
     );
 
     let (ok, removed) = obsidian(
