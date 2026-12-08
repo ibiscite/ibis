@@ -14,7 +14,7 @@ const DEADLINE: Duration = Duration::from_secs(2);
 const PROGRESS_STEP: u64 = 1024 * 1024;
 const MAX_IN_FLIGHT: usize = 8;
 const MAX_PROBE_BATCHES: usize = MAX_IN_FLIGHT / 2;
-const MAX_ATTACHMENT_PROBES: usize = 256;
+pub(super) const MAX_ATTACHMENT_PROBES: usize = 256;
 
 use ibis_os::file_io::{Admission, Pool, Progress};
 
@@ -82,24 +82,42 @@ impl<'a> Scope<'a> {
         references: Vec<(usize, String)>,
     ) -> Result<(), SourceError> {
         let base = base.to_path_buf();
-        self.attachments_with(objects, references, move |location| {
-            let path = base.join(location);
-            if path.as_os_str().as_encoded_bytes().len() > crate::attachments::MAX_PATH_BYTES {
-                Availability::Unknown
-            } else {
-                availability(&path)
-            }
-        })
+        self.attachments_with(objects, references, move |location| probe_at(&base, location))
+    }
+
+    /// Ask again what a load asked. A batch cut short counts as a change.
+    pub(super) fn unchanged(&self, base: &Path, probed: &[(String, Availability)]) -> Result<bool, SourceError> {
+        let base = base.to_path_buf();
+        let references = probed
+            .iter()
+            .enumerate()
+            .map(|(index, (location, _))| (index, location.clone()))
+            .collect();
+        let answers = self.availabilities(references, move |location| probe_at(&base, location))?;
+        Ok(answers.len() == probed.len() && answers.iter().all(|(index, answer)| probed[*index].1 == *answer))
     }
 
     fn attachments_with(
         &self,
         objects: &mut [LibraryObject],
+        references: Vec<(usize, String)>,
+        probe: impl FnMut(&str) -> Availability + Send + 'static,
+    ) -> Result<(), SourceError> {
+        for (index, availability) in self.availabilities(references, probe)? {
+            if let LibraryObject::Attachment(attachment) = &mut objects[index] {
+                attachment.availability = availability;
+            }
+        }
+        Ok(())
+    }
+
+    fn availabilities(
+        &self,
         mut references: Vec<(usize, String)>,
         mut probe: impl FnMut(&str) -> Availability + Send + 'static,
-    ) -> Result<(), SourceError> {
+    ) -> Result<Vec<(usize, Availability)>, SourceError> {
         if references.is_empty() {
-            return self.check_cancelled();
+            return self.check_cancelled().map(|()| Vec::new());
         }
         references.truncate(MAX_ATTACHMENT_PROBES);
         references.shrink_to_fit();
@@ -117,13 +135,9 @@ impl<'a> Scope<'a> {
             }
             Ok(())
         });
-        // Only this caller owns the candidate. A late OS result has no way to
-        // mutate it, and completed probes survive a later blocked mount.
-        for (index, availability) in results.try_iter() {
-            if let LibraryObject::Attachment(attachment) = &mut objects[index] {
-                attachment.availability = availability;
-            }
-        }
+        // Only this caller owns the answers. A late OS result has no way to
+        // reach them, and completed probes survive a later blocked mount.
+        let answers = results.try_iter().collect();
         outcome
             .map_err(io_error)
             .and_then(|answer| answer)
@@ -131,7 +145,8 @@ impl<'a> Scope<'a> {
                 SourceError::Cancelled => Err(error),
                 _ => self.check_cancelled(),
             })?;
-        self.check_cancelled()
+        self.check_cancelled()?;
+        Ok(answers)
     }
 }
 
@@ -167,6 +182,15 @@ impl<R: std::io::Read> std::io::Read for Reporting<'_, R> {
             (self.advance)();
         }
         Ok(read)
+    }
+}
+
+fn probe_at(base: &Path, location: &str) -> Availability {
+    let path = base.join(location);
+    if path.as_os_str().as_encoded_bytes().len() > crate::attachments::MAX_PATH_BYTES {
+        Availability::Unknown
+    } else {
+        availability(&path)
     }
 }
 
