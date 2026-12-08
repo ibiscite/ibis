@@ -4,7 +4,8 @@
 //! later citations and a note style's notes follow the manuscript's order.
 //! Unlike `format`, nothing is refused as a whole: a citation whose
 //! reference the libraries lack, or that the style cannot write, is left out
-//! and the rest are written.
+//! and the rest are written. A style that cannot put the author in the
+//! sentence writes such a citation as any other.
 
 use super::super::formatting::formatter_error;
 use super::super::{Cancellation, Engine};
@@ -89,7 +90,7 @@ impl Engine {
         let count: usize = candidates.iter().flatten().map(Vec::len).sum();
         ibis_core::citation::check_item_limit(count).map_err(|_| EngineError::citation(CitationError::TooManyItems))?;
         let snapshot = scanned.state.index.snapshot();
-        // A citation the style refuses is left out, and the rest written again.
+        // A citation the style refuses is written plainer or left out, and the rest written again.
         loop {
             let mut items = Vec::with_capacity(count);
             let mut keys = Vec::with_capacity(count);
@@ -155,13 +156,22 @@ impl Engine {
                 }
                 ibis_csl::DocumentAnswer::Refused(refused) if refused.is_empty() => return Ok(written),
                 ibis_csl::DocumentAnswer::Refused(refused) => {
-                    let mut left_out = false;
+                    let mut changed = false;
                     for (item, _) in refused {
-                        if let Some(&index) = owner.get(item) {
-                            left_out |= candidates[index].take().is_some();
+                        let Some(&index) = owner.get(item) else { continue };
+                        let Some(cites) = &mut candidates[index] else { continue };
+                        if cites.iter().any(|(cite, _)| cite.form.is_some()) {
+                            // A style without the author in the sentence, as numbered
+                            // and note styles are, cites it as it cites any other.
+                            for (cite, _) in cites.iter_mut() {
+                                cite.form = None;
+                            }
+                        } else {
+                            candidates[index] = None;
                         }
+                        changed = true;
                     }
-                    if !left_out {
+                    if !changed {
                         return Ok(written);
                     }
                 }

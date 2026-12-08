@@ -814,14 +814,18 @@ fn sent_text_is_written_in_a_style_as_one_manuscript() {
     let keys: Vec<_> = entries.iter().map(|(key, _)| key.as_str()).collect();
     assert_eq!(keys, ["fen2023", "vale2024a", "vale2024b"]);
 
-    // A citation the style cannot write, here a numeric style's narrative one, is left out.
+    // A numbered style cannot put the author in the sentence: it cites the work as any other.
     let (citations, entries, _) = written("ieee");
-    assert_eq!(citations, [Some("[1]".into()), Some("[2, p. 4]".into()), None, None]);
-    assert_eq!(entries[1], ("vale2024b".into(), "[2]".into()));
-    assert_eq!(entries.len(), 2);
+    assert_eq!(
+        citations,
+        [Some("[1]".into()), Some("[2, p. 4]".into()), None, Some("[3]".into())]
+    );
+    assert_eq!(entries[2], ("fen2023".into(), "[3]".into()));
 
-    let (citations, _, notes) = written("chicago-notes-bibliography");
+    let (citations, entries, notes) = written("chicago-notes-bibliography");
     assert!(notes);
+    assert!(citations[3].is_some());
+    assert_eq!(entries.len(), 3);
     assert!(
         citations[0].as_deref().unwrap().starts_with("Avery Vale, "),
         "{citations:?}"
