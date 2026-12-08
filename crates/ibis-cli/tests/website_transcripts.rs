@@ -65,10 +65,10 @@ fn website_transcripts_match_the_cli() -> Result<(), Box<dyn std::error::Error>>
         assert_eq!(args.first().map(String::as_str), Some("ibis"));
         let file = args
             .windows(2)
-            .position(|pair| pair == ["--file", "sample.bib"])
+            .position(|pair| pair == ["--file", "references.bib"])
             .ok_or("sample library required")?;
         args[file + 1] = root
-            .join("fixtures/website/sample.bib")
+            .join("fixtures/website/references.bib")
             .to_str()
             .ok_or("path")?
             .to_owned();
@@ -85,8 +85,8 @@ fn website_transcripts_match_the_cli() -> Result<(), Box<dyn std::error::Error>>
             assert_ne!(code, 0, "{command}");
             assert!(output.is_empty(), "refusals never print a citation");
             let shown = String::from_utf8(errors)?.replace(
-                root.join("fixtures/website/sample.bib").to_str().ok_or("path")?,
-                "sample.bib",
+                root.join("fixtures/website/references.bib").to_str().ok_or("path")?,
+                "references.bib",
             );
             assert_eq!(shown, expected, "{command}");
         } else {
@@ -112,7 +112,7 @@ fn website_transcripts_match_the_cli() -> Result<(), Box<dyn std::error::Error>>
             "--format".into(),
             app["format"].as_str().ok_or("format")?.into(),
             "--file".into(),
-            root.join("fixtures/website/sample.bib").into_os_string(),
+            root.join("fixtures/website/references.bib").into_os_string(),
         ];
         let code = ibis::run_with(
             ibis_engine::Engine::new().map_err(|_| "engine")?,

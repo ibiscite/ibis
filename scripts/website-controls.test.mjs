@@ -464,7 +464,7 @@ test("RTL navigation removes its end fade when the last key is reached", () => {
 test("Copy copies only the command and reports clipboard refusal", async () => {
   for (const allowed of [true, false]) {
     const label = { textContent: "Copy" };
-    const { ctx } = context(), button = { ...control(), querySelector: () => label, dataset: { copy: 'ibis cite watson1953molecular --locator "p. 737" --file sample.bib', copied: "Copied", failed: "Select to copy" } };
+    const { ctx } = context(), button = { ...control(), querySelector: () => label, dataset: { copy: 'ibis cite watson1953molecular --locator "p. 737" --file references.bib', copied: "Copied", failed: "Select to copy" } };
     const written = [], timers = [];
     let pecks = 0; ctx.peck = () => { pecks++; };
     ctx.navigator.clipboard = { async writeText(value) { if (!allowed) throw Error("blocked"); written.push(value); } };
