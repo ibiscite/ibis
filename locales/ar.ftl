@@ -2652,6 +2652,98 @@ delight-fact-mummies = حنّط المصريون القدماء طيور أبي 
 delight-fact-national = أبو منجل القرمزي طائر وطني لترينيداد وتوباغو.
 delight-fact-flight = يتناوب أبو منجل الأصلع الشمالي على قيادة تشكيله على هيئة حرف V.
 
+ai-apps-group = التطبيقات على هذا الحاسوب
+ai-apps-command-line = سطر الأوامر
+ai-apps-description = اربط Ibis بتطبيقات الذكاء الاصطناعي على هذا الحاسوب.
+ai-apps-words = وكلاء ذكاء اصطناعي ربط فصل إزالة إعداد يدوي agents MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT AI apps connect disconnect remove manual setup
+ai-apps-checking = يجري التحقق من تطبيقات الذكاء الاصطناعي…
+ai-apps-empty = لم يُعثر على تطبيقات ذكاء اصطناعي مدعومة على هذا الحاسوب.
+ai-apps-refresh = حدّث
+ai-apps-not-connected = غير متصل
+ai-apps-connected = متصل. ابدأ جلسة جديدة في التطبيق لاستخدام Ibis.
+ai-apps-stale = نُقل الأمر ibis أو أنه مفقود.
+ai-apps-different = لهذا التطبيق اتصال مختلف بـ Ibis. راجع البديل أدناه. يحفظ Ibis نسخة احتياطية حين تستبدله.
+ai-apps-plugin = متصل عبر مكوّن Ibis الإضافي.
+ai-apps-connect = اربط
+ai-apps-disconnect = افصل
+ai-apps-repair = أصلح
+ai-apps-replace = استبدل الاتصال
+ai-apps-command-needed = ثبّت Ibis في موقع دائم وأعد فتحه لربط هذا التطبيق.
+ai-apps-claude-connected = متصل. تعذّر على Ibis العثور على الملف التنفيذي لـ Claude Code لإزالة هذا الاتصال.
+ai-apps-claude-command-missing = تعذّر على Ibis العثور على الملف التنفيذي لـ Claude Code. ثبّت Claude Code وحدّث لإدارة هذا الاتصال.
+ai-apps-claude-replace = لـ Claude Code اتصال مختلف بـ Ibis. راجع البديل أدناه.
+ai-apps-changed = تغيّرت إعدادات التطبيق. راجع الاتصال المحدّث وحاول مجددًا.
+ai-apps-action-unavailable = لم يعد هذا الإجراء متاحًا لهذا الاتصال.
+ai-apps-connected-outcome = Ibis متصل بـ { $app }.
+ai-apps-connected-unrecorded = Ibis متصل بـ { $app }، لكن تعذّر عليه تسجيل ذلك في إعداداته، لذا لا يستطيع عرض من سمح بالاتصال. افصل ثم اربط مجددًا لتسجيله.
+ai-apps-permissions-off = ما زال { $app } متصلًا، لكن تعذّر على Ibis استعادة أذوناته هنا، لذا هي معطّلة. فعّلها مجددًا أدناه.
+ai-apps-unrecorded = تعذّر على Ibis تحديث إعداداته، لذا بقي { $app } متصلًا. تحقّق من أن مجلد إعدادات Ibis قابل للكتابة، ثم حاول مجددًا.
+ai-apps-removed-outcome = أُزيل اتصال Ibis من { $app }.
+ai-apps-copy = انسخ الإعداد اليدوي
+ai-apps-manual-setup = الإعداد اليدوي
+ai-apps-setup-description = الصق مدخل خادم Ibis في إعدادات تطبيق MCP آخر.
+ai-apps-setup-unavailable = ثبّت Ibis في موقع دائم وأعد فتحه لنسخ الإعداد.
+ai-apps-copied = نُسخ الإعداد.
+ai-apps-copy-failed = تعذّر نسخ الإعداد. حاول مجددًا.
+ai-apps-read-failed = تعذّر التحقق من اتصالات تطبيقات الذكاء الاصطناعي. حدّث لتحاول مجددًا.
+ai-apps-change-failed = تعذّر تأكيد تغيير الاتصال.
+ai-apps-failed-detail = تعذّر تغيير اتصال تطبيق الذكاء الاصطناعي. { $detail }
+ai-apps-previous-restored = تعذّر استبدال اتصال Ibis في { $app }، لذا أعاد Ibis الاتصال السابق. { $detail }
+ai-apps-previous-lost = تعذّر استبدال اتصال Ibis في { $app }، وتعذّر على Ibis إعادة الاتصال السابق. حُفظت نسخة في { $copy }. لإعادة إضافته، شغّل { $command } في طرفية. { $detail }
+# Short reasons inside a connection failure. They never quote a file.
+ai-apps-cause-permission = رُفض الإذن
+ai-apps-cause-read-only = الملف للقراءة فقط
+ai-apps-cause-read-only-disk = القرص للقراءة فقط
+ai-apps-cause-in-use = برنامج آخر يستخدمه
+ai-apps-cause-full = القرص ممتلئ
+ai-apps-cause-unsafe-disk = لا يستطيع هذا القرص حفظه بأمان
+ai-apps-cause-system = خطأ في النظام { $code }
+ai-apps-kept = تُحفظ الخوادم والإعدادات الأخرى. تُحفظ نسخة احتياطية بجانب كل ملف متغيّر، كما يفعل ibis agents في الطرفية.
+ai-apps-reveal-config = اكشف ملف التهيئة
+ai-apps-search-and-cite = البحث والاستشهاد
+ai-add-setting = إضافة المراجع
+ai-add-setting-line = تُضاف المراجع المتحقَّق منها تلقائيًا. يسأل Ibis قبل إضافة المراجع الأخرى.
+ai-add-manual = أضف المراجع من التطبيقات المُعدّة يدويًا
+ai-add-review = أضافه الذكاء الاصطناعي
+ai-add-review-count =
+    { $count ->
+        [zero] لا إضافات من الذكاء الاصطناعي للمراجعة
+        [one] إضافة واحدة من الذكاء الاصطناعي للمراجعة
+        [two] إضافتان من الذكاء الاصطناعي للمراجعة
+        [few] { $count } إضافات من الذكاء الاصطناعي للمراجعة
+        [many] { $count } إضافة من الذكاء الاصطناعي للمراجعة
+       *[other] { $count } إضافة من الذكاء الاصطناعي للمراجعة
+    }
+ai-add-keep = أبقِ
+ai-add-remove = أزل
+ai-add-keep-all = أبقِ الكل
+ai-add-review-previous = السابق
+ai-add-review-next = التالي
+ai-add-confirm-title = يريد { $app } إضافة مرجع
+ai-add-confirm-message = أتضيف «{ $reference }» إلى { $library }؟ { $reason }
+ai-add-confirm-yes = أضف
+ai-add-confirm-no = لا تضف
+ai-add-no-identifier = لا يتضمن الطلب معرّف فهرسة معروفًا.
+ai-add-online-off = الإجراءات عبر الإنترنت معطّلة، لذا تعذّر على Ibis التحقق من هذا المرجع.
+ai-add-no-match = تعذّر على Ibis العثور على سجل فهرسة مطابق.
+ai-add-lookup-unavailable = تعذّر على Ibis التحقق من هذا المرجع مع الفهرس.
+ai-add-conflicting-title = أعاد الفهرس عنوانًا مختلفًا عن العنوان المقدَّم.
+ai-add-receipt = أضاف { $app } { $reference }
+ai-add-zotero-authorize = اسمح بالإضافات إلى Zotero…
+ai-apps-online = البحث عبر الإنترنت
+ai-apps-attachments = قراءة نص الملفات
+ai-apps-allow-once = اسمح مرة واحدة
+ai-apps-remember = تذكّر
+ai-apps-recent = الطلبات الأخيرة
+ai-apps-log-queries = أدرج نص الاستعلام في سجل النشاط
+ai-apps-connect-for-controls = أعد ربط هذا التطبيق لضبط أذوناته على حدة.
+ai-apps-attachment-defaults = الوصول الافتراضي إلى نص الملفات
+ai-apps-use-default = استخدم الافتراضي
+ai-apps-granted-settings = سمحت بهذا في إعدادات Ibis
+ai-apps-granted-cli = سمحت بهذا من سطر الأوامر
+ai-apps-propose-outputs = اقتراح الإدراجات والتصديرات
+ai-apps-propose-outputs-line = راجع الاستشهادات المقترحة واختر مكان حفظ التصديرات في المنتقي.
+
 ## Menus, notices and errors
 
 -library-formats = BibTeX أو BibLaTeX أو CSL-JSON أو RIS أو CSV أو EndNote XML
