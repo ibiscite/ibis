@@ -76,6 +76,7 @@ struct Home {
     chosen: RefCell<Vec<HomeReference>>,
     share_source: Cell<ShareSource>,
     include_pdfs: Cell<bool>,
+    include_reference_files: Cell<bool>,
     draft: RefCell<Vec<ItemRef>>,
     library_file: RefCell<Option<String>>,
     pending_document: RefCell<Option<String>>,
@@ -213,6 +214,7 @@ impl IbisWindow {
             chosen: RefCell::default(),
             share_source: Cell::new(ShareSource::Draft),
             include_pdfs: Cell::new(false),
+            include_reference_files: Cell::new(false),
             draft: RefCell::default(),
             library_file: RefCell::default(),
             pending_document: RefCell::default(),
@@ -670,11 +672,12 @@ impl Home {
             return;
         };
         let pdfs = self.include_pdfs.get();
+        let reference_files = self.include_reference_files.get();
         if let Some(name) = self.words(|words| words.references_filename.clone()) {
             self.save(format!("{name}.zip"), move |destination| HomeWork::Share {
                 source,
                 pdfs,
-                reference_files: false,
+                reference_files,
                 destination: Some(destination),
                 style: None,
                 folder: false,
@@ -1167,6 +1170,21 @@ impl Home {
             }
         });
         options.add(&pdfs);
+        let files = adw::SwitchRow::builder()
+            .title(&words.include_reference_files)
+            .active(self.include_reference_files.get())
+            .build();
+        let home = Rc::downgrade(self);
+        files.connect_active_notify(move |files| {
+            if let Some(home) = home.upgrade()
+                && home.include_reference_files.get() != files.is_active()
+            {
+                home.include_reference_files.set(files.is_active());
+                home.clear_share_report();
+                glib::idle_add_local_once(move || home.render());
+            }
+        });
+        options.add(&files);
         self.page.append(&options);
         let line = buttons();
         line.set_sensitive(self.pack_source().is_some());

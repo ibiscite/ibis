@@ -176,6 +176,7 @@ reason-source-failed = The source adapter did not read the library: it could not
 ## The reading list page in a pack of references (#1953).
 app-share-page-title = Reading list
 app-share-page-import = References.bib loads these references into Zotero, EndNote or any other reference manager.
+app-share-page-ris = References.ris loads them into a reference manager that reads RIS.
 app-share-page-pdfs = The PDFs folder holds the PDFs that came with them.
 
 ## What a citation could not say in full.

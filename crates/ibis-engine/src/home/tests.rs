@@ -145,17 +145,22 @@ fn check_exports_and_packs_the_references_a_document_cites() {
     assert!(pack.files.iter().any(|name| name == crate::BIBTEX_FILE));
     assert!(fs::read(&destination).unwrap().starts_with(b"PK"));
 
-    // Without reference files the pack is the reading list alone, and says nothing is missing.
+    // Without reference files the pack is the reading list alone, and its note names no file it lacks.
+    let folder = fixture.path("light");
     let light = fixture.report(HomeWork::Share {
         source: HomePackSource::Document { path },
         pdfs: false,
         reference_files: false,
-        destination: None,
+        destination: Some(folder.clone()),
         style: None,
-        folder: false,
+        folder: true,
     });
     assert!(light.files.iter().any(|name| name == crate::READING_LIST));
     assert!(!light.files.iter().any(|name| name.starts_with("References.")));
+    for list in [crate::READING_LIST, "Reading list.md", "Reading list.txt"] {
+        let text = fs::read_to_string(PathBuf::from(&folder).join(list)).unwrap();
+        assert!(!text.contains("References."), "{list} names a file the pack lacks");
+    }
 }
 
 #[cfg(unix)]

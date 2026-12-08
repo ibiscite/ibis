@@ -331,7 +331,12 @@ impl Engine {
         } else {
             (None, Vec::new(), Vec::new())
         };
-        let list = reading_list(&listed, &fields, bibtex.is_some(), !pdf_files.is_empty(), &not_in_ris)?;
+        let has = Holds {
+            bibtex: bibtex.is_some(),
+            ris: data && !ris.is_empty(),
+            pdfs: !pdf_files.is_empty(),
+        };
+        let list = reading_list(&listed, &fields, has, &not_in_ris)?;
         let mut files = vec![
             (READING_LIST.to_owned(), Content::Bytes(list.html.into_bytes())),
             (MARKDOWN_LIST.to_owned(), Content::Bytes(list.markdown.into_bytes())),
@@ -639,11 +644,18 @@ struct ReadingList {
 
 /// Each version of the reading list and the picks they list. They share
 /// the formatter's display order and only link to checked DOIs and public URLs.
+/// The files beside the reading list, so its closing note names only those.
+#[derive(Clone, Copy)]
+struct Holds {
+    bibtex: bool,
+    ris: bool,
+    pdfs: bool,
+}
+
 fn reading_list(
     list: &CitationResult,
     fields: &[CitableFields],
-    bibtex: bool,
-    pdfs: bool,
+    has: Holds,
     not_in_ris: &[usize],
 ) -> Result<ReadingList, EngineError> {
     let mut order: Vec<usize> = Vec::new();
@@ -762,13 +774,13 @@ fn reading_list(
     page.push_str("</ol>\n");
     // Say only what the pack holds.
     let mut notes = Vec::new();
-    if bibtex {
+    if has.bibtex {
         notes.push(words("app-share-page-import"));
     }
-    if not_in_ris.len() < fields.len() {
-        notes.push(format!("Import {RIS_FILE} into a reference manager that reads RIS."));
+    if has.ris {
+        notes.push(words("app-share-page-ris"));
     }
-    if pdfs {
+    if has.pdfs {
         notes.push(words("app-share-page-pdfs"));
     }
     if !notes.is_empty() {

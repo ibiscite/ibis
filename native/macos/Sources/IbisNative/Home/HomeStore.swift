@@ -56,7 +56,9 @@ final class HomeStore: ObservableObject {
         UserDefaults.standard.object(forKey: key) as? Bool ?? otherwise
     }
     /// The pack Copy is writing, and whether it goes on the clipboard as text.
-    private var pendingCopy: (url: URL, text: Bool)?
+    private typealias PendingCopy = (url: URL, text: Bool, changeCount: Int)
+    private var pendingCopy: PendingCopy?
+    private var stagedPack: URL?
     @Published var packStyle: SettingsCatalogueOption? {
         didSet { if packStyle?.id != oldValue?.id { clearShareReport() } }
     }
@@ -472,11 +474,12 @@ final class HomeStore: ObservableObject {
         let folder = packFolder
         if writing {
             guard let filename = model?.words.referencesFilename else { return }
-            save(name: filename, ext: folder ? nil : "zip") {
+            save(name: filename, ext: folder ? nil : "zip", in: .share) {
                 .share(destination: $0, folder: folder, pdfs: pdfs, referenceFiles: files, source: source, style: style)
             }
         } else {
-            run(.share(destination: nil, folder: folder, pdfs: pdfs, referenceFiles: files, source: source, style: style))
+            run(.share(destination: nil, folder: folder, pdfs: pdfs, referenceFiles: files, source: source, style: style),
+                in: .share)
         }
     }
 
@@ -486,27 +489,47 @@ final class HomeStore: ObservableObject {
         guard let source = packSource, let filename = model?.words.referencesFilename, !busy else { return }
         let text = packIsText
         let folder = text || packFolder
-        let base = FileManager.default.temporaryDirectory
-            .appendingPathComponent("Ibis Share", isDirectory: true)
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        // One staged pack at a time: the one on the clipboard now, or the one being written.
+        discardStagedPack()
+        let base = Self.shareStaging.appendingPathComponent(UUID().uuidString, isDirectory: true)
         do { try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true) } catch {
             messages[.share] = PickerWords.text(.requestFailed)
             return
         }
+        stagedPack = base
         let url = base.appendingPathComponent(folder ? filename : filename + ".zip")
-        pendingCopy = (url, text)
+        pendingCopy = (url, text, NSPasteboard.general.changeCount)
         run(.share(destination: url.path, folder: folder, pdfs: includePDFs, referenceFiles: includeReferenceFiles,
-                   source: source, style: packStyle?.id))
+                   source: source, style: packStyle?.id), in: .share)
+    }
+
+    /// Where copied packs wait to be pasted; cleared at launch, so none outlive the session before.
+    nonisolated private static let shareStaging = FileManager.default.temporaryDirectory
+        .appendingPathComponent("Ibis Share", isDirectory: true)
+
+    nonisolated static func clearShareStaging() { try? FileManager.default.removeItem(at: shareStaging) }
+
+    private func discardStagedPack() {
+        pendingCopy = nil
+        if let stagedPack { try? FileManager.default.removeItem(at: stagedPack) }
+        stagedPack = nil
     }
 
     /// Puts a written pack on the clipboard: the reading list as rich and plain
     /// text, or the pack itself as a file.
-    private func finishCopy(_ copy: (url: URL, text: Bool)) {
+    private func finishCopy(_ copy: PendingCopy) {
+        let pasteboard = NSPasteboard.general
+        // Something copied while the pack was being written is newer: leave it. The pack
+        // stays in the report below, to copy, share or reveal from there.
+        guard pasteboard.changeCount == copy.changeCount else { return }
         guard copy.text else { return copyFile(copy.url.path) }
         // The engine's reading list names (service/share.rs).
         let html = try? String(contentsOf: copy.url.appendingPathComponent("Reading list.html"), encoding: .utf8)
         let plain = try? String(contentsOf: copy.url.appendingPathComponent("Reading list.txt"), encoding: .utf8)
-        let pasteboard = NSPasteboard.general
+        guard html != nil || plain != nil else {
+            messages[.share] = PickerWords.text(.requestFailed)
+            return
+        }
         pasteboard.clearContents()
         var wrote = false
         if let html { wrote = pasteboard.setString(html, forType: .html) }
@@ -656,8 +679,8 @@ final class HomeStore: ObservableObject {
         }
     }
 
-    private func save(name: String, ext: String?, work: @escaping (String) -> HomeWork) {
-        chooseSaveDestination(name: name, ext: ext) { [weak self] url in self?.run(work(url.path)) }
+    private func save(name: String, ext: String?, in section: HomeSection? = nil, work: @escaping (String) -> HomeWork) {
+        chooseSaveDestination(name: name, ext: ext) { [weak self] url in self?.run(work(url.path), in: section) }
     }
 
     private func chooseSaveDestination(name: String, ext: String?, save: @escaping (URL) -> Void) {
