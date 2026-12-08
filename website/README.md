@@ -137,6 +137,9 @@ client IP addresses as well as aggregate statistics.
    longer text, centre it, and restore natural sizing on return or pointer leave.
 7. Show real Ibis output only, with Copy on every command. Present one app,
    Ibis; say plainly what is coming instead of naming release channels.
+   Examples, screenshots and clips use real, well-known published works (such
+   as Watson and Crick 1953), never invented references or a private library.
+   Pictures and clips come from the real app in real use, not mockups.
 8. A PR that changes the app's picker updates the demo in the same PR, using
    the shared app tokens scoped by the build and `demo.css`.
 9. Keep controls visually slim on touch screens; invisible hit areas provide
@@ -150,7 +153,7 @@ client IP addresses as well as aggregate statistics.
     unmatched citations leave an empty insertion point. Follow sentences with paragraph spacing.
 11. [Nothing jumps](../docs/design.md#principles): changing regions keep their size; only changed content animates, briefly, in place.
 
-The interactive demo keeps the app's bundled sample references and changes only
+The interactive demo uses the three works in `fixtures/website/references.bib` and changes only
 its own page; it never reads a visitor's library or clipboard. Search, combine,
 copy, paste and close/reopen stay keyboard accessible. Without JavaScript the
 picker illustration and the rest of each page remain visible.
@@ -190,7 +193,9 @@ changes, update its row in the same PR. Home links its integration rows to
 these anchors.
 
 `content/terminal.txt` contains real plain-output CLI transcripts using
-`fixtures/website/sample.bib`. Successful output is stdout; refusals are stderr.
+`fixtures/website/references.bib`. Successful output is stdout; refusals are stderr.
+`fixtures/website/sample.bib` is a different file: the invented sample library
+the native apps bundle for practice and their tests.
 `content/writing-apps.json` holds the four real citation outputs in the writing
 example. The CLI regression test runs the transcript commands and verifies these
 outputs against that fixture, so an output change requires updating the site:

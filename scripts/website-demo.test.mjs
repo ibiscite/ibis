@@ -35,7 +35,7 @@ function demoPage(platform) {
   figure.dataset = labels;
   placeholder.className = "picker-panel";
   figure.append(placeholder);
-  const sentence = element("span"); sentence.textContent = "Invented sentence"; result.append(sentence);
+  const sentence = element("span"); sentence.textContent = "Sample sentence"; result.append(sentence);
   figure.closest = selector => selector === "section" ? section : list;
   const document = { ...element("document"), documentElement: { dataset: { platform } }, createElement: element,
     createElementNS: (_namespace, tag) => element(tag), querySelector: selector => selector === "[data-picker]" ? figure : result };
@@ -63,7 +63,7 @@ for (const [platform, addCaps, copyCaps] of [
     }
   };
   check("Add"); add.handlers.click(); check("Remove"); add.handlers.click(); check("Add");
-  input.value = "no invented reference matches"; input.handlers.input(); check("Add");
+  input.value = "no sample reference matches"; input.handlers.input(); check("Add");
   assert.equal(add.disabled, true); assert.equal(copy.disabled, true);
   const escape = { key: "Escape", ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, target: input, preventDefault() {} };
   for (let step = 0; step < 3; step++) panel.handlers.keydown(escape);
@@ -95,25 +95,25 @@ test("copy confirms once in the shelf and paste keeps the copied value through l
   assert.equal(capsule.textContent, "Copied");
   assert.equal(capsule.attrs["aria-hidden"], "true");
   assert.equal(announce.attrs.role, "status");
-  assert.equal(announce.textContent, "Copied [@vale2024lanterns]");
-  input.value = "clouds"; input.handlers.input();
+  assert.equal(announce.textContent, "Copied [@watson1953molecular]");
+  input.value = "species"; input.handlers.input();
   const format = panel.querySelector("select"); format.value = "cite"; format.handlers.change();
   assert.equal(capsule.textContent, "");
-  assert.equal(panel.querySelector("code").textContent, "\\cite{fen2023clouds}");
-  assert.equal(announce.textContent, "Copied [@vale2024lanterns]");
-  input.value = "no invented reference matches"; input.handlers.input();
+  assert.equal(panel.querySelector("code").textContent, "\\cite{darwin1859origin}");
+  assert.equal(announce.textContent, "Copied [@watson1953molecular]");
+  input.value = "no sample reference matches"; input.handlers.input();
   assert.equal(copy.disabled, true); copy.handlers.click(); check();
   assert.deepEqual(feedback(), { copies: 1, pastes: 0 });
   result.querySelector("button").handlers.click();
   assert.deepEqual(feedback(), { copies: 1, pastes: 1 });
-  assert.equal(result.textContent, "Invented sentence [@vale2024lanterns].");
-  assert.equal(announce.textContent, "Pasted [@vale2024lanterns]");
+  assert.equal(result.textContent, "Sample sentence [@watson1953molecular].");
+  assert.equal(announce.textContent, "Pasted [@watson1953molecular]");
   const escape = { key: "Escape", ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, target: input, preventDefault() {} };
   for (let step = 0; step < 3; step++) panel.handlers.keydown(escape);
   assert.equal(panel.hidden, true);
   picker.open(); check(); assert.equal(input.focused, true); assert.equal(input.selected, true);
   assert.equal(panel.hidden, false);
-  assert.equal(result.textContent, "Invented sentence [@vale2024lanterns].");
+  assert.equal(result.textContent, "Sample sentence [@watson1953molecular].");
 });
 
 test("website rows show plain titles and accessible reference details", () => {
@@ -138,13 +138,13 @@ test("changing format updates the shelf and Copy label for one or several refere
   const second = panel.querySelectorAll(".pick")[1];
   second.handlers.click({ target: { closest: () => true } });
   select.value = "cite"; select.handlers.change();
-  assert.equal(panel.querySelector("code").textContent, "\\cite{vale2024lanterns,fen2023clouds}");
+  assert.equal(panel.querySelector("code").textContent, "\\cite{watson1953molecular,darwin1859origin}");
   assert.equal(copy.attrs["aria-label"], "Copy 2 as \\cite");
 });
 
 test("Escape clears search then closes; reopening keeps the citation shelf available", () => {
   const { input, panel, picker } = demoPage("macos");
-  input.value = "clouds"; input.handlers.input();
+  input.value = "species"; input.handlers.input();
   const escape = { key: "Escape", ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, target: input, preventDefault() {} };
   panel.handlers.keydown(escape);
   assert.equal(input.value, "");
@@ -152,16 +152,16 @@ test("Escape clears search then closes; reopening keeps the citation shelf avail
   panel.handlers.keydown(escape); assert.equal(panel.hidden, true);
   picker.open();
   assert.equal(panel.querySelector(".picker-shelf").hidden, false);
-  assert.equal(panel.querySelector("code").textContent, "[@vale2024lanterns]");
+  assert.equal(panel.querySelector("code").textContent, "[@watson1953molecular]");
 });
 
 test("key demo searches fields, selects and combines known samples in order", () => {
   const demo = createDemo();
-  assert.equal(demo.output(), "[@vale2024lanterns]");
-  demo.setQuery("vale landscapes 2024");
+  assert.equal(demo.output(), "[@watson1953molecular]");
+  demo.setQuery("watson nature 1953");
   assert.equal(demo.found().length, 1);
-  demo.add("fen2023clouds"); demo.add("vale2024lanterns"); demo.add("unknown");
-  for (const [format, expected] of Object.entries({ pandoc: "[@fen2023clouds; @vale2024lanterns]", cite: "\\cite{fen2023clouds,vale2024lanterns}", autocite: "\\autocites{fen2023clouds}{vale2024lanterns}", parencite: "\\parencites{fen2023clouds}{vale2024lanterns}", textcite: "\\textcites{fen2023clouds}{vale2024lanterns}", typst: "@fen2023clouds @vale2024lanterns", keys: "fen2023clouds, vale2024lanterns" })) {
+  demo.add("darwin1859origin"); demo.add("watson1953molecular"); demo.add("unknown");
+  for (const [format, expected] of Object.entries({ pandoc: "[@darwin1859origin; @watson1953molecular]", cite: "\\cite{darwin1859origin,watson1953molecular}", autocite: "\\autocites{darwin1859origin}{watson1953molecular}", parencite: "\\parencites{darwin1859origin}{watson1953molecular}", textcite: "\\textcites{darwin1859origin}{watson1953molecular}", typst: "@darwin1859origin @watson1953molecular", keys: "darwin1859origin, watson1953molecular" })) {
     demo.state.format = format; assert.equal(demo.output(), expected, format);
   }
 });
@@ -170,44 +170,44 @@ test("empty and no-match searches preserve a prepared citation; no selection ref
   const demo = createDemo();
   demo.setQuery("");
   assert.equal(demo.found().length, 3);
-  demo.add("vale2024lanterns");
-  demo.setQuery("no invented reference matches this");
+  demo.add("watson1953molecular");
+  demo.setQuery("no sample reference matches this");
   assert.deepEqual(demo.found(), []);
-  assert.equal(demo.output(), "[@vale2024lanterns]");
+  assert.equal(demo.output(), "[@watson1953molecular]");
   assert.equal(demo.copy(), true);
-  demo.add("vale2024lanterns");
+  demo.add("watson1953molecular");
   assert.equal(demo.output(), "");
   assert.equal(demo.copy(), false);
-  assert.equal(demo.state.copied, "[@vale2024lanterns]");
+  assert.equal(demo.state.copied, "[@watson1953molecular]");
 });
 
 test("copied receipt survives later edits and failed copy; paste uses that receipt", () => {
   const demo = createDemo();
   assert.equal(demo.copy(), true);
-  demo.setQuery("clouds"); demo.state.format = "cite";
-  demo.paste(); assert.equal(demo.state.pasted, "[@vale2024lanterns]");
+  demo.setQuery("species"); demo.state.format = "cite";
+  demo.paste(); assert.equal(demo.state.pasted, "[@watson1953molecular]");
   assert.equal(demo.copy(), true);
-  assert.equal(demo.state.pasted, "[@vale2024lanterns]");
-  demo.paste(); assert.equal(demo.state.pasted, "\\cite{fen2023clouds}");
+  assert.equal(demo.state.pasted, "[@watson1953molecular]");
+  demo.paste(); assert.equal(demo.state.pasted, "\\cite{darwin1859origin}");
   demo.setQuery("not present ".repeat(10000));
   assert.equal(demo.copy(), false);
-  demo.paste(); assert.equal(demo.state.pasted, "\\cite{fen2023clouds}");
+  demo.paste(); assert.equal(demo.state.pasted, "\\cite{darwin1859origin}");
 });
 
 test("close and reopen preserves choices; reload starts the same practice task afresh", () => {
-  const demo = createDemo(); demo.add("vale2024lanterns"); demo.copy();
+  const demo = createDemo(); demo.add("watson1953molecular"); demo.copy();
   demo.back(); demo.back(); demo.back();
   assert.equal(demo.state.open, false);
   demo.state.open = true;
-  assert.deepEqual(demo.state.added, ["vale2024lanterns"]);
-  assert.equal(demo.state.copied, "[@vale2024lanterns]");
+  assert.deepEqual(demo.state.added, ["watson1953molecular"]);
+  assert.equal(demo.state.copied, "[@watson1953molecular]");
   demo.state.format = "unknown";
   assert.equal(demo.copy(), false);
-  assert.equal(demo.state.copied, "[@vale2024lanterns]");
+  assert.equal(demo.state.copied, "[@watson1953molecular]");
   const reloaded = createDemo();
   assert.equal(reloaded.state.query, "");
   assert.deepEqual(reloaded.state.added, []);
   assert.equal(reloaded.state.copied, null);
   assert.equal(reloaded.state.pasted, null);
-  assert.equal(reloaded.output(), "[@vale2024lanterns]");
+  assert.equal(reloaded.output(), "[@watson1953molecular]");
 });

@@ -158,7 +158,7 @@ final class ContractFixtureTests: XCTestCase {
         XCTAssertEqual(delivered.plan.action, .copy)
         let receipt = try reply(PickerDeliveryReceiptMethod.self, "picker-delivery-receipt.json")
         XCTAssertEqual(receipt.effect, .pasteSent)
-        XCTAssertEqual(receipt.text, "Paste sent to Invented Writer.")
+        XCTAssertEqual(receipt.text, "Paste sent to \u{2068}Invented Writer\u{2069}.")
         let after = try reply(PickerActMethod.self, "picker-deliver.json", turn: 1)
         XCTAssertEqual(after.citation.count, 1)
         let practice = try reply(PickerPracticeMethod.self, "picker-practice.complete.json")

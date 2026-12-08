@@ -234,7 +234,7 @@ final class StatusItemMenuTests: XCTestCase {
         XCTAssertEqual(reload.keyEquivalent, "r")
         XCTAssertEqual(reload.keyEquivalentModifierMask, .command)
         let open = try XCTUnwrap(command(.openLibrary(selection)))
-        XCTAssertEqual(open.title, "Open \(fixture.library.lastPathComponent)")
+        XCTAssertEqual(open.title, "Open \u{2068}\(fixture.library.lastPathComponent)\u{2069}")
         XCTAssertEqual(command(.recover(.choose))?.title, "Switch Library…")
         perform(open)
         XCTAssertEqual(actions, [.openLibrary(selection)])

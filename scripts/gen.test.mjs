@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { derived, WINDOWS_PICKER_WORDS } from "./gen.mjs";
+import { derived, escapeDirectionMarks, WINDOWS_PICKER_WORDS } from "./gen.mjs";
 import { OUTPUTS } from "./generated-paths.mjs";
 
 function writeNativeInputs(folder, macWords = {}, windowsWords = {}) {
@@ -257,4 +257,12 @@ test("the Mac app offers exactly the engine's languages", () => {
   const list = plist.match(/<key>CFBundleLocalizations<\/key>\s*<array>([\s\S]*?)<\/array>/)?.[1] ?? "";
   const offered = [...list.matchAll(/<string>([^<]+)<\/string>/g)].map((match) => match[1]);
   assert.deepEqual(offered.sort(), find(schema).map(appleLocalization).sort());
+});
+
+test("generated source shows invisible direction marks as escapes", () => {
+  const marked = "‎.bib ⁨Vale⁩ ؜";
+  assert.equal(escapeDirectionMarks("Words.swift", marked), "\\u{200e}.bib \\u{2068}Vale\\u{2069} \\u{061c}");
+  assert.equal(escapeDirectionMarks("Words.g.cs", marked), "\\u200e.bib \\u2068Vale\\u2069 \\u061c");
+  assert.equal(escapeDirectionMarks("main.js", marked), "\\u200e.bib \\u2068Vale\\u2069 \\u061c");
+  assert.equal(escapeDirectionMarks("notes.md", marked), marked);
 });

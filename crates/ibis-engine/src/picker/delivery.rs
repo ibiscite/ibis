@@ -329,11 +329,7 @@ pub(super) fn deliver(
         let guard = checked.check(engine)?;
         let content = bibliography.map_or_else(
             || guard.content(),
-            |entry| ClipboardContent {
-                text: &entry.content.text,
-                html: entry.html.as_deref(),
-                rtf: entry.rtf.as_deref(),
-            },
+            |entry| ClipboardContent::new(&entry.content.text, entry.html.as_deref(), entry.rtf.as_deref()),
         );
         let enabled = saved.is_some_and(|settings| settings.portable.paste());
         let mut lease = None;

@@ -45,14 +45,14 @@ test("home offers a download, working picker illustration, four writing apps and
   assert.ok(html.includes(`<h1>${brand.words.tagline}</h1>`));
   assert.match(html, /href="\/get\/" data-get[^>]*>Get the early preview<\/a>/);
   assert.match(html, /data-picker/);
-  assert.match(html, /Lantern gardens and the rhythm of imaginary cities/);
+  assert.match(html, /Molecular Structure of Nucleic Acids: A Structure for Deoxyribose Nucleic Acid/);
   assert.match(html, /Copy as Pandoc/);
   assert.match(html, /Sample references · 3/);
   const picker = html.match(/<figure class="picker"[\s\S]*?<\/figure>/)[0];
   assert.deepEqual([...picker.matchAll(/<strong>([^<]+)<\/strong>/g)].map(m => m[1]),
-    ["Lantern gardens and the rhythm of imaginary cities", "A field guide to clockwork clouds", "Mapping the quiet islands of an invented sea"]);
+    ["Molecular Structure of Nucleic Acids: A Structure for Deoxyribose Nucleic Acid", "On the Origin of Species by Means of Natural Selection", "Attention Is All You Need"]);
   assert.match(picker, /Recently added/);
-  assert.match(picker, /Made-up references\. Nothing leaves this page\./);
+  assert.match(picker, /Sample references\. Nothing leaves this page\./);
   assert.match(picker, /More/);
   const apps = JSON.parse(await read("content/writing-apps.json"));
   const tabs = [...html.matchAll(/<button\b[^>]*role="tab"[^>]*>([^<]+)<\/button>/g)];
@@ -210,7 +210,7 @@ test("assistant chips offer exactly one action, starting with a copyable setup p
     assert.equal(anchor === "", app === "any");
     if (anchor) assert.ok(anchors(guide).has(anchor.slice(1)), `${app} guide anchor resolves offline`);
   }
-  for (const copy of ["@agents", "Your library, in your AI assistant", "Find references and format citations from the libraries you choose.", "Try asking", "“Find the lantern gardens paper in my library and cite it as Pandoc.”", "Paste into your assistant", "AI apps can search, cite, and add new references to the libraries you choose. Your AI provider’s privacy policy applies."]) assert.ok(text(html).includes(copy), copy);
+  for (const copy of ["@agents", "Your library, in your AI assistant", "Find references and format citations from the libraries you choose.", "Try asking", "“Find Watson and Crick’s DNA paper in my library and cite it as Pandoc.”", "Paste into your assistant", "AI apps can search, cite, and add new references to the libraries you choose. Your AI provider’s privacy policy applies."]) assert.ok(text(html).includes(copy), copy);
   assert.match(html, /href="\/cli\/#install"/);
   assert.match(text(html), /Install ibis first/);
   assert.match(html, /href="https:\/\/github.com\/ibiscite\/ibis\/blob\/main\/GUIDE.md" data-agent-guide>Setup guide/);
