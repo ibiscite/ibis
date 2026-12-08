@@ -239,12 +239,16 @@ impl Work {
     pub(super) fn share(
         &self,
         source: HomePackSource,
-        pdfs: bool,
-        destination: Option<String>,
-        selected_style: Option<String>,
-        folder: bool,
+        choice: ShareChoice,
         saved: &settings::Settings,
     ) -> Result<HomeResult, String> {
+        let ShareChoice {
+            pdfs,
+            reference_files,
+            destination,
+            style: selected_style,
+            folder,
+        } = choice;
         self.phase("home-packing")?;
         let (items, document) = match source {
             HomePackSource::Draft {} => {
@@ -273,6 +277,7 @@ impl Work {
                     items,
                     document,
                     pdfs,
+                    reference_files,
                     style: Some(selected_style.unwrap_or_else(|| style(saved))),
                     output_locale: saved.portable.citation_locale.clone(),
                     folder,
@@ -345,4 +350,13 @@ fn is_bibtex(path: &str) -> bool {
         .extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| ext.eq_ignore_ascii_case("bib"))
+}
+
+/// What a Share pack holds and where it goes, as the request asked.
+pub(super) struct ShareChoice {
+    pub pdfs: bool,
+    pub reference_files: bool,
+    pub destination: Option<String>,
+    pub style: Option<String>,
+    pub folder: bool,
 }

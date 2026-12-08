@@ -1339,6 +1339,10 @@ struct HomeWords: Codable, Hashable, Sendable {
     let citationStyle: String
     let citations: String
     let copyBibliography: String
+    let copyFile: String
+    let copyHintFiles: String
+    let copyHintText: String
+    let copyPack: String
     let currentDraft: String
     let defaultStyle: String
     let documents: String
@@ -1352,18 +1356,22 @@ struct HomeWords: Codable, Hashable, Sendable {
     let exportReferences: String
     let exportRis: String
     let exportText: String
+    let fileCopied: String
     let finishDocument: String
     let finishedSuffix: String
     let includePdfs: String
+    let includeReferenceFiles: String
     let library: String
+    let listCopied: String
     let needsAttention: String
     let noCitations: String
     let openDocument: String
     let openReference: String
     let packFolder: String
     let packFormat: String
+    let packReferences: String
+    let packZip: String
     let pasteToAdd: String
-    let previewPack: String
     let readingList: String
     let recopy: String
     let referenceInput: String
@@ -1397,6 +1405,10 @@ struct HomeWords: Codable, Hashable, Sendable {
         case citationStyle = "citation_style"
         case citations = "citations"
         case copyBibliography = "copy_bibliography"
+        case copyFile = "copy_file"
+        case copyHintFiles = "copy_hint_files"
+        case copyHintText = "copy_hint_text"
+        case copyPack = "copy_pack"
         case currentDraft = "current_draft"
         case defaultStyle = "default_style"
         case documents = "documents"
@@ -1410,18 +1422,22 @@ struct HomeWords: Codable, Hashable, Sendable {
         case exportReferences = "export_references"
         case exportRis = "export_ris"
         case exportText = "export_text"
+        case fileCopied = "file_copied"
         case finishDocument = "finish_document"
         case finishedSuffix = "finished_suffix"
         case includePdfs = "include_pdfs"
+        case includeReferenceFiles = "include_reference_files"
         case library = "library"
+        case listCopied = "list_copied"
         case needsAttention = "needs_attention"
         case noCitations = "no_citations"
         case openDocument = "open_document"
         case openReference = "open_reference"
         case packFolder = "pack_folder"
         case packFormat = "pack_format"
+        case packReferences = "pack_references"
+        case packZip = "pack_zip"
         case pasteToAdd = "paste_to_add"
-        case previewPack = "preview_pack"
         case readingList = "reading_list"
         case recopy = "recopy"
         case referenceInput = "reference_input"
@@ -1452,7 +1468,7 @@ enum HomeWork: Codable, Hashable, Sendable {
     case reviewBibliography(items: [ItemRef], style: String?)
     case openReference(item: ItemRef)
     case exportReferences(destination: String, format: HomeExportFormat, items: [ItemRef])
-    case share(destination: String?, folder: Bool?, pdfs: Bool, source: HomePackSource, style: String?)
+    case share(destination: String?, folder: Bool?, pdfs: Bool, referenceFiles: Bool?, source: HomePackSource, style: String?)
     case archiveLink(url: String)
     case startReferences(destination: String)
 
@@ -1467,6 +1483,7 @@ enum HomeWork: Codable, Hashable, Sendable {
         case item = "item"
         case folder = "folder"
         case pdfs = "pdfs"
+        case referenceFiles = "reference_files"
         case source = "source"
         case url = "url"
     }
@@ -1485,7 +1502,7 @@ enum HomeWork: Codable, Hashable, Sendable {
         case "review-bibliography": self = .reviewBibliography(items: try container.decode([ItemRef].self, forKey: .items), style: try container.decodeIfPresent(String.self, forKey: .style))
         case "open-reference": self = .openReference(item: try container.decode(ItemRef.self, forKey: .item))
         case "export-references": self = .exportReferences(destination: try container.decode(String.self, forKey: .destination), format: try container.decode(HomeExportFormat.self, forKey: .format), items: try container.decode([ItemRef].self, forKey: .items))
-        case "share": self = .share(destination: try container.decodeIfPresent(String.self, forKey: .destination), folder: try container.decodeIfPresent(Bool.self, forKey: .folder), pdfs: try container.decode(Bool.self, forKey: .pdfs), source: try container.decode(HomePackSource.self, forKey: .source), style: try container.decodeIfPresent(String.self, forKey: .style))
+        case "share": self = .share(destination: try container.decodeIfPresent(String.self, forKey: .destination), folder: try container.decodeIfPresent(Bool.self, forKey: .folder), pdfs: try container.decode(Bool.self, forKey: .pdfs), referenceFiles: try container.decodeIfPresent(Bool.self, forKey: .referenceFiles), source: try container.decode(HomePackSource.self, forKey: .source), style: try container.decodeIfPresent(String.self, forKey: .style))
         case "archive-link": self = .archiveLink(url: try container.decode(String.self, forKey: .url))
         case "start-references": self = .startReferences(destination: try container.decode(String.self, forKey: .destination))
         default: throw DecodingError.dataCorruptedError(forKey: .action, in: container, debugDescription: "Unknown HomeWork")
@@ -1534,11 +1551,12 @@ enum HomeWork: Codable, Hashable, Sendable {
             try container.encode(destination, forKey: .destination)
             try container.encode(format, forKey: .format)
             try container.encode(items, forKey: .items)
-        case let .share(destination, folder, pdfs, source, style):
+        case let .share(destination, folder, pdfs, referenceFiles, source, style):
             try container.encode("share", forKey: .action)
             try container.encodeIfPresent(destination, forKey: .destination)
             try container.encodeIfPresent(folder, forKey: .folder)
             try container.encode(pdfs, forKey: .pdfs)
+            try container.encodeIfPresent(referenceFiles, forKey: .referenceFiles)
             try container.encode(source, forKey: .source)
             try container.encodeIfPresent(style, forKey: .style)
         case let .archiveLink(url):
