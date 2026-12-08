@@ -29,7 +29,10 @@ fn obsidian_plugin_searches_and_inserts_a_citation() {
         "{report}\n{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(report.lines().any(|line| line == "# pass 30"), "{report}");
+    // Every test ran: none was skipped for want of the command.
+    for line in ["# fail 0", "# skipped 0", "# todo 0"] {
+        assert!(report.lines().any(|seen| seen == line), "{report}");
+    }
 }
 
 /// Runs `ibis obsidian ARGS --json` against an invented Obsidian profile.

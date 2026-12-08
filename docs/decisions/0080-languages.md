@@ -41,10 +41,14 @@ the other languages.
 3. **Machine-drafted until reviewed.** A drafted language ships, and its
    Settings row names it as a machine translation. Once a person fluent in
    the language reviews it, its state becomes `reviewed`. Each translation
-   records the English it was made from. The locale check lists messages whose
-   English has changed since, so they are redrafted or reviewed and never left
-   silently stale. A change of meaning takes a new message id, as Mozilla
-   asks of its own strings.
+   records the English it was made from, as a fingerprint per message in
+   `locales/<tag>.from.json`. `node scripts/translations.mjs stale` lists
+   messages whose English has changed since, so they are redrafted or
+   reviewed and never left silently stale; `record` notes the English a
+   message follows once it is. A stale message is never a failure, so
+   English changes freely. A change of meaning takes a new message id, as
+   Mozilla asks of its own strings. A catalogue in `locales/` that is not
+   yet in the list is a draft: tests check it, and builds leave it out.
 4. **Translations follow the source exactly.** A test refuses a translation
    that has:
    - a message English lacks;

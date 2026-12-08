@@ -156,7 +156,8 @@ last good snapshot.
 ## Updates
 
 The Mac Nightly verifies its Sparkle appcast and archive against its embedded
-public key. Published packages carry build provenance attestations, verified before publishing and verifiable by
+public key. The appcast reaches it through ibiscite.org from a repository
+branch, so neither host is trusted. Published packages carry build provenance attestations, verified before publishing and verifiable by
 anyone ([RELEASING.md](../GUIDE.md#release), which also covers the keys).
 The installed update can be exercised on a disposable Mac using an
 installed native Mac build to the next over loopback HTTPS on a discarded

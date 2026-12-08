@@ -52,6 +52,16 @@ profile. The channel sets only the version and the update feed, so installing
 one replaces the other. This replaces the separate stable and Nightly names,
 identifiers and settings above for the Mac.
 
+2026-12-08: the rolling `nightly` release became immutable and can no longer
+change. Each Nightly is now its own immutable prerelease, tagged
+`nightly-YYYYMMDDHHMMSS` and never Latest. The Mac reads its signed Sparkle feed
+at `https://ibiscite.org/updates/nightly/appcast-arm64.xml`, which redirects to
+the `updates` branch. The release workflow commits a newer feed there only
+after its release is published. Sparkle verifies the feed and the archive, so
+neither host is trusted, and the address can move without a reinstall. Copies
+installed from the old `nightly` release cannot update: replace them once with
+the newest Nightly. Old Nightlies stay published.
+
 **Amended** 2026-11-30 by [0071](0071-native-consolidation.md).
 
 The Tauri-specific rules ended with [the removal of the app](https://github.com/ibiscite/ibis/issues/2510).
