@@ -1153,6 +1153,9 @@ pub struct PickerState {
     pub row_effect: Option<PickerRowEffect>,
     pub resumed: Option<String>,
     pub count_label: Option<String>,
+    /// How many references the citation holds, in words, once it holds more
+    /// than one: worded by the engine, which knows each language's plurals.
+    pub added_label: Option<String>,
     pub highlight: Option<ItemRef>,
     pub zotero_highlight: Option<PickerHighlight>,
     /// The opening started a highlight read that can appear in a later state.

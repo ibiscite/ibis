@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -39,7 +38,7 @@ public sealed partial class PickerWindow
         ReferencesButton.Visibility = added > 1 ? Visibility.Visible : Visibility.Collapsed;
         if (added > 1)
         {
-            string label = SettingsDeclaration.Text("referenceCount", added.ToString(CultureInfo.CurrentCulture));
+            string label = state?.AddedLabel ?? "";
             ReferencesLabel.Text = label;
             AutomationProperties.SetName(ReferencesButton, label);
         }

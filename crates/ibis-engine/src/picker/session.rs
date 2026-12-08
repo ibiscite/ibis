@@ -1871,12 +1871,17 @@ impl PickerSession {
         screen.sections = sections;
         screen.preview = (can_deliver && screen.show_action_row).then_some(preview).flatten();
         screen.notice = if palette.is_some() { None } else { notice };
+        let added = entries.iter().filter(|entry| entry.added).count();
+        let added_label = (added > 1)
+            .then(|| crate::catalogue::count_in(language, "picker-native-reference-count", added))
+            .flatten();
         PickerState {
             revision: self.revision,
             query: self.query.clone(),
             screen,
             resumed: self.resumed.clone(),
             count_label,
+            added_label,
             highlight,
             zotero_highlight: self.highlight_card.as_ref().map(|card| card.shown.clone()),
             zotero_highlight_pending: self.highlight_read.is_some(),

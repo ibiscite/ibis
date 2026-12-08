@@ -178,7 +178,6 @@ enum PickerWord {
     case recentPickerCitations
     case recentlyAdded
     case recordShortcut
-    case referenceCount
     case references
     case reload
     case rememberedFormat
@@ -976,7 +975,6 @@ enum PickerWords {
             .recentPickerCitations: "Recent Citations",
             .recentlyAdded: "Recently added",
             .recordShortcut: "Type a shortcut…",
-            .referenceCount: "{IBIS_VALUE} chosen",
             .references: "References",
             .reload: "Reload Library",
             .rememberedFormat: "Remembered for this app: {IBIS_VALUE}",
