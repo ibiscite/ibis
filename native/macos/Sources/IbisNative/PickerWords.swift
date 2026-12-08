@@ -803,7 +803,7 @@ enum PickerWords {
     static let language = negotiate(Locale.preferredLanguages)
 
     /// Whether the interface language runs right to left.
-    static let rightToLeft = ([] as Set<Language>).contains(language)
+    static let rightToLeft = ibis_native_pseudo_right_to_left() || ([] as Set<Language>).contains(language)
 
     /// Lays AppKit and SwiftUI out in the interface language's direction,
     /// whatever the system's language: call it before NSApplication starts.
@@ -841,7 +841,7 @@ enum PickerWords {
     /// The template in the pseudo-language that is on, placeholders kept.
     static func pseudo(_ template: String) -> String {
         guard pseudoOn, !template.isEmpty else { return template }
-        var bytes = [UInt8](repeating: 0, count: template.utf8.count * 6 + 16)
+        var bytes = [UInt8](repeating: 0, count: template.utf8.count * 8 + 16)
         let length = withUtf8(template) { ibis_native_pseudo($0, &bytes, bytes.count) }
         return length == 0 ? template : String(decoding: bytes.prefix(length), as: UTF8.self)
     }

@@ -98,6 +98,13 @@ pub extern "C" fn ibis_native_pseudo_on() -> bool {
     pseudo().is_some()
 }
 
+/// Whether the pseudo-language that is on runs right to left (`ar-XB`), so
+/// the shell mirrors as it would for Arabic.
+#[unsafe(no_mangle)]
+pub extern "C" fn ibis_native_pseudo_right_to_left() -> bool {
+    pseudo().is_some_and(|pseudo| pseudo.direction() == ibis_core::contract::Direction::RightToLeft)
+}
+
 /// A shell word in the pseudo-language that is on, with its placeholders
 /// kept. Its length, copied into `out`, or 0 when none is on, the text does
 /// not read or the result does not fit.

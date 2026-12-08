@@ -8,7 +8,14 @@
 //! would clip in German or Russian. It is never a [`crate::contract::Language`]
 //! and never ships: the engine and the shells turn it on from [`VARIABLE`]
 //! in debug builds alone.
+//!
+//! `ar-XB` ("mirrored") keeps the English words but sets each one right to
+//! left, as Android does, and turns the whole interface right to left. A
+//! screen that does not mirror, or a word that reads forwards, is one a real
+//! right-to-left language would break.
 use std::borrow::Cow;
+
+use crate::contract::Direction;
 
 /// The environment variable that turns a pseudo-language on, set to its tag.
 pub const VARIABLE: &str = "IBIS_PSEUDO_LANGUAGE";
@@ -18,16 +25,35 @@ pub const VARIABLE: &str = "IBIS_PSEUDO_LANGUAGE";
 pub enum Pseudo {
     /// `en-XA`: accented and longer.
     Accented,
+    /// `ar-XB`: every word set right to left, in a right-to-left interface.
+    Mirrored,
 }
 
 impl Pseudo {
     /// Every pseudo-language.
-    pub const ALL: [Self; 1] = [Self::Accented];
+    pub const ALL: [Self; 2] = [Self::Accented, Self::Mirrored];
 
     /// Its tag, the value [`VARIABLE`] takes.
     pub const fn tag(self) -> &'static str {
         match self {
             Self::Accented => "en-XA",
+            Self::Mirrored => "ar-XB",
+        }
+    }
+
+    /// Which way the interface runs in this pseudo-language.
+    pub const fn direction(self) -> Direction {
+        match self {
+            Self::Accented => Direction::LeftToRight,
+            Self::Mirrored => Direction::RightToLeft,
+        }
+    }
+
+    /// Its rewrite of pattern text, for a Fluent bundle's transform.
+    pub fn transform(self) -> fn(&str) -> Cow<'_, str> {
+        match self {
+            Self::Accented => accented,
+            Self::Mirrored => mirrored,
         }
     }
 
@@ -41,18 +67,19 @@ impl Pseudo {
     /// This text in the pseudo-language. Placeholders in braces, such as a
     /// shell table's `{IBIS_VALUE}`, are kept as they are.
     pub fn apply(self, text: &str) -> String {
+        let rewrite = self.transform();
         let mut out = String::with_capacity(text.len() * 2);
         let mut rest = text;
         while let Some(open) = rest.find('{') {
-            out.push_str(&accented(&rest[..open]));
+            out.push_str(&rewrite(&rest[..open]));
             let Some(close) = rest[open..].find('}') else {
-                out.push_str(&accented(&rest[open..]));
+                out.push_str(&rewrite(&rest[open..]));
                 return out;
             };
             out.push_str(&rest[open..=open + close]);
             rest = &rest[open + close + 1..];
         }
-        out.push_str(&accented(rest));
+        out.push_str(&rewrite(rest));
         out
     }
 }
@@ -91,6 +118,39 @@ pub fn accented(text: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
+/// Right-to-left mark, right-to-left override and pop directional
+/// formatting: what Android's `ar-XB` puts around each word.
+const RLM: char = '\u{200F}';
+const RLO: char = '\u{202E}';
+const PDF: char = '\u{202C}';
+
+/// Pattern text in `ar-XB`: each word overridden to run right to left, so
+/// "Cite" shows as "etiC", with spaces and placeables left as they are.
+pub fn mirrored(text: &str) -> Cow<'_, str> {
+    if text.chars().all(char::is_whitespace) {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len() * 3);
+    let mut in_word = false;
+    for character in text.chars() {
+        let space = character.is_whitespace();
+        if !space && !in_word {
+            out.push(RLM);
+            out.push(RLO);
+        } else if space && in_word {
+            out.push(PDF);
+            out.push(RLM);
+        }
+        in_word = !space;
+        out.push(character);
+    }
+    if in_word {
+        out.push(PDF);
+        out.push(RLM);
+    }
+    Cow::Owned(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,7 +174,34 @@ mod tests {
     }
 
     #[test]
+    fn mirrored_english_overrides_each_word_and_keeps_spaces_and_placeholders() {
+        let word = |text: &str| format!("{RLM}{RLO}{text}{PDF}{RLM}");
+        assert_eq!(
+            Pseudo::Mirrored.apply("Cite a source"),
+            [word("Cite"), word("a"), word("source")].join(" ")
+        );
+        assert_eq!(
+            Pseudo::Mirrored.apply("{IBIS_VALUE} of {IBIS_VALUE_2}"),
+            format!("{{IBIS_VALUE}} {} {{IBIS_VALUE_2}}", word("of"))
+        );
+        assert_eq!(mirrored("  "), "  ");
+        assert_eq!(Pseudo::Mirrored.direction(), Direction::RightToLeft);
+        assert_eq!(Pseudo::Accented.direction(), Direction::LeftToRight);
+    }
+
+    #[test]
+    fn a_rewrite_grows_by_at_most_what_the_mac_buffer_allows() {
+        // PickerWords asks for eight bytes per byte, plus sixteen.
+        for text in ["a", "a b c d e f g h i j", "Ibis", "x y"] {
+            for pseudo in Pseudo::ALL {
+                assert!(pseudo.apply(text).len() <= text.len() * 8 + 16, "{pseudo:?} {text:?}");
+            }
+        }
+    }
+
+    #[test]
     fn the_variable_names_a_pseudo_language_by_tag() {
+        assert_eq!(Pseudo::from_tag("ar-XB"), Some(Pseudo::Mirrored));
         assert_eq!(Pseudo::from_tag("en-XA"), Some(Pseudo::Accented));
         assert_eq!(Pseudo::from_tag(" en-xa\n"), Some(Pseudo::Accented));
         assert_eq!(Pseudo::from_tag("en-US"), None);
