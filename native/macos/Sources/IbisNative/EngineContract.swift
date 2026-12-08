@@ -2210,7 +2210,7 @@ enum PickerIntent: Encodable, Hashable, Sendable {
     case clearSearch
     case referenceList
     case runPalette(item: ItemRef?)
-    case noticeContext(completedDeliveries: UInt64?, offers: [NoticePrompt])
+    case noticeContext(completedDeliveries: UInt64?, crashReport: UInt64?, offers: [NoticePrompt])
     case inputUsed(action: PickerActionId?, mouse: Bool)
     case presentation(presentation: PickerPresentation)
     case noticeFeedback(feedback: NoticeFeedback, opening: UInt64, prompt: NoticePrompt)
@@ -2236,6 +2236,7 @@ enum PickerIntent: Encodable, Hashable, Sendable {
         case text = "text"
         case confirm = "confirm"
         case completedDeliveries = "completed_deliveries"
+        case crashReport = "crash_report"
         case offers = "offers"
         case mouse = "mouse"
         case presentation = "presentation"
@@ -2333,9 +2334,10 @@ enum PickerIntent: Encodable, Hashable, Sendable {
         case let .runPalette(item):
             try container.encode("run-palette", forKey: .intent)
             try container.encodeIfPresent(item, forKey: .item)
-        case let .noticeContext(completedDeliveries, offers):
+        case let .noticeContext(completedDeliveries, crashReport, offers):
             try container.encode("notice-context", forKey: .intent)
             try container.encodeIfPresent(completedDeliveries, forKey: .completedDeliveries)
+            try container.encodeIfPresent(crashReport, forKey: .crashReport)
             try container.encode(offers, forKey: .offers)
         case let .inputUsed(action, mouse):
             try container.encode("input-used", forKey: .intent)

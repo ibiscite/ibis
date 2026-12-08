@@ -1100,6 +1100,11 @@ pub enum PickerIntent {
         /// Real deliveries observed by this shell. The engine decides when to offer.
         #[serde(default)]
         completed_deliveries: u64,
+        /// When the newest crash report the shell found was written, in
+        /// seconds since 1970. The engine offers it until that report is
+        /// answered or dismissed, and the next crash's report after it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        crash_report: Option<u64>,
     },
     /// A native control or a picker key was used. No action means the search field.
     InputUsed {
@@ -1278,7 +1283,8 @@ pub enum PickerNoticeAction {
 pub enum NoticePrompt {
     OpenAtLogin,
     RestartToUpdate,
-    /// Ibis quit unexpectedly since it last ran; the app offers to copy the report.
+    /// Ibis quit unexpectedly: the shell names the report in `NoticeContext`
+    /// and copies it when this is answered.
     CrashReport,
     ShorthandTip,
     PageTip,

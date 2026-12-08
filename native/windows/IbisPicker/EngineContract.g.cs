@@ -2680,7 +2680,8 @@ public sealed partial record PickerIntentRunPalette(
     [property: JsonPropertyName("item")] ItemRef? Item = null) : PickerIntent;
 public sealed partial record PickerIntentNoticeContext(
     [property: JsonPropertyName("offers"), JsonRequired] NoticePrompt[] Offers,
-    [property: JsonPropertyName("completed_deliveries")] ulong? CompletedDeliveries = null) : PickerIntent;
+    [property: JsonPropertyName("completed_deliveries")] ulong? CompletedDeliveries = null,
+    [property: JsonPropertyName("crash_report")] ulong? CrashReport = null) : PickerIntent;
 public sealed partial record PickerIntentInputUsed(
     [property: JsonPropertyName("mouse"), JsonRequired] bool Mouse,
     [property: JsonPropertyName("action")] PickerActionId? Action = null) : PickerIntent;

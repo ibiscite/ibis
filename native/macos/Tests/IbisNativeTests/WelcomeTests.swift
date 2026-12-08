@@ -56,6 +56,34 @@ final class WelcomeTests: XCTestCase {
         XCTAssertFalse(window.isVisible, "Escape closes the welcome")
     }
 
+    /// Continuing past the paste step answers it, allowed or not: a later paste
+    /// copies without asking macOS again. Going back answers nothing.
+    @MainActor
+    func testContinuingPastThePasteStepKeepsLaterPastesFromAsking() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        var requests = 0
+        let permissions = PermissionHelper(defaults: TestDefaults(), granted: { false }, requestAccess: { requests += 1 })
+        let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
+        let welcome = WelcomeWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(),
+                                    libraries: LibrarySources(), updates: nil,
+                                    chooseLibrary: { _, _ in }, openPicker: {}, tryPractice: {}, tour: {},
+                                    permissions: permissions) { _ in }
+        defer { welcome.close() }
+
+        welcome.showStepForReview(.paste)
+        welcome.showStepForReview(.shortcut)
+        XCTAssertFalse(permissions.asked, "going back is not an answer")
+        welcome.showStepForReview(.paste)
+        welcome.showStepForReview(.office)
+        XCTAssertTrue(permissions.asked)
+        permissions.showAtPaste()
+        XCTAssertEqual(requests, 0, "a paste after Welcome copies and says so")
+    }
+
     /// The shortcut step records in the Welcome window as Settings does.
     @MainActor
     func testTheShortcutStepRecordsEveryKey() async throws {

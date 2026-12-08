@@ -70,8 +70,10 @@ final class PickerStore: ObservableObject {
     private var availableNoticeOffers: [NoticePrompt] = []
     /// A staged update the next picker may offer to restart into.
     private var updateReady = false
-    /// A crash report from since Ibis last ran, offered in the picker until copied or dismissed.
+    /// The newest crash report since Ibis first ran: the engine offers it until it is copied or dismissed.
     private(set) var crashReport: CrashReport?
+    /// Copy Report: true once the report is on the clipboard.
+    var copyCrashReport: (CrashReport) -> Bool = CrashReports.copy
     private var completedNoticeDeliveries: UInt64?
     var performNoticeOffer: ((NoticePrompt) -> Void)?
     /// The reference whose page and details are open in the popover.
@@ -387,6 +389,13 @@ final class PickerStore: ObservableObject {
             if let output = notice.assistantOutput {
                 reviewAssistantOutput(output)
             } else if let prompt = notice.prompt {
+                // A crash report is answered only once it is on the clipboard; until then it stays offered.
+                if prompt == .crashReport {
+                    guard let crashReport, copyCrashReport(crashReport) else {
+                        failure = .action
+                        return
+                    }
+                }
                 send(.noticeFeedback(feedback: .answered, opening: notice.opening, prompt: prompt))
             }
         case nil:
@@ -447,8 +456,8 @@ final class PickerStore: ObservableObject {
         updateNoticeContext()
     }
 
-    /// A new crash report, or none once it is copied: offered quietly in the
-    /// next picker, never as an alert that would take focus from it.
+    /// The newest crash report, offered quietly in the next picker, never as an
+    /// alert that would take focus from it.
     func offerCrashReport(_ report: CrashReport?) {
         guard report != crashReport else { return }
         crashReport = report
@@ -460,8 +469,7 @@ final class PickerStore: ObservableObject {
         let deliveries = completedNoticeDeliveries ?? loginOffer?.completedDeliveries ?? 0
         var offers = availableNoticeOffers
         if updateReady, !offers.contains(.restartToUpdate) { offers.insert(.restartToUpdate, at: 0) }
-        if crashReport != nil, !offers.contains(.crashReport) { offers.append(.crashReport) }
-        send(.noticeContext(completedDeliveries: deliveries, offers: offers))
+        send(.noticeContext(completedDeliveries: deliveries, crashReport: crashReport?.written, offers: offers))
     }
 
     var searchVisible: Bool { screen?.searchPrompt != nil || isOpening && !practicing }

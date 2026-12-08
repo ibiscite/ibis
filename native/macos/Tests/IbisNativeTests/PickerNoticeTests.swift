@@ -167,6 +167,62 @@ final class PickerNoticeTests: XCTestCase {
         XCTAssertNotEqual(store.engineNotice?.prompt, .restartToUpdate)
     }
 
+    /// A crash report is answered only once it is on the clipboard, the answer
+    /// outlasts a relaunch, and the next crash's report is offered again.
+    @MainActor
+    func testACrashReportStaysOfferedUntilCopiedAndTheNextCrashIsOffered() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let first = CrashReport(url: URL(fileURLWithPath: "/invented/IbisNative-first.ips"),
+                                date: Date(timeIntervalSince1970: 1_700_000_000))
+        let next = CrashReport(url: URL(fileURLWithPath: "/invented/IbisNative-next.ips"),
+                               date: first.date.addingTimeInterval(60))
+        var copies: [URL] = []
+        var clipboardWorks = false
+        func launch() -> PickerStore {
+            let store = PickerStore(engine: fixture.client(), file: fixture.library)
+            store.pinnedDestination = ("Invented Writer", IbisPasted)
+            store.copyCrashReport = { copies.append($0.url); return clipboardWorks }
+            return store
+        }
+        func open(_ store: PickerStore) async throws {
+            store.present(app: fixture.opening.app)
+            try await eventually { store.libraryReady && store.settled }
+            store.type("lantern")
+            try await eventually { store.settled && store.canRun(.deliver) }
+        }
+
+        let store = launch()
+        store.offerCrashReport(first)
+        try await open(store)
+        try await eventually { store.settled && store.engineNotice?.prompt == .crashReport }
+        let offer = try XCTUnwrap(store.engineNotice)
+        store.actOnNotice(offer)
+        XCTAssertNotNil(store.clientProblem, "a failed copy says so")
+        try await eventually { store.settled }
+        XCTAssertEqual(store.engineNotice?.prompt, .crashReport, "a report that was not copied stays offered")
+
+        clipboardWorks = true
+        store.actOnNotice(offer)
+        try await eventually { store.settled && store.engineNotice?.prompt != .crashReport }
+        XCTAssertEqual(copies, [first.url, first.url])
+        store.dismiss()
+        try await store.waitForDismissal()
+
+        // Relaunched with the same report on disk: answered, it is not offered again.
+        let relaunched = launch()
+        defer { relaunched.dismiss() }
+        relaunched.offerCrashReport(first)
+        try await open(relaunched)
+        relaunched.dismiss()
+        try await relaunched.waitForDismissal()
+        try await open(relaunched)
+        XCTAssertNotEqual(relaunched.engineNotice?.prompt, .crashReport)
+        // Ibis crashed again: the next report is offered.
+        relaunched.offerCrashReport(next)
+        try await eventually { relaunched.settled && relaunched.engineNotice?.prompt == .crashReport }
+    }
+
     @MainActor
     func testShownOfferSkipsNextOpeningAndAcceptedActionSurvivesDismissal() async throws {
         let fixture = try Fixture()

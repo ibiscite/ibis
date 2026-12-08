@@ -100,6 +100,8 @@ pub struct PickerSession {
     notice_opening: NoticeOpening,
     notice_memory: NoticeMemory,
     notice_offers: Vec<NoticePrompt>,
+    /// When the crash report the shell offers was written, if it offers one.
+    notice_crash_report: Option<u64>,
     notice_tip: Option<(NoticePrompt, String)>,
     remark: Option<(Instant, String)>,
     notice_completed_deliveries: u64,
@@ -308,6 +310,11 @@ impl PickerSession {
     /// What this opening remembers of answered notices.
     pub fn notice_memory(&self) -> &NoticeMemory {
         &self.notice_memory
+    }
+
+    /// When the crash report on offer was written, so its answer names it.
+    pub fn notice_crash_report(&self) -> Option<u64> {
+        self.notice_crash_report
     }
 
     /// Only a fresh summon consumes the previous opening's offer cooldown.
@@ -614,10 +621,12 @@ impl PickerSession {
             NoticeContext {
                 offers,
                 completed_deliveries,
+                crash_report,
             } => {
                 self.notice_memory.offered(&offers);
                 self.notice_offers = offers;
                 self.notice_completed_deliveries = completed_deliveries;
+                self.notice_crash_report = crash_report;
             }
             InputUsed {
                 action: Some(action),
@@ -639,7 +648,7 @@ impl PickerSession {
                 if !self.accepts_notice_feedback(opening, prompt, feedback) {
                     return Err(ErrorCode::BadInput.into());
                 }
-                self.notice_memory.record(prompt, feedback);
+                self.notice_memory.record(prompt, feedback, self.notice_crash_report);
                 if matches!(feedback, ibis_core::contract::picker::NoticeFeedback::Shown) {
                     self.notice_opening.shown(prompt);
                 } else if notice::is_tip(prompt) {
@@ -1555,11 +1564,22 @@ impl PickerSession {
                     NoticePrompt::RestartToUpdate => {
                         crate::catalogue::say(language, "picker-native-notice-restart", &[])
                     }
-                    NoticePrompt::CrashReport => crate::catalogue::say(language, "picker-native-notice-crash", &[]),
                     _ => return None,
                 };
                 Some((*prompt, notice::prompt(text, *prompt)))
             })
+            // Each crash's report is offered until it is answered.
+            .chain(
+                self.notice_crash_report
+                    .filter(|written| self.notice_memory.crash_report_is_new(*written))
+                    .map(|_| {
+                        let text = crate::catalogue::say(language, "picker-native-notice-crash", &[]);
+                        (
+                            NoticePrompt::CrashReport,
+                            notice::prompt(text, NoticePrompt::CrashReport),
+                        )
+                    }),
+            )
             .collect();
         let tip = self
             .notice_tip
