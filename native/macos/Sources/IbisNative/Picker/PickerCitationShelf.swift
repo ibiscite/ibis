@@ -258,12 +258,12 @@ struct PickerCitationDetailsFooter: View {
                     Button(store.deliveryTitle) { store.deliver() }
                     Button(store.deliveryShortTitle) { store.deliver() }
                 }
-                .buttonStyle(.glassProminent)
+                .buttonStyle(.borderedProminent)
                 .disabled(!store.canRun(.deliver))
                 .anchor(.systemButton, if: store.canRun(.deliver) && ReviewState.requested != nil)
             }
         }
-        .buttonStyle(.glass)
+        .buttonStyle(.bordered)
         .controlSize(scale.footerControlSize)
         .padding(.horizontal, scale.inset)
         .padding(.vertical, scale.rowInset)

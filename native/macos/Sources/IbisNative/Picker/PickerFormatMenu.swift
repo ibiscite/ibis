@@ -216,12 +216,12 @@ struct PickerFormatChooser: View {
                     .anchor(.recoveryAction("Remember Format"), if: mode.canRemember && ReviewState.requested != nil)
             }
             Button(String(localized: "Use Once")) { mode.accept() }
-                .buttonStyle(.glassProminent)
+                .buttonStyle(.borderedProminent)
                 .disabled(!mode.canUse)
                 .anchor(.systemButton, if: mode.canUse && ReviewState.requested != nil)
         }
-        // Every footer control is one glass button at one size.
-        .buttonStyle(.glass)
+        // Every footer control is one bordered button at one size.
+        .buttonStyle(.bordered)
         .controlSize(scale.footerControlSize)
     }
 

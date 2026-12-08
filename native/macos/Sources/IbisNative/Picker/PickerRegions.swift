@@ -79,11 +79,6 @@ struct PickerShelf: View {
     }
 
     private var actions: some View {
-        // One container, so the footer's glass buttons blend as they appear and go.
-        GlassEffectContainer(spacing: scale.spacing) { actionRow }
-    }
-
-    private var actionRow: some View {
         HStack(spacing: scale.spacing) {
             format
             if store.keepOpen {
@@ -96,7 +91,7 @@ struct PickerShelf: View {
             }
             Spacer(minLength: 0)
             Button(PickerWords.text(.commands), action: openCommands)
-            .buttonStyle(.glass)
+            .buttonStyle(.bordered)
             .pickerKeyboardFocus(activate: openCommands)
             .focused(focus, equals: .actions)
             .help([store.title(.actions), store.key(for: .actions)?.glyph].compactMap { $0 }.joined(separator: "  "))
@@ -127,7 +122,7 @@ struct PickerShelf: View {
                     .anchor(.formatDisclosure, if: ReviewState.requested != nil)
             }
         }
-        .buttonStyle(.glass)
+        .buttonStyle(.bordered)
         .disabled(!store.canRun(.format))
         .pickerKeyboardFocus(enabled: store.canHoldFocus(.format, focused: focus.wrappedValue),
                              activate: store.openFormatMenu)
@@ -154,6 +149,6 @@ struct PickerShelf: View {
         .help([store.deliveryTitle, store.deliveryKey, store.key(for: .copy)?.glyph].compactMap { $0 }.joined(separator: "  "))
         .accessibilityLabel(store.deliveryTitle)
         // The footer's one primary: whatever Return does, paste or copy, in every state.
-        button.buttonStyle(.glassProminent).anchor(.systemButton, if: enabled && ReviewState.requested != nil)
+        button.buttonStyle(.borderedProminent).anchor(.systemButton, if: enabled && ReviewState.requested != nil)
     }
 }
