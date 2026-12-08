@@ -565,6 +565,14 @@ enum PickerWord {
     case settingsMonochromeMenuBarLine
     case settingsMonochromeMenuBarWords
     case settingsMore
+    case settingsObsidian
+    case settingsObsidianFooter
+    case settingsObsidianReopen
+    case settingsObsidianUpdate
+    case settingsObsidianVaultDisabled
+    case settingsObsidianVaultOff
+    case settingsObsidianVaultOn
+    case settingsObsidianVaultOutdated
     case settingsOnlineActions
     case settingsOnlineActionsHelp
     case settingsOnlineActionsWords
@@ -688,6 +696,8 @@ enum PickerWord {
     case settingsUpdatesWords
     case settingsViewLicence
     case settingsViewLicences
+    case settingsWelcomeAppsLine
+    case settingsWelcomeAppsStep
     case settingsWelcomeChange
     case settingsWelcomeCreate
     case settingsWelcomeCreateLine
@@ -720,6 +730,9 @@ enum PickerWord {
     case settingsWelcomeLibraryLine
     case settingsWelcomeLogin
     case settingsWelcomeLoginLine
+    case settingsWelcomeObsidianLine
+    case settingsWelcomeObsidianMore
+    case settingsWelcomeObsidianStep
     case settingsWelcomeOffice
     case settingsWelcomeOfficeButton
     case settingsWelcomeOfficeFooter
@@ -1414,6 +1427,14 @@ enum PickerWords {
             .settingsMonochromeMenuBarLine: "Shows the Ibis icon in one colour, like the system’s own icons.",
             .settingsMonochromeMenuBarWords: "menu bar tray icon colour color monochrome black white template",
             .settingsMore: "More options",
+            .settingsObsidian: "Obsidian",
+            .settingsObsidianFooter: "Ibis puts its plugin in the vaults you turn on and keeps it up to date.",
+            .settingsObsidianReopen: "Reopen the vault in Obsidian. If Obsidian asks, turn on community plugins.",
+            .settingsObsidianUpdate: "Update",
+            .settingsObsidianVaultDisabled: "Installed · Turned off in Obsidian’s community plugins",
+            .settingsObsidianVaultOff: "Not installed",
+            .settingsObsidianVaultOn: "Installed and on",
+            .settingsObsidianVaultOutdated: "Installed · An update is pending",
             .settingsOnlineActions: "Online actions",
             .settingsOnlineActionsHelp: "Send an identifier, link, or search phrase when you ask.",
             .settingsOnlineActionsWords: "privacy internet network PubMed Crossref OpenAlex Wayback retraction lookup check links archive",
@@ -1537,6 +1558,8 @@ enum PickerWords {
             .settingsUpdatesWords: "update upgrade version new release nightly",
             .settingsViewLicence: "View Licence",
             .settingsViewLicences: "View Open Source Licences",
+            .settingsWelcomeAppsLine: "Add Ibis to the apps you write in.",
+            .settingsWelcomeAppsStep: "Cite in Office and Obsidian",
             .settingsWelcomeChange: "Change…",
             .settingsWelcomeCreate: "Start Fresh…",
             .settingsWelcomeCreateLine: "Make a new, empty file and add papers by DOI or title",
@@ -1569,6 +1592,9 @@ enum PickerWords {
             .settingsWelcomeLibraryLine: "Pick where your references live.",
             .settingsWelcomeLogin: "Open at Login",
             .settingsWelcomeLoginLine: "Ibis waits in the menu bar for your shortcut, so it opens at once.",
+            .settingsWelcomeObsidianLine: "Turn on Ibis in the vaults you write in.",
+            .settingsWelcomeObsidianMore: "More vaults are in Settings › Citing.",
+            .settingsWelcomeObsidianStep: "Cite in Obsidian",
             .settingsWelcomeOffice: "Office Add-in",
             .settingsWelcomeOfficeButton: "Add to Office",
             .settingsWelcomeOfficeFooter: "Your Mac asks for your password once. Then reopen Word, PowerPoint or Excel and choose Ibis on the Home tab.",

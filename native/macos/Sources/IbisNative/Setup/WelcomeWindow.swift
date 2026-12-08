@@ -83,6 +83,8 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
         model.refreshPasteAccess()
         loginItem.refresh()
         model.read()
+        // Obsidian's own list only: the vaults themselves are read on the Office step.
+        ObsidianPane.shared.look()
     }
 
     func windowDidBecomeKey(_ notification: Notification) { refreshFacts() }
@@ -126,7 +128,8 @@ private final class WelcomeHostWindow: NSWindow {
     }
 }
 
-/// Welcome's steps, one page each; Office shows only where it is installed.
+/// Welcome's steps, one page each; the Office step shows only where Office
+/// is installed or Obsidian lists a vault.
 enum WelcomeStep: CaseIterable {
     case intro, writing, library, shortcut, paste, office, features, ready
 }
@@ -171,6 +174,7 @@ private struct WelcomeView: View {
     @ObservedObject var loginItem: LoginItem
     @ObservedObject var libraries: LibrarySources
     @ObservedObject private var word = WordPane.shared
+    @ObservedObject private var obsidian = ObsidianPane.shared
     let choose: () -> Void
     let create: () -> Void
     let open: () -> Void
@@ -183,12 +187,15 @@ private struct WelcomeView: View {
 
     /// Office shows when a chosen place brings it and an Office app is installed. Places
     /// change only on their own step, so the count of dots changes there or not at all.
+    private var officeChosen: Bool {
+        !Self.officeApps.isEmpty && declaration.writing.contains { $0.office && setup.places.contains($0.id) }
+    }
     /// A review capture of the Office step shows it on a Mac without Office too.
+    private var showsOffice: Bool { officeChosen || (ReviewState.requested != nil && setup.step == .office) }
+    /// Obsidian joins the step, or makes it, when its own list names a vault; the
+    /// vaults themselves are read only once the step is reached.
     private var steps: [WelcomeStep] {
-        let office = !Self.officeApps.isEmpty && declaration.writing.contains { $0.office && setup.places.contains($0.id) }
-        return WelcomeStep.allCases.filter {
-            $0 != .office || office || (ReviewState.requested != nil && setup.step == .office)
-        }
+        WelcomeStep.allCases.filter { $0 != .office || showsOffice || obsidian.listed }
     }
     private var index: Int { steps.firstIndex(of: setup.step) ?? 0 }
     private var isLast: Bool { index == steps.count - 1 }
@@ -262,17 +269,27 @@ private struct WelcomeView: View {
                 WelcomeForm { pasteSetup }
             }
         case .office:
-            WelcomePage(title: text("settings-welcome-office-step"), line: text(declaration.officeLine),
-                        hero: MacLayout.welcomeHero) {
+            let apps = (showsOffice ? Self.officeApps : []) + (obsidian.listed ? Self.obsidianApp : [])
+            // Vaults make the step dense, so its icons shrink as the library step's do.
+            WelcomePage(title: appsTitle.title, line: appsTitle.line,
+                        hero: obsidian.listed ? MacLayout.appIconWidth : MacLayout.welcomeHero) {
                 HStack(spacing: MacLayout.columnGap) {
-                    ForEach(Self.officeApps, id: \.self) { app in
+                    ForEach(apps, id: \.self) { app in
                         Image(nsImage: NSWorkspace.shared.icon(forFile: app.path)).resizable().scaledToFit()
                     }
+                    if apps.isEmpty {
+                        Image(systemName: "puzzlepiece.extension").resizable().scaledToFit()
+                            .foregroundStyle(MacLayout.welcomeInk)
+                    }
                 }
-                // Office's own icons are pictures, whatever letters they draw.
-                .anchor(.welcomeAppIcon, if: ReviewState.requested != nil)
+                // Office's and Obsidian's own icons are pictures, whatever letters they draw.
+                .anchor(.welcomeAppIcon, if: ReviewState.requested != nil && !apps.isEmpty)
             } content: {
-                WelcomeForm { office }
+                WelcomeForm {
+                    if showsOffice { office }
+                    if obsidian.shows { obsidianSetup }
+                }
+                .onAppear { obsidian.refresh() }
             }
         case .features:
             WelcomePage(title: text(declaration.featuresTitle), line: text(declaration.featuresLine),
@@ -507,6 +524,32 @@ private struct WelcomeView: View {
         }
     }
 
+    /// The Office step's title and line name the apps it offers.
+    private var appsTitle: (title: String, line: String) {
+        switch (showsOffice, obsidian.listed) {
+        case (true, true): (PickerWords.text(.settingsWelcomeAppsStep), PickerWords.text(.settingsWelcomeAppsLine))
+        case (false, true): (PickerWords.text(.settingsWelcomeObsidianStep), PickerWords.text(.settingsWelcomeObsidianLine))
+        default: (text("settings-welcome-office-step"), text(declaration.officeLine))
+        }
+    }
+
+    /// Obsidian lists vaults: offer the plugin in each, the switches Settings shows.
+    /// The page never resizes, so only the newest fit: two beside Office, three alone;
+    /// the footer then says the others are in Settings.
+    private var obsidianSetup: some View {
+        let limit = showsOffice ? 2 : 3
+        return Section {
+            ObsidianVaultRows(pane: obsidian, limit: limit)
+        } header: {
+            // Beside Office, the vaults need their app's name; alone, the title says it.
+            if showsOffice { Text(PickerWords.text(.settingsObsidian)) }
+        } footer: {
+            // When some vaults wait in Settings, that line takes the footer's place, so it fits.
+            Text(PickerWords.text(obsidian.vaults.count > limit ? .settingsWelcomeObsidianMore : .settingsObsidianFooter))
+                .foregroundStyle(supportingInk)
+        }
+    }
+
     /// Three things to know first, each with its key.
     private var tips: some View {
         Section {
@@ -534,6 +577,8 @@ private struct WelcomeView: View {
 
     /// The installed Office apps, in their usual order.
     private static let officeApps = ["com.microsoft.Word", "com.microsoft.Powerpoint", "com.microsoft.Excel"]
+        .compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }
+    private static let obsidianApp = ["md.obsidian"]
         .compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }
     private static let zoteroIcon = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "org.zotero.zotero")
         .map { NSWorkspace.shared.icon(forFile: $0.path) }

@@ -2388,6 +2388,20 @@ bib-change-apply = { $count ->
         [one] Apply 1 Change
        *[other] Apply { $count } Changes
     }
+## The Ibis plugin in each Obsidian vault, in Settings and Welcome.
+settings-obsidian = Obsidian
+settings-obsidian-footer = Ibis puts its plugin in the vaults you turn on and keeps it up to date.
+settings-obsidian-vault-off = Not installed
+settings-obsidian-vault-on = Installed and on
+settings-obsidian-vault-outdated = Installed · An update is pending
+settings-obsidian-vault-disabled = Installed · Turned off in Obsidian’s community plugins
+settings-obsidian-reopen = Reopen the vault in Obsidian. If Obsidian asks, turn on community plugins.
+settings-obsidian-update = Update
+settings-welcome-obsidian-step = Cite in Obsidian
+settings-welcome-obsidian-line = Turn on Ibis in the vaults you write in.
+settings-welcome-obsidian-more = More vaults are in Settings › Citing.
+settings-welcome-apps-step = Cite in Office and Obsidian
+settings-welcome-apps-line = Add Ibis to the apps you write in.
 ## Welcome: the menu bar and the Office step.
 picker-native-cite = Cite…
 picker-native-review-additions = Review…

@@ -351,6 +351,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         if ReviewState.requested == nil {
             updates.start()
             WordPane.shared.start(binary: engineBinary)
+            ObsidianPane.shared.start(binary: engineBinary)
             editorRequests.start()
             store.offerCrashReport(CrashReports.latest())
         }
