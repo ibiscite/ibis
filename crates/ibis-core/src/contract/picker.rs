@@ -252,6 +252,45 @@ pub struct PickerPeekPdf {
     /// A missing label needs the reader's confirmation, never the physical index.
     pub page_labels: Option<Vec<Option<String>>>,
     pub quote_style: Option<String>,
+    /// Where the person was in this PDF, kept while Recent citations is on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<PickerPdfPlace>,
+}
+
+/// The page last read in one previewed PDF, and how its printed pages run.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct PickerPdfPlace {
+    /// Names this attachment across openings. Send it back with `picker/pdf-place`.
+    pub key: Fingerprint,
+    /// The PDF page last read, counted from 1.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<u32>,
+    /// The printed page minus the PDF page, learned from a number the person
+    /// typed. Never sent when the PDF has page labels; a page whose printed
+    /// number would fall below 1 has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub offset: Option<i32>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerPdfPlaceRequest {
+    /// The key of a PDF this connection previewed.
+    pub key: Fingerprint,
+    /// The PDF page being read, counted from 1.
+    pub page: u32,
+    /// The printed page the person typed last, if any since the previous request.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub printed: Option<PickerPrintedPage>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerPrintedPage {
+    /// The PDF page it was typed on, counted from 1.
+    pub page: u32,
+    /// As typed. Only whole numbers teach an offset.
+    pub label: String,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]

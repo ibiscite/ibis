@@ -173,6 +173,7 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                 ShellMethod::FormatMenu => decode::<PickerFormatMenuRequest, PickerFormatMenu>(turn),
                 ShellMethod::WhyFormat => decode::<PickerWhyFormatRequest, PickerWhyFormat>(turn),
                 ShellMethod::Peek => decode::<PickerPeekRequest, PickerPeek>(turn),
+                ShellMethod::PdfPlace => decode::<PickerPdfPlaceRequest, PickerPdfPlace>(turn),
                 ShellMethod::ChangeFormat => decode::<PickerChangeFormatRequest, PickerState>(turn),
                 ShellMethod::Forms => decode::<PickerFormsRequest, FormDetails>(turn),
                 ShellMethod::Deliver => decode::<PickerDeliverRequest, PickerDeliverResult>(turn),
