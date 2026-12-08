@@ -17,6 +17,9 @@ use ibis_native::site::{self, Front};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 
+pub use crate::text::IbisUtf8;
+use crate::text::give;
+
 /// Every clipboard write of the process gets the next token; tokens never wrap.
 static NEXT: Mutex<u32> = Mutex::new(1);
 static TARGET: LazyLock<LastTarget> = LazyLock::new(|| LastTarget::new(write_token));
@@ -80,39 +83,6 @@ impl Host for Picker {
     fn delivery_active(&self) -> bool {
         self.peer.is_some_and(|(open, context)| open(context))
     }
-}
-
-#[repr(C)]
-pub struct IbisUtf8 {
-    data: *const u8,
-    len: usize,
-}
-
-impl IbisUtf8 {
-    /// The caller keeps the bytes readable for the call.
-    unsafe fn borrow(&self) -> Result<Option<&str>, ()> {
-        if self.data.is_null() {
-            return if self.len == 0 { Ok(None) } else { Err(()) };
-        }
-        if self.len > 16 * 1024 * 1024 {
-            return Err(());
-        }
-        // SAFETY: The caller supplies one live readable allocation of `len`
-        // bytes and keeps it through the call.
-        let bytes = unsafe { std::slice::from_raw_parts(self.data, self.len) };
-        std::str::from_utf8(bytes).map(Some).map_err(|_| ())
-    }
-}
-
-/// Copy `text` into the caller's buffer; its length, or 0 when it does not fit.
-unsafe fn give(text: &str, out: *mut u8, capacity: usize) -> usize {
-    if out.is_null() || text.len() > capacity {
-        return 0;
-    }
-    // SAFETY: `out` is non-null and writable for `capacity` bytes, checked
-    // above to hold all of `text`; the two allocations cannot overlap.
-    unsafe { std::ptr::copy_nonoverlapping(text.as_ptr(), out, text.len()) };
-    text.len()
 }
 
 /// Before the picker shows: remember the app in front and its window. Writes

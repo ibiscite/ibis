@@ -18,6 +18,8 @@ use std::ptr::NonNull;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::text::IbisUtf8;
+
 #[unsafe(no_mangle)]
 pub extern "C" fn ibis_native_picker_draft_retention_seconds() -> u64 {
     PICKER_DRAFT_RETENTION_SECONDS
@@ -40,89 +42,6 @@ unsafe extern "C" fn ibis_native_diagnostics_unreachable(facts: IbisUtf8, out: *
     let Some(text) = ibis_core::contract::diagnostics::render_unreachable_json(facts) else {
         return 0;
     };
-    if text.len() > capacity {
-        return 0;
-    }
-    // SAFETY: `out` is non-null and valid for `capacity` bytes, checked above
-    // to hold all of `text`; the two allocations cannot overlap.
-    unsafe { std::ptr::copy_nonoverlapping(text.as_ptr(), out, text.len()) };
-    text.len()
-}
-
-/// The interface language for the system's preferred languages, best first,
-/// as a JSON array of tags: the engine's own negotiation (decision 0080), so
-/// words shown before the engine starts agree with it. Its tag's length,
-/// copied into `out`, or 0 when the list does not read or does not fit.
-// SAFETY: This symbol is unique. The caller keeps `preferred` readable and
-// `out` writable for `capacity` bytes for the duration of the call.
-#[unsafe(no_mangle)]
-unsafe extern "C" fn ibis_native_language(preferred: IbisUtf8, out: *mut u8, capacity: usize) -> usize {
-    if out.is_null() {
-        return 0;
-    }
-    // SAFETY: The buffer is borrowed for this call only.
-    let Ok(Some(preferred)) = (unsafe { preferred.borrow() }) else {
-        return 0;
-    };
-    let Ok(tags) = serde_json::from_str::<Vec<String>>(preferred) else {
-        return 0;
-    };
-    let tag = ibis_core::contract::Language::negotiate(tags.iter().map(String::as_str)).tag();
-    if tag.len() > capacity {
-        return 0;
-    }
-    // SAFETY: `out` is non-null and valid for `capacity` bytes, checked above
-    // to hold all of `tag`; the two allocations cannot overlap.
-    unsafe { std::ptr::copy_nonoverlapping(tag.as_ptr(), out, tag.len()) };
-    tag.len()
-}
-
-/// The pseudo-language this app shows in place of its words, from
-/// `IBIS_PSEUDO_LANGUAGE`, as the engine reads it (decision 0080).
-fn pseudo() -> Option<ibis_core::pseudo::Pseudo> {
-    static CHOSEN: std::sync::OnceLock<Option<ibis_core::pseudo::Pseudo>> = std::sync::OnceLock::new();
-    // Review builds only: a release never reads it.
-    if !cfg!(debug_assertions) {
-        return None;
-    }
-    *CHOSEN.get_or_init(|| {
-        std::env::var(ibis_core::pseudo::VARIABLE)
-            .ok()
-            .and_then(|tag| ibis_core::pseudo::Pseudo::from_tag(&tag))
-    })
-}
-
-/// Whether a pseudo-language is on, so the shell rewrites its own words.
-#[unsafe(no_mangle)]
-pub extern "C" fn ibis_native_pseudo_on() -> bool {
-    pseudo().is_some()
-}
-
-/// Whether the pseudo-language that is on runs right to left (`ar-XB`), so
-/// the shell mirrors as it would for Arabic.
-#[unsafe(no_mangle)]
-pub extern "C" fn ibis_native_pseudo_right_to_left() -> bool {
-    pseudo().is_some_and(|pseudo| pseudo.direction() == ibis_core::contract::Direction::RightToLeft)
-}
-
-/// A shell word in the pseudo-language that is on, with its placeholders
-/// kept. Its length, copied into `out`, or 0 when none is on, the text does
-/// not read or the result does not fit.
-// SAFETY: This symbol is unique. The caller keeps `text` readable and `out`
-// writable for `capacity` bytes for the duration of the call.
-#[unsafe(no_mangle)]
-unsafe extern "C" fn ibis_native_pseudo(text: IbisUtf8, out: *mut u8, capacity: usize) -> usize {
-    let Some(pseudo) = pseudo() else {
-        return 0;
-    };
-    if out.is_null() {
-        return 0;
-    }
-    // SAFETY: The buffer is borrowed for this call only.
-    let Ok(Some(text)) = (unsafe { text.borrow() }) else {
-        return 0;
-    };
-    let text = pseudo.apply(text);
     if text.len() > capacity {
         return 0;
     }
@@ -380,28 +299,6 @@ extern "C" fn ibis_native_begin() -> u32 {
     let attempt = TARGET.begin_copy(|| 0, &[], |captured| captured.paste);
     PENDING.set(Some((request, board.changeCount(), attempt)));
     request
-}
-
-#[repr(C)]
-struct IbisUtf8 {
-    data: *const u8,
-    len: usize,
-}
-
-impl IbisUtf8 {
-    // The value is borrowed only for the call made by withUtf8 in Swift.
-    unsafe fn borrow(&self) -> Result<Option<&str>, ()> {
-        if self.data.is_null() {
-            return if self.len == 0 { Ok(None) } else { Err(()) };
-        }
-        if self.len > 16 * 1024 * 1024 {
-            return Err(());
-        }
-        // SAFETY: The caller supplies a single live readable allocation
-        // for this range of bytes and retains it through the call.
-        let bytes = unsafe { std::slice::from_raw_parts(self.data, self.len) };
-        std::str::from_utf8(bytes).map(Some).map_err(|_| ())
-    }
 }
 
 // SAFETY: This symbol is unique. The caller keeps each non-null buffer
