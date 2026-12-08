@@ -15,6 +15,12 @@ another in Ibis. Assign the command a hotkey in Obsidian's settings.
 If a reference changes in the library before you insert it, Ibis leaves the
 note alone and asks you to search again.
 
+Hold the pointer over a citation key such as `@vale2024lanterns` to see the
+reference it names, or that no library has it. **Ibis: Show references in this
+note** opens a side panel listing each reference the note cites, once, with
+the lines citing it; a key that is not in your libraries is marked, and a line
+number takes you there. The panel follows the note you are writing.
+
 It needs Obsidian 1.5.7 or later on a desktop and an `ibis` command that
 supports `cite --request --for-app` ([install](../../docs/cli.md#install)). It does not run on Obsidian's phone
 and tablet apps.
@@ -41,8 +47,9 @@ Obsidian.
 The plugin is plain JavaScript with no build step and no dependencies. While
 it is on, it keeps one `ibis serve --stdio` running so results follow your
 typing, and stops it when Obsidian closes or the plugin is turned off. It
-starts `ibis cite` to insert, and `ibis search` only to explain a search that
-failed. It reads no file itself and opens no network connection.
+answers searches, hover cards and the panel, which it reads from the note's
+text in the editor. It starts `ibis cite` to insert, and `ibis search` only to
+explain a search that failed. It reads no file itself and opens no network connection.
 
 The plugin sends each chosen item's ID, full `expected_cite` fingerprint, and
 any page and signal in the JSON for `ibis cite --request --for-app ID`. Omit

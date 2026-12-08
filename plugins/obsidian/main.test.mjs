@@ -23,7 +23,20 @@ class Modal {
 }
 const notices = [];
 const obsidian = {
-  Plugin: class { constructor() { this.commands = []; } addCommand(c) { this.commands.push(c); } addSettingTab() {} async loadData() { return this.data; } },
+  Plugin: class {
+    constructor() {
+      this.commands = [];
+      this.app = { workspace: { getActiveViewOfType() { return null; }, on() { return {}; }, getLeavesOfType() { return []; } } };
+    }
+    addCommand(c) { this.commands.push(c); }
+    addSettingTab() {}
+    registerView() {}
+    registerEditorExtension() {}
+    registerEvent() {}
+    async loadData() { return this.data; }
+  },
+  ItemView: class {},
+  MarkdownView: class {},
   PluginSettingTab: class {},
   Setting: class {},
   SuggestModal: Modal,
@@ -159,4 +172,27 @@ test("searches fired together while the command is still being found start one i
   plugin.onunload();
   await new Promise((resolve) => setTimeout(resolve, 300));
   assert.equal(running().length, 0);
+});
+
+test("the key under the pointer is the one written after @", () => {
+  const { keyAt } = IbisPlugin;
+  const line = "As [@taylor2026, p. 3] and @dale2025. Mail a@b.com or @Ünal-2020:x.";
+  assert.equal(keyAt(line, line.indexOf("taylor")).key, "taylor2026");
+  assert.equal(keyAt(line, line.indexOf("@dale")).key, "dale2025");
+  assert.equal(keyAt(line, line.indexOf("b.com")), null);
+  assert.equal(keyAt(line, line.indexOf("Ünal")).key, "Ünal-2020:x");
+  assert.equal(keyAt(line, 0), null);
+});
+
+test("a note's references are listed once each, with the lines citing them", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
+  const { plugin } = await modal({ file: references });
+  const text = "# Draft\n\nAs [@taylor2026, p. 3] and @missing2020.\n\nAgain @taylor2026.\n";
+  const { rows, complete } = await IbisPlugin.cited(plugin, text);
+  assert.ok(complete);
+  assert.deepEqual(rows.map((row) => [row.key || row.citation, row.status, row.lines]), [
+    ["taylor2026", "found-in-library", [3, 5]],
+    ["missing2020", "not-found", [3]],
+  ]);
+  assert.equal(rows[0].record.csl.title, "Synthetic signals");
+  assert.equal(rows[1].record, null);
 });
