@@ -283,8 +283,10 @@ class Engine {
         const waiting = this.pending.get(message.id);
         if (!waiting) continue;
         this.pending.delete(message.id);
-        // A method or parameter this ibis does not know: it is older than the plugin.
-        if (message.error && [-32601, -32602].includes(message.error.code)) waiting.reject(new Error(UPDATE_IBIS));
+        // A method this ibis does not know, or a parameter it refuses without a
+        // reason: it is older than the plugin.
+        const older = message.error?.code === -32601 || (message.error?.code === -32602 && !message.error.data?.reason && !message.error.data?.detail);
+        if (older) waiting.reject(new Error(UPDATE_IBIS));
         else if (message.error) waiting.reject(Object.assign(new Error(message.error.message), { data: message.error.data }));
         else waiting.resolve(message.result);
       }
