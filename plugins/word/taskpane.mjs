@@ -3,135 +3,67 @@ import { citations, citedRecords, citeClues, documentLanguage, documentStyle, fi
 import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 
+// The pane's words in the app's interface language, from the catalogue:
+// `ibis word serve` writes this module for the language the app passes it.
+import served, { direction, language, terms as servedTerms } from "./words.mjs";
+
+/** One of the pane's words, with each `{name}` in it filled in. */
+function fill(name, values = {}) {
+  return served[name].replace(/\{(\w+)\}/g, (whole, key) => (key in values ? String(values[key]) : whole));
+}
+
+/** A word as text and elements, each `{name}` in it the element named, for `append`. */
+function parts(name, nodes) {
+  return served[name].split(/\{(\w+)\}/).map((part, index) => (index % 2 ? nodes[part] : part)).filter((part) => part !== "");
+}
+
+// CSL's locator terms, in the order people reach for them.
+const TERM_ORDER = [
+  "page", "chapter", "section", "paragraph", "figure", "table", "line", "note", "volume", "issue", "part",
+  "book", "column", "folio", "verse", "act", "scene", "appendix", "equation", "supplement", "rule",
+  "canon", "opus", "article-locator", "title-locator", "sub-verbo", "version", "timestamp", "elocation",
+];
+// A placeholder as the engine reads it, so its syntax stays as it is in every language.
+const CLUE_EXAMPLE = "[cite: Rivera, marsh maps, p. 42]";
+
 const words = {
-  views: "Ibis task pane",
-  cite: "Cite",
-  document: "Document",
-  clues: "Placeholders",
-  waiting: "Waiting for Office.",
-  desktop: "Ibis needs desktop Word, PowerPoint or Excel on Mac or Windows. Update Office if you’re already using the desktop app.",
-  shortcut: (keys) => `${keys} brings Ibis back with the search ready.`,
-  plainText: "Citations here are plain text. Ibis keeps what this file cites for its reference list.",
-  referenceList: "Insert Reference List",
-  nowhere: "Click where the citation goes, in a slide’s text or a cell, then try again.",
-  unsaved: "The citation is in, but Ibis could not note it for the reference list.",
-  searchLibrary: "Search your library",
-  searchReplacement: "Search for a replacement",
-  clearSearch: "Clear Search",
-  dismiss: "Dismiss Message",
-  references: "References",
-  noResults: "No references found.",
-  lookUp: (identifier) => `Look Up ${identifier}`,
-  online: "Not in your library. Ibis can look it up online.",
-  onlineOff: "Turn on Online actions in Ibis Settings to cite by DOI, ISBN, PubMed or arXiv ID.",
-  onlineNotFound: "Nothing was found for that identifier.",
-  onlineService: "The lookup service did not answer. Try again in a moment.",
-  startTitle: "Cite as you write",
-  startSearch: "Search your library by author, title or year. Add a page or chapter after it, like Vale 2024 p. 41.",
-  startInsert: " inserts the citation.",
-  startAdd: " adds another reference to it.",
-  citedHere: "Cited in This Document",
-  citedInFile: "Cited in This File",
-  citedTimes: (count) => `cited ${count} times`,
-  exportCited: "Copy Cited Works",
-  findInPdf: "Find in PDF",
-  pdfWords: "Words to find",
-  backToResults: "Back to results",
-  pdfNothing: "Those words are not in this PDF.",
-  pdfPage: (page) => `PDF page ${page}`,
-  printedPage: (page) => `p. ${page}`,
-  quote: "Quote",
-  showPage: "Show Page",
-  hidePage: "Hide Page",
-  zoomPage: "Click to zoom in or out",
-  readingList: "Reading List",
-  untitledHeading: "Untitled heading",
-  copied: (format, count) => `Copied ${count === 1 ? "1 work" : `${count} works`} as ${format}.`,
-  notCopied: "Word did not allow copying. Try again.",
-  nothingCited: "This document cites nothing yet.",
-  citeAgain: (title) => `Search for ${title}`,
-  locator: "Locator",
-  locatorFor: (title) => `Locator for ${title}`,
-  // CSL's locator terms, in the order people reach for them.
-  terms: {
-    page: "Page", chapter: "Chapter", section: "Section", paragraph: "Paragraph", figure: "Figure",
-    table: "Table", line: "Line", note: "Note", volume: "Volume", issue: "Issue", part: "Part",
-    book: "Book", column: "Column", folio: "Folio", verse: "Verse", act: "Act", scene: "Scene",
-    appendix: "Appendix", equation: "Equation", supplement: "Supplement", rule: "Rule",
-    canon: "Canon", opus: "Opus", "article-locator": "Article", "title-locator": "Title",
-    "sub-verbo": "Sub Verbo", version: "Version", timestamp: "Time", elocation: "Location",
-  },
-  untitled: "Untitled reference",
-  style: "Citation Style",
-  styleForNew: "Citation style",
-  restyled: (title) => `The document now uses ${title}.`,
-  insert: "Insert Citation",
-  add: "Add",
-  addTip: (key) => `Add another reference to this citation (${key}+Enter)`,
-  more: "More",
-  prefix: "Text Before",
-  suffix: "Text After",
-  omitAuthor: "Omit author",
-  authorOmitted: "author omitted",
-  inCitation: "In This Citation",
-  remove: (title) => `Remove ${title}`,
-  citations: "Citations",
-  read: "Refresh",
-  noCitations: "No citations yet.",
-  emptyCitation: "Empty citation",
-  manual: "Edited by hand",
-  missing: "Reference details missing",
-  locked: "Locked in Zotero",
-  fix: "Fix",
-  swap: "Swap",
-  cancel: "Cancel",
-  save: "Save",
-  bibliography: "Insert Bibliography",
-  refresh: "Refresh All Citations",
-  language: "Citation language",
-  styleLanguage: "Style’s language",
-  unlink: "Unlink Citations",
-  unlinkTitle: "Unlink citations?",
-  unlinkBody: "Every citation and the bibliography become plain text. Ibis and Zotero can no longer update them. Word’s Undo brings them back.",
-  unlinkConfirm: "Unlink",
-  unlinked: "The citations and bibliography are now plain text.",
-  clueHelp: "While you write, type a placeholder like ",
-  clueExample: "[cite: Rivera, marsh maps, p. 42]",
-  cluePeriod: ". Find Placeholders shows what each one matches, and Cite All turns them into citations.",
-  clueLocator: ({ term, value }) => term === "page" ? `p. ${value}` : `${term.replaceAll("-", " ")} ${value}`,
-  find: "Find Placeholders",
-  pick: "Pick Another Match",
-  hideMatches: "Hide Matches",
-  include: (clue) => `Include ${clue} in Cite All`,
-  noMatch: "No match found",
-  citeAll: "Cite All",
-  ready: (count, total) => `${count} of ${total} ready`,
-  noClues: "No placeholders found.",
-  cluesCited: (count) => `${count} ${count === 1 ? "placeholder" : "placeholders"} cited.`,
+  ...served,
+  shortcut: (keys) => fill("shortcut", { keys }),
+  lookUp: (identifier) => fill("lookUp", { identifier }),
+  pdfPage: (page) => fill("pdfPage", { page }),
+  printedPage: (page) => fill("printedPage", { page }),
+  citeAgain: (title) => fill("citeAgain", { title }),
+  locatorFor: (title) => fill("locatorFor", { title }),
+  terms: Object.fromEntries(TERM_ORDER.map((name) => [name, servedTerms[name] ?? name])),
+  restyled: (title) => fill("restyled", { title }),
+  addTip: (key) => fill("addTip", { key }),
+  remove: (title) => fill("remove", { title }),
+  clueLocator: ({ term, value }) => term === "page" ? fill("printedPage", { page: value }) : `${(servedTerms[term] ?? term).toLowerCase()} ${value}`,
+  include: (clue) => fill("include", { clue }),
   invalidClue: {
-    "empty-reference": "Every part of a placeholder needs a reference.",
-    "too-long": "This placeholder is too long.",
-    "too-many-references": "There are too many references in this placeholder.",
+    "empty-reference": served.invalidClueEmptyReference,
+    "too-long": served.invalidClueTooLong,
+    "too-many-references": served.invalidClueTooManyReferences,
   },
+  emptyLeft: (message) => fill("emptyLeft", { message }),
+  refusals: {
+    "no-style": served.refusalNoStyle,
+    "unknown-style": served.refusalUnknownStyle,
+    "unreadable-prefs": served.refusalUnreadablePrefs,
+    "unreadable-field": served.refusalUnreadableField,
+    "same-id": served.refusalSameId,
+    reference: served.refusalReference,
+    citation: served.refusalCitation,
+    "locator-not-printed": served.refusalLocatorNotPrinted,
+    "style-cannot-write": served.refusalStyleCannotWrite,
+  },
+  // Counts stay here until the engine words them (decision 0080).
+  citedTimes: (count) => `cited ${count} times`,
+  copied: (format, count) => `Copied ${count === 1 ? "1 work" : `${count} works`} as ${format}.`,
+  ready: (count, total) => `${count} of ${total} ready`,
+  cluesCited: (count) => `${count} ${count === 1 ? "placeholder" : "placeholders"} cited.`,
   writeResult: (count) => count ? `${count} ${count === 1 ? "update" : "updates"} made in Word.` : "No updates needed.",
   kept: (count) => `${count} kept as edited.`,
-  changed: "Some citations changed in Word. Refresh the list and try again.",
-  unavailable: "Ibis could not answer. Open Ibis, then try again.",
-  noLibrary: "Choose a library in Ibis, then try again.",
-  wordError: "Word could not finish this action.",
-  didNotFinish: "Ibis could not update the citations.",
-  emptyLeft: " An empty citation or bibliography may still be in the document.",
-  refusals: {
-    "no-style": "Choose a citation style for this document.",
-    "unknown-style": "Ibis does not recognise this citation style.",
-    "unreadable-prefs": "Ibis could not read the citation preferences in this document.",
-    "unreadable-field": "Ibis could not read a citation. Check for a missing reference and try Swap.",
-    "same-id": "Ibis could not tell two citations apart. Refresh the list and try again.",
-    reference: "Ibis could not find a reference in your library.",
-    citation: "This citation style cannot format one of the references as requested.",
-    "locator-not-printed": "This citation style cannot show the page or section you entered.",
-    "style-cannot-write": "This citation style cannot format the document’s citations.",
-  },
 };
 
 const savedView = "ibis-word-view";
@@ -444,8 +376,10 @@ export function mountPane(page, office, word, host, platform) {
   function showError(error) {
     let message = error?.message || words.wordError;
     const refusal = /^Ibis refused: ([a-z-]+)(\.|$)/.exec(message);
-    if (refusal) message = (words.refusals[refusal[1]] ?? words.didNotFinish)
-      + (message.includes("Its empty field") ? words.emptyLeft : "");
+    if (refusal) {
+      const said = words.refusals[refusal[1]] ?? words.didNotFinish;
+      message = message.includes("Its empty field") ? words.emptyLeft(said) : said;
+    }
     tell(message, "error");
   }
 
@@ -510,7 +444,7 @@ export function mountPane(page, office, word, host, platform) {
     set(initial);
     return { box, set, read, value, label: (title) => value.setAttribute("aria-label", words.locatorFor(title)) };
   }
-  const locatorText = ({ term, value }) => term === "page" ? `p. ${value}` : `${(words.terms[term] ?? term).toLowerCase()} ${value}`;
+  const locatorText = ({ term, value }) => term === "page" ? words.printedPage(value) : `${(words.terms[term] ?? term).toLowerCase()} ${value}`;
 
   function recordRow(node, { title, authors = [], year, csl, summary }, { details = false, count = 0 } = {}) {
     const byline = element("span", "byline");
@@ -732,8 +666,8 @@ export function mountPane(page, office, word, host, platform) {
   const commandKey = platform === office.PlatformType.Mac ? "\u2318" : "Ctrl";
   addButton.title = words.addTip(commandKey);
   get("start-keys").replaceChildren(
-    element("kbd", null, "Enter"), words.startInsert, page.createElement("br"),
-    element("kbd", null, `${commandKey}+Enter`), words.startAdd,
+    ...parts("startInsert", { key: element("kbd", null, "Enter") }), page.createElement("br"),
+    ...parts("startAdd", { key: element("kbd", null, `${commandKey}+Enter`) }),
   );
   // The works this document already cites, one click from citing again, as in Zotero's citation dialog.
   function showCited(listed) {
@@ -1451,6 +1385,8 @@ export function mountPane(page, office, word, host, platform) {
 }
 
 function start(page) {
+  page.documentElement.lang = language;
+  page.documentElement.dir = direction;
   for (const node of page.querySelectorAll("[data-word], [data-label], [data-tip]")) {
     if (node.dataset.word) node.textContent = words[node.dataset.word];
     if (node.dataset.label) node.setAttribute("aria-label", words[node.dataset.label]);
@@ -1458,8 +1394,8 @@ function start(page) {
   }
   const example = page.createElement("code");
   example.className = "clue-token";
-  example.textContent = words.clueExample;
-  page.getElementById("clue-help").append(words.clueHelp, example, words.cluePeriod);
+  example.textContent = CLUE_EXAMPLE;
+  page.getElementById("clue-help").append(...parts("clueHelp", { example }));
   page.getElementById("welcome").textContent = words.waiting;
 }
 

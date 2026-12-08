@@ -133,7 +133,8 @@ final class WordPane: ObservableObject {
         let process = Process()
         let input = Pipe()
         process.executableURL = binary
-        process.arguments = ["word", "serve", "--with-app"]
+        // The pane speaks the app's interface language.
+        process.arguments = ["word", "serve", "--with-app", "--language", PickerWords.language.rawValue]
         process.standardInput = input
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice

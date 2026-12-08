@@ -347,10 +347,49 @@ pub fn system_words(language: Language) -> BTreeMap<&'static str, BTreeMap<Strin
 /// of its id in camel case, with each variable left as `{name}` for the
 /// plugin to fill in.
 pub fn obsidian_words(language: Language) -> BTreeMap<String, String> {
+    plugin_words("obsidian-", language)
+}
+
+/// The Word pane's words, which `ibis word serve` hands the pane: every
+/// `word-pane-*` message as [`obsidian_words`] names them, and the locator
+/// terms by their CSL names.
+#[derive(Debug, serde::Serialize)]
+pub struct WordPaneWords {
+    pub language: &'static str,
+    /// `ltr` or `rtl`, as HTML's `dir` takes it.
+    pub direction: &'static str,
+    pub words: BTreeMap<String, String>,
+    pub terms: BTreeMap<String, String>,
+}
+
+pub fn word_pane_words(language: Language) -> WordPaneWords {
+    let terms = ibis_core::contract::LocatorTerm::ALL
+        .into_iter()
+        .map(|term| {
+            (
+                crate::catalogue::id("", term).trim_start_matches('-').to_owned(),
+                crate::catalogue::say(language, &crate::catalogue::id("locator", term), &[]),
+            )
+        })
+        .collect();
+    WordPaneWords {
+        language: language.tag(),
+        direction: match language.direction() {
+            ibis_core::contract::Direction::RightToLeft => "rtl",
+            ibis_core::contract::Direction::LeftToRight => "ltr",
+        },
+        words: plugin_words("word-pane-", language),
+        terms,
+    }
+}
+
+/// Every message whose id starts with `prefix`, named by the rest of its id
+/// in camel case, with each variable left as `{name}` for a plugin to fill in.
+fn plugin_words(prefix: &str, language: Language) -> BTreeMap<String, String> {
     crate::catalogue::parity::variables(crate::catalogue::SOURCE)
         .into_iter()
         .filter_map(|(id, variables)| {
-            let rest = id.strip_prefix("obsidian-")?;
+            let rest = id.strip_prefix(prefix)?;
             let placeholders: Vec<(String, String)> = variables
                 .iter()
                 .map(|name| (name.clone(), format!("{{{name}}}")))
@@ -466,10 +505,10 @@ mod tests {
     /// The plugin fills in each variable as it is, so no translation may
     /// choose a form by one (decision 0080).
     #[test]
-    fn no_obsidian_word_selects_on_what_the_plugin_fills_in() {
+    fn no_plugin_word_selects_on_what_the_plugin_fills_in() {
         let mut found = Vec::new();
         for (id, variables) in parity::variables(crate::catalogue::SOURCE) {
-            if !id.starts_with("obsidian-") {
+            if !id.starts_with("obsidian-") && !id.starts_with("word-pane-") {
                 continue;
             }
             for language in Language::ALL {
@@ -487,5 +526,14 @@ mod tests {
         assert_eq!(words["noMatches"], "No matching references");
         assert_eq!(words["openNoteFor"], "Open note for {key}");
         assert!(words.keys().all(|name| !name.contains('-')));
+    }
+
+    #[test]
+    fn the_word_pane_has_its_words_terms_and_direction() {
+        let pane = word_pane_words(Language::English);
+        assert_eq!((pane.language, pane.direction), ("en-US", "ltr"));
+        assert_eq!(pane.terms["sub-verbo"], "Sub verbo");
+        assert_eq!(pane.terms.len(), ibis_core::contract::LocatorTerm::ALL.len());
+        assert_eq!(pane.words["lookUp"], "Look Up {identifier}");
     }
 }
