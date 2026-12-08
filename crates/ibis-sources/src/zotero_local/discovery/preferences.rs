@@ -1,8 +1,49 @@
 //! Read preference data without evaluating code; unsupported syntax fails closed.
 
 pub(super) fn data_directory(text: &str) -> Result<Option<String>, ()> {
-    let mut parser = Parser(text.as_bytes());
     let (mut enabled, mut directory) = (false, None);
+    each(text, |key, value| {
+        match (key, value) {
+            ("extensions.zotero.useDataDir", Value::Bool(value)) => enabled = value,
+            ("extensions.zotero.dataDir", Value::String(value)) => directory = Some(value),
+            ("extensions.zotero.useDataDir" | "extensions.zotero.dataDir", _) => return Err(()),
+            _ => {}
+        }
+        Ok(())
+    })?;
+    if !enabled {
+        return Ok(None);
+    }
+    directory.filter(|value| !value.is_empty()).map(Some).ok_or(())
+}
+
+/// Better BibTeX keeps each automatic export as one preference under this
+/// prefix, holding the job as JSON with the file's `path`.
+const AUTO_EXPORT: &str = "extensions.zotero.translators.better-bibtex.autoExport.";
+
+/// Files Better BibTeX's automatic exports rewrite, as their jobs name them.
+/// A job switched off rewrites nothing and is left out; an unreadable job is
+/// skipped, since it names no file.
+pub(super) fn auto_exports(text: &str) -> Result<Vec<String>, ()> {
+    let mut paths = Vec::new();
+    each(text, |key, value| {
+        if let (Some(_), Value::String(job)) = (key.strip_prefix(AUTO_EXPORT), value)
+            && let Ok(serde_json::Value::Object(job)) = serde_json::from_str(&job)
+            && job.get("enabled") != Some(&serde_json::Value::Bool(false))
+            && let Some(serde_json::Value::String(path)) = job.get("path")
+            && !path.is_empty()
+            && !paths.contains(path)
+        {
+            paths.push(path.clone());
+        }
+        Ok(())
+    })?;
+    Ok(paths)
+}
+
+/// Each `user_pref(key, value);` in order.
+fn each(text: &str, mut visit: impl FnMut(&str, Value) -> Result<(), ()>) -> Result<(), ()> {
+    let mut parser = Parser(text.as_bytes());
     while !parser.space()?.is_empty() {
         parser.eat(b"user_pref")?;
         parser.eat(b"(")?;
@@ -11,17 +52,9 @@ pub(super) fn data_directory(text: &str) -> Result<Option<String>, ()> {
         let value = parser.value()?;
         parser.eat(b")")?;
         parser.eat(b";")?;
-        match (key.as_str(), value) {
-            ("extensions.zotero.useDataDir", Value::Bool(value)) => enabled = value,
-            ("extensions.zotero.dataDir", Value::String(value)) => directory = Some(value),
-            ("extensions.zotero.useDataDir" | "extensions.zotero.dataDir", _) => return Err(()),
-            _ => {}
-        }
+        visit(&key, value)?;
     }
-    if !enabled {
-        return Ok(None);
-    }
-    directory.filter(|value| !value.is_empty()).map(Some).ok_or(())
+    Ok(())
 }
 
 enum Value {
@@ -141,7 +174,26 @@ impl<'a> Parser<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::data_directory;
+    use super::{auto_exports, data_directory};
+
+    #[test]
+    fn auto_exports_are_the_paths_of_jobs_that_are_on() {
+        // As Better BibTeX 9 stores them: JSON in a string, quotes escaped.
+        let prefs = r#"
+            user_pref("extensions.zotero.translators.better-bibtex.autoExport.%2Finvented%2Fthesis.bib", "{\"enabled\":true,\"type\":\"library\",\"id\":1,\"path\":\"/invented/thesis.bib\",\"status\":\"done\"}");
+            user_pref("extensions.zotero.translators.better-bibtex.autoExport.%2Finvented%2Fold.bib", "{\"enabled\":false,\"path\":\"/invented/old.bib\"}");
+            user_pref("extensions.zotero.translators.better-bibtex.autoExport.%2Finvented%2F研究.bib", "{\"path\":\"/invented/研究.bib\"}");
+            user_pref("extensions.zotero.translators.better-bibtex.autoExport.broken", "not json");
+            user_pref("extensions.zotero.translators.better-bibtex.autoExportDelay", 5);
+            user_pref("extensions.zotero.translators.better-bibtex.citekeyFormat", "auth.lower + year");
+        "#;
+        assert_eq!(
+            auto_exports(prefs),
+            Ok(vec!["/invented/thesis.bib".to_owned(), "/invented/研究.bib".to_owned()])
+        );
+        assert_eq!(auto_exports(""), Ok(vec![]));
+        assert_eq!(auto_exports("user_pref(nonsense"), Err(()));
+    }
 
     #[test]
     fn custom_directory_requires_the_switch_and_uses_the_last_value() {

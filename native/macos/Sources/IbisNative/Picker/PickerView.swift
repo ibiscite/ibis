@@ -293,8 +293,10 @@ private struct ResultsList: View {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(store.resultSections, id: \.kind) { section in
                     if !store.inPalette && (store.resultSections.count > 1 || ![.best, .closest].contains(section.kind)) {
+                        // A count helps only where the rows are a search's; the recent lists are short by design.
                         SectionHeading(title: section.kind.label,
-                                       overflowCount: layout.maximumOffset > 0 ? section.rows.count : nil)
+                                       overflowCount: layout.maximumOffset > 0 && section.kind.countsMatches
+                                           ? section.rows.count : nil)
                             .pickerTextColumn()
                     }
                     ForEach(section.rows, id: \.id) { row in
@@ -386,18 +388,42 @@ private struct ResultsList: View {
 }
 
 /// A scrollbar in the picker can come and go without moving the result rails.
+/// With a mouse attached macOS prefers legacy scrollers, which take a column
+/// from the rows; the system and SwiftUI both reapply that preference, so the
+/// overlay style is set again whenever either might have changed it.
 struct PickerOverlayScroller: NSViewRepresentable {
     func makeNSView(context: Context) -> View { View() }
 
-    func updateNSView(_ view: View, context: Context) {}
+    func updateNSView(_ view: View, context: Context) { view.overlay() }
 
     final class View: NSView {
+        private var preference: NSObjectProtocol?
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if let scroll = enclosingScrollView {
-                scroll.scrollerStyle = .overlay
-                scroll.autohidesScrollers = true
+            overlay()
+            guard window != nil, preference == nil else { return }
+            preference = NotificationCenter.default.addObserver(
+                forName: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                // The scroll view applies the new preference first.
+                Task { @MainActor in self?.overlay() }
             }
+        }
+
+        override func layout() {
+            super.layout()
+            overlay()
+        }
+
+        func overlay() {
+            guard let scroll = enclosingScrollView else { return }
+            if scroll.scrollerStyle != .overlay { scroll.scrollerStyle = .overlay }
+            if !scroll.autohidesScrollers { scroll.autohidesScrollers = true }
+        }
+
+        deinit {
+            if let preference { NotificationCenter.default.removeObserver(preference) }
         }
     }
 }
@@ -411,7 +437,10 @@ struct SectionHeading: View {
     var body: some View {
         HStack {
             Text(title).measured("heading \(title)").frame(maxWidth: .infinity, alignment: .leading)
-            if let overflowCount { Text(overflowCount.formatted()).monospacedDigit().accessibilityHidden(true) }
+            if let overflowCount {
+                Text(overflowCount.formatted()).monospacedDigit().fontWeight(.regular)
+                    .foregroundStyle(.secondary).accessibilityHidden(true)
+            }
         }
             .macTextStyle(.subheadline).fontWeight(.semibold).foregroundStyle(.primary)
             .padding(.vertical, scale.tightSpacing)
@@ -950,10 +979,8 @@ private struct PickerRowFrame: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .padding(.horizontal, scale.inset - scale.rowInset)
             .padding(.vertical, compact ? scale.tightSpacing : scale.spacing)
-            .background(fill, in: scale.cardShape)
-            .padding(.horizontal, scale.rowInset)
+            .pickerSurface(.fill(fill))
     }
 }
 
@@ -1041,10 +1068,15 @@ struct AnchorFrames: PreferenceKey {
 
 extension View {
     /// Records where a control sits, so its native menu opens at it.
-    func anchor(_ anchor: PickerStore.Anchor, if recorded: Bool = true) -> some View {
-        background(GeometryReader { geometry in
-            Color.clear.preference(key: AnchorFrames.self, value: recorded ? [anchor: geometry.frame(in: .global)] : [:])
-        })
+    /// Unrecorded, it adds nothing: no geometry reader waits on the view.
+    @ViewBuilder func anchor(_ anchor: PickerStore.Anchor, if recorded: Bool = true) -> some View {
+        if recorded {
+            background(GeometryReader { geometry in
+                Color.clear.preference(key: AnchorFrames.self, value: [anchor: geometry.frame(in: .global)])
+            })
+        } else {
+            self
+        }
     }
 
     /// A row on the picker's columns: its contents run from the icon column's
@@ -1086,6 +1118,16 @@ private struct PickerFlagMarkStyle: LabelStyle {
             HStack(spacing: 0) { configuration.icon; Text(verbatim: " "); configuration.title }
         } else {
             configuration.icon
+        }
+    }
+}
+
+extension PickerSectionKind {
+    /// Rows a search found, where how many there are is news.
+    var countsMatches: Bool {
+        switch self {
+        case .best, .closest, .chosen: true
+        case .citedHere, .recentlyAdded, .pasted: false
         }
     }
 }

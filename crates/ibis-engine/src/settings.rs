@@ -19,7 +19,7 @@ pub mod declaration;
 pub mod detail;
 pub use ibis_core::contract::settings::Accent;
 use ibis_core::contract::settings::{
-    Appearance, BibliographyFormat, Density, InterfaceLanguage, PickerSize, SearchIcon, TextSize,
+    Appearance, BibliographyFormat, Density, InterfaceLanguage, OpeningPlacement, PickerSize, SearchIcon, TextSize,
 };
 pub mod native;
 mod owner;
@@ -401,7 +401,7 @@ macro_rules! resolved {
             pub fn text_size(&self) -> TextSize { self.text_size.unwrap_or_default() }
             pub fn appearance(&self) -> Appearance { self.appearance.unwrap_or_default() }
             pub fn accent(&self) -> Accent { self.accent.unwrap_or_default() }
-            pub fn picker_placement(&self) -> PickerPlacement { self.picker_placement.unwrap_or_default() }
+            pub fn picker_placement(&self) -> OpeningPlacement { self.picker_placement.unwrap_or_default() }
         }
     )*};
 }
@@ -441,18 +441,6 @@ pub struct Delights {
 
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()
-}
-
-/// Default picker placement on the active display; a deliberate move wins there.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PickerPlacement {
-    #[default]
-    Centre,
-    TopLeft,
-    TopRight,
-    BottomLeft,
-    BottomRight,
 }
 
 /// A website's format is kept by its site name alone: an entry holding
@@ -522,7 +510,7 @@ pub struct Portable {
     pub density: Option<Density>,
     /// Default position on the active display. `None` means Centre.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub picker_placement: Option<PickerPlacement>,
+    pub picker_placement: Option<OpeningPlacement>,
     /// Text size in the picker and Settings. `None` means the default size.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text_size: Option<TextSize>,
@@ -879,7 +867,7 @@ pub struct Interface {
     pub appearance: Option<Appearance>,
     pub accent: Option<Accent>,
     pub density: Option<Density>,
-    pub picker_placement: Option<PickerPlacement>,
+    pub picker_placement: Option<OpeningPlacement>,
     pub text_size: Option<TextSize>,
     pub row_authors: Option<bool>,
     pub row_year: Option<bool>,

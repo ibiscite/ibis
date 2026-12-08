@@ -34,7 +34,7 @@ internal abstract record SettingsBinding {
         internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey) => onPickerKey(this);
     }
 }
-internal enum SettingsCapability { Always, NativePaste, PastePermission, ClipboardRestore, LoginItem, PickerAppearance, PreviewPanel, ColourMenuBar, ShortcutCard, ShortcutPortal, ScreenReading, Updates, SettingsFile, WordPane }
+internal enum SettingsCapability { Always, NativePaste, PastePermission, ClipboardRestore, LoginItem, PickerAppearance, PreviewPanel, ColourMenuBar, ShortcutCard, ShortcutPortal, ScreenReading, Updates, SettingsFile, WordPane, PickerPlacement }
 internal enum SettingsChoiceStyle { Menu, Segmented }
 internal abstract record SettingsCondition {
     internal abstract void Match(System.Action<On> onOn);
@@ -2296,6 +2296,11 @@ internal static partial class SettingsDeclaration {
 
     private static readonly Dictionary<string, Dictionary<string, string>> Words = new() {
         ["en-US"] = new() {
+            ["about-fact-bill"] = "An ibis finds food by touch, probing mud with its long curved bill.",
+            ["about-fact-flight"] = "Ibises fly in a V, taking turns at the front.",
+            ["about-fact-label"] = "Ibis fact",
+            ["about-fact-scarlet"] = "A scarlet ibis gets its colour from the shrimp and crabs it eats.",
+            ["about-fact-thoth"] = "In ancient Egypt the ibis stood for Thoth, the god of writing.",
             ["about-licences"] = "Licences",
             ["about-mission"] = "One shortcut to cite from your library in any app.",
             ["ai-apps-description"] = "Connect Ibis to the AI apps on this computer.",
@@ -2570,6 +2575,7 @@ internal static partial class SettingsDeclaration {
             ["settings-paste-words"] = "paste copy clipboard Enter",
             ["settings-pause-ai"] = "Pause All AI Access",
             ["settings-pause-ai-line"] = "Stop assistant requests across Ibis until you resume access.",
+            ["settings-pause-paste"] = "Pause Pasting",
             ["settings-permission-ai-line"] = "Lets connected AI apps make requests to Ibis on this computer.",
             ["settings-permission-connections"] = "Manage Connections",
             ["settings-permission-editor-line"] = "Lets local editors request a citation through Ibis.",
@@ -2620,7 +2626,9 @@ internal static partial class SettingsDeclaration {
             ["settings-reset-page-line"] = "Restore the defaults for the settings on this page.",
             ["settings-reset-picker-keys"] = "Reset all picker keys",
             ["settings-reset-picker-keys-line"] = "Restore the default keys for all picker commands on this computer.",
+            ["settings-reset-row"] = "Reset to Default",
             ["settings-resume-ai"] = "Resume AI Access",
+            ["settings-resume-paste"] = "Resume Pasting",
             ["settings-retractions"] = "Crossref",
             ["settings-retractions-line"] = "Checks Crossref for retractions when you ask.",
             ["settings-row-authors"] = "Show authors",
@@ -2698,6 +2706,12 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-office-line"] = "Cite from Word, PowerPoint and Excel. Ibis needs to be running.",
             ["settings-welcome-office-step"] = "Cite in Office",
             ["settings-welcome-optional"] = "Optional Setup",
+            ["settings-welcome-paste-allowed"] = "Allowed",
+            ["settings-welcome-paste-citation"] = "(Shannon, 1948)",
+            ["settings-welcome-paste-footer"] = "Without it, Ibis copies and you press ⌘V. Pause pasting any time from the menu bar.",
+            ["settings-welcome-paste-line"] = "Ibis puts the citation at your cursor. macOS asks you once.",
+            ["settings-welcome-paste-sentence"] = "as information theory showed",
+            ["settings-welcome-paste-title"] = "Paste where you write",
             ["settings-welcome-practice"] = "Try a Citation",
             ["settings-welcome-practice-prompt"] = "Search for “shannon”",
             ["settings-welcome-ready-footer"] = "Help › Welcome to Ibis opens this again.",

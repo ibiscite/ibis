@@ -1379,6 +1379,11 @@ fn owner_identity(owner: u64) -> Vec<u8> {
 }
 
 fn here() -> Result<discovery::Discovery, ZoteroError> {
+    Ok(discovery::discover(&roots()?))
+}
+
+/// This computer's Zotero profile roots.
+fn roots() -> Result<discovery::DiscoveryRoots, ZoteroError> {
     let platform = if cfg!(target_os = "macos") {
         discovery::Platform::MacOs
     } else if cfg!(windows) {
@@ -1389,8 +1394,28 @@ fn here() -> Result<discovery::Discovery, ZoteroError> {
         return Err(ZoteroError::Location);
     };
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).ok_or(ZoteroError::Location)?;
-    let roots = discovery::DiscoveryRoots::new(platform, home.into(), std::env::var_os("APPDATA").map(PathBuf::from));
-    Ok(discovery::discover(&roots))
+    Ok(discovery::DiscoveryRoots::new(
+        platform,
+        home.into(),
+        std::env::var_os("APPDATA").map(PathBuf::from),
+    ))
+}
+
+/// Better BibTeX on this computer, from Zotero's configuration.
+pub fn better_bibtex() -> discovery::BetterBibtex {
+    roots()
+        .map(|roots| discovery::better_bibtex(&roots))
+        .unwrap_or_default()
+}
+
+/// Whether Better BibTeX on this computer rewrites `file`, an existing file's
+/// canonical path, by automatic export.
+#[allow(clippy::disallowed_methods)]
+pub fn kept_by_better_bibtex(file: &Path) -> bool {
+    better_bibtex()
+        .exports
+        .iter()
+        .any(|path| std::fs::canonicalize(path).is_ok_and(|path| path == file))
 }
 
 #[cfg(test)]

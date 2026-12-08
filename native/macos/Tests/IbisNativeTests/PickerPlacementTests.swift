@@ -87,4 +87,104 @@ final class PickerPlacementTests: XCTestCase {
         XCTAssertEqual(placement.fit(centered, size: CGSize(width: 640, height: 720))?.minY, primary.visible.minY)
         XCTAssertEqual(placement.open(on: primary, size: size, header: header), first)
     }
+
+    // An invented display left of and below the main one, with the Dock along its bottom.
+    private let docked = PickerPlacement.Display(id: "docked",
+        bounds: CGRect(x: 200, y: -300, width: 1400, height: 900),
+        visible: CGRect(x: 200, y: -240, width: 1400, height: 815))
+
+    func testCornersKeepTheMarginFromTheUsableEdges() {
+        let visible = docked.visible
+        let results = CGSize(width: 640, height: 432)
+        XCTAssertEqual(PickerPlacement.frame(.topLeft, size: results, in: visible),
+                       CGRect(x: 216, y: 127, width: 640, height: 432))
+        XCTAssertEqual(PickerPlacement.frame(.topRight, size: results, in: visible),
+                       CGRect(x: 944, y: 127, width: 640, height: 432))
+        XCTAssertEqual(PickerPlacement.frame(.bottomLeft, size: results, in: visible),
+                       CGRect(x: 216, y: -224, width: 640, height: 432))
+        XCTAssertEqual(PickerPlacement.frame(.bottomRight, size: results, in: visible),
+                       CGRect(x: 944, y: -224, width: 640, height: 432))
+        XCTAssertEqual(PickerPlacement.frame(.centre, size: results, in: visible),
+                       CGRect(x: 580, y: -48.5, width: 640, height: 432))
+
+        // A tight frame shares what room there is; one too large fills the usable frame.
+        let tight = CGRect(x: 200, y: -240, width: 660, height: 440)
+        XCTAssertEqual(PickerPlacement.frame(.bottomRight, size: results, in: tight),
+                       CGRect(x: 210, y: -236, width: 640, height: 432))
+        XCTAssertEqual(PickerPlacement.frame(.topLeft, size: results, in: tight),
+                       CGRect(x: 210, y: -236, width: 640, height: 432))
+        XCTAssertEqual(PickerPlacement.frame(.topRight, size: CGSize(width: 800, height: 500), in: tight), tight)
+    }
+
+    func testACornerHoldsItsSidesWhileThePickerGrows() {
+        var placement = PickerPlacement()
+        let field = CGSize(width: 640, height: header)
+        let results = CGSize(width: 640, height: 432)
+
+        // A bottom corner leaves room for the results, so the search field stays put.
+        let bottom = placement.open(on: docked, size: field, header: header, inset: MacLayout.inset,
+                                    placement: .bottomRight, tallest: results.height)
+        XCTAssertEqual(bottom, CGRect(x: 944, y: 152, width: 640, height: header))
+        XCTAssertEqual(placement.fit(bottom, size: results, inset: MacLayout.inset),
+                       PickerPlacement.frame(.bottomRight, size: results, in: docked.visible))
+        let wider = CGSize(width: 760, height: 432)
+        XCTAssertEqual(placement.fit(bottom, size: wider, inset: MacLayout.inset)?.maxX, docked.visible.maxX - 16)
+
+        let top = placement.open(on: docked, size: field, header: header, inset: MacLayout.inset,
+                                 placement: .topLeft, tallest: results.height)
+        XCTAssertEqual(top, CGRect(x: 216, y: 503, width: 640, height: header))
+        XCTAssertEqual(placement.fit(top, size: results, inset: MacLayout.inset),
+                       PickerPlacement.frame(.topLeft, size: results, in: docked.visible))
+
+        // Centre is today's opening.
+        var centred = PickerPlacement()
+        XCTAssertEqual(placement.open(on: docked, size: field, header: header, inset: MacLayout.inset,
+                                      placement: .centre, tallest: results.height),
+                       centred.open(on: docked, size: field, header: header, inset: MacLayout.inset))
+    }
+
+    func testARememberedMoveWinsUntilResetReturnsToTheChosenCorner() {
+        let defaults = TestDefaults()
+        var placement = PickerPlacement(defaults: defaults)
+        let moved = CGRect(x: 500, y: 0, width: 640, height: 432)
+        XCTAssertEqual(placement.remember(moved, on: docked, size: moved.size, inset: MacLayout.inset), moved)
+
+        var reopened = PickerPlacement(defaults: defaults)
+        XCTAssertEqual(reopened.open(on: docked, size: moved.size, header: header, inset: MacLayout.inset,
+                                     placement: .topRight, tallest: 432), moved)
+
+        reopened.reset(on: docked)
+        XCTAssertEqual(reopened.open(on: docked, size: moved.size, header: header, restore: false,
+                                     inset: MacLayout.inset, placement: .topRight, tallest: 432),
+                       PickerPlacement.frame(.topRight, size: moved.size, in: docked.visible))
+        XCTAssertEqual(reopened.open(on: docked, size: moved.size, header: header, inset: MacLayout.inset,
+                                     placement: .topRight, tallest: 432),
+                       PickerPlacement.frame(.topRight, size: moved.size, in: docked.visible))
+    }
+
+    func testACentredFallbackStaysCentredAsThePickerGrows() throws {
+        let field = CGSize(width: 640, height: header)
+        let results = CGSize(width: 640, height: 432)
+
+        // A move remembered near the right of a display that has since shrunk no longer fits.
+        var stale = PickerPlacement()
+        let moved = CGRect(x: -700, y: 700, width: 640, height: header)
+        XCTAssertEqual(stale.remember(moved, on: secondary, size: field, inset: MacLayout.inset), moved)
+        let shrunk = PickerPlacement.Display(id: secondary.id,
+            bounds: CGRect(x: -800, y: 100, width: 800, height: 600),
+            visible: CGRect(x: -800, y: 100, width: 800, height: 570))
+        let opened = stale.open(on: shrunk, size: field, header: header, inset: MacLayout.inset,
+                                placement: .topRight, tallest: results.height)
+        XCTAssertEqual(opened.midX, shrunk.visible.midX)
+        XCTAssertEqual(stale.fit(opened, size: results, inset: MacLayout.inset)?.minX, opened.minX)
+
+        // Unplugging a corner's display centres the open picker on the one left.
+        var unplugged = PickerPlacement()
+        _ = unplugged.open(on: secondary, size: field, header: header, inset: MacLayout.inset,
+                           placement: .bottomLeft, tallest: results.height)
+        let centred = try XCTUnwrap(unplugged.screensChanged([primary], size: field, header: header,
+                                                             inset: MacLayout.inset))
+        XCTAssertEqual(centred.midX, primary.visible.midX)
+        XCTAssertEqual(unplugged.fit(centred, size: results, inset: MacLayout.inset)?.minX, centred.minX)
+    }
 }

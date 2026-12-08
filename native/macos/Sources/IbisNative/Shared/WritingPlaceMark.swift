@@ -90,6 +90,8 @@ struct LatexMark: View {
             Text(verbatim: "E").font(serif).baselineOffset(-em * 0.22).padding(.leading, -em * 0.1)
             Text(verbatim: "X").font(serif).padding(.leading, -em * 0.12)
         }
+        // A Latin wordmark keeps its order in a right-to-left layout.
+        .environment(\.layoutDirection, .leftToRight)
         .fixedSize()
         .frame(width: width, height: width)
         .accessibilityHidden(true)

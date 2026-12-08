@@ -2050,6 +2050,38 @@ internal sealed class OnlineServiceConverter : JsonConverter<OnlineService>
         writer.WriteStringValue(Wire(value));
 }
 
+[JsonConverter(typeof(OpeningPlacementConverter))]
+public enum OpeningPlacement { Centre, TopLeft, TopRight, BottomLeft, BottomRight }
+
+internal sealed class OpeningPlacementConverter : JsonConverter<OpeningPlacement>
+{
+    internal static OpeningPlacement? Parse(string? wire) => wire switch
+    {
+        "centre" => OpeningPlacement.Centre,
+        "top-left" => OpeningPlacement.TopLeft,
+        "top-right" => OpeningPlacement.TopRight,
+        "bottom-left" => OpeningPlacement.BottomLeft,
+        "bottom-right" => OpeningPlacement.BottomRight,
+        _ => null,
+    };
+
+    internal static string Wire(OpeningPlacement value) => value switch
+    {
+        OpeningPlacement.Centre => "centre",
+        OpeningPlacement.TopLeft => "top-left",
+        OpeningPlacement.TopRight => "top-right",
+        OpeningPlacement.BottomLeft => "bottom-left",
+        OpeningPlacement.BottomRight => "bottom-right",
+        _ => throw new JsonException($"Unknown OpeningPlacement {value}"),
+    };
+
+    public override OpeningPlacement Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown OpeningPlacement");
+
+    public override void Write(Utf8JsonWriter writer, OpeningPlacement value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
 public sealed partial record PasteChoice(
     [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled,
     [property: JsonPropertyName("preference")] AppPaste? Preference = null);
@@ -2851,6 +2883,7 @@ public sealed partial record PickerOpenResult(
     [property: JsonPropertyName("library_extensions"), JsonRequired] string[] LibraryExtensions,
     [property: JsonPropertyName("locators"), JsonRequired] PickerLocator[] Locators,
     [property: JsonPropertyName("paste_enabled"), JsonRequired] bool PasteEnabled,
+    [property: JsonPropertyName("picker_placement"), JsonRequired] OpeningPlacement PickerPlacement,
     [property: JsonPropertyName("picker_size"), JsonRequired] PickerSize PickerSize,
     [property: JsonPropertyName("preview_panel"), JsonRequired] bool PreviewPanel,
     [property: JsonPropertyName("search_icon"), JsonRequired] SearchIcon SearchIcon,
@@ -3766,6 +3799,7 @@ public sealed partial record SettingsCatalogueResult(
 [JsonDerivedType(typeof(SettingsChangeRequestRestoreNightly), "restore-nightly")]
 [JsonDerivedType(typeof(SettingsChangeRequestResetAll), "reset-all")]
 [JsonDerivedType(typeof(SettingsChangeRequestResetPage), "reset-page")]
+[JsonDerivedType(typeof(SettingsChangeRequestResetRow), "reset-row")]
 [JsonDerivedType(typeof(SettingsChangeRequestResetPickerKeys), "reset-picker-keys")]
 [JsonDerivedType(typeof(SettingsChangeRequestClearHistory), "clear-history")]
 [JsonDerivedType(typeof(SettingsChangeRequestClearSearchHistory), "clear-search-history")]
@@ -3823,6 +3857,8 @@ public sealed partial record SettingsChangeRequestRestoreNightly : SettingsChang
 public sealed partial record SettingsChangeRequestResetAll : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestResetPage(
     [property: JsonPropertyName("page"), JsonRequired] SettingsPageId Page) : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestResetRow(
+    [property: JsonPropertyName("row"), JsonRequired] SettingsRowId Row) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestResetPickerKeys : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestClearHistory : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestClearSearchHistory : SettingsChangeRequest;
@@ -4203,7 +4239,7 @@ internal sealed class SettingsPageIdConverter : JsonConverter<SettingsPageId>
 }
 
 [JsonConverter(typeof(SettingsPreferenceConverter))]
-public enum SettingsPreference { Appearance, Accent, MonochromeMenuBar, InterfaceLanguage, BibliographyFormat, RecentCitations, LearnSearch, SearchLibrary, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, DoubleClickSends, CommandsInSearch, ShowItemType, PickerSize, RememberSearch, SearchIcon, PreviewPanel, SmallSurprises, ShowTips, ShowCopyReceipt, ShowCopiedText, Paste, OnlineActions, GiveBackClipboard, WordFields }
+public enum SettingsPreference { Appearance, Accent, MonochromeMenuBar, InterfaceLanguage, BibliographyFormat, RecentCitations, LearnSearch, SearchLibrary, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, DoubleClickSends, CommandsInSearch, ShowItemType, PickerSize, RememberSearch, SearchIcon, PickerPlacement, PreviewPanel, SmallSurprises, ShowTips, ShowCopyReceipt, ShowCopiedText, Paste, OnlineActions, GiveBackClipboard, WordFields }
 
 internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPreference>
 {
@@ -4231,6 +4267,7 @@ internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPrefer
         "picker_size" => SettingsPreference.PickerSize,
         "remember_search" => SettingsPreference.RememberSearch,
         "search_icon" => SettingsPreference.SearchIcon,
+        "picker_placement" => SettingsPreference.PickerPlacement,
         "preview_panel" => SettingsPreference.PreviewPanel,
         "small_surprises" => SettingsPreference.SmallSurprises,
         "show_tips" => SettingsPreference.ShowTips,
@@ -4267,6 +4304,7 @@ internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPrefer
         SettingsPreference.PickerSize => "picker_size",
         SettingsPreference.RememberSearch => "remember_search",
         SettingsPreference.SearchIcon => "search_icon",
+        SettingsPreference.PickerPlacement => "picker_placement",
         SettingsPreference.PreviewPanel => "preview_panel",
         SettingsPreference.SmallSurprises => "small_surprises",
         SettingsPreference.ShowTips => "show_tips",
@@ -4299,6 +4337,7 @@ public sealed partial record SettingsPreferences(
     [property: JsonPropertyName("monochrome_menu_bar"), JsonRequired] bool MonochromeMenuBar,
     [property: JsonPropertyName("online_actions"), JsonRequired] bool OnlineActions,
     [property: JsonPropertyName("paste"), JsonRequired] bool Paste,
+    [property: JsonPropertyName("picker_placement"), JsonRequired] OpeningPlacement PickerPlacement,
     [property: JsonPropertyName("picker_size"), JsonRequired] PickerSize PickerSize,
     [property: JsonPropertyName("preview_panel"), JsonRequired] bool PreviewPanel,
     [property: JsonPropertyName("recent_citations"), JsonRequired] bool RecentCitations,
@@ -4369,7 +4408,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("zotero_selection")] SettingsZoteroSelection? ZoteroSelection = null);
 
 [JsonConverter(typeof(SettingsRowIdConverter))]
-public enum SettingsRowId { Shortcut, GeneralShortcut, ShortcutSettings, AboutUpdates, AboutDiagnostics, ReloadLibrary, LibraryDetails, ImportPreflight, ZoteroProfile, DefaultFormat, AppFormats, CitationLocale, DoubleClickSends, CommandsInSearch, ShowItemType, PickerSize, RememberSearch, SearchIcon, ShortcutPortal, AiPermission, OnlinePermission, EditorPermission, ResetPickerKeys, ImportSettings, ExportSettings, CopyDiagnostics, AboutVersion, AboutLicence, OpenSourceLicences, AboutLinks, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, SearchLibrary, Accent, InterfaceLanguage, BibliographyFormat, PinnedStyles, CustomStyles, Projects, RecentCitations, LearnSearch, ClearHistory, ClearSearchHistory, ScreenAccess, PauseAi, InstallCli, ConnectionWord, ConnectionLibreOffice, ConnectionEditors, ConnectionAi, ConnectionOnline, ConnectionDoi, ConnectionRetractions, ConnectionLinks, OnlineServices, UnpaywallEmail, PreviewPanel, SmallSurprises, MonochromeMenuBar, ShowTips, ShowCopyReceipt, ShowCopiedText, SettingsFile, ResetSettings, OpenPicker, WordPane, TryPractice, EditorEndpoint, ShowShortcutCard, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
+public enum SettingsRowId { Shortcut, GeneralShortcut, ShortcutSettings, AboutUpdates, AboutDiagnostics, ReloadLibrary, LibraryDetails, ImportPreflight, ZoteroProfile, DefaultFormat, AppFormats, CitationLocale, DoubleClickSends, CommandsInSearch, ShowItemType, PickerSize, RememberSearch, SearchIcon, PickerPlacement, ShortcutPortal, AiPermission, OnlinePermission, EditorPermission, ResetPickerKeys, ImportSettings, ExportSettings, CopyDiagnostics, AboutVersion, AboutLicence, OpenSourceLicences, AboutLinks, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, SearchLibrary, Accent, InterfaceLanguage, BibliographyFormat, PinnedStyles, CustomStyles, Projects, RecentCitations, LearnSearch, ClearHistory, ClearSearchHistory, ScreenAccess, PauseAi, InstallCli, ConnectionWord, ConnectionLibreOffice, ConnectionEditors, ConnectionAi, ConnectionOnline, ConnectionDoi, ConnectionRetractions, ConnectionLinks, OnlineServices, UnpaywallEmail, PreviewPanel, SmallSurprises, MonochromeMenuBar, ShowTips, ShowCopyReceipt, ShowCopiedText, SettingsFile, ResetSettings, OpenPicker, WordPane, TryPractice, EditorEndpoint, ShowShortcutCard, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
 
 internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
 {
@@ -4393,6 +4432,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         "picker-size" => SettingsRowId.PickerSize,
         "remember-search" => SettingsRowId.RememberSearch,
         "search-icon" => SettingsRowId.SearchIcon,
+        "picker-placement" => SettingsRowId.PickerPlacement,
         "shortcut-portal" => SettingsRowId.ShortcutPortal,
         "ai-permission" => SettingsRowId.AiPermission,
         "online-permission" => SettingsRowId.OnlinePermission,
@@ -4505,6 +4545,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         SettingsRowId.PickerSize => "picker-size",
         SettingsRowId.RememberSearch => "remember-search",
         SettingsRowId.SearchIcon => "search-icon",
+        SettingsRowId.PickerPlacement => "picker-placement",
         SettingsRowId.ShortcutPortal => "shortcut-portal",
         SettingsRowId.AiPermission => "ai-permission",
         SettingsRowId.OnlinePermission => "online-permission",
@@ -4872,7 +4913,7 @@ public sealed partial record WelcomeLookupResult(
     [property: JsonPropertyName("citation"), JsonRequired] string Citation);
 
 [JsonConverter(typeof(WriteProblemConverter))]
-public enum WriteProblem { UnknownProposal, ProposalUnreadable, StoreUnreadable, NotSaved, TooMany, TooLarge, Decided, Invalid, NoTarget, UnknownLibrary, UnknownReference, LibraryKind, AlreadyInLibrary, NotOpen, Changed, FolderChanged, KeyTaken, NoFreeKey, Damaged, Repeated, Unreadable, BackupFailed, NotWritten, Cancelled, AddingDisabled, ZoteroAuthorization, ZoteroWrite, LookupOff, LookupNotFound, LookupUnavailable, ZoteroReadOnly, StringConflict }
+public enum WriteProblem { UnknownProposal, ProposalUnreadable, StoreUnreadable, NotSaved, TooMany, TooLarge, Decided, Invalid, NoTarget, UnknownLibrary, UnknownReference, LibraryKind, AlreadyInLibrary, NotOpen, Changed, FolderChanged, KeyTaken, NoFreeKey, Damaged, Repeated, Unreadable, BackupFailed, NotWritten, Cancelled, AddingDisabled, ZoteroAuthorization, ZoteroWrite, LookupOff, LookupNotFound, LookupUnavailable, ZoteroReadOnly, StringConflict, KeptByBetterBibtex }
 
 internal sealed class WriteProblemConverter : JsonConverter<WriteProblem>
 {
@@ -4910,6 +4951,7 @@ internal sealed class WriteProblemConverter : JsonConverter<WriteProblem>
         "lookup-unavailable" => WriteProblem.LookupUnavailable,
         "zotero-read-only" => WriteProblem.ZoteroReadOnly,
         "string-conflict" => WriteProblem.StringConflict,
+        "kept-by-better-bibtex" => WriteProblem.KeptByBetterBibtex,
         _ => null,
     };
 
@@ -4947,6 +4989,7 @@ internal sealed class WriteProblemConverter : JsonConverter<WriteProblem>
         WriteProblem.LookupUnavailable => "lookup-unavailable",
         WriteProblem.ZoteroReadOnly => "zotero-read-only",
         WriteProblem.StringConflict => "string-conflict",
+        WriteProblem.KeptByBetterBibtex => "kept-by-better-bibtex",
         _ => throw new JsonException($"Unknown WriteProblem {value}"),
     };
 

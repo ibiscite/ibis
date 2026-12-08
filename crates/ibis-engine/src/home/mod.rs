@@ -300,7 +300,17 @@ impl Work {
                 destination,
                 style,
                 folder,
-            } => self.share(source, pdfs, reference_files, destination, style, folder, saved),
+            } => self.share(
+                source,
+                references::ShareChoice {
+                    pdfs,
+                    reference_files,
+                    destination,
+                    style,
+                    folder,
+                },
+                saved,
+            ),
             ArchiveLink { url } => self.archive(url),
             StartReferences { destination } => self.start_references(destination),
         }

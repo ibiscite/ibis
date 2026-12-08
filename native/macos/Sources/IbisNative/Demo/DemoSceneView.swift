@@ -81,7 +81,7 @@ struct DemoSceneView: View {
                     if running { ProgressView().controlSize(.small) }
                 }
             }
-            if let failure { Text(failure).foregroundStyle(settingsSupportingInk) }
+            if let failure { Text(failure).foregroundStyle(supportingInk) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -101,7 +101,7 @@ struct DemoSceneView: View {
                             ForEach(report.files, id: \.self) { file in Label(file, systemImage: "doc") }
                         }
                     } else {
-                        Text(job.status).foregroundStyle(settingsSupportingInk)
+                        Text(job.status).foregroundStyle(supportingInk)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

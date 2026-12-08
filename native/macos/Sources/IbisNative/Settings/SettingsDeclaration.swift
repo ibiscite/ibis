@@ -200,6 +200,7 @@ enum SettingsCapability: String, Hashable, Sendable {
     case updates = "updates"
     case settingsFile = "settings-file"
     case wordPane = "word-pane"
+    case pickerPlacement = "picker-placement"
 }
 enum SettingsChoiceStyle: String, Hashable, Sendable {
     case menu = "menu"
@@ -327,6 +328,29 @@ enum SettingsDeclaration {
                             label: "settings-interface-language",
                             searchWords: [],
                             settingsKey: "interface_language",
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .preference(key: .pickerPlacement),
+                            capability: .pickerPlacement,
+                            control: .choice(
+                                default: "centre",
+                                options: [
+                                    SettingsOption(id: "centre", label: "general-placement-centre"),
+                                    SettingsOption(id: "top-left", label: "general-placement-top-left"),
+                                    SettingsOption(id: "top-right", label: "general-placement-top-right"),
+                                    SettingsOption(id: "bottom-left", label: "general-placement-bottom-left"),
+                                    SettingsOption(id: "bottom-right", label: "general-placement-bottom-right")
+                                ],
+                                style: .menu
+                            ),
+                            enabledWhen: nil,
+                            help: "general-placement-description",
+                            helpLine: "general-placement-description",
+                            id: .pickerPlacement,
+                            label: "general-placement",
+                            searchWords: ["general-placement-words"],
+                            settingsKey: "picker_placement",
                             target: nil
                         )
                     ],
@@ -1862,6 +1886,7 @@ enum SettingsDeclaration {
     static let generalShortcut = pages[0].groups[0].rows[0]
     static let loginItem = pages[0].groups[0].rows[1]
     static let interfaceLanguage = pages[0].groups[0].rows[2]
+    static let pickerPlacement = pages[0].groups[0].rows[3]
     static let appearance = pages[0].groups[1].rows[0]
     static let accent = pages[0].groups[1].rows[1]
     static let textSize = pages[0].groups[1].rows[2]
@@ -2387,6 +2412,11 @@ enum SettingsDeclaration {
     }
 
     private static let words: [String: PickerWord] = [
+        "about-fact-bill": .aboutFactBill,
+        "about-fact-flight": .aboutFactFlight,
+        "about-fact-label": .aboutFactLabel,
+        "about-fact-scarlet": .aboutFactScarlet,
+        "about-fact-thoth": .aboutFactThoth,
         "about-licences": .aboutLicences,
         "about-mission": .aboutMission,
         "ai-apps-description": .aiAppsDescription,
@@ -2477,6 +2507,14 @@ enum SettingsDeclaration {
         "general-paste-label": .generalPasteLabel,
         "general-paste-open": .generalPasteOpen,
         "general-paste-title": .generalPasteTitle,
+        "general-placement": .generalPlacement,
+        "general-placement-bottom-left": .generalPlacementBottomLeft,
+        "general-placement-bottom-right": .generalPlacementBottomRight,
+        "general-placement-centre": .generalPlacementCentre,
+        "general-placement-description": .generalPlacementDescription,
+        "general-placement-top-left": .generalPlacementTopLeft,
+        "general-placement-top-right": .generalPlacementTopRight,
+        "general-placement-words": .generalPlacementWords,
         "general-rows-description": .generalRowsDescription,
         "general-show-copied-text-description": .generalShowCopiedTextDescription,
         "general-show-copied-text-label": .generalShowCopiedTextLabel,
@@ -2663,6 +2701,7 @@ enum SettingsDeclaration {
         "settings-paste-words": .settingsPasteWords,
         "settings-pause-ai": .settingsPauseAi,
         "settings-pause-ai-line": .settingsPauseAiLine,
+        "settings-pause-paste": .settingsPausePaste,
         "settings-permission-citing": .settingsPermissionCiting,
         "settings-permission-connections": .settingsPermissionConnections,
         "settings-permission-editor-unavailable": .settingsPermissionEditorUnavailable,
@@ -2714,7 +2753,9 @@ enum SettingsDeclaration {
         "settings-reset-page-line": .settingsResetPageLine,
         "settings-reset-picker-keys": .settingsResetPickerKeys,
         "settings-reset-picker-keys-line": .settingsResetPickerKeysLine,
+        "settings-reset-row": .settingsResetRow,
         "settings-resume-ai": .settingsResumeAi,
+        "settings-resume-paste": .settingsResumePaste,
         "settings-row-authors": .settingsRowAuthors,
         "settings-row-authors-line": .settingsRowAuthorsLine,
         "settings-row-citekey": .settingsRowCitekey,
@@ -2808,6 +2849,12 @@ enum SettingsDeclaration {
         "settings-welcome-office-line": .settingsWelcomeOfficeLine,
         "settings-welcome-office-step": .settingsWelcomeOfficeStep,
         "settings-welcome-optional": .settingsWelcomeOptional,
+        "settings-welcome-paste-allowed": .settingsWelcomePasteAllowed,
+        "settings-welcome-paste-citation": .settingsWelcomePasteCitation,
+        "settings-welcome-paste-footer": .settingsWelcomePasteFooter,
+        "settings-welcome-paste-line": .settingsWelcomePasteLine,
+        "settings-welcome-paste-sentence": .settingsWelcomePasteSentence,
+        "settings-welcome-paste-title": .settingsWelcomePasteTitle,
         "settings-welcome-practice": .settingsWelcomePractice,
         "settings-welcome-practice-prompt": .settingsWelcomePracticePrompt,
         "settings-welcome-ready-footer": .settingsWelcomeReadyFooter,

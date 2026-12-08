@@ -11,11 +11,13 @@ extension PreferenceValue {
 
 extension SettingsPreferences {
     /// The saved value of one row, as the engine takes it back. Read by key, so a new preference needs no Swift.
-    func value(_ key: SettingsPreference) -> PreferenceValue {
+    func value(_ key: SettingsPreference) -> PreferenceValue { values[key.rawValue] ?? .boolean(false) }
+
+    /// Every saved value by key. Costs one encode, so read it once per reply.
+    var values: [String: PreferenceValue] {
         guard let data = try? JSONEncoder().encode(self),
-              let values = try? JSONDecoder().decode([String: PreferenceValue].self, from: data),
-              let value = values[key.rawValue] else { return .boolean(false) }
-        return value
+              let values = try? JSONDecoder().decode([String: PreferenceValue].self, from: data) else { return [:] }
+        return values
     }
 }
 
@@ -298,12 +300,6 @@ final class EngineClient: @unchecked Sendable {
 
     func readSettings(_ request: SettingsReadRequest = .read) async throws -> SettingsResult {
         try await onQueue { try self.read(SettingsReadMethod.self, request) }
-    }
-
-    func welcomeLookup(_ doi: String) async throws -> String {
-        try await onQueue {
-            try self.read(WelcomeLookupMethod.self, WelcomeLookupRequest(doi: doi), restoring: false).citation
-        }
     }
 
     func settingsDetail(_ request: SettingsDetailRequest) async throws -> SettingsDetailResult {

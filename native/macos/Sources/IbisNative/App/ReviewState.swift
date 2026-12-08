@@ -38,6 +38,7 @@ enum ReviewState: String, CaseIterable {
     case welcomeLibrary = "welcome-library"
     case welcomeShortcut = "welcome-shortcut"
     case welcomeRecording = "welcome-recording"
+    case welcomePaste = "welcome-paste"
     case welcomeOffice = "welcome-office"
     case welcomeFeatures = "welcome-features"
     case welcomeReady = "welcome-ready"
@@ -82,6 +83,7 @@ enum ReviewState: String, CaseIterable {
     case resultsLongTitle = "results-long-title"
     case flaggedRowDifferentiate = "flagged-row-differentiate"
     case chosenReduceTransparency = "chosen-reduce-transparency"
+    case opening
 
     private struct ScenarioList: Decodable {
         var format: String
@@ -162,7 +164,7 @@ enum ReviewState: String, CaseIterable {
 
     private var showsWelcome: Bool {
         switch self {
-        case .welcome, .welcomeWriting, .welcomeLibrary, .welcomeShortcut, .welcomeRecording, .welcomeOffice, .welcomeFeatures, .welcomeReady: true
+        case .welcome, .welcomeWriting, .welcomeLibrary, .welcomeShortcut, .welcomeRecording, .welcomePaste, .welcomeOffice, .welcomeFeatures, .welcomeReady: true
         default: false
         }
     }
@@ -173,7 +175,7 @@ enum ReviewState: String, CaseIterable {
         }
         switch self {
         case .choose, .practice, .permission, .permissionGuide,
-             .welcome, .welcomeWriting, .welcomeLibrary, .welcomeShortcut, .welcomeRecording, .welcomeOffice, .welcomeFeatures, .welcomeReady,
+             .welcome, .welcomeWriting, .welcomeLibrary, .welcomeShortcut, .welcomeRecording, .welcomePaste, .welcomeOffice, .welcomeFeatures, .welcomeReady,
              .demoLatex, .demoMarkdown, .demoWord, .demoAi, .demoPicker, .demoTour, .demoPresentation, .demoCheck,
              .demoNotes, .demoReveal: return .none
         case .missingLibrary: return .missing
@@ -489,6 +491,7 @@ enum ReviewState: String, CaseIterable {
             if self == .welcomeLibrary { welcome.selectSampleForReview() }
             if self == .welcomeWriting { welcome.chooseWritingForReview() }
             if self == .welcomeShortcut || self == .welcomeRecording { welcome.showStepForReview(.shortcut) }
+            if self == .welcomePaste { welcome.showStepForReview(.paste) }
             if self == .welcomeOffice { welcome.showStepForReview(.office) }
             if self == .welcomeFeatures { welcome.chooseWritingForReview(); welcome.showStepForReview(.features) }
             if self == .welcomeReady { welcome.showStepForReview(.ready) }
@@ -1294,11 +1297,16 @@ enum ReviewState: String, CaseIterable {
         let frame = field.convert(field.bounds, to: nil)
         let padded = rightToLeft ? frame.maxX - NativeTextField.textInset : frame.minX + NativeTextField.textInset
         guard let editor = field.currentEditor() as? NSTextView else { return padded }
-        let caret = window.convertFromScreen(editor.firstRect(forCharacterRange: NSRange(location: 0, length: 0),
-                                                              actualRange: nil))
+        func caret(at location: Int) -> CGRect {
+            window.convertFromScreen(editor.firstRect(forCharacterRange: NSRange(location: location, length: 0),
+                                                      actualRange: nil))
+        }
+        // Right to left, a Latin query starts at its left: its leading edge is the caret after it.
+        let start = caret(at: 0)
+        let edge = rightToLeft ? max(start.maxX, caret(at: field.stringValue.utf16.count).maxX) : start.minX
         // A query longer than the field scrolls its start out of view.
-        guard caret.minX >= frame.minX, caret.maxX <= frame.maxX else { return padded }
-        return rightToLeft ? caret.maxX : caret.minX
+        guard start.minX >= frame.minX, start.maxX <= frame.maxX else { return padded }
+        return edge
     }
 
     private func reportGeometry(_ stage: String, panel: PickerPanel) {

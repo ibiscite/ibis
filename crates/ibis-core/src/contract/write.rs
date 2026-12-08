@@ -50,6 +50,8 @@ pub enum WriteProblem {
     ZoteroReadOnly,
     /// Two `.bib` files define one `@string` differently, so they cannot be merged.
     StringConflict,
+    /// Better BibTeX rewrites this `.bib` from Zotero, so an added entry would be lost.
+    KeptByBetterBibtex,
 }
 
 impl WriteProblem {
@@ -80,7 +82,8 @@ impl WriteProblem {
             | Self::LibraryKind
             | Self::NotOpen
             | Self::NoFreeKey
-            | Self::ZoteroReadOnly => R::ChooseLibrary,
+            | Self::ZoteroReadOnly
+            | Self::KeptByBetterBibtex => R::ChooseLibrary,
             Self::UnknownReference | Self::AlreadyInLibrary => R::SearchReferences,
             Self::Damaged | Self::Repeated | Self::Unreadable | Self::StringConflict => R::ReviewLibrary,
             Self::AddingDisabled | Self::ZoteroAuthorization => R::ReviewLibrary,
@@ -112,9 +115,12 @@ impl WriteProblem {
             Self::UnknownProposal | Self::UnknownLibrary | Self::UnknownReference | Self::LookupNotFound => {
                 ErrorCode::NotFound
             }
-            Self::Decided | Self::Invalid | Self::NoTarget | Self::LibraryKind | Self::AlreadyInLibrary => {
-                ErrorCode::BadInput
-            }
+            Self::Decided
+            | Self::Invalid
+            | Self::NoTarget
+            | Self::LibraryKind
+            | Self::AlreadyInLibrary
+            | Self::KeptByBetterBibtex => ErrorCode::BadInput,
             _ => ErrorCode::SourceUnavailable,
         }
     }

@@ -31,6 +31,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         case copyRecent(Fingerprint, bibliography: Bool)
         case undoProjectAppend
         case allowPaste
+        case pausePaste(Bool)
         case pauseAi(Bool)
         case settings
         case about
@@ -324,9 +325,12 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         let needsPaste = state.pasteEnabled && !state.pasteGranted
         let showAiControl = state.aiConnected || state.aiPaused
         let lastRequest = state.aiPaused ? nil : state.lastAiRequest
-        if needsPaste || showAiControl || lastRequest != nil || state.pdfIndexStatus != nil {
-            menu.addItem(.separator())
-            if needsPaste { add(PickerWords.text(.allowPaste), action: .allowPaste) }
+        menu.addItem(.separator())
+        if needsPaste { add(PickerWords.text(.allowPaste), action: .allowPaste) }
+        // Pasting is on by default; one click pauses it, and the same place resumes it.
+        add(SettingsDeclaration.text(state.pasteEnabled ? "settings-pause-paste" : "settings-resume-paste"),
+            action: .pausePaste(state.pasteEnabled))
+        if showAiControl || lastRequest != nil || state.pdfIndexStatus != nil {
             if showAiControl {
                 add(SettingsDeclaration.text(state.aiPaused ? "settings-resume-ai" : "settings-pause-ai"),
                     action: .pauseAi(!state.aiPaused))

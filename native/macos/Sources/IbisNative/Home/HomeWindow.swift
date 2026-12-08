@@ -112,6 +112,8 @@ private struct HomeRoot: View {
     /// document's own actions beside them.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) { HomeStyleChoice(store: store) }
+        // The style stands in its own glass; the actions on the shown list share one.
+        ToolbarSpacer(.fixed, placement: .primaryAction)
         if let words = store.model?.words {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button(words.refresh, systemImage: "arrow.clockwise", action: store.refreshShown)

@@ -1675,6 +1675,14 @@ enum OnlineService: String, Codable, Hashable, Sendable {
     case orcid = "orcid"
 }
 
+enum OpeningPlacement: String, Codable, Hashable, Sendable {
+    case centre = "centre"
+    case topLeft = "top-left"
+    case topRight = "top-right"
+    case bottomLeft = "bottom-left"
+    case bottomRight = "bottom-right"
+}
+
 struct PasteChoice: Codable, Hashable, Sendable {
     let enabled: Bool
     let preference: AppPaste?
@@ -2496,6 +2504,7 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
     let libraryExtensions: [String]
     let locators: [PickerLocator]
     let pasteEnabled: Bool
+    let pickerPlacement: OpeningPlacement
     let pickerSize: PickerSize
     let previewPanel: Bool
     let searchIcon: SearchIcon
@@ -2516,6 +2525,7 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
         case libraryExtensions = "library_extensions"
         case locators = "locators"
         case pasteEnabled = "paste_enabled"
+        case pickerPlacement = "picker_placement"
         case pickerSize = "picker_size"
         case previewPanel = "preview_panel"
         case searchIcon = "search_icon"
@@ -3363,6 +3373,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     case restoreNightly
     case resetAll
     case resetPage(page: SettingsPageId)
+    case resetRow(row: SettingsRowId)
     case resetPickerKeys
     case clearHistory
     case clearSearchHistory
@@ -3406,6 +3417,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case choice = "choice"
         case file = "file"
         case page = "page"
+        case row = "row"
         case paused = "paused"
         case enabled = "enabled"
         case grant = "grant"
@@ -3439,6 +3451,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case "restore-nightly": self = .restoreNightly
         case "reset-all": self = .resetAll
         case "reset-page": self = .resetPage(page: try container.decode(SettingsPageId.self, forKey: .page))
+        case "reset-row": self = .resetRow(row: try container.decode(SettingsRowId.self, forKey: .row))
         case "reset-picker-keys": self = .resetPickerKeys
         case "clear-history": self = .clearHistory
         case "clear-search-history": self = .clearSearchHistory
@@ -3515,6 +3528,9 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case let .resetPage(page):
             try container.encode("reset-page", forKey: .operation)
             try container.encode(page, forKey: .page)
+        case let .resetRow(row):
+            try container.encode("reset-row", forKey: .operation)
+            try container.encode(row, forKey: .row)
         case .resetPickerKeys:
             try container.encode("reset-picker-keys", forKey: .operation)
         case .clearHistory:
@@ -4072,6 +4088,7 @@ enum SettingsPreference: String, Codable, Hashable, Sendable {
     case pickerSize = "picker_size"
     case rememberSearch = "remember_search"
     case searchIcon = "search_icon"
+    case pickerPlacement = "picker_placement"
     case previewPanel = "preview_panel"
     case smallSurprises = "small_surprises"
     case showTips = "show_tips"
@@ -4096,6 +4113,7 @@ struct SettingsPreferences: Codable, Hashable, Sendable {
     let monochromeMenuBar: Bool
     let onlineActions: Bool
     let paste: Bool
+    let pickerPlacement: OpeningPlacement
     let pickerSize: PickerSize
     let previewPanel: Bool
     let recentCitations: Bool
@@ -4129,6 +4147,7 @@ struct SettingsPreferences: Codable, Hashable, Sendable {
         case monochromeMenuBar = "monochrome_menu_bar"
         case onlineActions = "online_actions"
         case paste = "paste"
+        case pickerPlacement = "picker_placement"
         case pickerSize = "picker_size"
         case previewPanel = "preview_panel"
         case recentCitations = "recent_citations"
@@ -4277,6 +4296,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case pickerSize = "picker-size"
     case rememberSearch = "remember-search"
     case searchIcon = "search-icon"
+    case pickerPlacement = "picker-placement"
     case shortcutPortal = "shortcut-portal"
     case aiPermission = "ai-permission"
     case onlinePermission = "online-permission"
@@ -4822,6 +4842,7 @@ enum WriteProblem: String, Codable, Hashable, Sendable {
     case lookupUnavailable = "lookup-unavailable"
     case zoteroReadOnly = "zotero-read-only"
     case stringConflict = "string-conflict"
+    case keptByBetterBibtex = "kept-by-better-bibtex"
 }
 
 enum WritingPlace: String, Codable, Hashable, Sendable {

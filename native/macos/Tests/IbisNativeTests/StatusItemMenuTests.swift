@@ -26,6 +26,22 @@ final class StatusItemMenuTests: XCTestCase {
     }
 
     @MainActor
+    func testPastingPausesAndResumesFromTheMenu() {
+        _ = NSApplication.shared
+        func actions(pasteEnabled: Bool) -> [StatusItemMenu.Action] {
+            let presenter = StatusItemMenu(snapshot: {
+                .init(shortcut: nil, shortcutIssue: nil, secureInput: false, library: .none,
+                      pasteEnabled: pasteEnabled, pasteGranted: true)
+            }, perform: { _ in })
+            presenter.menuWillOpen(presenter.menu)
+            return presenter.menu.items.compactMap { $0.representedObject as? StatusItemMenu.Action }
+        }
+        XCTAssertTrue(actions(pasteEnabled: true).contains(.pausePaste(true)))
+        XCTAssertTrue(actions(pasteEnabled: false).contains(.pausePaste(false)))
+        XCTAssertFalse(actions(pasteEnabled: true).contains(.allowPaste))
+    }
+
+    @MainActor
     func testRejectedShortcutRecordingLeavesTheStatusMenuHealthy() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared

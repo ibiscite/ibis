@@ -113,7 +113,7 @@
         },
         {
           "outcome": "Choose whether the picker opens in the centre or a corner of the screen.",
-          "macos": {"state": "open", "note": "The Mac picker has a default spot and remembers where it was moved."},
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/Placement.swift"},
           "windows": {"state": "open"},
           "linux": {"state": "open"}
         },

@@ -20,7 +20,7 @@ struct SettingsLibrarySources: View {
             Text(name).fontWeight(.medium)
             Text(detail)
                 .macTextStyle(.callout)
-                .foregroundStyle(settingsSupportingInk)
+                .foregroundStyle(supportingInk)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel { label in

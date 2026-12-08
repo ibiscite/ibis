@@ -4,6 +4,8 @@ import SwiftUI
 /// The one keycap: the help window, the hold-⌘ hints and Commands all draw keys with it.
 struct PickerKeycap: View {
     @Environment(\.pickerLayout) private var scale
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    @Environment(\.colorSchemeContrast) private var contrast
     let glyph: String
     var selected = false
     /// The cap's fill on glass, and the shade it takes on a selected row; the
@@ -18,11 +20,14 @@ struct PickerKeycap: View {
             .foregroundStyle(MacLayout.selectionInk(selected, otherwise: Color(nsColor: .labelColor)))
             .padding(scale.keyInset)
             .frame(minWidth: scale.keyMinWidth)
-            .background(selected ? .black.opacity(Self.selectedShade) : Color(nsColor: .textBackgroundColor).opacity(Self.fill),
-                        in: .rect(cornerRadius: scale.keyCorner, style: .continuous))
+            .background(selected ? .black.opacity(Self.selectedShade)
+                            : Color(nsColor: .textBackgroundColor).opacity(solid ? 1 : Self.fill), in: cap)
+            .overlay { if contrast == .increased { cap.strokeBorder(Color(nsColor: .separatorColor)) } }
             .fixedSize()
             .accessibilityHidden(true)
     }
+
+    private var cap: RoundedRectangle { .rect(cornerRadius: scale.keyCorner, style: .continuous) }
 }
 
 extension View {

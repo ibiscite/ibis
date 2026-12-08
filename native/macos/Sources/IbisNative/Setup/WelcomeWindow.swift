@@ -126,7 +126,7 @@ private final class WelcomeHostWindow: NSWindow {
 
 /// Welcome's steps, one page each; Office shows only where it is installed.
 enum WelcomeStep: CaseIterable {
-    case intro, writing, library, shortcut, office, features, ready
+    case intro, writing, library, shortcut, paste, office, features, ready
 }
 
 @MainActor
@@ -239,6 +239,13 @@ private struct WelcomeView: View {
             } content: {
                 WelcomeForm { startup }
             }
+        case .paste:
+            WelcomePage(title: text("settings-welcome-paste-title"), line: text("settings-welcome-paste-line"),
+                        hero: MacLayout.welcomeMark) {
+                pastePicture
+            } content: {
+                WelcomeForm { pasteSetup }
+            }
         case .office:
             WelcomePage(title: text("settings-welcome-office-step"), line: text(declaration.officeLine),
                         hero: MacLayout.welcomeHero) {
@@ -263,7 +270,7 @@ private struct WelcomeView: View {
                     .compactMap({ place in declaration.writing.first { $0.id == place }?.example }).first {
                     Text(SettingsDeclaration.text(declaration.featuresExample, example))
                         .macTextStyle(.subheadline)
-                        .foregroundStyle(settingsSupportingInk)
+                        .foregroundStyle(supportingInk)
                         .padding(.top, MacLayout.windowInset)
                 }
             }
@@ -289,12 +296,12 @@ private struct WelcomeView: View {
         let scale = PickerScale(.larger)
         return HStack(spacing: scale.columnGap) {
             MacBrandMark(size: scale.iconWidth)
-            Text(text("picker-search-placeholder")).font(scale.font(.title2)).foregroundStyle(settingsSupportingInk)
+            Text(text("picker-search-placeholder")).font(scale.font(.title2)).foregroundStyle(supportingInk)
             Spacer(minLength: MacLayout.welcomeMark)
             if let keys = shortcuts.active?.label {
                 PickerKeycap(glyph: keys)
             } else {
-                Text(PickerWords.text(.shortcutNotAssigned)).foregroundStyle(settingsSupportingInk)
+                Text(PickerWords.text(.shortcutNotAssigned)).foregroundStyle(supportingInk)
             }
         }
         .environment(\.pickerScale, scale)
@@ -302,6 +309,26 @@ private struct WelcomeView: View {
         .padding(.horizontal, scale.inset)
         .fixedSize()
         .glassEffect(.regular, in: Capsule())
+    }
+
+    /// A sentence with its citation just pasted at the cursor, beside the shortcut's picture.
+    private var pastePicture: some View {
+        let scale = PickerScale(.larger)
+        return HStack(spacing: scale.tightSpacing) {
+            Text(text("settings-welcome-paste-sentence")).foregroundStyle(settingsSupportingInk)
+            Text(text("settings-welcome-paste-citation"))
+                .foregroundStyle(.primary)
+                .padding(.horizontal, scale.tightSpacing)
+                .background(MacLayout.welcomeInk.opacity(0.12), in: RoundedRectangle(cornerRadius: scale.tightSpacing))
+            WelcomeCaret(height: scale.iconWidth, still: reduceMotion)
+        }
+        .font(scale.font(.title2))
+        .environment(\.pickerScale, scale)
+        .padding(.vertical, scale.spacing)
+        .padding(.horizontal, scale.inset)
+        .fixedSize()
+        .glassEffect(.regular, in: Capsule())
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: Rows
@@ -334,7 +361,7 @@ private struct WelcomeView: View {
             }
         } footer: {
             Text(model.problem ?? libraries.replacementMessage ?? text("settings-welcome-library-footer"))
-                .foregroundStyle(settingsSupportingInk)
+                .foregroundStyle(supportingInk)
         }
         .disabled(model.busy || libraries.isReplacing)
     }
@@ -351,7 +378,7 @@ private struct WelcomeView: View {
                 }
             }
         } footer: {
-            Text(text(declaration.writingFooter)).foregroundStyle(settingsSupportingInk)
+            Text(text(declaration.writingFooter)).foregroundStyle(supportingInk)
         }
     }
 
@@ -362,7 +389,7 @@ private struct WelcomeView: View {
             LabeledContent {
                 // The shortcut as keys, with Change… beside it; recording asks for the new one.
                 if shortcuts.recording {
-                    Text(PickerWords.text(.recordShortcut)).foregroundStyle(settingsSupportingInk)
+                    Text(PickerWords.text(.recordShortcut)).foregroundStyle(supportingInk)
                 } else if let keys = shortcuts.active?.label {
                     PickerKeycap(glyph: keys)
                 }
@@ -371,7 +398,7 @@ private struct WelcomeView: View {
                     .accessibilityLabel(PickerWords.text(.shortcutCardChange))
             } label: {
                 Text(PickerWords.text(.shortcut))
-                if let issue = shortcuts.issue { Text(PickerWords.text(issue)).foregroundStyle(settingsSupportingInk) }
+                if let issue = shortcuts.issue { Text(PickerWords.text(issue)).foregroundStyle(supportingInk) }
             }
             if loginItem.status != .unavailable {
                 LabeledContent {
@@ -391,6 +418,49 @@ private struct WelcomeView: View {
             Text([text("settings-welcome-shortcut-change"),
                   loginItem.status != .unavailable ? text(declaration.loginLine) : nil].compactMap { $0 }
                 .joined(separator: " "))
+                .foregroundStyle(supportingInk)
+        }
+    }
+
+    /// Pasting is on unless turned off here. macOS asks once for access; the row
+    /// shows it as it changes, so the page answers before the person comes back.
+    private var pasteSetup: some View {
+        let on = model.saved?.preferences.paste ?? true
+        return Section {
+            LabeledContent {
+                Toggle(isOn: Binding(get: { on }, set: { model.change(.paste, .boolean($0)) })) {
+                    Text(text("general-paste-label"))
+                }
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .disabled(model.saved == nil)
+            } label: {
+                Text(text("general-paste-label"))
+            }
+            if on {
+                LabeledContent {
+                    if model.pasteGranted {
+                        Label {
+                            Text(text("settings-welcome-paste-allowed"))
+                        } icon: {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                        }
+                            .symbolEffect(.bounce, options: .nonRepeating, isActive: !reduceMotion)
+                            .transition(.opacity)
+                    } else {
+                        Button(text("general-paste-open")) {
+                            PermissionHelper.shared.openList { [model] in model.refreshPasteAccess() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .transition(.opacity)
+                    }
+                } label: {
+                    Text(text("picker-native-settings-paste-access"))
+                }
+                .animation(reduceMotion ? nil : .smooth, value: model.pasteGranted)
+            }
+        } footer: {
+            Text([text("general-paste-guide-why"), text("settings-welcome-paste-footer")].joined(separator: " "))
                 .foregroundStyle(settingsSupportingInk)
         }
     }
@@ -418,7 +488,7 @@ private struct WelcomeView: View {
             .disabled(word.state == "ready" || word.state == "working")
             .onAppear { word.refresh() }
         } footer: {
-            Text(text("settings-welcome-office-footer")).foregroundStyle(settingsSupportingInk)
+            Text(text("settings-welcome-office-footer")).foregroundStyle(supportingInk)
         }
     }
 
@@ -432,7 +502,7 @@ private struct WelcomeView: View {
                             PickerKeycap(glyph: text("settings-welcome-tip-\(tip)-keys"))
                                 .padding(.bottom, MacLayout.tightSpacing)
                             Text(text("settings-welcome-tip-\(tip)")).fontWeight(.semibold)
-                            Text(text("settings-welcome-tip-\(tip)-line")).foregroundStyle(settingsSupportingInk)
+                            Text(text("settings-welcome-tip-\(tip)-line")).foregroundStyle(supportingInk)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         .multilineTextAlignment(.center)
@@ -443,7 +513,7 @@ private struct WelcomeView: View {
             }
             .padding(.vertical, MacLayout.spacing)
         } footer: {
-            Text(text("settings-welcome-ready-footer")).foregroundStyle(settingsSupportingInk)
+            Text(text("settings-welcome-ready-footer")).foregroundStyle(supportingInk)
         }
     }
 
@@ -464,7 +534,7 @@ private struct WelcomeView: View {
         Button(action: action) {
             LabeledContent {
                 if let detail { Pill(text: detail, tint: MacLayout.welcomeInk) }
-                if let value { Text(value).foregroundStyle(settingsSupportingInk).lineLimit(1) }
+                if let value { Text(value).foregroundStyle(supportingInk).lineLimit(1) }
                 // Both marks reserve the column, so every row's value ends at one edge.
                 ZStack {
                     Image(systemName: "checkmark").hidden()
@@ -485,11 +555,11 @@ private struct WelcomeView: View {
                 // One icon column, so titles line up whatever the icon.
                 Label {
                     Text(text(title))
-                    if let subtitle { Text(subtitle).foregroundStyle(settingsSupportingInk) }
+                    if let subtitle { Text(subtitle).foregroundStyle(supportingInk) }
                 } icon: {
                     icon
                         .frame(width: MacLayout.iconWidth, height: MacLayout.iconWidth)
-                        .foregroundStyle(settingsSupportingInk)
+                        .foregroundStyle(supportingInk)
                         .anchor(.welcomeAppIcon, if: appIcon && ReviewState.requested != nil)
                 }
             }
@@ -515,14 +585,14 @@ private struct WelcomeView: View {
                             .padding(.bottom, MacLayout.spacing)
                             .accessibilityHidden(true)
                         Text(text(tile.title)).fontWeight(.semibold)
-                        Text(text(tile.line)).macTextStyle(.subheadline).foregroundStyle(settingsSupportingInk)
+                        Text(text(tile.line)).macTextStyle(.subheadline).foregroundStyle(supportingInk)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(maxWidth: .infinity)
                     .accessibilityElement(children: .combine)
                 }
             }
-            Text(text(declaration.introNote)).macTextStyle(.subheadline).foregroundStyle(settingsSupportingInk)
+            Text(text(declaration.introNote)).macTextStyle(.subheadline).foregroundStyle(supportingInk)
                 .fixedSize(horizontal: false, vertical: true)
             // A quiet way to look around first, never a step of its own.
             Button(text(declaration.demo.entry), action: tour)
@@ -549,7 +619,7 @@ private struct WelcomeView: View {
                         Label {
                             VStack(alignment: .leading, spacing: MacLayout.tightSpacing) {
                                 Text(text(tile.title)).fontWeight(.semibold)
-                                Text(text(tile.line)).foregroundStyle(settingsSupportingInk)
+                                Text(text(tile.line)).foregroundStyle(supportingInk)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         } icon: {
@@ -604,12 +674,13 @@ private struct WelcomeView: View {
             Spacer()
             if index > 0 {
                 Button(text("onboarding-back")) { go(to: steps[index - 1]) }
+                    .buttonStyle(.glass)
             }
             Button(isLast ? text("settings-welcome-try-now")
                    : setup.step == .intro ? text("settings-welcome-get-started") : text("onboarding-next")) {
                 if isLast { open() } else { go(to: steps[index + 1]) }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.glassProminent)
             .keyboardShortcut(.defaultAction)
             .disabled(setup.step == .library ? !mayContinue : model.busy)
             .anchor(.systemButton, if: ReviewState.requested != nil)
@@ -643,7 +714,7 @@ private struct WelcomePage<Illustration: View, Content: View>: View {
             Text(title).macTextStyle(.largeTitle)
                 .accessibilityAddTraits(.isHeader)
             Text(line).macTextStyle(.body)
-                .foregroundStyle(settingsSupportingInk)
+                .foregroundStyle(supportingInk)
                 .fixedSize(horizontal: false, vertical: true)
             content
             Spacer(minLength: 0)
@@ -670,5 +741,26 @@ private struct WelcomeForm<Rows: View>: View {
                 height = measured
             }
             .frame(maxHeight: height)
+    }
+}
+
+/// A text caret that blinks as a document's does; still when motion is reduced.
+private struct WelcomeCaret: View {
+    let height: CGFloat
+    let still: Bool
+
+    var body: some View {
+        if still {
+            caret(visible: true)
+        } else {
+            TimelineView(.periodic(from: .now, by: 0.53)) { context in
+                caret(visible: Int(context.date.timeIntervalSinceReferenceDate / 0.53).isMultiple(of: 2))
+            }
+        }
+    }
+
+    private func caret(visible: Bool) -> some View {
+        Capsule().fill(Color.accentColor).frame(width: 2, height: height).opacity(visible ? 1 : 0)
+            .accessibilityHidden(true)
     }
 }

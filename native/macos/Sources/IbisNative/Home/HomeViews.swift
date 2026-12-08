@@ -241,7 +241,7 @@ private struct HomeDocumentView: View {
                             Text(words.citations)
                         } footer: {
                             if let note = report.note {
-                                Text(note).macTextStyle(.caption).foregroundStyle(settingsSupportingInk)
+                                Text(note).macTextStyle(.caption).foregroundStyle(supportingInk)
                             }
                         }
                     }
@@ -271,7 +271,7 @@ private struct HomeFindingRow: View {
             Label {
                 Text(finding.text).textSelection(.enabled)
                 if let location = finding.location {
-                    Text(location).foregroundStyle(settingsSupportingInk)
+                    Text(location).foregroundStyle(supportingInk)
                 }
             } icon: {
                 Image(systemName: finding.kind == .retraction ? "exclamationmark.octagon.fill"
@@ -289,11 +289,11 @@ private struct HomeCitationRow: View {
 
     var body: some View {
         LabeledContent {
-            Text(citation.place).foregroundStyle(settingsSupportingInk).monospacedDigit()
+            Text(citation.place).foregroundStyle(supportingInk).monospacedDigit()
         } label: {
             Text(citation.text).lineLimit(1).truncationMode(.tail)
             if let works = citation.works, !works.isEmpty {
-                Text(works.joined(separator: "; ")).foregroundStyle(settingsSupportingInk).lineLimit(1)
+                Text(works.joined(separator: "; ")).foregroundStyle(supportingInk).lineLimit(1)
             }
         }
         .help(citation.text)
@@ -375,7 +375,7 @@ private struct HomeAddedByAiList: View {
                                         VStack(alignment: .leading) {
                                             Text(entry.title).lineLimit(1)
                                             Text([entry.app, entry.library].joined(separator: " · "))
-                                                .foregroundStyle(settingsSupportingInk)
+                                                .foregroundStyle(supportingInk)
                                         }
                                     }
                                 }
@@ -550,7 +550,7 @@ private struct HomeCitedView: View {
             }
         } label: {
             Text(title).lineLimit(1)
-            if !byline.isEmpty { Text(byline).foregroundStyle(settingsSupportingInk).lineLimit(1) }
+            if !byline.isEmpty { Text(byline).foregroundStyle(supportingInk).lineLimit(1) }
         }
     }
 

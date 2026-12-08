@@ -303,6 +303,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             shortcuts.start { [weak self] saved in
                 guard let self else { return }
                 store.smallSurprises = saved.preferences.smallSurprises
+                // The picker is placed before its first opening's snapshot arrives.
+                store.pickerPlacement = saved.preferences.pickerPlacement
                 menuState.seed(from: saved)
                 statusMenu.update()
                 // macOS dropped the paste grant during the update: ask again now, not at the next paste.
@@ -429,6 +431,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             let saved = try? await engine.readSettings()
             // A toggle while the engine answered has already opened or closed Ibis.
             guard toggles == toggleCount else { return }
+            if let saved { store.pickerPlacement = saved.preferences.pickerPlacement }
             if let saved, WelcomeWindow.isFirstRun(saved), !panel.pickerIsOpen { showWelcome() }
             else { showPicker(for: request) }
         }
@@ -795,6 +798,16 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             }
         case .allowPaste:
             PermissionHelper.shared.show(ifEnabled: menuState.pasteEnabled)
+        case let .pausePaste(paused):
+            Task {
+                do {
+                    let saved = try await engine.setPreference(.paste, .boolean(!paused))
+                    menuState.appliedSettings(saved)
+                    settingsWindow?.didSave(saved)
+                    statusMenu.update()
+                    if !paused { PermissionHelper.shared.show(ifEnabled: true) }
+                } catch { NoticeHUD.shared.show(pickerError(error)) }
+            }
         case let .pauseAi(paused):
             Task {
                 do {

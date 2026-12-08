@@ -251,6 +251,11 @@ enum PickerWord {
     case wrongPeer
     case zoteroLibraryHint
     case zoteroPresenceUnknown
+    case aboutFactBill
+    case aboutFactFlight
+    case aboutFactLabel
+    case aboutFactScarlet
+    case aboutFactThoth
     case aboutLicences
     case aiAppsDescription
     case aiAppsGroup
@@ -340,6 +345,14 @@ enum PickerWord {
     case generalPasteLabel
     case generalPasteOpen
     case generalPasteTitle
+    case generalPlacement
+    case generalPlacementBottomLeft
+    case generalPlacementBottomRight
+    case generalPlacementCentre
+    case generalPlacementDescription
+    case generalPlacementTopLeft
+    case generalPlacementTopRight
+    case generalPlacementWords
     case generalRowsDescription
     case generalShowCopiedTextDescription
     case generalShowCopiedTextLabel
@@ -526,6 +539,7 @@ enum PickerWord {
     case settingsPasteWords
     case settingsPauseAi
     case settingsPauseAiLine
+    case settingsPausePaste
     case settingsPermissionCiting
     case settingsPermissionConnections
     case settingsPermissionEditorUnavailable
@@ -577,7 +591,9 @@ enum PickerWord {
     case settingsResetPageLine
     case settingsResetPickerKeys
     case settingsResetPickerKeysLine
+    case settingsResetRow
     case settingsResumeAi
+    case settingsResumePaste
     case settingsRowAuthors
     case settingsRowAuthorsLine
     case settingsRowCitekey
@@ -671,6 +687,12 @@ enum PickerWord {
     case settingsWelcomeOfficeLine
     case settingsWelcomeOfficeStep
     case settingsWelcomeOptional
+    case settingsWelcomePasteAllowed
+    case settingsWelcomePasteCitation
+    case settingsWelcomePasteFooter
+    case settingsWelcomePasteLine
+    case settingsWelcomePasteSentence
+    case settingsWelcomePasteTitle
     case settingsWelcomePractice
     case settingsWelcomePracticePrompt
     case settingsWelcomeReadyFooter
@@ -998,6 +1020,11 @@ enum PickerWords {
             .wrongPeer: "Ibis could not verify its local engine.",
             .zoteroLibraryHint: "Your Zotero library, open or closed",
             .zoteroPresenceUnknown: "Zotero could not be checked.",
+            .aboutFactBill: "An ibis finds food by touch, probing mud with its long curved bill.",
+            .aboutFactFlight: "Ibises fly in a V, taking turns at the front.",
+            .aboutFactLabel: "Ibis fact",
+            .aboutFactScarlet: "A scarlet ibis gets its colour from the shrimp and crabs it eats.",
+            .aboutFactThoth: "In ancient Egypt the ibis stood for Thoth, the god of writing.",
             .aboutLicences: "Licences",
             .aiAppsDescription: "Connect Ibis to the AI apps on this computer.",
             .aiAppsGroup: "Apps on this computer",
@@ -1087,6 +1114,14 @@ enum PickerWords {
             .generalPasteLabel: "Paste into the app you came from",
             .generalPasteOpen: "Open System Settings",
             .generalPasteTitle: "Pasting",
+            .generalPlacement: "Where Ibis opens",
+            .generalPlacementBottomLeft: "Bottom Left",
+            .generalPlacementBottomRight: "Bottom Right",
+            .generalPlacementCentre: "Centre",
+            .generalPlacementDescription: "On the display you’re working on, unless you’ve moved Ibis there.",
+            .generalPlacementTopLeft: "Top Left",
+            .generalPlacementTopRight: "Top Right",
+            .generalPlacementWords: "position screen display corner centre center opens",
             .generalRowsDescription: "Comfortable rows show two lines for each reference; compact rows show one, so more fit.",
             .generalShowCopiedTextDescription: "The copy receipt shows the citation it copied.",
             .generalShowCopiedTextLabel: "Show copied text",
@@ -1273,6 +1308,7 @@ enum PickerWords {
             .settingsPasteWords: "paste copy clipboard Enter",
             .settingsPauseAi: "Pause All AI Access",
             .settingsPauseAiLine: "Stop assistant requests across Ibis until you resume access.",
+            .settingsPausePaste: "Pause Pasting",
             .settingsPermissionCiting: "Review Pasting",
             .settingsPermissionConnections: "Manage Connections",
             .settingsPermissionEditorUnavailable: "Enabled · listener unavailable",
@@ -1324,7 +1360,9 @@ enum PickerWords {
             .settingsResetPageLine: "Restore the defaults for the settings on this page.",
             .settingsResetPickerKeys: "Reset all picker keys",
             .settingsResetPickerKeysLine: "Restore the default keys for all picker commands on this computer.",
+            .settingsResetRow: "Reset to Default",
             .settingsResumeAi: "Resume AI Access",
+            .settingsResumePaste: "Resume Pasting",
             .settingsRowAuthors: "Show authors",
             .settingsRowAuthorsLine: "Each result names who wrote it under its title.",
             .settingsRowCitekey: "Show citation key",
@@ -1418,6 +1456,12 @@ enum PickerWords {
             .settingsWelcomeOfficeLine: "Cite from Word, PowerPoint and Excel. Ibis needs to be running.",
             .settingsWelcomeOfficeStep: "Cite in Office",
             .settingsWelcomeOptional: "Optional Setup",
+            .settingsWelcomePasteAllowed: "Allowed",
+            .settingsWelcomePasteCitation: "(Shannon, 1948)",
+            .settingsWelcomePasteFooter: "Without it, Ibis copies and you press ⌘V. Pause pasting any time from the menu bar.",
+            .settingsWelcomePasteLine: "Ibis puts the citation at your cursor. macOS asks you once.",
+            .settingsWelcomePasteSentence: "as information theory showed",
+            .settingsWelcomePasteTitle: "Paste where you write",
             .settingsWelcomePractice: "Try a Citation",
             .settingsWelcomePracticePrompt: "Search for “shannon”",
             .settingsWelcomeReadyFooter: "Help › Welcome to Ibis opens this again.",

@@ -2,6 +2,7 @@ import AppKit
 
 /// The picker remembers the top-left corner relative to a display, so moving
 /// that display in System Settings does not change the saved position on it.
+/// Without a remembered move it opens where Settings › General says.
 @MainActor
 struct PickerPlacement {
     struct Display: Equatable {
@@ -29,6 +30,8 @@ struct PickerPlacement {
     private var saved: [String: [Double]]
     private var dragAnchor: CGPoint?
     private var defaultTop: CGFloat?
+    private var opening = OpeningPlacement.centre
+    private var tallest: CGFloat = 0
     private(set) var display: Display?
 
     init(defaults: PreferenceStore? = nil) {
@@ -36,36 +39,74 @@ struct PickerPlacement {
         saved = defaults?.dictionary(forKey: Self.defaultsKey) as? [String: [Double]] ?? [:]
     }
 
-    mutating func open(on display: Display, size: CGSize, header: CGFloat, restore: Bool = true, inset: CGFloat = 0) -> CGRect {
+    /// A corner's top edge allows for `tallest`, the height the picker grows
+    /// to, so a bottom corner keeps the search field still as results arrive.
+    mutating func open(on display: Display, size: CGSize, header: CGFloat, restore: Bool = true, inset: CGFloat = 0,
+                       placement: OpeningPlacement = .centre, tallest: CGFloat = 0) -> CGRect {
         self.display = display
         dragAnchor = nil
+        opening = placement
+        self.tallest = tallest
         let area = Self.inset(display.visible, by: inset)
-        defaultTop = min(area.maxY, display.visible.maxY - display.visible.height / 4 + header / 2)
         let size = Self.fitted(size, in: area.size)
+        defaultTop = switch placement {
+        case .centre: min(area.maxY, display.visible.maxY - display.visible.height / 4 + header / 2)
+        default: Self.frame(placement, size: CGSize(width: size.width, height: max(size.height, tallest)),
+                            in: display.visible, margin: inset).maxY
+        }
         if restore, let offset = saved[display.id], offset.count == 2, offset.allSatisfy(\.isFinite) {
             let anchor = CGPoint(x: display.bounds.minX + offset[0], y: display.bounds.maxY - offset[1])
             let searchHeight = min(header, size.height)
             let searchBand = CGRect(x: anchor.x, y: anchor.y - searchHeight, width: size.width, height: searchHeight)
             guard area.contains(searchBand) else {
+                // A move that no longer fits centres the picker until the next opening.
                 let frame = Self.center(size, in: area)
+                opening = .centre
                 defaultTop = frame.maxY
                 return frame
             }
             dragAnchor = anchor
             return Self.anchoredFrame(size, at: anchor, in: area)
         }
-        // Spotlight sits a quarter down the display and grows downward.
-        let top = defaultTop ?? area.maxY
-        return Self.anchoredFrame(size, at: CGPoint(x: area.midX - size.width / 2, y: top), in: area)
+        // Spotlight sits a quarter down the display and grows downward; a corner grows the same way.
+        return Self.anchoredFrame(size, at: defaultAnchor(width: size.width, top: defaultTop ?? area.maxY,
+                                                          on: display, in: area, margin: inset), in: area)
     }
 
     /// Resizing keeps the top edge still as far as the available space allows.
     func fit(_ frame: CGRect, size: CGSize, inset: CGFloat = 0) -> CGRect? {
-        guard let visible = display?.visible else { return nil }
-        let area = Self.inset(visible, by: inset)
+        guard let display else { return nil }
+        let area = Self.inset(display.visible, by: inset)
         let size = Self.fitted(size, in: area.size)
-        let anchor = dragAnchor ?? CGPoint(x: area.midX - size.width / 2, y: defaultTop ?? frame.maxY)
+        let anchor = dragAnchor ?? defaultAnchor(width: size.width, top: defaultTop ?? frame.maxY,
+                                                 on: display, in: area, margin: inset)
         return Self.anchoredFrame(size, at: anchor, in: area)
+    }
+
+    /// The undragged top-left corner: centred across the display, or beside the chosen corner's side.
+    private func defaultAnchor(width: CGFloat, top: CGFloat, on display: Display, in area: CGRect,
+                               margin: CGFloat) -> CGPoint {
+        guard opening != .centre else { return CGPoint(x: area.midX - width / 2, y: top) }
+        let x = Self.frame(opening, size: CGSize(width: width, height: 0), in: display.visible, margin: margin).minX
+        return CGPoint(x: x, y: top)
+    }
+
+    /// Where a picker of `size` sits on a display's usable frame: `margin`
+    /// from the corner's two edges, less where the frame would not fit, and
+    /// never past the far edges. Centre is the middle of the frame.
+    static func frame(_ placement: OpeningPlacement, size: CGSize, in visible: CGRect,
+                      margin: CGFloat = MacLayout.inset) -> CGRect {
+        let size = fitted(size, in: visible.size)
+        let spare = CGSize(width: visible.width - size.width, height: visible.height - size.height)
+        let inset = CGSize(width: min(margin, spare.width / 2), height: min(margin, spare.height / 2))
+        let (x, y): (CGFloat, CGFloat) = switch placement {
+        case .centre: (spare.width / 2, spare.height / 2)
+        case .topLeft: (inset.width, spare.height - inset.height)
+        case .topRight: (spare.width - inset.width, spare.height - inset.height)
+        case .bottomLeft: (inset.width, inset.height)
+        case .bottomRight: (spare.width - inset.width, inset.height)
+        }
+        return CGRect(origin: CGPoint(x: visible.minX + x, y: visible.minY + y), size: size)
     }
 
     private static func anchoredFrame(_ size: CGSize, at anchor: CGPoint, in area: CGRect) -> CGRect {
@@ -100,13 +141,14 @@ struct PickerPlacement {
         guard let previous = display else { return nil }
         if let current = displays.first(where: { $0.id == previous.id }) {
             guard current != previous else { return nil }
-            return open(on: current, size: size, header: header, inset: inset)
+            return open(on: current, size: size, header: header, inset: inset, placement: opening, tallest: tallest)
         }
         guard let remaining = displays.first else { return nil }
         display = remaining
         dragAnchor = nil
         let area = Self.inset(remaining.visible, by: inset)
         let frame = Self.center(Self.fitted(size, in: area.size), in: area)
+        opening = .centre
         defaultTop = frame.maxY
         return frame
     }

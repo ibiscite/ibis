@@ -454,12 +454,19 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         return CGSize(width: min(CGFloat(width), available.width), height: min(height, available.height))
     }
 
+    /// The height results grow to before they scroll.
+    private var resultsCap: CGFloat {
+        CGFloat(preset == .large ? LayoutTokens.pickerLargeHeight : LayoutTokens.pickerResultsHeight)
+    }
+
     private func place(on screen: NSScreen?, size: CGSize? = nil, restore: Bool = true) {
         guard let screen else { return }
         let display = placementDisplay(screen)
         let next = placement.open(on: display,
                                   size: size ?? self.size(on: display, height: MacLayout.initialHeight),
-                                  header: MacLayout.initialHeight, restore: restore, inset: MacLayout.inset)
+                                  header: MacLayout.initialHeight, restore: restore, inset: MacLayout.inset,
+                                  placement: store.pickerPlacement,
+                                  tallest: self.size(on: display, height: resultsCap).height)
         fittedFrame = nil
         setFrame(next, display: true)
     }
@@ -467,8 +474,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     func fitHeight() {
         guard shown, let display = placement.display else { return }
         // The shortcut guide may grow to the large height, so every shortcut shows without scrolling.
-        let tall = preset == .large || store.keyboardHelpOpen
-        let cap = CGFloat(tall ? LayoutTokens.pickerLargeHeight : LayoutTokens.pickerResultsHeight)
+        let cap = store.keyboardHelpOpen ? CGFloat(LayoutTokens.pickerLargeHeight) : resultsCap
         guard let room = placement.fit(frame, size: size(on: display, height: cap), inset: MacLayout.inset) else { return }
         store.limitHeight(to: room.height)
         let height = min(room.height, max(ceil(store.contentHeight), MacLayout.initialHeight))

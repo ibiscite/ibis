@@ -20,7 +20,6 @@ struct NativeTextField: NSViewRepresentable {
     var register: (NSTextField) -> Void = { _ in }
     var clicked: (() -> Void)?
     var command: ((Selector) -> Bool)?
-    var focusChanged: ((Bool) -> Void)?
     let change: (String) -> Void
 
     func makeNSView(context: Context) -> NSTextField {
@@ -212,9 +211,6 @@ struct NativeTextField: NSViewRepresentable {
         }
 
         @objc func searchChanged(_ sender: NSSearchField) { parent.change(sender.stringValue) }
-
-        func controlTextDidBeginEditing(_ notification: Notification) { parent.focusChanged?(true) }
-        func controlTextDidEndEditing(_ notification: Notification) { parent.focusChanged?(false) }
 
         func controlTextDidChange(_ notification: Notification) {
             guard let field = notification.object as? NSTextField else { return }

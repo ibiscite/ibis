@@ -665,23 +665,20 @@ impl Home {
         }
     }
 
-    fn pack(self: &Rc<Self>, writing: bool) {
+    fn pack(self: &Rc<Self>) {
         let Some(source) = self.pack_source() else {
             return;
         };
         let pdfs = self.include_pdfs.get();
-        if writing {
-            if let Some(name) = self.words(|words| words.references_filename.clone()) {
-                self.save(format!("{name}.zip"), move |destination| HomeWork::Share {
-                    source,
-                    pdfs,
-                    destination: Some(destination),
-                    style: None,
-                    folder: false,
-                });
-            }
-        } else {
-            self.run(HomeWork::Share { source, pdfs, destination: None, style: None, folder: false });
+        if let Some(name) = self.words(|words| words.references_filename.clone()) {
+            self.save(format!("{name}.zip"), move |destination| HomeWork::Share {
+                source,
+                pdfs,
+                reference_files: false,
+                destination: Some(destination),
+                style: None,
+                folder: false,
+            });
         }
     }
 
@@ -1173,11 +1170,8 @@ impl Home {
         self.page.append(&options);
         let line = buttons();
         line.set_sensitive(self.pack_source().is_some());
-        let preview = button(&words.preview_pack, false);
-        self.on_click(&preview, |home| home.pack(false));
-        line.append(&preview);
         let save = button(&words.save_pack, true);
-        self.on_click(&save, |home| home.pack(true));
+        self.on_click(&save, |home| home.pack());
         line.append(&save);
         self.page.append(&line);
     }
