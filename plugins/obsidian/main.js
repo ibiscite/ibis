@@ -244,6 +244,84 @@ async function cite(plugin, picks) {
   return text;
 }
 
+/** How a locator Ibis read reads to a person: `p. 4`, `chapter 2`. */
+function typed(locator) {
+  if (!locator) return "";
+  return locator.term === "page" ? `p. ${locator.value}` : `${locator.term} ${locator.value}`;
+}
+
+/** Where a character column (from 1) falls in a line, as the editor counts. */
+function unitsBefore(line, column) {
+  return [...line].slice(0, column - 1).join("").length;
+}
+
+/**
+ * The bracketed citation the cursor is in, read by Ibis from the cursor's
+ * paragraph, where a Pandoc citation always lies: its range in the editor and
+ * each reference with its prefix and page. Null when the cursor is in none.
+ */
+async function citationAt(plugin, lines, cursor) {
+  let first = cursor.line;
+  while (first > 0 && lines[first - 1].trim()) first--;
+  let last = cursor.line;
+  while (last < lines.length - 1 && lines[last + 1].trim()) last++;
+  const text = lines.slice(first, last + 1).join("\n");
+  if (Buffer.byteLength(text) > VERIFY_BYTES) throw new Error("Ibis: this paragraph is too long to read at once.");
+  const answer = await plugin.engine.call("check", { text, kind: "markdown", cited: true });
+  if (answer.outcome !== "checked") throw new Error(`Ibis: ${answer.reason || "the citation could not be read"}`);
+  const line = lines[cursor.line];
+  const column = [...line.slice(0, cursor.ch)].length + 1;
+  const found = (answer.cited || []).find(
+    (one) =>
+      one.end &&
+      one.place.line + first - 1 === cursor.line &&
+      one.end.line === one.place.line &&
+      one.place.column <= column &&
+      column <= one.end.column,
+  );
+  if (!found) return null;
+  return {
+    from: { line: cursor.line, ch: unitsBefore(line, found.place.column) },
+    to: { line: cursor.line, ch: unitsBefore(line, found.end.column) },
+    narrative: !!found.narrative,
+    cites: found.cites,
+  };
+}
+
+/** The references of a citation as the picker holds chosen ones. */
+async function picksOf(plugin, cites) {
+  const picks = [];
+  for (const one of cites) {
+    const shown = await lookUp(plugin, one.key, true);
+    if (!shown) throw new Error(`Ibis: @${one.key} is not in your libraries, so this citation cannot be edited here.`);
+    picks.push({ ...reference({ item: shown }), locator: one.locator || null, typed: typed(one.locator), prefix: one.prefix || "" });
+  }
+  return picks;
+}
+
+/** Opens the picker on the citation at the cursor, to change it in place. */
+async function editCitation(plugin, editor) {
+  try {
+    const target = { from: editor.getCursor("from"), to: editor.getCursor("to"), text: editor.getValue() };
+    const found = await citationAt(plugin, target.text.split("\n"), target.from);
+    if (!found) return new Notice("Ibis: put the cursor in a citation such as [@key, p. 4] to edit it.");
+    // The picker writes brackets, prefixes and pages; anything else would be lost.
+    if (found.narrative || found.cites.some((one) => one.suffix || one.suppress_author)) {
+      return new Notice("Ibis: this citation has parts the picker does not keep, so edit it by hand.");
+    }
+    const picks = await picksOf(plugin, found.cites);
+    if (editor.getValue() !== target.text) return;
+    const modal = new CiteModal(plugin, editor);
+    modal.target = { from: found.from, to: found.to, text: target.text };
+    modal.picks = picks;
+    modal.editing = true;
+    modal.show();
+    modal.open();
+  } catch (error) {
+    new Notice(error.message);
+  }
+}
+
 /** How a chosen reference reads in the list of those already chosen. */
 function picked(pick) {
   return [pick.prefix, pick.key, pick.typed].filter(Boolean).join(" ");
@@ -347,7 +425,7 @@ class CiteModal extends SuggestModal {
 
   renderSuggestion(item, el) {
     if (item.chosen) {
-      el.createEl("div", { text: `Insert ${this.picks.map(picked).join("; ")}` });
+      el.createEl("div", { text: `${this.editing ? "Update to" : "Insert"} ${this.picks.map(picked).join("; ")}` });
       return;
     }
     el.createEl("div", { text: item.title });
@@ -389,10 +467,10 @@ function keyAt(line, at) {
 }
 
 /** The record a citation key names in the libraries, or null when none does. */
-async function lookUp(plugin, key) {
+async function lookUp(plugin, key, whole = false) {
   try {
     const shown = await plugin.engine.call("show", { item: { by: "key", value: key } });
-    return shown.object.data;
+    return whole ? shown : shown.object.data;
   } catch (error) {
     if (error.data?.code === "not-found") return null;
     throw error;
@@ -692,6 +770,11 @@ class IbisPlugin extends Plugin {
       editorCallback: (editor) => new CiteModal(this, editor).open(),
     });
     this.addCommand({
+      id: "edit-citation",
+      name: "Edit citation at cursor",
+      editorCallback: (editor) => editCitation(this, editor),
+    });
+    this.addCommand({
       id: "open-reference-note",
       name: "Open reference note",
       callback: () => new NoteModal(this).open(),
@@ -746,3 +829,4 @@ module.exports.cited = cited;
 module.exports.fill = fill;
 module.exports.fields = fields;
 module.exports.noteName = noteName;
+module.exports.citationAt = citationAt;

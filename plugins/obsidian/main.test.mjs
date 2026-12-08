@@ -176,6 +176,41 @@ test("searches fired together while the command is still being found start one i
   assert.equal(running().length, 0);
 });
 
+test("a citation is edited in place, after wide characters, keeping its pages", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
+  const { plugin } = await modal({ file: references });
+  const line = "灯 🏮 See [see @taylor2026, p. 12; @dale2025] now.";
+  const editor = {
+    value: `# Notes\n\nFirst paragraph [@dale2025].\n\n${line}`,
+    getCursor() { return { line: 4, ch: line.indexOf("@dale") + 2 }; },
+    getValue() { return this.value; },
+    replaceRange(text, from, to) {
+      const lines = this.value.split("\n");
+      lines[from.line] = lines[from.line].slice(0, from.ch) + text + lines[to.line].slice(to.ch);
+      this.value = lines.join("\n");
+    },
+  };
+  let opened;
+  const open = Modal.prototype.open;
+  Modal.prototype.open = function () { opened = this; };
+  await plugin.commands.find((c) => c.id === "edit-citation").editorCallback(editor);
+  Modal.prototype.open = open;
+  assert.ok(opened, notices.at(-1));
+  assert.deepEqual(opened.picks.map((pick) => [pick.prefix, pick.key, pick.typed]), [["see", "taylor2026", "p. 12"], ["", "dale2025", ""]]);
+  opened.picks.reverse();
+  const [update] = await opened.getSuggestions("");
+  await opened.onChooseSuggestion(update);
+  assert.equal(editor.value.split("\n")[4], "灯 🏮 See [@dale2025; see @taylor2026, p. 12] now.");
+
+  // Outside a citation, or in one the picker cannot keep whole, nothing opens.
+  for (const [text, ch] of [["No citation here.", 3], ["As [@dale2025, p. 4, emphasis added].", 6], ["As @dale2025 says.", 5]]) {
+    opened = null;
+    Modal.prototype.open = function () { opened = this; };
+    await plugin.commands.find((c) => c.id === "edit-citation").editorCallback({ ...editor, value: text, getCursor: () => ({ line: 0, ch }) });
+    Modal.prototype.open = open;
+    assert.equal(opened, null, text);
+  }
+});
+
 test("the key under the pointer is the one written after @", () => {
   const { keyAt } = IbisPlugin;
   const line = "As [@taylor2026, p. 3] and @dale2025. Mail a@b.com or @Ünal-2020:x.";

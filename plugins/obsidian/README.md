@@ -15,6 +15,12 @@ another in Ibis. Assign the command a hotkey in Obsidian's settings.
 If a reference changes in the library before you insert it, Ibis leaves the
 note alone and asks you to search again.
 
+**Ibis: Edit citation at cursor** opens the same search on the citation the
+cursor is in, with its references, signals and pages already chosen. Add one,
+take one back, and Enter writes the new citation in its place. A citation with
+other words after its page, or one written as `@key` in the sentence, is left
+for you to edit by hand.
+
 Hold the pointer over a citation key such as `@vale2024lanterns` to see the
 reference it names, or that no library has it. **Ibis: Show references in this
 note** opens a side panel listing each reference the note cites, once, with
