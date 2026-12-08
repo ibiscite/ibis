@@ -3811,6 +3811,14 @@ obsidian-open-note-for = Open note for { $key }
 obsidian-cited-count = { $count } cited
 # How many of a note's citations are not in the libraries, after the above.
 obsidian-missing-count = { $count } missing
+# A picker row for a DOI, arXiv ID or ISBN that no library has.
+obsidian-look-up = Look up { $id } online
+obsidian-look-up-about = Not in your libraries. Ibis shows the entry before adding it.
+obsidian-online-off = Ibis: looking up references online is off. Turn on Online actions in Ibis › Settings › Permissions, then try again.
+obsidian-service-off = Ibis: the online service this lookup needs is off. Turn it on in Ibis › Settings › Online › Online services, then try again.
+obsidian-add-where = Ibis: to add a reference, name a .bib file under Library files, or turn on Zotero, in this plugin’s settings.
+obsidian-add-to = Add to { $library }
+obsidian-cancel = Cancel
 
 ## The Word pane. `ibis word serve` hands the pane these in the app's
 ## interface language, each by its name after `word-pane-` in camel case,

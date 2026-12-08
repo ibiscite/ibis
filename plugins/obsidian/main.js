@@ -5,7 +5,7 @@
 // Obsidian loads as it is, with no build step and no dependencies.
 "use strict";
 
-const { EditorSuggest, HoverPopover, ItemView, MarkdownRenderChild, MarkdownView, Notice, Plugin, PluginSettingTab, Setting, SuggestModal, TFile, normalizePath, setIcon } = require("obsidian");
+const { EditorSuggest, HoverPopover, ItemView, MarkdownRenderChild, MarkdownView, Modal, Notice, Plugin, PluginSettingTab, Setting, SuggestModal, TFile, normalizePath, setIcon } = require("obsidian");
 const { execFile, spawn } = require("child_process");
 const { homedir } = require("os");
 const { join } = require("path");
@@ -16,11 +16,14 @@ const LANGUAGES = {};
 // Each language's words, every one in English where a translation lacks it.
 const WORDS = {
   "en-US": {
+    "addTo": "Add to {library}",
+    "addWhere": "Ibis: to add a reference, name a .bib file under Library files, or turn on Zotero, in this plugin’s settings.",
     "after": "After",
     "afterExample": "emphasis added",
     "authorLeftOut": "author left out",
     "before": "Before",
     "beforeExample": "see",
+    "cancel": "Cancel",
     "chip": "{title}. Click to change its page or wording.",
     "chosen": "chosen",
     "citations": "Citations",
@@ -59,6 +62,8 @@ const WORDS = {
     "libraryFiles": "Library files",
     "libraryFilesAbout": "A .bib, CSL-JSON or RIS file to search, one path per line. Leave empty to use the libraries chosen in the Ibis app.",
     "listCopied": "Ibis: reference list copied.",
+    "lookUp": "Look up {id} online",
+    "lookUpAbout": "Not in your libraries. Ibis shows the entry before adding it.",
     "missing": "Not in your libraries.",
     "missingCount": {
       "forms": {
@@ -83,6 +88,7 @@ const WORDS = {
     "noteChanged": "Ibis: the note changed while citing, so nothing was inserted. Try again.",
     "noteLink": "note",
     "noteUnreadable": "Ibis could not read this note’s citations: {reason}",
+    "onlineOff": "Ibis: looking up references online is off. Turn on Online actions in Ibis › Settings › Permissions, then try again.",
     "openANote": "Open a note to see what it cites.",
     "openNoteFor": "Open note for {key}",
     "openNotePlaceholder": "Open the note for a reference: search by author, title, year or key",
@@ -98,6 +104,7 @@ const WORDS = {
     "render": "Show citations in the style",
     "renderAbout": "In reading view and Live Preview, show each citation as the style prints it in the note, such as (Vale, 2024a, p. 4) or a note’s number. The source shows when the cursor enters it.",
     "searchPlaceholder": "Search by author, title, year or key; add a page such as p 12",
+    "serviceOff": "Ibis: the online service this lookup needs is off. Turn it on in Ibis › Settings › Online › Online services, then try again.",
     "showReferences": "Show references in this note",
     "style": "Citation style",
     "styleAbout": "How notes show citations, and the references panel’s list and Insert reference list write them. A note’s own csl and lang properties, as Pandoc reads them, take its place in that note.",
@@ -562,6 +569,71 @@ async function offered(plugin, text) {
 }
 
 /**
+ * The DOI, arXiv ID or ISBN a whole search names, as `lookup` takes it; null
+ * for any other search. Only these are offered for looking up online.
+ */
+function identifierIn(query) {
+  const text = query.trim();
+  const doi = /^(?:doi:\s*|https?:\/\/(?:dx\.)?doi\.org\/)?(10\.\d{4,9}\/\S+)$/i.exec(text);
+  if (doi) return doi[1].replace(/[.,;]+$/, "");
+  const arxiv = /^(?:arxiv:\s*|https?:\/\/arxiv\.org\/abs\/)(\d{4}\.\d{4,5}(?:v\d+)?)$/i.exec(text);
+  if (arxiv) return `arXiv:${arxiv[1]}`;
+  const isbn = /^(?:isbn:?\s*)?([\d][\d -]{8,15}[\dX])$/i.exec(text);
+  const digits = isbn?.[1].replace(/[ -]/g, "");
+  if (digits && /^(\d{9}[\dX]|97[89]\d{10})$/i.test(digits)) return `ISBN ${digits}`;
+  return null;
+}
+
+/** Where a looked-up reference is added: the first .bib file named, else Zotero. */
+function destination(settings) {
+  const bib = settings.file
+    .split("\n")
+    .map((line) => line.trim())
+    .find((line) => /\.bib(tex)?$/i.test(line));
+  if (bib) return { kind: "bibtex", path: bib };
+  if (settings.zotero) return { kind: "zotero" };
+  return null;
+}
+
+/** Words for a failed lookup or addition, from the reason Ibis gives. */
+function onlineProblem(error) {
+  if (error.data?.reason === "online-actions-off") return word("onlineOff");
+  if (error.data?.reason === "online-service-off") return word("serviceOff");
+  return error.message;
+}
+
+/** Shows what an addition writes, and makes it only on the person's yes. */
+class AddModal extends Modal {
+  constructor(app, preview, library, done) {
+    super(app);
+    this.preview = preview;
+    this.library = library;
+    this.done = done;
+    this.answered = false;
+  }
+
+  onOpen() {
+    this.titleEl.setText(word("addTo", { library: this.library }));
+    this.contentEl.addClass("ibis-add");
+    this.contentEl.createEl("pre", { cls: "ibis-add-entry", text: this.preview.contents.trim() });
+    const buttons = this.contentEl.createDiv({ cls: "modal-button-container" });
+    buttons.createEl("button", { cls: "mod-cta", text: this.preview.changes?.apply || word("addTo", { library: this.library }) }).addEventListener("click", () => this.answer(true));
+    buttons.createEl("button", { text: word("cancel") }).addEventListener("click", () => this.answer(false));
+  }
+
+  answer(yes) {
+    this.answered = true;
+    this.close();
+    this.done(yes);
+  }
+
+  onClose() {
+    this.contentEl.empty();
+    if (!this.answered) this.done(false);
+  }
+}
+
+/**
  * The citation picker. Search by author, title, year or key, with a page and
  * a signal typed after: `see vale lanterns p 12`. Chosen references wait as
  * chips above the search, each opening to change its page, the words around
@@ -749,7 +821,7 @@ class CiteModal extends SuggestModal {
   }
 
   usable(item) {
-    if (!item) return false;
+    if (!item || item.lookup) return false;
     if (!item.key) {
       new Notice(word("noKeyToCite"));
       return false;
@@ -791,6 +863,9 @@ class CiteModal extends SuggestModal {
       } catch (error) {
         message = error.message;
       }
+      // A DOI, arXiv ID or ISBN no library has: offer to look it up and add it.
+      const identifier = !found.length && message !== NOT_INSTALLED ? identifierIn(query) : null;
+      if (identifier) found = [{ lookup: identifier }];
     }
     if (asked === this.asked) {
       this.newest = { asked, found };
@@ -801,6 +876,13 @@ class CiteModal extends SuggestModal {
 
   renderSuggestion(item, el) {
     el.addClass?.("ibis-row");
+    if (item.lookup) {
+      el.addClass?.("ibis-row-lookup");
+      const main = el.createDiv({ cls: "ibis-row-main" });
+      main.createDiv({ cls: "ibis-row-title", text: word("lookUp", { id: item.lookup }) });
+      main.createDiv({ cls: "ibis-row-meta", text: word("lookUpAbout") });
+      return;
+    }
     if (item.chosen) {
       el.addClass?.("ibis-row-insert");
       this.insertEl = el.createDiv({ cls: "ibis-row-title", text: this.label() });
@@ -829,6 +911,7 @@ class CiteModal extends SuggestModal {
   /** Writes the chosen references, with this one last, and closes. */
   async choose(item, how = {}) {
     if (this.choosing) return;
+    if (item?.lookup) return this.lookUp(item.lookup);
     if (item && !item.chosen && !this.repeats(item) && !this.usable(item)) return;
     const fresh = item && !item.chosen && !this.repeats(item);
     const picks = fresh ? [...this.picks, { ...item, ...how }] : this.picks;
@@ -837,6 +920,43 @@ class CiteModal extends SuggestModal {
     this.close?.();
     await this.write(() => cite(this.plugin, picks));
     remember(this.plugin, picks).catch(() => {});
+  }
+
+  /**
+   * Looks the identifier up online through Ibis, shows the entry it would add
+   * to the library, adds it on yes, and opens the picker again on its key.
+   */
+  async lookUp(identifier) {
+    // The picker closes while the entry is shown; it is not a choice of nothing.
+    this.writing = true;
+    const reopen = (query) => {
+      this.writing = false;
+      this.open();
+      if (query && this.inputEl) {
+        this.inputEl.value = query;
+        this.inputEl.dispatchEvent(new Event("input"));
+      }
+    };
+    const where = destination(this.plugin.settings);
+    if (!where) {
+      new Notice(word("addWhere"));
+      return reopen(identifier);
+    }
+    const library = where.kind === "bibtex" ? where.path.split(/[\\/]/).pop() : "Zotero";
+    try {
+      const found = await this.plugin.engine.call("lookup", { identifier });
+      const first = await this.plugin.engine.call("add", { record: found.record, destination: where });
+      // The search that opens again: the key it now has, else the identifier.
+      const keyOf = (record) => record?.citation_keys?.[0]?.value;
+      if (first.destination === "existing") return reopen(keyOf(first.record) || identifier);
+      const yes = await new Promise((resolve) => new AddModal(this.plugin.app, first.preview, library, resolve).open());
+      if (!yes) return reopen(identifier);
+      const added = await this.plugin.engine.call("add", { record: found.record, destination: where, confirm: first.preview.changes.confirm });
+      reopen(added.key || keyOf(added.record) || identifier);
+    } catch (error) {
+      new Notice(onlineProblem(error));
+      reopen(identifier);
+    }
   }
 
   /** Writes a link to the chosen reference's note instead of a citation. */
@@ -2203,6 +2323,8 @@ class IbisPlugin extends Plugin {
 
 module.exports = IbisPlugin;
 module.exports.keyAt = keyAt;
+module.exports.identifierIn = identifierIn;
+module.exports.onlineProblem = onlineProblem;
 module.exports.cited = cited;
 module.exports.citedSummary = citedSummary;
 module.exports.fill = fill;

@@ -26,6 +26,11 @@ Assign the command a hotkey in Obsidian's settings.
   shows; its × removes it. The line below them is the citation as it will be
   written.
 - An empty search lists the references you cited lately.
+- A DOI, arXiv ID or ISBN that no library has gets one row, **Look up …
+  online**. Ibis looks it up, shows the entry it would add, and on **Apply**
+  adds it to the first `.bib` file under Library files, or else to Zotero. The
+  picker then shows the new reference, ready to cite. This needs Online actions
+  turned on in Ibis › Settings › Permissions.
 
 If a reference changes in the library before you insert it, Ibis leaves the
 note alone and asks you to search again.
@@ -168,8 +173,15 @@ the template runs.
 - **A program outside Obsidian.** The plugin needs the `ibis` command, which
   comes with the Ibis app, and runs it.
 - **Files outside the vault.** Through `ibis`, it searches the library files
-  you name and your local Zotero library. The plugin itself reads none of them.
-- **No network requests, account, payment, ads or telemetry** from the plugin.
+  you name and your local Zotero library, to find what you cite. A reference
+  you look up and apply is written to the first `.bib` file you name, or to
+  Zotero. The plugin itself reads and writes none of them.
+- **Network, only when you look a reference up.** Choosing **Look up … online**
+  asks Ibis to resolve that one identifier with the services Ibis lists under
+  Settings › Online: Crossref and DataCite for a DOI, arXiv for an arXiv ID,
+  Open Library for an ISBN. Ibis sends nothing while Online actions is off,
+  which is its default. The plugin itself makes no network requests.
+- **No account, payment, ads or telemetry.**
 
 The plugin is plain JavaScript with no build step and no dependencies. While
 it is on, it keeps one `ibis serve --stdio` running so results follow your
