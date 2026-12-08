@@ -43,10 +43,13 @@ enum Store {
     /// comments and layout.
     Toml { file: fn(&Home) -> PathBuf },
     /// The app's own command adds and removes servers; its file is only read.
+    /// `restore` adds an entry exactly as saved, given its JSON as the next
+    /// argument, or as `-` with the JSON on standard input.
     Program {
         program: &'static str,
         add: &'static [&'static str],
         remove: &'static [&'static str],
+        restore: &'static [&'static str],
         file: fn(&Home) -> PathBuf,
         read: fn(&str) -> Result<Value, String>,
     },
@@ -80,6 +83,7 @@ const CLIENTS: [Client; 10] = [
                 "--app-libraries",
             ],
             remove: &["mcp", "remove", "--scope", "user", "ibis"],
+            restore: &["mcp", "add-json", "--scope", "user", "ibis"],
             file: |home| home.root.join(".claude.json"),
             read: |text| json_servers(text, "mcpServers"),
         },
@@ -484,13 +488,18 @@ fn toml_servers(text: &str) -> Result<Value, String> {
 fn read_file(path: &Path) -> Result<Option<String>, String> {
     match fs::symlink_metadata(path) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(_) => Err("its settings file can't be read".into()),
+        Err(error) => Err(unreadable(&error)),
         Ok(meta) if meta.file_type().is_symlink() => Err("its settings file is a link, so Ibis leaves it alone".into()),
         Ok(meta) if !meta.is_file() => Err("its settings file is not a regular file".into()),
-        Ok(_) => fs::read_to_string(path)
-            .map(Some)
-            .map_err(|_| "its settings file can't be read as text".into()),
+        Ok(_) => fs::read_to_string(path).map(Some).map_err(|error| match error.kind() {
+            std::io::ErrorKind::InvalidData => "its settings file can't be read as text".into(),
+            _ => unreadable(&error),
+        }),
     }
+}
+
+fn unreadable(error: &std::io::Error) -> String {
+    because("its settings file can't be read", None, error)
 }
 
 fn plugin_installed(home: &Home) -> bool {
@@ -541,7 +550,7 @@ fn state(client: &Client, home: &Home) -> Found {
             // Only read, so a linked dotfile is fine; the app's own command writes it.
             let servers = match fs::read_to_string(file(home)) {
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => Value::Null,
-                Err(_) => return Found::Blocked("its settings file can't be read".into()),
+                Err(error) => return Found::Blocked(unreadable(&error)),
                 Ok(text) => match read(&text) {
                     Ok(servers) => servers,
                     Err(reason) => return Found::Blocked(reason),
@@ -655,11 +664,114 @@ impl Outcome {
 pub struct Change {
     pub outcome: Outcome,
     pub detail: String,
+    /// What Settings may show of a failure: the reason, without the client's
+    /// own output, the setup guide or a replaced entry's private settings.
+    #[serde(skip)]
+    shown: Option<String>,
+    /// What became of the entry a failed replacement took out.
+    #[serde(skip)]
+    previous: Option<Previous>,
 }
 
 impl Change {
     fn new(outcome: Outcome, detail: String) -> Self {
-        Self { outcome, detail }
+        Self {
+            outcome,
+            detail,
+            shown: None,
+            previous: None,
+        }
+    }
+
+    /// The terminal gets the client's output, what became of a replaced
+    /// entry and, for setup, the guide.
+    fn failed(failure: Failure, guide: bool) -> Self {
+        let output = failure.output.map(|output| format!(": {output}")).unwrap_or_default();
+        let previous = match &failure.previous {
+            None => String::new(),
+            Some(Previous::Restored) => ". The previous Ibis connection was put back".into(),
+            Some(Previous::Lost { copy, command, entry }) => format!(
+                ". The previous Ibis connection was removed and could not be put back. A copy is in {copy}; add it back with: {command}{RESTORE_ENTRY}\"ibis\": {entry}"
+            ),
+        };
+        let guide = if guide {
+            format!(". Set it up by hand: {GUIDE}")
+        } else {
+            String::new()
+        };
+        Self {
+            outcome: Outcome::Failed,
+            detail: format!("{}{output}{previous}{guide}", failure.reason),
+            shown: Some(failure.reason),
+            previous: failure.previous,
+        }
+    }
+}
+
+/// A step that failed: a reason anyone may read, and the client command's
+/// own error output, which only the terminal shows.
+#[derive(Debug)]
+struct Failure {
+    reason: String,
+    output: Option<String>,
+    previous: Option<Previous>,
+}
+
+impl From<String> for Failure {
+    fn from(reason: String) -> Self {
+        Self {
+            reason,
+            output: None,
+            previous: None,
+        }
+    }
+}
+
+/// A replaced entry after its replacement failed.
+#[derive(Debug, Clone, PartialEq)]
+enum Previous {
+    /// The app has it again.
+    Restored,
+    /// Only Ibis's private `copy` holds it; `command` adds it back. Only the
+    /// terminal shows `entry`, which may hold the server's private settings.
+    Lost {
+        copy: String,
+        command: String,
+        entry: String,
+    },
+}
+
+/// A short, translated reason for a file error. It never carries a path or
+/// the file's contents, only the kind of failure or the system's error number.
+fn cause(path: Option<&Path>, error: &std::io::Error) -> Option<String> {
+    use std::io::ErrorKind::*;
+    let id = match error.kind() {
+        // A read-only file is refused before the folder is asked.
+        PermissionDenied
+            if path.is_some_and(|path| fs::metadata(path).is_ok_and(|meta| meta.permissions().readonly())) =>
+        {
+            "ai-apps-cause-read-only"
+        }
+        PermissionDenied => "ai-apps-cause-permission",
+        ReadOnlyFilesystem => "ai-apps-cause-read-only-disk",
+        WouldBlock | ResourceBusy => "ai-apps-cause-in-use",
+        StorageFull | QuotaExceeded => "ai-apps-cause-full",
+        Unsupported => "ai-apps-cause-unsafe-disk",
+        // ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION.
+        _ if cfg!(windows) && matches!(error.raw_os_error(), Some(32 | 33)) => "ai-apps-cause-in-use",
+        _ => {
+            let code = error.raw_os_error()?.to_string();
+            return Some(crate::catalogue::say(None, "ai-apps-cause-system", &[("code", &code)]));
+        }
+    };
+    Some(crate::catalogue::say(None, id, &[]))
+}
+
+/// `what` failed, with its short reason when one is known.
+fn because(what: &str, path: Option<&Path>, error: &std::io::Error) -> String {
+    match cause(path, error) {
+        Some(cause) => format!("{what} ({cause})"),
+        None => what.to_owned(),
     }
 }
 
@@ -1000,22 +1112,43 @@ pub(crate) fn change_settings(
     } else if !allowed {
         crate::catalogue::say(None, "ai-apps-action-unavailable", &[])
     } else {
-        let change = match request.operation {
-            SettingsAiOperation::Connect => app.connect(home, true, false, true),
-            SettingsAiOperation::Remove => app.disconnect(home, true, false),
-        };
-        if matches!(
-            change.outcome,
-            Outcome::Connected | Outcome::Replaced | Outcome::Removed
-        ) {
+        let record = |connected| {
             crate::settings::agent_access::note_connection(
                 settings_path,
                 app.id,
-                change.outcome != Outcome::Removed,
+                connected,
                 ibis_core::contract::settings::SettingsGrantActor::Settings,
-            )?;
-        }
-        match change.outcome {
+            )
+        };
+        // Ibis's own record changes on the side that never grants more than
+        // the app has: grants go before a removal and come after a
+        // connection. A removal that fails gets its grants back; a
+        // connection made but not recorded is said, not hidden.
+        let (change, revoked) = match request.operation {
+            SettingsAiOperation::Remove => match record(false) {
+                Err(_) => (None, None),
+                Ok(before) => (Some(app.disconnect(home, true, false)), Some(before)),
+            },
+            SettingsAiOperation::Connect => (Some(app.connect(home, true, false, true)), None),
+        };
+        let unrecorded = change
+            .as_ref()
+            .is_some_and(|change| matches!(change.outcome, Outcome::Connected | Outcome::Replaced))
+            && record(true).is_err();
+        let Some(change) = change else {
+            return Ok(SettingsAiResult {
+                outcome: Some(crate::catalogue::say(None, "ai-apps-unrecorded", &[("app", app.name)])),
+                ..settings(home)
+            });
+        };
+        let still_revoked = change.outcome != Outcome::Removed
+            && revoked.is_some_and(|before| {
+                crate::settings::agent_access::restore_grants(settings_path, app.id, before).is_err()
+            });
+        let said = match change.outcome {
+            Outcome::Connected | Outcome::Replaced if unrecorded => {
+                crate::catalogue::say(None, "ai-apps-connected-unrecorded", &[("app", app.name)])
+            }
             Outcome::Connected | Outcome::Replaced => {
                 crate::catalogue::say(None, "ai-apps-connected-outcome", &[("app", app.name)])
             }
@@ -1024,11 +1157,34 @@ pub(crate) fn change_settings(
             _ if change.detail.is_empty() => crate::catalogue::say(None, "ai-apps-failed", &[]),
             _ => {
                 let guide = format!(". Set it up by hand: {GUIDE}");
-                let detail = change.detail.strip_suffix(&guide).unwrap_or(&change.detail);
-                // The terminal's recovery text can include the old server's private settings.
-                let detail = detail.split_once(RESTORE_ENTRY).map_or(detail, |(reason, _)| reason);
-                crate::catalogue::say(None, "ai-apps-failed-detail", &[("detail", detail)])
+                let detail = change.shown.as_deref().unwrap_or(&change.detail);
+                let detail = detail.strip_suffix(&guide).unwrap_or(detail);
+                // Name the private copy, never the entry: it can hold the old server's private settings.
+                match &change.previous {
+                    None => crate::catalogue::say(None, "ai-apps-failed-detail", &[("detail", detail)]),
+                    Some(Previous::Restored) => crate::catalogue::say(
+                        None,
+                        "ai-apps-previous-restored",
+                        &[("app", app.name), ("detail", detail)],
+                    ),
+                    Some(Previous::Lost { copy, command, .. }) => crate::catalogue::say(
+                        None,
+                        "ai-apps-previous-lost",
+                        &[
+                            ("app", app.name),
+                            ("copy", copy),
+                            ("command", command),
+                            ("detail", detail),
+                        ],
+                    ),
+                }
             }
+        };
+        if still_revoked {
+            let off = crate::catalogue::say(None, "ai-apps-permissions-off", &[("app", app.name)]);
+            format!("{said} {off}")
+        } else {
+            said
         }
     };
     Ok(SettingsAiResult {
@@ -1105,10 +1261,7 @@ impl AgentApp {
             AgentAppState::Different => Outcome::Different,
             AgentAppState::Blocked => Outcome::Blocked,
         };
-        Change {
-            outcome,
-            detail: self.detail.clone(),
-        }
+        Change::new(outcome, self.detail.clone())
     }
 
     /// Replacement is explicit; operations never prompt.
@@ -1161,37 +1314,29 @@ impl AgentApp {
         let done = match client.store {
             Store::Json { file, key, .. } => file(home)
                 .ok_or_else(|| "its settings folder is unknown here".to_owned())
-                .and_then(|path| edit_json(home, &path, key, planned.entry(), Some(wanted))),
+                .and_then(|path| edit_json(home, &path, key, planned.entry(), Some(wanted)))
+                .map_err(Failure::from),
             Store::Toml { file } => edit_toml(
                 home,
                 &file(home),
                 planned.entry(),
                 Some((&command(client, home), &args)),
-            ),
-            Store::Program {
-                program, add, remove, ..
-            } => {
-                let removed = if replacing.is_some() {
-                    run_program(home, program, remove)
-                } else {
-                    Ok(())
-                };
-                removed.and_then(|()| {
-                    let command = command(client, home);
-                    run_program(home, program, &add_args(add, &command, &args)).map_err(|reason| match &replacing {
-                        Some(old) => {
-                            format!("{reason}. The previous Ibis connection was removed.{RESTORE_ENTRY}\"ibis\": {old}")
-                        }
-                        None => reason,
-                    })
-                })
+            )
+            .map_err(Failure::from),
+            Store::Program { program, add, .. } => {
+                let command = command(client, home);
+                let add = add_args(add, &command, &args);
+                match replacing {
+                    None => run_program(home, program, &add, None),
+                    Some(old) => replace_program(client, home, &add, old),
+                }
             }
         };
         match (done, replacing) {
             (Ok(()), Some(_)) => Change::new(Outcome::Replaced, diff.unwrap_or_default()),
             (Ok(()), None) => Change::new(Outcome::Connected, "added; start a new session in the app".into()),
-            (Err(reason), _) if reason == CHANGED => Change::new(Outcome::Failed, reason),
-            (Err(reason), _) => Change::new(Outcome::Failed, format!("{reason}. Set it up by hand: {GUIDE}")),
+            (Err(failure), _) if failure.reason == CHANGED => Change::new(Outcome::Failed, failure.reason),
+            (Err(failure), _) => Change::failed(failure, true),
         }
     }
 
@@ -1228,18 +1373,95 @@ impl AgentApp {
         let done = match client.store {
             Store::Json { file, key, .. } => file(home)
                 .ok_or_else(|| "its settings folder is unknown here".to_owned())
-                .and_then(|path| edit_json(home, &path, key, planned.entry(), None)),
-            Store::Toml { file } => edit_toml(home, &file(home), planned.entry(), None),
-            Store::Program { program, remove, .. } => run_program(home, program, remove),
+                .and_then(|path| edit_json(home, &path, key, planned.entry(), None))
+                .map_err(Failure::from),
+            Store::Toml { file } => edit_toml(home, &file(home), planned.entry(), None).map_err(Failure::from),
+            Store::Program { program, remove, .. } => run_program(home, program, remove, None),
         };
         match done {
             Ok(()) => Change::new(Outcome::Removed, String::new()),
-            Err(reason) => Change::new(Outcome::Failed, reason),
+            Err(failure) => Change::failed(failure, false),
         }
     }
 }
 
-fn run_program(home: &Home, program: &str, args: &[&str]) -> Result<(), String> {
+/// The app's own command adds a server only under a free name, so replacing
+/// takes `old` out first. A private copy of it is kept beside the app's
+/// settings until the new entry is in; if that fails, `old` is put back, and
+/// the copy is kept only if that fails too.
+fn replace_program(client: &Client, home: &Home, add: &[&str], old: &Value) -> Result<(), Failure> {
+    let Store::Program {
+        program,
+        remove,
+        restore,
+        file,
+        ..
+    } = client.store
+    else {
+        return Err("the app's own command could not be used".to_owned().into());
+    };
+    let entry = serde_json::to_string(old).map_err(|_| "its previous connection could not be read".to_owned())?;
+    let unsaved = |error: std::io::Error| {
+        format!(
+            "{}; nothing was changed",
+            because("a copy of its previous connection could not be saved", None, &error)
+        )
+    };
+    let (copy, mut saved) = ibis_os::atomic_file::create_numbered(&file(home), ".ibis-entry").map_err(unsaved)?;
+    saved
+        .write_all(format!("{entry}\n").as_bytes())
+        .and_then(|()| saved.sync_all())
+        .inspect_err(|_| {
+            let _ = fs::remove_file(&copy);
+        })
+        .map_err(unsaved)?;
+    drop(saved);
+    let Err(mut failure) =
+        run_program(home, program, remove, None).and_then(|()| run_program(home, program, add, None))
+    else {
+        let _ = fs::remove_file(&copy);
+        return Ok(());
+    };
+    // An exit status can't say how far a failed or stopped command got.
+    let after = state(client, home);
+    let restored = match &after {
+        Found::Connected(_) => {
+            let _ = fs::remove_file(&copy);
+            return Ok(());
+        }
+        found if found.entry() == Some(old) => {
+            // Nothing was taken out.
+            let _ = fs::remove_file(&copy);
+            return Err(failure);
+        }
+        Found::Missing | Found::Plugin => {
+            // On standard input, so the entry's private settings never show in a process list.
+            let mut args = restore.to_vec();
+            args.push("-");
+            run_program(home, program, &args, Some(entry.as_bytes())).is_ok() && state(client, home).entry().is_some()
+        }
+        _ => false,
+    };
+    failure.previous = Some(if restored {
+        let _ = fs::remove_file(&copy);
+        Previous::Restored
+    } else {
+        let path = copy.to_string_lossy();
+        Previous::Lost {
+            command: format!("{program} {} \"$(cat {})\"", restore.join(" "), shell_argument(&path)),
+            copy: path.into_owned(),
+            entry,
+        }
+    });
+    Err(failure)
+}
+
+/// Error output kept from a client command, enough for its first lines.
+const OUTPUT_LIMIT: u64 = 4096;
+
+/// Run the app's own command, giving it `input` on standard input. A failure
+/// keeps the first line of what it printed as an error, for the terminal.
+fn run_program(home: &Home, program: &str, args: &[&str], input: Option<&[u8]>) -> Result<(), Failure> {
     let deadline = Instant::now() + Duration::from_secs(10);
     let path = home
         .client_program(program)
@@ -1256,21 +1478,75 @@ fn run_program(home: &Home, program: &str, args: &[&str]) -> Result<(), String> 
     if let Some(config) = &home.config {
         command.env("APPDATA", config).env("XDG_CONFIG_HOME", config);
     }
-    let child = command
+    let mut child = command
         .args(args)
         .env("HOME", &home.root)
         .env("USERPROFILE", &home.root)
         .env("CODEX_HOME", home.codex())
         .env(
             "PATH",
-            std::env::join_paths(&home.path).map_err(|_| "the command PATH could not be used")?,
+            std::env::join_paths(&home.path).map_err(|_| "the command PATH could not be used".to_owned())?,
         )
-        .stdin(std::process::Stdio::null())
+        .stdin(if input.is_some() {
+            std::process::Stdio::piped()
+        } else {
+            std::process::Stdio::null()
+        })
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
         .spawn()
-        .map_err(|_| format!("{program} could not be started"))?;
-    finish_program(child, program, args, deadline)
+        .map_err(|error| because(&format!("{program} could not be started"), None, &error))?;
+    // Threads, so neither a full pipe nor a client that never reads can
+    // stall the deadline below; each ends when its pipe closes.
+    if let (Some(mut stdin), Some(input)) = (child.stdin.take(), input) {
+        let input = input.to_vec();
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(&input);
+        });
+    }
+    let (sender, output) = std::sync::mpsc::channel();
+    if let Some(mut stderr) = child.stderr.take() {
+        std::thread::spawn(move || {
+            use std::io::Read;
+            let mut kept = Vec::new();
+            let _ = (&mut stderr).take(OUTPUT_LIMIT).read_to_end(&mut kept);
+            let _ = sender.send(kept);
+            let _ = std::io::copy(&mut stderr, &mut std::io::sink());
+        });
+    }
+    finish_program(child, program, args, deadline).map_err(|reason| Failure {
+        reason,
+        // A helper the client left running may hold the pipe open.
+        output: output
+            .recv_timeout(Duration::from_millis(500))
+            .ok()
+            .and_then(|bytes| first_line(&bytes)),
+        previous: None,
+    })
+}
+
+/// The first line a client printed, without terminal colours or control
+/// characters, cut to a sentence's length.
+fn first_line(bytes: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(bytes);
+    text.lines().find_map(|line| {
+        let mut plain = String::new();
+        let mut chars = line.chars();
+        while let Some(ch) = chars.next() {
+            if ch == '\u{1b}' {
+                // Skip an escape sequence through its final letter.
+                for next in chars.by_ref() {
+                    if next.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            } else if !ch.is_control() {
+                plain.push(ch);
+            }
+        }
+        let plain = plain.trim();
+        (!plain.is_empty()).then(|| plain.chars().take(200).collect())
+    })
 }
 
 /// Kill and reap a client that hangs, so later changes can proceed.
@@ -1422,32 +1698,40 @@ fn json_edited(text: &str, key: &str, expected: Option<&Value>, entry: Option<St
 /// backup of what was there, and only if nothing changed it meanwhile.
 fn edit_file(home: &Home, path: &Path, edit: impl FnOnce(&str) -> Result<String, String>) -> Result<(), String> {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|_| "its settings folder could not be created")?;
+        fs::create_dir_all(parent)
+            .map_err(|error| because("its settings folder could not be created", None, &error))?;
     }
     // Serialize Ibis writers of this file, including separate CLI and daemon processes.
     let lock_error = "its settings file could not be locked";
+    let locked = |error: std::io::Error| because(lock_error, None, &error);
     let locks = home.locks.as_ref().ok_or(lock_error)?;
-    fs::create_dir_all(locks).map_err(|_| lock_error)?;
+    fs::create_dir_all(locks).map_err(locked)?;
     let target = fs::canonicalize(path.parent().ok_or(lock_error)?)
-        .map_err(|_| lock_error)?
+        .map_err(locked)?
         .join(path.file_name().ok_or(lock_error)?);
     let key = Fingerprint::of_bytes(target.as_os_str().as_encoded_bytes());
-    let lock = ibis_os::atomic_file::open_private(&locks.join(key.as_str())).map_err(|_| lock_error)?;
-    ibis_os::atomic_file::lock_within(&lock, Duration::from_millis(500)).map_err(|_| CHANGED.to_owned())?;
+    let lock = ibis_os::atomic_file::open_private(&locks.join(key.as_str())).map_err(locked)?;
+    // Another Ibis window or command is changing this file.
+    ibis_os::atomic_file::lock_within(&lock, Duration::from_millis(500)).map_err(locked)?;
     let before = read_file(path)?;
     let text = before.as_deref().unwrap_or_default();
     let written = edit(text)?;
-    let staged = ibis_os::atomic_file::AtomicFile::new(path, written.as_bytes())
-        .map_err(|_| "the file could not be written".to_owned())?;
+    let unwritten = |error: std::io::Error| because("the file could not be written", Some(path), &error);
+    let staged = ibis_os::atomic_file::AtomicFile::new(path, written.as_bytes()).map_err(unwritten)?;
     let backup = if before.is_some() {
-        let message = "a backup of the file could not be written; nothing was changed";
-        let (backup, mut file) = ibis_os::atomic_file::create_numbered(path, ".ibis-backup").map_err(|_| message)?;
+        let unsaved = |error: std::io::Error| {
+            format!(
+                "{}; nothing was changed",
+                because("a backup of the file could not be written", None, &error)
+            )
+        };
+        let (backup, mut file) = ibis_os::atomic_file::create_numbered(path, ".ibis-backup").map_err(unsaved)?;
         file.write_all(text.as_bytes())
             .and_then(|()| file.sync_all())
             .inspect_err(|_| {
                 let _ = fs::remove_file(&backup);
             })
-            .map_err(|_| message)?;
+            .map_err(unsaved)?;
         Some(backup)
     } else {
         None
@@ -1475,11 +1759,11 @@ fn edit_file(home: &Home, path: &Path, edit: impl FnOnce(&str) -> Result<String,
         staged.create()
     };
     // A backup is kept only beside a change that was made.
-    written.map_err(|_| {
+    written.map_err(|error| {
         if let Some(backup) = backup {
             let _ = fs::remove_file(backup);
         }
-        "the file could not be written".to_owned()
+        unwritten(error)
     })
 }
 

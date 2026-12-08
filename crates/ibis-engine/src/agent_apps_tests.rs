@@ -159,6 +159,10 @@ fn settings_offers_claude_code_repair_and_replacement_and_shows_command_failure(
         let result = change_settings(&home, &home.root.join("invented-ibis-settings.json"), action.request).unwrap();
         assert!(result.outcome.unwrap().contains("did not succeed"));
         assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        assert!(
+            saved_copies(&home).is_empty(),
+            "nothing was taken out, so no copy is kept"
+        );
     }
 }
 
@@ -487,4 +491,292 @@ fn zed_connects_and_disconnects_inside_its_commented_settings() {
             .get("ibis")
             .is_none()
     );
+}
+
+/// An invented `claude` that runs `script` with only shell builtins: the
+/// home's PATH holds nothing else.
+#[cfg(unix)]
+fn fake_claude(home: &mut Home, script: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = home.root.join("client-bin");
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("claude");
+    fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    home.program_dirs.push(dir);
+}
+
+#[cfg(unix)]
+fn claude_code(home: &Home) -> SettingsAiApp {
+    settings(home)
+        .apps
+        .into_iter()
+        .find(|app| app.id == "claude-code")
+        .unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn a_client_error_reaches_the_terminal_and_settings_keeps_only_the_reason() {
+    let mut home = AgentHome::new().unwrap();
+    known_command(&mut home);
+    fake_claude(
+        &mut home,
+        "printf '\\033[31minvented: no room for ibis\\033[0m\\nsecond line\\n' >&2\nexit 1",
+    );
+    let change = plan(&home, &["claude-code"])
+        .remove(0)
+        .connect(&home, true, false, false);
+    assert_eq!(change.outcome, Outcome::Failed);
+    assert!(
+        change
+            .detail
+            .contains("did not succeed: invented: no room for ibis. Set it up by hand"),
+        "{}",
+        change.detail
+    );
+    let action = claude_code(&home).action.unwrap();
+    let shown = change_settings(&home, &home.root.join("invented-ibis-settings.json"), action.request)
+        .unwrap()
+        .outcome
+        .unwrap();
+    assert!(shown.contains("did not succeed"), "{shown}");
+    assert!(!shown.contains("invented: no room"), "{shown}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_read_only_settings_file_says_so_and_is_left_alone() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = AgentHome::new().unwrap();
+    let path = home.root.join(".cursor").join("mcp.json");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, "{}\n").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+    let change = plan(&home, &["cursor"]).remove(0).connect(&home, true, false, false);
+    assert_eq!(change.outcome, Outcome::Failed);
+    assert!(
+        change
+            .detail
+            .starts_with("the file could not be written (the file is read-only)"),
+        "{}",
+        change.detail
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), "{}\n");
+}
+
+#[test]
+fn reasons_name_the_kind_of_failure_and_never_a_path() {
+    use std::io::{Error, ErrorKind};
+    assert_eq!(
+        because(
+            "the file could not be written",
+            None,
+            &ErrorKind::PermissionDenied.into()
+        ),
+        "the file could not be written (permission denied)"
+    );
+    assert_eq!(
+        cause(None, &ErrorKind::WouldBlock.into()).as_deref(),
+        Some("another program is using it")
+    );
+    assert_eq!(
+        cause(None, &Error::from_raw_os_error(1_000_000)).as_deref(),
+        Some("system error 1000000")
+    );
+    assert_eq!(cause(None, &Error::other("/invented/private/path")), None);
+    assert_eq!(
+        first_line(b"\n\x1b[1;31m  error:\x07 invented\x1b[0m  \nnext").as_deref(),
+        Some("error: invented")
+    );
+}
+
+#[cfg(unix)]
+const OLD_CLAUDE_ENTRY: &str =
+    r#"{"command":"invented-server","args":["--invented"],"env":{"INVENTED_TOKEN":"invented-secret"}}"#;
+
+/// Claude Code whose add always fails after its remove; `restore` is the
+/// shell its add-json runs.
+#[cfg(unix)]
+fn failing_replacement(restore: &str) -> AgentHome {
+    let mut home = AgentHome::new().unwrap();
+    known_command(&mut home);
+    let script = [
+        r#"printf '%s\n' "$*" >> "$HOME/claude-calls""#,
+        r#"case "$2" in"#,
+        r#"remove) printf '{"mcpServers":{}}' > "$HOME/.claude.json" ;;"#,
+        r#"add) printf 'invented: add refused\n' >&2; exit 1 ;;"#,
+        &format!("add-json) {restore} ;;"),
+        "esac",
+    ];
+    fake_claude(&mut home, &script.join("\n"));
+    fs::write(
+        home.root.join(".claude.json"),
+        format!("{{\"mcpServers\":{{\"ibis\":{OLD_CLAUDE_ENTRY}}}}}"),
+    )
+    .unwrap();
+    home
+}
+
+#[cfg(unix)]
+fn saved_copies(home: &Home) -> Vec<PathBuf> {
+    fs::read_dir(&home.root)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.to_string_lossy().contains(".claude.json.ibis-entry"))
+        .collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_claude_code_replacement_puts_the_previous_entry_back() {
+    let home =
+        failing_replacement(r#"read -r entry; printf '{"mcpServers":{"ibis":%s}}' "$entry" > "$HOME/.claude.json""#);
+    let action = claude_code(&home).action.unwrap();
+    assert_eq!(action.label, "Replace Connection");
+    let result = change_settings(&home, &home.root.join("invented-ibis-settings.json"), action.request).unwrap();
+    let shown = result.outcome.unwrap();
+    assert!(shown.contains("so Ibis put the previous one back"), "{shown}");
+    assert!(
+        !shown.contains("invented-secret") && !shown.contains("add refused"),
+        "{shown}"
+    );
+    let config: Value = serde_json::from_str(&fs::read_to_string(home.root.join(".claude.json")).unwrap()).unwrap();
+    assert_eq!(
+        config["mcpServers"]["ibis"],
+        serde_json::from_str::<Value>(OLD_CLAUDE_ENTRY).unwrap()
+    );
+    let claude = CLIENTS.iter().find(|client| client.id == "claude-code").unwrap();
+    assert_eq!(
+        fs::read_to_string(home.root.join("claude-calls")).unwrap(),
+        format!(
+            "mcp remove --scope user ibis\nmcp add --scope user --transport stdio ibis -- {} mcp --app-libraries --settings-client claude-code\nmcp add-json --scope user ibis -\n",
+            command(claude, &home)
+        ),
+        "the entry goes back on standard input, never as an argument"
+    );
+    assert!(saved_copies(&home).is_empty(), "no copy is left once it is back");
+    assert_eq!(
+        claude_code(&home).status,
+        crate::catalogue::say(None, "ai-apps-claude-replace", &[])
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_lost_claude_code_entry_is_kept_in_a_private_copy_named_in_settings() {
+    use std::os::unix::fs::PermissionsExt;
+    for in_settings in [true, false] {
+        let home = failing_replacement("exit 1");
+        let shown = if in_settings {
+            let action = claude_code(&home).action.unwrap();
+            let result =
+                change_settings(&home, &home.root.join("invented-ibis-settings.json"), action.request).unwrap();
+            result.outcome.unwrap()
+        } else {
+            plan(&home, &["claude-code"])
+                .remove(0)
+                .connect(&home, true, false, true)
+                .detail
+        };
+        let [copy] = <[PathBuf; 1]>::try_from(saved_copies(&home)).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&fs::read_to_string(&copy).unwrap()).unwrap(),
+            serde_json::from_str::<Value>(OLD_CLAUDE_ENTRY).unwrap()
+        );
+        assert_eq!(fs::metadata(&copy).unwrap().permissions().mode() & 0o777, 0o600);
+        let restore = format!("claude mcp add-json --scope user ibis \"$(cat {})\"", copy.display());
+        assert!(
+            shown.contains(&restore),
+            "names the copy and how to add it back: {shown}"
+        );
+        if in_settings {
+            assert!(shown.contains("couldn’t put the previous one back"), "{shown}");
+            assert!(
+                !shown.contains("invented-secret"),
+                "Settings never shows the old entry: {shown}"
+            );
+        } else {
+            assert!(
+                shown.contains("add refused"),
+                "the terminal keeps the client's error: {shown}"
+            );
+            assert!(
+                shown.contains("To restore it, put back:\n\"ibis\": {") && shown.contains("invented-secret"),
+                "the terminal shows what to put back: {shown}"
+            );
+        }
+    }
+}
+
+/// Ibis's own settings can't be written here: their folder is a file.
+#[test]
+fn settings_says_when_ibis_cannot_record_a_change_and_never_hides_one_it_made() {
+    let home = AgentHome::new().unwrap();
+    let blocked = home.root.join("invented-file");
+    fs::write(&blocked, "").unwrap();
+    let settings_path = blocked.join("settings.json");
+    let config = home.root.join(".cursor").join("mcp.json");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fn cursor(result: &SettingsAiResult) -> &SettingsAiApp {
+        result.apps.iter().find(|app| app.id == "cursor").unwrap()
+    }
+    let say = |id| crate::catalogue::say(None, id, &[("app", "Cursor")]);
+
+    let request = cursor(&settings(&home)).action.as_ref().unwrap().request.clone();
+    assert!(request.operation == SettingsAiOperation::Connect);
+    let connected = change_settings(&home, &settings_path, request).expect("the connection was made");
+    assert_eq!(
+        connected.outcome.as_deref(),
+        Some(say("ai-apps-connected-unrecorded").as_str())
+    );
+    assert!(cursor(&connected).connected);
+    let written = fs::read_to_string(&config).unwrap();
+    assert!(written.contains("\"cursor\""), "{written}");
+
+    // Grants are revoked before removal, so a removal waits for the record.
+    let request = cursor(&connected).action.as_ref().unwrap().request.clone();
+    assert!(request.operation == SettingsAiOperation::Remove);
+    let kept = change_settings(&home, &settings_path, request).unwrap();
+    assert_eq!(kept.outcome.as_deref(), Some(say("ai-apps-unrecorded").as_str()));
+    assert!(cursor(&kept).connected);
+    assert_eq!(fs::read_to_string(&config).unwrap(), written);
+}
+
+/// A removal the app refuses leaves the grants Ibis revoked first as they were.
+#[cfg(unix)]
+#[test]
+fn a_failed_removal_gives_the_app_its_grants_back() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = AgentHome::new().unwrap();
+    let settings_path = home.root.join("ibis").join("settings.json");
+    fs::create_dir_all(settings_path.parent().unwrap()).unwrap();
+    let config = home.root.join(".cursor").join("mcp.json");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    let row = |result: SettingsAiResult| result.apps.into_iter().find(|app| app.id == "cursor").unwrap();
+    let grants = || {
+        crate::settings::load(&settings_path)
+            .cites()
+            .unwrap()
+            .device
+            .ai_grants
+            .get("cursor")
+            .cloned()
+    };
+    let request = row(settings(&home)).action.unwrap().request;
+    let connected = change_settings(&home, &settings_path, request).unwrap();
+    let before = grants();
+    assert!(
+        before.as_ref().is_some_and(|grants| grants.search.is_some()),
+        "{before:?}"
+    );
+
+    fs::set_permissions(&config, fs::Permissions::from_mode(0o444)).unwrap();
+    let request = row(connected).action.unwrap().request;
+    assert!(request.operation == SettingsAiOperation::Remove);
+    let refused = change_settings(&home, &settings_path, request).unwrap();
+    let said = refused.outcome.clone().unwrap();
+    assert!(said.contains("the file is read-only"), "{said}");
+    assert!(row(refused).connected);
+    assert_eq!(grants(), before);
 }
