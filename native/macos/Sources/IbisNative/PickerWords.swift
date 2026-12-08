@@ -89,6 +89,7 @@ enum PickerWord {
     case formatForOne
     case formatForget
     case formatHeld
+    case formatLabel
     case formatLibraryUsual
     case formatOptions
     case formatPreview
@@ -147,6 +148,7 @@ enum PickerWord {
     case pasted
     case peek
     case peekKey
+    case pickerWindow
     case pinFormat
     case practiceConfirm
     case practiceResult
@@ -202,6 +204,7 @@ enum PickerWord {
     case search
     case searchFormats
     case searchFromScreen
+    case searchResults
     case secureInputShortcut
     case serviceNeedsDoi
     case serviceNeedsPassage
@@ -214,6 +217,7 @@ enum PickerWord {
     case settingsSaveFailed
     case settingsSearch
     case settingsSearchResults
+    case settingsWindow
     case shortcut
     case shortcutAltGr
     case shortcutCardChange
@@ -915,6 +919,7 @@ enum PickerWords {
             .formatForOne: "This paste only",
             .formatForget: "Forget format for {IBIS_VALUE}",
             .formatHeld: "{IBIS_VALUE} applies to this paste only.",
+            .formatLabel: "Citation format",
             .formatLibraryUsual: "Use {IBIS_VALUE} again",
             .formatOptions: "Format Options",
             .formatPreview: "Preview",
@@ -973,6 +978,7 @@ enum PickerWords {
             .pasted: "Pasted list",
             .peek: "Peek at Reference",
             .peekKey: "Key",
+            .pickerWindow: "Ibis Picker",
             .pinFormat: "Pin Format",
             .practiceConfirm: "Practice Citation",
             .practiceResult: "Your practice citation",
@@ -1028,6 +1034,7 @@ enum PickerWords {
             .search: "Search references",
             .searchFormats: "Search formats",
             .searchFromScreen: "Search from Screen",
+            .searchResults: "Search results",
             .secureInputShortcut: "Secure Keyboard Entry is on. The shortcut may be unavailable.",
             .serviceNeedsDoi: "Select one DOI to look up.",
             .serviceNeedsPassage: "Select a short passage to search for references.",
@@ -1040,6 +1047,7 @@ enum PickerWords {
             .settingsSaveFailed: "Ibis could not save this choice; the saved value is shown.",
             .settingsSearch: "Search Settings",
             .settingsSearchResults: "Search results",
+            .settingsWindow: "Ibis Settings",
             .shortcut: "Shortcut",
             .shortcutAltGr: "Ctrl+Alt with a typing key is used for AltGr on Windows. Try another shortcut.",
             .shortcutCardChange: "Change Shortcut",
