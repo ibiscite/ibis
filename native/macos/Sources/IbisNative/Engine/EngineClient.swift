@@ -11,11 +11,13 @@ extension PreferenceValue {
 
 extension SettingsPreferences {
     /// The saved value of one row, as the engine takes it back. Read by key, so a new preference needs no Swift.
-    func value(_ key: SettingsPreference) -> PreferenceValue {
+    func value(_ key: SettingsPreference) -> PreferenceValue { values[key.rawValue] ?? .boolean(false) }
+
+    /// Every saved value by key. Costs one encode, so read it once per reply.
+    var values: [String: PreferenceValue] {
         guard let data = try? JSONEncoder().encode(self),
-              let values = try? JSONDecoder().decode([String: PreferenceValue].self, from: data),
-              let value = values[key.rawValue] else { return .boolean(false) }
-        return value
+              let values = try? JSONDecoder().decode([String: PreferenceValue].self, from: data) else { return [:] }
+        return values
     }
 }
 

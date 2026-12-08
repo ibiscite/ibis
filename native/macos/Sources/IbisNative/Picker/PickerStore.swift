@@ -207,8 +207,8 @@ final class PickerStore: ObservableObject {
     /// Each reference's details as last sent, until that intent's own reply
     /// arrives, so an older reply never overwrites what is being typed.
     private var sentDetails: [ItemRef: PickerDetails] = [:]
-    /// A locator kind chosen while the value is still blank: nothing is sent yet.
-    private var chosenKind: [ItemRef: LocatorTerm] = [:]
+    /// A locator kind chosen while the value is still blank: nothing is sent yet, but the field shows it.
+    @Published private var chosenKind: [ItemRef: LocatorTerm] = [:]
     private var delivery: UUID?
     private var projectDeliveryNotice: String?
     private var targetName: String?

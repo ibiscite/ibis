@@ -167,7 +167,13 @@ struct SettingsReveal: Equatable {
 final class SettingsModel: ObservableObject {
     weak var hostWindow: NSWindow?
     var reviewSidebar: [PickerStore.Anchor: CGRect] = [:]
-    @Published private(set) var saved: SettingsResult?
+    @Published private(set) var saved: SettingsResult? {
+        didSet { if saved?.preferences != oldValue?.preferences { values = saved?.preferences.values ?? [:] } }
+    }
+    /// Each saved preference by key, read once per reply rather than once per row drawn.
+    private var values: [String: PreferenceValue] = [:]
+
+    func preference(_ key: SettingsPreference) -> PreferenceValue? { values[key.rawValue] }
     @Published private(set) var busy = false
     @Published var details: [SettingsDetailTarget] = []
     @Published private(set) var detailRevision = 0

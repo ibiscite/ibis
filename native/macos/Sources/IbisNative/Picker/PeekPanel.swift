@@ -84,6 +84,14 @@ final class PeekPanel: NSPanel, NSWindowDelegate {
     }
 
     /// Shows the same reference the picker highlights, on its display.
+    private struct Measured: Equatable {
+        let row: PickerRow
+        let rendered: PickerPeek?
+        let textSize: TextSize
+        let width: CGFloat
+    }
+    private var measured: (key: Measured, height: CGFloat)?
+
     func show(_ row: PickerRow?, rendered: PickerPeek? = nil, beside picker: NSRect, textSize: TextSize,
               visibleFrame: (NSScreen) -> NSRect, store: PickerStore? = nil) {
         guard let row else {
@@ -113,11 +121,19 @@ final class PeekPanel: NSPanel, NSWindowDelegate {
         let scale = PickerScale(textSize)
         let width = min(scale.popoverWidth + (reader == nil ? 0 : 8 * scale.columnGap), area.width)
         // Metadata is as tall as it reads, up to the display; the PDF reader keeps the screen's.
-        let height = reader == nil
-            ? min(NSHostingView(rootView: PeekView(row: row, rendered: rendered, textSize: textSize, width: width,
-                                                   height: nil, reader: nil, copy: { _ in }, record: { _ in }))
-                    .fittingSize.height.rounded(.up), area.height)
-            : area.height
+        let height: CGFloat
+        if reader == nil {
+            // Measured once per content: the picker's every change calls here, most of them leave Peek as it was.
+            let key = Measured(row: row, rendered: rendered, textSize: textSize, width: width)
+            let fitting = measured?.key == key ? measured!.height
+                : NSHostingView(rootView: PeekView(row: row, rendered: rendered, textSize: textSize, width: width,
+                                                  height: nil, reader: nil, copy: { _ in }, record: { _ in }))
+                    .fittingSize.height.rounded(.up)
+            measured = (key, fitting)
+            height = min(fitting, area.height)
+        } else {
+            height = area.height
+        }
         let current = host.rootView
         let metadataChanged = reader == nil && (row != current?.row || rendered != current?.rendered)
         if metadataChanged || textSize != current?.textSize
@@ -131,7 +147,7 @@ final class PeekPanel: NSPanel, NSWindowDelegate {
         let size = reader == nil ? CGSize(width: width, height: height) : host.fittingSize
         let frame = PanelPlacement.beside(size: size, anchor: picker, within: area,
                                          direction: NSApp.userInterfaceLayoutDirection)
-        setFrame(frame, display: true)
+        if self.frame != frame { setFrame(frame, display: true) }
         // Attached to the picker, Peek moves, hides and orders with it.
         if let owner = NSApp.windows.first(where: { $0 is PickerPanel && $0.frame == picker }), parent !== owner {
             parent?.removeChildWindow(self)

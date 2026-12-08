@@ -354,7 +354,7 @@ struct SettingsRowView: View {
     private var dependencyOff: Bool {
         switch row.enabledWhen {
         case nil: false
-        case let .on(key): model.saved?.preferences.value(key).isOn != true
+        case let .on(key): model.preference(key)?.isOn != true
         }
     }
 
@@ -498,7 +498,7 @@ struct SettingsRowView: View {
     private var isOn: Binding<Bool>? {
         switch row.binding {
         case let .preference(key):
-            Binding(get: { model.saved?.preferences.value(key).isOn ?? false },
+            Binding(get: { model.preference(key)?.isOn ?? false },
                     set: { model.change(key, .boolean($0)) })
         case .native(.loginItem):
             Binding(get: { loginItem.status.isOn }, set: loginItem.setEnabled)
@@ -509,8 +509,8 @@ struct SettingsRowView: View {
 
     private var choice: Binding<String>? {
         guard case let .preference(key) = row.binding else { return nil }
-        return Binding(get: { model.saved?.preferences.value(key).choice ?? "" },
-                       set: { if $0 != model.saved?.preferences.value(key).choice { model.change(key, .string($0)) } })
+        return Binding(get: { model.preference(key)?.choice ?? "" },
+                       set: { if $0 != model.preference(key)?.choice { model.change(key, .string($0)) } })
     }
 
     private var shortcutRecorder: some View {
