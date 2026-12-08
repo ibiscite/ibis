@@ -9,6 +9,18 @@
   <p class="margin"><span class="key">@find</span></p>
   <div class="text"><h2 id="find-h">Find any reference</h2>
     <p class="lede">One search box across every library you use.</p>
+    <figure class="scene picker" data-scene>
+      <div class="picker-panel" data-app-tokens data-platform="macos">
+        <div class="picker-search"><div class="picker-field"><span class="picker-mark" aria-hidden="true"><img class="logo-light" src="/assets/ibis-mark.svg" alt="" width="24" height="24"><img class="logo-dark" src="/assets/ibis-mark-on-dark.svg" alt="" width="24" height="24"></span><span class="picker-query find-stack"><span>vale 2024</span><span>10.5555/lantern.7</span><span>clockwork clouds</span></span></div><div class="picker-controls"><span class="picker-format picker-static-control">APA⌄</span></div></div>
+        <div class="picker-middle"><p class="picker-meta"><span>Best matches</span><span>Zotero · Thesis.bib</span></p>
+          <div class="find-results">
+            <ul class="picker-results"><li><div class="pick is-selected"><span class="tile" aria-hidden="true">{{picker-icon-article}}</span><span class="ref"><strong>Lantern gardens and the rhythm of imaginary cities</strong><span class="sub">Vale · Journal of Invented Landscapes</span></span><span class="ref-year">2024</span></div></li><li><div class="pick"><span class="tile" aria-hidden="true">{{picker-icon-article}}</span><span class="ref"><strong>Maps of islands that drift</strong><span class="sub">Reed, Vale · Sea Charts Quarterly</span></span><span class="ref-year">2025</span></div></li><li><div class="pick"><span class="tile" aria-hidden="true">{{picker-icon-book}}</span><span class="ref"><strong>Clockwork clouds</strong><span class="sub">Fen · Imaginary Press</span></span><span class="ref-year">2023</span></div></li></ul>
+            <ul class="picker-results"><li><div class="pick is-selected"><span class="tile" aria-hidden="true">{{picker-icon-article}}</span><span class="ref"><strong>Lantern gardens and the rhythm of imaginary cities</strong><span class="sub">10.5555/lantern.7 · Journal of Invented Landscapes</span></span><span class="ref-year">2024</span></div></li></ul>
+            <ul class="picker-results"><li><div class="pick is-selected"><span class="tile" aria-hidden="true">{{picker-icon-book}}</span><span class="ref"><strong>Clockwork clouds</strong><span class="sub">Fen · Imaginary Press</span></span><span class="ref-year">2023</span></div></li><li><div class="pick"><span class="tile" aria-hidden="true">{{picker-icon-article}}</span><span class="ref"><strong>Lantern gardens and the rhythm of imaginary cities</strong><span class="sub">Vale · Journal of Invented Landscapes</span></span><span class="ref-year">2024</span></div></li></ul>
+          </div></div>
+      </div>
+      <figcaption>Search by author and year, an identifier, or a few words of the title. Every library you use answers at once. <button class="replay" type="button" hidden>Replay</button></figcaption>
+    </figure>
     <ul class="list">
       <li><h3>Your own library</h3><p>A BibTeX, BibLaTeX, CSL-JSON, RIS, EndNote XML or CSV file, a folder of PDFs, or Zotero 7 to 10, open or closed. Zotero and Better BibTeX make Ibis better, but neither is needed.</p></li>
       <li><h3>Search that forgives</h3><p>Type any part of a title, author, journal, year, citation key, DOI or other identifier. Results rank as you type, and libraries search together.</p></li>
@@ -35,6 +47,29 @@
   <p class="margin"><span class="key">@write</span></p>
   <div class="text"><h2 id="write-h">Cite where you write</h2>
     <p class="lede">Press Enter, and the citation goes into the app you came from.</p>
+    <figure class="scene" data-scene>
+      <div class="window" data-app-tokens data-platform="macos">
+        <div class="window-bar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><span class="window-title">Imaginary cities.docx</span></div>
+        <div class="word-body">
+          <div class="word-page paper">
+            <h4>Imaginary cities</h4>
+            <p>Lantern gardens follow the rhythm of imaginary cities <span class="cite-new step-4">(Vale, 2024, p. 12)</span>. Their light drifts like clockwork clouds (Fen, 2023).</p>
+            <h5>References</h5>
+            <p class="bib">Fen, O. (2023). <i>Clockwork clouds</i>. Imaginary Press.</p>
+            <p class="bib step-5">Vale, M. (2024). Lantern gardens and the rhythm of imaginary cities. <i>Journal of Invented Landscapes</i>.</p>
+          </div>
+          <div class="pane" aria-hidden="true">
+            <div class="pane-tabs"><span class="on">Cite</span><span>Document</span><span>Placeholders</span></div>
+            <div class="pane-field"><span class="step-1">vale lantern</span></div>
+            <div class="pane-row on step-2"><b>Lantern gardens and the rhythm of imaginary cities</b><span>Vale · 2024</span></div>
+            <div class="pane-row step-2"><b>Maps of islands that drift</b><span>Reed, Vale · 2025</span></div>
+            <div class="pane-locator"><span>Page</span><div class="pane-field"><span class="step-2">12</span></div></div>
+            <div class="pane-button step-3">Insert Citation</div>
+          </div>
+        </div>
+      </div>
+      <figcaption>The Ibis pane in Word inserts the citation, and the reference list keeps up. <button class="replay" type="button" hidden>Replay</button></figcaption>
+    </figure>
     <ul class="list">
       <li id="any-app"><h3>Any app</h3><p>Ibis pastes into the app you were writing in, and asks for permission once. In a terminal, or wherever pasting isn’t safe, it copies instead and says why.</p></li>
       <li id="word"><h3>Word</h3><p>The Ibis pane in Word inserts editable citations and a bibliography that stay up to date, restyles the whole document, and turns typed placeholders such as <code>[cite: Vale p. 12]</code> into citations. It uses Zotero’s own field format, so Zotero and Ibis can each update the same document. <a href="https://github.com/ibiscite/ibis/blob/main/plugins/word/README.md">Word guide</a></p></li>
@@ -52,6 +87,19 @@
   <p class="margin"><span class="key">@read</span></p>
   <div class="text"><h2 id="read-h">Read and quote</h2>
     <p class="lede">Open a reference’s PDF and cite the exact page.</p>
+    <figure class="scene" data-scene>
+      <div class="window" data-app-tokens data-platform="macos">
+        <div class="window-bar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><span class="window-title">Vale 2024 · Lantern gardens.pdf</span></div>
+        <div class="pdf-body">
+          <div class="pdf-pages">
+            <div class="pdf-page paper"><p>The city that was never built keeps a calendar of its own. Each evening the gardeners hang their lanterns along streets that exist only on paper, and <mark class="step-2">the lanterns keep time for the streets that were never</mark></p><span class="folio muted">215</span></div>
+            <div class="pdf-page paper"><p><mark class="step-3">built, and the gardens answer in kind.</mark> By midnight the rhythm settles, and the maps redraw themselves around the light that remains.</p><span class="folio muted">216</span></div>
+          </div>
+          <p class="receipt step-5"><span class="picker-beak" aria-hidden="true"></span><q>The lanterns keep time for the streets that were never built, and the gardens answer in kind</q> <span>(Vale, 2024, pp. 215–216)</span></p>
+        </div>
+      </div>
+      <figcaption>Select a passage, even across a page break, and Ibis copies the quote with its printed pages. <button class="replay" type="button" hidden>Replay</button></figcaption>
+    </figure>
     <ul class="list">
       <li><h3>A PDF reader in the picker</h3><p>Scroll and search the PDF attached to a reference. It opens where you left off, or on the page the citation names.</p></li>
       <li><h3>Printed page numbers</h3><p>Type the printed number on one page and Ibis numbers the rest, so a chapter that starts on page 215 cites as 215.</p></li>
@@ -65,6 +113,14 @@
   <p class="margin"><span class="key">@check</span></p>
   <div class="text"><h2 id="check-h">Add and check sources</h2>
     <p class="lede">Online help when you ask for it. Each service is off until you turn it on.</p>
+    <figure class="scene picker" data-scene>
+      <div class="picker-panel" data-app-tokens data-platform="macos">
+        <div class="picker-search"><div class="picker-field"><span class="picker-mark" aria-hidden="true"><img class="logo-light" src="/assets/ibis-mark.svg" alt="" width="24" height="24"><img class="logo-dark" src="/assets/ibis-mark-on-dark.svg" alt="" width="24" height="24"></span><span class="picker-query">harbour tides</span></div></div>
+        <div class="picker-middle"><p class="picker-meta"><span>Best matches</span><span>3 results</span></p>
+          <ul class="picker-results"><li><div class="pick"><span class="tile" aria-hidden="true">{{picker-icon-article}}</span><span class="ref"><strong>Lantern gardens and the rhythm of imaginary cities</strong><span class="sub">Vale · Journal of Invented Landscapes</span></span><span class="ref-year">2024</span></div></li><li><div class="pick"><span class="tile" aria-hidden="true">{{picker-icon-article}}</span><span class="ref"><strong>Tides of the paper ocean</strong><span class="sub">Marsh · Bulletin of Invented Studies</span></span><span class="flag error step-2">Retracted</span><span class="ref-year">2021</span></div></li><li><div class="pick"><span class="tile" aria-hidden="true">{{picker-icon-article}}</span><span class="ref"><strong>An atlas of borrowed harbours</strong><span class="sub">Reed · invented.example/atlas</span></span><span class="flag warning step-3">Dead link · archived copy</span><span class="ref-year">2019</span></div></li></ul></div>
+      </div>
+      <figcaption>With checks on, a retracted work or a dead link is flagged right where you choose it. <button class="replay" type="button" hidden>Replay</button></figcaption>
+    </figure>
     <ul class="list">
       <li><h3>Add by identifier</h3><p>Type a DOI, PubMed ID, arXiv ID, ISBN or title. Ibis looks it up with Crossref, PubMed, arXiv, Open Library or OpenAlex, then adds it to Zotero or your <code>.bib</code>.</p></li>
       <li><h3>Retracted and dead sources</h3><p>Ibis flags a retracted work or a dead link right in the search results, and can find an archived copy on the Wayback Machine.</p></li>
@@ -88,6 +144,17 @@
   <p class="margin"><span class="key">@ai</span></p>
   <div class="text"><h2 id="ai-h">AI apps, on your terms</h2>
     <p class="lede">Claude, ChatGPT, Codex, Cursor and VS Code can search and cite from your library.</p>
+    <figure class="scene" data-scene>
+      <div class="window" data-app-tokens data-platform="macos">
+        <div class="window-bar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><span class="window-title">Your AI app</span></div>
+        <div class="chat-body">
+          <p class="bubble me step-1">Add 10.5555/islands.2025 to my library and cite it in APA.</p>
+          <p class="bubble step-2"><span class="tool">Ibis · add_reference, cite</span>Added “Maps of islands that drift” to Thesis.bib, verified. Here is the citation: (Reed &amp; Vale, 2025)</p>
+          <p class="receipt step-4"><span class="picker-beak" aria-hidden="true"></span><span>Added by AI</span><span class="action">Undo</span></p>
+        </div>
+      </div>
+      <figcaption>An AI app can add a verified reference and cite it. Ibis labels it, and Undo takes it back. <button class="replay" type="button" hidden>Replay</button></figcaption>
+    </figure>
     <ul class="list">
       <li><h3>Add, never change</h3><p>An AI app can add references but never edit or delete one. A verified reference goes straight in, labelled Added by AI, with Undo. Ibis asks you before adding anything it can’t verify.</p></li>
       <li><h3>You choose what it sees</h3><p>Turn each app’s access on or off in Settings. PDF text needs your yes for each library. <a href="/cli/#agents">Connect an AI app</a></p></li>

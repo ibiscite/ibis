@@ -49,6 +49,24 @@ function platforms() {
     if (cap.dataset.shortcutOther) cap.textContent = cap.dataset.shortcutOther;
   }
 }
+// Scenes act only while on screen and the page is visible; their resting state is the outcome.
+function scenes() {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches || !("IntersectionObserver" in window)) return;
+  const shown = new Set();
+  const update = () => { for (const scene of document.querySelectorAll("[data-scene]")) scene.toggleAttribute("data-play", shown.has(scene) && !document.hidden); };
+  const observer = new IntersectionObserver(entries => {
+    for (const entry of entries) entry.isIntersecting ? shown.add(entry.target) : shown.delete(entry.target);
+    update();
+  }, { threshold: .35 });
+  for (const scene of document.querySelectorAll("[data-scene]")) {
+    observer.observe(scene);
+    const replay = scene.querySelector(".replay");
+    if (!replay) continue;
+    replay.hidden = false;
+    replay.addEventListener("click", () => { scene.removeAttribute("data-play"); scene.getBoundingClientRect(); update(); });
+  }
+  document.addEventListener("visibilitychange", update);
+}
 function outboundLinks() {
   for (const link of document.querySelectorAll("main a[href], footer a[href], .index-note a[href]")) {
     if (link.closest(".rows, .button, .key")) continue;
@@ -344,7 +362,7 @@ function shorthand() {
 globalThis.addEventListener?.("load", () => requestAnimationFrame(() => document.documentElement.classList.add("smooth")));
 document.addEventListener("DOMContentLoaded", () => {
   if (!document.querySelector(".index nav")) return; // Plain pages such as 404 need only the appearance applied above.
-  focusRings(); appearance(); platforms(); keyboardHelp(); outboundLinks(); navigation(); share(); chips(); writingApps(); agentApps(); copyButtons(); shorthand();
+  focusRings(); appearance(); platforms(); keyboardHelp(); outboundLinks(); navigation(); share(); chips(); writingApps(); agentApps(); copyButtons(); shorthand(); scenes();
   console.info("Curious how this page works? Ibis is open source: https://github.com/ibiscite/ibis");
   let lastMove = performance.now();
   const markMove = () => { lastMove = performance.now(); };
