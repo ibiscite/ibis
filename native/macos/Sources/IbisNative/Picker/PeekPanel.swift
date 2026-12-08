@@ -282,7 +282,7 @@ private struct PeekView: View {
                 Text(part.label)
                     .measured("part \(part.label)")
                     .macTextStyle(.subheadline)
-                    .foregroundStyle(settingsSupportingInk)
+                    .foregroundStyle(supportingInk)
                     .accessibilityAddTraits(.isHeader)
                 part.value
                     .textSelection(.enabled)
