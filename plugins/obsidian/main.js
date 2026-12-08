@@ -293,7 +293,7 @@ function libraries(plugin) {
   const found = files.filter((file) => existsSync(file));
   const missing = files.filter((file) => !found.includes(file)).join(", ");
   const none = files.length && !found.length && !plugin.settings.zotero;
-  if (missing && plugin.missingFiles !== missing) new Notice(none ? `Ibis: ${word("noLibrary", { path: missing })}` : word("libraryNotFound", { path: missing }));
+  if (missing && plugin.missingFiles !== missing) new Notice(word(none ? "noLibrary" : "libraryNotFound", { path: missing }));
   plugin.missingFiles = missing;
   if (none) throw new Error(word("noLibrary", { path: missing }));
   const args = found.flatMap((file) => ["--file", file]);
