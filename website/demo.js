@@ -80,7 +80,7 @@ export function setupDemo({ onCopy = () => {}, onPaste = () => {} } = {}) {
     el("div", { className: "picker-foot" }, el("span", { className: "picker-library", title: words("library", { count: references.length }) }, el("span", {}, words("libraryName"))), actions));
   panel.setAttribute("data-app-tokens", ""); panel.dataset.platform = "macos";
   // C12 source choices require an actually empty or missing library. This
-  // fixed invented library stays loaded; an unmatched query keeps search
+  // fixed sample library stays loaded; an unmatched query keeps search
   // feedback and any references already chosen, as in the app (#949).
   const clearEmpty = el("button", { type: "button", textContent: words("clear") });
   const empty = el("div", { className: "picker-empty" }, el("strong", { textContent: words("noMatches") }),
