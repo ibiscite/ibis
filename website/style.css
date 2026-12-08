@@ -139,6 +139,14 @@ p.draft .key { padding: 0; border: 0; border-radius: 0; background: transparent;
 .setup h3 { margin: 0 0 var(--space-2); font-size: var(--website-type-lede); }
 .setup h3::before { content: counter(setup) ". "; }
 .setup p { margin: 0; }
+/* Feature lists: a sans name over a reading line, between hairlines, like .rows. */
+.list { list-style: none; padding: 0; margin: var(--website-block-gap) 0; }
+.list > li { padding-block: var(--space-4); border-top: var(--border-width) solid var(--separator); }
+.list > li:last-child { border-bottom: var(--border-width) solid var(--separator); }
+.list h3, .list-heading { margin: 0 0 var(--space-1); font: var(--strong) var(--website-type-small)/1.5 var(--font); }
+.list p { margin: 0; font-size: var(--website-type-small); }
+.list-heading { margin-top: var(--website-block-gap); }
+.on-page { margin-block: var(--space-6) 0; }
 footer { margin-top: var(--space-8); font-family: var(--font); padding-bottom: var(--space-8); font-size: var(--website-type-small); }
 footer > .text { border-top: var(--border-width) solid var(--separator); padding-top: var(--space-8); }
 .colophon { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-5); }
