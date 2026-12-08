@@ -2,6 +2,21 @@ import AppKit
 import PDFKit
 import SwiftUI
 
+/// Selected words and the PDF page they start on, which may run on to the next.
+struct PeekPDFSelection: Equatable {
+    let words: String
+    let page: Int
+    let runsOn: Bool
+}
+
+/// What a quotation asks the engine: the selection and the printed pages it is cited by.
+struct PeekPDFQuote: Equatable {
+    let selection: PeekPDFSelection
+    let printed: String
+    /// The next page's printed number; nil cites the first page alone.
+    let nextPrinted: String?
+}
+
 /// One private, engine-resolved attachment and its current citable page.
 @MainActor
 final class PeekPDFReader: ObservableObject {
@@ -16,7 +31,7 @@ final class PeekPDFReader: ObservableObject {
     private var quoteTask: Task<Void, Never>?
     @Published private(set) var pageIndex = 0
     @Published private(set) var locator = ""
-    @Published private(set) var selection: String?
+    @Published private(set) var selection: PeekPDFSelection?
     @Published private(set) var quoting = false
     @Published private(set) var problem: String?
     @Published private(set) var findOpen = false
@@ -39,6 +54,8 @@ final class PeekPDFReader: ObservableObject {
     /// Looking for the search's words after opening; the reader stays where it opened meanwhile.
     private(set) var openingFind = false
     private var openingDeadline: Task<Void, Never>?
+    /// Scrolling past pages names each one in the citation once the pages come to rest.
+    private var citationTask: Task<Void, Never>?
 
     /// Opens on the page the citation names, else on the page last read here,
     /// else on page 1 until the search's first match after page 1 is found.
@@ -76,16 +93,26 @@ final class PeekPDFReader: ObservableObject {
         locator = label(for: opening)
     }
 
-    var printedPage: String? {
-        let label = locator.trimmingCharacters(in: .whitespacesAndNewlines)
+    var printedPage: String? { Self.citable(locator) }
+
+    private static func citable(_ label: String) -> String? {
+        let label = label.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !label.isEmpty, label.count <= 64, !label.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
         else { return nil }
         return label
     }
 
-    var canQuote: Bool {
-        source.attachment != nil && selection != nil && printedPage != nil && !quoting
+    /// The selection with its pages' printed numbers. The first page needs one; the
+    /// next page's, when the words run on to it, makes the citation a page range.
+    var quotation: PeekPDFQuote? {
+        guard source.attachment != nil, let selection, let printed = Self.citable(label(for: selection.page)) else { return nil }
+        let next = selection.runsOn ? Self.citable(label(for: selection.page + 1)) : nil
+        return PeekPDFQuote(selection: selection, printed: printed, nextPrinted: next)
     }
+
+    var canQuote: Bool { quotation != nil && !quoting }
+
+    var inZotero: Bool { source.zoteroAttachment != nil }
 
     /// Each revision renders Peek again. Only another file, labels or style end a
     /// quotation; the remembered place applies once, when the reader opens.
@@ -126,17 +153,27 @@ final class PeekPDFReader: ObservableObject {
         findOpeningMatch()
     }
 
-    func syncPage(in view: PDFView, choosing: Bool, remembering: Bool = true) {
+    /// PDFKit's current page: where going to a page put the pages, or the page scrolled to.
+    /// `settled` names it in the citation now; scrolling names it once the pages rest.
+    func syncPage(in view: PDFView, choosing: Bool, remembering: Bool = true, settled: Bool = true) {
         guard pageView === view, pageViewReady, let page = view.currentPage else { return }
         let index = document.index(for: page)
         guard (0..<document.pageCount).contains(index), index != pageIndex else { return }
-        cancelQuote()
         pageIndex = index
         locator = label(for: index)
-        selection = nil
         problem = nil
         choosingPages = choosing
-        if choosing { updateCitation() }
+        citationTask?.cancel()
+        citationTask = nil
+        if choosing, settled {
+            updateCitation()
+        } else if choosing {
+            citationTask = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled, let self, choosingPages else { return }
+                updateCitation()
+            }
+        }
         // A number typed on the page just left numbers this one.
         if remembering { savePlace(now: typedPrinted != nil) }
     }
@@ -147,6 +184,32 @@ final class PeekPDFReader: ObservableObject {
               let pageView, let page = document.page(at: target) else { return }
         pageView.go(to: page)
         syncPage(in: pageView, choosing: true)
+    }
+
+    enum Zoom { case larger, smaller, actualSize, fitWidth }
+
+    /// Zooms as Preview does. PDFKit keeps the current page, so the citation keeps it too.
+    func zoom(_ zoom: Zoom) {
+        guard pageViewReady, let pageView else { return }
+        switch zoom {
+        case .larger: if pageView.canZoomIn { pageView.zoomIn(nil) }
+        case .smaller: if pageView.canZoomOut { pageView.zoomOut(nil) }
+        case .actualSize:
+            pageView.autoScales = false
+            pageView.scaleFactor = 1
+        case .fitWidth: pageView.autoScales = true
+        }
+    }
+
+    /// Opens this PDF in Zotero's reader at the page in view.
+    func openInZotero() {
+        guard let key = source.zoteroAttachment else { return }
+        let page = UInt32(pageIndex + 1)
+        Task { [weak self, quoteEngine, row] in
+            let uri = try? await quoteEngine.zoteroLink(item: row.id, attachment: key, pdfPage: page)
+            if let uri, let url = URL(string: uri), NSWorkspace.shared.open(url) { return }
+            self?.store?.reportFailedAction()
+        }
     }
 
     func setLocator(_ value: String) {
@@ -191,6 +254,8 @@ final class PeekPDFReader: ObservableObject {
         guard place.key == source.place?.key else { return }
         let learned = place.offset.map(Int.init)
         guard learned != offset else { return }
+        // Other pages' numbers change too, and with them what a selection can cite.
+        objectWillChange.send()
         offset = learned
         let label = label(for: pageIndex)
         guard enteredLabels[pageIndex] == nil, label != locator else { return }
@@ -203,6 +268,8 @@ final class PeekPDFReader: ObservableObject {
     func close() {
         cancelQuote()
         closeFind()
+        citationTask?.cancel()
+        citationTask = nil
         flushPlace()
     }
 
@@ -299,11 +366,13 @@ final class PeekPDFReader: ObservableObject {
         store?.usePeekPage(row.id, printedPage: printedPage)
     }
 
+    /// Words on one page, or running from one page on to the next.
     func selectedText(_ value: PDFSelection?) {
         let words = value?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if value?.pages.count == 1, let page = value?.pages.first, document.index(for: page) == pageIndex,
-           let words, !words.isEmpty, words.count <= 1024 {
-            selection = words
+        let pages = Set((value?.pages ?? []).map(document.index(for:))).sorted()
+        if let words, !words.isEmpty, words.count <= 1024, let first = pages.first,
+           pages.count == 1 || pages == [first, first + 1] {
+            selection = PeekPDFSelection(words: words, page: first, runsOn: pages.count == 2)
         } else {
             selection = nil
         }
@@ -311,6 +380,8 @@ final class PeekPDFReader: ObservableObject {
 
     func cite() {
         guard let printedPage else { return }
+        citationTask?.cancel()
+        citationTask = nil
         store?.usePeekPage(row.id, printedPage: printedPage, deliverNow: true)
     }
 
@@ -318,20 +389,25 @@ final class PeekPDFReader: ObservableObject {
         guard store?.panel?.showQuickLook([source.uri]) == true else { store?.reportFailedAction(); return }
     }
 
+    /// The engine finds the words in its own text of the PDF and cites them in the reader's style.
+    func quoted(_ ask: PeekPDFQuote) async throws -> LibraryQuote {
+        guard let attachment = source.attachment else { throw LibraryEvidenceError.changed }
+        let first = UInt32(ask.selection.page + 1)
+        return try await quoteEngine.quote(attachment: attachment, text: ask.selection.words, pdfPage: first,
+                                           page: ask.printed, citeFingerprint: row.cite, style: source.quoteStyle,
+                                           nextPage: ask.selection.runsOn ? (first + 1, ask.nextPrinted) : nil)
+    }
+
     func quote() {
-        guard canQuote, let attachment = source.attachment, let selection, let printedPage else { return }
-        let index = pageIndex
-        let style = source.quoteStyle
+        guard !quoting, let ask = quotation else { return }
         quoting = true
         problem = nil
         quoteTask = Task { [weak self] in
             guard let self else { return }
             defer { if !Task.isCancelled { quoting = false } }
             do {
-                let result = try await quoteEngine.quote(attachment: attachment, text: selection, pdfPage: UInt32(index + 1),
-                                                         page: printedPage, citeFingerprint: row.cite, style: style)
-                guard !Task.isCancelled, store?.peek == row.id, index == pageIndex, selection == self.selection,
-                      printedPage == self.printedPage else { return }
+                let result = try await quoted(ask)
+                guard !Task.isCancelled, store?.peek == row.id, quotation == ask else { return }
                 if let text = result.text {
                     if store?.copyText(text, receipt: PickerWords.text(.readerQuoteCopied)) != true {
                         problem = PickerWords.text(.readerQuoteFailed)
@@ -340,7 +416,7 @@ final class PeekPDFReader: ObservableObject {
                 }
                 problem = result.notice
             } catch {
-                if !Task.isCancelled, index == pageIndex { problem = pickerError(error) }
+                if !Task.isCancelled, quotation == ask { problem = pickerError(error) }
             }
         }
     }
@@ -371,6 +447,13 @@ struct PeekPDFReaderView: View {
                         Label(PickerWords.text(.readerFind), systemImage: "magnifyingglass").labelStyle(.iconOnly)
                     }
                     .buttonStyle(.borderless).help(PickerWords.text(.readerFindTip))
+                    if reader.inZotero {
+                        Button(action: reader.openInZotero) {
+                            Label(PickerWords.text(.readerOpenInZotero), systemImage: "arrow.up.forward.app")
+                                .labelStyle(.iconOnly)
+                        }
+                        .buttonStyle(.borderless).help(PickerWords.text(.readerOpenInZoteroTip))
+                    }
                     Button(PickerWords.text(.readerQuickLook), action: reader.quickLook).buttonStyle(.borderless)
                 }
             }
@@ -411,6 +494,8 @@ struct PeekPDFReaderView: View {
                 Text(reader.matches.isEmpty ? PickerWords.text(.readerNoMatches)
                      : PickerWords.text(.readerMatch, String((reader.matchIndex ?? 0) + 1), String(reader.matches.count)))
                     .macTextStyle(.caption).foregroundStyle(.secondary).fixedSize()
+                    // Clear of the search field's focus ring, which draws outside the field.
+                    .padding(.leading, scale.tightSpacing)
             }
             Button { reader.stepMatch(-1) } label: { Label(PickerWords.text(.readerPreviousMatch), systemImage: "chevron.up").labelStyle(.iconOnly) }
                 .disabled(reader.matches.isEmpty)
@@ -445,8 +530,9 @@ private struct PeekPDFPages: NSViewRepresentable {
         init(reader: PeekPDFReader, scale: PickerScale) {
             self.reader = reader
             super.init(frame: .zero)
+            // One column of pages that scrolls, at the width of the view until the person zooms.
             pdf.autoScales = true
-            pdf.displayMode = .singlePage
+            pdf.displayMode = .singlePageContinuous
             pdf.backgroundColor = .controlBackgroundColor
             pdf.setAccessibilityLabel(PickerWords.text(.readerPages))
             pdf.document = reader.document
@@ -507,7 +593,7 @@ private struct PeekPDFPages: NSViewRepresentable {
         @objc private func pageChanged(_ note: Notification) {
             guard let view = note.object as? PDFView else { return }
             DispatchQueue.main.async { [weak self, weak view] in
-                if let view { self?.reader.syncPage(in: view, choosing: view.window?.isKeyWindow == true) }
+                if let view { self?.reader.syncPage(in: view, choosing: view.window?.isKeyWindow == true, settled: false) }
             }
         }
 

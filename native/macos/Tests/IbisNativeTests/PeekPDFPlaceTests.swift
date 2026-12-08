@@ -1,11 +1,13 @@
 import AppKit
 import Foundation
+import PDFKit
 import SwiftUI
 import XCTest
 @testable import IbisNative
 
 /// The PDF preview opens where the person was, or on the search's first match,
-/// and numbers printed pages from one the person typed. Invented data only.
+/// numbers printed pages from one the person typed, scrolls as one column, quotes
+/// across a page break and opens Zotero's own PDFs there. Invented data only.
 final class PeekPDFPlaceTests: XCTestCase {
     @MainActor
     func testReopensOnTheLastPageAndNumbersPagesFromATypedOne() async throws {
@@ -104,19 +106,182 @@ final class PeekPDFPlaceTests: XCTestCase {
     }
 
     @MainActor
+    func testASelectionRunningOnToTheNextPageQuotesThePageRange() async throws {
+        let fixture = try Fixture()
+        let picker = try await peekedPicker(fixture, query: "Invented Atlas")
+        let source = try XCTUnwrap(picker.renderedPeek?.pdf)
+        XCTAssertNotNil(source.attachment, "the engine reads the invented PDF's text")
+        let reader = try XCTUnwrap(PeekPDFReader(row: XCTUnwrap(picker.peekRow), source: source, store: picker))
+        let window = show(reader)
+        defer { window.orderOut(nil) }
+        try await eventually { reader.pageViewReady }
+        let pageView = try XCTUnwrap(reader.pageView)
+        // From "dusk." at the end of PDF page 3 to "Invented closing" on page 4.
+        let third = try XCTUnwrap(reader.document.page(at: 2)), fourth = try XCTUnwrap(reader.document.page(at: 3))
+        let thirdText = try XCTUnwrap(third.string) as NSString, fourthText = try XCTUnwrap(fourth.string) as NSString
+        let start = thirdText.range(of: "dusk.").location, end = NSMaxRange(fourthText.range(of: "Invented closing"))
+        let across = try XCTUnwrap(reader.document.selection(from: third, atCharacterIndex: start,
+                                                             to: fourth, atCharacterIndex: end - 1))
+        pageView.setCurrentSelection(across, animate: false)
+        try await eventually(observed: String(describing: reader.selection)) { reader.selection?.runsOn == true }
+        XCTAssertEqual(reader.selection?.page, 2)
+        XCTAssertFalse(reader.canQuote, "page 3 has no printed number yet")
+
+        // A number that teaches no offset leaves page 4 unnumbered: the first page is cited alone.
+        reader.step(2)
+        reader.setLocator("xii")
+        let alone = try XCTUnwrap(reader.quotation)
+        XCTAssertEqual(alone.printed, "xii")
+        XCTAssertNil(alone.nextPrinted)
+        var quoted = try await reader.quoted(alone)
+        XCTAssertEqual(quoted.text, "“dusk. Invented closing” (Lee, 2026, p. xii)")
+
+        // Once the engine numbers page 4 from a typed 217, the citation names both pages.
+        reader.setLocator("217")
+        try await eventually(observed: String(describing: reader.quotation)) { reader.quotation?.nextPrinted == "218" }
+        let range = try XCTUnwrap(reader.quotation)
+        XCTAssertEqual(range.printed, "217")
+        quoted = try await reader.quoted(range)
+        XCTAssertEqual(quoted.text, "“dusk. Invented closing” (Lee, 2026, pp. 217–218)")
+        // Scrolling on keeps the selection and what it cites.
+        reader.step(1)
+        XCTAssertEqual(reader.quotation, range)
+        reader.close()
+    }
+
+    @MainActor
+    func testOpenInZoteroShowsOnlyForAZoteroAttachment() async throws {
+        let fixture = try Fixture()
+        let picker = try await peekedPicker(fixture, query: "Invented Atlas")
+        let source = try XCTUnwrap(picker.renderedPeek?.pdf)
+        XCTAssertNil(source.zoteroAttachment, "a .bib library's PDF is not Zotero's")
+        let row = try XCTUnwrap(picker.peekRow)
+        let reader = try XCTUnwrap(PeekPDFReader(row: row, source: source, store: picker))
+        XCTAssertFalse(reader.inZotero, "the reader shows no Open in Zotero control")
+
+        // The engine names Zotero's attachment key only for a PDF Zotero keeps.
+        let kept = PickerPeekPdf(attachment: source.attachment, pageLabels: source.pageLabels, place: source.place,
+                                 quoteStyle: source.quoteStyle, uri: source.uri, zoteroAttachment: "INVENTD1")
+        reader.updateSource(kept)
+        XCTAssertTrue(reader.inZotero)
+        reader.updateSource(source)
+        XCTAssertFalse(reader.inZotero)
+        reader.close()
+
+        // The engine reads the control's request and refuses it only because this reference is not Zotero's.
+        do {
+            _ = try await picker.libraryReader().zoteroLink(item: row.id, attachment: "INVENTD1", pdfPage: 2)
+            XCTFail("a .bib reference has no Zotero link")
+        } catch {
+            XCTAssertTrue(String(describing: error).contains("zotero-reference-needed"), "\(error)")
+        }
+    }
+
+    @MainActor
+    func testScrollingThePagesTracksThePageAndZoomKeepsIt() async throws {
+        let fixture = try Fixture()
+        let picker = try await peekedPicker(fixture, query: "Invented Atlas")
+        let reader = try XCTUnwrap(PeekPDFReader(row: XCTUnwrap(picker.peekRow), source: XCTUnwrap(picker.renderedPeek?.pdf),
+                                                 store: picker))
+        let window = show(reader)
+        defer { window.orderOut(nil) }
+        try await eventually { reader.pageViewReady }
+        let pageView = try XCTUnwrap(reader.pageView)
+        XCTAssertEqual(pageView.displayMode, .singlePageContinuous)
+        XCTAssertTrue(pageView.autoScales, "pages open at the view's width")
+        reader.step(1)
+        reader.setLocator("215")
+
+        // Scrolling the column, as a trackpad does, makes the page scrolled to current.
+        try scroll(pageView, to: 2)
+        try await eventually(observed: "page \(reader.pageIndex)") { reader.pageIndex == 2 }
+        // The engine learned 215 − 2 and numbers the page scrolled to.
+        try await eventually(observed: reader.locator) { reader.locator == "216" }
+        // A small scroll keeps the page.
+        try scroll(pageView, to: 2, by: 12)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(reader.pageIndex, 2)
+
+        // Zooming keeps the page; Actual Size and Zoom to Fit behave as in Preview.
+        reader.zoom(.larger)
+        XCTAssertFalse(pageView.autoScales)
+        reader.zoom(.actualSize)
+        XCTAssertEqual(pageView.scaleFactor, 1, accuracy: 0.001)
+        reader.zoom(.fitWidth)
+        XCTAssertTrue(pageView.autoScales)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(reader.pageIndex, 2)
+
+        // The last page is current once gone to, though it cannot scroll to the top.
+        reader.step(1)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(reader.pageIndex, 3)
+        XCTAssertEqual(reader.locator, "217")
+        reader.close()
+    }
+
+    @MainActor
+    func testWidePagesFollowThePageGoneToAsAThumbnailDoes() async throws {
+        let fixture = try Fixture()
+        let picker = try await peekedPicker(fixture, query: "Invented Atlas", wide: true)
+        let reader = try XCTUnwrap(PeekPDFReader(row: XCTUnwrap(picker.peekRow), source: XCTUnwrap(picker.renderedPeek?.pdf),
+                                                 store: picker))
+        let window = show(reader)
+        defer { window.orderOut(nil) }
+        try await eventually { reader.pageViewReady }
+        let pageView = try XCTUnwrap(reader.pageView)
+        XCTAssertGreaterThan(pageView.visiblePages.count, 1, "slides at the view's width show more than one page")
+        // A thumbnail click goes through PDFKit and reaches the reader as a page change.
+        for index in [1, 3, 2] {
+            pageView.go(to: try XCTUnwrap(reader.document.page(at: index)))
+            try await eventually(observed: "page \(reader.pageIndex), wanted \(index)") { reader.pageIndex == index }
+        }
+        reader.step(-1)
+        XCTAssertEqual(reader.pageIndex, 1)
+        // Scrolled with several slides in view, the reader names the page PDFKit and its thumbnails mark.
+        try scroll(pageView, to: 0, by: 6)
+        try await Task.sleep(for: .milliseconds(300))
+        let marked = try XCTUnwrap(pageView.currentPage)
+        XCTAssertEqual(reader.pageIndex, reader.document.index(for: marked))
+        reader.close()
+    }
+
+    /// Scrolls the pages as the person does, with the live scroll PDFKit follows.
+    @MainActor
+    private func scroll(_ pageView: PDFView, to index: Int, by points: CGFloat = 0) throws {
+        let clip = try XCTUnwrap(pageView.documentView?.enclosingScrollView?.contentView)
+        let scrollView = try XCTUnwrap(clip.enclosingScrollView)
+        let page = try XCTUnwrap(pageView.document?.page(at: index))
+        let top = pageView.convert(pageView.convert(page.bounds(for: pageView.displayBox), from: page), to: pageView.documentView)
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scrollView)
+        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: top.minY + points))
+        scrollView.reflectScrolledClipView(clip)
+        NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: scrollView)
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scrollView)
+    }
+
+    @MainActor
     private func reopened(_ picker: PickerStore, page: UInt64) async throws -> PickerPeekPdf {
-        picker.togglePeek()
-        try await eventually { picker.renderedPeek == nil }
-        picker.togglePeek()
-        try await eventually(observed: String(describing: picker.renderedPeek?.pdf?.place)) {
-            picker.renderedPeek?.pdf?.place?.page == page
+        // The closing reader writes its place as Peek closes; a reopening that reads first opens again.
+        let deadline = ContinuousClock.now + .seconds(10)
+        while true {
+            picker.togglePeek()
+            try await eventually { picker.renderedPeek == nil }
+            picker.togglePeek()
+            try await eventually { picker.renderedPeek?.pdf?.place != nil }
+            if picker.renderedPeek?.pdf?.place?.page == page { break }
+            guard ContinuousClock.now < deadline else {
+                XCTFail("Peek reopened at \(String(describing: picker.renderedPeek?.pdf?.place)), not page \(page)")
+                throw CancellationError()
+            }
+            try await Task.sleep(for: .milliseconds(100))
         }
         return try XCTUnwrap(picker.renderedPeek?.pdf)
     }
 
     @MainActor
-    private func peekedPicker(_ fixture: Fixture, query: String) async throws -> PickerStore {
-        try invented(pages: [
+    private func peekedPicker(_ fixture: Fixture, query: String, wide: Bool = false) async throws -> PickerStore {
+        try invented(wide: wide, pages: [
             "Invented preface on lanterns.",
             "Invented chapter opening.",
             "Invented page about lanterns at dusk.",
@@ -152,16 +317,17 @@ final class PeekPDFPlaceTests: XCTestCase {
 }
 
 /// One line of text on each page, with no page labels.
-private func invented(pages: [String]) -> Data {
+/// `wide` makes 16:9 slides.
+private func invented(wide: Bool = false, pages: [String]) -> Data {
     let kids = pages.indices.map { "\(4 + 2 * $0) 0 R" }.joined(separator: " ")
     var objects = [
         "<< /Type /Catalog /Pages 2 0 R >>",
-        "<< /Type /Pages /Count \(pages.count) /Kids [\(kids)] /MediaBox [0 0 612 792] >>",
+        "<< /Type /Pages /Count \(pages.count) /Kids [\(kids)] /MediaBox [0 0 \(wide ? "960 540" : "612 792")] >>",
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     ]
     for text in pages {
         let content = objects.count + 2
-        let stream = "BT /F1 12 Tf 72 720 Td (\(text)) Tj ET\n"
+        let stream = "BT /F1 12 Tf 72 \(wide ? 480 : 720) Td (\(text)) Tj ET\n"
         objects.append("<< /Type /Page /Parent 2 0 R /Contents \(content) 0 R /Resources << /Font << /F1 3 0 R >> >> >>")
         objects.append("<< /Length \(stream.utf8.count) >>\nstream\n\(stream)endstream")
     }

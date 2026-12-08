@@ -2,8 +2,7 @@
     x:Class="IbisPicker.PickerWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:local="using:IbisPicker"
-    Title="Ibis Picker">
+    xmlns:local="using:IbisPicker">
     <!-- Text size scales the whole picker, as the Mac scales its grid: Layout is drawn larger or smaller to fill the window. -->
     <Canvas x:Name="Scaler">
     <!-- The layout spec's bands, top to bottom: the 56 search header, the body, the 36 or 52 preview strip and
@@ -23,8 +22,6 @@
                      Height="40" FontSize="18"
                      VerticalAlignment="Center" VerticalContentAlignment="Center"
                      Padding="42,6,6,0"
-                     PlaceholderText="Search references"
-                     AutomationProperties.Name="Search references"
                      IsSpellCheckEnabled="False"
                      IsTextPredictionEnabled="False"
                      IsEnabled="False"
@@ -70,7 +67,6 @@
         </StackPanel>
         <ListView x:Name="Results"
                   Grid.Row="2" Padding="12,0,12,4"
-                  AutomationProperties.Name="Search results"
                   SelectionMode="Single"
                   SelectionChanged="ResultSelected">
             <ListView.Resources>
@@ -224,22 +220,18 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <DropDownButton x:Name="FormatChooser" VerticalAlignment="Center"
-                            AutomationProperties.Name="Citation format"
                             IsEnabled="False"
                             MaxWidth="200">
-                <TextBlock x:Name="FormatLabel" Text="Citation format" TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="FormatLabel" TextTrimming="CharacterEllipsis" />
             </DropDownButton>
             <Button x:Name="ActionsButton"
                     Grid.Column="1" VerticalAlignment="Center"
-                    Content="Actions"
-                    AutomationProperties.Name="Actions"
                     AutomationProperties.AcceleratorKey="Ctrl+K"
-                    ToolTipService.ToolTip="Actions (Ctrl+K)"
                     Style="{StaticResource SubtleButtonStyle}"
                     Click="ActionsClicked" />
             <Button x:Name="CopyCitation"
                     Grid.Column="3" VerticalAlignment="Center"
-                    Content="Copy" MaxWidth="280"
+                    MaxWidth="280"
                     Style="{StaticResource AccentButtonStyle}"
                     Visibility="Collapsed"
                     Click="CopyClicked" />

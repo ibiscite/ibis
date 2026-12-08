@@ -23021,6 +23021,22 @@
             ],
             "description": "The citation fingerprint of a reference already selected by the caller."
           },
+          "last_page": {
+            "description": "The printed page of `last_pdf_page`, supplied by the reader when its label is unknown.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_pdf_page": {
+            "description": "The next physical page, when the words run onto it from `pdf_page`.",
+            "format": "uint32",
+            "minimum": 2,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "page": {
             "description": "A printed page supplied by the reader when the PDF's label is unknown.",
             "type": [

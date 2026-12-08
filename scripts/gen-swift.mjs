@@ -172,7 +172,7 @@ export function systemWords(languages) {
   return `${JSON.stringify(apple, null, 2)}\n`;
 }
 
-export function swiftWords(languages) {
+export function swiftWords(languages, directions = {}) {
   const labels = Object.keys(languages["en-US"]);
   const names = new Map();
   for (const label of labels) {
@@ -204,6 +204,23 @@ export function swiftWords(languages) {
     "    /// The engine's choice for the system's languages, which include the",
     "    /// language picked for Ibis in System Settings (decision 0080).",
     "    static let language = negotiate(Locale.preferredLanguages)",
+    "",
+    "    /// Whether the interface language runs right to left.",
+    `    static let rightToLeft = ([${Object.keys(languages).filter((tag) => directions[tag] === "right-to-left").map((tag) => `.${fieldName(tag)}`).join(", ")}] as Set<Language>).contains(language)`,
+    "",
+    "    /// Lays AppKit and SwiftUI out in the interface language's direction,",
+    "    /// whatever the system's language: call it before NSApplication starts.",
+    "    /// AppKit reads these keys only from the argument domain or the app's",
+    "    /// saved defaults, so they go in the argument domain for this launch and",
+    "    /// nothing is saved. A launch argument such as the review shots' wins.",
+    "    static func useDirection() {",
+    "        let defaults = UserDefaults.standard",
+    "        var arguments = defaults.volatileDomain(forName: UserDefaults.argumentDomain)",
+    '        for key in ["AppleTextDirection", "NSForceRightToLeftWritingDirection"] where arguments[key] == nil {',
+    "            arguments[key] = rightToLeft",
+    "        }",
+    "        defaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)",
+    "    }",
     "",
     "    /// The engine's choice for these tags, best first, so the words shown",
     "    /// before the engine starts are in the language it will choose.",

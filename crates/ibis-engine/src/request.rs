@@ -336,6 +336,11 @@ pub struct QuoteRequest {
     pub pdf_page: Option<u32>,
     /// A printed page supplied by the reader when the PDF's label is unknown.
     pub page: Option<String>,
+    /// The next physical page, when the words run onto it from `pdf_page`.
+    #[schemars(range(min = 2))]
+    pub last_pdf_page: Option<u32>,
+    /// The printed page of `last_pdf_page`, supplied by the reader when its label is unknown.
+    pub last_page: Option<String>,
     /// The CSL style for the citation. Omitted uses APA.
     pub style: Option<String>,
     /// The citation fingerprint of a reference already selected by the caller.
