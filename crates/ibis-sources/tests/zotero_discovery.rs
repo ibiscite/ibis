@@ -1,5 +1,5 @@
 #![cfg(test)]
-use ibis_sources::zotero_local::discovery::{DiscoveryRoots, Platform, Warning, discover};
+use ibis_sources::zotero_local::discovery::{DiscoveryRoots, Platform, Warning, better_bibtex, discover};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -180,4 +180,44 @@ fn several_profiles_are_offered_by_a_name_that_is_safe_and_unique() {
         !format!("{found:?}").contains("invented"),
         "names show, locations never do"
     );
+}
+
+#[test]
+fn better_bibtex_is_found_in_any_profile_with_its_exports() {
+    let sandbox = Sandbox::new();
+    let root = profile_root(Platform::Linux, &sandbox.0, &sandbox.0);
+    let roots = DiscoveryRoots::new(Platform::Linux, sandbox.0.clone(), None);
+    assert_eq!(better_bibtex(&roots), Default::default(), "no Zotero at all");
+    sandbox.write(
+        &root.join("profiles.ini"),
+        "[Profile0]\nName=one\nIsRelative=1\nPath=Profiles/one\n[Profile1]\nName=two\nIsRelative=1\nPath=Profiles/two\n",
+    );
+    sandbox.write(&root.join("Profiles/one/prefs.js"), "");
+    let found = better_bibtex(&roots);
+    assert!(!found.installed && found.exports.is_empty());
+    // The plugin in the second profile, and one export in each.
+    sandbox.write(
+        &root.join("Profiles/two/extensions/better-bibtex@iris-advies.com.xpi"),
+        "",
+    );
+    for (profile, path) in [("one", "/invented/a.bib"), ("two", "/invented/b.bib")] {
+        sandbox.write(
+            &root.join(format!("Profiles/{profile}/prefs.js")),
+            &format!(
+                "user_pref(\"extensions.zotero.translators.better-bibtex.autoExport.x\", \"{{\\\"path\\\":\\\"{path}\\\"}}\");\n"
+            ),
+        );
+    }
+    let found = better_bibtex(&roots);
+    assert!(found.installed);
+    assert_eq!(
+        found.exports,
+        [PathBuf::from("/invented/a.bib"), PathBuf::from("/invented/b.bib")]
+    );
+    // A relative path names no file Ibis could compare.
+    sandbox.write(
+        &root.join("Profiles/one/prefs.js"),
+        "user_pref(\"extensions.zotero.translators.better-bibtex.autoExport.x\", \"{\\\"path\\\":\\\"refs.bib\\\"}\");\n",
+    );
+    assert_eq!(better_bibtex(&roots).exports, [PathBuf::from("/invented/b.bib")]);
 }
