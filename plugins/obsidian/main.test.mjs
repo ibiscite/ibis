@@ -165,6 +165,35 @@ test("a DOI no library has is looked up, shown, added on yes, and found again", 
   assert.equal(opened.inputEl.value, "nowhere2026");
 });
 
+test("words typed from a reference's PDF go in quoted, cited with their printed page", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
+  const notebook = join(here, "../../fixtures/native-macos/Tidal Notebook.bib");
+  const plugin = new IbisPlugin();
+  plugins.push(plugin);
+  plugin.app.local["ibis-command"] = process.env.IBIS;
+  plugin.data = { file: notebook };
+  await plugin.onload();
+  // The cursor on the key in "As @tidal-notebook writes: ."
+  const editor = {
+    value: "As @tidal-notebook writes: .",
+    getCursor() { return { line: 0, ch: 6 }; },
+    getLine() { return this.value; },
+    getValue() { return this.value; },
+    replaceRange(text, from, to = from) { this.value = this.value.slice(0, from.ch) + text + this.value.slice(to.ch); },
+  };
+  let opened;
+  const open = Modal.prototype.open;
+  Modal.prototype.open = function () { opened = this; };
+  await plugin.commands.find((c) => c.id === "quote-from-pdf").editorCallback(editor);
+  Modal.prototype.open = open;
+  assert.ok(opened instanceof IbisPlugin.QuoteModal, "the reference under the cursor is quoted without a search");
+  const found = await opened.getSuggestions("each tide rewrote the edge of the harbour");
+  assert.equal(found[0].quote, "Each tide rewrote the edge of the harbour");
+  assert.equal(found[0].cite_page, "42");
+  opened.at = { line: 0, ch: 27 };
+  await opened.onChooseSuggestion(found[0]);
+  assert.equal(editor.value, "As @tidal-notebook writes: “Each tide rewrote the edge of the harbour” [@tidal-notebook, p. 42].");
+});
+
 test("a reused citation key leaves the note alone", { skip: !process.env.IBIS && "IBIS is not set" }, async (t) => {
   const temp = await mkdtemp(join(tmpdir(), "ibis-obsidian-"));
   t.after(() => rm(temp, { recursive: true, force: true }));
