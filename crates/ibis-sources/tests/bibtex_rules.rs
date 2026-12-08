@@ -4,8 +4,7 @@
 //! Each case once lost or changed meaning in the earlier loader; the same
 //! rules are asserted here on the CSL that the shared file loader publishes.
 
-#[path = "support/bib.rs"]
-mod bib;
+use crate::support::bib;
 
 use bib::{csl, date, display, keys, load, name, plain, record, text, warned_at, year};
 use ibis_sources::WarningCode;

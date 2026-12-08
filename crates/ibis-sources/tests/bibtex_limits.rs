@@ -1,10 +1,8 @@
 //! Work limits: hostile BibTeX is bounded and ordinary large libraries are never
 //! truncated. Synthetic data only; the file size boundary is tested in `file.rs`.
 
-#[path = "support/bib.rs"]
-mod bib;
-#[path = "support/subprocess_watchdog.rs"]
-mod subprocess_watchdog;
+use crate::support::bib;
+use crate::support::subprocess_watchdog;
 
 use std::time::Instant;
 
@@ -80,7 +78,7 @@ fn repeated_doubling_abbreviations_finish_before_the_deadline() {
         return;
     }
     subprocess_watchdog::assert_finishes(
-        "repeated_doubling_abbreviations_finish_before_the_deadline",
+        "bibtex_limits::repeated_doubling_abbreviations_finish_before_the_deadline",
         CHILD,
         "synthetic load exceeded the 2 second deadline",
     );

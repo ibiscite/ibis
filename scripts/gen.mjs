@@ -23,7 +23,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 
 const nativeWriter = ["ibis-engine", ["--test", "native_generation"], "write_native_inputs"];
 const allWriters = [
-  ["ibis-core", ["--test", "engine_contract"], "write_schema_snapshot"],
+  ["ibis-core", ["--test", "all"], "engine_contract::write_schema_snapshot"],
   ["ibis", ["--lib"], "mcp::tools::write_tool_list"],
   ["ibis", ["--lib"], "generated::write_generated"],
   nativeWriter,

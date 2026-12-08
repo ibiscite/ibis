@@ -132,7 +132,7 @@ fn a_greek_letter_standing_alone_is_found_by_its_name() {
     }
     // Second review: aliases never form phrases the text lacks; Greek prose
     // elsewhere keeps symbols; units in any width; short titles get aliases.
-    let more = crate::index(&[
+    let more = self::index(&[
         (
             "phrase",
             json!({"title": "Müller studies β", "title-short": "β-sheets"}),
@@ -153,7 +153,7 @@ fn a_greek_letter_standing_alone_is_found_by_its_name() {
     assert_eq!(keys(&more, "t:beta sheets")[0].0, "phrase");
     assert_eq!(keys(&more, "j:beta")[0].0, "mixed");
     // Third review: author aliases sit after every name; α/β is two symbols.
-    let third = crate::index(&[
+    let third = self::index(&[
         (
             "authors",
             json!({"title": "Synthetic", "author": [{"family": "Andersen", "given": "Jürgen"}, {"family": "Smith", "given": "Ada"}]}),
@@ -197,7 +197,7 @@ fn when_nothing_matches_every_term_the_closest_matches_are_marked() {
     assert!(keys(&index, "of in quantum memory").iter().all(|(_, partial)| *partial));
     assert!(keys(&index, "of in quantum").is_empty());
     // A repeated word counts each time it is typed, typed out or not.
-    let sleep = crate::index(&[("sleep", json!({"title": "Sleep"}))]);
+    let sleep = self::index(&[("sleep", json!({"title": "Sleep"}))]);
     assert_eq!(
         keys(&sleep, "sleep sleep quantum photon "),
         [("sleep".to_string(), true)]
@@ -205,7 +205,7 @@ fn when_nothing_matches_every_term_the_closest_matches_are_marked() {
     assert!(keys(&sleep, "sleep quantum quantum ").is_empty());
     assert!(keys(&sleep, "sleep quantum quantum").is_empty());
     // Repeats score the same either way too: equal matches, newest first.
-    let two = crate::index(&[
+    let two = self::index(&[
         ("sleep", json!({"title": "Sleep", "issued": {"date-parts": [[2020]]}})),
         (
             "quantum",
