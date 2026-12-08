@@ -1596,6 +1596,7 @@ enum HomeWork: Codable, Hashable, Sendable {
 enum InterfaceLanguage: String, Codable, Hashable, Sendable {
     case system = "system"
     case enUS = "en-US"
+    case ar = "ar"
 }
 
 struct ItemRef: Codable, Hashable, Sendable {
@@ -1620,6 +1621,7 @@ enum KeyPattern: String, Codable, Hashable, Sendable {
 
 enum Language: String, Codable, Hashable, Sendable {
     case enUS = "en-US"
+    case ar = "ar"
 }
 
 typealias LibraryId = String

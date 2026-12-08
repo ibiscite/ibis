@@ -24,6 +24,7 @@ pub const SOURCE: &str = include_str!("../../../locales/en-US.ftl");
 pub const fn source(language: Language) -> &'static str {
     match language {
         Language::English => SOURCE,
+        Language::Arabic => include_str!("../../../locales/ar.ftl"),
     }
 }
 

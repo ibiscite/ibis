@@ -146,6 +146,7 @@ enum SettingsAction: String, Hashable, Sendable {
     case openIntegrations = "open-integrations"
     case openPage = "open-page"
     case showScreenAccess = "show-screen-access"
+    case openLanguageSettings = "open-language-settings"
     case pauseAi = "pause-ai"
     case clearHistory = "clear-history"
     case clearSearchHistory = "clear-search-history"
@@ -311,23 +312,16 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .preference(key: .interfaceLanguage),
+                            binding: .action(key: .openLanguageSettings),
                             capability: .always,
-                            control: .choice(
-                                default: "system",
-                                options: [
-                                    SettingsOption(id: "system", label: "look-system"),
-                                    SettingsOption(id: "en-US", label: "language-name-en-US")
-                                ],
-                                style: .menu
-                            ),
+                            control: .action(button: "settings-interface-language-open"),
                             enabledWhen: nil,
-                            help: "settings-interface-language-line",
-                            helpLine: "settings-interface-language-line",
+                            help: "settings-interface-language-system-line",
+                            helpLine: "settings-interface-language-system-line",
                             id: .interfaceLanguage,
                             label: "settings-interface-language",
                             searchWords: [],
-                            settingsKey: "interface_language",
+                            settingsKey: nil,
                             target: nil
                         ),
                         SettingsRow(
@@ -2527,7 +2521,6 @@ enum SettingsDeclaration {
         "import-preflight-choose": .importPreflightChoose,
         "import-preflight-help": .importPreflightHelp,
         "import-preflight-title": .importPreflightTitle,
-        "language-name-en-US": .languageNameEnUS,
         "look-appearance": .lookAppearance,
         "look-appearance-description": .lookAppearanceDescription,
         "look-dark": .lookDark,
@@ -2661,7 +2654,8 @@ enum SettingsDeclaration {
         "settings-install-cli-failed": .settingsInstallCliFailed,
         "settings-install-cli-line": .settingsInstallCliLine,
         "settings-interface-language": .settingsInterfaceLanguage,
-        "settings-interface-language-line": .settingsInterfaceLanguageLine,
+        "settings-interface-language-open": .settingsInterfaceLanguageOpen,
+        "settings-interface-language-system-line": .settingsInterfaceLanguageSystemLine,
         "settings-item-type": .settingsItemType,
         "settings-item-type-line": .settingsItemTypeLine,
         "settings-item-type-words": .settingsItemTypeWords,

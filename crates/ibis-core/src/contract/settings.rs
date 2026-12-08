@@ -468,6 +468,7 @@ declared_choice! {
     InterfaceLanguage, default System,
     System => ("system", "look-system"),
     English => ("en-US", "language-name-en-US"),
+    Arabic => ("ar", "language-name-ar"),
 }
 
 declared_choice! {

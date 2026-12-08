@@ -618,6 +618,11 @@ struct SettingsRowView: View {
             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
                 NSWorkspace.shared.open(url)
             }
+        case .openLanguageSettings:
+            // Language & Region, where Applications sets Ibis's own language.
+            if let url = URL(string: "x-apple.systempreferences:com.apple.Localization-Settings.extension") {
+                NSWorkspace.shared.open(url)
+            }
         case .chooseDefaultFormat, .chooseCitationLocale, .chooseZoteroProfile, .managePinnedStyles,
              .manageCustomStyles, .manageProjects, .editAppFormats, .openAboutLinks, .viewLicence, .openSourceLicences,
              .importSettings, .exportSettings, .installCli, .copyDiagnostics, .copyVersion, .pauseAi,

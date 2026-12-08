@@ -59,6 +59,7 @@ macro_rules! languages {
 // follows from this list.
 languages! {
     English => "en-US", "English", LeftToRight, Reviewed;
+    Arabic => "ar", "العربية", RightToLeft, Machine;
 }
 
 impl Language {
@@ -104,8 +105,8 @@ mod tests {
     #[test]
     fn the_system_language_picks_the_first_one_ibis_speaks() {
         assert_eq!(Language::negotiate(["fr-FR", "de-AT", "en-GB"]), Language::English);
-        assert_eq!(Language::negotiate(["ar_EG.UTF-8"]), Language::English);
         assert_eq!(Language::negotiate(["fr", "C", ""]), Language::English);
+        assert_eq!(Language::negotiate(["fr-FR", "ar_EG.UTF-8"]), Language::Arabic);
     }
 
     #[test]

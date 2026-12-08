@@ -3995,3 +3995,4 @@ word-pane-kept-edited = { $count } kept as edited.
 ## Translations leave these out, so every reader finds their own language.
 
 language-name-en-US = English
+language-name-ar = العربية
