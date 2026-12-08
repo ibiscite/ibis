@@ -322,6 +322,18 @@ impl ScreenInput<'_> {
                     Some(ChooseLibrary),
                     None,
                 ),
+                // A large library's first read: the picker waits for it, with nothing to do yet.
+                Some(library) if library.condition == PickerLibraryCondition::Loading => (
+                    E::Loading,
+                    crate::catalogue::say(
+                        lang,
+                        "picker-native-library-loading",
+                        &[("name", &display_name(library))],
+                    ),
+                    Some(w("picker-native-library-loading-hint")),
+                    None,
+                    None,
+                ),
                 Some(library) if library.condition == PickerLibraryCondition::Missing => (
                     E::Missing,
                     crate::catalogue::say(

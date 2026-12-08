@@ -111,6 +111,14 @@ pub fn open_library(
     }
 }
 
+/// What an opening knows of its library's read.
+enum LibraryRead {
+    /// Read, or read before: the error when it could not be.
+    Read(Option<EngineError>),
+    /// Still being read beside the picker.
+    Loading,
+}
+
 /// Where the citation goes for this opening.
 #[derive(Clone, Copy)]
 enum Destination<'a> {
@@ -125,10 +133,14 @@ fn open_result(
     path: &Path,
     destination: Destination<'_>,
     source: Option<&settings::LibrarySetting>,
-    error: Option<EngineError>,
+    read: LibraryRead,
     language: Language,
     session: impl FnOnce(&PickerFormatScope, PickerOpening) -> PickerState,
 ) -> PickerOpenResult {
+    let (error, loading) = match read {
+        LibraryRead::Read(error) => (error, false),
+        LibraryRead::Loading => (None, true),
+    };
     use settings::LibrarySetting;
     let loaded = settings::load(path);
     let defaults = settings::Settings::default();
@@ -147,6 +159,7 @@ fn open_result(
             ),
         };
         let condition = match (source, &error) {
+            _ if loading => PickerLibraryCondition::Loading,
             (_, None) => PickerLibraryCondition::Ready,
             // The reader already knows the file is gone; never probe a mount that may stall.
             (LibrarySetting::Bibtex(_), Some(error)) if error.reason == Some(ErrorReason::MissingFile) => {
@@ -176,7 +189,7 @@ fn open_result(
     let problem = settings_problem.or_else(|| {
         library.as_ref().and_then(|library| {
             let (cause, message, fix) = match library.condition {
-                PickerLibraryCondition::Ready => return None,
+                PickerLibraryCondition::Ready | PickerLibraryCondition::Loading => return None,
                 PickerLibraryCondition::Missing => (
                     PickerProblemKind::LibraryMissing,
                     "picker-native-library-missing",

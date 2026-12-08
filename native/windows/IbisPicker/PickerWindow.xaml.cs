@@ -164,6 +164,7 @@ public sealed partial class PickerWindow : Window
         ulong? editor = editorRequest;
         // Keys typed while it opens are newer than the open's reply, which then gives way to their search.
         long input = inputRevision;
+        long source = libraryRevision;
         try
         {
             openedFor = captured;
@@ -181,6 +182,17 @@ public sealed partial class PickerWindow : Window
                 presentation: editor is null ? presentation : null);
             if (closing.IsCancellationRequested)
                 return;
+            // A large library's first read: its loading card shows, and the opening asks again until the
+            // library is read or names its problem. A newer opening takes over from this one.
+            while (opened.Libraries.FirstOrDefault()?.Condition == PickerLibraryCondition.Loading && captured == capture)
+            {
+                if (source != libraryRevision)
+                    return;
+                ShowLoading(opened, source, input);
+                opened = await client.WaitLibraryAsync(opened.State.Revision, closing.Token);
+                if (closing.IsCancellationRequested)
+                    return;
+            }
 
             state = editor is null && opened.Libraries.Length == 0
                 ? await PresentWithoutLibrary(client, presentation)
@@ -242,6 +254,15 @@ public sealed partial class PickerWindow : Window
         UpdateSettingsRows();
         if (welcomeWindow is not null || settingsWindow is not null)
             await ReadSetupSettings(client);
+    }
+
+    /// <summary>The library still being read: its loading card, with search off until it is.</summary>
+    private void ShowLoading(PickerOpenResult opened, long source, long input)
+    {
+        catalog = opened;
+        openedLibrary = opened.Libraries.FirstOrDefault();
+        Search.IsEnabled = false;
+        ApplyReply(opened.State, source, input);
     }
 
     /// <summary>With no library, the engine offers practice only when no Zotero library is waiting to be used.</summary>
@@ -403,9 +424,9 @@ public sealed partial class PickerWindow : Window
         focus.Focus(focus == Search ? FocusState.Programmatic : FocusState.Pointer);
     }
 
-    /// <summary>A library screen stands alone: no library yet, a practice offer, a missing or unreadable file.</summary>
+    /// <summary>A library screen stands alone: no library yet, a practice offer, one still loading, a missing or unreadable file.</summary>
     private bool LibraryScreen => libraryEmpty?.Kind is PickerEmptyKind.Choose or PickerEmptyKind.PracticeOffer
-        or PickerEmptyKind.Missing or PickerEmptyKind.Unreadable;
+        or PickerEmptyKind.Loading or PickerEmptyKind.Missing or PickerEmptyKind.Unreadable;
 
     /// <summary>
     /// The engine's empty state where the results go, with its own actions, as on the Mac. A search with

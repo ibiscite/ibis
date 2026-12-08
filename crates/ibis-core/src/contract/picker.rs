@@ -66,6 +66,15 @@ pub struct PickerEditorWaitRequest {
     pub after: u64,
 }
 
+/// Wait briefly for the library an opening is still loading.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerWaitLibraryRequest {
+    /// The revision of the loading state the shell shows. A wait from an
+    /// earlier opening answers at once.
+    pub revision: u64,
+}
+
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerEditorWaitResult {
     /// An unchanged generation is a timeout. Keep any editor already open.
@@ -112,6 +121,9 @@ pub struct PickerLibrary {
 #[serde(rename_all = "kebab-case")]
 pub enum PickerLibraryCondition {
     Ready,
+    /// Still being read beside the picker. `picker/wait-library` answers
+    /// with the opening once it is read, or still loading after a few seconds.
+    Loading,
     Missing,
     Unreadable,
 }
@@ -1059,6 +1071,7 @@ pub enum PickerEmptyKind {
     Choose,
     PracticeOffer,
     PracticeSearch,
+    Loading,
     Missing,
     Unreadable,
 }

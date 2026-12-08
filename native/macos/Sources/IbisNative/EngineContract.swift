@@ -30,6 +30,13 @@ enum PickerEditorWaitMethod: ReconnectableRPC {
     typealias Reply = PickerEditorWaitResult
 }
 
+/// The opening again once its library is read, or still loading after a few seconds.
+enum PickerWaitLibraryMethod: ReconnectableRPC {
+    static let name = "picker/wait-library"
+    typealias Parameters = PickerWaitLibraryRequest
+    typealias Reply = PickerOpenResult
+}
+
 /// Open the practice, apart from any library.
 enum PickerPracticeOpenMethod: ReconnectableRPC {
     static let name = "picker/practice-open"
@@ -2005,6 +2012,7 @@ enum PickerEmptyKind: String, Codable, Hashable, Sendable {
     case choose = "choose"
     case practiceOffer = "practice-offer"
     case practiceSearch = "practice-search"
+    case loading = "loading"
     case missing = "missing"
     case unreadable = "unreadable"
 }
@@ -2431,6 +2439,7 @@ enum PickerLibraryCondition: String, Codable, Hashable, Sendable {
     case ready = "ready"
     case missing = "missing"
     case unreadable = "unreadable"
+    case loading = "loading"
 }
 
 struct PickerLocator: Codable, Hashable, Sendable {
@@ -3097,6 +3106,10 @@ enum PickerStatusKind: String, Codable, Hashable, Sendable {
 
 struct PickerUseOnce: Codable, Hashable, Sendable {
     let id: String?
+}
+
+struct PickerWaitLibraryRequest: Codable, Hashable, Sendable {
+    let revision: UInt64
 }
 
 struct PickerWarning: Codable, Hashable, Sendable {
