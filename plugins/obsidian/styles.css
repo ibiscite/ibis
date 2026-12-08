@@ -257,3 +257,19 @@
 .ibis-entry .ibis-links {
   padding-left: 1.5em;
 }
+
+/* A citation shown as the style prints it; its source shows on hover. */
+.ibis-cite {
+  border-bottom: 1px dotted var(--text-faint);
+  cursor: text;
+}
+
+.ibis-cite.is-note sup {
+  color: var(--text-accent);
+}
+
+/* A citation whose reference is not in the libraries. */
+.ibis-unresolved {
+  text-decoration: underline wavy var(--text-error);
+  text-decoration-skip-ink: none;
+}
