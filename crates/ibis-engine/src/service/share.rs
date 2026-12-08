@@ -325,7 +325,18 @@ impl Engine {
                 }
             }
         }
-        let list = reading_list(&listed, &fields, bibtex.is_some(), !pdf_files.is_empty(), &not_in_ris)?;
+        let data = request.reference_files;
+        let (bibtex, not_in_ris, not_in_csv) = if data {
+            (bibtex, not_in_ris, not_in_csv)
+        } else {
+            (None, Vec::new(), Vec::new())
+        };
+        let has = Holds {
+            bibtex: bibtex.is_some(),
+            ris: data && !ris.is_empty(),
+            pdfs: !pdf_files.is_empty(),
+        };
+        let list = reading_list(&listed, &fields, has, &not_in_ris)?;
         let mut files = vec![
             (READING_LIST.to_owned(), Content::Bytes(list.html.into_bytes())),
             (MARKDOWN_LIST.to_owned(), Content::Bytes(list.markdown.into_bytes())),
@@ -334,13 +345,13 @@ impl Engine {
         if let Some(text) = bibtex {
             files.push((BIBTEX_FILE.to_owned(), Content::Bytes(text.into_bytes())));
         }
-        if !ris.is_empty() {
+        if data && !ris.is_empty() {
             files.push((RIS_FILE.to_owned(), Content::Bytes(ris.into_bytes())));
         }
-        if let Some(set) = reference_set.filter(|_| !in_set.is_empty()) {
+        if let Some(set) = reference_set.filter(|_| data && !in_set.is_empty()) {
             files.push((SET_FILE.to_owned(), Content::Bytes(set.text.into_bytes())));
         }
-        if not_in_csv.len() < picks.len() {
+        if data && not_in_csv.len() < picks.len() {
             files.push((CSV_FILE.to_owned(), Content::Bytes(csv.into_bytes())));
         }
         if kept.is_some() {
@@ -375,9 +386,9 @@ impl Engine {
             total_bytes,
             document_keys,
             not_in_list: place(&list.items),
-            not_in_bibtex: place(&in_bibtex),
+            not_in_bibtex: if data { place(&in_bibtex) } else { Vec::new() },
             not_in_ris: not_in_ris.into_iter().map(|at| picks[at].0).collect(),
-            not_in_set: place(&in_set),
+            not_in_set: if data { place(&in_set) } else { Vec::new() },
             not_in_csv,
             without_pdf,
         };
@@ -633,11 +644,18 @@ struct ReadingList {
 
 /// Each version of the reading list and the picks they list. They share
 /// the formatter's display order and only link to checked DOIs and public URLs.
+/// The files beside the reading list, so its closing note names only those.
+#[derive(Clone, Copy)]
+struct Holds {
+    bibtex: bool,
+    ris: bool,
+    pdfs: bool,
+}
+
 fn reading_list(
     list: &CitationResult,
     fields: &[CitableFields],
-    bibtex: bool,
-    pdfs: bool,
+    has: Holds,
     not_in_ris: &[usize],
 ) -> Result<ReadingList, EngineError> {
     let mut order: Vec<usize> = Vec::new();
@@ -756,13 +774,13 @@ fn reading_list(
     page.push_str("</ol>\n");
     // Say only what the pack holds.
     let mut notes = Vec::new();
-    if bibtex {
+    if has.bibtex {
         notes.push(words("app-share-page-import"));
     }
-    if not_in_ris.len() < fields.len() {
-        notes.push(format!("Import {RIS_FILE} into a reference manager that reads RIS."));
+    if has.ris {
+        notes.push(words("app-share-page-ris"));
     }
-    if pdfs {
+    if has.pdfs {
         notes.push(words("app-share-page-pdfs"));
     }
     if !notes.is_empty() {

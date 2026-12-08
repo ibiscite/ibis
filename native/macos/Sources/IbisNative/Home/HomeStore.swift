@@ -32,9 +32,33 @@ final class HomeStore: ObservableObject {
     @Published var shareSource: ShareSource = .references {
         didSet { if shareSource != oldValue { clearShareReport() } }
     }
-    @Published var includePDFs = false {
-        didSet { if includePDFs != oldValue { clearShareReport() } }
+    /// A pack carries the reading list and the PDFs unless the person changes
+    /// it; the files a reference manager imports are an extra. Both choices stay.
+    @Published var includePDFs = HomeStore.shareChoice(HomeStore.pdfsKey, otherwise: true) {
+        didSet {
+            guard includePDFs != oldValue else { return }
+            UserDefaults.standard.set(includePDFs, forKey: Self.pdfsKey)
+            clearShareReport()
+        }
     }
+    @Published var includeReferenceFiles = HomeStore.shareChoice(HomeStore.referenceFilesKey, otherwise: false) {
+        didSet {
+            guard includeReferenceFiles != oldValue else { return }
+            UserDefaults.standard.set(includeReferenceFiles, forKey: Self.referenceFilesKey)
+            clearShareReport()
+        }
+    }
+    /// Only a reading list: Copy gives formatted text rather than a file.
+    var packIsText: Bool { !includePDFs && !includeReferenceFiles }
+    private static let pdfsKey = "SharePackPDFs"
+    private static let referenceFilesKey = "SharePackReferenceFiles"
+    private static func shareChoice(_ key: String, otherwise: Bool) -> Bool {
+        UserDefaults.standard.object(forKey: key) as? Bool ?? otherwise
+    }
+    /// The pack Copy is writing, and whether it goes on the clipboard as text.
+    private typealias PendingCopy = (url: URL, text: Bool, changeCount: Int)
+    private var pendingCopy: PendingCopy?
+    private var stagedPack: URL?
     @Published var packStyle: SettingsCatalogueOption? {
         didSet { if packStyle?.id != oldValue?.id { clearShareReport() } }
     }
@@ -445,16 +469,72 @@ final class HomeStore: ObservableObject {
     func pack(save writing: Bool) {
         guard let source = packSource else { return }
         let pdfs = includePDFs
+        let files = includeReferenceFiles
         let style = packStyle?.id
         let folder = packFolder
         if writing {
             guard let filename = model?.words.referencesFilename else { return }
-            save(name: filename, ext: folder ? nil : "zip") {
-                .share(destination: $0, folder: folder, pdfs: pdfs, source: source, style: style)
+            save(name: filename, ext: folder ? nil : "zip", in: .share) {
+                .share(destination: $0, folder: folder, pdfs: pdfs, referenceFiles: files, source: source, style: style)
             }
         } else {
-            run(.share(destination: nil, folder: folder, pdfs: pdfs, source: source, style: style))
+            run(.share(destination: nil, folder: folder, pdfs: pdfs, referenceFiles: files, source: source, style: style),
+                in: .share)
         }
+    }
+
+    /// Return's action: the pack on the clipboard, ready for ⌘V in any app.
+    /// A reading list alone goes as formatted text; with files, as the zip or folder.
+    func copyPack() {
+        guard let source = packSource, let filename = model?.words.referencesFilename, !busy else { return }
+        let text = packIsText
+        let folder = text || packFolder
+        // One staged pack at a time: the one on the clipboard now, or the one being written.
+        discardStagedPack()
+        let base = Self.shareStaging.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        do { try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true) } catch {
+            messages[.share] = PickerWords.text(.requestFailed)
+            return
+        }
+        stagedPack = base
+        let url = base.appendingPathComponent(folder ? filename : filename + ".zip")
+        pendingCopy = (url, text, NSPasteboard.general.changeCount)
+        run(.share(destination: url.path, folder: folder, pdfs: includePDFs, referenceFiles: includeReferenceFiles,
+                   source: source, style: packStyle?.id), in: .share)
+    }
+
+    /// Where copied packs wait to be pasted; cleared at launch, so none outlive the session before.
+    nonisolated private static let shareStaging = FileManager.default.temporaryDirectory
+        .appendingPathComponent("Ibis Share", isDirectory: true)
+
+    nonisolated static func clearShareStaging() { try? FileManager.default.removeItem(at: shareStaging) }
+
+    private func discardStagedPack() {
+        pendingCopy = nil
+        if let stagedPack { try? FileManager.default.removeItem(at: stagedPack) }
+        stagedPack = nil
+    }
+
+    /// Puts a written pack on the clipboard: the reading list as rich and plain
+    /// text, or the pack itself as a file.
+    private func finishCopy(_ copy: PendingCopy) {
+        let pasteboard = NSPasteboard.general
+        // Something copied while the pack was being written is newer: leave it. The pack
+        // stays in the report below, to copy, share or reveal from there.
+        guard pasteboard.changeCount == copy.changeCount else { return }
+        guard copy.text else { return copyFile(copy.url.path) }
+        // The engine's reading list names (service/share.rs).
+        let html = try? String(contentsOf: copy.url.appendingPathComponent("Reading list.html"), encoding: .utf8)
+        let plain = try? String(contentsOf: copy.url.appendingPathComponent("Reading list.txt"), encoding: .utf8)
+        guard html != nil || plain != nil else {
+            messages[.share] = PickerWords.text(.requestFailed)
+            return
+        }
+        pasteboard.clearContents()
+        var wrote = false
+        if let html { wrote = pasteboard.setString(html, forType: .html) }
+        if let plain { wrote = pasteboard.setString(plain, forType: .string) || wrote }
+        messages[.share] = wrote ? model?.words.listCopied : PickerWords.text(.requestFailed)
     }
 
     func citationStyles(matching query: String) async throws -> [SettingsCatalogueOption] {
@@ -467,6 +547,15 @@ final class HomeStore: ObservableObject {
         if !NSWorkspace.shared.open(URL(fileURLWithPath: path)) {
             messages[section] = PickerWords.text(.requestFailed)
         }
+    }
+
+    /// The pack itself on the clipboard, so ⌘V attaches it in Mail or Messages
+    /// and pastes it in Finder.
+    func copyFile(_ path: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        messages[.share] = pasteboard.writeObjects([URL(fileURLWithPath: path) as NSURL])
+            ? model?.words.fileCopied : PickerWords.text(.requestFailed)
     }
 
     func reveal(_ path: String) {
@@ -516,9 +605,14 @@ final class HomeStore: ObservableObject {
             clearShareReport()
         case let .report(report):
             if let append = report.projectAppend { didAppendProject?(append) }
-            if case let .share(nil, folder, pdfs, source, style) = work,
-                      source != packSource || pdfs != includePDFs || folder != packFolder || style != packStyle?.id {
+            if case let .share(nil, folder, pdfs, files, source, style) = work,
+                      source != packSource || pdfs != includePDFs || files != includeReferenceFiles
+                        || folder != packFolder || style != packStyle?.id {
                 break
+            } else if let copy = pendingCopy, report.saved == copy.url.path {
+                pendingCopy = nil
+                reports[destination] = report
+                finishCopy(copy)
             } else {
                 reports[destination] = report
                 if destination == .thisDocument, case .checkDocument = work {
@@ -585,8 +679,8 @@ final class HomeStore: ObservableObject {
         }
     }
 
-    private func save(name: String, ext: String?, work: @escaping (String) -> HomeWork) {
-        chooseSaveDestination(name: name, ext: ext) { [weak self] url in self?.run(work(url.path)) }
+    private func save(name: String, ext: String?, in section: HomeSection? = nil, work: @escaping (String) -> HomeWork) {
+        chooseSaveDestination(name: name, ext: ext) { [weak self] url in self?.run(work(url.path), in: section) }
     }
 
     private func chooseSaveDestination(name: String, ext: String?, save: @escaping (URL) -> Void) {

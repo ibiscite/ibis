@@ -271,6 +271,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         ibis_native_watch_own_copies()
         let loginItem = PickerOpening.launchedAsLoginItem(NSAppleEventManager.shared().currentAppleEvent)
         let afterUpdate = UpdateRelaunch.consume()
+        // Packs copied in an earlier session are no longer on the clipboard as files.
+        DispatchQueue.global(qos: .utility).async { HomeStore.clearShareStaging() }
         statusMenu.attach(to: status)
         NSApp.servicesProvider = systemIngress
         if let button = status.button {

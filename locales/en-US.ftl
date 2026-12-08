@@ -176,6 +176,7 @@ reason-source-failed = The source adapter did not read the library: it could not
 ## The reading list page in a pack of references (#1953).
 app-share-page-title = Reading list
 app-share-page-import = References.bib loads these references into Zotero, EndNote or any other reference manager.
+app-share-page-ris = References.ris loads them into a reference manager that reads RIS.
 app-share-page-pdfs = The PDFs folder holds the PDFs that came with them.
 
 ## What a citation could not say in full.
@@ -2198,12 +2199,21 @@ home-export-text = Plain Text…
 home-citation-style = Citation Style
 home-pack-format = Pack Format
 home-pack-folder = Folder
+home-pack-zip = ZIP
+home-pack-references = References
 home-share-pack = Share Pack
 home-archive-snapshot = Find Archived Snapshot
 home-finding-snapshot = Looking for an archived snapshot…
 home-no-snapshot = Wayback has no snapshot for this link.
 home-open-document = Open Document
 home-reveal-file = Reveal File
+home-copy-file = Copy File
+home-file-copied = Pack copied. Paste it into Mail, Messages or a Finder folder.
+home-copy-pack = Copy
+home-list-copied = Reading list copied. Paste it into any chat or email.
+home-include-reference-files = Reference files (.bib, RIS, CSV)
+home-copy-hint-text = Return copies the reading list as text, for any chat or email.
+home-copy-hint-files = Return copies the pack as one file. Paste it into Mail, Messages or a Finder folder.
 home-recopy = Copy Citation
 home-open-reference = Open Reference
 home-refresh = Refresh
@@ -2211,7 +2221,6 @@ home-current-draft = Current Draft
 home-chosen-references = Chosen References
 home-choose-references = Choose in Picker
 home-include-pdfs = Include PDFs
-home-preview-pack = Preview Pack
 home-save-pack = Save Pack…
 home-start-references = Start a References File…
 home-paste-to-add = Paste to Add…
