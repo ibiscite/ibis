@@ -154,12 +154,15 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
 }
 
 /**
- * The isolate marks around arguments (U+2068 and U+2069, decision 0080) as
- * escapes, so a reader of generated source sees them.
+ * Invisible direction marks as escapes, so a reader of generated source sees
+ * them: the isolates around arguments (U+2068 and U+2069, decision 0080) and
+ * the marks a translation puts before a Latin word, such as U+200E.
  */
-export function escapeIsolates(path, text) {
+export function escapeDirectionMarks(path, text) {
   const escape = path.endsWith(".swift") ? (code) => `\\u{${code}}` : /\.(cs|js|mjs|json)$/.test(path) ? (code) => `\\u${code}` : null;
-  return escape ? text.replace(/[\u2068\u2069]/g, (mark) => escape(mark.codePointAt(0).toString(16))) : text;
+  return escape
+    ? text.replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, (mark) => escape(mark.codePointAt(0).toString(16).padStart(4, "0")))
+    : text;
 }
 
 /** Replace exactly one marked section, refusing missing or repeated markers. */
@@ -190,7 +193,7 @@ function run(check, target) {
     if (target !== "native") files[PARITY_PAGE] = renderLedger(readLedger());
     const stale = [];
     for (const [path, made] of Object.entries(files)) {
-      const text = escapeIsolates(path, made);
+      const text = escapeDirectionMarks(path, made);
       let current = null;
       try {
         current = readFileSync(join(root, path), "utf8");
