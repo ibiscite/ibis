@@ -6,6 +6,8 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 publish = false
+# One test program links the crate once; see tests/all.rs.
+autotests = false
 
 [features]
 # Only the CLI serves the live EndNote adapter, in its own process.
@@ -70,6 +72,22 @@ proptest = "1.12.0"
 # Deny unsafe except in the scoped boundaries decision 0029 lists: the
 # child containment, PDF descriptor and memory bounds, the macOS mount list
 # and the native Windows boundary of closed Zotero reads.
+[[test]]
+name = "all"
+path = "tests/all.rs"
+
+[[test]]
+name = "key_choice"
+path = "tests/key_choice.rs"
+
+[[test]]
+name = "key_choice_late"
+path = "tests/key_choice_late.rs"
+
+[[test]]
+name = "real_zotero"
+path = "tests/real_zotero.rs"
+
 [lints.rust]
 unsafe_code = "deny"
 

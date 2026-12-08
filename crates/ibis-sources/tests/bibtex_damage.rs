@@ -3,8 +3,7 @@
 //! Synthetic data only.
 #![cfg(test)]
 
-#[path = "support/bib.rs"]
-mod bib;
+use crate::support::bib;
 
 use bib::{all_field, csl, date_parts, keys, load, month, plain, records, text, warned_at, year};
 use ibis_sources::WarningCode;
