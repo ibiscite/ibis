@@ -73,6 +73,15 @@ struct PickerPlacement {
                                                           on: display, in: area, margin: inset), in: area)
     }
 
+    /// A corner's top edge follows the tallest the picker may now grow to (Larger
+    /// Picker, the shortcut guide), so a bottom corner still ends at its margin.
+    mutating func allow(tallest height: CGFloat, width: CGFloat, inset: CGFloat = 0) {
+        guard let display, dragAnchor == nil, opening != .centre, height != tallest else { return }
+        tallest = height
+        defaultTop = Self.frame(opening, size: CGSize(width: width, height: height), in: display.visible,
+                                margin: inset).maxY
+    }
+
     /// Resizing keeps the top edge still as far as the available space allows.
     func fit(_ frame: CGRect, size: CGSize, inset: CGFloat = 0) -> CGRect? {
         guard let display else { return nil }

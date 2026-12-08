@@ -130,6 +130,12 @@ final class PickerPlacementTests: XCTestCase {
         let wider = CGSize(width: 760, height: 432)
         XCTAssertEqual(placement.fit(bottom, size: wider, inset: MacLayout.inset)?.maxX, docked.visible.maxX - 16)
 
+        // Larger Picker or the shortcut guide may grow it further: the top edge rises so it still ends at the margin.
+        let large = CGSize(width: 760, height: 600)
+        placement.allow(tallest: large.height, width: large.width, inset: MacLayout.inset)
+        XCTAssertEqual(placement.fit(bottom, size: large, inset: MacLayout.inset),
+                       PickerPlacement.frame(.bottomRight, size: large, in: docked.visible))
+
         let top = placement.open(on: docked, size: field, header: header, inset: MacLayout.inset,
                                  placement: .topLeft, tallest: results.height)
         XCTAssertEqual(top, CGRect(x: 216, y: 503, width: 640, height: header))

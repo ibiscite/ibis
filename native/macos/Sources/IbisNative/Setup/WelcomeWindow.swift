@@ -614,7 +614,8 @@ private struct WelcomeView: View {
         return Grid(alignment: .topLeading, horizontalSpacing: MacLayout.windowInset,
                     verticalSpacing: MacLayout.windowInset) {
             ForEach(rows, id: \.self) { row in
-                GridRow {
+                // Titles share a baseline across the columns, whatever each symbol's height.
+                GridRow(alignment: .firstTextBaseline) {
                     ForEach(row, id: \.self) { tile in
                         Label {
                             VStack(alignment: .leading, spacing: MacLayout.tightSpacing) {

@@ -779,7 +779,7 @@ enum SettingsDeclaration {
                         SettingsRow(
                             binding: .action(key: .reloadLibrary),
                             capability: .always,
-                            control: .action(button: "picker-reload-library"),
+                            control: .action(button: "settings-reload"),
                             enabledWhen: nil,
                             help: "settings-library-reload-line",
                             helpLine: "settings-library-reload-line",
@@ -2740,6 +2740,7 @@ enum SettingsDeclaration {
         "settings-projects-line": .settingsProjectsLine,
         "settings-recent-citations": .settingsRecentCitations,
         "settings-recent-citations-line": .settingsRecentCitationsLine,
+        "settings-reload": .settingsReload,
         "settings-remember-search": .settingsRememberSearch,
         "settings-remember-search-line": .settingsRememberSearchLine,
         "settings-remember-search-words": .settingsRememberSearchWords,

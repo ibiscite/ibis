@@ -343,18 +343,6 @@ private struct PeekPDFPages: NSViewRepresentable {
             }
         }
 
-        override func layout() {
-            super.layout()
-            useOverlayScrollers(in: self)
-        }
-
-        private func useOverlayScrollers(in view: NSView) {
-            if let scroll = view as? NSScrollView {
-                if scroll.scrollerStyle != .overlay { scroll.scrollerStyle = .overlay }
-                if !scroll.autohidesScrollers { scroll.autohidesScrollers = true }
-            }
-            for child in view.subviews { useOverlayScrollers(in: child) }
-        }
     }
 
     @MainActor final class Coordinator: NSObject {
