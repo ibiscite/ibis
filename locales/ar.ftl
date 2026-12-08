@@ -2249,6 +2249,17 @@ obsidian-quote-page = ص. { $page }
 obsidian-quote-pdf-page = صفحة PDF { $page }
 obsidian-quoted = «{ $quote }»
 obsidian-quote-page-unknown = Ibis: لا يذكر ملف PDF هذا الصفحة المطبوعة التي يقع فيها الاقتباس، لذا لا يذكر الاستشهاد أي صفحة. أضف الصفحة يدويًا.
+# A reference note's section in the References view: the notes that cite it.
+obsidian-cited-in =
+    { $count ->
+        [zero] لم يُستشهد به في أي ملاحظة
+        [one] مُستشهد به في ملاحظة واحدة
+        [two] مُستشهد به في ملاحظتين
+        [few] مُستشهد به في { $count } ملاحظات
+        [many] مُستشهد به في { $count } ملاحظة
+       *[other] مُستشهد به في { $count } ملاحظة
+    }
+obsidian-cited-in-none = لا ملاحظة في هذه الخزنة تستشهد بـ { $key } بعد.
 
 ## The Ibis window
 
