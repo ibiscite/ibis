@@ -146,11 +146,15 @@ private func selectedSettingsSegment(_ reading: Reading, among readings: [Readin
 
 // Pair two text roles on the same card. Both use readable system ink while
 // the supporting role stays smaller than the control's label.
-private func settingsType(in lines: [[Reading]]) -> (label: CGRect, supporting: CGRect)? {
+/// Each role's width per character: Vision's line heights vary with padding, its widths do not.
+private func settingsType(in lines: [[Reading]]) -> (label: Double, supporting: Double)? {
     guard let label = lines.first(where: { $0.map(\.text) == ["Open", "at", "login"] }),
           let supporting = lines.first(where: { $0.map(\.text).starts(with: ["Keeps", "the", "shortcut"]) })
     else { return nil }
-    return (label.reduce(.null) { $0.union($1.box) }, supporting.reduce(.null) { $0.union($1.box) })
+    func perCharacter(_ line: [Reading]) -> Double {
+        Double(line.reduce(CGRect.null) { $0.union($1.box) }.width) / Double(line.map(\.text).joined(separator: " ").count)
+    }
+    return (perCharacter(label), perCharacter(supporting))
 }
 
 private let minimumContrast = 4.5
@@ -186,7 +190,7 @@ for path in screenshots {
         }.filter { !$0.isEmpty }
         if ["settings-general", "settings-general-larger", "settings-general-increase-contrast"].contains(state) {
             if let type = settingsType(in: lines) {
-                if type.supporting.height >= type.label.height {
+                if type.supporting >= type.label {
                     fputs("contrast \(shot): supporting text is no smaller than the row label\n", stderr)
                     passed = false
                 }

@@ -591,7 +591,6 @@ enum PickerWord {
     case settingsRowDetailsWords
     case settingsRowDoi
     case settingsRowDoiLine
-    case settingsRowResetDone
     case settingsRowTags
     case settingsRowTagsLine
     case settingsRowVenue
@@ -1345,7 +1344,6 @@ enum PickerWords {
             .settingsRowDetailsWords: "row details byline authors year date journal venue website site show hide",
             .settingsRowDoi: "Show DOI",
             .settingsRowDoiLine: "Show the DOI when a reference has one.",
-            .settingsRowResetDone: "Setting reset.",
             .settingsRowTags: "Show tags",
             .settingsRowTagsLine: "Show the tags stored with each reference.",
             .settingsRowVenue: "Show journal or site",

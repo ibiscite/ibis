@@ -2728,7 +2728,6 @@ enum SettingsDeclaration {
         "settings-row-details-words": .settingsRowDetailsWords,
         "settings-row-doi": .settingsRowDoi,
         "settings-row-doi-line": .settingsRowDoiLine,
-        "settings-row-reset-done": .settingsRowResetDone,
         "settings-row-tags": .settingsRowTags,
         "settings-row-tags-line": .settingsRowTagsLine,
         "settings-row-venue": .settingsRowVenue,

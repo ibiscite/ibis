@@ -353,6 +353,26 @@ final class EngineClientTests: XCTestCase {
     }
 
     @MainActor
+    func testResettingOneRowLeavesTheOthersAndOffersNoUndo() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        _ = try await engine.setPreference(.paste, .boolean(false))
+        _ = try await engine.setPreference(.textSize, .choice(TextSize.larger))
+        var applied = 0
+        let preferences = SettingsModel(engine: engine, defaults: TestDefaults()) { _ in applied += 1 }
+        preferences.read()
+        try await eventually { !preferences.busy && preferences.saved != nil }
+        XCTAssertEqual(Set(preferences.saved?.changedRows ?? []), [.paste, .textSize])
+
+        preferences.apply(.resetRow(row: .textSize))
+        try await eventually { !preferences.busy && preferences.saved?.preferences.textSize == .default }
+        XCTAssertEqual(preferences.saved?.changedRows, [.paste])
+        XCTAssertFalse(preferences.saved?.preferences.paste ?? true)
+        XCTAssertNil(preferences.resetUndo, "one row comes back with its own control, not an undo")
+    }
+
+    @MainActor
     func testLostSettingsRepliesRetryOnlyReads() async throws {
         let fixture = try Fixture()
         let helper = fixture.root.appendingPathComponent("lost-reply-engine")

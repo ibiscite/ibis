@@ -838,14 +838,14 @@ fn reset_one(owner: &Owner, opened: Option<&Opened>, id: SettingsRowId) -> Resul
         .flat_map(page_rows)
         .find(|row| row.id == id)
         .ok_or(ErrorCode::BadInput)?;
-    let message = "settings-row-reset-done";
-    let (saved, token) = owner
-        .change_with_undo(message, |settings| {
+    // Like any one change, it needs no undo: the row's own control changes it back.
+    let (saved, ()) = owner
+        .change(|settings| {
             reset_row(&mut settings.portable, &mut settings.device, row);
             Ok::<_, SettingsError>(())
         })
         .map_err(|error| error.code())?;
-    Ok(with_undo(result(&saved, owner.path(), opened), token, message))
+    Ok(result(&saved, owner.path(), opened))
 }
 
 fn changed_rows(
@@ -1459,6 +1459,31 @@ mod tests {
         assert!(restored.preferences.row_year);
         assert!(!restored.changed_rows.contains(&SettingsRowId::RowYear));
         assert_eq!(restored.citation_locale.as_deref(), Some("fr-FR"));
+    }
+
+    #[test]
+    fn every_preference_row_its_arrow_offers_resets() {
+        let defaults = preferences(&Portable::default());
+        for row in declaration::platform_pages(Platform::HERE).iter().flat_map(page_rows) {
+            let Binding::Preference { key } = row.binding else {
+                continue;
+            };
+            let other = match (defaults.value(key), &row.control) {
+                (PreferenceValue::Switch(on), _) => PreferenceValue::Switch(!on),
+                (PreferenceValue::Choice(current), declaration::Control::Choice { options, .. }) => {
+                    let option = options.iter().find(|option| option.id != current).unwrap();
+                    PreferenceValue::Choice(option.id.to_string())
+                }
+                _ => continue,
+            };
+            let directory = tempfile::tempdir().unwrap();
+            let owner = Owner::open(directory.path().join("settings.json"));
+            let change = |request| change_settings(request, &owner, None, |_| unreachable!()).unwrap();
+            let changed = change(SettingsChangeRequest::Set { key, value: other });
+            assert!(changed.changed_rows.contains(&row.id), "{:?} did not change", row.id);
+            let reset = change(SettingsChangeRequest::ResetRow { row: row.id });
+            assert!(!reset.changed_rows.contains(&row.id), "{:?} did not reset", row.id);
+        }
     }
 
     #[test]

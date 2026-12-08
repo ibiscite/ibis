@@ -333,8 +333,7 @@ private struct SettingsPaneView: View {
 
 /// One declared row, drawn by its kind of control. Its values come from the engine,
 /// or for a native row from macOS, so a new row of an existing kind needs no Swift.
-/// Each row shows its short help line; the longer help is its tooltip. Settings and
-/// the Welcome window both draw rows with it.
+/// Each row shows its short help line; the longer help is its tooltip.
 struct SettingsRowView: View {
     let row: SettingsRow
     @ObservedObject var model: SettingsModel
@@ -343,7 +342,6 @@ struct SettingsRowView: View {
     @ObservedObject var libraries: LibrarySources
     @ObservedObject var word = WordPane.shared
     let fixLibrary: (PickerFix) -> Void
-    var welcomeAction: ((SettingsAction) -> Void)?
     @State private var confirmingReset = false
 
     private var title: String { SettingsDeclaration.text(row.label) }
@@ -476,7 +474,7 @@ struct SettingsRowView: View {
     /// A changed row offers one click back to how Ibis came; an unchanged row shows nothing.
     private var resetToDefault: (() -> Void)? {
         if row.binding == .native(key: .loginItem) {
-            return loginItem.status.isOn ? { loginItem.setEnabled(false) } : nil
+            return loginItem.status.isOn && loginItem.status.canToggle ? { loginItem.setEnabled(false) } : nil
         }
         guard model.saved?.changedRows.contains(row.id) == true else { return nil }
         return { model.apply(.resetRow(row: row.id)) }
@@ -520,9 +518,6 @@ struct SettingsRowView: View {
         let note: String? = shortcuts.issue.map { PickerWords.text($0) }
         return recorderRow(restore: restore, note: note) {
             OpeningShortcutButton(shortcuts: shortcuts)
-            if let welcomeAction {
-                Button(PickerWords.text(.open)) { welcomeAction(.openPicker) }
-            }
         }
     }
 
@@ -606,7 +601,6 @@ struct SettingsRowView: View {
         case .openSettingsFile: model.openSettingsFile()
         case .resetSettings: confirmingReset = true
         case .checkForUpdates, .installUpdate, .restartToUpdate: model.updates?.perform(action)
-        case .openPicker, .showShortcutCard, .tryPractice: welcomeAction?(action)
         case .setEditorEndpoint: model.setEditorEndpoint(model.saved?.editorEndpoint.on != true)
         case .setUpWord: word.setUp()
         case .removeWord: word.remove()
@@ -623,7 +617,8 @@ struct SettingsRowView: View {
         case .chooseDefaultFormat, .chooseCitationLocale, .chooseZoteroProfile, .managePinnedStyles,
              .manageCustomStyles, .manageProjects, .editAppFormats, .openAboutLinks, .viewLicence, .openSourceLicences,
              .importSettings, .exportSettings, .installCli, .copyDiagnostics, .copyVersion, .pauseAi,
-             .clearHistory, .clearSearchHistory, .resetPickerKeys, .setUnpaywallEmail: break
+             .clearHistory, .clearSearchHistory, .resetPickerKeys, .setUnpaywallEmail,
+             .openPicker, .showShortcutCard, .tryPractice: break
         case .setUpLogin: loginItem.setEnabled(true)
         }
     }
@@ -688,11 +683,17 @@ private struct SettingsUpdatesRow: View {
     var body: some View {
         switch row.control {
         case .toggle:
-            Toggle(isOn: $updates.automatic) {
+            LabeledContent {
+                HStack(spacing: MacLayout.tightSpacing) {
+                    if !updates.automatic { SettingsResetButton { updates.automatic = true } }
+                    Toggle(title, isOn: $updates.automatic).toggleStyle(.switch).labelsHidden()
+                }
+            } label: {
                 Text(title).macTextStyle(.body)
-                if !helpLine.isEmpty { Text(helpLine).lineLimit(2).foregroundStyle(supportingInk) }
+                if !helpLine.isEmpty {
+                    Text(helpLine).macTextStyle(.subheadline).lineLimit(2).foregroundStyle(supportingInk)
+                }
             }
-            .toggleStyle(.switch)
         case let .status(states):
             if let state = states.first(where: { $0.id == updates.stateID }) {
                 if updates.isReady {

@@ -2636,7 +2636,6 @@ internal static partial class SettingsDeclaration {
             ["settings-row-details-words"] = "row details byline authors year date journal venue website site show hide",
             ["settings-row-doi"] = "Show DOI",
             ["settings-row-doi-line"] = "Show the DOI when a reference has one.",
-            ["settings-row-reset-done"] = "Setting reset.",
             ["settings-row-tags"] = "Show tags",
             ["settings-row-tags-line"] = "Show the tags stored with each reference.",
             ["settings-row-venue"] = "Show journal or site",
