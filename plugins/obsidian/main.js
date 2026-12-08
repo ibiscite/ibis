@@ -450,8 +450,6 @@ function hover(plugin) {
       above: true,
       create() {
         const dom = createDiv({ cls: "ibis-hover" });
-        dom.style.padding = "6px 10px";
-        dom.style.maxWidth = "420px";
         card(dom, found.key, record);
         return { dom };
       },
@@ -508,14 +506,14 @@ class ReferencesView extends ItemView {
     el.createEl("p", { text: summary });
     for (const row of answer.rows) {
       const item = el.createDiv({ cls: "ibis-reference" });
-      item.style.marginBottom = "10px";
       if (row.key) card(item, row.key, row.record);
       else {
         item.createEl("div", { text: row.citation });
         item.createEl("small", { text: row.status === "not-found" ? "Not in your libraries." : "Written out in full." });
       }
       if (row.key && row.record) {
-        const open = item.createEl("small").createEl("a", { text: " · note", href: "#" });
+        const note = item.createEl("small", { text: " · " });
+        const open = note.createEl("a", { text: "note", href: "#" });
         open.addEventListener("click", (event) => {
           event.preventDefault();
           openNote(this.plugin, row.key, row.record.csl || {});

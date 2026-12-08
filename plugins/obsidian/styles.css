@@ -1,0 +1,35 @@
+/* SPDX-License-Identifier: MIT */
+/* Ibis for Obsidian: the few pieces of its own interface, in Obsidian's colours and spacing. */
+
+.ibis-chosen:not(:empty) {
+  padding: var(--size-4-2) var(--size-4-3) 0;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.cm-tooltip:has(> .ibis-hover) {
+  background-color: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  box-shadow: var(--shadow-s);
+}
+
+.ibis-hover {
+  padding: var(--size-4-2) var(--size-4-3);
+  max-width: 420px;
+  color: var(--text-normal);
+}
+
+.ibis-hover small,
+.ibis-reference small {
+  color: var(--text-muted);
+}
+
+.ibis-hover .ibis-title,
+.ibis-reference .ibis-title {
+  font-weight: var(--font-semibold);
+}
+
+.ibis-reference {
+  margin-bottom: var(--size-4-3);
+}

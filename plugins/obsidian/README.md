@@ -33,9 +33,9 @@ and tablet apps.
 
 ## Install
 
-Until the plugin is in Obsidian's community directory, copy `main.js` and
-`manifest.json` into `.obsidian/plugins/ibis/` in your vault, then turn on
-**Ibis** under Settings › Community plugins.
+Until the plugin is in Obsidian's community directory, copy `main.js`,
+`manifest.json` and `styles.css` into `.obsidian/plugins/ibis/` in your vault,
+then turn on **Ibis** under Settings › Community plugins.
 
 ## Settings
 
