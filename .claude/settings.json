@@ -1,6 +1,7 @@
 {
   "env": {
-    "CARGO_BUILD_JOBS": "4"
+    "CARGO_BUILD_JOBS": "3",
+    "NEXTEST_TEST_THREADS": "4"
   },
   "hooks": {
     "SessionStart": [

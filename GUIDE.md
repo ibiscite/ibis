@@ -65,7 +65,8 @@ shared machine:
   from checkouts idle for 3 days, keeps each `target/` under 20 GB and drops
   day-old `ibis-*` scratch and 3-day-old screenshots and clips in `.local/`
   (notes stay). It also runs when a Claude session starts here.
-  Claude sessions cap Cargo at four build jobs (`.claude/settings.json`).
+  Claude sessions cap Cargo at three build jobs and nextest at four test
+  threads (`.claude/settings.json`), so three sessions fit in 16 GB.
 
 Windows and Linux Nightlies can ship after the
 [first-citation check](docs/compatibility.md#first-citation-check).
