@@ -106,9 +106,9 @@ fn website_transcripts_match_the_cli() -> Result<(), Box<dyn std::error::Error>>
         let args = vec![
             "ibis".into(),
             "cite".into(),
-            "vale2024lanterns".into(),
+            "watson1953molecular".into(),
             "--locator".into(),
-            "p. 12".into(),
+            "p. 737".into(),
             "--format".into(),
             app["format"].as_str().ok_or("format")?.into(),
             "--file".into(),
