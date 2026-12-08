@@ -113,7 +113,15 @@ struct PickerActionKey {
             return pressed == [.command] || pressed == [.command, .shift]
         }
         let normalized = character == "\u{19}" ? "\t" : character
-        return key == normalized && modifiers == pressed
+        guard key == normalized else { return false }
+        // The engine leaves Shift out of a symbol key, as the symbol already says
+        // whether Shift typed it: Control and Shift and = arrive as Control and +.
+        return isSymbol ? modifiers.subtracting(.shift) == pressed.subtracting(.shift) : modifiers == pressed
+    }
+
+    private var isSymbol: Bool {
+        guard key.count == 1, let scalar = key.unicodeScalars.first else { return false }
+        return (0x21...0x7e).contains(scalar.value) && !CharacterSet.alphanumerics.contains(scalar)
     }
 }
 

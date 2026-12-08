@@ -32,6 +32,11 @@ final class PickerTests: XCTestCase {
         XCTAssertEqual(plus.glyph, "⌃+")
         XCTAssertTrue(plus.matches("+", modifiers: .control))
         XCTAssertFalse(plus.matches("+", modifiers: []))
+        // Shift types the plus, so the pressed keys carry it and still match.
+        XCTAssertTrue(plus.matches("+", modifiers: [.control, .shift]))
+        XCTAssertFalse(plus.matches("+", modifiers: [.control, .option]))
+        let letter = try XCTUnwrap(PickerActionKey(PickerKeyChord(key: "y", modifiers: [.command])))
+        XCTAssertFalse(letter.matches("y", modifiers: [.command, .shift]))
         XCTAssertEqual(PickerKeyChord(key: "+", modifiers: [.control]).words, "Control++")
         let function = try XCTUnwrap(PickerActionKey(PickerKeyChord(key: "F5", modifiers: [.alt, .shift, .command])))
         XCTAssertEqual(function.modifiers, [.option, .shift, .command])
