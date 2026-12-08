@@ -754,7 +754,7 @@ test("all routes fit the requested viewports in both themes and directions; visi
         }
         if (chosenDark !== undefined) assert.equal(await page.getByRole("switch").getAttribute("aria-checked"), chosenDark);
         if (path === "/get/") {
-          assert.equal(await page.locator('.platform a[href*="/releases/download/"]:visible').count(), 5);
+          assert.equal(await page.locator('.platform a[href*="/releases/download/"]:visible').count(), 4);
           assert.equal(await page.getByRole("heading", { name: "Choose your library", exact: true }).isVisible(), true);
           assert.equal(await page.getByRole("heading", { name: "Press your shortcut", exact: true }).isVisible(), true);
           assert.equal(await page.locator("details").count(), 0);

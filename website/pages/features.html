@@ -1,18 +1,121 @@
 <div class="row intro"><div class="text">
   <h1>Features</h1>
-  <p class="lede">Find a reference, shape the citation, and put it where you write.</p>
-  <p><a href="/#try">Try the citation demo</a> or <a href="/get/">get Ibis</a>.</p>
+  <p class="lede">What Ibis does today, where it works, and what comes next.</p>
+  <p>Ibis is one app for Mac, Windows and Linux. Everything below works in the Mac app now. The native Windows and Linux apps are coming soon with the same features, and the command line runs on all three today. <a href="/#try">Try it in your browser</a> or <a href="/get/">get Ibis</a>.</p>
+  <p class="chips on-page" aria-label="On this page"><a class="key" href="#find">@find</a><a class="key" href="#cite">@cite</a><a class="key" href="#write">@write</a><a class="key" href="#read">@read</a><a class="key" href="#check">@check</a><a class="key" href="#share">@share</a><a class="key" href="#ai">@ai</a><a class="key" href="#mac">@mac</a><a class="key" href="#next">@next</a></p>
 </div></div>
-<section class="row" aria-labelledby="libraries-h"><div class="text">
-  <h2 id="libraries-h">Use your own library</h2>
-  <p>Open a BibTeX, BibLaTeX, CSL-JSON, RIS or CSV file, or connect Zotero. Search by title, author, year, citation key or identifier.</p>
-</div></section>
-<section class="row" aria-labelledby="citations-h"><div class="text">
-  <h2 id="citations-h">Shape a citation</h2>
-  <p>Choose a style or a citation key format. Preview what will be delivered, combine references, and add pages, chapters or notes.</p>
-</div></section>
-<section class="row" aria-labelledby="writing-h"><div class="text">
-  <h2 id="writing-h">Cite where you write</h2>
-  <p>Copy or paste into an ordinary editor. Use citation keys for Markdown, LaTeX or Typst. See the <a href="https://github.com/ibiscite/ibis/blob/main/plugins/word/README.md">Word guide</a> for editable citations and bibliography commands.</p>
-  <p><a href="https://github.com/ibiscite/ibis/blob/main/docs/compatibility.md">Platform and editor support</a> · <a href="https://github.com/ibiscite/ibis/releases">Release notes</a> · <a href="https://github.com/ibiscite/ibis/blob/main/docs/roadmap.md">Roadmap</a></p>
-</div></section>
+
+<section id="find" class="row" aria-labelledby="find-h">
+  <p class="margin"><span class="key">@find</span></p>
+  <div class="text"><h2 id="find-h">Find any reference</h2>
+    <p class="lede">One search box across every library you use.</p>
+    <ul class="list">
+      <li><h3>Your own library</h3><p>A BibTeX, BibLaTeX, CSL-JSON, RIS, EndNote XML or CSV file, a folder of PDFs, or Zotero 7 to 10, open or closed. Zotero and Better BibTeX make Ibis better, but neither is needed.</p></li>
+      <li><h3>Search that forgives</h3><p>Type any part of a title, author, journal, year, citation key, DOI or other identifier. Results rank as you type, and libraries search together.</p></li>
+      <li><h3>Type the whole citation</h3><p>Add a signal and a page to the search, such as <code>see vale 417</code>, and Ibis writes <code>[see @vale2024lanterns, p. 417]</code>. <a href="/cli/#shorthand">Try it</a>.</p></li>
+      <li><h3>Practise first</h3><p>No library yet? Ibis opens with sample references, so you can try every step before choosing your own.</p></li>
+    </ul>
+  </div>
+</section>
+
+<section id="cite" class="row" aria-labelledby="cite-h">
+  <p class="margin"><span class="key">@cite</span></p>
+  <div class="text"><h2 id="cite-h">Shape the citation</h2>
+    <p class="lede">Keys for LaTeX and Markdown, formatted text for everything else.</p>
+    <ul class="list">
+      <li><h3>Every common format</h3><p>Citation keys for Pandoc, BibLaTeX, natbib, Typst, org-cite and MyST. Formatted citations and bibliography entries in APA, Chicago, Harvard, MLA, IEEE and other bundled styles, or a <code>.csl</code> style of your own, in the language you choose.</p></li>
+      <li><h3>Several sources, one citation</h3><p>Combine references, add pages, chapters or timestamps, put words before or after, or move the author into the sentence.</p></li>
+      <li><h3>The right format for each app</h3><p>Ibis remembers a format for each app you write in, and in a browser for each site: keys in Overleaf, formatted text in Google Docs.</p></li>
+      <li><h3>See it before it lands</h3><p>The picker previews exactly what Enter will deliver. Peek shows the full reference.</p></li>
+    </ul>
+  </div>
+</section>
+
+<section id="write" class="row" aria-labelledby="write-h">
+  <p class="margin"><span class="key">@write</span></p>
+  <div class="text"><h2 id="write-h">Cite where you write</h2>
+    <p class="lede">Press Enter, and the citation goes into the app you came from.</p>
+    <ul class="list">
+      <li id="any-app"><h3>Any app</h3><p>Ibis pastes into the app you were writing in, and asks for permission once. In a terminal, or wherever pasting isn’t safe, it copies instead and says why.</p></li>
+      <li id="word"><h3>Word</h3><p>The Ibis pane in Word inserts editable citations and a bibliography that stay up to date, restyles the whole document, and turns typed placeholders such as <code>[cite: Vale p. 12]</code> into citations. It uses Zotero’s own field format, so Zotero and Ibis can each update the same document. <a href="https://github.com/ibiscite/ibis/blob/main/plugins/word/README.md">Word guide</a></p></li>
+      <li id="office"><h3>PowerPoint and Excel</h3><p>The same pane adds plain-text citations and a reference list to slides and cells.</p></li>
+      <li id="latex"><h3>LaTeX and Overleaf</h3><p>BibLaTeX and natbib keys, from a <code>.bib</code> that Better BibTeX keeps current or one Ibis exports for you. Ibis never edits a file Better BibTeX owns.</p></li>
+      <li id="markdown"><h3>Markdown, Pandoc and Quarto</h3><p>Pandoc keys, and a filter that fills in the bibliography from your library when the document builds.</p></li>
+      <li id="obsidian"><h3>Obsidian</h3><p>The Ibis plugin suggests references as you type <code>@</code>, shows a card when you hover a citation, keeps a live reference list beside the note, and shows citations in the note’s style.</p></li>
+      <li id="editors"><h3>VS Code and other editors</h3><p>Editors that support Better BibTeX’s Cite as You Write can open the Ibis picker and get the citation back in their own format.</p></li>
+      <li><h3>Everywhere else</h3><p>Typst, Ulysses, Zettlr, iA Writer, Notion, Google Docs, Pages and email take a key or formatted text by paste. <a href="https://github.com/ibiscite/ibis/blob/main/docs/compatibility.md">Writing-app details</a></p></li>
+    </ul>
+  </div>
+</section>
+
+<section id="read" class="row" aria-labelledby="read-h">
+  <p class="margin"><span class="key">@read</span></p>
+  <div class="text"><h2 id="read-h">Read and quote</h2>
+    <p class="lede">Open a reference’s PDF and cite the exact page.</p>
+    <ul class="list">
+      <li><h3>A PDF reader in the picker</h3><p>Scroll and search the PDF attached to a reference. It opens where you left off, or on the page the citation names.</p></li>
+      <li><h3>Printed page numbers</h3><p>Type the printed number on one page and Ibis numbers the rest, so a chapter that starts on page 215 cites as 215.</p></li>
+      <li><h3>Quotes with their pages</h3><p>Select a passage and Ibis copies it in quotation marks with its citation. A quote that runs onto the next page cites both, such as “pp. 215–216”.</p></li>
+      <li><h3>Back to Zotero</h3><p>For a PDF stored in Zotero, Open in Zotero takes you to the same page there.</p></li>
+    </ul>
+  </div>
+</section>
+
+<section id="check" class="row" aria-labelledby="check-h">
+  <p class="margin"><span class="key">@check</span></p>
+  <div class="text"><h2 id="check-h">Add and check sources</h2>
+    <p class="lede">Online help when you ask for it. Each service is off until you turn it on.</p>
+    <ul class="list">
+      <li><h3>Add by identifier</h3><p>Type a DOI, PubMed ID, arXiv ID, ISBN or title. Ibis looks it up with Crossref, PubMed, arXiv, Open Library or OpenAlex, then adds it to Zotero or your <code>.bib</code>.</p></li>
+      <li><h3>Retracted and dead sources</h3><p>Ibis flags a retracted work or a dead link right in the search results, and can find an archived copy on the Wayback Machine.</p></li>
+      <li><h3>Check a draft</h3><p>Paste text to check every citation in it against your library, fix the mismatches, and copy the corrected text.</p></li>
+      <li><h3>Open access and names</h3><p>Optional Unpaywall and ORCID checks find free copies and suggest author names. Suggestions are shown, never written for you.</p></li>
+    </ul>
+  </div>
+</section>
+
+<section id="share" class="row" aria-labelledby="share-h">
+  <p class="margin"><span class="key">@share</span></p>
+  <div class="text"><h2 id="share-h">Share what you cite</h2>
+    <ul class="list">
+      <li><h3>Export</h3><p>Copy or save the works a document cites as BibTeX, RIS, CSL-JSON, CSV or a reading list.</p></li>
+      <li><h3>Reading packs</h3><p>Send a reading list as a ZIP or folder, with import files for any reference manager and, if you like, the PDFs.</p></li>
+    </ul>
+  </div>
+</section>
+
+<section id="ai" class="row" aria-labelledby="ai-h">
+  <p class="margin"><span class="key">@ai</span></p>
+  <div class="text"><h2 id="ai-h">AI apps, on your terms</h2>
+    <p class="lede">Claude, ChatGPT, Codex, Cursor and VS Code can search and cite from your library.</p>
+    <ul class="list">
+      <li><h3>Add, never change</h3><p>An AI app can add references but never edit or delete one. A verified reference goes straight in, labelled Added by AI, with Undo. Ibis asks you before adding anything it can’t verify.</p></li>
+      <li><h3>You choose what it sees</h3><p>Turn each app’s access on or off in Settings. PDF text needs your yes for each library. <a href="/cli/#agents">Connect an AI app</a></p></li>
+    </ul>
+  </div>
+</section>
+
+<section id="mac" class="row" aria-labelledby="mac-h">
+  <p class="margin"><span class="key">@mac</span></p>
+  <div class="text"><h2 id="mac-h">At home on the Mac</h2>
+    <ul class="list">
+      <li><h3>Part of the system</h3><p>Ibis actions in Shortcuts and Spotlight, Cite with Ibis in the Services menu, a menu bar icon you can drop a PDF or <code>.bib</code> on, and a control in Control Center.</p></li>
+      <li><h3>A demo to present</h3><p>Help › Ibis Demo walks through citing in LaTeX, Markdown and Word with sample documents, with presenter notes.</p></li>
+      <li><h3>Quiet updates</h3><p>Ibis updates itself in the background and never interrupts a citation.</p></li>
+    </ul>
+  </div>
+</section>
+
+<section id="next" class="row" aria-labelledby="next-h">
+  <p class="margin"><span class="key">@next</span></p>
+  <div class="text"><h2 id="next-h">Coming next</h2>
+    <ul class="list">
+      <li><h3>Native Windows and Linux apps</h3><p>The same picker, Settings and integrations, built with each system’s own controls.</p></li>
+      <li><h3>More languages</h3><p>Ibis speaks English today. The app is ready for right-to-left languages, and more languages are on the way.</p></li>
+      <li><h3>More places to cite</h3><p>Editable citations in LibreOffice and Google Docs, and browsing Zotero collections and tags.</p></li>
+    </ul>
+    <h3 class="list-heading">What Ibis leaves to others</h3>
+    <p>Ibis is the layer between your library and your writing. It doesn’t store or sync references, edit PDFs, or need an account, and it sends no telemetry. Zotero and your own files stay in charge. <a href="https://github.com/ibiscite/ibis/blob/main/PRIVACY.md">Privacy</a></p>
+    <p class="small"><a href="https://github.com/ibiscite/ibis/releases">Release notes</a> · <a href="https://github.com/ibiscite/ibis/blob/main/docs/roadmap.md">Roadmap</a> · <a href="https://github.com/ibiscite/ibis/blob/main/docs/compatibility.md">Compatibility</a></p>
+  </div>
+</section>

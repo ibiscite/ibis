@@ -133,8 +133,8 @@ client IP addresses as well as aggregate statistics.
    pointer, one shared cycle measures each form and eases the pill's width with
    the site's short timing; neighbours slide with it. Make room before showing
    longer text, centre it, and restore natural sizing on return or pointer leave.
-7. Show real Ibis output only, with Copy on every command. Label nightly
-   features as nightly.
+7. Show real Ibis output only, with Copy on every command. Present one app,
+   Ibis; say plainly what is coming instead of naming release channels.
 8. A PR that changes the app's picker updates the demo in the same PR, using
    the shared app tokens scoped by the build and `demo.css`.
 9. Keep controls visually slim on touch screens; invisible hit areas provide
@@ -181,8 +181,11 @@ A page's label, its `@key` and its address agree: the key is the label's main wo
 `content.mjs` supplies navigation and the sitemap. Download detection changes
 only the home button's label; all three systems stay visible on Get.
 
-`pages/features.html` describes the main workflows. It links to compatibility
-for platform details, releases for shipped changes and the roadmap for plans.
+`pages/features.html` is the plain list of what Ibis does today, grouped by
+job (`@find` to `@mac`), then what comes next and what Ibis leaves to other
+tools. Each claim matches the docs it links to; when a feature ships or
+changes, update its row in the same PR. Home links its integration rows to
+these anchors.
 
 `content/terminal.txt` contains real plain-output CLI transcripts using
 `fixtures/website/sample.bib`. Successful output is stdout; refusals are stderr.
