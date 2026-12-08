@@ -6,8 +6,8 @@
 //! The table goes to `target/matrix/setup.md`; see `matrix/mod.rs`. Every record is invented.
 #![cfg(test)]
 
-mod matrix;
-mod zotero_port;
+use crate::matrix;
+use crate::zotero_port;
 
 use ibis::mcp;
 use ibis_engine::test_support::TestHome;

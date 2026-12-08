@@ -6,6 +6,8 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 publish = false
+# One test program links the command line once; see tests/all.rs.
+autotests = false
 
 [dependencies]
 clap = { version = "4.6.7", features = ["string"] }
@@ -70,5 +72,22 @@ expect_used = "warn"
 
 # Also the fake source adapter it tests the engine with, so it has its own main.
 [[test]]
+name = "all"
+path = "tests/all.rs"
+
+[[test]]
+name = "daemon"
+path = "tests/daemon.rs"
+
+[[test]]
 name = "source_adapters"
+path = "tests/source_adapters.rs"
 harness = false
+
+[[test]]
+name = "website_transcripts"
+path = "tests/website_transcripts.rs"
+
+[[test]]
+name = "zotero_quick_copy"
+path = "tests/zotero_quick_copy.rs"

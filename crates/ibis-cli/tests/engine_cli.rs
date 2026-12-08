@@ -1,6 +1,6 @@
 #![cfg(test)]
 
-mod readiness;
+use crate::readiness;
 
 use readiness::{READINESS_TIMEOUT, wait_for};
 use serde_json::{Value, json};

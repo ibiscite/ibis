@@ -11,8 +11,8 @@
 //! where nothing else holds it. Every record is invented.
 #![cfg(test)]
 
-mod matrix;
-mod zotero_port;
+use crate::matrix;
+use crate::zotero_port;
 
 use ibis_engine::protocol::{read_response_frame, write_frame};
 use ibis_engine::test_support::TestHome;
