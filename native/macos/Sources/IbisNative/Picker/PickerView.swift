@@ -979,10 +979,8 @@ private struct PickerRowFrame: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .padding(.horizontal, scale.inset - scale.rowInset)
             .padding(.vertical, compact ? scale.tightSpacing : scale.spacing)
-            .background(fill, in: scale.cardShape)
-            .padding(.horizontal, scale.rowInset)
+            .pickerSurface(.fill(fill))
     }
 }
 
@@ -1070,10 +1068,15 @@ struct AnchorFrames: PreferenceKey {
 
 extension View {
     /// Records where a control sits, so its native menu opens at it.
-    func anchor(_ anchor: PickerStore.Anchor, if recorded: Bool = true) -> some View {
-        background(GeometryReader { geometry in
-            Color.clear.preference(key: AnchorFrames.self, value: recorded ? [anchor: geometry.frame(in: .global)] : [:])
-        })
+    /// Unrecorded, it adds nothing: no geometry reader waits on the view.
+    @ViewBuilder func anchor(_ anchor: PickerStore.Anchor, if recorded: Bool = true) -> some View {
+        if recorded {
+            background(GeometryReader { geometry in
+                Color.clear.preference(key: AnchorFrames.self, value: [anchor: geometry.frame(in: .global)])
+            })
+        } else {
+            self
+        }
     }
 
     /// A row on the picker's columns: its contents run from the icon column's

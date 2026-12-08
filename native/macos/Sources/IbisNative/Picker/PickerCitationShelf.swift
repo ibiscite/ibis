@@ -14,10 +14,12 @@ struct PickerCitationShelf: View {
     private var title: String { PickerWords.text(.details) }
 
     var body: some View {
+        // The button fills the card, so the whole card takes the click: its content insets itself.
         button
             .pickerCard(interactive: !reduceMotion && store.canOpenCitationDetails)
             .onHover { hovered = $0 }
             .anchor(.citation)
+            .padding(.horizontal, scale.rowInset)
     }
 
     private func toggleDetails() {
@@ -123,7 +125,6 @@ struct PickerCitationDetails: View {
     var body: some View {
         VStack(spacing: scale.spacing) {
             PickerCitationShelf(store: store, focus: focus)
-                .padding(.horizontal, scale.rowInset)
             ScrollViewReader { scroll in
                 ScrollView {
                     references

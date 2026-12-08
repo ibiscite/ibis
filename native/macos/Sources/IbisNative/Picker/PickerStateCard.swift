@@ -105,10 +105,7 @@ struct PickerCardLayout<Content: View>: View {
         }
         .controlSize(controlSize ?? scale.cardControlSize)
         .padding(.vertical, scale.spacing)
-        .padding(.horizontal, scale.inset - scale.rowInset)
-        .pickerCard()
-        .measured("card \(name)")
-        .padding(.horizontal, scale.rowInset)
+        .pickerSurface(.card(), measured: "card \(name)")
         .accessibilityElement(children: .contain)
     }
 }
@@ -118,6 +115,39 @@ extension View {
     /// citation shelf and the addition card. It sits on the rows' edge.
     func pickerCard(interactive: Bool = false) -> some View {
         modifier(PickerCard(interactive: interactive))
+    }
+
+    /// Puts content on the picker's columns. Its surface sits the row inset in from the
+    /// panel's edges and the content keeps the panel's inset, so words line up on the
+    /// text column whatever they sit on. Callers give only their vertical padding.
+    func pickerSurface(_ surface: PickerSurface = .bare, measured name: String? = nil) -> some View {
+        modifier(PickerSurfaceInset(surface: surface, name: name))
+    }
+}
+
+/// What a picker surface draws behind its content.
+enum PickerSurface {
+    case bare
+    case fill(Color)
+    case card(interactive: Bool = false)
+}
+
+private struct PickerSurfaceInset: ViewModifier {
+    @Environment(\.pickerLayout) private var scale
+    let surface: PickerSurface
+    let name: String?
+
+    func body(content: Content) -> some View {
+        let padded = content.padding(.horizontal, scale.inset - scale.rowInset)
+        Group {
+            switch surface {
+            case .bare: padded
+            case let .fill(color): padded.background(color, in: scale.cardShape)
+            case let .card(interactive): padded.pickerCard(interactive: interactive)
+            }
+        }
+        .anchor(.measure(name ?? ""), if: name != nil && ReviewState.requested != nil)
+        .padding(.horizontal, scale.rowInset)
     }
 }
 

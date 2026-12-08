@@ -60,17 +60,15 @@ struct PickerShelf: View {
             VStack(spacing: scale.spacing) {
                 if store.practicing {
                     // Practice has its own footer, laid out as the delivery footer is.
-                    PickerPracticeLine(store: store).padding(.horizontal, scale.inset - scale.rowInset)
+                    PickerPracticeLine(store: store).pickerSurface()
                 } else {
                     if store.showsCitationShelf { PickerCitationShelf(store: store, focus: focus) }
                     if let notice {
-                        PickerNoticeLine(notice: notice, store: store, focus: focus)
-                            .padding(.horizontal, scale.inset - scale.rowInset)
+                        PickerNoticeLine(notice: notice, store: store, focus: focus).pickerSurface()
                     }
-                    if store.showsFooter { actions.padding(.horizontal, scale.inset - scale.rowInset) }
+                    if store.showsFooter { actions.pickerSurface() }
                 }
             }
-            .padding(.horizontal, scale.rowInset)
             .padding(.top, store.showsList ? scale.spacing : 0)
             .padding(.bottom, scale.rowInset)
         } else if store.inPalette {

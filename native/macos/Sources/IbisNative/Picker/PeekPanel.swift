@@ -241,9 +241,7 @@ private struct PeekView: View {
                     }
                 }
                 .padding(.vertical, scale.spacing)
-                .padding(.horizontal, scale.inset - scale.rowInset)
-                .pickerCard()
-                .padding(.horizontal, scale.rowInset)
+                .pickerSurface(.card())
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel(rendered?.heading ?? row.title)
             }
