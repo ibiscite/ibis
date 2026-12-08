@@ -26,7 +26,8 @@ Milestone naming, the beta and the Mac’s M1 dependencies are in
 [the roadmap](../roadmap.md#milestones). Tracking and branch rules are in
 [development](../../GUIDE.md#develop).
 
-**English only until the string freeze.** Until M2's string freeze, Ibis
+**English only until the string freeze.** Superseded by
+[0080](0080-languages.md). Until M2's string freeze, Ibis
 ships in English only: every wording change otherwise had to be made three
 times. The rule against literal interface text, Fluent and mixed-direction
 text in citations stay. German and Arabic return after the freeze (#1368):

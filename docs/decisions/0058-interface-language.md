@@ -49,3 +49,6 @@ Decided 2026-11-18 with German and Arabic, the 0.4 order's first item
 **Amended** 2026-12-02 by [0073](0073-milestones-and-zotero-documents.md)
 (its 2026-12-02 amendment, point 7): English only until the string freeze, so the German and Arabic
 catalogues, the Language row and its tests are out for now.
+
+**Amended** 2026-12-08 by [0080](0080-languages.md): languages return,
+machine-drafted, with English beneath each message.

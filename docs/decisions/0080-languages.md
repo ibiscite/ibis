@@ -1,0 +1,109 @@
+# 0080 Every language, right to left, with English beneath
+
+**Decided** 2026-12-08. Asked whether to wait for the string freeze or ship
+machine-drafted languages now, the maintainer chose shipping now, then said
+either was fine as long as it is done the right way and future proof. He
+asked for the approach established open source apps use, and for changes to
+the code where they make it safer. This decision replaces the English-only
+point of [0073](0073-milestones-and-zotero-documents.md) and amends
+[0058](0058-interface-language.md). The rest of 0058 stands: one catalogue
+per language, citations keep their own language, and logical layout with
+isolated mixed-direction text.
+
+## The decision
+
+1. **English is beneath every language.** A language is a chain of Fluent
+   bundles: its own, then English in an English bundle, as Firefox's
+   fallback chain works. A message missing from a translation, or one that no
+   longer parses, is formatted by English with English plural rules. A
+   translation can lag a wording change without blocking it or breaking a
+   screen, so a wording change is made once, in English. The value and the
+   `.app` and `.settings` attributes fall back together as one message, so a
+   translated sentence never carries an English fix. Translations leave out
+   `.cli` and `.agent`, which only English uses (point 10).
+2. **One list of languages.** `ibis_core::contract::Language` names each
+   language once, with:
+   - its BCP 47 tag, such as `zh-Hans` or `pt-BR`;
+   - its name in that language;
+   - its direction;
+   - its review state: `machine` or `reviewed`.
+
+   The `InterfaceLanguage` preference and its Settings row, the catalogue
+   files it loads, the shells' tables and the Mac's `CFBundleLocalizations`
+   are all made or checked from this list, never kept as copies. Settings
+   shows each language by its own name.
+3. **Machine-drafted until reviewed.** A drafted language ships, and its
+   Settings row names it as a machine translation. Once a person fluent in
+   the language reviews it, its state becomes `reviewed`. Each translation
+   records the English it was made from. The locale check lists messages whose
+   English has changed since, so they are redrafted or reviewed and never left
+   silently stale. A change of meaning takes a new message id, as Mozilla
+   asks of its own strings.
+4. **Translations follow the source exactly.** A test refuses a translation
+   that has:
+   - a message English lacks;
+   - a variable or term English does not use;
+   - a selector without a default;
+   - a plural selector missing a CLDR category its language needs. Arabic has
+     six, Japanese one.
+5. **The system language is matched properly.** Negotiation compares full
+   tags with likely subtags (`fluent-langneg`), not just the first subtag. A
+   `zh-TW` or `zh-Hant` system does not get Simplified Chinese, and `pt-PT`
+   gets `pt-BR` only when nothing closer exists. Tests pin these cases. The
+   engine's negotiation is the only one. Settings can override the system,
+   and the change applies the next time Ibis opens. Shells take the language
+   from the engine. A table read before the engine starts uses the same
+   generated negotiation and the saved preference, so it cannot disagree with
+   the engine.
+6. **No shell builds a sentence around a number.** Words that select on a
+   number are formatted where CLDR plural rules live. That is the engine, or
+   the browser's `Intl.PluralRules` for the Word pane. A shell table never
+   binds a placeholder to a variable that any language selects on, and a test
+   enforces this. How the Mac carries plural forms before the engine starts
+   (generated variants, or an Apple string catalogue that also words App
+   Intents and Shortcuts) is decided by a spike. Whatever it is must keep
+   the engine's language choice and one source.
+7. **Right to left by direction, not by language.** A language's direction
+   comes from the list:
+   - The Mac app follows its interface language, so AppKit and SwiftUI
+     mirror.
+   - Windows sets `FlowDirection` on each window.
+   - GTK sets the default widget direction.
+   - The Word pane sets `dir` on its page.
+
+   Interface text isolates each argument with Fluent's FSI and PDI marks, in
+   every language, because an Arabic title in a French sentence breaks
+   without them, just as a Latin title in an Arabic one does. Terminals,
+   agents and anything copied or pasted stay unmarked. Menus and VoiceOver
+   are checked with the marks before the first right-to-left language ships.
+8. **Digits stay Latin and dates follow the interface language.** Numbers in
+   interface text use Latin digits (`-u-nu-latn`), as citations, keys and
+   pages do. Dates and relative times use the platform's formatter with the
+   interface language, not the system's.
+9. **Pseudo-languages test every screen.**
+   - `en-XA` accents every letter and runs about 40% longer.
+   - `ar-XB` turns the whole interface right to left.
+
+   Both are made from English by the engine at run time, chosen with an
+   environment variable that only review builds read. Neither is in the
+   language list, so they never reach Settings, `CFBundleLocalizations` or a
+   release. The shells' review shots run in both, so hard-coded text, clipped
+   labels and broken mirroring show up without a real translation.
+   `scripts/literal-text.test.mjs` also refuses new literal text in native
+   code.
+10. **The command line and agents stay English.** Scripts and agents parse
+    this output, and the MCP schema is English for every client (0058). The
+    Word pane is interface, not command line. `ibis word serve` words the
+    pane in the interface language saved in Settings.
+11. **Translation tools come later.** The files stay plain Fluent in the
+    repository. A hosted tool can come when reviewers do, if it keeps
+    Fluent's selectors and plurals intact.
+
+## First languages
+
+The first ten, all machine-drafted: Spanish (`es`), Simplified Chinese
+(`zh-Hans`), Hindi (`hi`), Arabic (`ar`), Brazilian Portuguese (`pt-BR`),
+French (`fr`), German (`de`), Japanese (`ja`), Russian (`ru`) and Bengali
+(`bn`). Arabic comes first, end to end, because it tests right to left and
+six plural forms. Each language first covers the interface people see: the
+picker, Settings, Welcome, the Ibis window, menus, notices and the Word pane.
