@@ -88,7 +88,7 @@ const WORDS = {
     "noteChanged": "Ibis: the note changed while citing, so nothing was inserted. Try again.",
     "noteLink": "note",
     "noteUnreadable": "Ibis could not read this note’s citations: {reason}",
-    "onlineOff": "Ibis: looking up references online is off. Turn on Online actions in Ibis › Settings › Online, then try again.",
+    "onlineOff": "Ibis: looking up references online is off. Turn on Online actions in Ibis › Settings › Permissions, then try again.",
     "openANote": "Open a note to see what it cites.",
     "openNoteFor": "Open note for {key}",
     "openNotePlaceholder": "Open the note for a reference: search by author, title, year or key",
@@ -104,6 +104,7 @@ const WORDS = {
     "render": "Show citations in the style",
     "renderAbout": "In reading view and Live Preview, show each citation as the style prints it in the note, such as (Vale, 2024a, p. 4) or a note’s number. The source shows when the cursor enters it.",
     "searchPlaceholder": "Search by author, title, year or key; add a page such as p 12",
+    "serviceOff": "Ibis: the online service this lookup needs is off. Turn it on in Ibis › Settings › Online › Online services, then try again.",
     "showReferences": "Show references in this note",
     "style": "Citation style",
     "styleAbout": "How notes show citations, and the references panel’s list and Insert reference list write them. A note’s own csl and lang properties, as Pandoc reads them, take its place in that note.",
@@ -596,7 +597,8 @@ function destination(settings) {
 
 /** Words for a failed lookup or addition, from the reason Ibis gives. */
 function onlineProblem(error) {
-  if (error.data?.reason === "online-actions-off" || error.data?.reason === "online-service-off") return word("onlineOff");
+  if (error.data?.reason === "online-actions-off") return word("onlineOff");
+  if (error.data?.reason === "online-service-off") return word("serviceOff");
   return error.message;
 }
 
@@ -613,7 +615,7 @@ class AddModal extends Modal {
   onOpen() {
     this.titleEl.setText(word("addTo", { library: this.library }));
     this.contentEl.addClass("ibis-add");
-    this.contentEl.createEl("pre", { cls: "ibis-add-entry", text: this.preview.contents });
+    this.contentEl.createEl("pre", { cls: "ibis-add-entry", text: this.preview.contents.trim() });
     const buttons = this.contentEl.createDiv({ cls: "modal-button-container" });
     buttons.createEl("button", { cls: "mod-cta", text: this.preview.changes?.apply || word("addTo", { library: this.library }) }).addEventListener("click", () => this.answer(true));
     buttons.createEl("button", { text: word("cancel") }).addEventListener("click", () => this.answer(false));
@@ -944,12 +946,13 @@ class CiteModal extends SuggestModal {
     try {
       const found = await this.plugin.engine.call("lookup", { identifier });
       const first = await this.plugin.engine.call("add", { record: found.record, destination: where });
-      if (first.destination === "existing") return reopen(first.record?.["citation-key"] || identifier);
+      // The search that opens again: the key it now has, else the identifier.
+      const keyOf = (record) => record?.citation_keys?.[0]?.value;
+      if (first.destination === "existing") return reopen(keyOf(first.record) || identifier);
       const yes = await new Promise((resolve) => new AddModal(this.plugin.app, first.preview, library, resolve).open());
       if (!yes) return reopen(identifier);
       const added = await this.plugin.engine.call("add", { record: found.record, destination: where, confirm: first.preview.changes.confirm });
-      this.plugin.found = null;
-      reopen(added.key || added.record?.["citation-key"] || found.record?.DOI || identifier);
+      reopen(added.key || keyOf(added.record) || identifier);
     } catch (error) {
       new Notice(onlineProblem(error));
       reopen(identifier);
@@ -2320,6 +2323,8 @@ class IbisPlugin extends Plugin {
 
 module.exports = IbisPlugin;
 module.exports.keyAt = keyAt;
+module.exports.identifierIn = identifierIn;
+module.exports.onlineProblem = onlineProblem;
 module.exports.cited = cited;
 module.exports.citedSummary = citedSummary;
 module.exports.fill = fill;
