@@ -265,16 +265,34 @@ fn plugin_folder(vault: &Path) -> PathBuf {
 fn describe(vault: &Path, open: bool) -> Vault {
     let folder = plugin_folder(vault);
     let installed = folder.join("main.js").is_file() && folder.join("manifest.json").is_file();
+    // A newer copy, which Obsidian's own updater put there, is never taken back.
     let current = installed
-        && FILES
-            .iter()
-            .all(|(name, text)| fs::read(folder.join(name)).is_ok_and(|bytes| bytes == text.as_bytes()));
+        && (newer(&folder)
+            || FILES
+                .iter()
+                .all(|(name, text)| fs::read(folder.join(name)).is_ok_and(|bytes| bytes == text.as_bytes())));
     Vault {
         path: vault.to_path_buf(),
         open,
         installed,
         current,
         enabled: enabled_list(vault).is_some_and(|list| list.iter().any(|id| id == ID)),
+    }
+}
+
+/// Whether the copy in `folder` names a later version than the plugin this Ibis carries.
+fn newer(folder: &Path) -> bool {
+    let version = |text: &str| -> Option<Vec<u64>> {
+        let Value::Object(manifest) = serde_json::from_str::<Value>(text).ok()? else {
+            return None;
+        };
+        let version = manifest.get("version")?.as_str()?;
+        version.split('.').map(|part| part.parse().ok()).collect()
+    };
+    let installed = fs::read_to_string(folder.join("manifest.json")).ok();
+    match (installed.as_deref().and_then(version), version(FILES[1].1)) {
+        (Some(installed), Some(carried)) => installed > carried,
+        _ => false,
     }
 }
 
