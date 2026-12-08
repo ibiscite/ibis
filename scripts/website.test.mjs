@@ -70,12 +70,13 @@ test("public build has four canonical routes, local assets, safe headers and no 
       "https://ibiscite.org/setup",
       "https://github.com/ibiscite/ibis/blob/main/docs/cli.md",
       "https://github.com/ibiscite/ibis/blob/main/docs/cli.md#ai-agents-mcp",
+      "https://ibiscite.org/features/",
       "https://github.com/ibiscite/ibis/blob/main/PRIVACY.md",
       "https://github.com/ibiscite/ibis/blob/main/TRADEMARKS.md",
     ]);
     for (const target of targets) {
       const url = new URL(target);
-      const path = url.origin === "https://ibiscite.org" ? join(dir, url.pathname)
+      const path = url.origin === "https://ibiscite.org" ? join(dir, url.pathname, url.pathname.endsWith("/") ? "index.html" : "")
         : new URL(`../${url.pathname.slice("/ibiscite/ibis/blob/main/".length)}`, import.meta.url);
       const text = await readFile(path, "utf8");
       if (url.hash) assert.ok(anchors(text).has(url.hash.slice(1)), target);

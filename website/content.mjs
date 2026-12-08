@@ -6,9 +6,9 @@ const art = await sharedArt();
 const text = path => readFile(new URL(path, import.meta.url), "utf8");
 export const escape = value => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 export const pages = [
-  { path: "/", file: "home", label: "Home", title: "{{headline}}", description: "A small, free citation picker for researchers and students on Mac, Windows and Linux." },
+  { path: "/", file: "home", label: "Home", title: "{{headline}}", description: "A small, free app that puts the citation where you write, from Zotero or your own library, on Mac, Windows and Linux." },
   { path: "/get/", file: "get", label: "Get", title: "Get Ibis", description: "Download Ibis for Mac, Windows or Linux and choose your reference library." },
-  { path: "/features/", file: "features", label: "Features", title: "Features", description: "Find references and cite them in the format your editor needs." },
+  { path: "/features/", file: "features", label: "Features", title: "Features", description: "What Ibis does today: find references, cite in Word, LaTeX, Markdown, Obsidian and any app, read PDFs, check sources and connect AI apps." },
   { path: "/cli/", file: "cli", label: "Command line", title: "Command line and AI agents", description: "Real Ibis command line examples and citation and reference-add tools for AI agents." },
 ];
 // The sidebar: pages, and the home page's own sections.

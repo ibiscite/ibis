@@ -62,8 +62,8 @@ test("home offers a download, working picker illustration, four writing apps and
     assert.equal(text(tabs[i][0].match(/data-output="([^"]+)"/)[1]), app.output);
     assert.equal(text(tabs[i][0].match(/data-explain="([^"]+)"/)[1]), `${app.name}: ${app.note}`);
   }
-  assert.match(html, /Enter pastes into the app you came from on macOS and Windows/);
-  assert.match(html, /On Linux, and wherever pasting isn’t safe, Ibis copies instead and says why/);
+  assert.match(html, /Enter pastes into the app you came from\./);
+  assert.match(html, /wherever pasting isn’t safe, Ibis copies instead and says why/);
   assert.match(html, /id="why"/);
   assert.match(html, /github.com\/diyanko/);
   assert.match(html, /ibiscite\/ibis\/discussions/);
@@ -71,7 +71,8 @@ test("home offers a download, working picker illustration, four writing apps and
   assert.deepEqual([...strip.matchAll(/<kbd\b[^>]*>([^<]+)<\/kbd>/g)].map(m => m[1]), ["⇧⌘Y", "↵"]);
   assert.match(strip, /<span>type a few words<\/span>/);
   assert.match(strip, /data-shortcut-other="Ctrl\+Shift\+Y"/);
-  assert.ok(html.indexOf('class="signature"') < html.indexOf('<ul class="rows">'));
+  const why = html.match(/<section id="why"[\s\S]*?<\/section>/)[0];
+  assert.ok(why.indexOf('class="signature"') < why.indexOf('<ul class="rows">'));
   assert.doesNotMatch(html, /preview-note|fn-mark|data-practice-task/);
   assert.doesNotMatch(html.match(/<section id="try"[\s\S]*?<\/section>/)[0], /A citation key is/);
 });
@@ -95,13 +96,14 @@ test("Get shows every download, installation notes and shared setup steps withou
   for (const [section] of platforms.slice(1))
     assert.equal((section.match(/<ol class="install">([\s\S]*?)<\/ol>/)[1].match(/<li>/g) || []).length, 2);
   // One Mac app: a single Apple silicon download, its four install steps.
-  assert.equal((platforms[0][0].match(/<ol class="install nightly">([\s\S]*?)<\/ol>/)[1].match(/<li>/g) || []).length, 4);
+  assert.equal((platforms[0][0].match(/<ol class="install mac">([\s\S]*?)<\/ol>/)[1].match(/<li>/g) || []).length, 4);
   assert.deepEqual([...html.matchAll(/releases\/download\/nightly\/(Ibis-macOS-[^"/]+)/g)].map(m => m[1]),
     ["Ibis-macOS-Apple-silicon.dmg"]);
   assert.doesNotMatch(html, /Ibis Nightly/);
   assert.deepEqual([...html.matchAll(/releases\/download\/v0\.3\.13\/([^"/]+)/g)].map(m => m[1]),
     ["Ibis-Windows-setup.exe", "Ibis-Linux.AppImage", "Ibis-Linux.deb"]);
-  assert.ok(platforms.slice(1).every(([section]) => section.includes("Use Ibis 0.3.13 until")));
+  // Windows and Linux are coming; the earlier version is offered meanwhile.
+  assert.ok(platforms.slice(1).every(([section]) => /native (Windows|Linux) app is coming soon/.test(section)));
   const setup = html.match(/<ol class="setup">([\s\S]*?)<\/ol>/)[1];
   assert.deepEqual([...setup.matchAll(/<h3>([^<]+)<\/h3>/g)].map(m => m[1]), ["Choose your library", "Press your shortcut"]);
   assert.match(setup, /Zotero/);
@@ -121,7 +123,16 @@ test("Features describes the core workflows and links to current support", async
   const html = await page("features/");
   const main = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/)[1];
   assert.deepEqual([...main.matchAll(/<h2[^>]*>([^<]+)<\/h2>/g)].map(match => match[1]),
-    ["Use your own library", "Shape a citation", "Cite where you write"]);
+    ["Find any reference", "Shape the citation", "Cite where you write", "Read and quote", "Add and check sources",
+      "Share what you cite", "AI apps, on your terms", "At home on the Mac", "Coming next"]);
+  // The on-page keys and the home page's integration rows land on real anchors.
+  const ids = new Set([...main.matchAll(/\sid="([^"]+)"/g)].map(match => match[1]));
+  const onPage = [...main.match(/<p class="chips on-page"[\s\S]*?<\/p>/)[0].matchAll(/href="#([^"]+)">@([^<]+)</g)];
+  for (const [, id, key] of onPage) { assert.ok(ids.has(id), id); assert.equal(id, key); }
+  const home = (await page("")).match(/<section id="where"[\s\S]*?<\/section>/)[0];
+  const targets = [...home.matchAll(/href="\/features\/#([^"]+)"/g)].map(match => match[1]);
+  assert.ok(targets.length >= 6);
+  for (const id of targets) assert.ok(ids.has(id), id);
   assert.match(main, /BibTeX.*Zotero/);
   assert.match(main, /href="\/#try"/);
   assert.match(main, /blob\/main\/plugins\/word\/README\.md/);
