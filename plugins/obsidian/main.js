@@ -168,6 +168,11 @@ function word(name, values = {}) {
   return text.replace(/\{(\w+)\}/g, (whole, key) => (key in values ? String(values[key]) : whole));
 }
 
+/** A word written into a note, without the marks that isolate its values on screen (decision 0080). */
+function noteWord(name, values = {}) {
+  return word(name, values).replace(/[\u2068\u2069]/g, "");
+}
+
 // Obsidian started from the Dock or Start menu may not see the PATH a terminal
 // has, so the places Ibis and Homebrew install the command are tried too.
 // The Ibis app's own command comes first, so the plugin and the app always match.
@@ -2219,7 +2224,7 @@ class QuoteModal extends SuggestModal {
       const quoted = await this.plugin.engine.call("quote", request);
       const page = quoted.cite_page;
       const citation = await cite(this.plugin, [{ ...this.item, locator: page ? { term: "page", value: page } : undefined }]);
-      const text = `${word("quoted", { quote: quoted.quote })} ${citation}`;
+      const text = `${noteWord("quoted", { quote: quoted.quote })} ${citation}`;
       this.editor.replaceRange(text, this.at);
       this.editor.setCursor?.({ line: this.at.line, ch: this.at.ch + text.length });
       if (!page) new Notice(word("quotePageUnknown"));
