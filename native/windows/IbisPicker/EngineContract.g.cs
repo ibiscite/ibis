@@ -4865,7 +4865,7 @@ public sealed partial record WelcomeLookupResult(
     [property: JsonPropertyName("citation"), JsonRequired] string Citation);
 
 [JsonConverter(typeof(WriteProblemConverter))]
-public enum WriteProblem { UnknownProposal, ProposalUnreadable, StoreUnreadable, NotSaved, TooMany, TooLarge, Decided, Invalid, NoTarget, UnknownLibrary, UnknownReference, LibraryKind, AlreadyInLibrary, NotOpen, Changed, FolderChanged, KeyTaken, NoFreeKey, Damaged, Repeated, Unreadable, BackupFailed, NotWritten, Cancelled, AddingDisabled, ZoteroAuthorization, ZoteroWrite, LookupOff, LookupNotFound, LookupUnavailable, ZoteroReadOnly, StringConflict }
+public enum WriteProblem { UnknownProposal, ProposalUnreadable, StoreUnreadable, NotSaved, TooMany, TooLarge, Decided, Invalid, NoTarget, UnknownLibrary, UnknownReference, LibraryKind, AlreadyInLibrary, NotOpen, Changed, FolderChanged, KeyTaken, NoFreeKey, Damaged, Repeated, Unreadable, BackupFailed, NotWritten, Cancelled, AddingDisabled, ZoteroAuthorization, ZoteroWrite, LookupOff, LookupNotFound, LookupUnavailable, ZoteroReadOnly, StringConflict, KeptByBetterBibtex }
 
 internal sealed class WriteProblemConverter : JsonConverter<WriteProblem>
 {
@@ -4903,6 +4903,7 @@ internal sealed class WriteProblemConverter : JsonConverter<WriteProblem>
         "lookup-unavailable" => WriteProblem.LookupUnavailable,
         "zotero-read-only" => WriteProblem.ZoteroReadOnly,
         "string-conflict" => WriteProblem.StringConflict,
+        "kept-by-better-bibtex" => WriteProblem.KeptByBetterBibtex,
         _ => null,
     };
 
@@ -4940,6 +4941,7 @@ internal sealed class WriteProblemConverter : JsonConverter<WriteProblem>
         WriteProblem.LookupUnavailable => "lookup-unavailable",
         WriteProblem.ZoteroReadOnly => "zotero-read-only",
         WriteProblem.StringConflict => "string-conflict",
+        WriteProblem.KeptByBetterBibtex => "kept-by-better-bibtex",
         _ => throw new JsonException($"Unknown WriteProblem {value}"),
     };
 

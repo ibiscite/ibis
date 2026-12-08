@@ -14537,6 +14537,11 @@
                 "const": "string-conflict",
                 "description": "Two `.bib` files define one `@string` differently, so they cannot be merged.",
                 "type": "string"
+              },
+              {
+                "const": "kept-by-better-bibtex",
+                "description": "Better BibTeX rewrites this `.bib` from Zotero, so an added entry would be lost.",
+                "type": "string"
               }
             ]
           }
@@ -35927,6 +35932,11 @@
               {
                 "const": "string-conflict",
                 "description": "Two `.bib` files define one `@string` differently, so they cannot be merged.",
+                "type": "string"
+              },
+              {
+                "const": "kept-by-better-bibtex",
+                "description": "Better BibTeX rewrites this `.bib` from Zotero, so an added entry would be lost.",
                 "type": "string"
               }
             ]

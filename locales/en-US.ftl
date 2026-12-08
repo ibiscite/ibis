@@ -389,6 +389,10 @@ refusal-lookup-not-found = No catalogue record matches this identifier.
 refusal-lookup-unavailable = { reason-online-service }
     .agent = Try again later, or send `fields` with a title.
 refusal-zotero-read-only = This Zotero group is read-only for you. Choose My Library or a group you can edit.
+refusal-kept-by-better-bibtex = Better BibTeX rewrites this file from Zotero, so Ibis does not change it.
+    .cli = Make the change in Zotero, or choose a .bib that only Ibis writes.
+    .app = Make the change in Zotero, or choose a .bib that only Ibis writes.
+    .agent = Propose the reference for the user's Zotero library instead, or ask the user for a .bib that only Ibis writes.
 
 # The updater's dialogs. $version and $current are version numbers.
 app-update-question-title = Check for updates automatically?
@@ -692,6 +696,16 @@ settings-zotero-group = Group
 settings-zotero-groups-unavailable = Open Zotero to see the available groups.
 settings-zotero-better-bibtex = Use Better BibTeX keys
 settings-zotero-better-bibtex-line = Use keys from Better BibTeX when Zotero has no key of its own. Reload the library after changing this choice.
+settings-zotero-auto-export = Keep a .bib current
+settings-zotero-auto-export-how = How
+settings-zotero-auto-export-missing = Better BibTeX is not installed
+settings-zotero-auto-export-missing-line = For LaTeX, Pandoc or Overleaf, the Zotero plugin Better BibTeX can keep a .bib current. Install it in Zotero from Tools › Plugins.
+settings-zotero-auto-export-none = No automatic export yet
+settings-zotero-auto-export-none-line = In Zotero, export your library or a collection as Better BibLaTeX or Better BibTeX and tick Keep updated.
+settings-zotero-auto-export-on = Better BibTeX keeps it current
+settings-zotero-auto-export-on-line = Better BibTeX updates { $files } from Zotero. Ibis reads them and never changes them.
+settings-library-kept = Kept by Better BibTeX
+settings-library-kept-line = Better BibTeX rewrites this file from Zotero, so Ibis reads it and never changes it. Add references in Zotero.
 settings-citing-formats = Formats
 settings-default-format = Default citation and bibliography format
 settings-default-format-line = Set the usual style for citations and bibliographies in documents.

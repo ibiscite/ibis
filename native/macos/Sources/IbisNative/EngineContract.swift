@@ -4805,6 +4805,7 @@ enum WriteProblem: String, Codable, Hashable, Sendable {
     case lookupUnavailable = "lookup-unavailable"
     case zoteroReadOnly = "zotero-read-only"
     case stringConflict = "string-conflict"
+    case keptByBetterBibtex = "kept-by-better-bibtex"
 }
 
 enum WritingPlace: String, Codable, Hashable, Sendable {

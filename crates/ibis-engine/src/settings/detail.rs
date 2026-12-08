@@ -37,6 +37,8 @@ pub struct SettingsDetailRow {
 }
 
 use self::{SettingsDetailGroup as Group, SettingsDetailResult as Page, SettingsDetailRow as Row};
+use ibis_sources::zotero_source::discovery::BetterBibtex;
+use std::path::Path;
 
 pub(crate) fn read(
     request: SettingsDetailRequest,
@@ -61,7 +63,7 @@ pub(crate) fn read(
         Target::DefaultFormat {} | Target::CitationLocale {} | Target::PinnedStyles {} | Target::AppFormat { .. }
     );
     let mut page = match request.target {
-        Target::Library {} => library(&saved).search("settings-search"),
+        Target::Library {} => library(&saved, &ibis_sources::zotero_source::better_bibtex()).search("settings-search"),
         Target::ZoteroGroups {} => zotero_groups(&saved, engine)?,
         Target::ZoteroProfile {} => choices(
             "settings-zotero-profile",
@@ -398,7 +400,7 @@ pub(super) fn install_cli(directory: Option<&str>) -> Result<(), EngineError> {
     }
 }
 
-fn library(saved: &SettingsResult) -> Page {
+fn library(saved: &SettingsResult, better_bibtex: &BetterBibtex) -> Page {
     let Some(source) = saved.libraries.first() else {
         return Page::new(
             "settings-library-details",
@@ -424,6 +426,12 @@ fn library(saved: &SettingsResult) -> Page {
     let mut rows = vec![status];
     if let Some(file) = &source.file {
         rows.push(Row::new("path", crate::catalogue::say(None, "settings-library-path", &[])).value(file));
+        if kept(better_bibtex, Path::new(file)) {
+            rows.push(
+                Row::new("kept", crate::catalogue::say(None, "settings-library-kept", &[]))
+                    .help(crate::catalogue::say(None, "settings-library-kept-line", &[])),
+            );
+        }
     }
     rows.extend([
         Row::new("include", crate::catalogue::say(None, "settings-library-include", &[]))
@@ -470,8 +478,70 @@ fn library(saved: &SettingsResult) -> Page {
                 })),
             ),
         );
+        rows.push(auto_export(better_bibtex));
     }
     Page::new("settings-library-details", rows)
+}
+
+/// Whether Better BibTeX rewrites the library file at `file` (0079).
+#[allow(clippy::disallowed_methods)]
+fn kept(better_bibtex: &BetterBibtex, file: &Path) -> bool {
+    let Ok(file) = std::fs::canonicalize(file) else {
+        return false;
+    };
+    better_bibtex
+        .exports
+        .iter()
+        .any(|path| std::fs::canonicalize(path).is_ok_and(|path| path == file))
+}
+
+/// How a Zotero user keeps a `.bib` current: with Better BibTeX's automatic
+/// export, which Ibis explains and never sets up (0079).
+fn auto_export(better_bibtex: &BetterBibtex) -> Row {
+    let row = Row::new(
+        "auto-export",
+        crate::catalogue::say(None, "settings-zotero-auto-export", &[]),
+    );
+    let how = |row: Row, url: &str| {
+        row.button(
+            "settings-zotero-auto-export-how",
+            Effect::OpenLink { url: url.to_owned() },
+        )
+    };
+    if !better_bibtex.installed && better_bibtex.exports.is_empty() {
+        return how(
+            row.value(crate::catalogue::say(None, "settings-zotero-auto-export-missing", &[]))
+                .help(crate::catalogue::say(
+                    None,
+                    "settings-zotero-auto-export-missing-line",
+                    &[],
+                )),
+            "https://retorque.re/zotero-better-bibtex/installation/",
+        );
+    }
+    if better_bibtex.exports.is_empty() {
+        return how(
+            row.value(crate::catalogue::say(None, "settings-zotero-auto-export-none", &[]))
+                .help(crate::catalogue::say(
+                    None,
+                    "settings-zotero-auto-export-none-line",
+                    &[],
+                )),
+            "https://retorque.re/zotero-better-bibtex/exporting/auto/",
+        );
+    }
+    let files = better_bibtex
+        .exports
+        .iter()
+        .map(|path| path.file_name().unwrap_or(path.as_os_str()).to_string_lossy())
+        .collect::<Vec<_>>()
+        .join(", ");
+    row.value(crate::catalogue::say(None, "settings-zotero-auto-export-on", &[]))
+        .help(crate::catalogue::say(
+            None,
+            "settings-zotero-auto-export-on-line",
+            &[("files", &files)],
+        ))
 }
 
 fn zotero_groups(saved: &SettingsResult, engine: &crate::Engine) -> Result<Page, EngineError> {
@@ -1262,4 +1332,71 @@ fn change(request: Change) -> Effect {
 
 fn navigate(target: Target) -> Effect {
     Effect::Navigate { target }
+}
+
+#[cfg(test)]
+mod better_bibtex_tests {
+    use super::{BetterBibtex, auto_export, kept};
+    use ibis_core::contract::settings::{SettingsDetailAction as Effect, SettingsDetailControl as Control};
+
+    fn link(row: &super::Row) -> Option<&str> {
+        row.controls.iter().find_map(|control| match control {
+            Control::Button {
+                action: Effect::OpenLink { url },
+                ..
+            } => Some(url.as_str()),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn the_row_follows_better_bibtex_from_missing_to_keeping_files() {
+        let missing = auto_export(&BetterBibtex::default());
+        assert_eq!(missing.value.as_deref(), Some("Better BibTeX is not installed"));
+        assert_eq!(
+            link(&missing),
+            Some("https://retorque.re/zotero-better-bibtex/installation/")
+        );
+
+        let installed = BetterBibtex {
+            installed: true,
+            exports: vec![],
+        };
+        let none = auto_export(&installed);
+        assert_eq!(none.value.as_deref(), Some("No automatic export yet"));
+        assert!(none.help.as_deref().is_some_and(|help| help.contains("Keep updated")));
+        assert_eq!(
+            link(&none),
+            Some("https://retorque.re/zotero-better-bibtex/exporting/auto/")
+        );
+
+        // An export proves the plugin even where its file was not found.
+        let keeping = BetterBibtex {
+            installed: false,
+            exports: vec!["/invented/thesis.bib".into(), "/invented/研究.bib".into()],
+        };
+        let on = auto_export(&keeping);
+        assert_eq!(on.value.as_deref(), Some("Better BibTeX keeps it current"));
+        let help = on.help.unwrap_or_default();
+        assert!(help.contains("thesis.bib") && help.contains("研究.bib"), "{help}");
+        assert!(!help.contains("/invented"), "only file names: {help}");
+        assert!(on.controls.is_empty());
+    }
+
+    #[test]
+    fn a_library_is_kept_when_an_export_names_the_same_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let kept_file = folder.path().join("kept.bib");
+        let other = folder.path().join("other.bib");
+        std::fs::write(&kept_file, "").unwrap();
+        std::fs::write(&other, "").unwrap();
+        std::fs::create_dir(folder.path().join("sub")).unwrap();
+        let found = BetterBibtex {
+            installed: true,
+            exports: vec![folder.path().join("sub/../kept.bib"), folder.path().join("gone.bib")],
+        };
+        assert!(kept(&found, &kept_file));
+        assert!(!kept(&found, &other));
+        assert!(!kept(&found, &folder.path().join("gone.bib")));
+    }
 }

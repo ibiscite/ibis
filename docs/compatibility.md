@@ -245,6 +245,29 @@ format, so Zotero and Ibis can each refresh a document the other wrote.
 | Zotero with Better BibTeX | The same. Better BibTeX supplies keys. |
 | LibreOffice | Zotero's toolbar today. |
 
+## A .bib Zotero keeps current
+
+For LaTeX, Pandoc or Overleaf, a Zotero user can have the Better BibTeX
+plugin rewrite a `.bib` whenever the library changes. In Zotero, export the
+library or a collection as **Better BibLaTeX** (biblatex and Biber) or
+**Better BibTeX** (natbib and pdfLaTeX) and tick **Keep updated**. Ibis
+never installs the plugin or sets up the export
+([0079](decisions/0079-established-tools.md)); it shows where things stand in
+**Settings › Libraries**, in the Zotero library's details:
+
+| Keep a .bib current | Meaning |
+| --- | --- |
+| Better BibTeX is not installed | **How** opens Better BibTeX's installation page. |
+| No automatic export yet | **How** opens Better BibTeX's page on automatic export. |
+| Better BibTeX keeps it current | Lists the files its exports rewrite. |
+
+Ibis reads such a file like any `.bib` but never changes it: adding a
+reference, appending a project's citations, `ibis bib fix`, `replace` and
+`merge` refuse it, because the next export would undo the change. Add
+references in Zotero instead, or let Ibis keep a `.bib` of its own with
+`ibis bib export`. Ibis finds the exports in Zotero's preferences file, so
+a new export counts once Zotero has saved that file.
+
 ## Editors (Cite as You Write)
 
 In **Settings › General**, turn on **Cite from your editor**. Use **Copy

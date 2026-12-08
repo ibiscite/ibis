@@ -232,6 +232,52 @@ pub fn discover(roots: &DiscoveryRoots) -> Discovery {
     result
 }
 
+/// Better BibTeX as Zotero's configuration shows it, read without starting
+/// Zotero or opening its database.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BetterBibtex {
+    /// A profile holds the plugin, switched on or not.
+    pub installed: bool,
+    /// Files its automatic exports rewrite. Another writer's changes to such
+    /// a file are lost at the next export
+    /// ([0079](../../../docs/decisions/0079-established-tools.md)).
+    pub exports: Vec<PathBuf>,
+}
+
+/// Better BibTeX's plugin file in a profile's `extensions` folder.
+const BETTER_BIBTEX_ID: &str = "better-bibtex@iris-advies.com";
+
+/// [`BetterBibtex`] across every configured profile. Configuration that
+/// cannot be read shows no plugin and names no file.
+pub fn better_bibtex(roots: &DiscoveryRoots) -> BetterBibtex {
+    let mut found = BetterBibtex::default();
+    if !roots.home.is_absolute() || !roots.profiles.is_absolute() {
+        return found;
+    }
+    let Ok(Some(registry)) = read_text(&roots.profiles.join("profiles.ini"), MAX_REGISTRY_BYTES) else {
+        return found;
+    };
+    let Ok(profiles) = profile_paths(&registry, roots) else {
+        return found;
+    };
+    for (profile, _) in profiles {
+        let extensions = profile.join("extensions");
+        found.installed |= std::fs::symlink_metadata(extensions.join(format!("{BETTER_BIBTEX_ID}.xpi")))
+            .is_ok_and(|metadata| metadata.is_file())
+            || std::fs::symlink_metadata(extensions.join(BETTER_BIBTEX_ID)).is_ok();
+        let Ok(Some(text)) = read_text(&profile.join("prefs.js"), MAX_PREFERENCES_BYTES) else {
+            continue;
+        };
+        for path in preferences::auto_exports(&text).unwrap_or_default() {
+            let path = PathBuf::from(path);
+            if absolute(&path, roots.platform) && !found.exports.contains(&path) {
+                found.exports.push(path);
+            }
+        }
+    }
+    found
+}
+
 fn absolute(path: &Path, platform: Platform) -> bool {
     if path.as_os_str().as_encoded_bytes().iter().any(u8::is_ascii_control) {
         return false;
