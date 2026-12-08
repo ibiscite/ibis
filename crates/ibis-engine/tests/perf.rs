@@ -130,6 +130,73 @@ fn process() -> (Duration, u64) {
     }
 }
 
+/// The picker as a shell drives it: each keystroke and each arrow press is one
+/// `picker/act` turn whose reply is the whole picker state, its preview
+/// formatted. Searching is a small part of that turn.
+fn picker(library: &std::path::Path, formatting: &Formatting, report: &mut serde_json::Map<String, serde_json::Value>) {
+    use ibis_engine::picker::connection::{Access, Checks, Connection, Histories, Services, Turned};
+    let settings = tempfile::tempdir().unwrap();
+    let engine = || {
+        Ok(Engine::new()?
+            .with_formatting(formatting.clone())
+            .without_file_watches())
+    };
+    let owner = |path| std::sync::Arc::new(ibis_engine::settings::Owner::open(path));
+    let (histories, problems, checks) = (Histories::default(), Default::default(), Checks::default());
+    let services = Services {
+        engine: &engine,
+        settings: &owner,
+        histories: &histories,
+        problems: &problems,
+        checks: &checks,
+    };
+    let mut connection = Connection::new(
+        services,
+        Access::Private { paste: false },
+        settings.path().join("settings.json"),
+    )
+    .unwrap();
+    let mut turn = |method, params: serde_json::Value| {
+        let start = Instant::now();
+        let Turned::Reply(reply) = connection.answer(method, &params, |_| unreachable!()).unwrap() else {
+            unreachable!("an ordinary turn replies")
+        };
+        let bytes = serde_json::to_vec(&reply.unwrap()).unwrap().len();
+        (start.elapsed(), bytes)
+    };
+    turn(
+        ibis_engine::ShellMethod::Open,
+        json!({"file": library, "app": null, "language": "en-US"}),
+    );
+    let (cpu, _) = process();
+    let (mut typing, mut moves, mut bytes) = (vec![], vec![], vec![]);
+    for query in ["morgan7", "invented letters", "researcher42 2001"] {
+        for end in 1..=query.len() {
+            let (took, size) = turn(
+                ibis_engine::ShellMethod::Act,
+                json!({"intent": "type", "query": &query[..end]}),
+            );
+            typing.push(took);
+            bytes.push(size);
+        }
+        for step in [1, 1, 1, 1, 1, -1, -1, -1, -1, -1] {
+            moves.push(turn(ibis_engine::ShellMethod::Act, json!({"intent": "move", "step": step})).0);
+        }
+    }
+    let turns = (typing.len() + moves.len()) as f64;
+    report.insert("picker_type_p50_ms".into(), ms(percentile(typing.clone(), 50)).into());
+    report.insert("picker_type_p95_ms".into(), ms(percentile(typing, 95)).into());
+    report.insert("picker_move_p50_ms".into(), ms(percentile(moves, 50)).into());
+    report.insert(
+        "picker_cpu_per_turn_ms".into(),
+        (ms(process().0.saturating_sub(cpu)) / turns).into(),
+    );
+    report.insert(
+        "picker_reply_kib".into(),
+        (bytes.iter().sum::<usize>() as f64 / bytes.len() as f64 / 1024.0).into(),
+    );
+}
+
 #[test]
 #[ignore = "run through scripts/perf.mjs, release mode, one case per process"]
 fn feel_10k() {
@@ -217,7 +284,7 @@ fn measure(records: usize) {
     let start = Instant::now();
     formatting.warm("apa", None).unwrap();
     report.insert("format_warmup_ms".into(), ms(start.elapsed()).into());
-    let engine = engine.with_formatting(formatting);
+    let engine = engine.with_formatting(formatting.clone());
     report.insert(
         "first_cite_ms".into(),
         ms(cite(&engine, &["synthetic1"], &cancel)).into(),
@@ -227,6 +294,7 @@ fn measure(records: usize) {
         .collect();
     report.insert("format_p50_ms".into(), ms(percentile(warm.clone(), 50)).into());
     report.insert("format_p95_ms".into(), ms(percentile(warm, 95)).into());
+    picker(&path, &formatting, &mut report);
 
     // Refresh after an edit while copies keep committing.
     let shown = engine
