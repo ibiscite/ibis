@@ -83,7 +83,7 @@ defaults to `mac`. Enter `mac,windows,linux` to ship all three.
 Mac means Apple silicon. The workflow signs the Mac app and must start the
 installed copy before publication. Nightly retains the signed Sparkle feed.
 Numbered releases also publish the MCP bundles and register them.
-Homebrew keeps a numbered formula and a Nightly formula.
+Numbered releases update the Homebrew formula. Nightly has none.
 
 Download the disk image from the workflow's release link. Compare its
 SHA-256 with the accompanying `SHA256SUMS-*.txt`. Run

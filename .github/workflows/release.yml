@@ -330,6 +330,7 @@ jobs:
   tap:
     name: Update Homebrew tap
     needs: [prepare, publish]
+    if: needs.prepare.outputs.tag != 'nightly'
     runs-on: ubuntu-26.04
     environment: release
     permissions:
