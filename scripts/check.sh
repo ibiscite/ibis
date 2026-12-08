@@ -21,7 +21,8 @@ case "${1:-all}" in
     cargo clippy --all-targets --locked -- -D warnings
     cargo nextest run --locked --no-fail-fast
     ;;
-  scripts) ;;
+  # Generated bindings, schemas and docs match their sources.
+  scripts) node scripts/gen.mjs --check ;;
   *) echo 'Usage: check.sh [quick-tests|release-tests|scripts]' >&2; exit 2 ;;
 esac
 node --test scripts/*.test.mjs

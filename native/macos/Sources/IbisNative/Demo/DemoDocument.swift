@@ -29,7 +29,6 @@ final class DemoDocument: ObservableObject {
         scroll.drawsBackground = false
         scroll.borderType = .noBorder
         scroll.autohidesScrollers = true
-        scroll.scrollerStyle = .overlay
         scroll.minMagnification = DemoScale.actual.multiplier
         scroll.maxMagnification = DemoScale.double.multiplier
         guard let text = scroll.documentView as? NSTextView else { return scroll }

@@ -1025,7 +1025,8 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                         R::ReloadLibrary,
                         "settings-library-reload",
                         "settings-library-reload-line",
-                        "picker-reload-library",
+                        // The row names the action; its button needn't repeat it.
+                        "settings-reload",
                         A::ReloadLibrary,
                     ),
                 ],
