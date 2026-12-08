@@ -315,7 +315,7 @@ private struct WelcomeView: View {
     private var pastePicture: some View {
         let scale = PickerScale(.larger)
         return HStack(spacing: scale.tightSpacing) {
-            Text(text("settings-welcome-paste-sentence")).foregroundStyle(settingsSupportingInk)
+            Text(text("settings-welcome-paste-sentence")).foregroundStyle(supportingInk)
             Text(text("settings-welcome-paste-citation"))
                 .foregroundStyle(.primary)
                 .padding(.horizontal, scale.tightSpacing)
@@ -461,7 +461,7 @@ private struct WelcomeView: View {
             }
         } footer: {
             Text([text("general-paste-guide-why"), text("settings-welcome-paste-footer")].joined(separator: " "))
-                .foregroundStyle(settingsSupportingInk)
+                .foregroundStyle(supportingInk)
         }
     }
 
