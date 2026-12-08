@@ -76,6 +76,9 @@ test("the sweep removes finished idle trees and keeps every other one", { skip }
   const notes = tree("merged-notes", { "target/debug/ibis": "build", ".local/plan.md": "mine" });
   const deadLock = tree("merged-dead-lock");
   git(main, "worktree", "lock", "--reason", "claude agent x (pid 999999 start now)", deadLock);
+  const detached = join(main, "..", "trees", "review");
+  git(main, "worktree", "add", "-q", "--detach", detached, "origin/main");
+  execFileSync("find", [detached, "-exec", "touch", "-t", stamp(48), "{}", "+"]);
   const liveLock = tree("merged-live-lock");
   git(main, "worktree", "lock", "--reason", `claude agent y (pid ${process.pid} start now)`, liveLock);
 
@@ -89,6 +92,7 @@ test("the sweep removes finished idle trees and keeps every other one", { skip }
   assert.ok(!existsSync(merged), "a merged, clean, idle tree goes");
   assert.ok(!existsSync(deadLock), "a lock whose process ended does not hold a tree");
   assert.ok(!existsSync(landed), "a tree already on main goes after a day");
+  assert.ok(!existsSync(detached), "so does a detached review tree");
   assert.ok(existsSync(onMain), "a tree with no pull request waits a day");
   assert.ok(existsSync(reused), "a branch reused after its merge waits a day");
   assert.ok(existsSync(closed), "a closed pull request waits a day");

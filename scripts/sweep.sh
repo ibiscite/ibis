@@ -92,9 +92,25 @@ EOF
       fi
       ;;
     linux)
-      { crontab -l 2>/dev/null | grep -v "# $label"
-        $scheduled && echo "17 */3 * * * PATH=\$HOME/.cargo/bin:/usr/local/bin:/usr/bin:/bin nice bash '$runner' --scheduled >> '$log' 2>&1 # $label"
-      } | crontab -
+      if systemctl --user show-environment >/dev/null 2>&1; then
+        units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+        systemctl --user disable --now ibis-sweep.timer >/dev/null 2>&1
+        rm -f "$units/ibis-sweep.service" "$units/ibis-sweep.timer"
+        if $scheduled; then
+          mkdir -p "$units"
+          printf '[Unit]\nDescription=Ibis sweep\n\n[Service]\nType=oneshot\nNice=10\nIOSchedulingClass=idle\nEnvironment=PATH=%s/.cargo/bin:/usr/local/bin:/usr/bin:/bin\nExecStart=/bin/bash -c "bash %s --scheduled >> %s 2>&1"\n' \
+            "$HOME" "$runner" "$log" > "$units/ibis-sweep.service"
+          printf '[Unit]\nDescription=Ibis sweep every few hours\n\n[Timer]\nOnBootSec=15min\nOnUnitActiveSec=3h\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n' \
+            > "$units/ibis-sweep.timer"
+          systemctl --user daemon-reload && systemctl --user enable --now ibis-sweep.timer >/dev/null
+        else
+          systemctl --user daemon-reload
+        fi
+      else
+        { crontab -l 2>/dev/null | grep -v "# $label"
+          $scheduled && echo "17 */3 * * * PATH=\$HOME/.cargo/bin:/usr/local/bin:/usr/bin:/bin nice bash '$runner' --scheduled >> '$log' 2>&1 # $label"
+        } | crontab -
+      fi
       ;;
     windows)
       schtasks //Delete //F //TN IbisSweep >/dev/null 2>&1
@@ -138,8 +154,9 @@ in_use() { grep -qxF -e "$1" <<<"$cwds" || grep -qF -e "$1/" <<<"$cwds"; }
 # A merged pull request counts only while the tree still holds what merged:
 # a thread that reuses its branch afterwards waits like any other tree.
 finished() {
-  local branch=$1 head=$2 info state day=$((24 * 60))
-  info=$("$gh" pr list --head "$branch" --state all --json state,headRefOid \
+  local branch=$1 head=$2 info='' state day=$((24 * 60))
+  # A detached tree, such as a review checkout, has no pull request.
+  [ -n "$branch" ] && info=$("$gh" pr list --head "$branch" --state all --json state,headRefOid \
     --jq 'if any(.[]; .state == "OPEN") then "OPEN" else "\(.[0].state // "") \(.[0].headRefOid // "")" end' 2>/dev/null)
   state=${info%% *}
   [ "$state" = OPEN ] && return 1
@@ -220,7 +237,7 @@ while IFS= read -r line; do
     'HEAD '*) head=${line#HEAD } ;;
     'branch '*) branch=${line#branch refs/heads/} ;;
     locked*) locked=${line#locked}; locked=${locked:-locked} ;;
-    '') [ -n "$branch" ] && sweep "$path" "$head" "$branch" "$locked"; path='' head='' branch='' locked='' ;;
+    '') [ -n "$head" ] && sweep "$path" "$head" "$branch" "$locked"; path='' head='' branch='' locked='' ;;
   esac
 done < <(git worktree list --porcelain; echo)
 $dry || git worktree prune
