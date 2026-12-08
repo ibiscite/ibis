@@ -9,7 +9,7 @@
   <p class="margin"><span class="key">@find</span></p>
   <div class="text"><h2 id="find-h">Find any reference</h2>
     <p class="lede">One search box for the library you already have.</p>
-    <figure class="shot clip"><video muted playsinline preload="metadata" poster="/shots/clip-find-light.webp" width="1376" height="830" aria-label="Screen recording: finding Watson and Crick’s 1953 paper in Ibis by author, then by journal and year, then by a pasted DOI, and finding Vaswani et al. despite a typo."><source src="/shots/clip-find-light.mp4" type="video/mp4"></video><figcaption>Find a source by author, journal and year, a pasted DOI, or even with a typo.</figcaption></figure>
+    <figure class="shot story clip" data-story="find"><div class="story-frame">{{story-find}}</div><figcaption>Find a source by author, journal and year, a pasted DOI, or even with a typo.</figcaption></figure>
     <ul class="list">
       <li><h3>Your own library</h3><p>A BibTeX, BibLaTeX, CSL-JSON, RIS, EndNote XML or CSV file, a folder of PDFs, or Zotero 7 to 10, open or closed. Zotero and Better BibTeX make Ibis better, but neither is needed.</p></li>
       <li><h3>Search that forgives</h3><p>Type any part of a title, author, journal, year, citation key, DOI or other identifier. Results rank as you type, and your Zotero and group libraries search together.</p></li>
@@ -23,7 +23,7 @@
   <p class="margin"><span class="key">@cite</span></p>
   <div class="text"><h2 id="cite-h">Shape the citation</h2>
     <p class="lede">Keys for LaTeX and Markdown, formatted text for everything else.</p>
-    <figure class="shot clip"><video muted playsinline preload="metadata" poster="/shots/clip-shorthand-light.webp" width="1376" height="1000" aria-label="Screen recording: typing “see wats 737” in Ibis, which previews (see Watson &amp; Crick, 1953, p. 737), then adding Franklin and Gosling to the same citation."><source src="/shots/clip-shorthand-light.mp4" type="video/mp4"></video><figcaption>Type a signal and a page with your search, or add several sources to one citation.</figcaption></figure>
+    <figure class="shot story clip" data-story="shorthand"><div class="story-frame">{{story-shorthand}}</div><figcaption>Type a signal and a page with your search, or add several sources to one citation.</figcaption></figure>
     <ul class="list">
       <li><h3>Every common format</h3><p>Citation keys for Pandoc, BibLaTeX, natbib, Typst, org-cite and MyST. Formatted citations and bibliography entries in APA, Chicago, Harvard, MLA, IEEE and other bundled styles, or a <code>.csl</code> style of your own, in the language you choose.</p></li>
       <li><h3>Several sources, one citation</h3><p>Combine references, add pages, chapters or timestamps, put words before or after, or move the author into the sentence.</p></li>
@@ -67,8 +67,8 @@
   <p class="margin"><span class="key">@check</span></p>
   <div class="text"><h2 id="check-h">Add and check sources</h2>
     <p class="lede">Online help when you ask for it. Each service is off until you turn it on.</p>
-    <figure class="shot clip"><video muted playsinline preload="metadata" poster="/shots/clip-retracted-light.webp" width="1376" height="830" aria-label="Screen recording: Ibis flags a retracted paper in the search results before it is cited."><source src="/shots/clip-retracted-light.mp4" type="video/mp4"></video><figcaption>A retracted paper is flagged before you cite it.</figcaption></figure>
-    <figure class="shot clip"><video data-themes="light" muted playsinline preload="metadata" poster="/shots/clip-add-doi-light.webp" width="1376" height="830" aria-label="Screen recording: pasting a DOI in Ibis to add a new source, then saving it to Zotero or a .bib file."><source src="/shots/clip-add-doi-light.mp4" type="video/mp4"></video><figcaption>Paste a DOI to add a source you don't have yet, then save it to Zotero or your .bib file.</figcaption></figure>
+    <figure class="shot story clip" data-story="retracted"><div class="story-frame">{{story-retracted}}</div><figcaption>A retracted paper is flagged before you cite it.</figcaption></figure>
+    <figure class="shot story clip" data-story="add-doi"><div class="story-frame">{{story-add-doi}}</div><figcaption>Paste a DOI to add a source you don't have yet, then save it to Zotero or your .bib file.</figcaption></figure>
     <ul class="list">
       <li><h3>Add by identifier</h3><p>Type a DOI, PubMed ID, arXiv ID, ISBN or title. Ibis looks it up with Crossref, PubMed, arXiv, Open Library or OpenAlex, then adds it to Zotero or your <code>.bib</code>.</p></li>
       <li><h3>Retracted and dead sources</h3><p>Ibis flags a retracted work or a dead link right in the search results, and can find an archived copy on the Wayback Machine.</p></li>
@@ -92,6 +92,7 @@
   <p class="margin"><span class="key">@ai</span></p>
   <div class="text"><h2 id="ai-h">AI apps, on your terms</h2>
     <p class="lede">Claude, ChatGPT, Codex, Cursor and VS Code can search and cite from your library.</p>
+    <figure class="shot story clip" data-story="ai"><div class="story-frame">{{story-ai}}</div><figcaption>An example chat, the same in any AI app: it asks Ibis to search and cite, and the answer quotes your own record.</figcaption></figure>
     <ul class="list">
       <li><h3>Add, never change</h3><p>An AI app can add references but never edit or delete one. A verified reference goes straight in, labelled Added by AI, with Undo. Ibis asks you before adding anything it can’t verify.</p></li>
       <li><h3>You choose what it sees</h3><p>Turn each app’s access on or off in Settings. PDF text needs your yes for each library. <a href="/cli/#agents">Connect an AI app</a></p></li>
