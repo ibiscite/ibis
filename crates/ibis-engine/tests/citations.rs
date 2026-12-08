@@ -241,7 +241,10 @@ fn golden_cases_have_the_same_preview_and_commit_through_the_session_api() {
                 .unwrap();
             let guard = checked.check(&engine).unwrap();
             assert_eq!(guard.content().text, expected.text);
-            assert_eq!(guard.content().html, expected.html.as_deref());
+            assert_eq!(
+                guard.content(),
+                expected.copy_content(case.request.items.len()).unwrap()
+            );
             covered += 1;
         }
     }

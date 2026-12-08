@@ -1196,10 +1196,6 @@ pub struct CheckedContent<'a> {
 impl CheckedContent<'_> {
     pub fn content(&self) -> ClipboardContent<'_> {
         let result = &self.checked.result;
-        ClipboardContent {
-            text: &result.text,
-            html: result.html.as_deref(),
-            rtf: result.rtf.as_deref(),
-        }
+        ClipboardContent::new(&result.text, result.html.as_deref(), result.rtf.as_deref())
     }
 }
