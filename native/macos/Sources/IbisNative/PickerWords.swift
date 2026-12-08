@@ -163,6 +163,8 @@ enum PickerWord {
     case readerMatch
     case readerNextMatch
     case readerNoMatches
+    case readerOpenInZotero
+    case readerOpenInZoteroTip
     case readerPage
     case readerPageOf
     case readerPageThumbnails
@@ -993,6 +995,8 @@ enum PickerWords {
             .readerMatch: "{IBIS_VALUE} of {IBIS_VALUE_2}",
             .readerNextMatch: "Next Match",
             .readerNoMatches: "No matches",
+            .readerOpenInZotero: "Open in Zotero",
+            .readerOpenInZoteroTip: "Open this page in Zotero",
             .readerPage: "Page",
             .readerPageOf: "PDF page {IBIS_VALUE} of {IBIS_VALUE_2}",
             .readerPageThumbnails: "Page thumbnails",
