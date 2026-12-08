@@ -670,5 +670,17 @@ mod tests {
             offered, expected,
             "the Language row offers the system and every language"
         );
+        for (option, language) in ibis_core::contract::settings::InterfaceLanguage::OPTIONS[1..]
+            .iter()
+            .zip(Language::ALL)
+        {
+            assert_eq!(option.label, format!("{}{}", parity::OWN_NAME, language.tag()));
+            assert_eq!(
+                say(Language::English, option.label, &[]),
+                language.name(),
+                "{} is named in its own language",
+                language.tag()
+            );
+        }
     }
 }

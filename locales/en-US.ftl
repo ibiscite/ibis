@@ -3531,7 +3531,6 @@ settings-accent-line = Choose the picker’s accent colour.
 settings-accent-ibis = Ibis
 settings-interface-language = Interface language
 settings-interface-language-line = Choose the language of Ibis’s menus and messages.
-settings-language-english = English
 settings-bibliography-format = Bibliography format
 settings-bibliography-format-line = Choose how Ibis copies bibliography entries from the picker.
 settings-bibliography-rich-text = Rich Text
@@ -3790,3 +3789,8 @@ obsidian-open-reference-note = Open reference note
 obsidian-show-references = Show references in this note
 obsidian-edit-citation = Edit citation
 obsidian-open-note-for = Open note for { $key }
+
+## Each language's name in that language, for Settings' Language menu.
+## Translations leave these out, so every reader finds their own language.
+
+language-name-en-US = English

@@ -12,6 +12,10 @@ use std::collections::{BTreeMap, BTreeSet};
 /// CLDR's plural category names, as Fluent variant keys spell them.
 const CATEGORIES: [&str; 6] = ["zero", "one", "two", "few", "many", "other"];
 
+/// Messages only English carries: each language's name in that language,
+/// which Settings shows in every language, so a reader finds their own.
+pub const OWN_NAME: &str = "language-name-";
+
 /// Attributes only English carries: what to do at a terminal or as an agent.
 const ENGLISH_ONLY: [&str; 4] = ["cli", "agent", "cli-form", "cli-options"];
 
@@ -191,6 +195,10 @@ pub fn problems(english: &str, translation: &str, tag: &str) -> Vec<String> {
             found.push(format!("{id}: English has no such message"));
             continue;
         };
+        if id.starts_with(OWN_NAME) {
+            found.push(format!("{id}: a language keeps its own name in every language"));
+            continue;
+        }
         for attribute in &facts.attributes {
             if ENGLISH_ONLY.contains(&attribute.as_str()) {
                 found.push(format!("{id}: .{attribute} is English's alone"));
@@ -240,6 +248,7 @@ open = Open { -brand }
     .app = Choose a library.
     .cli = See: ibis --help
 quit = Quit { $name }
+language-name-fr = Français
 ";
 
     #[test]
@@ -275,12 +284,14 @@ open = Öffnen { -name }
     .cli = Siehe: ibis --help
 extra = Nicht in Englisch
 quit = Beenden
+language-name-fr = Französisch
 ";
         assert_eq!(
             problems(ENGLISH, german, "de"),
             [
                 "extra: English has no such message",
                 "kept: English has no $total",
+                "language-name-fr: a language keeps its own name in every language",
                 "open: .cli is English's alone",
                 "open: .app is missing",
                 "open: refers to -name, which English lacks",

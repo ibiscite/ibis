@@ -122,7 +122,7 @@ internal static partial class SettingsDeclaration {
                                 "system",
                                 [
                                     new SettingsOption("system", "look-system"),
-                                    new SettingsOption("en-US", "settings-language-english")
+                                    new SettingsOption("en-US", "language-name-en-US")
                                 ],
                                 SettingsChoiceStyle.Menu
                             ),
@@ -2412,6 +2412,7 @@ internal static partial class SettingsDeclaration {
             ["import-preflight-choose"] = "Choose Import File",
             ["import-preflight-help"] = "See which entries Ibis can import from a BibTeX, RIS or EndNote XML file.",
             ["import-preflight-title"] = "Check Import File",
+            ["language-name-en-US"] = "English",
             ["look-appearance"] = "Appearance",
             ["look-appearance-description"] = "Follow the system, or choose Light or Dark for Ibis.",
             ["look-dark"] = "Dark",
@@ -2554,7 +2555,6 @@ internal static partial class SettingsDeclaration {
             ["settings-keys-navigation"] = "Navigation",
             ["settings-keys-opening"] = "Opening Ibis",
             ["settings-keys-view"] = "View",
-            ["settings-language-english"] = "English",
             ["settings-learn-search"] = "Learn from what I cite",
             ["settings-learn-search-line"] = "Use citations on this computer to order equally relevant search results.",
             ["settings-libraries"] = "Libraries",

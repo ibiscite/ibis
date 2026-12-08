@@ -467,7 +467,7 @@ declared_choice! {
 declared_choice! {
     InterfaceLanguage, default System,
     System => ("system", "look-system"),
-    English => ("en-US", "settings-language-english"),
+    English => ("en-US", "language-name-en-US"),
 }
 
 declared_choice! {
