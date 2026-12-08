@@ -2,16 +2,16 @@
 IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
 --><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
   <channel>
-    <title>Ibis Nightly</title>
+    <title>Ibis</title>
     <item>
-      <title>Ibis Nightly 0.3.14-nightly.20261207183631</title>
-      <sparkle:version>20261207183631</sparkle:version>
-      <sparkle:shortVersionString>0.3.14-nightly.20261207183631</sparkle:shortVersionString>
+      <title>Ibis 0.3.14-nightly.20261208184802</title>
+      <sparkle:version>20261208184802</sparkle:version>
+      <sparkle:shortVersionString>0.3.14-nightly.20261208184802</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>26.0.0</sparkle:minimumSystemVersion>
-      <enclosure url="https://github.com/ibiscite/ibis/releases/download/nightly/Ibis-macOS-Apple-silicon-20261207183631-23c6c561db504dbc.app.tar.gz" length="27973321" type="application/octet-stream" sparkle:edSignature="RppzvUcWGmJudMF540cajoiSl3qqoaNb8ljfFzmnTZk4SGB+PhTXyvLjsDDsgoT4BpZVC135OdiNjgx3XVKIAw=="></enclosure>
+      <enclosure url="https://github.com/ibiscite/ibis/releases/download/nightly-20261208184802/Ibis-macOS-Apple-silicon.app.tar.gz" length="28754333" type="application/octet-stream" sparkle:edSignature="CnJ0l/OMNrQ/gra5zIXne1yQkInEeIvCa5GneRdOvFuXYFV3plioH92yjLiOEGGaI+QCx3Eyj3AoBarPxSgJCg=="></enclosure>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: +iAO3G4BwbhmX/k1aQkSGrhLN0TjCauGr0Z0Br5NTlgD6Q0VtPwCNZD27hdq+6B1sOtEaEQYquPV8ISOtv/WAQ==
-length: 1076
+edSignature: 6wI4q03SwIlDNeHt7x1AEv9vEC90ShAL82WZwRAgRihRAgug/bQzzmMdiC3F+SGy7zD8Eed5btTyaziHM73iDA==
+length: 1043
 -->
