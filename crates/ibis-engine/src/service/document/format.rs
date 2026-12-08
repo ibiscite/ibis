@@ -252,7 +252,24 @@ impl Engine {
             cancel,
         )?;
         let formatted = match answer {
-            ibis_csl::DocumentAnswer::Formatted(formatted) => formatted,
+            ibis_csl::DocumentAnswer::Formatted(formatted) if formatted.unprinted_locators.is_empty() => formatted,
+            ibis_csl::DocumentAnswer::Formatted(formatted) => {
+                let issues = formatted
+                    .unprinted_locators
+                    .into_iter()
+                    .map(|index| {
+                        let &(citation, item) = places.get(index).ok_or_else(|| error(ErrorCode::Internal))?;
+                        let cited = &scanned.citations[citation];
+                        Ok(FormatIssue {
+                            place: cited.place.clone(),
+                            issue: Issue::LocatorNotPrinted {
+                                key: cited.cites[item].key.clone(),
+                            },
+                        })
+                    })
+                    .collect::<Result<_, EngineError>>()?;
+                return refused(FormatRefusal::Markers(issues));
+            }
             ibis_csl::DocumentAnswer::Refused(refused_items) if refused_items.is_empty() => {
                 return refused(FormatRefusal::StyleCannotWrite);
             }
@@ -271,22 +288,6 @@ impl Engine {
                         })
                     })
                     .collect();
-                return refused(FormatRefusal::Markers(issues));
-            }
-            ibis_csl::DocumentAnswer::UnprintedLocators(indices) => {
-                let issues = indices
-                    .into_iter()
-                    .map(|index| {
-                        let &(citation, item) = places.get(index).ok_or_else(|| error(ErrorCode::Internal))?;
-                        let cited = &scanned.citations[citation];
-                        Ok(FormatIssue {
-                            place: cited.place.clone(),
-                            issue: Issue::LocatorNotPrinted {
-                                key: cited.cites[item].key.clone(),
-                            },
-                        })
-                    })
-                    .collect::<Result<_, EngineError>>()?;
                 return refused(FormatRefusal::Markers(issues));
             }
         };
@@ -366,7 +367,7 @@ pub(super) fn office_request(style: &str, locale: Option<&str>, items: Vec<Citat
     }
 }
 
-fn affix(text: &str, scan: bool) -> Result<RichText, EngineError> {
+pub(super) fn affix(text: &str, scan: bool) -> Result<RichText, EngineError> {
     if scan {
         return ibis_core::syntax::scannable::affix_runs(text)
             .ok_or_else(|| EngineError::citation(CitationError::InvalidRichText));

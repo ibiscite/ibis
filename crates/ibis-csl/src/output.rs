@@ -169,12 +169,12 @@ pub(crate) enum Formatted {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DocumentAnswer {
+    /// Every citation written; `unprinted_locators` names the items whose
+    /// locator made no contribution to theirs.
     Formatted(DocumentCitations),
     /// The items the style cannot cite, by their place in the request; none
     /// named when the style cannot write the document's citations as a whole.
     Refused(Vec<(usize, CitationError)>),
-    /// Request items whose locator made no contribution to the citation.
-    UnprintedLocators(Vec<usize>),
 }
 
 pub(crate) fn refused_formatted(input: &Prepared, error: CitationError) -> Formatted {
@@ -201,6 +201,7 @@ enum DocumentOutputs {
     Rendered {
         citations: Vec<String>,
         entries: Vec<String>,
+        entry_items: Vec<i64>,
         hanging_indent: bool,
         unprinted_locators: Vec<usize>,
     },
@@ -213,6 +214,7 @@ pub(crate) fn document(json: &str, items: usize) -> Result<DocumentAnswer, Forma
     let DocumentOutputs::Rendered {
         citations,
         entries,
+        entry_items,
         hanging_indent,
         unprinted_locators,
     } = output
@@ -222,9 +224,16 @@ pub(crate) fn document(json: &str, items: usize) -> Result<DocumentAnswer, Forma
     if unprinted_locators.iter().any(|&index| index >= items) {
         return Err(FormatError::Runtime);
     }
-    if !unprinted_locators.is_empty() {
-        return Ok(DocumentAnswer::UnprintedLocators(unprinted_locators));
-    }
+    // The processor names each entry's reference, unless the style left one
+    // out of the list; then no entry is named rather than one named wrongly.
+    let entry_items = if entry_items.len() == entries.len() {
+        entry_items
+            .into_iter()
+            .map(|index| usize::try_from(index).ok().filter(|&index| index < items))
+            .collect()
+    } else {
+        vec![None; entries.len()]
+    };
     let citations = citations
         .iter()
         .map(|html| {
@@ -290,7 +299,9 @@ pub(crate) fn document(json: &str, items: usize) -> Result<DocumentAnswer, Forma
     Ok(DocumentAnswer::Formatted(DocumentCitations {
         citations,
         entries,
+        entry_items,
         hanging_indent,
+        unprinted_locators,
     }))
 }
 
