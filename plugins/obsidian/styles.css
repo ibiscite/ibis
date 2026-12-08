@@ -240,6 +240,15 @@
   font-size: var(--font-ui-small);
 }
 
+/* A reference note's Cited in: the notes citing it, as Backlinks lists them. */
+.ibis-cited-in {
+  margin-top: var(--size-4-4);
+}
+
+.ibis-cited-in .tree-item-self {
+  padding-inline-start: var(--size-4-2);
+}
+
 .ibis-reference.is-missing > div {
   color: var(--text-error);
 }

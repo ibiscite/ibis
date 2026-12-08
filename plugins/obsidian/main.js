@@ -5,7 +5,7 @@
 // Obsidian loads as it is, with no build step and no dependencies.
 "use strict";
 
-const { EditorSuggest, HoverPopover, ItemView, MarkdownRenderChild, MarkdownView, Modal, Notice, Plugin, PluginSettingTab, Setting, SuggestModal, TFile, normalizePath, setIcon } = require("obsidian");
+const { EditorSuggest, HoverPopover, ItemView, Keymap, MarkdownRenderChild, MarkdownView, Modal, Notice, Plugin, PluginSettingTab, Setting, SuggestModal, TFile, normalizePath, setIcon } = require("obsidian");
 const { execFile, spawn } = require("child_process");
 const { homedir } = require("os");
 const { join } = require("path");
@@ -21,6 +21,10 @@ const WORDS = {
     "after": "After",
     "afterExample": "emphasis added",
     "authorLeftOut": "author left out",
+    "baseAll": "All references",
+    "baseByType": "By type",
+    "baseKey": "Key",
+    "baseName": "References",
     "before": "Before",
     "beforeExample": "see",
     "cancel": "Cancel",
@@ -34,6 +38,14 @@ const WORDS = {
       },
       "rules": "en-US"
     },
+    "citedIn": {
+      "forms": {
+        "one": "Cited in one note",
+        "other": "Cited in {count} notes"
+      },
+      "rules": "en-US"
+    },
+    "citedInNone": "No note in this vault cites \u2068{key}\u2069 yet.",
     "citesNothing": "Ibis: this note cites nothing in your libraries yet.",
     "citesNothingYet": "This note cites nothing yet.",
     "command": "ibis command",
@@ -90,9 +102,11 @@ const WORDS = {
     "noteUnreadable": "Ibis could not read this note’s citations: \u2068{reason}\u2069",
     "onlineOff": "Ibis: looking up references online is off. Turn on Online actions in Ibis › Settings › Permissions, then try again.",
     "openANote": "Open a note to see what it cites.",
+    "openBase": "Open base",
     "openNoteFor": "Open note for \u2068{key}\u2069",
     "openNotePlaceholder": "Open the note for a reference: search by author, title, year or key",
     "openReferenceNote": "Open reference note",
+    "openReferencesBase": "Open references base",
     "pageOrPlace": "Page or place",
     "paragraphTooLong": "Ibis: this paragraph is too long to read at once.",
     "paragraphUnreadable": "Ibis could not read this paragraph’s citations.",
@@ -109,6 +123,8 @@ const WORDS = {
     "quoted": "“\u2068{quote}\u2069”",
     "recent": "recent",
     "referenceNotes": "Reference notes",
+    "referencesBase": "References base",
+    "referencesBaseAbout": "A base in the folder above that lists your reference notes by year, with a view grouped by type. Made the first time you open it.",
     "remove": "Remove",
     "render": "Show citations in the style",
     "renderAbout": "In reading view and Live Preview, show each citation as the style prints it in the note, such as (Vale, 2024a, p. 4) or a note’s number. The source shows when the cursor enters it.",
@@ -182,7 +198,10 @@ citekey: {{citekey}}
 title: {{title}}
 authors: {{authors}}
 year: {{year}}
+type: {{type}}
+venue: {{venue}}
 doi: {{doi}}
+added: {{date}}
 ---
 
 # {{title}}
@@ -1746,6 +1765,50 @@ function hover(plugin) {
   });
 }
 
+/**
+ * Which notes cite which keys, for a reference note's Cited in. Read from the
+ * vault the first time it is asked, then kept current as notes change.
+ */
+class Citing {
+  constructor(plugin) {
+    this.plugin = plugin;
+    this.keys = new Map();
+    this.ready = null;
+  }
+
+  /** The notes that cite `key`, by path. */
+  async notes(key) {
+    this.ready ??= this.readAll();
+    await this.ready;
+    return [...this.keys].filter(([, keys]) => keys.includes(key)).map(([path]) => path).sort();
+  }
+
+  async readAll() {
+    for (const file of this.plugin.app.vault.getMarkdownFiles()) await this.read(file);
+  }
+
+  async read(file) {
+    const text = await this.plugin.app.vault.cachedRead(file);
+    const keys = text.includes("@") ? keysIn(text) : [];
+    if (keys.length) this.keys.set(file.path, keys);
+    else this.keys.delete(file.path);
+  }
+
+  changed(file) {
+    if (this.ready && file instanceof TFile && file.extension === "md") this.read(file).catch(() => {});
+  }
+
+  renamed(file, old) {
+    const keys = this.keys.get(old);
+    this.keys.delete(old);
+    if (keys) this.keys.set(file.path, keys);
+  }
+
+  deleted(file) {
+    this.keys.delete(file.path);
+  }
+}
+
 /** The side panel listing what the note being written cites. */
 class ReferencesView extends ItemView {
   constructor(leaf, plugin) {
@@ -1823,7 +1886,9 @@ class ReferencesView extends ItemView {
     if (!note.editor.getValue().includes(`\`\`\`${BLOCK}`)) {
       button("list-restart", word("insertLiveList"), () => this.plugin.note?.editor?.replaceSelection(`\`\`\`${BLOCK}\n\`\`\`\n`));
     }
-    el.createDiv({ cls: "ibis-panel-summary", text: summary });
+    // A reference note that cites nothing shows only who cites it.
+    const reference = note.file && this.app.metadataCache.getFileCache(note.file)?.frontmatter?.citekey;
+    if (answer.rows.length || !reference) el.createDiv({ cls: "ibis-panel-summary", text: summary });
     // Keys no library has come first: they are what needs doing.
     for (const row of answer.rows) {
       if (row.status !== "not-found") continue;
@@ -1850,6 +1915,22 @@ class ReferencesView extends ItemView {
       this.links(item.createEl("small", { cls: "ibis-links" }), row, false);
     }
     if (!answer.complete) el.createEl("small", { text: word("partlyRead") });
+    await this.citedIn(el, note.file, asked);
+  }
+
+  /** For a reference note, the notes in the vault that cite its key. */
+  async citedIn(el, file, asked) {
+    const key = file && this.app.metadataCache.getFileCache(file)?.frontmatter?.citekey;
+    if (typeof key !== "string" || !key) return;
+    const paths = (await this.plugin.citing.notes(key)).filter((path) => path !== file.path);
+    if (asked !== this.asked) return;
+    const section = el.createDiv({ cls: "ibis-cited-in" });
+    section.createDiv({ cls: "ibis-panel-summary", text: paths.length ? word("citedIn", { count: paths.length }) : word("citedInNone", { key: `@${key}` }) });
+    for (const path of paths) {
+      const link = section.createDiv({ cls: "tree-item-self is-clickable ibis-cited-in-note" });
+      link.createDiv({ cls: "tree-item-inner", text: path.replace(/\.md$/, "") });
+      link.addEventListener("click", (event) => this.app.workspace.openLinkText(path, file.path, Keymap.isModEvent(event)));
+    }
   }
 
   /** A reference's note, Zotero and the lines citing it, as links. */
@@ -1893,7 +1974,7 @@ class ReferencesView extends ItemView {
 }
 
 // What Settings says a template may name; `byline` is for Ibis's own.
-const TEMPLATE_FIELDS = ["citekey", "title", "authors", "year", "container", "publisher", "doi", "url", "abstract", "type", "date"];
+const TEMPLATE_FIELDS = ["citekey", "title", "authors", "year", "venue", "container", "publisher", "doi", "url", "abstract", "type", "date"];
 
 /** What a template may name, from a record's CSL. */
 function fields(key, csl) {
@@ -1903,8 +1984,9 @@ function fields(key, csl) {
     citekey: key,
     title: csl.title || "",
     authors: people,
-    year: year ? String(year) : "",
+    year: Number(year) || "",
     byline: byline(csl),
+    venue: csl["container-title"] || csl.publisher || "",
     container: csl["container-title"] ? ` · ${csl["container-title"]}` : csl.publisher ? ` · ${csl.publisher}` : "",
     publisher: csl.publisher || "",
     doi: csl.DOI || "",
@@ -1922,15 +2004,18 @@ function citedSummary(cited, missing) {
 
 /**
  * A template filled in: `{{name}}` becomes the record's value. In the front
- * matter each value is written as a quoted YAML value; in the text, as the
- * library has it. An unknown name is left as it is.
+ * matter each value is written as a typed YAML value, so Bases can sort and
+ * filter on it: a list for authors, a number for the year, a date for
+ * `{{date}}`, a quoted string otherwise, and nothing for a missing value. In
+ * the text, values are written as the library has them. An unknown name is
+ * left as it is.
  */
 function fill(template, values) {
   const head = /^---\r?\n[\s\S]*?\r?\n---(\r?\n|$)/.exec(template);
-  const swap = (text, quoted) => text.replace(/\{\{\s*([a-z]+)\s*\}\}/g, (whole, name) => {
+  const swap = (text, typed) => text.replace(/\{\{\s*([a-z]+)\s*\}\}/g, (whole, name) => {
     if (!(name in values)) return whole;
     const value = values[name];
-    if (quoted) return JSON.stringify(value);
+    if (typed) return value === "" ? "" : name === "date" || typeof value === "number" ? String(value) : JSON.stringify(value);
     return Array.isArray(value) ? value.join(", ") : value;
   });
   if (!head) return swap(template, false);
@@ -1961,6 +2046,60 @@ async function openNote(plugin, key, csl) {
   }
   if (!(file instanceof TFile)) return new Notice(word("folderNotNote", { path }));
   await workspace.getLeaf(false).openFile(file);
+}
+
+/**
+ * A base listing the reference notes in the notes folder, newest first, with
+ * a second view grouped by type. Bases reads the typed properties the
+ * reference note template writes.
+ */
+function referencesBase(folder) {
+  const filters = [folder === "/" ? null : `file.inFolder(${JSON.stringify(folder)})`, 'file.ext == "md"', "citekey"].filter(Boolean);
+  const order = ["file.name", "note.title", "note.authors", "note.year", "note.type", "note.venue"];
+  const view = (name, extra) => [
+    "  - type: table",
+    `    name: ${JSON.stringify(name)}`,
+    ...extra,
+    "    order:",
+    ...order.map((column) => `      - ${column}`),
+    "    sort:",
+    "      - property: note.year",
+    "        direction: DESC",
+    // Long titles and author lists would otherwise push the year off screen.
+    "    columnSize:",
+    "      note.title: 320",
+    "      note.authors: 200",
+  ];
+  return [
+    "filters:",
+    "  and:",
+    ...filters.map((filter) => `    - ${JSON.stringify(filter)}`),
+    "properties:",
+    "  file.name:",
+    `    displayName: ${JSON.stringify(word("baseKey"))}`,
+    "views:",
+    ...view(word("baseAll"), []),
+    ...view(word("baseByType"), ["    groupBy:", "      property: note.type", "      direction: ASC"]),
+    "",
+  ].join("\n");
+}
+
+/** Opens the base of reference notes, making it the first time. */
+async function openReferencesBase(plugin) {
+  const { vault, workspace } = plugin.app;
+  const folder = normalizePath(plugin.settings.notes.trim() || "/");
+  const path = normalizePath(`${folder}/${word("baseName")}.base`);
+  try {
+    let file = vault.getAbstractFileByPath(path);
+    if (!file) {
+      if (folder !== "/" && !vault.getAbstractFileByPath(folder)) await vault.createFolder(folder);
+      file = await vault.create(path, referencesBase(folder));
+    }
+    if (!(file instanceof TFile)) return new Notice(word("folderNotNote", { path }));
+    await workspace.getLeaf(false).openFile(file);
+  } catch (error) {
+    new Notice(error.message);
+  }
 }
 
 /** Searches, then opens the chosen reference's note. */
@@ -2189,6 +2328,12 @@ class IbisSettings extends PluginSettingTab {
             desc: word("templateAbout", { fields: TEMPLATE_FIELDS.map((field) => `{{${field}}}`).join(", ") }),
             render: (setting) => setting.addText((text) => text.setPlaceholder("Templates/Reference.md").setValue(settings.template).onChange(save("template"))),
           },
+          {
+            name: word("referencesBase"),
+            desc: word("referencesBaseAbout"),
+            aliases: ["bases"],
+            render: (setting) => setting.addButton((button) => button.setButtonText(word("openBase")).onClick(() => openReferencesBase(this.plugin))),
+          },
         ],
       },
     ];
@@ -2268,6 +2413,11 @@ class IbisPlugin extends Plugin {
       callback: () => openNoteAtCursor(this),
     });
     this.addCommand({
+      id: "open-references-base",
+      name: word("openReferencesBase"),
+      callback: () => openReferencesBase(this),
+    });
+    this.addCommand({
       id: "quote-from-pdf",
       name: word("quoteFromPdf"),
       editorCallback: (editor) => quoteFromPdf(this, editor),
@@ -2316,6 +2466,11 @@ class IbisPlugin extends Plugin {
         this.refresh(0);
       }
     }));
+    this.citing = new Citing(this);
+    this.registerEvent(this.app.vault.on("modify", (file) => this.citing.changed(file)));
+    this.registerEvent(this.app.vault.on("create", (file) => this.citing.changed(file)));
+    this.registerEvent(this.app.vault.on("rename", (file, old) => this.citing.renamed(file, old)));
+    this.registerEvent(this.app.vault.on("delete", (file) => this.citing.deleted(file)));
     this.registerEvent(this.app.workspace.on("layout-change", () => {
       for (const leaf of this.app.workspace.getLeavesOfType(VIEW)) {
         if (leaf.view instanceof ReferencesView && leaf.view.stale && leaf.view.containerEl.isShown?.() !== false) leaf.view.refresh();
@@ -2447,6 +2602,8 @@ module.exports.onlineProblem = onlineProblem;
 module.exports.cited = cited;
 module.exports.citedSummary = citedSummary;
 module.exports.fill = fill;
+module.exports.Citing = Citing;
+module.exports.referencesBase = referencesBase;
 module.exports.fields = fields;
 module.exports.noteName = noteName;
 module.exports.citationAt = citationAt;

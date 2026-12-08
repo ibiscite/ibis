@@ -256,6 +256,10 @@ pub fn problems(english: &str, translation: &str, tag: &str) -> Vec<String> {
         for reference in &facts.references {
             if !english.contains_key(reference) {
                 found.push(format!("{id}: refers to {reference}, which English lacks"));
+            } else if !translation.contains_key(reference) {
+                // A message falls back whole, so what it refers to must be
+                // in its own language too.
+                found.push(format!("{id}: refers to {reference}, which {tag} lacks"));
             }
         }
         for (variable, keys) in &facts.plurals {
@@ -301,7 +305,7 @@ kept = { $count ->
         assert_eq!(
             problems(
                 ENGLISH,
-                "open = Abrir { -brand }\n    .app = Elija una biblioteca.\n",
+                "-brand = Ibis\nopen = Abrir { -brand }\n    .app = Elija una biblioteca.\n",
                 "es"
             ),
             Vec::<String>::new()
@@ -332,10 +336,13 @@ language-name-fr = Französisch
                 "quit: $name is missing",
             ]
         );
-        let russian = "kept = { $count ->\n    [one] Один.\n   *[other] { $count }.\n}\n";
+        let russian = "kept = { $count ->\n    [one] Один.\n   *[other] { $count }.\n}\nopen = Открыть { -brand }\n    .app = Выберите библиотеку.\n";
         assert_eq!(
             problems(ENGLISH, russian, "ru"),
-            [r#"kept: $count lacks the ru plural forms ["few", "many"]"#]
+            [
+                r#"kept: $count lacks the ru plural forms ["few", "many"]"#,
+                "open: refers to -brand, which ru lacks",
+            ]
         );
     }
 

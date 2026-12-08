@@ -3799,11 +3799,20 @@ obsidian-folder = Folder
 obsidian-folder-about = Where Open reference note keeps one note for each reference, named by its citation key.
 obsidian-template = Template
 obsidian-template-about = A note in this vault to start each reference note from, using any of { $fields }. Leave empty for Ibis’s own.
+obsidian-references-base = References base
+obsidian-references-base-about = A base in the folder above that lists your reference notes by year, with a view grouped by type. Made the first time you open it.
+obsidian-open-base = Open base
 obsidian-insert-citation = Insert citation
 obsidian-edit-citation-at-cursor = Edit citation at cursor
 obsidian-insert-live-list = Insert live reference list
 obsidian-insert-list = Insert reference list
 obsidian-open-reference-note = Open reference note
+obsidian-open-references-base = Open references base
+# The base of reference notes: its file name, its views and the name column.
+obsidian-base-name = References
+obsidian-base-all = All references
+obsidian-base-by-type = By type
+obsidian-base-key = Key
 obsidian-show-references = Show references in this note
 obsidian-edit-citation = Edit citation
 obsidian-open-note-for = Open note for { $key }
@@ -3811,6 +3820,13 @@ obsidian-open-note-for = Open note for { $key }
 obsidian-cited-count = { $count } cited
 # How many of a note's citations are not in the libraries, after the above.
 obsidian-missing-count = { $count } missing
+# A reference note's section in the References view: the notes that cite it.
+obsidian-cited-in =
+    { $count ->
+        [one] Cited in one note
+       *[other] Cited in { $count } notes
+    }
+obsidian-cited-in-none = No note in this vault cites { $key } yet.
 # A picker row for a DOI, arXiv ID or ISBN that no library has.
 obsidian-look-up = Look up { $id } online
 obsidian-look-up-about = Not in your libraries. Ibis shows the entry before adding it.
