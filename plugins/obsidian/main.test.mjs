@@ -30,6 +30,9 @@ const obsidian = {
         workspace: { getActiveViewOfType() { return null; }, on() { return {}; }, getLeavesOfType() { return []; }, iterateAllLeaves() {} },
         metadataCache: { on() { return {}; }, getFileCache() { return null; } },
         vault: { getAbstractFileByPath() { return null; } },
+        local: {},
+        loadLocalStorage(key) { return this.local[key] ?? null; },
+        saveLocalStorage(key, value) { this.local[key] = value; },
       };
     }
     addCommand(c) { this.commands.push(c); }
@@ -65,7 +68,9 @@ after(() => plugins.forEach((plugin) => plugin.onunload()));
 async function modal(data) {
   const plugin = new IbisPlugin();
   plugins.push(plugin);
-  plugin.data = { command: process.env.IBIS, ...data };
+  const { command = process.env.IBIS, ...synced } = data;
+  plugin.app.local["ibis-command"] = command;
+  plugin.data = synced;
   await plugin.onload();
   // A note holding "See ." with the cursor before the full stop.
   const editor = {
@@ -259,10 +264,12 @@ test("typing @ suggests references and writes the key", { skip: !process.env.IBI
   suggest.context = { ...context, editor: { replaceRange(text, from, to) { value = value.slice(0, from.ch) + text + value.slice(to.ch); }, setCursor() {} } };
   suggest.selectSuggestion(found);
   assert.equal(value, "See [-@taylor2026");
-  assert.deepEqual(plugin.settings.recent, ["taylor2026"]);
+  assert.deepEqual(Object.keys(plugin.picks), ["taylor2026"]);
+  assert.equal(plugin.app.local["ibis-picks"].taylor2026.count, 1);
   const lately = await suggest.getSuggestions(suggest.onTrigger({ line: 0, ch: 1 }, line("@")));
   assert.deepEqual(lately.map((item) => item.key), ["taylor2026"]);
-  // A key no library holds any more is left out; the rest keep their order.
+  // A key no library holds any more is left out; the later of two cited once comes first.
+  plugin.picks.taylor2026.last -= 1000;
   await IbisPlugin.remember(plugin, [{ key: "gone2020" }, { key: "dale2025" }]);
   const again = await suggest.getSuggestions(suggest.onTrigger({ line: 0, ch: 1 }, line("@")));
   assert.deepEqual(again.map((item) => item.key), ["dale2025", "taylor2026"]);
@@ -361,4 +368,49 @@ test("a note too long for one reading says so instead of listing part of it", { 
   // The server is still there for the next note.
   const { rows } = await IbisPlugin.cited(plugin, "As [@taylor2026].");
   assert.equal(rows[0].key, "taylor2026");
+});
+
+test("cited references rank by how often and how lately they were cited", () => {
+  const { ranked } = IbisPlugin;
+  const now = Date.UTC(2026, 11, 8);
+  const hour = 3_600_000;
+  const picks = {
+    // Ten citations a month ago weigh 5; three this week weigh 6; one just now weighs 8.
+    old: { count: 10, last: now - 700 * hour },
+    week: { count: 3, last: now - 30 * hour },
+    now: { count: 1, last: now - 1000 },
+    // Two citations today also weigh 8; a tie goes to the later one.
+    today: { count: 2, last: now - 2 * hour },
+    earlier: { count: 2, last: now - 3 * hour },
+  };
+  assert.deepEqual(ranked(picks, now), ["now", "today", "earlier", "week", "old"]);
+});
+
+test("settings keep known keys from data.json and the command on this computer", async () => {
+  const plugin = new IbisPlugin();
+  plugin.data = { file: "a.bib", command: "/elsewhere/ibis", recent: ["x"], trigger: "#", render: "yes" };
+  plugin.app.local["ibis-command"] = "/here/ibis";
+  await plugin.loadSettings();
+  assert.equal(plugin.settings.command, "/here/ibis");
+  assert.equal(plugin.settings.file, "a.bib");
+  assert.equal(plugin.settings.trigger, "@");
+  assert.equal(plugin.settings.render, true);
+  plugin.settings.command = "/new/ibis";
+  await plugin.saveSettings();
+  assert.equal(plugin.app.local["ibis-command"], "/new/ibis");
+  assert.equal("command" in plugin.saved || "recent" in plugin.saved, false);
+});
+
+test("the @ trigger can be [@ or @@ when another plugin answers @", async () => {
+  const { plugin } = await modal({});
+  const [suggest] = plugin.suggests;
+  const line = (text) => ({ getLine: () => text });
+  plugin.settings.trigger = "[@";
+  assert.equal(suggest.onTrigger({ line: 0, ch: 6 }, line("On @tom")), null);
+  assert.equal(suggest.onTrigger({ line: 0, ch: 9 }, line("[x] @tom")), null);
+  assert.equal(suggest.onTrigger({ line: 0, ch: 18 }, line("See [@a, p. 2; @ta")).query, "ta");
+  plugin.settings.trigger = "@@";
+  assert.equal(suggest.onTrigger({ line: 0, ch: 7 }, line("On @tom")), null);
+  const context = suggest.onTrigger({ line: 0, ch: 8 }, line("On @@tay"));
+  assert.deepEqual([context.start.ch, context.query], [3, "tay"]);
 });

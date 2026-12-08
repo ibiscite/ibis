@@ -26,7 +26,9 @@ note alone and asks you to search again.
 
 **Typing `@`** in a note lists matching references as you type, as Zettlr
 does: `[see @vale` then Enter writes `[see @vale2024lanterns`. An `@` alone
-offers those cited lately. Turn it off in the settings.
+offers those you cite most, recent ones first. If another plugin, such as
+Natural Language Dates, also answers `@`, set the trigger to `[@` (only inside
+square brackets) or `@@` (Enter writes a single `@`).
 
 **Ibis: Edit citation at cursor** opens the picker on the citation the cursor
 is in, with each reference, page, signal, words after and author form already
@@ -56,7 +58,7 @@ The first time, Ibis makes it from your template or its own: title, authors,
 year, DOI and abstract. It never changes a note that is already there. The
 panel's **note** link opens the same note.
 
-It needs Obsidian 1.5.7 or later on a desktop and an `ibis` command that
+It needs Obsidian 1.8.7 or later on a desktop and an `ibis` command that
 supports `cite --request --for-app` ([install](../../docs/cli.md#install)). It does not run on Obsidian's phone
 and tablet apps.
 
@@ -71,6 +73,8 @@ then turn on **Ibis** under Settings › Community plugins.
 - **Library files:** a `.bib`, CSL-JSON or RIS file per line. Empty means the
   libraries chosen in the Ibis app.
 - **Zotero:** also search the local Zotero library, open or closed.
+- **Suggest references as you type:** the trigger, `@`, `[@` or `@@`, and a
+  switch to turn suggestions off.
 - **Citation style:** the style citations show in, and the panel's list.
   **Show citations in the style** turns that off.
 - **Reference notes › Folder** and **Template:** where reference
@@ -82,6 +86,11 @@ then turn on **Ibis** under Settings › Community plugins.
 - **ibis command:** the command's full path. Empty uses the Ibis app's own
   on a Mac, then finds it on PATH or where Ibis (`~/.local/bin`) and Homebrew
   put it, since Obsidian opened from the Dock does not see a terminal's PATH.
+
+The command's path and the references you cite most stay on each computer, so
+syncing a vault through Obsidian Sync, iCloud or git does not carry one
+computer's path to another. Every other setting is in the vault's
+`data.json` and syncs with it.
 
 To turn the inserted keys into a document, export with Pandoc and the
 [Ibis filter](../pandoc/README.md), for example through the Pandoc plugin for

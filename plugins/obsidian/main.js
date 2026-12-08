@@ -24,7 +24,13 @@ const COMMANDS = [
 const APP_ID = process.platform === "win32" ? "obsidian.exe" : "md.obsidian";
 // The reference list's style when none is chosen.
 const DEFAULT_STYLE = "apa";
-const DEFAULTS = { command: "", file: "", zotero: false, notes: "References", template: "", recent: [], suggest: true, style: DEFAULT_STYLE, render: true };
+const DEFAULTS = { file: "", zotero: false, notes: "References", template: "", suggest: true, trigger: "@", style: DEFAULT_STYLE, render: true };
+// What starts @ suggestions: any @, an @ inside square brackets, or @@.
+const TRIGGERS = { "@": "@", "[@": "[@ inside brackets", "@@": "@@" };
+// Kept on this computer, not in the synced data.json: the ibis command's path
+// differs from one computer to the next, and so do the references cited there.
+const LOCAL_COMMAND = "ibis-command";
+const LOCAL_PICKS = "ibis-picks";
 // A reference note when no template is chosen. In the front matter Ibis quotes
 // each value, so a title with a colon stays one value.
 const TEMPLATE = `---
@@ -54,6 +60,9 @@ const VIEW = "ibis-references";
 const PAUSE_MS = 80;
 // How many references cited lately an empty search offers.
 const RECENT = 12;
+// How many cited references this computer remembers.
+const PICKS = 200;
+const HOUR = 3_600_000;
 const MOD = process.platform === "darwin" ? "⌘" : "ctrl";
 const UPDATE_IBIS = "Ibis: editing a citation needs a newer ibis command. Update Ibis, then try again.";
 const NOT_INSTALLED =
@@ -361,12 +370,30 @@ function noteLink(key) {
   return `[[${noteName(key)}]]`;
 }
 
-/** Remembers the references just cited, newest first, for an empty search. */
+/** Counts each reference just cited, and when, for an empty search. */
 async function remember(plugin, picks) {
-  const keys = picks.map((pick) => pick.key);
-  plugin.settings.recent = [...new Set([...keys, ...(plugin.settings.recent || [])])].slice(0, RECENT);
+  const now = Date.now();
+  const all = { ...plugin.picks };
+  for (const { key } of picks) all[key] = { count: (all[key]?.count || 0) + 1, last: now };
+  plugin.picks = Object.fromEntries(Object.entries(all).sort((a, b) => b[1].last - a[1].last).slice(0, PICKS));
   plugin.lately = null;
-  await plugin.saveData(plugin.settings);
+  plugin.app.saveLocalStorage(LOCAL_PICKS, plugin.picks);
+}
+
+/**
+ * Cited keys, most used lately first: each citation counts eight times within
+ * the hour, four times within the day, twice within the week, once within
+ * four weeks, and half after that.
+ */
+function ranked(picks, now = Date.now()) {
+  const weight = (last) => {
+    const age = now - last;
+    return age < HOUR ? 8 : age < 24 * HOUR ? 4 : age < 168 * HOUR ? 2 : age < 672 * HOUR ? 1 : 0.5;
+  };
+  const score = ([, pick]) => pick.count * weight(pick.last);
+  return Object.entries(picks || {})
+    .sort((a, b) => score(b) - score(a) || b[1].last - a[1].last)
+    .map(([key]) => key);
 }
 
 /**
@@ -378,7 +405,8 @@ function recent(plugin) {
   if (!plugin.lately) {
     plugin.lately = (async () => {
       const found = [];
-      for (const key of plugin.settings.recent || []) {
+      for (const key of ranked(plugin.picks)) {
+        if (found.length >= RECENT) break;
         const shown = await lookUp(plugin, key, true);
         if (shown) found.push({ ...reference({ item: shown }), recent: true });
       }
@@ -720,9 +748,12 @@ class KeySuggest extends EditorSuggest {
   onTrigger(cursor, editor) {
     if (!this.plugin.settings.suggest) return null;
     const before = editor.getLine(cursor.line).slice(0, cursor.ch);
-    const match = /(^|[\s[;(-])@([^\s@[\];,]*)$/u.exec(before);
+    const trigger = this.plugin.settings.trigger;
+    const match = (trigger === "@@" ? /(^|[\s[;(-])@@([^\s@[\];,]*)$/u : /(^|[\s[;(-])@([^\s@[\];,]*)$/u).exec(before);
     if (!match || inCode(editor, cursor, before)) return null;
     const at = match.index + match[1].length;
+    // With [@, only a citation in square brackets starts suggestions.
+    if (trigger === "[@" && !/\[[^\]]*$/u.test(before.slice(0, at))) return null;
     return { start: { line: cursor.line, ch: at }, end: cursor, query: match[2] };
   }
 
@@ -1416,7 +1447,7 @@ class IbisSettings extends PluginSettingTab {
       settings[key] = value;
       this.plugin.found = null;
       this.plugin.engine.stop();
-      await this.plugin.saveData(settings);
+      await this.plugin.saveSettings();
       this.plugin.restyle();
       this.plugin.refresh(600);
     };
@@ -1431,12 +1462,16 @@ class IbisSettings extends PluginSettingTab {
       .addToggle((toggle) => toggle.setValue(settings.zotero).onChange(save("zotero")));
     new Setting(containerEl)
       .setName("ibis command")
-      .setDesc("Leave empty to use the Ibis app's own, or find it on PATH or where Ibis and Homebrew install it.")
+      .setDesc("Leave empty to use the Ibis app's own, or find it on PATH or where Ibis and Homebrew install it. Kept on this computer only.")
       .addText((text) => text.setPlaceholder("ibis").setValue(settings.command).onChange(save("command")));
     new Setting(containerEl).setName("Citations").setHeading();
     new Setting(containerEl)
-      .setName("Suggest references as you type @")
-      .setDesc("Typing @ in a note lists matching references; Enter writes the citation key.")
+      .setName("Suggest references as you type")
+      .setDesc("Typing the trigger in a note lists matching references, most cited lately first; Enter writes @ and the citation key. Choose [@ or @@ if another plugin also answers @.")
+      .addDropdown((menu) => {
+        for (const [value, label] of Object.entries(TRIGGERS)) menu.addOption(value, label);
+        menu.setValue(settings.trigger).onChange(save("trigger"));
+      })
       .addToggle((toggle) => toggle.setValue(settings.suggest).onChange(save("suggest")));
     const style = new Setting(containerEl)
       .setName("Citation style")
@@ -1473,7 +1508,7 @@ class IbisSettings extends PluginSettingTab {
 
 class IbisPlugin extends Plugin {
   async onload() {
-    this.settings = Object.assign({}, DEFAULTS, await this.loadData());
+    await this.loadSettings();
     this.found = null;
     this.engine = new Engine(this);
     this.addCommand({
@@ -1584,6 +1619,29 @@ class IbisPlugin extends Plugin {
     await this.app.workspace.revealLeaf(leaf);
   }
 
+  /** Synced settings from data.json, known keys only; the rest from this computer. */
+  async loadSettings() {
+    const data = (await this.loadData()) || {};
+    this.settings = Object.fromEntries(Object.entries(DEFAULTS).map(([key, value]) => [key, typeof data[key] === typeof value ? data[key] : value]));
+    if (!(this.settings.trigger in TRIGGERS)) this.settings.trigger = DEFAULTS.trigger;
+    this.settings.command = this.app.loadLocalStorage(LOCAL_COMMAND) || "";
+    this.picks = this.app.loadLocalStorage(LOCAL_PICKS) || {};
+  }
+
+  async saveSettings() {
+    const { command, ...synced } = this.settings;
+    this.app.saveLocalStorage(LOCAL_COMMAND, command || null);
+    await this.saveData(synced);
+  }
+
+  /** Another device changed data.json through sync. */
+  async onExternalSettingsChange() {
+    await this.loadSettings();
+    this.found = null;
+    this.engine.stop();
+    this.restyle();
+  }
+
   onunload() {
     clearTimeout(this.waiting);
     this.engine.stop();
@@ -1604,3 +1662,4 @@ module.exports.bibliography = bibliography;
 module.exports.markdown = markdown;
 module.exports.written = written;
 module.exports.noteStyle = noteStyle;
+module.exports.ranked = ranked;
