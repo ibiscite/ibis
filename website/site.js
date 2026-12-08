@@ -340,11 +340,49 @@ function shorthand() {
   render();
   schedule(begin, 3000);
 }
+// Clips play once when half visible, rest on the last frame, and offer a replay. Reduced motion never autoplays.
+function clips() {
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  const PLAY = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9.5-5.5z"/></svg>';
+  for (const figure of document.querySelectorAll("figure.clip")) {
+    const video = figure.querySelector("video"); if (!video) continue;
+    const button = document.createElement("button"); button.type = "button"; button.className = "clip-play"; button.innerHTML = PLAY;
+    const label = () => { const text = ["ready", "idle"].includes(figure.dataset.state) ? "Play" : "Play again"; button.setAttribute("aria-label", text); button.title = text; };
+    let started = false, visible = false;
+    const run = () => { started = true; figure.dataset.state = "playing"; label(); video.play()?.catch(() => { /* Blocked or unavailable: leave the poster. */ }); };
+    const restart = () => { video.currentTime = 0; run(); };
+    button.addEventListener("click", () => { restart(); });
+    video.addEventListener("ended", () => { figure.dataset.state = "ended"; label(); });
+    figure.append(button);
+    figure.dataset.state = still.matches ? "ready" : "idle"; label();
+    still.addEventListener?.("change", () => { if (!started) { figure.dataset.state = still.matches ? "ready" : "idle"; label(); } });
+    // Each clip is recorded in light and dark; follow the page's appearance.
+    const theme = () => {
+      const root = document.documentElement, mode = root.dataset.theme === "dark" || (!root.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light";
+      const swap = url => url.replace(/-(light|dark)\.(webp|webm|mp4)$/, `-${mode}.$2`);
+      if (video.dataset.themes === "light" || swap(video.poster) === video.poster) return;
+      video.poster = swap(video.poster);
+      for (const source of video.querySelectorAll("source")) source.src = swap(source.src);
+      video.load(); started = false; figure.dataset.state = still.matches ? "ready" : "idle"; label();
+      if (visible && !still.matches) run();
+    };
+    theme();
+    matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", theme);
+    new MutationObserver(theme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    if (!("IntersectionObserver" in window)) { figure.dataset.state = "ready"; label(); continue; }
+    new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting && entry.intersectionRatio >= .5;
+      if (!entry.isIntersecting) { if (!video.paused) video.pause(); return; }
+      if (still.matches || figure.dataset.state === "ended") return;
+      if (visible && video.paused && (!started || figure.dataset.state === "playing")) run();
+    }, { threshold: [0, .5] }).observe(video);
+  }
+}
 // A link from another page lands on its section at once; smooth scrolling is only for moves within the page.
 globalThis.addEventListener?.("load", () => requestAnimationFrame(() => document.documentElement.classList.add("smooth")));
 document.addEventListener("DOMContentLoaded", () => {
   if (!document.querySelector(".index nav")) return; // Plain pages such as 404 need only the appearance applied above.
-  focusRings(); appearance(); platforms(); keyboardHelp(); outboundLinks(); navigation(); share(); chips(); writingApps(); agentApps(); copyButtons(); shorthand();
+  focusRings(); appearance(); platforms(); keyboardHelp(); outboundLinks(); navigation(); share(); chips(); writingApps(); agentApps(); copyButtons(); shorthand(); clips();
   console.info("Curious how this page works? Ibis is open source: https://github.com/ibiscite/ibis");
   let lastMove = performance.now();
   const markMove = () => { lastMove = performance.now(); };
