@@ -1112,22 +1112,36 @@ pub(crate) fn change_settings(
     } else if !allowed {
         crate::catalogue::say(None, "ai-apps-action-unavailable", &[])
     } else {
-        let change = match request.operation {
-            SettingsAiOperation::Connect => app.connect(home, true, false, true),
-            SettingsAiOperation::Remove => app.disconnect(home, true, false),
-        };
-        if matches!(
-            change.outcome,
-            Outcome::Connected | Outcome::Replaced | Outcome::Removed
-        ) {
+        let record = |connected| {
             crate::settings::agent_access::note_connection(
                 settings_path,
                 app.id,
-                change.outcome != Outcome::Removed,
+                connected,
                 ibis_core::contract::settings::SettingsGrantActor::Settings,
-            )?;
-        }
+            )
+        };
+        // Ibis's own record changes on the side that never grants more than
+        // the app has: grants go before a removal and come after a
+        // connection. A connection made but not recorded is said, not hidden.
+        let change = match request.operation {
+            SettingsAiOperation::Remove if record(false).is_err() => None,
+            SettingsAiOperation::Remove => Some(app.disconnect(home, true, false)),
+            SettingsAiOperation::Connect => Some(app.connect(home, true, false, true)),
+        };
+        let unrecorded = change
+            .as_ref()
+            .is_some_and(|change| matches!(change.outcome, Outcome::Connected | Outcome::Replaced))
+            && record(true).is_err();
+        let Some(change) = change else {
+            return Ok(SettingsAiResult {
+                outcome: Some(crate::catalogue::say(None, "ai-apps-unrecorded", &[("app", app.name)])),
+                ..settings(home)
+            });
+        };
         match change.outcome {
+            Outcome::Connected | Outcome::Replaced if unrecorded => {
+                crate::catalogue::say(None, "ai-apps-connected-unrecorded", &[("app", app.name)])
+            }
             Outcome::Connected | Outcome::Replaced => {
                 crate::catalogue::say(None, "ai-apps-connected-outcome", &[("app", app.name)])
             }

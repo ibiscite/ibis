@@ -708,3 +708,37 @@ fn a_lost_claude_code_entry_is_kept_in_a_private_copy_named_in_settings() {
         }
     }
 }
+
+/// Ibis's own settings can't be written here: their folder is a file.
+#[test]
+fn settings_says_when_ibis_cannot_record_a_change_and_never_hides_one_it_made() {
+    let home = AgentHome::new().unwrap();
+    let blocked = home.root.join("invented-file");
+    fs::write(&blocked, "").unwrap();
+    let settings_path = blocked.join("settings.json");
+    let config = home.root.join(".cursor").join("mcp.json");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fn cursor(result: &SettingsAiResult) -> &SettingsAiApp {
+        result.apps.iter().find(|app| app.id == "cursor").unwrap()
+    }
+    let say = |id| crate::catalogue::say(None, id, &[("app", "Cursor")]);
+
+    let request = cursor(&settings(&home)).action.as_ref().unwrap().request.clone();
+    assert!(request.operation == SettingsAiOperation::Connect);
+    let connected = change_settings(&home, &settings_path, request).expect("the connection was made");
+    assert_eq!(
+        connected.outcome.as_deref(),
+        Some(say("ai-apps-connected-unrecorded").as_str())
+    );
+    assert!(cursor(&connected).connected);
+    let written = fs::read_to_string(&config).unwrap();
+    assert!(written.contains("\"cursor\""), "{written}");
+
+    // Grants are revoked before removal, so a removal waits for the record.
+    let request = cursor(&connected).action.as_ref().unwrap().request.clone();
+    assert!(request.operation == SettingsAiOperation::Remove);
+    let kept = change_settings(&home, &settings_path, request).unwrap();
+    assert_eq!(kept.outcome.as_deref(), Some(say("ai-apps-unrecorded").as_str()));
+    assert!(cursor(&kept).connected);
+    assert_eq!(fs::read_to_string(&config).unwrap(), written);
+}
