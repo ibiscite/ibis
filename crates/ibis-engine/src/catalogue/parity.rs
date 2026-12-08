@@ -30,6 +30,8 @@ struct Facts {
     references: BTreeSet<String>,
     /// Each plural selector's variable and the category keys it lists.
     plurals: Vec<(String, BTreeSet<String>)>,
+    /// The variables outside the attributes only English has.
+    shared: BTreeSet<String>,
 }
 
 fn inline(expression: &InlineExpression<&str>, facts: &mut Facts) {
@@ -132,7 +134,16 @@ fn entries(source: &str) -> Result<BTreeMap<String, Facts>, String> {
         if let Some(value) = value {
             pattern(value, &mut facts);
         }
-        for attribute in attributes {
+        // A translation leaves out `.cli` and the like, and their variables.
+        let (english_only, shared): (Vec<_>, Vec<_>) = attributes
+            .iter()
+            .partition(|attribute| ENGLISH_ONLY.contains(&attribute.id.name));
+        for attribute in shared {
+            facts.attributes.insert(attribute.id.name.to_owned());
+            pattern(&attribute.value, &mut facts);
+        }
+        facts.shared = facts.variables.clone();
+        for attribute in english_only {
             facts.attributes.insert(attribute.id.name.to_owned());
             pattern(&attribute.value, &mut facts);
         }
@@ -250,7 +261,7 @@ pub fn problems(english: &str, translation: &str, tag: &str) -> Vec<String> {
         }
         // A dropped name or title loses what the sentence is about, and a
         // phrase or summary macOS keys by its variables no longer matches.
-        for variable in source.variables.difference(&facts.variables) {
+        for variable in source.shared.difference(&facts.variables) {
             found.push(format!("{id}: ${variable} is missing"));
         }
         for reference in &facts.references {
@@ -284,7 +295,7 @@ kept = { $count ->
 }
 open = Open { -brand }
     .app = Choose a library.
-    .cli = See: ibis --help
+    .cli = See: ibis --help { $topic }
 quit = Quit { $name }
 language-name-fr = Français
 ";
