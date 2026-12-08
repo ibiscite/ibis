@@ -31,7 +31,7 @@ const obsidian = {
       this.app = {
         workspace: { getActiveViewOfType() { return null; }, on() { return {}; }, getLeavesOfType() { return []; }, iterateAllLeaves() {}, onLayoutReady() {} },
         metadataCache: { on() { return {}; }, getFileCache() { return null; } },
-        vault: { getAbstractFileByPath() { return null; } },
+        vault: { on() { return {}; }, getAbstractFileByPath() { return null; } },
         local: {},
         loadLocalStorage(key) { return this.local[key] ?? null; },
         saveLocalStorage(key, value) { this.local[key] = value; },
@@ -604,4 +604,28 @@ test("a note's properties are not its citations, and hover finds the citation un
   assert.deepEqual(citationSpan(line, 35), span);
   assert.equal(citationSpan(line, 37), null);
   assert.equal(citationSpan(line, line.indexOf("[x]") + 1), null);
+});
+
+test("a reference note's Cited in lists the notes citing its key, kept current as notes change", async () => {
+  const { TFile } = obsidian;
+  const file = (path) => Object.assign(new TFile(), { path, extension: "md" });
+  const texts = new Map([
+    ["Drafts/Harbours.md", "Lights changed time [see @okafor2031tidal, p. 12]."],
+    ["Drafts/Quay.md", "---\ndoi: x@y\n---\nThe quay [@vale2026lanterns]."],
+    ["References/okafor2031tidal.md", "---\ncitekey: okafor2031tidal\n---\n# Tidal lanterns"],
+  ]);
+  const vault = {
+    getMarkdownFiles: () => [...texts.keys()].map(file),
+    cachedRead: async (one) => texts.get(one.path),
+  };
+  const citing = new IbisPlugin.Citing({ app: { vault } });
+  assert.deepEqual(await citing.notes("okafor2031tidal"), ["Drafts/Harbours.md"]);
+  texts.set("Drafts/Quay.md", "Both [@vale2026lanterns; @okafor2031tidal].");
+  citing.changed(file("Drafts/Quay.md"));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(await citing.notes("okafor2031tidal"), ["Drafts/Harbours.md", "Drafts/Quay.md"]);
+  citing.renamed(file("Drafts/Bay.md"), "Drafts/Quay.md");
+  citing.deleted(file("Drafts/Harbours.md"));
+  assert.deepEqual(await citing.notes("okafor2031tidal"), ["Drafts/Bay.md"]);
+  assert.deepEqual(await citing.notes("nobody1999"), []);
 });

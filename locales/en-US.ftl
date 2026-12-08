@@ -3820,6 +3820,13 @@ obsidian-open-note-for = Open note for { $key }
 obsidian-cited-count = { $count } cited
 # How many of a note's citations are not in the libraries, after the above.
 obsidian-missing-count = { $count } missing
+# A reference note's section in the References view: the notes that cite it.
+obsidian-cited-in =
+    { $count ->
+        [one] Cited in one note
+       *[other] Cited in { $count } notes
+    }
+obsidian-cited-in-none = No note in this vault cites { $key } yet.
 # A picker row for a DOI, arXiv ID or ISBN that no library has.
 obsidian-look-up = Look up { $id } online
 obsidian-look-up-about = Not in your libraries. Ibis shows the entry before adding it.

@@ -5,7 +5,7 @@
 // Obsidian loads as it is, with no build step and no dependencies.
 "use strict";
 
-const { EditorSuggest, HoverPopover, ItemView, MarkdownRenderChild, MarkdownView, Modal, Notice, Plugin, PluginSettingTab, Setting, SuggestModal, TFile, normalizePath, setIcon } = require("obsidian");
+const { EditorSuggest, HoverPopover, ItemView, Keymap, MarkdownRenderChild, MarkdownView, Modal, Notice, Plugin, PluginSettingTab, Setting, SuggestModal, TFile, normalizePath, setIcon } = require("obsidian");
 const { execFile, spawn } = require("child_process");
 const { homedir } = require("os");
 const { join } = require("path");
@@ -38,6 +38,14 @@ const WORDS = {
       },
       "rules": "en-US"
     },
+    "citedIn": {
+      "forms": {
+        "one": "Cited in one note",
+        "other": "Cited in {count} notes"
+      },
+      "rules": "en-US"
+    },
+    "citedInNone": "No note in this vault cites {key} yet.",
     "citesNothing": "Ibis: this note cites nothing in your libraries yet.",
     "citesNothingYet": "This note cites nothing yet.",
     "command": "ibis command",
@@ -1757,6 +1765,50 @@ function hover(plugin) {
   });
 }
 
+/**
+ * Which notes cite which keys, for a reference note's Cited in. Read from the
+ * vault the first time it is asked, then kept current as notes change.
+ */
+class Citing {
+  constructor(plugin) {
+    this.plugin = plugin;
+    this.keys = new Map();
+    this.ready = null;
+  }
+
+  /** The notes that cite `key`, by path. */
+  async notes(key) {
+    this.ready ??= this.readAll();
+    await this.ready;
+    return [...this.keys].filter(([, keys]) => keys.includes(key)).map(([path]) => path).sort();
+  }
+
+  async readAll() {
+    for (const file of this.plugin.app.vault.getMarkdownFiles()) await this.read(file);
+  }
+
+  async read(file) {
+    const text = await this.plugin.app.vault.cachedRead(file);
+    const keys = text.includes("@") ? keysIn(text) : [];
+    if (keys.length) this.keys.set(file.path, keys);
+    else this.keys.delete(file.path);
+  }
+
+  changed(file) {
+    if (this.ready && file instanceof TFile && file.extension === "md") this.read(file).catch(() => {});
+  }
+
+  renamed(file, old) {
+    const keys = this.keys.get(old);
+    this.keys.delete(old);
+    if (keys) this.keys.set(file.path, keys);
+  }
+
+  deleted(file) {
+    this.keys.delete(file.path);
+  }
+}
+
 /** The side panel listing what the note being written cites. */
 class ReferencesView extends ItemView {
   constructor(leaf, plugin) {
@@ -1834,7 +1886,9 @@ class ReferencesView extends ItemView {
     if (!note.editor.getValue().includes(`\`\`\`${BLOCK}`)) {
       button("list-restart", word("insertLiveList"), () => this.plugin.note?.editor?.replaceSelection(`\`\`\`${BLOCK}\n\`\`\`\n`));
     }
-    el.createDiv({ cls: "ibis-panel-summary", text: summary });
+    // A reference note that cites nothing shows only who cites it.
+    const reference = note.file && this.app.metadataCache.getFileCache(note.file)?.frontmatter?.citekey;
+    if (answer.rows.length || !reference) el.createDiv({ cls: "ibis-panel-summary", text: summary });
     // Keys no library has come first: they are what needs doing.
     for (const row of answer.rows) {
       if (row.status !== "not-found") continue;
@@ -1861,6 +1915,22 @@ class ReferencesView extends ItemView {
       this.links(item.createEl("small", { cls: "ibis-links" }), row, false);
     }
     if (!answer.complete) el.createEl("small", { text: word("partlyRead") });
+    await this.citedIn(el, note.file, asked);
+  }
+
+  /** For a reference note, the notes in the vault that cite its key. */
+  async citedIn(el, file, asked) {
+    const key = file && this.app.metadataCache.getFileCache(file)?.frontmatter?.citekey;
+    if (typeof key !== "string" || !key) return;
+    const paths = (await this.plugin.citing.notes(key)).filter((path) => path !== file.path);
+    if (asked !== this.asked) return;
+    const section = el.createDiv({ cls: "ibis-cited-in" });
+    section.createDiv({ cls: "ibis-panel-summary", text: paths.length ? word("citedIn", { count: paths.length }) : word("citedInNone", { key: `@${key}` }) });
+    for (const path of paths) {
+      const link = section.createDiv({ cls: "tree-item-self is-clickable ibis-cited-in-note" });
+      link.createDiv({ cls: "tree-item-inner", text: path.replace(/\.md$/, "") });
+      link.addEventListener("click", (event) => this.app.workspace.openLinkText(path, file.path, Keymap.isModEvent(event)));
+    }
   }
 
   /** A reference's note, Zotero and the lines citing it, as links. */
@@ -2396,6 +2466,11 @@ class IbisPlugin extends Plugin {
         this.refresh(0);
       }
     }));
+    this.citing = new Citing(this);
+    this.registerEvent(this.app.vault.on("modify", (file) => this.citing.changed(file)));
+    this.registerEvent(this.app.vault.on("create", (file) => this.citing.changed(file)));
+    this.registerEvent(this.app.vault.on("rename", (file, old) => this.citing.renamed(file, old)));
+    this.registerEvent(this.app.vault.on("delete", (file) => this.citing.deleted(file)));
     this.registerEvent(this.app.workspace.on("layout-change", () => {
       for (const leaf of this.app.workspace.getLeavesOfType(VIEW)) {
         if (leaf.view instanceof ReferencesView && leaf.view.stale && leaf.view.containerEl.isShown?.() !== false) leaf.view.refresh();
@@ -2527,6 +2602,7 @@ module.exports.onlineProblem = onlineProblem;
 module.exports.cited = cited;
 module.exports.citedSummary = citedSummary;
 module.exports.fill = fill;
+module.exports.Citing = Citing;
 module.exports.referencesBase = referencesBase;
 module.exports.fields = fields;
 module.exports.noteName = noteName;

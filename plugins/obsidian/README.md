@@ -111,6 +111,10 @@ date. **Ibis: Open references base** makes a base in the same folder that
 lists your reference notes, newest first, with a second view grouped by type.
 Change it as you like; Ibis makes it only once.
 
+With a reference note open, the panel also lists the notes that cite it, as
+Backlinks lists the notes that link to one. Any note whose `citekey` property
+names a key gets this list.
+
 It needs Obsidian 1.8.7 or later on a desktop and an `ibis` command that
 supports `cite --request --for-app` ([install](https://github.com/ibiscite/ibis/blob/main/docs/cli.md#install)). It does not run on Obsidian's phone
 and tablet apps.
