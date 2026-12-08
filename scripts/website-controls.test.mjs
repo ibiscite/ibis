@@ -268,14 +268,14 @@ test("leaving or re-entering a citation pill cancels old text; touch, reduced mo
   }
 });
 
-const shorthandExamples = [["fen ch 2", "[@fen2023clouds, chap. 2]"], ["reed 12-14", "[@reed2025maps, pp. 12–14]"],
-  ["see vale 33", "[see @vale2024lanterns, p. 33]"], ["see vale 417", "[see @vale2024lanterns, p. 417]"]];
+const shorthandExamples = [["darwin ch 4", "[@darwin1859origin, chap. 4]"], ["vaswani 5-6", "[@vaswani2017attention, pp. 5–6]"],
+  ["see watson 738", "[see @watson1953molecular, p. 738]"], ["see watson 737", "[see @watson1953molecular, p. 737]"]];
 function shorthandPage() {
   const { ctx, media } = context(), events = {}, timers = new Map();
   let serial = 0;
-  const input = { ...control(), value: "see vale 417" }, parts = { ...control(), children: [], dataset: { before: "before", empty: "No match" } }, out = { textContent: "[see @vale2024lanterns, p. 417]", classList: classes() };
+  const input = { ...control(), value: "see watson 737" }, parts = { ...control(), children: [], dataset: { before: "before", empty: "No match" } }, out = { textContent: "[see @watson1953molecular, p. 737]", classList: classes() };
   const buttons = shorthandExamples.slice(0, 3).map(([textContent]) => ({ ...control(), textContent }));
-  const box = { dataset: { references: JSON.stringify([{ key: "vale2024lanterns", label: "Vale 2024", words: "vale" }, { key: "fen2023clouds", label: "Fen 2023", words: "fen" }, { key: "reed2025maps", label: "Reed and Vale 2025", words: "reed" }]) },
+  const box = { dataset: { references: JSON.stringify([{ key: "watson1953molecular", label: "Watson and Crick 1953", words: "watson" }, { key: "darwin1859origin", label: "Darwin 1859", words: "darwin" }, { key: "vaswani2017attention", label: "Vaswani et al. 2017", words: "vaswani" }]) },
     querySelector: selector => ({ "[data-shorthand-input]": input, "[data-shorthand-parts]": parts, "[data-shorthand-out]": out })[selector], querySelectorAll: () => buttons };
   ctx.document.querySelector = () => box;
   ctx.document.createElement = () => ({ ...control(), dataset: {}, append(...children) { this.children = children; } });
@@ -299,8 +299,8 @@ test("empty and unmatched shorthand leave an empty insertion point; typing and T
     for (const char of query) { p.input.value += char; p.input.handlers.input(); }
     assert.equal(p.out.textContent, citation);
   }
-  p.input.value = "fen"; p.input.handlers.input();
-  assert.equal(p.out.textContent, "[@fen2023clouds]", "a matching query lands while still being typed");
+  p.input.value = "darwin"; p.input.handlers.input();
+  assert.equal(p.out.textContent, "[@darwin1859origin]", "a matching query lands while still being typed");
   p.buttons.forEach((button, index) => { button.handlers.click(); assert.equal(p.out.textContent, shorthandExamples[index][1]); });
 });
 
@@ -317,7 +317,7 @@ test("idle shorthand fills the gloss before landing, holds the citation, and sto
     assert.ok(page.tick() >= 300, "a short pause separates typing from landing");
     assert.equal(page.out.textContent, citation);
     assert.equal(page.timers.values().next().value.delay, 2500);
-    assert.equal(page.parts.children.at(-1).children[0].textContent, example.startsWith("fen") ? "ch 2" : example.split(" ").at(-1));
+    assert.equal(page.parts.children.at(-1).children[0].textContent, example.startsWith("darwin") ? "ch 4" : example.split(" ").at(-1));
   }
   for (const action of ["focus", "input", "try"]) {
     const p = shorthandPage(); p.ctx.shorthand(); p.tick(); p.tick();
@@ -464,7 +464,7 @@ test("RTL navigation removes its end fade when the last key is reached", () => {
 test("Copy copies only the command and reports clipboard refusal", async () => {
   for (const allowed of [true, false]) {
     const label = { textContent: "Copy" };
-    const { ctx } = context(), button = { ...control(), querySelector: () => label, dataset: { copy: 'ibis cite vale2024lanterns --locator "p. 12" --file sample.bib', copied: "Copied", failed: "Select to copy" } };
+    const { ctx } = context(), button = { ...control(), querySelector: () => label, dataset: { copy: 'ibis cite watson1953molecular --locator "p. 737" --file references.bib', copied: "Copied", failed: "Select to copy" } };
     const written = [], timers = [];
     let pecks = 0; ctx.peck = () => { pecks++; };
     ctx.navigator.clipboard = { async writeText(value) { if (!allowed) throw Error("blocked"); written.push(value); } };
@@ -642,12 +642,12 @@ test("drafts keep their size through auto-play, manual queries and app changes; 
         for (const char of query) { await field.pressSequentially(char); await stable(); }
         if (query === "missing") {
           assert.equal(await output.textContent(), "");
-          assert.equal(await page.locator(".gloss").innerText(), "No match in the sample references. Try vale, fen or reed.");
+          assert.equal(await page.locator(".gloss").innerText(), "No match in the sample references. Try watson, darwin or vaswani.");
         } else assert.equal(await output.textContent(), shorthandExamples.find(([value]) => value === query)[1]);
       }
       assert.deepEqual(await page.locator("[data-try]").allTextContents(), shorthandExamples.slice(0, 3).map(([query]) => query));
       await page.emulateMedia({ reducedMotion: "reduce" });
-      await field.fill("see vale 417");
+      await field.fill("see watson 737");
       const still = async selector => assert.equal(await page.locator(selector).evaluateAll(nodes => nodes.every(node => !node.getAnimations().some(animation => animation.playState === "running"))), true, "Reduce Motion stops blink and tint");
       await still("#shorthand .caret, [data-shorthand-out]");
       assert.equal(await output.evaluate(node => getComputedStyle(node).backgroundColor), "rgba(0, 0, 0, 0)");
@@ -700,7 +700,7 @@ test("all routes fit the requested viewports in both themes and directions; visi
       for (const path of ["/", "/get/", "/features/", "/cli/", "/missing/nested/page"]) {
         await page.goto(`https://ibis.test${path}`);
         if (path === "/") {
-          await page.getByRole("combobox", { name: "Search the made-up library" }).waitFor();
+          await page.getByRole("combobox", { name: "Search the sample library" }).waitFor();
           homeSearch = await page.locator("[data-picker] .picker-search").evaluate(searchGeometry);
         }
         if (width === 1270 && !path.startsWith("/missing/")) await checkCitationPills(page);
@@ -754,7 +754,7 @@ test("all routes fit the requested viewports in both themes and directions; visi
         }
         if (chosenDark !== undefined) assert.equal(await page.getByRole("switch").getAttribute("aria-checked"), chosenDark);
         if (path === "/get/") {
-          assert.equal(await page.locator('.platform a[href*="/releases/download/"]:visible').count(), 4);
+          assert.equal(await page.locator('.platform a:is([href*="/releases/download/"], [href="/download/mac"]):visible').count(), 4);
           assert.equal(await page.getByRole("heading", { name: "Choose your library", exact: true }).isVisible(), true);
           assert.equal(await page.getByRole("heading", { name: "Press your shortcut", exact: true }).isVisible(), true);
           assert.equal(await page.locator("details").count(), 0);
@@ -769,7 +769,7 @@ test("all routes fit the requested viewports in both themes and directions; visi
           assert.equal(await field.evaluate(hasFocusRing), true, "keyboard focus rings the search field");
           for (const value of ["", "missing"]) {
             await field.fill(value);
-            assert.equal(await field.getAttribute("placeholder"), "Try see vale 417");
+            assert.equal(await field.getAttribute("placeholder"), "Try see watson 737");
             assert.equal(await output.textContent(), "");
             if (value) assert.equal(await page.locator("[data-shorthand-parts]").evaluate(node => {
               const range = document.createRange(); range.selectNodeContents(node);
@@ -779,8 +779,8 @@ test("all routes fit the requested viewports in both themes and directions; visi
             else assert.equal(await page.locator("[data-shorthand-parts]").innerText(), "");
           }
           await firstTry.click();
-          assert.equal(await field.inputValue(), "fen ch 2");
-          assert.equal(await output.innerText(), "[@fen2023clouds, chap. 2]");
+          assert.equal(await field.inputValue(), "darwin ch 4");
+          assert.equal(await output.innerText(), "[@darwin1859origin, chap. 4]");
           assert.equal(await firstTry.evaluate(hasFocusRing), false, "Try pointer activation leaves no ring");
           assert.equal(await firstTry.evaluate(node => {
             const row = node.parentElement, gap = row.getBoundingClientRect().top - row.previousElementSibling.getBoundingClientRect().bottom;
@@ -829,13 +829,13 @@ test("all routes fit the requested viewports in both themes and directions; visi
           }
           await page.keyboard.press(shortcut);
           await page.waitForURL("https://ibis.test/#try");
-          await page.getByRole("combobox", { name: "Search the made-up library" }).waitFor();
-          assert.equal(await page.getByRole("combobox", { name: "Search the made-up library" }).evaluate(node => node === document.activeElement), true);
+          await page.getByRole("combobox", { name: "Search the sample library" }).waitFor();
+          assert.equal(await page.getByRole("combobox", { name: "Search the sample library" }).evaluate(node => node === document.activeElement), true);
           continue;
         }
         assert.equal(await page.locator(".picker-primary").isVisible(), true);
         assert.equal(await page.locator(".picker-library").isVisible(), true);
-        const query = page.getByRole("combobox", { name: "Search the made-up library" });
+        const query = page.getByRole("combobox", { name: "Search the sample library" });
         assert.equal(await query.inputValue(), "");
         assert.equal(await page.getByRole("listbox").getByRole("option").count(), 3);
         assert.equal(await page.getByRole("listbox", { name: "Recently added" }).isVisible(), true);
@@ -857,7 +857,7 @@ test("all routes fit the requested viewports in both themes and directions; visi
         assert.equal(await format.evaluate(node => node.matches(":open")), true, "mouse or touch opens the native format menu");
         await page.keyboard.press("End"); await page.keyboard.press("Enter");
         assert.equal(await format.inputValue(), "keys");
-        assert.equal(await page.locator(".picker-shelf code").innerText(), "vale2024lanterns");
+        assert.equal(await page.locator(".picker-shelf code").innerText(), "watson1953molecular");
         assert.equal(await page.getByRole("button", { name: "Copy as Keys only", exact: true }).isVisible(), true);
         await format.focus(); await page.keyboard.press("Space");
         assert.equal(await format.evaluate(node => node.matches(":open")), true, "keyboard opens the native menu");
@@ -881,25 +881,25 @@ test("all routes fit the requested viewports in both themes and directions; visi
           await page.getByRole("button", { name: "Remove", exact: true }).click();
         }
         await query.focus(); await query.press("ArrowDown");
-        assert.equal(await page.locator(".picker-shelf code").innerText(), "[@fen2023clouds]", "arrow keys choose the next reference");
-        for (const name of ["Add A field guide to clockwork clouds to citation", "Add Mapping the quiet islands of an invented sea to citation"]) {
+        assert.equal(await page.locator(".picker-shelf code").innerText(), "[@darwin1859origin]", "arrow keys choose the next reference");
+        for (const name of ["Add On the Origin of Species by Means of Natural Selection to citation", "Add Attention Is All You Need to citation"]) {
           const tile = page.getByRole("button", { name, exact: true });
           if (width === 375) await tile.tap(); else await tile.click();
         }
-        assert.equal(await page.locator(".picker-shelf code").innerText(), "[@fen2023clouds; @reed2025maps]", "tiles combine references in citation order");
-        for (const name of ["Remove A field guide to clockwork clouds from citation", "Remove Mapping the quiet islands of an invented sea from citation"]) {
+        assert.equal(await page.locator(".picker-shelf code").innerText(), "[@darwin1859origin; @vaswani2017attention]", "tiles combine references in citation order");
+        for (const name of ["Remove On the Origin of Species by Means of Natural Selection from citation", "Remove Attention Is All You Need from citation"]) {
           await page.getByRole("button", { name, exact: true }).click();
         }
-        await query.fill("not in this invented library");
+        await query.fill("not in this sample library");
         assert.equal(await page.getByText("No matching references", { exact: true }).isVisible(), true);
         assert.equal(await page.getByRole("button", { name: "Copy as Pandoc", exact: true }).isDisabled(), true);
-        await query.fill("lantern");
+        await query.fill("watson");
         assert.equal(await page.getByRole("listbox", { name: "Best matches" }).isVisible(), true);
         assert.equal(await page.locator("[data-picker] .picker-panel").evaluate(node => node.getBoundingClientRect().height), panelHeight, "search keeps the three-row panel height");
         await query.press("Enter");
         assert.equal(await page.getByRole("button", { name: "Paste the copied citation into the sentence" }).evaluate(hasFocusRing), true, "keyboard Copy transfers its ring to Paste");
         await page.getByRole("button", { name: "Paste the copied citation into the sentence" }).click();
-        assert.match(await page.locator("[data-result]").innerText(), /\[@vale2024lanterns\]/);
+        assert.match(await page.locator("[data-result]").innerText(), /\[@watson1953molecular\]/);
         await query.focus(); await query.press("Escape");
         assert.equal(await query.inputValue(), "");
         assert.equal(await page.locator(".picker-shelf").isVisible(), true);
@@ -913,7 +913,7 @@ test("all routes fit the requested viewports in both themes and directions; visi
         await page.getByRole("tab", { name: "@typst", exact: true }).press("ArrowLeft");
         assert.equal(await page.getByRole("tab", { selected: true }).evaluate(hasFocusRing), true, "arrow-key tabs keep a ring");
         await page.getByRole("tab", { name: "@typst", exact: true }).click();
-        assert.equal(await page.locator("[data-out]").innerText(), "@vale2024lanterns[p. 12]");
+        assert.equal(await page.locator("[data-out]").innerText(), "@watson1953molecular[p. 737]");
         assert.deepEqual(await page.getByRole("tab").allTextContents(), apps.map(app => `@${app.id}`));
         assert.deepEqual(await page.evaluate(() => document.getAnimations().filter(a => a.playState === "running").map(a => a.animationName)), []);
         const dark = await page.getByRole("switch").getAttribute("aria-checked");
