@@ -464,14 +464,24 @@ test("Markdown keeps a reference's own asterisks and brackets as text", () => {
   assert.equal(IbisPlugin.markdown(runs), "Vale, A. (2026). *On \\*stars\\* \\[and\\] \\_wind\\_* Press.");
 });
 
-test("a reference note's front matter quotes each value; its text keeps the library's", () => {
+test("a reference note's front matter is typed for Bases; its text keeps the library's", () => {
   const { fill, fields, noteName } = IbisPlugin;
-  const csl = { title: "Tides: a \"study\"", author: [{ given: "Mira", family: "Vale" }, { literal: "Harbour Board" }], issued: { "date-parts": [[2026]] }, DOI: "10.5555/x" };
+  const csl = { title: "Tides: a \"study\"", author: [{ given: "Mira", family: "Vale" }, { literal: "Harbour Board" }], issued: { "date-parts": [[2026]] }, DOI: "10.5555/x", "container-title": "Coastal Notes", type: "article-journal" };
   const values = fields("vale:2026/x", csl);
-  const note = fill("---\ntitle: {{title}}\nauthors: {{authors}}\nyear: {{year}}\nkept: {{unknown}}\n---\n# {{title}}\n{{authors}} · {{doi}}\n", values);
-  assert.equal(note, '---\ntitle: "Tides: a \\"study\\""\nauthors: ["Mira Vale","Harbour Board"]\nyear: "2026"\nkept: {{unknown}}\n---\n# Tides: a "study"\nMira Vale, Harbour Board · 10.5555/x\n');
+  const note = fill("---\ntitle: {{title}}\nauthors: {{authors}}\nyear: {{year}}\nvenue: {{venue}}\nurl: {{url}}\nadded: {{date}}\nkept: {{unknown}}\n---\n# {{title}}\n{{authors}} · {{year}} · {{doi}}\n", values);
+  const today = new Date().toISOString().slice(0, 10);
+  assert.equal(note, `---\ntitle: "Tides: a \\"study\\""\nauthors: ["Mira Vale","Harbour Board"]\nyear: 2026\nvenue: "Coastal Notes"\nurl: \nadded: ${today}\nkept: {{unknown}}\n---\n# Tides: a "study"\nMira Vale, Harbour Board · 2026 · 10.5555/x\n`);
   assert.equal(fill("No front matter: {{citekey}}", values), "No front matter: vale:2026/x");
+  assert.equal(fields("x", { issued: { "date-parts": [["2031"]] } }).year, 2031);
   assert.equal(noteName("vale:2026/x#1"), "vale-2026-x-1");
+});
+
+test("the references base lists the notes folder's reference notes, newest first", () => {
+  const base = IbisPlugin.referencesBase("Reading/References");
+  assert.match(base, /^filters:\n  and:\n    - "file.inFolder\(\\"Reading\/References\\"\)"\n    - "file.ext == \\"md\\""\n    - "citekey"\n/);
+  assert.match(base, /views:\n  - type: table\n    name: "All references"\n    order:\n      - file.name\n      - note.title\n      - note.authors\n      - note.year\n/);
+  assert.match(base, /name: "By type"\n    groupBy:\n      property: note.type\n/);
+  assert.doesNotMatch(IbisPlugin.referencesBase("/"), /inFolder/);
 });
 
 test("a note too long for one reading says so instead of listing part of it", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {

@@ -21,6 +21,10 @@ const WORDS = {
     "after": "After",
     "afterExample": "emphasis added",
     "authorLeftOut": "author left out",
+    "baseAll": "All references",
+    "baseByType": "By type",
+    "baseKey": "Key",
+    "baseName": "References",
     "before": "Before",
     "beforeExample": "see",
     "cancel": "Cancel",
@@ -90,9 +94,11 @@ const WORDS = {
     "noteUnreadable": "Ibis could not read this note’s citations: {reason}",
     "onlineOff": "Ibis: looking up references online is off. Turn on Online actions in Ibis › Settings › Permissions, then try again.",
     "openANote": "Open a note to see what it cites.",
+    "openBase": "Open base",
     "openNoteFor": "Open note for {key}",
     "openNotePlaceholder": "Open the note for a reference: search by author, title, year or key",
     "openReferenceNote": "Open reference note",
+    "openReferencesBase": "Open references base",
     "pageOrPlace": "Page or place",
     "paragraphTooLong": "Ibis: this paragraph is too long to read at once.",
     "paragraphUnreadable": "Ibis could not read this paragraph’s citations.",
@@ -109,6 +115,8 @@ const WORDS = {
     "quoted": "“{quote}”",
     "recent": "recent",
     "referenceNotes": "Reference notes",
+    "referencesBase": "References base",
+    "referencesBaseAbout": "A base in the folder above that lists your reference notes by year, with a view grouped by type. Made the first time you open it.",
     "remove": "Remove",
     "render": "Show citations in the style",
     "renderAbout": "In reading view and Live Preview, show each citation as the style prints it in the note, such as (Vale, 2024a, p. 4) or a note’s number. The source shows when the cursor enters it.",
@@ -182,7 +190,10 @@ citekey: {{citekey}}
 title: {{title}}
 authors: {{authors}}
 year: {{year}}
+type: {{type}}
+venue: {{venue}}
 doi: {{doi}}
+added: {{date}}
 ---
 
 # {{title}}
@@ -1882,7 +1893,7 @@ class ReferencesView extends ItemView {
 }
 
 // What Settings says a template may name; `byline` is for Ibis's own.
-const TEMPLATE_FIELDS = ["citekey", "title", "authors", "year", "container", "publisher", "doi", "url", "abstract", "type", "date"];
+const TEMPLATE_FIELDS = ["citekey", "title", "authors", "year", "venue", "container", "publisher", "doi", "url", "abstract", "type", "date"];
 
 /** What a template may name, from a record's CSL. */
 function fields(key, csl) {
@@ -1892,8 +1903,9 @@ function fields(key, csl) {
     citekey: key,
     title: csl.title || "",
     authors: people,
-    year: year ? String(year) : "",
+    year: Number(year) || "",
     byline: byline(csl),
+    venue: csl["container-title"] || csl.publisher || "",
     container: csl["container-title"] ? ` · ${csl["container-title"]}` : csl.publisher ? ` · ${csl.publisher}` : "",
     publisher: csl.publisher || "",
     doi: csl.DOI || "",
@@ -1911,15 +1923,18 @@ function citedSummary(cited, missing) {
 
 /**
  * A template filled in: `{{name}}` becomes the record's value. In the front
- * matter each value is written as a quoted YAML value; in the text, as the
- * library has it. An unknown name is left as it is.
+ * matter each value is written as a typed YAML value, so Bases can sort and
+ * filter on it: a list for authors, a number for the year, a date for
+ * `{{date}}`, a quoted string otherwise, and nothing for a missing value. In
+ * the text, values are written as the library has them. An unknown name is
+ * left as it is.
  */
 function fill(template, values) {
   const head = /^---\r?\n[\s\S]*?\r?\n---(\r?\n|$)/.exec(template);
-  const swap = (text, quoted) => text.replace(/\{\{\s*([a-z]+)\s*\}\}/g, (whole, name) => {
+  const swap = (text, typed) => text.replace(/\{\{\s*([a-z]+)\s*\}\}/g, (whole, name) => {
     if (!(name in values)) return whole;
     const value = values[name];
-    if (quoted) return JSON.stringify(value);
+    if (typed) return value === "" ? "" : name === "date" || typeof value === "number" ? String(value) : JSON.stringify(value);
     return Array.isArray(value) ? value.join(", ") : value;
   });
   if (!head) return swap(template, false);
@@ -1950,6 +1965,60 @@ async function openNote(plugin, key, csl) {
   }
   if (!(file instanceof TFile)) return new Notice(word("folderNotNote", { path }));
   await workspace.getLeaf(false).openFile(file);
+}
+
+/**
+ * A base listing the reference notes in the notes folder, newest first, with
+ * a second view grouped by type. Bases reads the typed properties the
+ * reference note template writes.
+ */
+function referencesBase(folder) {
+  const filters = [folder === "/" ? null : `file.inFolder(${JSON.stringify(folder)})`, 'file.ext == "md"', "citekey"].filter(Boolean);
+  const order = ["file.name", "note.title", "note.authors", "note.year", "note.type", "note.venue"];
+  const view = (name, extra) => [
+    "  - type: table",
+    `    name: ${JSON.stringify(name)}`,
+    ...extra,
+    "    order:",
+    ...order.map((column) => `      - ${column}`),
+    "    sort:",
+    "      - property: note.year",
+    "        direction: DESC",
+    // Long titles and author lists would otherwise push the year off screen.
+    "    columnSize:",
+    "      note.title: 320",
+    "      note.authors: 200",
+  ];
+  return [
+    "filters:",
+    "  and:",
+    ...filters.map((filter) => `    - ${JSON.stringify(filter)}`),
+    "properties:",
+    "  file.name:",
+    `    displayName: ${JSON.stringify(word("baseKey"))}`,
+    "views:",
+    ...view(word("baseAll"), []),
+    ...view(word("baseByType"), ["    groupBy:", "      property: note.type", "      direction: ASC"]),
+    "",
+  ].join("\n");
+}
+
+/** Opens the base of reference notes, making it the first time. */
+async function openReferencesBase(plugin) {
+  const { vault, workspace } = plugin.app;
+  const folder = normalizePath(plugin.settings.notes.trim() || "/");
+  const path = normalizePath(`${folder}/${word("baseName")}.base`);
+  try {
+    let file = vault.getAbstractFileByPath(path);
+    if (!file) {
+      if (folder !== "/" && !vault.getAbstractFileByPath(folder)) await vault.createFolder(folder);
+      file = await vault.create(path, referencesBase(folder));
+    }
+    if (!(file instanceof TFile)) return new Notice(word("folderNotNote", { path }));
+    await workspace.getLeaf(false).openFile(file);
+  } catch (error) {
+    new Notice(error.message);
+  }
 }
 
 /** Searches, then opens the chosen reference's note. */
@@ -2178,6 +2247,12 @@ class IbisSettings extends PluginSettingTab {
             desc: word("templateAbout", { fields: TEMPLATE_FIELDS.map((field) => `{{${field}}}`).join(", ") }),
             render: (setting) => setting.addText((text) => text.setPlaceholder("Templates/Reference.md").setValue(settings.template).onChange(save("template"))),
           },
+          {
+            name: word("referencesBase"),
+            desc: word("referencesBaseAbout"),
+            aliases: ["bases"],
+            render: (setting) => setting.addButton((button) => button.setButtonText(word("openBase")).onClick(() => openReferencesBase(this.plugin))),
+          },
         ],
       },
     ];
@@ -2255,6 +2330,11 @@ class IbisPlugin extends Plugin {
       id: "open-reference-note",
       name: word("openReferenceNote"),
       callback: () => openNoteAtCursor(this),
+    });
+    this.addCommand({
+      id: "open-references-base",
+      name: word("openReferencesBase"),
+      callback: () => openReferencesBase(this),
     });
     this.addCommand({
       id: "quote-from-pdf",
@@ -2436,6 +2516,7 @@ module.exports.onlineProblem = onlineProblem;
 module.exports.cited = cited;
 module.exports.citedSummary = citedSummary;
 module.exports.fill = fill;
+module.exports.referencesBase = referencesBase;
 module.exports.fields = fields;
 module.exports.noteName = noteName;
 module.exports.citationAt = citationAt;
