@@ -102,6 +102,13 @@ pub(super) fn command(libraries: [&Arg; 4]) -> Command {
                         .help("Started by the app: wait for the port, and stop when standard input closes"),
                 )
                 .arg(
+                    Arg::new("language")
+                        .long("language")
+                        .hide(true)
+                        .value_name("TAG")
+                        .help("Started by the app: word the pane in the app's interface language"),
+                )
+                .arg(
                     Arg::new("test-certificate")
                         .long("test-certificate")
                         .hide(true)
@@ -167,15 +174,22 @@ pub(super) fn run(
         }
         #[cfg(any(target_os = "macos", windows))]
         "insert" | "bibliography" | "refresh" => edit(engine, matches, args, defaults, json, input, output),
-        "serve" => serve(
-            engine,
-            matches,
-            action.get_flag("with-app"),
-            defaults,
-            test_certificate.map(PathBuf::as_path),
-            input,
-            output,
-        ),
+        "serve" => {
+            // The pane is interface, so it speaks the app's language; the
+            // rest of the command line stays English (decision 0080).
+            if let Some(tag) = action.get_one::<String>("language") {
+                ibis_engine::catalogue::use_language(ibis_core::contract::Language::negotiate([tag.as_str()]));
+            }
+            serve(
+                engine,
+                matches,
+                action.get_flag("with-app"),
+                defaults,
+                test_certificate.map(PathBuf::as_path),
+                input,
+                output,
+            )
+        }
         _ => Err(EngineError::new(ErrorCode::Usage).into()),
     }
 }
@@ -845,6 +859,12 @@ fn response(reader: &mut impl io::BufRead, port: u16, libraries: &Libraries<'_>)
         (Some("GET"), Some(path)) if path != "/rpc" => {
             // Word can include host information in the pane URL.
             let path = path.split_once('?').map_or(path, |(path, _)| path);
+            if path == "/words.mjs" {
+                return Ok(Some((
+                    "text/javascript; charset=utf-8",
+                    words_module().into_bytes().into(),
+                )));
+            }
             return asset(path)
                 .map(|(kind, bytes)| Some((kind, bytes.into())))
                 .ok_or_else(|| refuse("404 Not Found", "path"));
@@ -905,6 +925,18 @@ fn response(reader: &mut impl io::BufRead, port: u16, libraries: &Libraries<'_>)
     let encoded = serde_json::to_vec(&json!({"ok":true,"data":data}))
         .map_err(|_| refuse("500 Internal Server Error", "reply"))?;
     Ok(Some(("application/json", encoded.into())))
+}
+
+/// The pane's words as a module, in the language this server speaks.
+fn words_module() -> String {
+    let pane = ibis_engine::picker::word_pane_words(ibis_engine::catalogue::language());
+    format!(
+        "export const language = {};\nexport const direction = {};\nexport const terms = {};\nexport default {};\n",
+        json!(pane.language),
+        json!(pane.direction),
+        json!(pane.terms),
+        json!(pane.words),
+    )
 }
 
 fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {

@@ -41,6 +41,9 @@ internal static class WordPane
                 start.ArgumentList.Add("word");
                 start.ArgumentList.Add("serve");
                 start.ArgumentList.Add("--with-app");
+                // The pane speaks the app's interface language.
+                start.ArgumentList.Add("--language");
+                start.ArgumentList.Add(LanguageConverter.Wire(SettingsDeclaration.Language));
                 // The redirected input stays open while the app runs.
                 server = Process.Start(start);
             }

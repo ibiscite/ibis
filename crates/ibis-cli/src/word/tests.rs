@@ -297,3 +297,67 @@ fn status_tells_an_ibis_pane_server_from_another_program_on_its_port() {
     drop(serving);
     assert!(!ibis_serves(&directory));
 }
+
+#[test]
+fn the_pane_is_served_every_word_it_reads() {
+    let engine = Engine::new().unwrap().without_file_watches();
+    let request = format!("GET /words.mjs?_host_Info=Word HTTP/1.1\r\nHost: localhost:{PORT}\r\n\r\n");
+    let (content_type, module) = response(&mut request.as_bytes(), PORT, &Libraries::local(&engine))
+        .ok()
+        .flatten()
+        .unwrap();
+    assert_eq!(content_type, "text/javascript; charset=utf-8");
+    let module = String::from_utf8(module.into_owned()).unwrap();
+    assert!(module.starts_with("export const language = \"en-US\";\nexport const direction = \"ltr\";\n"));
+    assert!(module.contains("\"lookUp\":\"Look Up {identifier}\""));
+    let pane = ibis_engine::picker::word_pane_words(ibis_core::contract::Language::English);
+    let script = include_str!("../../../../plugins/word/taskpane.mjs");
+    let page = include_str!("../../../../plugins/word/taskpane.html");
+    // Names the script reads as `served.name`, `fill("name"` or `parts("name"`,
+    // and the page as `data-word="name"`, `data-label` or `data-tip`.
+    let mut read = Vec::new();
+    for (text, opening, closing) in [
+        (script, "served.", None),
+        (script, "fill(\"", Some('"')),
+        (script, "parts(\"", Some('"')),
+        (page, "data-word=\"", Some('"')),
+        (page, "data-label=\"", Some('"')),
+        (page, "data-tip=\"", Some('"')),
+    ] {
+        for (at, _) in text.match_indices(opening) {
+            let rest = &text[at + opening.len()..];
+            let end = closing.map_or_else(
+                || rest.find(|c: char| !c.is_ascii_alphanumeric()).unwrap_or(rest.len()),
+                |close| rest.find(close).unwrap_or(rest.len()),
+            );
+            read.push(&rest[..end]);
+        }
+    }
+    // `words.name` too, unless the script's own table defines it.
+    let table = &script[script.find("const words = {").unwrap()..];
+    let table = &table[..table.find("\n};").unwrap()];
+    let own: Vec<_> = table
+        .lines()
+        .filter_map(|line| {
+            line.strip_prefix("  ")?
+                .split_once(':')
+                .map(|(name, _)| name.trim_matches('"'))
+        })
+        .collect();
+    for (at, _) in script.match_indices("words.") {
+        // Not the module's own path, `./words.mjs`.
+        if script[..at].ends_with('/') {
+            continue;
+        }
+        let rest = &script[at + "words.".len()..];
+        let name = &rest[..rest.find(|c: char| !c.is_ascii_alphanumeric()).unwrap_or(rest.len())];
+        if !own.contains(&name) {
+            read.push(name);
+        }
+    }
+    let missing: Vec<_> = read
+        .into_iter()
+        .filter(|name| !pane.words.contains_key(*name))
+        .collect();
+    assert_eq!(missing, Vec::<&str>::new());
+}
