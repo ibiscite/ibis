@@ -29,7 +29,7 @@ fn obsidian_plugin_searches_and_inserts_a_citation() {
         "{report}\n{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(report.lines().any(|line| line == "# pass 27"), "{report}");
+    assert!(report.lines().any(|line| line == "# pass 28"), "{report}");
 }
 
 /// Runs `ibis obsidian ARGS --json` against an invented Obsidian profile.

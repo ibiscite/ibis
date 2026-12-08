@@ -122,6 +122,16 @@ fn bundle_for(language: Language, id: &str, attribute: Option<&str>) -> &'static
     choose(own, bundle_in(Language::English), id, attribute)
 }
 
+/// The language whose plural rules format `id` in `language`: its own, or
+/// English where it lacks the message or a pseudo-language stands in.
+pub(crate) fn rules_language(language: Language, id: &str) -> Language {
+    if pseudo().is_none() && bundle_in(language).has_message(id) {
+        language
+    } else {
+        Language::English
+    }
+}
+
 /// The pseudo-language this process speaks in place of every language, from
 /// [`ibis_core::pseudo::VARIABLE`] in a debug build: a review aid that never
 /// ships.

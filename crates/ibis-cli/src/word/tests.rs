@@ -310,6 +310,10 @@ fn the_pane_is_served_every_word_it_reads() {
     let module = String::from_utf8(module.into_owned()).unwrap();
     assert!(module.starts_with("export const language = \"en-US\";\nexport const direction = \"ltr\";\n"));
     assert!(module.contains("\"lookUp\":\"Look Up {identifier}\""));
+    // A counted word, with its forms and the language whose rules chose them.
+    assert!(module.contains(
+        "\"copied\":{\"forms\":{\"one\":\"Copied {count} work as {format}.\",\"other\":\"Copied {count} works as {format}.\"},\"rules\":\"en-US\"}"
+    ));
     let pane = ibis_engine::picker::word_pane_words(ibis_core::contract::Language::English);
     let script = include_str!("../../../../plugins/word/taskpane.mjs");
     let page = include_str!("../../../../plugins/word/taskpane.html");

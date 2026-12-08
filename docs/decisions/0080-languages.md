@@ -68,7 +68,10 @@ the other languages.
    the engine.
 6. **No shell builds a sentence around a number.** Words that select on a
    number are formatted where CLDR plural rules live. That is the engine, or
-   the browser's `Intl.PluralRules` for the Word pane. A shell table never
+   `Intl.PluralRules` in the Word pane and Obsidian. Those get a message
+   with `$count` as one text for each of the language's CLDR categories,
+   which the engine writes, and pick one by the number, as Apple's
+   stringsdict and Android's plurals do. A shell table never
    binds a placeholder to a variable that any language selects on, and a test
    enforces this. How the Mac carries plural forms before the engine starts
    (generated variants, or an Apple string catalogue that also words App
