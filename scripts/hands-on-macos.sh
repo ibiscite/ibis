@@ -10,7 +10,6 @@ set -euo pipefail
 set +x
 umask 077
 
-repo=https://github.com/ibiscite/ibis
 raw=https://raw.githubusercontent.com/ibiscite/ibis/main
 identifier=com.ibiscite.ibis.native
 lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
@@ -229,10 +228,16 @@ no_links "$HOME/Desktop"
 dir=$(mktemp -d "$HOME/Desktop/ibis-test-$(date +%Y%m%d-%H%M%S).XXXXXX")
 arm_cleanup
 cd "$dir"
+if [ -z "$assets" ]; then
+  # The update feed names the newest Nightly's release.
+  release=$(curl -fsSL https://ibiscite.org/updates/nightly/appcast-arm64.xml |
+    sed -n 's|.*url="\(https://github.com/ibiscite/ibis/releases/download/nightly-[0-9]\{14\}\)/[^"]*".*|\1|p')
+  [ -n "$release" ] || fail "Could not find the newest Nightly."
+fi
 for file in "Ibis-$system.dmg" "ibis-$system.tar.gz" "SHA256SUMS-$target.txt"; do
   regular_destination "$dir/$file"
   if [ -n "$assets" ]; then cp "$assets/$file" "$file"
-  else curl -fsSL -o "$file" "$repo/releases/download/nightly/$file"; fi
+  else curl -fsSL -o "$file" "$release/$file"; fi
 done
 verify_downloads
 stage_app

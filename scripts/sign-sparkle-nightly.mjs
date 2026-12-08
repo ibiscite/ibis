@@ -1,7 +1,7 @@
 // Runs after verification of the exact Nightly packages that will be published.
 import { execFileSync } from "node:child_process";
-import { createHash, createPrivateKey, createPublicKey, verify } from "node:crypto";
-import { linkSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createPrivateKey, createPublicKey, verify } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 
 const [signer, config = "native/macos/NightlyUpdate.plist", explicitVersion, platform,
@@ -10,6 +10,11 @@ const secret = process.env.SPARKLE_EDDSA_PRIVATE_KEY;
 delete process.env.SPARKLE_EDDSA_PRIVATE_KEY;
 if (!signer || !explicitVersion || !secret || !/^[A-Za-z0-9+/]{43}=$/.test(secret)) {
   throw new Error("Expected the pinned Sparkle signer and a base64 Ed25519 seed");
+}
+// The archive stays in this Nightly's own immutable release; the feed lives elsewhere.
+const release = process.env.RELEASE ?? "";
+if (!/^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/download\/nightly-[0-9]{14}\/$/.test(release)) {
+  throw new Error("Expected RELEASE, the download URL of this Nightly's release");
 }
 
 const plist = (key) => execFileSync("plutil", ["-extract", key, "raw", "-o", "-", config], { encoding: "utf8" }).trim();
@@ -40,15 +45,14 @@ for (const [arch, nameSuffix] of platforms) {
   const stem = `Ibis-macOS-${nameSuffix}`;
   const source = `${dist}/${stem}.app.tar.gz`;
   const archive = readFileSync(source);
-  const digest = createHash("sha256").update(archive).digest("hex");
-  const name = `${stem}-${build}-${digest.slice(0, 16)}.app.tar.gz`;
+  // The release already carries this archive under its own name.
+  const name = `${stem}.app.tar.gz`;
   const appcast = `${feed}/${basename(feedURL).replace("arm64.xml", `${arch}.xml`)}`;
-  const url = new URL(name, feedURL);
+  const url = new URL(name, release);
   const signature = runSigner(["-p", source], `Sparkle could not sign ${source}`);
   if (!verify(null, archive, publicKey, Buffer.from(signature, "base64"))) {
     throw new Error(`Sparkle signature did not verify for ${name}`);
   }
-  linkSync(source, `${feed}/${name}`);
   writeFileSync(appcast, `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>

@@ -21,7 +21,7 @@ Ibis is a native Mac app for Apple silicon, on macOS 26 and 27. It has two
 update channels: Nightly, built from the latest changes, and numbered releases.
 Both are the same app, so installing one replaces the other. The native app
 ships on the Nightly channel for now.
-Download the [disk image](https://github.com/ibiscite/ibis/releases/download/nightly/Ibis-macOS-Apple-silicon.dmg).
+Download the disk image from the [newest Nightly](https://github.com/ibiscite/ibis/releases?q=nightly-&expanded=true).
 On an Intel Mac, use the [latest numbered release](https://github.com/ibiscite/ibis/releases/latest).
 
 1. Open the disk image and drag Ibis to Applications.
