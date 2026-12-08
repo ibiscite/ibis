@@ -84,6 +84,8 @@ enum ReviewState: String, CaseIterable {
     case flaggedRowDifferentiate = "flagged-row-differentiate"
     case chosenReduceTransparency = "chosen-reduce-transparency"
     case opening
+    case settingsObsidian = "settings-obsidian"
+    case welcomeObsidian = "welcome-obsidian"
 
     private struct ScenarioList: Decodable {
         var format: String
@@ -164,7 +166,7 @@ enum ReviewState: String, CaseIterable {
 
     private var showsWelcome: Bool {
         switch self {
-        case .welcome, .welcomeWriting, .welcomeLibrary, .welcomeShortcut, .welcomeRecording, .welcomePaste, .welcomeOffice, .welcomeFeatures, .welcomeReady: true
+        case .welcome, .welcomeWriting, .welcomeLibrary, .welcomeShortcut, .welcomeRecording, .welcomePaste, .welcomeOffice, .welcomeObsidian, .welcomeFeatures, .welcomeReady: true
         default: false
         }
     }
@@ -175,7 +177,7 @@ enum ReviewState: String, CaseIterable {
         }
         switch self {
         case .choose, .practice, .permission, .permissionGuide,
-             .welcome, .welcomeWriting, .welcomeLibrary, .welcomeShortcut, .welcomeRecording, .welcomePaste, .welcomeOffice, .welcomeFeatures, .welcomeReady,
+             .welcome, .welcomeWriting, .welcomeLibrary, .welcomeShortcut, .welcomeRecording, .welcomePaste, .welcomeOffice, .welcomeObsidian, .welcomeFeatures, .welcomeReady,
              .demoLatex, .demoMarkdown, .demoWord, .demoAi, .demoPicker, .demoTour, .demoPresentation, .demoCheck,
              .demoNotes, .demoReveal: return .none
         case .missingLibrary: return .missing
@@ -232,7 +234,8 @@ enum ReviewState: String, CaseIterable {
         switch self {
         case .settingsGeneral, .settingsGeneralLarger, .settingsEngineFailure, .settingsGeneralIncreaseContrast,
              .settingsSearch: .general
-        case .settingsAppearance, .settingsAppearanceLarger, .settingsIncreaseContrast, .settingsRightToLeft: .citing
+        case .settingsAppearance, .settingsAppearanceLarger, .settingsIncreaseContrast, .settingsRightToLeft,
+             .settingsObsidian: .citing
         case .settingsLibrary, .settingsLibraryLarger: .libraries
         case .settingsUpdates, .settingsUpdatesReady: .general
         case .settingsPermissions: .ai
@@ -307,6 +310,26 @@ enum ReviewState: String, CaseIterable {
       year = {2021}
     }
     """
+
+    /// Invented vaults in each state a vault's plugin can be in. Review never
+    /// runs the command, so the person's own vaults never show.
+    private var obsidianVaults: (vaults: [ObsidianVault], notes: [String: ObsidianPane.Note])? {
+        let folder = "/Users/mira/Documents/"
+        let on = ObsidianVault(path: folder + "Field Notes", open: true, installed: true, current: true, enabled: true)
+        let off = ObsidianVault(path: folder + "Thesis Drafts", installed: false, current: false, enabled: false)
+        let disabled = ObsidianVault(path: folder + "Reading Log", installed: true, current: true, enabled: false)
+        let outdated = ObsidianVault(path: folder + "Lecture Notes", installed: true, current: false, enabled: true)
+        let failed = ObsidianVault(path: folder + "Recipes", installed: false, current: false, enabled: false)
+        switch self {
+        case .welcomeObsidian:
+            return ([on, off, disabled], [on.path: .reopen])
+        case .settingsObsidian:
+            return ([on, outdated, disabled, off, failed],
+                    [on.path: .reopen, failed.path: .failed("Ibis could not write its plugin into \(failed.path).")])
+        default:
+            return nil
+        }
+    }
 
     /// An invented updater for the Updates review states: builds without Sparkle have none.
     var updateStatus: UpdateStatus? {
@@ -485,6 +508,7 @@ enum ReviewState: String, CaseIterable {
             }
             return
         }
+        if let obsidian = obsidianVaults { ObsidianPane.shared.showForReview(obsidian.vaults, notes: obsidian.notes) }
         if showsWelcome {
             let welcome = welcome()
             welcome.showWindow(nil)
@@ -492,7 +516,7 @@ enum ReviewState: String, CaseIterable {
             if self == .welcomeWriting { welcome.chooseWritingForReview() }
             if self == .welcomeShortcut || self == .welcomeRecording { welcome.showStepForReview(.shortcut) }
             if self == .welcomePaste { welcome.showStepForReview(.paste) }
-            if self == .welcomeOffice { welcome.showStepForReview(.office) }
+            if self == .welcomeOffice || self == .welcomeObsidian { welcome.showStepForReview(.office) }
             if self == .welcomeFeatures { welcome.chooseWritingForReview(); welcome.showStepForReview(.features) }
             if self == .welcomeReady { welcome.showStepForReview(.ready) }
             guard let window = welcome.window else { return }
@@ -561,6 +585,11 @@ enum ReviewState: String, CaseIterable {
                 }
             }
             await readyKeyWindow(window)
+            if self == .settingsObsidian {
+                // Obsidian sits low on the pane: page down until its first and last vaults are in view.
+                await scrollSettings(window, untilVisible: { settings.reviewSidebar })
+                await readyKeyWindow(window)
+            }
             reportSidebarRegions(settings.reviewSidebar, in: window)
             report("\(window.windowNumber)")
             return
@@ -1072,6 +1101,39 @@ enum ReviewState: String, CaseIterable {
             return store.settled && !store.isChangingFormat
         }
         trace("settled")
+    }
+
+    /// Scrolls the pane's form down a third at a time until the Obsidian section's
+    /// first and last rows lie inside the window, with room for its header and footer.
+    private func scrollSettings(_ window: NSWindow, untilVisible anchors: () -> [PickerStore.Anchor: CGRect]) async {
+        func scrollViews(_ view: NSView) -> [NSScrollView] {
+            if let scroll = view as? NSScrollView { return [scroll] }
+            return view.subviews.flatMap(scrollViews)
+        }
+        guard let content = window.contentView,
+              let form = scrollViews(content).max(by: { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) })
+        else { trace("no Settings form to scroll"); exit(1) }
+        // SwiftUI's global frames run down from the content's top, under the toolbar.
+        let height = content.bounds.height
+        let top = height - window.contentLayoutRect.height
+        let margin = MacLayout.settingsRowHeight
+        for _ in 0..<30 {
+            let found = anchors()
+            let clip = form.contentView
+            var origin = clip.bounds.origin
+            if let first = found[.measure("obsidian-first")], let last = found[.measure("obsidian-last")] {
+                if first.minY >= top + margin, last.maxY <= height - margin { return }
+                // Laid out: put the header just under the toolbar.
+                origin.y += first.minY - (top + margin * 2)
+            } else {
+                origin.y += clip.bounds.height / 3
+            }
+            clip.scroll(to: origin)
+            form.reflectScrolledClipView(clip)
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+        trace("timeout waiting for the Obsidian section in view")
+        exit(1)
     }
 
     private func waitFor(_ step: String, timeout: Duration = .seconds(15),
