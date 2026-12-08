@@ -14687,12 +14687,25 @@
               }
             ]
           },
+          "output_locale": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "quotes": {
             "description": "Check each quotation just before a citation against the text of the\ncited reference's attachments, and on the cited page.",
             "type": "boolean"
           },
           "set": {
             "description": "A reference set (a CSL-JSON file `export` wrote) the cited records\nmust still match: a lock file for co-authors and builds.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "style": {
+            "description": "With `cited`: also write each citation and the reference list as this\nCSL style prints them in this manuscript, for an editor to show.",
             "type": [
               "string",
               "null"
@@ -14756,6 +14769,17 @@
                   "$ref": "#/$defs/SetOffer"
                 },
                 "type": "array"
+              },
+              "written": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Written"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "`cited` and the reference list in the requested style."
               }
             },
             "required": [
@@ -14851,6 +14875,36 @@
             "required": [
               "place",
               "cites"
+            ],
+            "type": "object"
+          },
+          "DisplayRun": {
+            "description": "Output-only passive presentation. The smaller request TextRun contract stays\nindependent of the additional styles a citation processor may produce.",
+            "properties": {
+              "bold": {
+                "default": false,
+                "type": "boolean"
+              },
+              "italic": {
+                "default": false,
+                "type": "boolean"
+              },
+              "script": {
+                "$ref": "#/$defs/Script",
+                "default": "normal"
+              },
+              "small_caps": {
+                "type": "boolean"
+              },
+              "text": {
+                "type": "string"
+              },
+              "underline": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "text"
             ],
             "type": "object"
           },
@@ -15984,6 +16038,14 @@
               }
             ]
           },
+          "Script": {
+            "enum": [
+              "normal",
+              "subscript",
+              "superscript"
+            ],
+            "type": "string"
+          },
           "SetOffer": {
             "oneOf": [
               {
@@ -16139,6 +16201,74 @@
               "set"
             ],
             "type": "string"
+          },
+          "Written": {
+            "description": "The manuscript as `style` prints it.",
+            "properties": {
+              "citations": {
+                "description": "Each citation of `cited`, in the same order, as the style prints it\nhere; none where a reference cannot be found or the style cannot\ncite it.",
+                "items": {
+                  "items": {
+                    "$ref": "#/$defs/DisplayRun"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "type": "array"
+              },
+              "entries": {
+                "description": "The reference list, in the style's order.",
+                "items": {
+                  "$ref": "#/$defs/WrittenEntry"
+                },
+                "type": "array"
+              },
+              "hanging_indent": {
+                "description": "The style hangs each entry's later lines.",
+                "type": "boolean"
+              },
+              "notes": {
+                "description": "The style puts citations in footnotes: each written citation is the\nnext note's text.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "citations",
+              "entries",
+              "hanging_indent"
+            ],
+            "type": "object"
+          },
+          "WrittenEntry": {
+            "description": "One reference-list entry.",
+            "properties": {
+              "content": {
+                "items": {
+                  "$ref": "#/$defs/DisplayRun"
+                },
+                "type": "array"
+              },
+              "key": {
+                "description": "The key the manuscript cites the reference by.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "margin": {
+                "description": "Its number or label, when the style sets one in the margin.",
+                "items": {
+                  "$ref": "#/$defs/DisplayRun"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "content"
+            ],
+            "type": "object"
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -30085,6 +30215,17 @@
                   "$ref": "#/$defs/SetOffer"
                 },
                 "type": "array"
+              },
+              "written": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Written"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "`cited` and the reference list in the requested style."
               }
             },
             "required": [
@@ -36217,6 +36358,74 @@
             "required": [
               "id",
               "name"
+            ],
+            "type": "object"
+          },
+          "Written": {
+            "description": "The manuscript as `style` prints it.",
+            "properties": {
+              "citations": {
+                "description": "Each citation of `cited`, in the same order, as the style prints it\nhere; none where a reference cannot be found or the style cannot\ncite it.",
+                "items": {
+                  "items": {
+                    "$ref": "#/$defs/DisplayRun"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "type": "array"
+              },
+              "entries": {
+                "description": "The reference list, in the style's order.",
+                "items": {
+                  "$ref": "#/$defs/WrittenEntry"
+                },
+                "type": "array"
+              },
+              "hanging_indent": {
+                "description": "The style hangs each entry's later lines.",
+                "type": "boolean"
+              },
+              "notes": {
+                "description": "The style puts citations in footnotes: each written citation is the\nnext note's text.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "citations",
+              "entries",
+              "hanging_indent"
+            ],
+            "type": "object"
+          },
+          "WrittenEntry": {
+            "description": "One reference-list entry.",
+            "properties": {
+              "content": {
+                "items": {
+                  "$ref": "#/$defs/DisplayRun"
+                },
+                "type": "array"
+              },
+              "key": {
+                "description": "The key the manuscript cites the reference by.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "margin": {
+                "description": "Its number or label, when the style sets one in the margin.",
+                "items": {
+                  "$ref": "#/$defs/DisplayRun"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "content"
             ],
             "type": "object"
           },

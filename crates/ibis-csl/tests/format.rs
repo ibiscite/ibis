@@ -69,7 +69,10 @@ fn document_citations_require_processor_evidence_of_a_locator() {
         .unwrap()
         .wait_document()
         .unwrap();
-    assert_eq!(answer, ibis_csl::DocumentAnswer::UnprintedLocators(vec![0]));
+    let ibis_csl::DocumentAnswer::Formatted(formatted) = answer else {
+        panic!("{answer:?}")
+    };
+    assert_eq!(formatted.unprinted_locators, vec![0]);
 }
 
 #[test]

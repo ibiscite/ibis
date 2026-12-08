@@ -68,6 +68,12 @@ pub struct CheckRequest {
     /// parts, so an editor can change one in place.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cited: bool,
+    /// With `cited`: also write each citation and the reference list as this
+    /// CSL style prints them in this manuscript, for an editor to show.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_locale: Option<String>,
 }
 
 /// Export the records a manuscript cites.
@@ -130,6 +136,9 @@ pub struct Checked {
     /// Every citation read, in document order, when the request asked.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cited: Vec<Cited>,
+    /// `cited` and the reference list in the requested style.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub written: Option<Written>,
 }
 
 /// What a manuscript is written in.
@@ -495,7 +504,7 @@ impl Engine {
         let online = scanned.as_ref().ok().map(Scanned::online);
         let citations = scanned.as_ref().map(Scanned::citations).unwrap_or_default();
         Ok((
-            self.checked(scanned, None, false, false, cancel)?.value,
+            self.checked(scanned, None, false, false, None, cancel)?.value,
             online,
             citations,
         ))
@@ -754,6 +763,9 @@ impl Engine {
             (None, Some(text), Some(kind)) if !request.quotes => self.scan(kind, text, cancel)?,
             _ => return Err(error(ErrorCode::BadInput)),
         };
+        if (request.style.is_some() && !request.cited) || (request.output_locale.is_some() && request.style.is_none()) {
+            return Err(error(ErrorCode::BadInput));
+        }
         let set = match &request.set {
             None => None,
             Some(set) => Some(match ibis_sources::document::read(set, MAX_SET_BYTES, stop(cancel)) {
@@ -770,7 +782,11 @@ impl Engine {
         if let (Some(path), Some(Ok(_)), Ok(scanned)) = (&request.set, &set, &mut scanned) {
             self.resolve_set_pins(path, scanned, cancel)?;
         }
-        self.checked(scanned, set, request.quotes, request.cited, cancel)
+        let style = request
+            .style
+            .as_deref()
+            .map(|style| (style, request.output_locale.as_deref()));
+        self.checked(scanned, set, request.quotes, request.cited, style, cancel)
     }
 
     /// Resolve the named citations for a pack, retaining the library snapshot
@@ -805,7 +821,7 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<health::Checked<CheckResult>, EngineError> {
         let scanned = self.scan_manuscript(document, cancel)?;
-        self.checked(scanned, set.map(Ok), false, false, cancel)
+        self.checked(scanned, set.map(Ok), false, false, None, cancel)
     }
 
     /// Check a manuscript's text, sent rather than read from a file, and
@@ -818,7 +834,7 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<health::Checked<CheckResult>, EngineError> {
         let scanned = self.scan(kind, text, cancel)?;
-        self.checked(scanned, set.map(Ok), false, false, cancel)
+        self.checked(scanned, set.map(Ok), false, false, None, cancel)
     }
 
     fn checked(
@@ -827,6 +843,7 @@ impl Engine {
         set: Option<Result<Vec<Value>, Refusal>>,
         quotes: bool,
         cited: bool,
+        style: Option<(&str, Option<&str>)>,
         cancel: &Cancellation,
     ) -> Result<health::Checked<CheckResult>, EngineError> {
         let checked = |value| {
@@ -896,9 +913,14 @@ impl Engine {
             scanned.findings.append(&mut findings);
             scanned.findings.sort_by_key(|finding| finding.place);
         }
+        let written = match style {
+            Some((style, locale)) => Some(self.written(&scanned, style, locale, cancel)?),
+            None => None,
+        };
         checked(CheckResult::Checked(Checked {
             read: scanned.read(),
             set_offers,
+            written,
             cited: if cited {
                 scanned.manuscript.citations
             } else {
@@ -1303,7 +1325,9 @@ pub use fields::{
 };
 pub use format::{FormatIssue, FormatRefusal, FormatReport, FormatRequest, FormatResult, Issue as FormatIssueKind};
 mod reference_set;
+mod written;
 pub use reference_set::{ReferenceSetEdit, ReferenceSetRequest, ReferenceSetResult, SetOffer};
+pub use written::Written;
 
 #[cfg(test)]
 #[path = "document_tests.rs"]

@@ -359,8 +359,12 @@ fn is_false(value: &bool) -> bool {
 pub struct DocumentCitations {
     pub citations: Vec<Vec<DisplayRun>>,
     pub entries: Vec<DocumentEntry>,
+    /// For each entry, the first request item citing its reference.
+    pub entry_items: Vec<Option<usize>>,
     /// The style hangs each entry's later lines.
     pub hanging_indent: bool,
+    /// Request items whose locator made no contribution to their citation.
+    pub unprinted_locators: Vec<usize>,
 }
 
 /// One reference-list entry: its number or label in the margin, when the

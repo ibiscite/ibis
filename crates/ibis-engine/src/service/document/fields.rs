@@ -403,7 +403,9 @@ fn refresh(
             Some(request.fields[field].id.clone())
         };
         match answer {
-            ibis_csl::DocumentAnswer::Formatted(formatted) => Some(formatted),
+            ibis_csl::DocumentAnswer::Formatted(formatted) if formatted.unprinted_locators.is_empty() => {
+                Some(formatted)
+            }
             ibis_csl::DocumentAnswer::Refused(refused) => {
                 return Ok(Err(refused
                     .first()
@@ -415,8 +417,9 @@ fn refresh(
                     })
                     .unwrap_or(FieldsRefusal::StyleCannotWrite)));
             }
-            ibis_csl::DocumentAnswer::UnprintedLocators(unprinted) => {
-                let field = unprinted
+            ibis_csl::DocumentAnswer::Formatted(formatted) => {
+                let field = formatted
+                    .unprinted_locators
                     .first()
                     .and_then(|item| field_of(*item))
                     .ok_or_else(|| error(ErrorCode::Internal))?;

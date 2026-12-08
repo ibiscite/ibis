@@ -461,6 +461,8 @@
         status: "rendered",
         citations: out,
         entries: bibliography ? bibliography[1] : [],
+        // The first cite of each entry's reference, so a client can name it.
+        entry_items: bibliography ? bibliography[0].entry_ids.map(([id]) => request.cites.findIndex((cite) => String(cite.id) === String(id))) : [],
         hanging_indent: Boolean(bibliography && bibliography[0].hangingindent),
         unprinted_locators,
       });

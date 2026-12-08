@@ -1,5 +1,6 @@
 use super::*;
 use crate::Cancellation;
+use ibis_core::contract::DisplayRun;
 
 const LIBRARY: &str = "\
 @book{vale2024, author = {Vale, Avery}, title = {Lanterns of the North}, year = {2024}, publisher = {Imaginary Press}}
@@ -750,6 +751,101 @@ fn sent_text_lists_each_citation_with_its_parts_and_end() {
             ..request.clone()
         },
         CheckRequest::default(),
+    ] {
+        assert_eq!(
+            fixture
+                .engine
+                .check_document(&wrong, &Cancellation::default())
+                .unwrap_err(),
+            EngineError::new(ErrorCode::BadInput)
+        );
+    }
+}
+
+#[test]
+fn sent_text_is_written_in_a_style_as_one_manuscript() {
+    let fixture = Fixture::new(
+        "\
+@book{vale2024a, author = {Vale, Avery}, title = {Lanterns of the North}, year = {2024}, publisher = {Imaginary Press}}
+@book{vale2024b, author = {Vale, Avery}, title = {Lanterns of the South}, year = {2024}, publisher = {Imaginary Press}}
+@article{fen2023, author = {Fen, Rowan}, title = {Clouds over invented hills}, journal = {Journal of Made-up Weather}, year = {2023}, volume = {4}, pages = {1--9}}
+",
+    );
+    let written = |style: &str| {
+        let request = CheckRequest {
+            text: Some("[@vale2024a] and [@vale2024b, p. 4].\n\n[@missing2020]; @fen2023 says so.\n".into()),
+            kind: Some(TextKind::Markdown),
+            cited: true,
+            style: Some(style.into()),
+            ..CheckRequest::default()
+        };
+        let CheckResult::Checked(checked) = fixture
+            .engine
+            .check_document(&request, &Cancellation::default())
+            .unwrap()
+            .value
+        else {
+            panic!("not checked");
+        };
+        assert_eq!(checked.cited.len(), 4);
+        let written = checked.written.unwrap();
+        let text = |runs: &[DisplayRun]| runs.iter().map(|run| run.text.as_str()).collect::<String>();
+        let citations: Vec<_> = written.citations.iter().map(|runs| runs.as_deref().map(text)).collect();
+        let entries: Vec<_> = written
+            .entries
+            .iter()
+            .map(|entry| (entry.key.clone().unwrap_or_default(), text(&entry.margin)))
+            .collect();
+        (citations, entries, written.notes)
+    };
+
+    // Year letters and numbers come from the whole text; the missing key is left out.
+    let (citations, entries, notes) = written("apa");
+    assert_eq!(
+        citations,
+        [
+            Some("(Vale, 2024a)".into()),
+            Some("(Vale, 2024b, p. 4)".into()),
+            None,
+            Some("Fen (2023)".into())
+        ]
+    );
+    assert!(!notes);
+    let keys: Vec<_> = entries.iter().map(|(key, _)| key.as_str()).collect();
+    assert_eq!(keys, ["fen2023", "vale2024a", "vale2024b"]);
+
+    // A numbered style cannot put the author in the sentence: it cites the work as any other.
+    let (citations, entries, _) = written("ieee");
+    assert_eq!(
+        citations,
+        [Some("[1]".into()), Some("[2, p. 4]".into()), None, Some("[3]".into())]
+    );
+    assert_eq!(entries[2], ("fen2023".into(), "[3]".into()));
+
+    let (citations, entries, notes) = written("chicago-notes-bibliography");
+    assert!(notes);
+    assert!(citations[3].is_some());
+    assert_eq!(entries.len(), 3);
+    assert!(
+        citations[0].as_deref().unwrap().starts_with("Avery Vale, "),
+        "{citations:?}"
+    );
+
+    // A style needs the citations listed; a locale needs a style.
+    let request = CheckRequest {
+        text: Some("[@fen2023]".into()),
+        kind: Some(TextKind::Markdown),
+        style: Some("apa".into()),
+        ..CheckRequest::default()
+    };
+    for wrong in [
+        request.clone(),
+        CheckRequest {
+            cited: true,
+            style: None,
+            output_locale: Some("en-GB".into()),
+            ..request.clone()
+        },
     ] {
         assert_eq!(
             fixture
