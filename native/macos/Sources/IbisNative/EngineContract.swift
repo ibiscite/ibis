@@ -1354,11 +1354,15 @@ struct HomeWords: Codable, Hashable, Sendable {
     let exportHtml: String
     let exportMarkdown: String
     let exportReferences: String
+    let exportRichText: String
     let exportRis: String
     let exportText: String
     let fileCopied: String
     let finishDocument: String
     let finishedSuffix: String
+    let history: String
+    let historyAll: String
+    let historySinceOpening: String
     let includePdfs: String
     let includeReferenceFiles: String
     let library: String
@@ -1379,6 +1383,7 @@ struct HomeWords: Codable, Hashable, Sendable {
     let refresh: String
     let revealFile: String
     let reviewChanges: String
+    let saveBibliography: String
     let savePack: String
     let searchStyles: String
     let share: String
@@ -1420,11 +1425,15 @@ struct HomeWords: Codable, Hashable, Sendable {
         case exportHtml = "export_html"
         case exportMarkdown = "export_markdown"
         case exportReferences = "export_references"
+        case exportRichText = "export_rich_text"
         case exportRis = "export_ris"
         case exportText = "export_text"
         case fileCopied = "file_copied"
         case finishDocument = "finish_document"
         case finishedSuffix = "finished_suffix"
+        case history = "history"
+        case historyAll = "history_all"
+        case historySinceOpening = "history_since_opening"
         case includePdfs = "include_pdfs"
         case includeReferenceFiles = "include_reference_files"
         case library = "library"
@@ -1445,6 +1454,7 @@ struct HomeWords: Codable, Hashable, Sendable {
         case refresh = "refresh"
         case revealFile = "reveal_file"
         case reviewChanges = "review_changes"
+        case saveBibliography = "save_bibliography"
         case savePack = "save_pack"
         case searchStyles = "search_styles"
         case share = "share"

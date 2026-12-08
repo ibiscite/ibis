@@ -101,7 +101,7 @@ enum SystemActionError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unavailable: PickerWords.text(.requestFailed)
-        case .invalidFile: String(localized: "Choose a supported manuscript file.")
+        case .invalidFile: PickerWords.text(.unsupportedManuscript)
         case let .message(text): text
         }
     }
