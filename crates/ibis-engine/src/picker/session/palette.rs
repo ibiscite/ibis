@@ -220,11 +220,12 @@ pub(super) fn actions<'a>(screen: &'a PickerScreen, input: &str, language: Langu
 
 pub(super) fn row(action: &PickerAction) -> PickerRow {
     let key = format!("{:?}", action.id);
-    let details = action
-        .refusal
-        .as_ref()
-        .map(|reason| reason.text.clone())
-        .or_else(|| action.keys.first().cloned());
+    let details = action.refusal.as_ref().map(|reason| reason.text.clone()).or_else(|| {
+        action
+            .keys
+            .first()
+            .map(|key| crate::keys::Binding::from(key).to_string())
+    });
     PickerRow {
         id: ItemRef {
             library: LibraryId::digest(b"picker actions"),

@@ -78,8 +78,8 @@ struct PickerKeyboardHelp: View {
                 .gridCellColumns(2)
         case let .key(key):
             HStack(spacing: scale.tightSpacing) {
-                ForEach(key.keys, id: \.self) { binding in
-                    PickerKeycap(glyph: PickerActionKey(binding)?.glyph ?? binding)
+                ForEach(key.keys, id: \.self) { chord in
+                    PickerKeycap(glyph: PickerActionKey(chord)?.glyph ?? chord.key)
                 }
             }
             .frame(height: lineHeight)
@@ -88,7 +88,7 @@ struct PickerKeyboardHelp: View {
             Text(key.label).macTextStyle(.subheadline).lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .help(key.label)
-                .accessibilityValue(key.keys.joined(separator: ", "))
+                .accessibilityValue(key.keys.map(\.words).joined(separator: ", "))
         }
     }
 }

@@ -364,15 +364,19 @@ impl PickerSession {
             .choices
             .keys
             .get(&action)
-            .and_then(|keys| keys.first().map(String::as_str))
-            .or_else(|| crate::keys::defaults(action, crate::SYSTEM).first().copied());
+            .and_then(|keys| keys.first().cloned())
+            .or_else(|| {
+                crate::keys::defaults(action, crate::SYSTEM)
+                    .first()
+                    .and_then(|key| crate::keys::Binding::parse(key))
+            });
         let id = match prompt {
             PageTip => "picker-tip-page",
             AddTip => "picker-tip-add",
             ActionsTip => "picker-tip-actions",
             _ => unreachable!(),
         };
-        if let Some(key) = key.and_then(crate::keys::Binding::parse) {
+        if let Some(key) = key {
             let label = key.label(crate::SYSTEM);
             self.notice_tip = Some((prompt, crate::catalogue::say(self.language, id, &[("key", &label)])));
         }

@@ -292,8 +292,8 @@ public sealed partial class PickerWindow
             return false;
         var origin = FocusManager.GetFocusedElement(Layout.XamlRoot) as Control;
         bool inSearch = Search.FocusState != FocusState.Unfocused;
-        if (screen is null && (savedSettings?.Keys.FirstOrDefault(key => key.Command == PickerActionId.Settings)
-            ?.Keys.Contains(pressed) ?? pressed == "Control+,"))
+        if (screen is null && ((savedSettings?.Keys.FirstOrDefault(key => key.Command == PickerActionId.Settings) is { } settingsKey)
+            ? PickerKeys.Has(settingsKey.Keys, pressed) : pressed == "Control+,"))
         {
             if (!args.KeyStatus.WasKeyDown)
                 OpenSettings(origin ?? ActionsButton);
@@ -322,7 +322,7 @@ public sealed partial class PickerWindow
             return true;
         }
         // Shift+F10 or the menu key opens the highlighted row's menu, not the text box's.
-        if ((Action(PickerActionId.RowMenu)?.Keys.Contains(pressed, StringComparer.OrdinalIgnoreCase) == true ||
+        if ((PickerKeys.Has(Action(PickerActionId.RowMenu)?.Keys, pressed, StringComparison.OrdinalIgnoreCase) ||
              string.Equals(pressed, "Application", StringComparison.OrdinalIgnoreCase)) && inSearch &&
             Results.SelectedItem is PickerResult { Toggles: true } &&
             Results.ContainerFromItem(Results.SelectedItem) is ListViewItem row)
@@ -352,7 +352,7 @@ public sealed partial class PickerWindow
 
         foreach (var action in screen?.Actions ?? [])
         {
-            if (!action.Keys.Contains(pressed) || (Practicing && action.Id is not (PickerActionId.Settings
+            if (!PickerKeys.Has(action.Keys, pressed) || (Practicing && action.Id is not (PickerActionId.Settings
                 or PickerActionId.Actions or PickerActionId.ChooseLibrary or PickerActionId.ClearSearch)))
                 continue;
             if (action.Id == PickerActionId.Toggle && inSearch && Search.IsEnabled && (action.Enabled || InputPending))

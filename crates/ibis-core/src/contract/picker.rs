@@ -840,7 +840,7 @@ pub enum PickerEnterAction {
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerKey {
     pub label: String,
-    pub keys: Vec<String>,
+    pub keys: Vec<PickerKeyChord>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
 }
@@ -959,7 +959,32 @@ pub struct PickerAction {
     pub enabled: bool,
     pub refusal: Option<PickerStatus>,
     /// Every key for this command on the running system, the one to show first.
-    pub keys: Vec<String>,
+    pub keys: Vec<PickerKeyChord>,
+}
+
+/// A modifier held with a key. Chords list them in this order. `Alt` is the
+/// Option key on a Mac and `Command` is the Mac's ⌘; Windows and Linux bind
+/// no Super or Windows key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum KeyModifier {
+    Control,
+    Alt,
+    Shift,
+    Command,
+}
+
+/// One key and the modifiers held with it, read by the engine so shells
+/// never split the written form: `Control++` is Control and the `+` key.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct PickerKeyChord {
+    /// In the order control, alt, shift, command, each at most once.
+    pub modifiers: Vec<KeyModifier>,
+    /// A lower-case letter or digit, one ASCII symbol such as `+`, `F1` to
+    /// `F24`, or a named key: `Return`, `Tab`, `Escape`, `Backspace`,
+    /// `Delete`, `Space`, `Up`, `Down`, `Left`, `Right`, `Home`, `End`,
+    /// `PageUp` or `PageDown`. A help line may name a run such as `1–9`.
+    pub key: String,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]

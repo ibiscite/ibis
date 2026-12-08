@@ -176,7 +176,7 @@ public sealed partial class PickerWindow
         editor.Content.PreviewKeyDown += (_, args) =>
         {
             if (PickerKeys.Pressed(args.Key, args.KeyStatus.ScanCode) is { } key &&
-                Action(PickerActionId.Page)?.Keys.Contains(key) == true)
+                PickerKeys.Has(Action(PickerActionId.Page)?.Keys, key))
             {
                 args.Handled = true;
                 detailsFlyout.Hide();
