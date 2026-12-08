@@ -254,6 +254,12 @@ impl Engine {
             attachment: None,
             page_labels: None,
             quote_style: None,
+            // The connection fills in the page and offset it keeps for this key.
+            place: Some(ibis_core::contract::picker::PickerPdfPlace {
+                key: crate::picker::pdf_places::key(item, &pdf.key),
+                page: None,
+                offset: None,
+            }),
         };
         let verified = (|| {
             let state = self.state().ok()?;

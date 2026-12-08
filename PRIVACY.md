@@ -155,6 +155,12 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   ignored after ten minutes. When the picker hides, its warm engine can
   resume the draft, search and highlighted row for ten minutes. The search
   and highlighted row stay in that connection’s memory.
+- **Places in PDFs:** while Recent citations is on, `pdf-places.json` keeps,
+  for up to 200 PDFs the Mac picker previewed, an opaque fingerprint of the
+  reference and attachment, the PDF page last read and the difference between
+  printed and PDF page numbers learned from a page number you typed. Never a
+  path, title, search or text. The file is removed when Recent citations is
+  turned off.
 - **Deliveries:** `deliveries.json` holds random IDs and times of the last 64
   Returns, none older than an hour, so a Return pastes at most once. It holds
   nothing about the citation, the app or the document.

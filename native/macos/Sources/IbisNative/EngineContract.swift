@@ -86,6 +86,13 @@ enum PickerPeekMethod: ReconnectableRPC {
     typealias Reply = PickerPeek
 }
 
+/// Remember the page read in a previewed PDF and learn its printed page numbers.
+enum PickerPdfPlaceMethod: PickerRPC {
+    static let name = "picker/pdf-place"
+    typealias Parameters = PickerPdfPlaceRequest
+    typealias Reply = PickerPdfPlace
+}
+
 /// Remember or forget the format for the captured destination.
 enum PickerChangeFormatMethod: PickerRPC {
     static let name = "picker/change-format"
@@ -2579,6 +2586,18 @@ struct PickerPaletteEffect: Codable, Hashable, Sendable {
     let uri: String?
 }
 
+struct PickerPdfPlace: Codable, Hashable, Sendable {
+    let key: Fingerprint
+    let offset: Int64?
+    let page: UInt64?
+}
+
+struct PickerPdfPlaceRequest: Codable, Hashable, Sendable {
+    let key: Fingerprint
+    let page: UInt64
+    let printed: PickerPrintedPage?
+}
+
 struct PickerPeek: Codable, Hashable, Sendable {
     let citation: PickerPeekText?
     let entry: PickerPeekText?
@@ -2592,12 +2611,14 @@ struct PickerPeek: Codable, Hashable, Sendable {
 struct PickerPeekPdf: Codable, Hashable, Sendable {
     let attachment: String?
     let pageLabels: [String?]?
+    let place: PickerPdfPlace?
     let quoteStyle: String?
     let uri: String
 
     enum CodingKeys: String, CodingKey {
         case attachment = "attachment"
         case pageLabels = "page_labels"
+        case place = "place"
         case quoteStyle = "quote_style"
         case uri = "uri"
     }
@@ -2707,6 +2728,11 @@ struct PickerPreviewResult: Codable, Hashable, Sendable {
         case ticket = "ticket"
         case warnings = "warnings"
     }
+}
+
+struct PickerPrintedPage: Codable, Hashable, Sendable {
+    let label: String
+    let page: UInt64
 }
 
 enum PickerProblemKind: String, Codable, Hashable, Sendable {

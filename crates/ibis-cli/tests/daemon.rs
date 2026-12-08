@@ -1690,6 +1690,14 @@ fn shell_replies_are_captured_for_the_shells() {
     assert_eq!(rendered["citation"]["text"], state["screen"]["preview"]["text"]);
     assert!(rendered["entry"]["text"].as_str().unwrap().contains("Invented Lantern"));
     transcripts.push(("picker-peek", peek));
+    // A key no Peek here showed keeps the page, and its typed number teaches nothing.
+    let place = shell_turn(
+        engine,
+        "picker/pdf-place",
+        json!({"key":"a".repeat(64),"page":3,"printed":{"page":3,"label":"217"}}),
+    );
+    assert_eq!(reply(&place)["result"], json!({"key":"a".repeat(64),"page":3}));
+    transcripts.push(("picker-pdf-place", place));
     let format = shell_turn(engine, "picker/format", json!({}));
     let expected = reply(&format)["result"]["format_scope"].clone();
     assert!(expected["remembers_for"].is_string(), "{format:?}");

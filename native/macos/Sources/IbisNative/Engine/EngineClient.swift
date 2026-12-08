@@ -256,6 +256,11 @@ final class EngineClient: @unchecked Sendable {
         try await readShown(PickerPeekMethod.self, request)
     }
 
+    /// Only the session that showed the PDF knows its key.
+    func pdfPlace(_ request: PickerPdfPlaceRequest) async throws -> PickerPdfPlace {
+        try await readShown(PickerPdfPlaceMethod.self, request)
+    }
+
     private func readShown<M: PickerRPC>(_ method: M.Type, _ request: M.Parameters) async throws -> M.Reply {
         try await onQueue {
             guard let socket = self.socket, !self.restoredSession else { throw DaemonError.changed }

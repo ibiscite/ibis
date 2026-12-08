@@ -75,8 +75,7 @@ final class PeekPanel: NSPanel, NSWindowDelegate {
     }
 
     func hide() {
-        reader?.cancelQuote()
-        reader?.closeFind()
+        reader?.close()
         reader = nil
         parent?.removeChildWindow(self)
         orderOut(nil)
@@ -99,20 +98,20 @@ final class PeekPanel: NSPanel, NSWindowDelegate {
             return
         }
         if reader?.row.id != row.id {
-            reader?.cancelQuote()
+            reader?.close()
             reader = nil
         }
         if let pdf = rendered?.pdf, let store {
             if let reader, reader.source.uri == pdf.uri, reader.source.attachment == pdf.attachment {
                 reader.updateSource(pdf)
             } else {
-                reader?.cancelQuote()
+                reader?.close()
                 reader = PeekPDFReader(row: row, source: pdf, store: store)
             }
             if let reader, reader.history != (rendered?.history ?? []) { reader.history = rendered?.history ?? [] }
         } else if rendered != nil, reader != nil {
             if isKeyWindow { returnToSearch?() }
-            reader?.cancelQuote()
+            reader?.close()
             reader = nil
         }
         let center = CGPoint(x: picker.midX, y: picker.midY)

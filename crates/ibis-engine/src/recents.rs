@@ -451,6 +451,7 @@ pub fn clear_disabled(settings: &std::path::Path) -> io::Result<()> {
     if disabled(settings) {
         // The citation being built is kept under the same switch.
         crate::picker::Drafts::beside(settings).save(&crate::picker::PickerDraft::default())?;
+        crate::picker::PdfPlaces::beside(settings).forget()?;
     }
     let path = settings.with_file_name("recents.json");
     if !path.is_file() {

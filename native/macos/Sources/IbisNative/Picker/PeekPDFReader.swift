@@ -26,7 +26,22 @@ final class PeekPDFReader: ObservableObject {
     @Published var history: [String] = []
     weak var findField: NSTextField?
     private var pendingFind: Task<Void, Never>?
+    /// The printed page minus the PDF page, as the engine learned it. Never with verified labels.
+    private var offset: Int?
+    /// A number the person typed that the engine has yet to hear.
+    private var typedPrinted: PickerPrintedPage?
+    private var placeTask: Task<Void, Never>?
+    private var placeUnsaved = false
+    private var choosingPages = false
+    /// The search's words, looked for once the first page shows.
+    private let openingQuery: String
+    private let openedAt: Int
+    /// Looking for the search's words after opening; the reader stays where it opened meanwhile.
+    private(set) var openingFind = false
+    private var openingDeadline: Task<Void, Never>?
 
+    /// Opens on the page the citation names, else on the page last read here,
+    /// else on page 1 until the search's first match after page 1 is found.
     init?(row: PickerRow, source: PickerPeekPdf, store: PickerStore) {
         guard let url = URL(string: source.uri), url.isFileURL,
               let document = PDFDocument(url: url), !document.isLocked, document.pageCount > 0 else { return nil }
@@ -35,11 +50,30 @@ final class PeekPDFReader: ObservableObject {
         self.store = store
         self.document = document
         quoteEngine = store.libraryReader()
-        if let label = store.details(for: row.id).locator, label.term == .page,
-           source.pageLabels?.count == document.pageCount, let index = source.pageLabels?.firstIndex(of: label.value) {
-            pageIndex = index
+        let offset = source.place?.offset.map(Int.init)
+        var cited: Int?
+        if let label = store.details(for: row.id).locator, label.term == .page {
+            if source.pageLabels?.count == document.pageCount {
+                cited = source.pageLabels?.firstIndex(of: label.value)
+            } else if let offset, let printed = Int(label.value), (0..<document.pageCount).contains(printed - offset - 1) {
+                cited = printed - offset - 1
+            }
         }
-        locator = verifiedLabel(for: pageIndex) ?? ""
+        var opening = 0
+        var placed = true
+        if let cited {
+            opening = cited
+        } else if let page = source.place?.page.map(Int.init), (1...document.pageCount).contains(page) {
+            opening = page - 1
+        } else {
+            placed = false
+        }
+        let query = store.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        openingQuery = !placed && query.count >= 3 ? query : ""
+        openedAt = opening
+        self.offset = offset
+        pageIndex = opening
+        locator = label(for: opening)
     }
 
     var printedPage: String? {
@@ -53,16 +87,29 @@ final class PeekPDFReader: ObservableObject {
         source.attachment != nil && selection != nil && printedPage != nil && !quoting
     }
 
+    /// Each revision renders Peek again. Only another file, labels or style end a
+    /// quotation; the remembered place applies once, when the reader opens.
     func updateSource(_ value: PickerPeekPdf) {
         guard value != source else { return }
-        cancelQuote()
+        if value.uri != source.uri || value.attachment != source.attachment
+            || value.pageLabels != source.pageLabels || value.quoteStyle != source.quoteStyle {
+            cancelQuote()
+        }
         source = value
-        if locator.isEmpty { locator = verifiedLabel(for: pageIndex) ?? "" }
+        if locator.isEmpty { locator = label(for: pageIndex) }
     }
 
     private func verifiedLabel(for index: Int) -> String? {
         guard let labels = source.pageLabels, labels.count == document.pageCount, labels.indices.contains(index) else { return nil }
         return labels[index]
+    }
+
+    /// What the person typed on this page, else its verified label, else the learned offset's number.
+    private func label(for index: Int) -> String {
+        if let typed = enteredLabels[index] { return typed }
+        if let label = verifiedLabel(for: index) { return label }
+        guard source.pageLabels == nil, let offset, index + 1 + offset >= 1 else { return "" }
+        return String(index + 1 + offset)
     }
 
     func attach(_ view: PDFView) {
@@ -76,18 +123,22 @@ final class PeekPDFReader: ObservableObject {
         if let page = document.page(at: pageIndex) { view.go(to: page) }
         pageViewReady = true
         syncPage(in: view, choosing: false)
+        findOpeningMatch()
     }
 
-    func syncPage(in view: PDFView, choosing: Bool) {
+    func syncPage(in view: PDFView, choosing: Bool, remembering: Bool = true) {
         guard pageView === view, pageViewReady, let page = view.currentPage else { return }
         let index = document.index(for: page)
         guard (0..<document.pageCount).contains(index), index != pageIndex else { return }
         cancelQuote()
         pageIndex = index
-        locator = enteredLabels[index] ?? verifiedLabel(for: index) ?? ""
+        locator = label(for: index)
         selection = nil
         problem = nil
+        choosingPages = choosing
         if choosing { updateCitation() }
+        // A number typed on the page just left numbers this one.
+        if remembering { savePlace(now: typedPrinted != nil) }
     }
 
     func step(_ delta: Int) {
@@ -104,11 +155,62 @@ final class PeekPDFReader: ObservableObject {
         enteredLabels[pageIndex] = value
         problem = nil
         updateCitation()
+        typedPrinted = PickerPrintedPage(label: value, page: UInt64(pageIndex + 1))
+        savePlace(now: false)
+    }
+
+    /// The engine keeps the page read and learns from a typed number. Typing and
+    /// paging wait a moment, so a keystroke or a page flip is not a write.
+    private func savePlace(now: Bool) {
+        guard source.place != nil else { return }
+        placeTask?.cancel()
+        placeUnsaved = true
+        if now { flushPlace(); return }
+        placeTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            self?.flushPlace()
+        }
+    }
+
+    func flushPlace() {
+        placeTask?.cancel()
+        placeTask = nil
+        guard placeUnsaved, let key = source.place?.key, let store else { return }
+        placeUnsaved = false
+        let request = PickerPdfPlaceRequest(key: key, page: UInt64(pageIndex + 1), printed: typedPrinted)
+        typedPrinted = nil
+        Task { [weak self, store] in
+            guard let place = await store.rememberPdfPlace(request) else { return }
+            self?.learned(place)
+        }
+    }
+
+    /// A new offset numbers the page on screen unless the person typed one there.
+    private func learned(_ place: PickerPdfPlace) {
+        guard place.key == source.place?.key else { return }
+        let learned = place.offset.map(Int.init)
+        guard learned != offset else { return }
+        offset = learned
+        let label = label(for: pageIndex)
+        guard enteredLabels[pageIndex] == nil, label != locator else { return }
+        cancelQuote()
+        locator = label
+        if choosingPages { updateCitation() }
+    }
+
+    /// The panel lets this reader go: stop its work and keep its place.
+    func close() {
+        cancelQuote()
+        closeFind()
+        flushPlace()
     }
 
     func openFind() {
-        if findOpen { findField?.focus() }
-        else { findOpen = true }
+        if findOpen { findField?.focus(); return }
+        findOpen = true
+        // The opening match came from the picker's search; Find starts empty.
+        searchPDF("")
     }
 
     func closeFind() {
@@ -116,8 +218,33 @@ final class PeekPDFReader: ObservableObject {
         searchPDF("")
     }
 
+    /// Looks for the search's words with PDFKit's background Find once the first
+    /// page shows, and goes to the first match after page 1 unless the person has
+    /// turned the page. Gives up after two seconds, so a long PDF costs no more.
+    private func findOpeningMatch() {
+        guard !openingQuery.isEmpty, !findOpen, !openingFind, matches.isEmpty else { return }
+        openingFind = true
+        findQuery = openingQuery
+        document.beginFindString(openingQuery, withOptions: .caseInsensitive)
+        openingDeadline = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled, let self, openingFind else { return }
+            stopOpeningFind()
+            if matches.isEmpty { findQuery = "" }
+        }
+    }
+
+    private func stopOpeningFind() {
+        openingDeadline?.cancel()
+        openingDeadline = nil
+        guard openingFind else { return }
+        openingFind = false
+        document.cancelFindString()
+    }
+
     func searchPDF(_ query: String) {
         pendingFind?.cancel()
+        stopOpeningFind()
         document.cancelFindString()
         findQuery = query
         matches = []
@@ -132,12 +259,23 @@ final class PeekPDFReader: ObservableObject {
     }
 
     func found(_ match: PDFSelection) {
-        guard findOpen, !findQuery.isEmpty, matches.count < 200,
+        guard findOpen || openingFind, !findQuery.isEmpty, matches.count < 200,
               match.string?.localizedCaseInsensitiveContains(findQuery) == true else { return }
+        guard openingFind else { matches.append(match); return }
+        // Title words land on the first page; only a later match is worth opening on.
+        guard let page = match.pages.first, document.index(for: page) > 0 else { return }
         matches.append(match)
+        stopOpeningFind()
+        guard let pageView, pageIndex == openedAt else { return }
+        show(match, at: 0, in: pageView, choosing: false)
     }
 
     func finishFind() {
+        if openingFind {
+            stopOpeningFind()
+            if matches.isEmpty { findQuery = "" }
+            return
+        }
         guard findOpen, !matches.isEmpty, matchIndex == nil else { return }
         stepMatch(1)
     }
@@ -145,12 +283,16 @@ final class PeekPDFReader: ObservableObject {
     func stepMatch(_ delta: Int) {
         guard !matches.isEmpty, let pageView else { return }
         let index = ((matchIndex ?? (delta > 0 ? -1 : 0)) + delta + matches.count) % matches.count
-        let match = matches[index]
+        show(matches[index], at: index, in: pageView, choosing: true)
+    }
+
+    private func show(_ match: PDFSelection, at index: Int, in pageView: PDFView, choosing: Bool) {
         matchIndex = index
         match.color = .systemYellow.withAlphaComponent(0.45)
         pageView.highlightedSelections = [match]
         pageView.go(to: match)
-        syncPage(in: pageView, choosing: true)
+        // The opening match is not where the person read, so it keeps the remembered page.
+        syncPage(in: pageView, choosing: choosing, remembering: choosing)
     }
 
     private func updateCitation() {
