@@ -50,8 +50,14 @@ export const ratio = 1.2;
 export const floors = {
   open_ms: 50, first_search_ms: 3, summon_ms: 2, typing_p50_ms: 2, typing_p95_ms: 3, first_cite_ms: 10,
   format_p50_ms: 10, format_warmup_ms: 30, refresh_ms: 75, rss_mib: 15,
+  // The picker turn a shell waits for: search, state and preview together.
+  picker_type_p50_ms: 10, picker_move_p50_ms: 10, picker_cpu_per_turn_ms: 10, picker_reply_kib: 8,
 };
-const budgetMetrics = [...Object.keys(floors).filter((metric) => metric !== "typing_p50_ms"), "idle_cpu_percent"];
+// Picker turns are compared against the base until runner budgets are measured.
+const budgetMetrics = [
+  ...Object.keys(floors).filter((metric) => metric !== "typing_p50_ms" && !metric.startsWith("picker_")),
+  "idle_cpu_percent",
+];
 
 export function missingBudgets(limits) {
   return cases.flatMap((name) => {
