@@ -1285,11 +1285,16 @@ enum ReviewState: String, CaseIterable {
         let frame = field.convert(field.bounds, to: nil)
         let padded = rightToLeft ? frame.maxX - NativeTextField.textInset : frame.minX + NativeTextField.textInset
         guard let editor = field.currentEditor() as? NSTextView else { return padded }
-        let caret = window.convertFromScreen(editor.firstRect(forCharacterRange: NSRange(location: 0, length: 0),
-                                                              actualRange: nil))
+        func caret(at location: Int) -> CGRect {
+            window.convertFromScreen(editor.firstRect(forCharacterRange: NSRange(location: location, length: 0),
+                                                      actualRange: nil))
+        }
+        // Right to left, a Latin query starts at its left: its leading edge is the caret after it.
+        let start = caret(at: 0)
+        let edge = rightToLeft ? max(start.maxX, caret(at: field.stringValue.utf16.count).maxX) : start.minX
         // A query longer than the field scrolls its start out of view.
-        guard caret.minX >= frame.minX, caret.maxX <= frame.maxX else { return padded }
-        return rightToLeft ? caret.maxX : caret.minX
+        guard start.minX >= frame.minX, start.maxX <= frame.maxX else { return padded }
+        return edge
     }
 
     private func reportGeometry(_ stage: String, panel: PickerPanel) {
