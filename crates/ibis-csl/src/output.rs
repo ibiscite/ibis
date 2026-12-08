@@ -945,7 +945,7 @@ mod tests {
         );
         let json = serde_json::json!({
             "status": "rendered", "citations": ["(Vale, 2024)"],
-            "entries": [html], "hanging_indent": false, "unprinted_locators": [],
+            "entries": [html], "entry_items": [0], "hanging_indent": false, "unprinted_locators": [],
         });
         let DocumentAnswer::Formatted(answer) = document(&json.to_string(), 1).unwrap() else {
             panic!()
@@ -957,6 +957,7 @@ mod tests {
             "Vale, A. 2024 Lanterns."
         );
         assert!(runs.iter().any(|run| run.italic && run.text == "A."));
+        assert_eq!(answer.entry_items, [Some(0)]);
     }
 
     #[test]
