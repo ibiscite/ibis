@@ -95,7 +95,7 @@
   "plugins/obsidian/main.js: Insert citation",
   "plugins/obsidian/main.js: Leave empty to find it on PATH or where Ibis and Homebrew install it.",
   "plugins/obsidian/main.js: Library files",
-  "plugins/obsidian/main.js: Search your references by author, title, year or key",
+  "plugins/obsidian/main.js: Search by author, title, year or key; add a page such as p 12",
   "plugins/obsidian/main.js: Zotero",
   "plugins/obsidian/main.js: ibis command",
   "plugins/word/client.mjs: Another document came to the front; nothing more was changed.",
