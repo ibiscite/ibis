@@ -25,6 +25,8 @@ struct Facts {
     variables: BTreeSet<String>,
     /// Variables a select expression reads.
     selectors: BTreeSet<String>,
+    /// Variables a select expression keys by a number (`[0]`).
+    numbered: BTreeSet<String>,
     references: BTreeSet<String>,
     /// Each plural selector's variable and the category keys it lists.
     plurals: Vec<(String, BTreeSet<String>)>,
@@ -74,6 +76,12 @@ fn placeable(expression: &Expression<&str>, facts: &mut Facts) {
         Expression::Select { selector, variants } => {
             inline(selector, facts);
             if let Some(variable) = selected(selector) {
+                if variants
+                    .iter()
+                    .any(|variant| matches!(variant.key, VariantKey::NumberLiteral { .. }))
+                {
+                    facts.numbered.insert(variable.clone());
+                }
                 facts.selectors.insert(variable);
             }
             let keys: BTreeSet<String> = variants
@@ -140,6 +148,15 @@ pub fn selectors(source: &str, id: &str) -> BTreeSet<String> {
         .ok()
         .and_then(|mut all| all.remove(id))
         .map(|facts| facts.selectors)
+        .unwrap_or_default()
+}
+
+/// The variables `id` selects on with a number as a key (`[0]`).
+pub fn numbered(source: &str, id: &str) -> BTreeSet<String> {
+    entries(source)
+        .ok()
+        .and_then(|mut all| all.remove(id))
+        .map(|facts| facts.numbered)
         .unwrap_or_default()
 }
 

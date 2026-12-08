@@ -355,11 +355,17 @@ pub fn obsidian_words(language: Language) -> BTreeMap<String, PluginWord> {
 #[serde(untagged)]
 pub enum PluginWord {
     Text(String),
-    /// A message with `$count`, as the text for each plural category the
-    /// language has, `{count}` where the number goes. The plugin picks one
-    /// with `Intl.PluralRules`, and `other` where it finds none, as Apple's
-    /// stringsdict and Android's plurals do (decision 0080).
-    Counted(BTreeMap<&'static str, String>),
+    /// A message with `$count`, as the text for each plural category of the
+    /// language whose rules format it, `{count}` where the number goes. The
+    /// plugin picks one with `Intl.PluralRules` for `rules`, and `other`
+    /// where it finds none, as Apple's stringsdict and Android's plurals do
+    /// (decision 0080).
+    Counted {
+        /// The language whose plural rules chose these forms: the
+        /// interface language, or English where it lacks the message.
+        rules: &'static str,
+        forms: BTreeMap<&'static str, String>,
+    },
 }
 
 /// The Word pane's words, which `ibis word serve` hands the pane: every
@@ -415,7 +421,7 @@ fn plugin_words(prefix: &str, language: Language) -> BTreeMap<String, PluginWord
                 .map(|(name, value)| (name.as_str(), value.as_str()))
                 .collect();
             let word = if variables.contains(COUNT) {
-                PluginWord::Counted(counted(language, &id, &args))
+                counted(language, &id, &args)
             } else {
                 PluginWord::Text(crate::catalogue::say(language, &id, &args))
             };
@@ -424,14 +430,18 @@ fn plugin_words(prefix: &str, language: Language) -> BTreeMap<String, PluginWord
         .collect()
 }
 
-/// `id` for each plural category, formatted with the category's first
-/// sample and that number then written back as `{count}`. A translation that
-/// writes the number as a word (`one`) keeps it.
-fn counted(language: Language, id: &str, args: &[(&str, &str)]) -> BTreeMap<&'static str, String> {
-    crate::catalogue::parity::samples(language.tag())
-        .into_iter()
-        .filter_map(|(category, numbers)| Some((category, counted_with(language, id, args, *numbers.first()?))))
-        .collect()
+/// `id` for each plural category of the language that formats it, with the
+/// category's first sample and that number then written back as `{count}`. A
+/// translation that writes the number as a word (`one`) keeps it.
+fn counted(language: Language, id: &str, args: &[(&str, &str)]) -> PluginWord {
+    let rules = crate::catalogue::rules_language(language, id).tag();
+    PluginWord::Counted {
+        rules,
+        forms: crate::catalogue::parity::samples(rules)
+            .into_iter()
+            .filter_map(|(category, numbers)| Some((category, counted_with(language, id, args, *numbers.first()?))))
+            .collect(),
+    }
 }
 
 fn counted_with(language: Language, id: &str, args: &[(&str, &str)], number: u32) -> String {
@@ -564,8 +574,8 @@ mod tests {
 
     /// Each counted word is the same for every number of a plural category,
     /// so the plugin's choice by category is the catalogue's choice by
-    /// number: a translation keyed by a number (`[0]`) would split one, and
-    /// a number written into the text would be taken for the count.
+    /// number: a key that is a number (`[0]`) would split one, and a number
+    /// written into the text would be taken for the count.
     #[test]
     fn counted_words_agree_across_each_category() {
         let mut found = Vec::new();
@@ -580,7 +590,11 @@ mod tests {
                 .collect();
             let args: Vec<(&str, &str)> = placeholders.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
             for language in Language::ALL {
-                for (category, numbers) in parity::samples(language.tag()) {
+                for name in parity::numbered(source(language), &id).intersection(&variables) {
+                    found.push(format!("{id} keys ${name} by a number in {}", language.tag()));
+                }
+                let rules = crate::catalogue::rules_language(language, &id).tag();
+                for (category, numbers) in parity::samples(rules) {
                     for &number in &numbers {
                         let text = crate::catalogue::counted_in(language, &id, &args, &[(COUNT, number as usize)])
                             .unwrap_or_default();
@@ -612,22 +626,28 @@ mod tests {
         let words = word_pane_words(Language::English).words;
         assert_eq!(
             words["citedTimes"],
-            PluginWord::Counted(BTreeMap::from([
-                ("one", "cited {count} time".to_owned()),
-                ("other", "cited {count} times".to_owned()),
-            ]))
+            PluginWord::Counted {
+                rules: "en-US",
+                forms: BTreeMap::from([
+                    ("one", "cited {count} time".to_owned()),
+                    ("other", "cited {count} times".to_owned()),
+                ]),
+            }
         );
         assert_eq!(
             words["copied"],
-            PluginWord::Counted(BTreeMap::from([
-                ("one", "Copied {count} work as {format}.".to_owned()),
-                ("other", "Copied {count} works as {format}.".to_owned()),
-            ]))
+            PluginWord::Counted {
+                rules: "en-US",
+                forms: BTreeMap::from([
+                    ("one", "Copied {count} work as {format}.".to_owned()),
+                    ("other", "Copied {count} works as {format}.".to_owned()),
+                ]),
+            }
         );
-        let PluginWord::Counted(ready) = &words["cluesReady"] else {
+        let PluginWord::Counted { forms, .. } = &words["cluesReady"] else {
             panic!("cluesReady is counted");
         };
-        assert_eq!(ready["other"], "{count} of {total} ready");
+        assert_eq!(forms["other"], "{count} of {total} ready");
     }
 
     #[test]

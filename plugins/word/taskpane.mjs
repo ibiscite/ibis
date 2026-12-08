@@ -7,16 +7,14 @@ import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 // `ibis word serve` writes this module for the language the app passes it.
 import served, { direction, language, terms as servedTerms } from "./words.mjs";
 
-// The language's plural categories, which a counted word has a form for each of.
-const plurals = new Intl.PluralRules(language);
-
 /**
  * One of the pane's words, with each `{name}` in it filled in. A counted word
- * takes the form for its `count`'s plural category, or `other`.
+ * takes the form for its `count`'s plural category in the language that
+ * formats it, or `other`.
  */
 function fill(name, values = {}) {
   const word = served[name];
-  const text = typeof word === "string" ? word : word[plurals.select(values.count)] ?? word.other;
+  const text = typeof word === "string" ? word : word.forms[new Intl.PluralRules(word.rules).select(values.count)] ?? word.forms.other;
   return text.replace(/\{(\w+)\}/g, (whole, key) => (key in values ? String(values[key]) : whole));
 }
 

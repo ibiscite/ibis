@@ -25,8 +25,11 @@ const WORDS = {
     "chosen": "chosen",
     "citations": "Citations",
     "citedCount": {
-      "one": "{count} cited",
-      "other": "{count} cited"
+      "forms": {
+        "one": "{count} cited",
+        "other": "{count} cited"
+      },
+      "rules": "en-US"
     },
     "citesNothing": "Ibis: this note cites nothing in your libraries yet.",
     "citesNothingYet": "This note cites nothing yet.",
@@ -58,8 +61,11 @@ const WORDS = {
     "listCopied": "Ibis: reference list copied.",
     "missing": "Not in your libraries.",
     "missingCount": {
-      "one": "{count} missing",
-      "other": "{count} missing"
+      "forms": {
+        "one": "{count} missing",
+        "other": "{count} missing"
+      },
+      "rules": "en-US"
     },
     "missingDetails": "Ibis: this result is missing citation details. Search again.",
     "missingKeys": "Not in your libraries: {keys}.",
@@ -117,18 +123,16 @@ const WORDS = {
 // End of generated words.
 
 // The plugin's words in Obsidian's language, which needs a restart to change.
-const LANGUAGE_HERE = LANGUAGES[require("obsidian").getLanguage?.()] ?? "en-US";
-const WORDS_HERE = WORDS[LANGUAGE_HERE] ?? WORDS["en-US"];
-// The language's plural categories, which a counted word has a form for each of.
-const PLURALS = new Intl.PluralRules(LANGUAGE_HERE);
+const WORDS_HERE = WORDS[LANGUAGES[require("obsidian").getLanguage?.()]] ?? WORDS["en-US"];
 
 /**
  * One of the plugin's words, with each `{name}` in it filled in. A counted
- * word takes the form for its `count`'s plural category, or `other`.
+ * word takes the form for its `count`'s plural category in the language that
+ * formats it, or `other`.
  */
 function word(name, values = {}) {
   const chosen = WORDS_HERE[name];
-  const text = typeof chosen === "string" ? chosen : chosen[PLURALS.select(values.count)] ?? chosen.other;
+  const text = typeof chosen === "string" ? chosen : chosen.forms[new Intl.PluralRules(chosen.rules).select(values.count)] ?? chosen.forms.other;
   return text.replace(/\{(\w+)\}/g, (whole, key) => (key in values ? String(values[key]) : whole));
 }
 
