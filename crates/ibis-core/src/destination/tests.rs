@@ -137,6 +137,22 @@ fn verified_writing_apps_paste_and_verified_viewers_and_editors_refuse() {
         "com.microsoft.onenote.mac",
         "org.mozilla.thunderbird",
         "com.logseq.logseq",
+        "company.thebrowser.dia",
+        "ai.perplexity.comet",
+        "com.apple.iWork.Keynote",
+        "com.microsoft.Powerpoint",
+        "com.microsoft.Excel",
+        "com.readdle.SparkDesktop-setapp",
+        "ai.perplexity.macv3",
+        "com.apple.MobileSMS",
+        "com.microsoft.teams2",
+        "com.hnc.Discord",
+        "ru.keepcoder.Telegram",
+        "net.whatsapp.WhatsApp",
+        "com.apple.Stickies",
+        "com.apple.freeform",
+        "com.gingerlabs.Notability",
+        "com.google.antigravity",
     ] {
         assert_eq!(decide(&target(mac(id)), ON), Decision::Paste, "{id}");
     }
