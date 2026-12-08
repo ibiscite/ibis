@@ -384,9 +384,11 @@ struct SettingsRowView: View {
         switch row.control {
         case .toggle:
             if let isOn {
-                Toggle(isOn: isOn) { label }
-                    .toggleStyle(.switch)
-                    .disabled(row.binding == .native(key: .loginItem) && !loginItem.status.canToggle)
+                resettable {
+                    Toggle(isOn: isOn) { label }
+                        .toggleStyle(.switch)
+                        .disabled(row.binding == .native(key: .loginItem) && !loginItem.status.canToggle)
+                }
                 if row.binding == .native(key: .loginItem) { LoginItemNotice(item: loginItem) }
             }
         case let .choice(_, options, style):
@@ -396,9 +398,11 @@ struct SettingsRowView: View {
                         Text(SettingsDeclaration.text(option.label)).tag(option.id)
                     }
                 } label: { label }
-                switch style {
-                case .segmented: picker.pickerStyle(.segmented)
-                case .menu: picker.pickerStyle(.menu)
+                resettable {
+                    switch style {
+                    case .segmented: picker.pickerStyle(.segmented)
+                    case .menu: picker.pickerStyle(.menu)
+                    }
                 }
             }
         case .shortcut:
@@ -469,6 +473,25 @@ struct SettingsRowView: View {
         }
     }
 
+    /// A changed row offers one click back to how Ibis came; an unchanged row shows nothing.
+    private var resetToDefault: (() -> Void)? {
+        if row.binding == .native(key: .loginItem) {
+            return loginItem.status.isOn ? { loginItem.setEnabled(false) } : nil
+        }
+        guard model.saved?.changedRows.contains(row.id) == true else { return nil }
+        return { model.apply(.resetRow(row: row.id)) }
+    }
+
+    /// The row's control with its reset arrow just before it, so the label keeps its place.
+    private func resettable(@ViewBuilder _ control: () -> some View) -> some View {
+        LabeledContent {
+            HStack(spacing: MacLayout.tightSpacing) {
+                if let resetToDefault { SettingsResetButton(action: resetToDefault) }
+                control().labelsHidden()
+            }
+        } label: { label }
+    }
+
     @ViewBuilder private var label: some View {
         Text(title).macTextStyle(.body)
         if !helpLine.isEmpty { Text(helpLine).macTextStyle(.subheadline).lineLimit(2).foregroundStyle(supportingInk) }
@@ -516,12 +539,12 @@ struct SettingsRowView: View {
         }
     }
 
-    /// A shortcut row: its title and note, then Restore while the key is custom, and the recorder.
+    /// A shortcut row: its title and note, then the reset arrow while the key is custom, and the recorder.
     private func recorderRow(restore: (() -> Void)?, note: String?,
                              @ViewBuilder recorder: () -> some View) -> some View {
         LabeledContent {
             HStack(spacing: MacLayout.spacing) {
-                if let restore { Button(PickerWords.text(.restoreShortcut), action: restore) }
+                if let restore { SettingsResetButton(action: restore) }
                 recorder()
             }
         } label: {
@@ -608,6 +631,21 @@ struct SettingsRowView: View {
         _ = withUtf8(text) { ibis_native_copy_text($0) }
     }
 
+}
+
+/// The light arrow beside a changed setting that puts it back as it came.
+struct SettingsResetButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        let name = SettingsDeclaration.text("settings-reset-row")
+        Button(action: action) {
+            Label(name, systemImage: "arrow.uturn.backward").labelStyle(.iconOnly)
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(supportingInk)
+        .help(name)
+    }
 }
 
 /// A status in the engine's words, with its one action while one is due.

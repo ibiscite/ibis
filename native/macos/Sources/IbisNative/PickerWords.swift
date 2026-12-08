@@ -582,6 +582,7 @@ enum PickerWord {
     case settingsResetPageLine
     case settingsResetPickerKeys
     case settingsResetPickerKeysLine
+    case settingsResetRow
     case settingsResumeAi
     case settingsRowAuthors
     case settingsRowAuthorsLine
@@ -590,6 +591,7 @@ enum PickerWord {
     case settingsRowDetailsWords
     case settingsRowDoi
     case settingsRowDoiLine
+    case settingsRowResetDone
     case settingsRowTags
     case settingsRowTagsLine
     case settingsRowVenue
@@ -1334,6 +1336,7 @@ enum PickerWords {
             .settingsResetPageLine: "Restore the defaults for the settings on this page.",
             .settingsResetPickerKeys: "Reset all picker keys",
             .settingsResetPickerKeysLine: "Restore the default keys for all picker commands on this computer.",
+            .settingsResetRow: "Reset to Default",
             .settingsResumeAi: "Resume AI Access",
             .settingsRowAuthors: "Show authors",
             .settingsRowAuthorsLine: "Each result names who wrote it under its title.",
@@ -1342,6 +1345,7 @@ enum PickerWords {
             .settingsRowDetailsWords: "row details byline authors year date journal venue website site show hide",
             .settingsRowDoi: "Show DOI",
             .settingsRowDoiLine: "Show the DOI when a reference has one.",
+            .settingsRowResetDone: "Setting reset.",
             .settingsRowTags: "Show tags",
             .settingsRowTagsLine: "Show the tags stored with each reference.",
             .settingsRowVenue: "Show journal or site",

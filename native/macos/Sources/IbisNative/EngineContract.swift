@@ -3345,6 +3345,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     case restoreNightly
     case resetAll
     case resetPage(page: SettingsPageId)
+    case resetRow(row: SettingsRowId)
     case resetPickerKeys
     case clearHistory
     case clearSearchHistory
@@ -3388,6 +3389,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case choice = "choice"
         case file = "file"
         case page = "page"
+        case row = "row"
         case paused = "paused"
         case enabled = "enabled"
         case grant = "grant"
@@ -3421,6 +3423,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case "restore-nightly": self = .restoreNightly
         case "reset-all": self = .resetAll
         case "reset-page": self = .resetPage(page: try container.decode(SettingsPageId.self, forKey: .page))
+        case "reset-row": self = .resetRow(row: try container.decode(SettingsRowId.self, forKey: .row))
         case "reset-picker-keys": self = .resetPickerKeys
         case "clear-history": self = .clearHistory
         case "clear-search-history": self = .clearSearchHistory
@@ -3497,6 +3500,9 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case let .resetPage(page):
             try container.encode("reset-page", forKey: .operation)
             try container.encode(page, forKey: .page)
+        case let .resetRow(row):
+            try container.encode("reset-row", forKey: .operation)
+            try container.encode(row, forKey: .row)
         case .resetPickerKeys:
             try container.encode("reset-picker-keys", forKey: .operation)
         case .clearHistory:

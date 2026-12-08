@@ -1,5 +1,5 @@
 use super::declaration::{self, Binding, Native, Platform};
-use super::{LibrarySetting, Owner, Portable, Settings, SettingsError, ZoteroLibrary, unless_default};
+use super::{Device, LibrarySetting, Owner, Portable, Settings, SettingsError, ZoteroLibrary, unless_default};
 use crate::{Cancellation, discovery, health::InspectionPolicy};
 use crate::{catalogue, format, outputs};
 use ibis_core::contract::OutputSpec;
@@ -265,6 +265,7 @@ pub fn change_settings(
             return Ok(saved);
         }
         SettingsChangeRequest::ResetPage { page } => return reset_page(owner, opened, page),
+        SettingsChangeRequest::ResetRow { row } => return reset_one(owner, opened, row),
         SettingsChangeRequest::ResetPickerKeys {} => {
             return change(owner, opened, |portable| {
                 reset_picker_keys(portable);
@@ -780,7 +781,6 @@ fn page_rows(page: &declaration::Page) -> impl Iterator<Item = &declaration::Row
 }
 
 fn reset_page(owner: &Owner, opened: Option<&Opened>, page: SettingsPageId) -> Result<SettingsResult, EngineError> {
-    use declaration::Action as A;
     let pages = declaration::platform_pages(Platform::HERE);
     let page = pages.iter().find(|pane| pane.id == page).ok_or(ErrorCode::BadInput)?;
     let message = "settings-page-reset-done";
@@ -789,37 +789,59 @@ fn reset_page(owner: &Owner, opened: Option<&Opened>, page: SettingsPageId) -> R
             let portable = &mut settings.portable;
             let device = &mut settings.device;
             for row in page_rows(page) {
-                match row.binding {
-                    Binding::Preference { key } => reset_preference(portable, key),
-                    Binding::Action {
-                        key: A::ResetPickerKeys,
-                    } => reset_picker_keys(portable),
-                    Binding::Action {
-                        key: A::ManagePinnedStyles,
-                    } => portable.pinned_styles.clear(),
-                    Binding::Action {
-                        key: A::ChooseDefaultFormat,
-                    } => portable.output = None,
-                    Binding::Action { key: A::EditAppFormats } => device.app_outputs.retain(|entry| {
-                        entry.app.system != crate::SYSTEM && entry.app.system != ibis_core::destination::System::Web
-                    }),
-                    Binding::Action {
-                        key: A::ChooseCitationLocale,
-                    } => portable.citation_locale = None,
-                    Binding::Action {
-                        key: A::ChooseZoteroProfile,
-                    } => device.zotero_profile = None,
-                    Binding::Action {
-                        key: A::SetEditorEndpoint,
-                    } => device.editor_endpoint = None,
-                    Binding::Native {
-                        key: Native::OpeningShortcut,
-                    } if matches!(Platform::HERE, Platform::MacOS) => portable.shortcut.set_here(None),
-                    // The shell owns login and updates. Permission grants
-                    // belong to the destination, so a page reset cannot revoke them.
-                    _ => {}
-                }
+                reset_row(portable, device, row);
             }
+            Ok::<_, SettingsError>(())
+        })
+        .map_err(|error| error.code())?;
+    Ok(with_undo(result(&saved, owner.path(), opened), token, message))
+}
+
+/// Puts one row back as it came. The shell owns login and updates, and
+/// permission grants belong to the destination, so a reset cannot revoke them.
+fn reset_row(portable: &mut Portable, device: &mut Device, row: &declaration::Row) {
+    use declaration::Action as A;
+    match row.binding {
+        Binding::Preference { key } => reset_preference(portable, key),
+        Binding::Action {
+            key: A::ResetPickerKeys,
+        } => reset_picker_keys(portable),
+        Binding::Action {
+            key: A::ManagePinnedStyles,
+        } => portable.pinned_styles.clear(),
+        Binding::Action {
+            key: A::ChooseDefaultFormat,
+        } => portable.output = None,
+        Binding::Action { key: A::EditAppFormats } => device.app_outputs.retain(|entry| {
+            entry.app.system != crate::SYSTEM && entry.app.system != ibis_core::destination::System::Web
+        }),
+        Binding::Action {
+            key: A::ChooseCitationLocale,
+        } => portable.citation_locale = None,
+        Binding::Action {
+            key: A::ChooseZoteroProfile,
+        } => device.zotero_profile = None,
+        Binding::Action {
+            key: A::SetEditorEndpoint,
+        } => device.editor_endpoint = None,
+        Binding::Native {
+            key: Native::OpeningShortcut,
+        } if matches!(Platform::HERE, Platform::MacOS) => portable.shortcut.set_here(None),
+        _ => {}
+    }
+}
+
+fn reset_one(owner: &Owner, opened: Option<&Opened>, id: SettingsRowId) -> Result<SettingsResult, EngineError> {
+    let pages = declaration::platform_pages(Platform::HERE);
+    let row = pages
+        .iter()
+        .flat_map(page_rows)
+        .find(|row| row.id == id)
+        .ok_or(ErrorCode::BadInput)?;
+    let message = "settings-row-reset-done";
+    let (saved, token) = owner
+        .change_with_undo(message, |settings| {
+            reset_row(&mut settings.portable, &mut settings.device, row);
             Ok::<_, SettingsError>(())
         })
         .map_err(|error| error.code())?;
@@ -1419,6 +1441,27 @@ mod tests {
     }
 
     #[test]
+    fn resetting_one_row_leaves_the_rest_of_its_page() {
+        let directory = tempfile::tempdir().unwrap();
+        let owner = Owner::open(directory.path().join("settings.json"));
+        let change = |request| change_settings(request, &owner, None, |_| unreachable!()).unwrap();
+
+        change(SettingsChangeRequest::Set {
+            key: Preference::RowYear,
+            value: PreferenceValue::Switch(false),
+        });
+        change(SettingsChangeRequest::SetCitationLocale {
+            locale: Some("fr-FR".into()),
+        });
+        let restored = change(SettingsChangeRequest::ResetRow {
+            row: SettingsRowId::RowYear,
+        });
+        assert!(restored.preferences.row_year);
+        assert!(!restored.changed_rows.contains(&SettingsRowId::RowYear));
+        assert_eq!(restored.citation_locale.as_deref(), Some("fr-FR"));
+    }
+
+    #[test]
     fn the_first_place_that_takes_keys_sets_the_key_format_and_nothing_else() {
         let directory = tempfile::tempdir().unwrap();
         let owner = Owner::open(directory.path().join("settings.json"));
@@ -1773,6 +1816,7 @@ mod tests {
                 | SettingsChangeRequest::SetKey { .. }
                 | SettingsChangeRequest::SetAppDelivery { .. }
                 | SettingsChangeRequest::ResetPage { .. }
+                | SettingsChangeRequest::ResetRow { .. }
                 | SettingsChangeRequest::ResetPickerKeys {}
                 | SettingsChangeRequest::ClearHistory {}
                 | SettingsChangeRequest::ClearSearchHistory {}

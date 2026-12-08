@@ -653,6 +653,10 @@ pub enum SettingsChangeRequest {
     ResetPage {
         page: SettingsPageId,
     },
+    /// Put one row back as it came, as a page reset does for each of its rows.
+    ResetRow {
+        row: SettingsRowId,
+    },
     ResetPickerKeys {},
     ClearHistory {},
     ClearSearchHistory {},

@@ -2635,6 +2635,8 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "settings-open-failed",
         "settings-reset-page-line",
         "settings-page-reset-done",
+        "settings-row-reset-done",
+        "settings-reset-row",
         "settings-copy-key",
         "settings-about-creator",
         "settings-licences-search",
