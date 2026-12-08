@@ -380,11 +380,13 @@ pub fn executable(path: &Path) -> bool {
     }
 }
 
-/// The app bundle a command runs from, such as `/Applications/Ibis.app`.
+/// The app bundle a command runs from, such as `/Applications/Ibis.app`,
+/// following a link such as `/usr/local/bin/ibis` into it.
 fn app_bundle(path: &Path) -> Option<PathBuf> {
-    path.ancestors()
+    let real = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    real.ancestors()
         .find(|part| part.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("app")))
-        .map(|bundle| fs::canonicalize(bundle).unwrap_or_else(|_| bundle.to_path_buf()))
+        .map(Path::to_path_buf)
 }
 
 /// A command inside another copy of the app, such as an old `Ibis Nightly.app`
