@@ -319,7 +319,9 @@ citation logic of their own:
   and each reference can have a note made from a template. If the selected
   reference changes while citing, Ibis asks you to search again and leaves the
   note alone. It runs on Obsidian's desktop apps only and is not yet in
-  Obsidian's community directory, so it is installed by copying three files.
+  Obsidian's community directory. `ibis obsidian setup --vault FOLDER` installs
+  the copy that comes with Ibis and turns it on, and `ibis obsidian update`
+  keeps installed copies current.
 
 Zettlr, Typora, iA Writer, Logseq and Ulysses have no plugin interface for
 Ibis. The Ibis picker pastes Pandoc keys into each of them (see

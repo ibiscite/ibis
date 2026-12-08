@@ -716,6 +716,24 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 
 **`ibis word serve`**: Serve the Ibis pane on 127.0.0.1:37477; the Ibis app runs this for you
 
+**`ibis obsidian`**: Cite in Obsidian with the Ibis plugin, installed from this Ibis
+
+**`ibis obsidian status`**: List Obsidian's vaults and whether each has the Ibis plugin, up to date and on
+
+**`ibis obsidian setup`**: Install the Ibis plugin in a vault and turn it on, or bring it up to date
+
+| Option | Does |
+| --- | --- |
+| `--vault FOLDER` | An Obsidian vault's folder; repeat for several |
+
+**`ibis obsidian remove`**: Take the Ibis plugin out of a vault, keeping its settings
+
+| Option | Does |
+| --- | --- |
+| `--vault FOLDER` | An Obsidian vault's folder; repeat for several |
+
+**`ibis obsidian update`**: Bring the Ibis plugin up to date in every vault that has it
+
 **`ibis completions`**: Print shell completions
 
 | Option | Does |

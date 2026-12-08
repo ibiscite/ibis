@@ -52,9 +52,21 @@ and tablet apps.
 
 ## Install
 
-Until the plugin is in Obsidian's community directory, copy `main.js`,
-`manifest.json` and `styles.css` into `.obsidian/plugins/ibis/` in your vault,
-then turn on **Ibis** under Settings › Community plugins.
+The plugin comes with Ibis. Install it in a vault and turn it on:
+
+```sh
+ibis obsidian setup --vault ~/Notes
+```
+
+`ibis obsidian status` lists the vaults Obsidian knows and whether each has
+the plugin, up to date and on. `ibis obsidian update` brings every installed
+copy up to date after Ibis updates, and `ibis obsidian remove --vault FOLDER`
+takes it out again, keeping its settings. Reopen the vault after setup. If
+Obsidian is in restricted mode, it asks you to turn on community plugins.
+
+You can also copy `main.js`, `manifest.json` and `styles.css` into
+`.obsidian/plugins/ibis/` in your vault, then turn on **Ibis** under
+Settings › Community plugins.
 
 ## Settings
 
