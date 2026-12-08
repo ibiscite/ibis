@@ -14635,13 +14635,57 @@
       "network": "offline",
       "palette": [],
       "params": {
+        "$defs": {
+          "TextKind": {
+            "description": "How a manuscript writes its citations.",
+            "oneOf": [
+              {
+                "const": "markdown",
+                "description": "Markdown and R Markdown with Pandoc citation markers.",
+                "type": "string"
+              },
+              {
+                "const": "quarto",
+                "description": "Quarto citations and document cross-references.",
+                "type": "string"
+              },
+              {
+                "const": "latex",
+                "description": "LaTeX with BibTeX, natbib or BibLaTeX commands.",
+                "type": "string"
+              },
+              {
+                "const": "typst",
+                "description": "Typst's `@key` and `#cite(<key>)`.",
+                "type": "string"
+              }
+            ]
+          }
+        },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "description": "Check a manuscript's citations against the open libraries.",
         "properties": {
+          "cited": {
+            "description": "Also list every citation read, with where it starts and ends and its\nparts, so an editor can change one in place.",
+            "type": "boolean"
+          },
           "document": {
             "description": "The manuscript: Markdown, Quarto, R Markdown, LaTeX, Typst, Word or OpenDocument.",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/TextKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "quotes": {
             "description": "Check each quotation just before a citation against the text of the\ncited reference's attachments, and on the cited page.",
@@ -14653,11 +14697,15 @@
               "string",
               "null"
             ]
+          },
+          "text": {
+            "description": "Instead of `document`: the manuscript's whole text, as an editor holds\nit. Needs `kind`; quotations are not looked up.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
-        "required": [
-          "document"
-        ],
         "title": "CheckRequest",
         "type": "object"
       },
@@ -14671,6 +14719,13 @@
                 "format": "uint",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "cited": {
+                "description": "Every citation read, in document order, when the request asked.",
+                "items": {
+                  "$ref": "#/$defs/Cited"
+                },
+                "type": "array"
               },
               "cites_everything": {
                 "description": "`\\nocite{*}`: every entry of the bibliography counts as cited.",
@@ -14719,6 +14774,85 @@
               "bibliography"
             ],
             "type": "string"
+          },
+          "Cite": {
+            "additionalProperties": false,
+            "description": "One reference in a citation, with what the document wrote around it.",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "locator": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Locator"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "prefix": {
+                "type": "string"
+              },
+              "suffix": {
+                "type": "string"
+              },
+              "suppress_author": {
+                "description": "`-@key`.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "key"
+            ],
+            "type": "object"
+          },
+          "Cited": {
+            "additionalProperties": false,
+            "description": "One citation, with its references in order.",
+            "properties": {
+              "cites": {
+                "items": {
+                  "$ref": "#/$defs/Cite"
+                },
+                "type": "array"
+              },
+              "end": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Place"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Just after the citation's last character, so `place` to `end` is the\nwhole citation. None where places count paragraphs (Word, OpenDocument)."
+              },
+              "narrative": {
+                "description": "The author is part of the sentence (`@key`, `\\textcite`).",
+                "type": "boolean"
+              },
+              "place": {
+                "$ref": "#/$defs/Place"
+              },
+              "quote": {
+                "description": "The words of a quotation that ends just before the citation, as the\nmanuscript writes them without markup: `\"…\" [@key, p. 4]`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "scan": {
+                "description": "The key fields identify Zotero records in an office Scan marker.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "place",
+              "cites"
+            ],
+            "type": "object"
           },
           "ErrorCode": {
             "enum": [
@@ -15116,6 +15250,58 @@
           "LibraryId": {
             "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "type": "string"
+          },
+          "Locator": {
+            "additionalProperties": false,
+            "properties": {
+              "term": {
+                "$ref": "#/$defs/LocatorTerm"
+              },
+              "value": {
+                "description": "Literal range or pinpointer, never interpreted as markup.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "term",
+              "value"
+            ],
+            "type": "object"
+          },
+          "LocatorTerm": {
+            "description": "CSL 1.0.2 input locator vocabulary, including the disambiguating `-locator` names.\nhttps://github.com/citation-style-language/schema/blob/v1.0.2/schemas/input/csl-citation.json",
+            "enum": [
+              "act",
+              "appendix",
+              "article-locator",
+              "book",
+              "canon",
+              "chapter",
+              "column",
+              "elocation",
+              "equation",
+              "figure",
+              "folio",
+              "issue",
+              "line",
+              "note",
+              "opus",
+              "page",
+              "paragraph",
+              "part",
+              "rule",
+              "scene",
+              "section",
+              "sub-verbo",
+              "supplement",
+              "table",
+              "timestamp",
+              "title-locator",
+              "verse",
+              "version",
+              "volume"
+            ],
             "type": "string"
           },
           "ManuscriptKind": {
@@ -29863,6 +30049,13 @@
                 "minimum": 0,
                 "type": "integer"
               },
+              "cited": {
+                "description": "Every citation read, in document order, when the request asked.",
+                "items": {
+                  "$ref": "#/$defs/Cited"
+                },
+                "type": "array"
+              },
               "cites_everything": {
                 "description": "`\\nocite{*}`: every entry of the bibliography counts as cited.",
                 "type": "boolean"
@@ -30354,6 +30547,85 @@
                 "type": "string"
               }
             ]
+          },
+          "Cite": {
+            "additionalProperties": false,
+            "description": "One reference in a citation, with what the document wrote around it.",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "locator": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Locator"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "prefix": {
+                "type": "string"
+              },
+              "suffix": {
+                "type": "string"
+              },
+              "suppress_author": {
+                "description": "`-@key`.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "key"
+            ],
+            "type": "object"
+          },
+          "Cited": {
+            "additionalProperties": false,
+            "description": "One citation, with its references in order.",
+            "properties": {
+              "cites": {
+                "items": {
+                  "$ref": "#/$defs/Cite"
+                },
+                "type": "array"
+              },
+              "end": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Place"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Just after the citation's last character, so `place` to `end` is the\nwhole citation. None where places count paragraphs (Word, OpenDocument)."
+              },
+              "narrative": {
+                "description": "The author is part of the sentence (`@key`, `\\textcite`).",
+                "type": "boolean"
+              },
+              "place": {
+                "$ref": "#/$defs/Place"
+              },
+              "quote": {
+                "description": "The words of a quotation that ends just before the citation, as the\nmanuscript writes them without markup: `\"…\" [@key, p. 4]`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "scan": {
+                "description": "The key fields identify Zotero records in an office Scan marker.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "place",
+              "cites"
+            ],
+            "type": "object"
           },
           "Clue": {
             "oneOf": [

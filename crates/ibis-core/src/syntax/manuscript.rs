@@ -245,6 +245,7 @@ fn markdown(kind: TextKind, text: &str, work: &mut Work<'_>, places: &mut Places
                     out.citations.push(Cited {
                         scan: false,
                         place: places.at(start + found.start),
+                        end: Some(places.at(start + found.end)),
                         narrative: found.narrative,
                         cites: found.cites,
                         quote: quote_before(block, found.start, kind),
@@ -525,6 +526,7 @@ fn latex(text: &str, work: &mut Work<'_>, places: &mut Places<'_>, out: &mut Man
             out.citations.push(Cited {
                 scan: false,
                 place,
+                end: Some(places.at(text.len() - rest.len())),
                 narrative: TEX_NARRATIVE.contains(&name),
                 cites,
                 quote: quote_before(text, start, TextKind::Latex),
@@ -821,6 +823,7 @@ fn typst_text(text: &str, work: &mut Work<'_>, places: &mut Places<'_>, out: &mu
                         out.citations.push(Cited {
                             scan: false,
                             place: places.at(start),
+                            end: Some(places.at(masked.len() - read.rest.len())),
                             narrative: false,
                             cites,
                             quote: quote_before(masked, start, TextKind::Typst),
@@ -841,14 +844,22 @@ fn typst_text(text: &str, work: &mut Work<'_>, places: &mut Places<'_>, out: &mu
             .unwrap_or(masked.len() - start - 1);
         let key = masked[start + 1..start + 1 + length].trim_end_matches(['.', ':']);
         if !key.is_empty() && !labels.contains(key) {
+            let after = start + 1 + key.len();
+            // `@key[p. 12]`: the supplement right after the key.
+            let locator = supplement(&masked[after..]);
+            let end = after
+                + locator
+                    .as_ref()
+                    .and_then(|_| masked[after..].find(']'))
+                    .map_or(0, |close| close + 1);
             out.citations.push(Cited {
                 scan: false,
                 place: places.at(start),
+                end: Some(places.at(end)),
                 narrative: true,
                 cites: vec![Cite {
                     key: key.to_owned(),
-                    // `@key[p. 12]`: the supplement right after the key.
-                    locator: supplement(&masked[start + 1 + key.len()..]),
+                    locator,
                     ..Cite::default()
                 }],
                 quote: quote_before(masked, start, TextKind::Typst),
