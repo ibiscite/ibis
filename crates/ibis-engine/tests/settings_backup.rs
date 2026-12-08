@@ -1,7 +1,6 @@
 //! The same backup operation serves the command line and native Settings.
 
-#[path = "support/settings.rs"]
-mod fixture;
+use crate::support::settings as fixture;
 
 use std::fs;
 

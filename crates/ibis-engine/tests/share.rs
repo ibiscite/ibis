@@ -1,8 +1,7 @@
 //! A pack of references (#1953): what the receiver gets, and what never
 //! leaves. Every library, note and file here is invented.
 #![cfg(test)]
-#[path = "support/zotero.rs"]
-mod zotero_fixture;
+use crate::support::zotero as zotero_fixture;
 use ibis_core::contract::{ErrorCode, ErrorReason};
 use ibis_engine::{Cancellation, Engine, Method, ShareResult};
 use serde_json::{Value, json};

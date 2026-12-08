@@ -202,9 +202,11 @@ fn undoing_reorder_respects_current_format() {
     let mut picker = session(&engine, "pandoc");
     act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
     let added = act(&mut picker, &engine, json!({"intent":"add"}));
+    assert_eq!(added.added_label, None, "one reference needs no count");
     let item = added.citation[0].row.id.clone();
     act(&mut picker, &engine, json!({"intent":"type","query":"bridges"}));
-    act(&mut picker, &engine, json!({"intent":"add"}));
+    let both = act(&mut picker, &engine, json!({"intent":"add"}));
+    assert_eq!(both.added_label.as_deref(), Some("2 chosen"));
     let detailed = act(
         &mut picker,
         &engine,

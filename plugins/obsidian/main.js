@@ -5,7 +5,7 @@
 // Obsidian loads as it is, with no build step and no dependencies.
 "use strict";
 
-const { ItemView, MarkdownView, Notice, Plugin, PluginSettingTab, Setting, SuggestModal, TFile, normalizePath } = require("obsidian");
+const { EditorSuggest, ItemView, MarkdownView, Notice, Plugin, PluginSettingTab, Setting, SuggestModal, TFile, normalizePath } = require("obsidian");
 const { execFile, spawn } = require("child_process");
 const { homedir } = require("os");
 const { join } = require("path");
@@ -20,7 +20,7 @@ const COMMANDS = [
 ];
 // Obsidian's identity in Ibis's app list, where a per-app format is kept.
 const APP_ID = process.platform === "win32" ? "obsidian.exe" : "md.obsidian";
-const DEFAULTS = { command: "", file: "", zotero: false, notes: "References", template: "" };
+const DEFAULTS = { command: "", file: "", zotero: false, notes: "References", template: "", recent: [], suggest: true };
 // A reference note when no template is chosen. In the front matter Ibis quotes
 // each value, so a title with a colon stays one value.
 const TEMPLATE = `---
@@ -48,6 +48,10 @@ const TOO_LONG = "This note is longer than the panel reads at once (64 KB), so i
 const VIEW = "ibis-references";
 // How long typing pauses before a search is sent.
 const PAUSE_MS = 80;
+// How many references cited lately an empty search offers.
+const RECENT = 12;
+const MOD = process.platform === "darwin" ? "⌘" : "ctrl";
+const UPDATE_IBIS = "Ibis: editing a citation needs a newer ibis command. Update Ibis, then try again.";
 const NOT_INSTALLED =
   "Ibis: the ibis command was not found. Install it in Ibis › Settings › AI Apps › Command line, or set its path in this plugin's settings.";
 
@@ -207,16 +211,17 @@ function reference(hit, shorthand) {
     key: data.citation_keys && data.citation_keys[0] ? data.citation_keys[0].value : null,
     title: csl.title || "Untitled",
     details: byline(csl),
+    container: csl["container-title"] || csl.publisher || "",
     locator: shorthand?.locator?.locator || null,
     typed: shorthand?.locator?.typed || "",
     prefix: shorthand?.prefix || "",
   };
 }
 
-async function search(plugin, query, ticket) {
+async function search(plugin, query, ticket, limit = 20) {
   let answer;
   try {
-    answer = await plugin.engine.call("search", { query, limit: 20, interpret_locator: true }, ticket);
+    answer = await plugin.engine.call("search", { query, limit, interpret_locator: true }, ticket);
   } catch (error) {
     if (error.message === NOT_INSTALLED) throw error;
     // A newer search replaced this one.
@@ -236,6 +241,9 @@ async function cite(plugin, picks) {
     const item = { item: pick.id, expected_cite: pick.fingerprint };
     if (pick.locator) item.locator = pick.locator;
     if (pick.prefix) item.prefix = [{ text: pick.prefix }];
+    if (pick.suffix) item.suffix = [{ text: pick.suffix }];
+    if (pick.suppress) item.suppress_author = true;
+    if (pick.narrative) item.form = "narrative";
     return item;
   });
   const { stdout, stderr } = await run(plugin, ["cite", "--request", "--for-app", APP_ID, ...libraries(plugin.settings)], JSON.stringify({ items }));
@@ -244,44 +252,196 @@ async function cite(plugin, picks) {
   return text;
 }
 
-/** How a chosen reference reads in the list of those already chosen. */
-function picked(pick) {
-  return [pick.prefix, pick.key, pick.typed].filter(Boolean).join(" ");
+// The places a citation can point to, as CSL names them, most used first.
+const TERMS = [
+  "page", "chapter", "section", "paragraph", "line", "figure", "table", "note", "volume", "book", "part",
+  "verse", "column", "folio", "issue", "equation", "appendix", "article-locator", "canon", "elocation",
+  "opus", "rule", "scene", "act", "sub-verbo", "supplement", "timestamp", "title-locator", "version",
+];
+// How a term reads before its value; the others read as their name.
+const SHORT = { page: "p.", chapter: "chap.", section: "sec.", paragraph: "para.", line: "l.", figure: "fig.", volume: "vol.", note: "n.", verse: "v." };
+
+/** How a locator reads to a person, as Ibis writes it for Pandoc: `p. 4`, `chap. 2`. */
+function typed(locator) {
+  if (!locator) return "";
+  return `${SHORT[locator.term] || locator.term.replace(/-/g, " ")} ${locator.value}`;
 }
 
+/** How a chosen reference reads in the picker, close to how Pandoc writes it. */
+function picked(pick) {
+  const key = `${pick.suppress ? "-" : ""}@${pick.key}`;
+  const after = [typed(pick.locator), pick.suffix].filter(Boolean).join(", ");
+  return [pick.prefix, after ? `${key}, ${after}` : key].filter(Boolean).join(" ");
+}
+
+/** Where a character column (from 1) falls in a line, as the editor counts. */
+function unitsBefore(line, column) {
+  return [...line].slice(0, column - 1).join("").length;
+}
+
+/**
+ * The citation the cursor is in, read by Ibis from the cursor's paragraph,
+ * where a Pandoc citation always lies: its range in the editor and each
+ * reference with its parts. Null when the cursor is in none.
+ */
+async function citationAt(plugin, lines, cursor) {
+  let first = cursor.line;
+  while (first > 0 && lines[first - 1].trim()) first--;
+  let last = cursor.line;
+  while (last < lines.length - 1 && lines[last + 1].trim()) last++;
+  const text = lines.slice(first, last + 1).join("\n");
+  if (Buffer.byteLength(text) > VERIFY_BYTES) throw new Error("Ibis: this paragraph is too long to read at once.");
+  let answer;
+  try {
+    answer = await plugin.engine.call("check", { text, kind: "markdown", cited: true });
+  } catch (error) {
+    if (error.data?.code === "bad-input") throw new Error(UPDATE_IBIS);
+    throw error;
+  }
+  if (answer.outcome !== "checked") throw new Error("Ibis could not read this paragraph's citations.");
+  const line = lines[cursor.line];
+  const column = [...line.slice(0, cursor.ch)].length + 1;
+  const found = (answer.cited || []).find(
+    (one) =>
+      one.end &&
+      one.place.line + first - 1 === cursor.line &&
+      one.end.line === one.place.line &&
+      one.place.column <= column &&
+      column <= one.end.column,
+  );
+  if (!found) return null;
+  return {
+    from: { line: cursor.line, ch: unitsBefore(line, found.place.column) },
+    to: { line: cursor.line, ch: unitsBefore(line, found.end.column) },
+    narrative: !!found.narrative,
+    cites: found.cites,
+  };
+}
+
+/** The references of a citation, as the picker holds chosen ones. */
+async function picksOf(plugin, found) {
+  const picks = [];
+  for (const one of found.cites) {
+    const shown = await lookUp(plugin, one.key, true);
+    if (!shown) throw new Error(`Ibis: @${one.key} is not in your libraries, so this citation cannot be edited here.`);
+    picks.push({
+      ...reference({ item: shown }),
+      locator: one.locator || null,
+      prefix: one.prefix || "",
+      suffix: one.suffix || "",
+      suppress: !!one.suppress_author,
+      narrative: found.narrative,
+    });
+  }
+  return picks;
+}
+
+/** Opens the picker on the citation at the cursor, to change it in place. */
+async function editCitation(plugin, editor) {
+  try {
+    const text = editor.getValue();
+    const cursor = editor.getCursor("from");
+    const found = await citationAt(plugin, text.split("\n"), cursor);
+    if (!found) return new Notice("Ibis: put the cursor in a citation such as [@key, p. 4] to edit it.");
+    const picks = await picksOf(plugin, found);
+    if (editor.getValue() !== text) return;
+    const modal = new CiteModal(plugin, editor, { from: found.from, to: found.to, text }, picks);
+    modal.open();
+  } catch (error) {
+    new Notice(error.message);
+  }
+}
+
+/** The reference notes' link for a citation key, as Obsidian resolves it by name. */
+function noteLink(key) {
+  return `[[${noteName(key)}]]`;
+}
+
+/** Remembers the references just cited, newest first, for an empty search. */
+async function remember(plugin, picks) {
+  const keys = picks.map((pick) => pick.key);
+  plugin.settings.recent = [...new Set([...keys, ...(plugin.settings.recent || [])])].slice(0, RECENT);
+  plugin.lately = null;
+  await plugin.saveData(plugin.settings);
+}
+
+/**
+ * The references cited lately that the libraries still hold, looked up one
+ * at a time so a long list never fills the server's queue, and kept until
+ * the next citation.
+ */
+function recent(plugin) {
+  if (!plugin.lately) {
+    plugin.lately = (async () => {
+      const found = [];
+      for (const key of plugin.settings.recent || []) {
+        const shown = await lookUp(plugin, key, true);
+        if (shown) found.push({ ...reference({ item: shown }), recent: true });
+      }
+      return found;
+    })();
+    plugin.lately.catch(() => (plugin.lately = null));
+  }
+  return plugin.lately;
+}
+
+/**
+ * The citation picker. Search by author, title, year or key, with a page and
+ * a signal typed after: `see vale lanterns p 12`. Chosen references wait as
+ * chips above the search, each opening to change its page, the words around
+ * it, or how the author shows; the citation it will write is shown below them.
+ */
 class CiteModal extends SuggestModal {
-  constructor(plugin, editor) {
+  constructor(plugin, editor, target, picks = []) {
     super(plugin.app);
     this.plugin = plugin;
     this.editor = editor;
     // Where the citation goes: the selection when the command ran, in the note as it was then.
-    this.target = { from: editor.getCursor("from"), to: editor.getCursor("to"), text: editor.getValue() };
+    this.target = target || { from: editor.getCursor("from"), to: editor.getCursor("to"), text: editor.getValue() };
+    this.editing = !!target;
     this.asked = 0;
     this.newest = { asked: 0, found: [] };
     this.ticket = {};
-    this.picks = [];
-    this.setPlaceholder("Search by author, title, year or key; add a page such as p 12");
+    this.picks = picks;
+    this.openChip = -1;
+    this.limit = 30;
+    this.setPlaceholder(this.editing ? "Add a reference, or press Enter to update the citation" : "Search by author, title, year or key; add a page such as p 12");
     this.emptyStateText = NO_MATCHES;
     this.setInstructions?.([
-      { command: "↵", purpose: "insert" },
+      { command: "↵", purpose: this.editing ? "update" : "insert" },
       { command: "shift ↵", purpose: "add another" },
+      { command: `${MOD} ↵`, purpose: "author in the sentence" },
+      { command: "alt ↵", purpose: "link its note" },
       { command: "esc", purpose: "cancel" },
     ]);
-    this.chosenEl = this.modalEl?.createDiv?.({ cls: "ibis-chosen" });
-    this.inputEl?.parentElement?.before?.(this.chosenEl);
-    this.scope?.register?.(["Shift"], "Enter", (event) => {
-      event.preventDefault();
-      this.add(this.selected());
-      return false;
-    });
+    // The references cited lately, ready before the empty search asks.
+    recent(plugin).catch(() => {});
+    this.modalEl?.addClass?.("ibis-picker");
+    this.headEl = this.modalEl?.createDiv?.({ cls: "ibis-picker-head" });
+    this.inputEl?.parentElement?.before?.(this.headEl);
+    const key = (modifiers, name, act) =>
+      this.scope?.register?.(modifiers, name, (event) => {
+        if (!this.typing()) return true;
+        event.preventDefault();
+        act();
+        return false;
+      });
+    key(["Shift"], "Enter", () => this.add(this.selected()));
+    key(["Mod"], "Enter", () => this.choose(this.selected(), { narrative: true }));
+    key(["Alt"], "Enter", () => this.link(this.selected()));
     // Backspace in an empty search takes back the last reference chosen.
     this.scope?.register?.([], "Backspace", () => {
-      if (this.inputEl.value || !this.picks.length) return true;
-      this.picks.pop();
-      this.show();
-      this.inputEl.dispatchEvent(new Event("input"));
+      if (!this.typing() || this.inputEl.value || !this.picks.length) return true;
+      this.remove(this.picks.length - 1);
       return false;
     });
+    this.show();
+  }
+
+  /** Keys act on the search only while it has the focus, not a chip's fields. */
+  typing() {
+    const active = this.inputEl.ownerDocument?.activeElement;
+    return !active || active === this.inputEl;
   }
 
   selected() {
@@ -291,16 +451,125 @@ class CiteModal extends SuggestModal {
 
   /** Keeps a reference to cite with the next ones and clears the search. */
   add(item) {
+    if (!item || item.chosen || this.repeats(item)) return;
     if (!this.usable(item)) return;
-    this.picks.push(item);
+    this.picks.push({ ...item, recent: false });
+    this.changed();
+  }
+
+  /** The same reference at the same place is already chosen. */
+  repeats(item) {
+    const place = (one) => JSON.stringify(one.locator || null);
+    return this.picks.some((pick) => pick.key === item.key && place(pick) === place(item));
+  }
+
+  remove(index) {
+    this.picks.splice(index, 1);
+    if (this.openChip >= this.picks.length) this.openChip = -1;
+    this.changed();
+  }
+
+  /** Redraws the chips and the preview, and asks again with an empty search. */
+  changed() {
     this.show();
     this.inputEl.value = "";
     this.inputEl.dispatchEvent(new Event("input"));
+    this.inputEl.focus?.();
   }
 
   show() {
-    if (!this.chosenEl) return;
-    this.chosenEl.setText(this.picks.length ? `Citing ${this.picks.map(picked).join("; ")}` : "");
+    const head = this.headEl;
+    if (!head) return;
+    head.empty();
+    if (!this.picks.length) {
+      head.toggleClass?.("is-empty", true);
+      return;
+    }
+    head.toggleClass?.("is-empty", false);
+    const chips = head.createDiv({ cls: "ibis-chips" });
+    this.picks.forEach((pick, index) => {
+      const chip = chips.createDiv({ cls: `ibis-chip${index === this.openChip ? " is-open" : ""}` });
+      chip.setAttr?.("aria-label", `${pick.title}. Click to change its page or wording.`);
+      chip.createSpan({ cls: "ibis-chip-text", text: picked(pick) });
+      const remove = chip.createEl("button", { cls: "ibis-chip-remove clickable-icon", text: "×" });
+      remove.setAttr?.("aria-label", "Remove");
+      remove.addEventListener("click", (event) => {
+        event.stopPropagation();
+        this.remove(index);
+      });
+      chip.addEventListener("click", () => {
+        this.openChip = this.openChip === index ? -1 : index;
+        this.show();
+      });
+    });
+    if (this.openChip >= 0) this.details(head.createDiv({ cls: "ibis-chip-details" }), this.picks[this.openChip]);
+    this.previewEl = head.createDiv({ cls: "ibis-preview" });
+    this.preview();
+  }
+
+  /** The fields of one chosen reference: page, words before and after, the author. */
+  details(el, pick) {
+    el.createDiv({ cls: "ibis-chip-title", text: pick.title });
+    const row = el.createDiv({ cls: "ibis-chip-fields" });
+    const field = (label) => {
+      const box = row.createEl("label", { cls: "ibis-field" });
+      box.createSpan({ cls: "ibis-field-label", text: label });
+      return box;
+    };
+    const where = field("Page or place").createDiv({ cls: "ibis-field-pair" });
+    const term = where.createEl("select", { cls: "dropdown" });
+    for (const name of TERMS) term.createEl("option", { text: name.replace(/-/g, " "), value: name });
+    term.value = pick.locator?.term || "page";
+    const value = where.createEl("input", { type: "text", placeholder: "12-14", value: pick.locator?.value || "" });
+    const before = field("Before").createEl("input", { type: "text", placeholder: "see", value: pick.prefix || "" });
+    const after = field("After").createEl("input", { type: "text", placeholder: "emphasis added", value: pick.suffix || "" });
+    const update = () => {
+      pick.locator = value.value.trim() ? { term: term.value, value: value.value.trim() } : null;
+      pick.prefix = before.value.trim();
+      pick.suffix = after.value.trim();
+      el.parentElement?.querySelectorAll?.(".ibis-chip-text")?.[this.openChip]?.setText?.(picked(pick));
+      this.preview();
+    };
+    for (const input of [term, value, before, after]) input.addEventListener("input", update);
+    term.addEventListener("change", update);
+    const toggles = el.createDiv({ cls: "ibis-chip-toggles" });
+    const toggle = (label, name) => {
+      const box = toggles.createEl("label");
+      const check = box.createEl("input", { type: "checkbox" });
+      check.checked = !!pick[name];
+      box.appendText(` ${label}`);
+      check.addEventListener("change", () => {
+        pick[name] = check.checked;
+        update();
+      });
+    };
+    toggle("Author in the sentence", "narrative");
+    toggle("Leave out the author", "suppress");
+  }
+
+  /** The first row's words with references chosen. */
+  label() {
+    return `${this.editing ? "Update to" : "Insert"} ${this.picks.map(picked).join("; ")}`;
+  }
+
+  /** Shows the citation as it will be written, in the format Ibis uses here. */
+  preview() {
+    this.insertEl?.setText?.(this.label());
+    clearTimeout(this.previewing);
+    const el = this.previewEl;
+    if (!el) return;
+    const picks = this.picks.slice();
+    this.previewing = setTimeout(async () => {
+      try {
+        const text = await cite(this.plugin, picks);
+        if (el.isConnected === false) return;
+        el.setText(`${this.editing ? "Updates to" : "Inserts"} ${text}`);
+        el.removeClass?.("is-error");
+      } catch (error) {
+        el.setText(error.message);
+        el.addClass?.("is-error");
+      }
+    }, PAUSE_MS);
   }
 
   usable(item) {
@@ -322,21 +591,29 @@ class CiteModal extends SuggestModal {
     const asked = ++this.asked;
     if (this.ticket.id) this.plugin.engine.cancel(this.ticket.id);
     this.ticket = {};
-    if (!query.trim()) {
-      // With references chosen, an empty search offers to insert them.
-      const found = this.picks.length ? [{ chosen: true }] : [];
-      this.newest = { asked, found };
-      return found;
-    }
-    // Typing fast asks once, for the words as they are when the typing pauses.
-    await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
-    if (asked !== this.asked) return this.newest.asked === this.asked ? this.newest.found : [];
     let found = [];
     let message = NO_MATCHES;
-    try {
-      found = await search(this.plugin, query, this.ticket);
-    } catch (error) {
-      message = error.message;
+    if (!query.trim()) {
+      // An empty search offers the chosen references, then those cited lately.
+      try {
+        found = [...(await recent(this.plugin))];
+      } catch {
+        found = [];
+      }
+      if (this.picks.length) found.unshift({ chosen: true });
+      message = "Type to search your references";
+    } else {
+      // Typing fast asks once, for the words as they are when the typing pauses.
+      await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
+      if (asked !== this.asked) return this.newest.asked === this.asked ? this.newest.found : [];
+      // A leading `-` leaves out the author: `-vale p 12` writes [-@vale, p. 12].
+      const suppress = /^\s*-(?=\S)/.test(query);
+      try {
+        found = await search(this.plugin, suppress ? query.replace(/^\s*-/, "") : query, this.ticket, this.limit);
+        if (suppress) found.forEach((item) => (item.suppress = true));
+      } catch (error) {
+        message = error.message;
+      }
     }
     if (asked === this.asked) {
       this.newest = { asked, found };
@@ -346,30 +623,143 @@ class CiteModal extends SuggestModal {
   }
 
   renderSuggestion(item, el) {
+    el.addClass?.("ibis-row");
     if (item.chosen) {
-      el.createEl("div", { text: `Insert ${this.picks.map(picked).join("; ")}` });
+      el.addClass?.("ibis-row-insert");
+      this.insertEl = el.createDiv({ cls: "ibis-row-title", text: this.label() });
+      el.createDiv({ cls: "ibis-row-meta", text: `${this.picks.length} ${this.picks.length === 1 ? "reference" : "references"}` });
       return;
     }
-    el.createEl("div", { text: item.title });
-    const shape = [item.prefix, item.typed].filter(Boolean).join(" … ");
-    el.createEl("small", { text: [item.details, item.key || "no citation key", shape].filter(Boolean).join(" · ") });
+    const main = el.createDiv({ cls: "ibis-row-main" });
+    main.createDiv({ cls: "ibis-row-title", text: item.title });
+    const meta = main.createDiv({ cls: "ibis-row-meta" });
+    if (item.details) meta.createSpan({ text: item.details });
+    if (item.container) meta.createSpan({ cls: "ibis-row-container", text: item.container });
+    const side = el.createDiv({ cls: "ibis-row-side" });
+    side.createSpan({ cls: "ibis-key", text: item.key || "no citation key" });
+    const shape = [item.prefix, item.suppress ? "author left out" : "", item.locator ? typed(item.locator) : item.typed].filter(Boolean).join(" · ");
+    if (shape) side.createSpan({ cls: "ibis-badge is-accent", text: shape });
+    if (this.picks.some((pick) => pick.key && pick.key === item.key)) side.createSpan({ cls: "ibis-badge", text: "chosen" });
+    else if (item.recent) side.createSpan({ cls: "ibis-badge", text: "recent" });
+    if (!item.key) el.addClass?.("is-disabled");
   }
 
-  async onChooseSuggestion(item) {
-    if (item.chosen) return this.insert(this.picks);
-    if (!this.usable(item)) return;
-    await this.insert([...this.picks, item]);
+  onChooseSuggestion(item) {
+    return this.choose(item);
   }
 
-  async insert(picks) {
+  /** Writes the chosen references, with this one last, and closes. */
+  async choose(item, how = {}) {
+    if (this.choosing) return;
+    if (item && !item.chosen && !this.repeats(item) && !this.usable(item)) return;
+    const fresh = item && !item.chosen && !this.repeats(item);
+    const picks = fresh ? [...this.picks, { ...item, ...how }] : this.picks;
+    if (!picks.length) return;
+    this.choosing = true;
+    this.close?.();
+    await this.write(() => cite(this.plugin, picks));
+    remember(this.plugin, picks).catch(() => {});
+  }
+
+  /** Writes a link to the chosen reference's note instead of a citation. */
+  async link(item) {
+    if (!item || item.chosen || !this.usable(item)) return;
+    this.close?.();
+    await this.write(async () => noteLink(item.key));
+  }
+
+  async write(make) {
     try {
-      const text = await cite(this.plugin, picks);
+      const text = await make();
       const { from, to, text: note } = this.target;
       if (this.editor.getValue() !== note) return new Notice("Ibis: the note changed while citing, so nothing was inserted. Try again.");
       this.editor.replaceRange(text, from, to);
+      const lines = text.split("\n");
+      this.editor.setCursor?.({ line: from.line + lines.length - 1, ch: (lines.length > 1 ? 0 : from.ch) + lines[lines.length - 1].length });
     } catch (error) {
       new Notice(error.message);
     }
+  }
+}
+
+/**
+ * The cursor is in code or front matter, where `@` starts no citation: inline
+ * code on its line, a fenced block above it, or the note's opening `---` block.
+ */
+function inCode(editor, cursor, before) {
+  if ((before.match(/`/g) || []).length % 2) return true;
+  let fenced = false;
+  let front = editor.getLine(0).trim() === "---" && cursor.line > 0;
+  for (let line = front ? 1 : 0; line < cursor.line; line++) {
+    const text = editor.getLine(line).trim();
+    if (front) {
+      if (text === "---" || text === "...") front = false;
+    } else if (/^(```|~~~)/.test(text)) fenced = !fenced;
+  }
+  return front || fenced;
+}
+
+/**
+ * Suggests references while you type `@` in a note, as Zettlr does: after a
+ * space, `[`, `;` or `-`, never inside a word such as an email address. An
+ * `@` alone offers the references cited lately.
+ */
+class KeySuggest extends EditorSuggest {
+  constructor(plugin) {
+    super(plugin.app);
+    this.plugin = plugin;
+    this.asked = 0;
+    this.ticket = {};
+    this.limit = 12;
+  }
+
+  onTrigger(cursor, editor) {
+    if (!this.plugin.settings.suggest) return null;
+    const before = editor.getLine(cursor.line).slice(0, cursor.ch);
+    const match = /(^|[\s[;(-])@([^\s@[\];,]*)$/u.exec(before);
+    if (!match || inCode(editor, cursor, before)) return null;
+    const at = match.index + match[1].length;
+    return { start: { line: cursor.line, ch: at }, end: cursor, query: match[2] };
+  }
+
+  getSuggestions(context) {
+    // Obsidian closes the list on any empty answer, even one for words since
+    // replaced, so every answer is the newest search's.
+    const asked = ++this.asked;
+    const answer = this.find(context.query, asked);
+    this.newest = answer;
+    return answer.then((found) => (asked === this.asked ? found : this.newest));
+  }
+
+  async find(query, asked) {
+    if (this.ticket.id) this.plugin.engine.cancel(this.ticket.id);
+    this.ticket = {};
+    try {
+      if (!query) return (await recent(this.plugin)).slice(0, this.limit);
+      await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
+      if (asked !== this.asked) return [];
+      return (await search(this.plugin, query, this.ticket, this.limit)).filter((item) => item.key);
+    } catch {
+      return [];
+    }
+  }
+
+  renderSuggestion(item, el) {
+    el.addClass?.("ibis-row");
+    el.addClass?.("ibis-suggest");
+    const main = el.createDiv({ cls: "ibis-row-main" });
+    main.createDiv({ cls: "ibis-row-title", text: item.title });
+    main.createDiv({ cls: "ibis-row-meta", text: [item.details, item.container].filter(Boolean).join(" · ") });
+    el.createDiv({ cls: "ibis-row-side" }).createSpan({ cls: "ibis-key", text: item.key });
+  }
+
+  selectSuggestion(item) {
+    const context = this.context;
+    if (!context || !item.key) return;
+    const text = `@${item.key}`;
+    context.editor.replaceRange(text, context.start, context.end);
+    context.editor.setCursor({ line: context.start.line, ch: context.start.ch + text.length });
+    remember(this.plugin, [item]).catch(() => {});
   }
 }
 
@@ -389,10 +779,10 @@ function keyAt(line, at) {
 }
 
 /** The record a citation key names in the libraries, or null when none does. */
-async function lookUp(plugin, key) {
+async function lookUp(plugin, key, whole = false) {
   try {
     const shown = await plugin.engine.call("show", { item: { by: "key", value: key } });
-    return shown.object.data;
+    return whole ? shown : shown.object.data;
   } catch (error) {
     if (error.data?.code === "not-found") return null;
     throw error;
@@ -656,6 +1046,7 @@ class IbisSettings extends PluginSettingTab {
       this.plugin.found = null;
       this.plugin.engine.stop();
       await this.plugin.saveData(settings);
+      this.plugin.refresh(600);
     };
     containerEl.empty();
     new Setting(containerEl)
@@ -666,6 +1057,10 @@ class IbisSettings extends PluginSettingTab {
       .setName("Zotero")
       .setDesc("Also search the local Zotero library, open or closed.")
       .addToggle((toggle) => toggle.setValue(settings.zotero).onChange(save("zotero")));
+    new Setting(containerEl)
+      .setName("Suggest references as you type @")
+      .setDesc("Typing @ in a note lists matching references; Enter writes the citation key.")
+      .addToggle((toggle) => toggle.setValue(settings.suggest).onChange(save("suggest")));
     new Setting(containerEl)
       .setName("Reference notes folder")
       .setDesc("Where Open reference note keeps one note for each reference, named by its citation key.")
@@ -692,6 +1087,11 @@ class IbisPlugin extends Plugin {
       editorCallback: (editor) => new CiteModal(this, editor).open(),
     });
     this.addCommand({
+      id: "edit-citation",
+      name: "Edit citation at cursor",
+      editorCallback: (editor) => editCitation(this, editor),
+    });
+    this.addCommand({
       id: "open-reference-note",
       name: "Open reference note",
       callback: () => new NoteModal(this).open(),
@@ -701,6 +1101,7 @@ class IbisPlugin extends Plugin {
       name: "Show references in this note",
       callback: () => this.reveal(),
     });
+    this.registerEditorSuggest(new KeySuggest(this));
     this.addSettingTab(new IbisSettings(this));
     this.registerView(VIEW, (leaf) => new ReferencesView(leaf, this));
     const extension = hover(this);
@@ -746,3 +1147,7 @@ module.exports.cited = cited;
 module.exports.fill = fill;
 module.exports.fields = fields;
 module.exports.noteName = noteName;
+module.exports.citationAt = citationAt;
+module.exports.KeySuggest = KeySuggest;
+module.exports.picked = picked;
+module.exports.remember = remember;

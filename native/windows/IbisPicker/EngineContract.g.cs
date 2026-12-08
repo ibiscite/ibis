@@ -3416,6 +3416,7 @@ public sealed partial record PickerState(
     [property: JsonPropertyName("screen"), JsonRequired] PickerScreen Screen,
     [property: JsonPropertyName("status"), JsonRequired] PickerStatus[] Status,
     [property: JsonPropertyName("zotero_highlight_pending"), JsonRequired] bool ZoteroHighlightPending,
+    [property: JsonPropertyName("added_label")] string? AddedLabel = null,
     [property: JsonPropertyName("count_label")] string? CountLabel = null,
     [property: JsonPropertyName("format")] string? Format = null,
     [property: JsonPropertyName("format_choices")] PickerFormatChoices? FormatChoices = null,

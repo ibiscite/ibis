@@ -2,8 +2,7 @@ use ibis_core::contract::OutputSpec;
 use ibis_core::contract::settings::TextSize;
 use ibis_engine::settings::{self, Settings, writings};
 
-#[path = "support/settings.rs"]
-mod fixture;
+use crate::support::settings as fixture;
 fn output() -> OutputSpec {
     OutputSpec::Key {
         syntax: "pandoc".into(),
@@ -65,7 +64,7 @@ fn another_process_refuses_immediately_with_recovery_and_retry_preserves_its_cha
         Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "another_process_refuses_immediately_with_recovery_and_retry_preserves_its_changes",
+                "writings_settings::another_process_refuses_immediately_with_recovery_and_retry_preserves_its_changes",
                 "--nocapture",
             ])
             .env(CHILD, path.with_extension("json.lock"))

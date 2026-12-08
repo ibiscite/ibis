@@ -19,6 +19,8 @@ const ENGLISH_ONLY: [&str; 4] = ["cli", "agent", "cli-form", "cli-options"];
 struct Facts {
     attributes: BTreeSet<String>,
     variables: BTreeSet<String>,
+    /// Variables a select expression reads.
+    selectors: BTreeSet<String>,
     references: BTreeSet<String>,
     /// Each plural selector's variable and the category keys it lists.
     plurals: Vec<(String, BTreeSet<String>)>,
@@ -67,6 +69,9 @@ fn placeable(expression: &Expression<&str>, facts: &mut Facts) {
         Expression::Inline(expression) => inline(expression, facts),
         Expression::Select { selector, variants } => {
             inline(selector, facts);
+            if let Some(variable) = selected(selector) {
+                facts.selectors.insert(variable);
+            }
             let keys: BTreeSet<String> = variants
                 .iter()
                 .filter_map(|variant| match &variant.key {
@@ -122,6 +127,16 @@ fn entries(source: &str) -> Result<BTreeMap<String, Facts>, String> {
         all.insert(id, facts);
     }
     Ok(all)
+}
+
+/// The variables a message selects on, in its value or any attribute. A
+/// shell table cannot pick a form, so it never binds one of these.
+pub fn selectors(source: &str, id: &str) -> BTreeSet<String> {
+    entries(source)
+        .ok()
+        .and_then(|mut all| all.remove(id))
+        .map(|facts| facts.selectors)
+        .unwrap_or_default()
 }
 
 /// The plural categories whole numbers take in this language.
