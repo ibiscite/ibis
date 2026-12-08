@@ -86,6 +86,13 @@ enum PickerPeekMethod: ReconnectableRPC {
     typealias Reply = PickerPeek
 }
 
+/// Remember the page read in a previewed PDF and learn its printed page numbers.
+enum PickerPdfPlaceMethod: PickerRPC {
+    static let name = "picker/pdf-place"
+    typealias Parameters = PickerPdfPlaceRequest
+    typealias Reply = PickerPdfPlace
+}
+
 /// Remember or forget the format for the captured destination.
 enum PickerChangeFormatMethod: PickerRPC {
     static let name = "picker/change-format"
@@ -1354,11 +1361,15 @@ struct HomeWords: Codable, Hashable, Sendable {
     let exportHtml: String
     let exportMarkdown: String
     let exportReferences: String
+    let exportRichText: String
     let exportRis: String
     let exportText: String
     let fileCopied: String
     let finishDocument: String
     let finishedSuffix: String
+    let history: String
+    let historyAll: String
+    let historySinceOpening: String
     let includePdfs: String
     let includeReferenceFiles: String
     let library: String
@@ -1379,6 +1390,7 @@ struct HomeWords: Codable, Hashable, Sendable {
     let refresh: String
     let revealFile: String
     let reviewChanges: String
+    let saveBibliography: String
     let savePack: String
     let searchStyles: String
     let share: String
@@ -1420,11 +1432,15 @@ struct HomeWords: Codable, Hashable, Sendable {
         case exportHtml = "export_html"
         case exportMarkdown = "export_markdown"
         case exportReferences = "export_references"
+        case exportRichText = "export_rich_text"
         case exportRis = "export_ris"
         case exportText = "export_text"
         case fileCopied = "file_copied"
         case finishDocument = "finish_document"
         case finishedSuffix = "finished_suffix"
+        case history = "history"
+        case historyAll = "history_all"
+        case historySinceOpening = "history_since_opening"
         case includePdfs = "include_pdfs"
         case includeReferenceFiles = "include_reference_files"
         case library = "library"
@@ -1445,6 +1461,7 @@ struct HomeWords: Codable, Hashable, Sendable {
         case refresh = "refresh"
         case revealFile = "reveal_file"
         case reviewChanges = "review_changes"
+        case saveBibliography = "save_bibliography"
         case savePack = "save_pack"
         case searchStyles = "search_styles"
         case share = "share"
@@ -2574,6 +2591,18 @@ struct PickerPaletteEffect: Codable, Hashable, Sendable {
     let uri: String?
 }
 
+struct PickerPdfPlace: Codable, Hashable, Sendable {
+    let key: Fingerprint
+    let offset: Int64?
+    let page: UInt64?
+}
+
+struct PickerPdfPlaceRequest: Codable, Hashable, Sendable {
+    let key: Fingerprint
+    let page: UInt64
+    let printed: PickerPrintedPage?
+}
+
 struct PickerPeek: Codable, Hashable, Sendable {
     let citation: PickerPeekText?
     let entry: PickerPeekText?
@@ -2587,12 +2616,14 @@ struct PickerPeek: Codable, Hashable, Sendable {
 struct PickerPeekPdf: Codable, Hashable, Sendable {
     let attachment: String?
     let pageLabels: [String?]?
+    let place: PickerPdfPlace?
     let quoteStyle: String?
     let uri: String
 
     enum CodingKeys: String, CodingKey {
         case attachment = "attachment"
         case pageLabels = "page_labels"
+        case place = "place"
         case quoteStyle = "quote_style"
         case uri = "uri"
     }
@@ -2702,6 +2733,11 @@ struct PickerPreviewResult: Codable, Hashable, Sendable {
         case ticket = "ticket"
         case warnings = "warnings"
     }
+}
+
+struct PickerPrintedPage: Codable, Hashable, Sendable {
+    let label: String
+    let page: UInt64
 }
 
 enum PickerProblemKind: String, Codable, Hashable, Sendable {

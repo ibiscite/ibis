@@ -1825,6 +1825,11 @@ final class PickerStore: ObservableObject {
 
     func libraryReader() -> LibraryEngine { engine.libraryReader(file: file) }
 
+    /// Where the person is in a previewed PDF; nil when the engine keeps no place.
+    func rememberPdfPlace(_ request: PickerPdfPlaceRequest) async -> PickerPdfPlace? {
+        try? await engine.pdfPlace(request)
+    }
+
     /// The reader uses the same draft turn as locator editing. A delayed Return
     /// belongs only to the reference and printed page it asked the engine for.
     func usePeekPage(_ item: ItemRef, printedPage: String?, deliverNow: Bool = false) {

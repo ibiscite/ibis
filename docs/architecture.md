@@ -162,6 +162,10 @@ than ten minutes, resolves its references afresh and reports it through
 `state.resumed`. For a reconnect during the same opening, shells send
 `resume: true, summoned: false`. The saved citation carries its references,
 details, order and one-time format. The typed search lives in the warm session.
+The Mac PDF preview reports the page it shows and any printed page typed there
+through `picker/pdf-place`; `ibis_engine::picker::pdf_places` keeps the page
+and a learned printed-page offset per attachment in `pdf-places.json`, and
+Peek returns them with the PDF. Verified page labels win over an offset.
 Every Return carries a new
 `DeliveryId`. Before granting the paste, `ibis_engine::delivered` claims it in
 `deliveries.json` under a lock all processes share. A Return asked for again

@@ -48,7 +48,7 @@ final class SystemIngress: NSObject {
     @objc(citeWithIbis:userData:error:)
     func cite(_ board: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>) {
         guard let selection = board.string(forType: .string), let query = SystemPickerLink.clean(selection) else {
-            error.pointee = String(localized: "Select a short passage to search for references.") as NSString
+            error.pointee = PickerWords.text(.serviceNeedsPassage) as NSString
             return
         }
         do { try actions.present(.picker(query)) }
@@ -58,7 +58,7 @@ final class SystemIngress: NSObject {
     @objc(lookUpDoiWithIbis:userData:error:)
     func lookUpDoi(_ board: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>) {
         guard let selection = board.string(forType: .string), let query = SystemPickerLink.clean(selection) else {
-            error.pointee = String(localized: "Select one DOI to look up.") as NSString
+            error.pointee = PickerWords.text(.serviceNeedsDoi) as NSString
             return
         }
         // Decode an identifier locally, then let the picker offer its usual

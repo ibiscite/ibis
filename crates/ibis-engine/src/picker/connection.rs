@@ -2,7 +2,7 @@
 //! shell method table. The transport frames requests and replies, holds the
 //! delivery fence and bounds the acknowledgement; it knows nothing of turns.
 use super::editors::{self, Attached, Editors};
-use super::{Drafts, PickerDraft, PickerPractice, PickerResume, PickerSession, assistant, delivery};
+use super::{Drafts, PdfPlaces, PickerDraft, PickerPractice, PickerResume, PickerSession, assistant, delivery};
 use crate::citations::SessionId;
 use crate::diagnostics::{self, Problems};
 use crate::method::{ShellMethod, ShellRow, shell_methods};
@@ -375,6 +375,8 @@ pub struct Connection<'a> {
     editor: Option<editors::Request>,
     waiting_for_editors: Option<Attached>,
     shown_output: Option<Fingerprint>,
+    /// The PDFs Peek showed lately, and whether each has verified page labels.
+    shown_pdfs: Vec<(Fingerprint, bool)>,
 }
 
 impl Drop for Connection<'_> {
@@ -413,6 +415,7 @@ impl<'a> Connection<'a> {
             editor: None,
             waiting_for_editors: None,
             shown_output: None,
+            shown_pdfs: Vec::new(),
         })
     }
 
@@ -724,9 +727,15 @@ impl<'a> Connection<'a> {
                 let mut reply = self.session.peek(&self.engine, request)?;
                 if include_history && !reply.pending {
                     reply.history = self.reference_history(&item);
+                    if let Some(pdf) = &mut reply.pdf {
+                        self.place_pdf(pdf);
+                    }
                 }
                 Ok(reply)
             }),
+            ShellMethod::PdfPlace => {
+                answer::<shell_methods::PdfPlace>(params, |request| self.remember_pdf_place(&request))
+            }
             ShellMethod::ChangeFormat => {
                 answer::<shell_methods::ChangeFormat>(params, |request| self.change_format(request))
             }
@@ -993,6 +1002,38 @@ impl<'a> Connection<'a> {
             })
             .collect::<Vec<_>>();
         (!titles.is_empty()).then_some(titles)
+    }
+
+    /// The page and offset remembered for a PDF Peek shows. Only while Recent
+    /// citations is on: otherwise the shell gets no key to remember by.
+    fn place_pdf(&mut self, pdf: &mut PickerPeekPdf) {
+        let Some(key) = pdf.place.as_ref().map(|place| place.key.clone()) else {
+            return;
+        };
+        if !self.history().enabled(&self.settings) {
+            pdf.place = None;
+            return;
+        }
+        let labeled = pdf.page_labels.is_some();
+        self.shown_pdfs.retain(|(shown, _)| shown != &key);
+        self.shown_pdfs.insert(0, (key.clone(), labeled));
+        self.shown_pdfs.truncate(16);
+        pdf.place = Some(PdfPlaces::beside(&self.settings).place(&key, labeled));
+    }
+
+    /// Only a PDF this connection showed without page labels learns an offset.
+    fn remember_pdf_place(&mut self, request: &PickerPdfPlaceRequest) -> Result<PickerPdfPlace, EngineError> {
+        let labeled = self
+            .shown_pdfs
+            .iter()
+            .find(|(shown, _)| shown == &request.key)
+            .is_none_or(|(_, labeled)| *labeled);
+        if !self.history().enabled(&self.settings) {
+            return Err(ErrorCode::BadInput.into());
+        }
+        PdfPlaces::beside(&self.settings)
+            .remember(request, labeled)
+            .map_err(|_| ErrorCode::SourceUnavailable.into())
     }
 
     /// What Settings may say about the library this connection read last.

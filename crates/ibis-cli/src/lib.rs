@@ -42,6 +42,7 @@ pub fn run_daemon() -> u8 {
         Err(_) => ExitCode::SourceUnavailable.value(),
     }
 }
+mod obsidian;
 mod proposals;
 /// JSON-RPC messages, for `ibis serve` and the daemon.
 pub mod rpc;
@@ -1000,6 +1001,7 @@ pub fn command() -> Command {
         .subcommand(proposals::command())
         .subcommand(sources::command())
         .subcommand(word::command([&file, &group, &source, &profile]))
+        .subcommand(obsidian::command())
         .subcommand(
             Command::new("completions").about("Print shell completions").arg(
                 Arg::new("shell")
@@ -1682,6 +1684,9 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
     };
     if name == "word" {
         return word::run(engine, matches, args, defaults, input, output).map(Execution::Stdio);
+    }
+    if name == "obsidian" {
+        return obsidian::run(matches, args, output).map(Execution::Stdio);
     }
     let keep_folder = name == "sources" && args.get_one::<String>("action").map(String::as_str) == Some("keep");
     let shared = Method::parse(name).is_ok()

@@ -40,6 +40,16 @@ note** opens a side panel listing each reference the note cites, once, with
 the lines citing it; a key that is not in your libraries is marked, and a line
 number takes you there. The panel follows the note you are writing.
 
+In Live Preview and reading view, each citation shows as the citation style
+prints it in this note: `(Vale, 2024a, p. 12)`, `[3]`, or a note's number in a
+footnote style. Numbers, year letters and later short forms come from the
+whole note, as a finished document would have them, and the panel's list
+agrees. The source shows when the cursor enters a citation, and on hover. A
+citation whose reference is in no library is underlined in red. A note's own
+`csl` and `lang` properties, as Pandoc reads them (`csl: ieee.csl`,
+`lang: en-GB`), choose its style and language. This needs an `ibis` command
+newer than 0.3.13; with an older one, citations show as written.
+
 **Ibis: Open reference note** opens one note for each reference, named by its
 citation key, in the folder you choose (`References` unless you change it).
 The first time, Ibis makes it from your template or its own: title, authors,
@@ -52,28 +62,44 @@ and tablet apps.
 
 ## Install
 
-Until the plugin is in Obsidian's community directory, copy `main.js`,
-`manifest.json` and `styles.css` into `.obsidian/plugins/ibis/` in your vault,
-then turn on **Ibis** under Settings › Community plugins.
+The plugin comes with Ibis. Install it in a vault and turn it on:
+
+```sh
+ibis obsidian setup --vault ~/Notes
+```
+
+`ibis obsidian status` lists the vaults Obsidian knows and whether each has
+the plugin, up to date and on. `ibis obsidian update` brings every installed
+copy up to date after Ibis updates, and `ibis obsidian remove --vault FOLDER`
+takes it out again, keeping its settings. Reopen the vault after setup. If
+Obsidian is in restricted mode, it asks you to turn on community plugins.
+
+You can also copy `main.js`, `manifest.json` and `styles.css` into
+`.obsidian/plugins/ibis/` in your vault, then turn on **Ibis** under
+Settings › Community plugins.
 
 ## Settings
 
 - **Library files:** a `.bib`, CSL-JSON or RIS file per line. Empty means the
   libraries chosen in the Ibis app.
 - **Zotero:** also search the local Zotero library, open or closed.
-- **Reference notes folder** and **Reference note template:** where reference
+- **Citation style:** the style citations show in, and the panel's list.
+  **Show citations in the style** turns that off.
+- **Reference notes › Folder** and **Template:** where reference
   notes go, and a note in the vault to start them from. The template may use
   `{{citekey}}`, `{{title}}`, `{{authors}}`, `{{year}}`, `{{container}}`,
   `{{publisher}}`, `{{doi}}`, `{{url}}`, `{{abstract}}`, `{{type}}` and
   `{{date}}`. In its front matter each value is written quoted, so write
   `title: {{title}}`.
-- **ibis command:** the command's full path. Empty finds it on PATH or where
-  Ibis (`~/.local/bin`) and Homebrew put it, since Obsidian opened from the
-  Dock does not see a terminal's PATH.
+- **ibis command:** the command's full path. Empty uses the Ibis app's own
+  on a Mac, then finds it on PATH or where Ibis (`~/.local/bin`) and Homebrew
+  put it, since Obsidian opened from the Dock does not see a terminal's PATH.
 
 To turn the inserted keys into a document, export with Pandoc and the
 [Ibis filter](../pandoc/README.md), for example through the Pandoc plugin for
 Obsidian.
+
+## What it runs and reads
 
 The plugin is plain JavaScript with no build step and no dependencies. While
 it is on, it keeps one `ibis serve --stdio` running so results follow your

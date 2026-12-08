@@ -12,7 +12,9 @@ const { join } = require("path");
 
 // Obsidian started from the Dock or Start menu may not see the PATH a terminal
 // has, so the places Ibis and Homebrew install the command are tried too.
+// The Ibis app's own command comes first, so the plugin and the app always match.
 const COMMANDS = [
+  ...(process.platform === "darwin" ? ["/Applications/Ibis.app/Contents/MacOS/ibis", join(homedir(), "Applications", "Ibis.app", "Contents", "MacOS", "ibis")] : []),
   "ibis",
   join(homedir(), ".local", "bin", "ibis"),
   "/opt/homebrew/bin/ibis",
@@ -22,7 +24,7 @@ const COMMANDS = [
 const APP_ID = process.platform === "win32" ? "obsidian.exe" : "md.obsidian";
 // The reference list's style when none is chosen.
 const DEFAULT_STYLE = "apa";
-const DEFAULTS = { command: "", file: "", zotero: false, notes: "References", template: "", recent: [], suggest: true, style: DEFAULT_STYLE };
+const DEFAULTS = { command: "", file: "", zotero: false, notes: "References", template: "", recent: [], suggest: true, style: DEFAULT_STYLE, render: true };
 // A reference note when no template is chosen. In the front matter Ibis quotes
 // each value, so a title with a colon stays one value.
 const TEMPLATE = `---
@@ -728,9 +730,10 @@ class KeySuggest extends EditorSuggest {
     // Obsidian closes the list on any empty answer, even one for words since
     // replaced, so every answer is the newest search's.
     const asked = ++this.asked;
-    const answer = this.find(context.query, asked);
+    // A replaced answer waits for its replacement's, which may itself wait for a newer one.
+    const answer = this.find(context.query, asked).then((found) => (asked === this.asked ? found : this.newest));
     this.newest = answer;
-    return answer.then((found) => (asked === this.asked ? found : this.newest));
+    return answer;
   }
 
   async find(query, asked) {
@@ -840,6 +843,23 @@ async function bibliography(plugin, rows) {
     .map((node) => ({ row: found[node.item], runs: node.content.filter((run) => run.text.trim() || run.text === " ") }));
 }
 
+/**
+ * The note's reference list, numbered and lettered as its citations are, or,
+ * from an ibis that cannot read a note in a style, the list alone.
+ */
+async function noteEntries(plugin, text, rows, path) {
+  let found;
+  try {
+    found = await written(plugin, text, path);
+  } catch {
+    return bibliography(plugin, rows);
+  }
+  const byKey = new Map(rows.filter((row) => row.key && row.record).map((row) => [row.key, row]));
+  return found.entries
+    .filter((entry) => byKey.has(entry.key))
+    .map((entry) => ({ row: byKey.get(entry.key), runs: [...(entry.margin || []), ...(entry.margin?.length ? [{ text: " " }] : []), ...entry.content] }));
+}
+
 /** One entry's runs as Markdown: `*italic*` and `**bold**`, the rest escaped. */
 function markdown(runs) {
   return runs
@@ -884,6 +904,244 @@ async function openInZotero(plugin, key) {
     }
   }
   new Notice(`Ibis: Zotero could not open @${key}.`);
+}
+
+/**
+ * The style and language a note asks for in its own properties, as Pandoc
+ * reads them (`csl: chicago-author-date.csl`, `lang: en-GB`), or the chosen
+ * style. A `csl` path names the style by its file's name.
+ */
+function noteStyle(plugin, path) {
+  const file = path && plugin.app.vault.getAbstractFileByPath(path);
+  const front = (file && plugin.app.metadataCache.getFileCache(file)?.frontmatter) || {};
+  const named = typeof front.csl === "string" ? front.csl.trim().split(/[\\/]/).pop().replace(/\.csl$/i, "") : "";
+  const locale = typeof front.lang === "string" && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(front.lang.trim()) ? front.lang.trim() : null;
+  return { style: named || plugin.settings.style || DEFAULT_STYLE, locale };
+}
+
+/**
+ * The note as the chosen style prints it, read by Ibis in one pass: each
+ * citation with where it starts and ends and its text in the style, with the
+ * numbers, year letters and notes the whole note gives it, and the
+ * reference list. Answers are kept for the last few texts.
+ */
+function written(plugin, text, path, chosen = false) {
+  const asked = noteStyle(plugin, path);
+  const { style, locale } = chosen ? { style: plugin.settings.style || DEFAULT_STYLE, locale: null } : asked;
+  if (path && plugin.styles && !plugin.styles.has(path)) plugin.styles.set(path, `${asked.style}\u0000${asked.locale || ""}`);
+  const cacheKey = `${style}\u0000${locale || ""}\u0000${text}`;
+  const kept = plugin.written.get(cacheKey);
+  if (kept) return kept;
+  const request = { text, kind: "markdown", cited: true, style };
+  if (locale) request.output_locale = locale;
+  const answer = plugin.engine.call("check", request).then((checked) => {
+    if (checked.outcome !== "checked" || !checked.written) throw new Error(UPDATE_IBIS);
+    const lines = text.split("\n");
+    const notes = !!checked.written.notes;
+    let note = 0;
+    const citations = (checked.cited || []).map((cited, index) => {
+      const runs = checked.written.citations[index] || null;
+      const missing = (checked.findings || []).filter((finding) => finding.key && samePlace(finding.place, cited.place) && !["renamed", "quote-without-locator"].includes(finding.problem));
+      const one = { cited, runs, note: runs && notes ? ++note : 0, source: null, missing: missing.map((finding) => finding.key) };
+      if (cited.end && cited.end.line === cited.place.line) {
+        one.source = [...lines[cited.place.line - 1]].slice(cited.place.column - 1, cited.end.column - 1).join("");
+      }
+      return one;
+    });
+    return { citations, notes, entries: checked.written.entries || [] };
+  });
+  // A style or language the note names that Ibis does not have: the chosen style.
+  const named = !chosen && (asked.style !== (plugin.settings.style || DEFAULT_STYLE) || asked.locale);
+  const result = named ? answer.catch((error) => (error.message === UPDATE_IBIS ? Promise.reject(error) : written(plugin, text, path, true))) : answer;
+  plugin.written.set(cacheKey, result);
+  result.catch(() => plugin.written.delete(cacheKey));
+  // Only the newest few texts are kept: the open notes as they read now.
+  while (plugin.written.size > 8) plugin.written.delete(plugin.written.keys().next().value);
+  return result;
+}
+
+function samePlace(a, b) {
+  return !!a && !!b && a.line === b.line && a.column === b.column;
+}
+
+/** A citation as the style prints it, into `el`: its text, or its note's number. */
+function writtenInto(el, one) {
+  el.addClass("ibis-cite");
+  if (one.note) {
+    el.addClass("is-note");
+    el.createEl("sup", { text: String(one.note) });
+    el.setAttr("aria-label", `${one.runs.map((run) => run.text).join("")}\n${one.source || ""}`.trim());
+  } else {
+    runsInto(el, one.runs);
+    if (one.source) el.setAttr("aria-label", one.source);
+  }
+}
+
+/**
+ * In reading view, shows each citation as the chosen style prints it in
+ * this note, `(Vale, 2024a, p. 4)` or a note's number, with its source in
+ * the tooltip. A citation Ibis cannot write, or split by other markup, is
+ * left as written.
+ */
+async function renderCitations(plugin, el, ctx) {
+  if (!plugin.settings.render) return;
+  const info = ctx.getSectionInfo?.(el);
+  if (!info || !info.text.includes("@")) return;
+  let found;
+  try {
+    found = await written(plugin, info.text, ctx.sourcePath);
+  } catch {
+    return;
+  }
+  for (const one of found.citations) {
+    const line = one.cited.place.line - 1;
+    if (!one.source || line < info.lineStart || line > info.lineEnd) continue;
+    if (one.runs) replaceText(el, one.source, (span) => writtenInto(span, one));
+    else if (one.missing.length) {
+      replaceText(el, one.source, (span) => {
+        span.addClass("ibis-cite", "ibis-unresolved");
+        span.setAttr("aria-label", `Not in your libraries: ${one.missing.map((key) => `@${key}`).join(", ")}`);
+        span.setText(one.source);
+      });
+    }
+  }
+}
+
+/** Replaces the first text of `el`, outside code, that reads `source` exactly. */
+function replaceText(el, source, fill) {
+  const walker = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.parentElement?.closest("code, pre, .ibis-cite")) continue;
+    const at = node.data.indexOf(source);
+    if (at < 0) continue;
+    const rest = node.splitText(at);
+    rest.data = rest.data.slice(source.length);
+    const span = el.ownerDocument.createElement("span");
+    fill(span);
+    rest.before(span);
+    return true;
+  }
+  return false;
+}
+
+/**
+ * In Live Preview, shows each citation as the chosen style prints it, as
+ * reading view does, until the cursor or a selection enters it: then its
+ * source shows, to edit.
+ */
+function livePreview(plugin) {
+  let view, state;
+  try {
+    view = require("@codemirror/view");
+    state = require("@codemirror/state");
+  } catch {
+    return null;
+  }
+  const { editorInfoField, editorLivePreviewField } = require("obsidian");
+  const arrived = state.StateEffect.define();
+  const restyled = state.StateEffect.define();
+  // Every open editor reads its note again, in a newly chosen style.
+  plugin.restyleEditors = () => {
+    plugin.app.workspace.iterateAllLeaves((leaf) => {
+      const editor = leaf.view instanceof MarkdownView && leaf.view.editor?.cm;
+      if (editor) editor.dispatch({ effects: restyled.of(null) });
+    });
+  };
+
+  class Citation extends view.WidgetType {
+    constructor(one) {
+      super();
+      this.one = one;
+    }
+    eq(other) {
+      return other.one.source === this.one.source && other.one.note === this.one.note && JSON.stringify(other.one.runs) === JSON.stringify(this.one.runs);
+    }
+    toDOM() {
+      const span = document.createElement("span");
+      writtenInto(span, this.one);
+      return span;
+    }
+    ignoreEvent() {
+      return false;
+    }
+  }
+
+  return view.ViewPlugin.fromClass(
+    class {
+      constructor(editor) {
+        this.ranges = [];
+        this.decorations = view.Decoration.none;
+        this.ask(editor);
+      }
+
+      update(update) {
+        if (update.docChanged) {
+          // Until Ibis reads the new text, citations an edit touched show as written.
+          this.ranges = this.ranges
+            .filter((range) => !update.changes.touchesRange(range.from, range.to))
+            .map((range) => ({ ...range, from: update.changes.mapPos(range.from, 1), to: update.changes.mapPos(range.to, -1) }));
+          this.ask(update.view);
+        }
+        if (update.transactions.some((tr) => tr.effects.some((effect) => effect.is(restyled)))) this.ask(update.view);
+        const fresh = update.transactions.some((tr) => tr.effects.some((effect) => effect.is(arrived)));
+        if (fresh || update.docChanged || update.selectionSet || update.viewportChanged || update.startState.field(editorLivePreviewField, false) !== update.state.field(editorLivePreviewField, false)) {
+          this.decorations = this.build(update.view);
+        }
+      }
+
+      ask(editor) {
+        clearTimeout(this.waiting);
+        this.waiting = setTimeout(async () => {
+          const text = editor.state.doc.toString();
+          if (!plugin.settings.render || !text.includes("@")) {
+            this.ranges = [];
+          } else {
+            let found;
+            try {
+              found = await written(plugin, text, editor.state.field(editorInfoField, false)?.file?.path);
+            } catch {
+              return;
+            }
+            if (editor.state.doc.toString() !== text) return;
+            this.ranges = [];
+            for (const one of found.citations) {
+              if (!one.source || (!one.runs && !one.missing.length)) continue;
+              const line = editor.state.doc.line(one.cited.place.line);
+              const from = line.from + unitsBefore(line.text, one.cited.place.column);
+              const to = line.from + unitsBefore(line.text, one.cited.end.column);
+              this.ranges.push({ from, to, widget: one.runs ? new Citation(one) : null, missing: one.missing });
+            }
+          }
+          editor.dispatch({ effects: arrived.of(null) });
+        }, PAUSE_MS * 4);
+      }
+
+      build(editor) {
+        if (!plugin.settings.render || !editor.state.field(editorLivePreviewField, false)) return view.Decoration.none;
+        const selection = editor.state.selection.ranges;
+        const shown = editor.visibleRanges;
+        const decorations = [];
+        for (const range of this.ranges) {
+          // Only what is on screen is drawn; scrolling draws the rest.
+          if (!shown.some((one) => one.from <= range.to && one.to >= range.from)) continue;
+          // The citation being written shows as it is, unmarked.
+          if (selection.some((one) => one.from <= range.to && one.to >= range.from)) continue;
+          if (!range.widget) {
+            const label = `Not in your libraries: ${range.missing.map((key) => `@${key}`).join(", ")}`;
+            decorations.push(view.Decoration.mark({ class: "ibis-unresolved", attributes: { "aria-label": label } }).range(range.from, range.to));
+          } else {
+            decorations.push(view.Decoration.replace({ widget: range.widget }).range(range.from, range.to));
+          }
+        }
+        return view.Decoration.set(decorations, true);
+      }
+
+      destroy() {
+        clearTimeout(this.waiting);
+      }
+    },
+    { decorations: (value) => value.decorations },
+  );
 }
 
 /** A hover card for citation keys, in the editor's own tooltip. */
@@ -942,6 +1200,7 @@ class ReferencesView extends ItemView {
   }
 
   async refresh() {
+    this.stale = false;
     const asked = ++this.asked;
     const note = this.plugin.note;
     const el = this.contentEl;
@@ -964,7 +1223,7 @@ class ReferencesView extends ItemView {
     let entries = null;
     let zotero = new Set();
     try {
-      entries = await bibliography(this.plugin, answer.rows);
+      entries = await noteEntries(this.plugin, note.editor.getValue(), answer.rows, note.file?.path);
       zotero = await zoteroLibraries(this.plugin);
     } catch {
       // An older ibis, or a style it does not have: the cards still show.
@@ -1158,6 +1417,7 @@ class IbisSettings extends PluginSettingTab {
       this.plugin.found = null;
       this.plugin.engine.stop();
       await this.plugin.saveData(settings);
+      this.plugin.restyle();
       this.plugin.refresh(600);
     };
     containerEl.empty();
@@ -1170,12 +1430,17 @@ class IbisSettings extends PluginSettingTab {
       .setDesc("Also search the local Zotero library, open or closed.")
       .addToggle((toggle) => toggle.setValue(settings.zotero).onChange(save("zotero")));
     new Setting(containerEl)
+      .setName("ibis command")
+      .setDesc("Leave empty to use the Ibis app's own, or find it on PATH or where Ibis and Homebrew install it.")
+      .addText((text) => text.setPlaceholder("ibis").setValue(settings.command).onChange(save("command")));
+    new Setting(containerEl).setName("Citations").setHeading();
+    new Setting(containerEl)
       .setName("Suggest references as you type @")
       .setDesc("Typing @ in a note lists matching references; Enter writes the citation key.")
       .addToggle((toggle) => toggle.setValue(settings.suggest).onChange(save("suggest")));
     const style = new Setting(containerEl)
-      .setName("Reference list style")
-      .setDesc("The citation style of the references panel's list, and of Insert reference list.");
+      .setName("Citation style")
+      .setDesc("How notes show citations, and the references panel's list and Insert reference list write them. A note's own csl and lang properties, as Pandoc reads them, take its place in that note.");
     style.addDropdown((menu) => {
       menu.addOption(settings.style, settings.style).setValue(settings.style).onChange(save("style"));
       // The styles Ibis carries, curated ones first, once the command answers.
@@ -1191,17 +1456,18 @@ class IbisSettings extends PluginSettingTab {
         .catch(() => {});
     });
     new Setting(containerEl)
-      .setName("Reference notes folder")
+      .setName("Show citations in the style")
+      .setDesc("In reading view and Live Preview, show each citation as the style prints it in the note, such as (Vale, 2024a, p. 4) or a note's number. The source shows when the cursor enters it.")
+      .addToggle((toggle) => toggle.setValue(settings.render).onChange(save("render")));
+    new Setting(containerEl).setName("Reference notes").setHeading();
+    new Setting(containerEl)
+      .setName("Folder")
       .setDesc("Where Open reference note keeps one note for each reference, named by its citation key.")
       .addText((text) => text.setPlaceholder("References").setValue(settings.notes).onChange(save("notes")));
     new Setting(containerEl)
-      .setName("Reference note template")
+      .setName("Template")
       .setDesc("A note in this vault to start each reference note from, using {{citekey}}, {{title}}, {{authors}}, {{year}}, {{container}}, {{publisher}}, {{doi}}, {{url}}, {{abstract}}, {{type}} and {{date}}. Leave empty for Ibis's own.")
       .addText((text) => text.setPlaceholder("Templates/Reference.md").setValue(settings.template).onChange(save("template")));
-    new Setting(containerEl)
-      .setName("ibis command")
-      .setDesc("Leave empty to find it on PATH or where Ibis and Homebrew install it.")
-      .addText((text) => text.setPlaceholder("ibis").setValue(settings.command).onChange(save("command")));
   }
 }
 
@@ -1223,10 +1489,11 @@ class IbisPlugin extends Plugin {
     this.addCommand({
       id: "insert-reference-list",
       name: "Insert reference list",
-      editorCallback: async (editor) => {
+      editorCallback: async (editor, view) => {
         try {
-          const { rows } = await cited(this, editor.getValue());
-          const entries = await bibliography(this, rows);
+          const text = editor.getValue();
+          const { rows } = await cited(this, text);
+          const entries = await noteEntries(this, text, rows, view.file?.path);
           if (!entries.length) return new Notice("Ibis: this note cites nothing in your libraries yet.");
           editor.replaceSelection(`${entries.map((entry) => markdown(entry.runs)).join("\n\n")}\n`);
         } catch (error) {
@@ -1245,10 +1512,35 @@ class IbisPlugin extends Plugin {
       callback: () => this.reveal(),
     });
     this.registerEditorSuggest(new KeySuggest(this));
+    // Each note as the chosen style prints it, for the last few texts read.
+    this.written = new Map();
+    this.registerMarkdownPostProcessor((el, ctx) => renderCitations(this, el, ctx));
+    const preview = livePreview(this);
+    if (preview) this.registerEditorExtension(preview);
     this.addSettingTab(new IbisSettings(this));
     this.registerView(VIEW, (leaf) => new ReferencesView(leaf, this));
     const extension = hover(this);
     if (extension) this.registerEditorExtension(extension);
+    // A note that names another style or language in its properties shows in it.
+    this.styles = new Map();
+    this.registerEvent(this.app.metadataCache.on("changed", (file) => {
+      const { style, locale } = noteStyle(this, file.path);
+      const now = `${style}\u0000${locale || ""}`;
+      const before = this.styles.get(file.path);
+      this.styles.set(file.path, now);
+      if (before !== undefined && before !== now) {
+        this.restyleEditors?.();
+        for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+          if (leaf.view instanceof MarkdownView && leaf.view.file?.path === file.path) leaf.view.previewMode?.rerender(true);
+        }
+        this.refresh(0);
+      }
+    }));
+    this.registerEvent(this.app.workspace.on("layout-change", () => {
+      for (const leaf of this.app.workspace.getLeavesOfType(VIEW)) {
+        if (leaf.view instanceof ReferencesView && leaf.view.stale && leaf.view.containerEl.isShown?.() !== false) leaf.view.refresh();
+      }
+    }));
     // The panel follows the note being written, and its edits once typing pauses.
     this.note = this.app.workspace.getActiveViewOfType(MarkdownView);
     this.registerEvent(this.app.workspace.on("active-leaf-change", (leaf) => {
@@ -1262,10 +1554,24 @@ class IbisPlugin extends Plugin {
     }));
   }
 
+  /** Shows every open note's citations again, as the style now reads. */
+  restyle() {
+    this.written.clear();
+    this.restyleEditors?.();
+    this.app.workspace.iterateAllLeaves((leaf) => {
+      if (leaf.view instanceof MarkdownView) leaf.view.previewMode?.rerender(true);
+    });
+  }
+
   refresh(wait) {
     clearTimeout(this.waiting);
     this.waiting = setTimeout(() => {
-      for (const leaf of this.app.workspace.getLeavesOfType(VIEW)) leaf.view.refresh?.();
+      // A hidden panel reads the note again only when it shows.
+      for (const leaf of this.app.workspace.getLeavesOfType(VIEW)) {
+        if (!(leaf.view instanceof ReferencesView)) continue;
+        if (leaf.view.containerEl.isShown?.() === false) leaf.view.stale = true;
+        else leaf.view.refresh();
+      }
     }, wait);
   }
 
@@ -1275,7 +1581,7 @@ class IbisPlugin extends Plugin {
       leaf = this.app.workspace.getRightLeaf(false);
       await leaf.setViewState({ type: VIEW, active: true });
     }
-    this.app.workspace.revealLeaf(leaf);
+    await this.app.workspace.revealLeaf(leaf);
   }
 
   onunload() {
@@ -1296,3 +1602,5 @@ module.exports.picked = picked;
 module.exports.remember = remember;
 module.exports.bibliography = bibliography;
 module.exports.markdown = markdown;
+module.exports.written = written;
+module.exports.noteStyle = noteStyle;

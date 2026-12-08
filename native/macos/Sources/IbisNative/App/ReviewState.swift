@@ -736,8 +736,9 @@ enum ReviewState: String, CaseIterable {
             await waitFor("the local PDF in Peek", timeout: .seconds(20)) { panel.peekHasPDF }
             guard let window = NSApp.windows.first(where: { $0 is PeekPanel && $0.isVisible }) as? PeekPanel,
                   let reader = window.reader else { exit(1) }
-            await waitFor("keyboard focus on the first PDF page") {
-                window.isKeyWindow && reader.pageViewReady && reader.pageIndex == 0
+            // The title is on every page, so the search's first match after page 1 may open page 2.
+            await waitFor("keyboard focus on the PDF once the opening search settles") {
+                window.isKeyWindow && reader.pageViewReady && !reader.openingFind && reader.pageIndex <= 1
             }
             for (arrow, code) in [("\u{f700}", UInt16(126)), ("\u{f701}", UInt16(125))] {
                 guard let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,

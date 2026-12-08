@@ -316,10 +316,15 @@ citation logic of their own:
   references cited lately. Typing `@` in a note suggests references, and
   **Edit citation at cursor** reopens a citation with all its parts. A hover
   card and a side panel show what a note cites and mark keys no library has,
-  and each reference can have a note made from a template. If the selected
+  and each reference can have a note made from a template. Live Preview and
+  reading view show each citation as the chosen style prints it in that note,
+  numbered and lettered as the whole note is, with the note's reference list
+  to match; a note's `csl` and `lang` properties choose its style. If the selected
   reference changes while citing, Ibis asks you to search again and leaves the
   note alone. It runs on Obsidian's desktop apps only and is not yet in
-  Obsidian's community directory, so it is installed by copying three files.
+  Obsidian's community directory. `ibis obsidian setup --vault FOLDER` installs
+  the copy that comes with Ibis and turns it on, and `ibis obsidian update`
+  keeps installed copies current.
 
 Zettlr, Typora, iA Writer, Logseq and Ulysses have no plugin interface for
 Ibis. The Ibis picker pastes Pandoc keys into each of them (see

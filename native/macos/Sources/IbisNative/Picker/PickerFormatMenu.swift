@@ -215,7 +215,7 @@ struct PickerFormatChooser: View {
                 Button(label) { mode.accept(remember: true) }.disabled(!mode.canRemember)
                     .anchor(.recoveryAction("Remember Format"), if: mode.canRemember && ReviewState.requested != nil)
             }
-            Button(String(localized: "Use Once")) { mode.accept() }
+            Button(PickerWords.text(.useOnce)) { mode.accept() }
                 .buttonStyle(.borderedProminent)
                 .disabled(!mode.canUse)
                 .anchor(.systemButton, if: mode.canUse && ReviewState.requested != nil)
@@ -255,7 +255,7 @@ struct PickerFormatChooser: View {
                 Button(PickerWords.text(.formatForget, owner)) { store.forgetFormat() }
             }
             if store.explainingFormat != nil {
-                Button(String(localized: "Show preview")) { store.closeWhyFormat() }
+                Button(PickerWords.text(.showPreview)) { store.closeWhyFormat() }
             } else if store.canRun(.whyFormat) {
                 Button(store.title(.whyFormat)) { store.openWhyFormat() }
             }

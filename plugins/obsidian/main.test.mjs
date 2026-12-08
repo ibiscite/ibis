@@ -26,12 +26,17 @@ const obsidian = {
   Plugin: class {
     constructor() {
       this.commands = [];
-      this.app = { workspace: { getActiveViewOfType() { return null; }, on() { return {}; }, getLeavesOfType() { return []; } } };
+      this.app = {
+        workspace: { getActiveViewOfType() { return null; }, on() { return {}; }, getLeavesOfType() { return []; }, iterateAllLeaves() {} },
+        metadataCache: { on() { return {}; }, getFileCache() { return null; } },
+        vault: { getAbstractFileByPath() { return null; } },
+      };
     }
     addCommand(c) { this.commands.push(c); }
     addSettingTab() {}
     registerView() {}
     registerEditorExtension() {}
+    registerMarkdownPostProcessor() {}
     registerEditorSuggest(suggest) { this.suggests = [...(this.suggests || []), suggest]; }
     async saveData(data) { this.saved = data; }
     registerEvent() {}
@@ -296,6 +301,40 @@ test("a note's reference list comes in the chosen style, as Markdown too", { ski
   plugin.settings.style = "chicago-notes-bibliography";
   const chicago = await IbisPlugin.bibliography(plugin, rows);
   assert.match(IbisPlugin.markdown(chicago[0].runs), /^Dale, Morgan\. \*Invented Data\*\./);
+});
+
+test("a note's citations read in the chosen style, as the whole note numbers them", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
+  const { plugin } = await modal({ file: references });
+  const text = "灯 As [see @taylor2026, p. 3] and @dale2025 says.\n\n[@missing2020]; [@dale2025].";
+  const read = async (style) => {
+    plugin.settings.style = style;
+    const found = await IbisPlugin.written(plugin, text);
+    return { found, shown: found.citations.map((one) => one.runs && one.runs.map((run) => run.text).join("")) };
+  };
+  const apa = await read("apa");
+  assert.deepEqual(apa.found.citations.map((one) => one.source), ["[see @taylor2026, p. 3]", "@dale2025", "[@missing2020]", "[@dale2025]"]);
+  assert.deepEqual(apa.shown, ["(see Taylor & Dale, 2026, p. 3)", "Dale (2025)", null, "(Dale, 2025)"]);
+  assert.equal(apa.found.entries.length, 2);
+  // A numeric style numbers by the note's order, the same in its list.
+  const ieee = await read("ieee");
+  assert.deepEqual([ieee.shown[0], ieee.shown[3]], ["see [1, p. 3]", "[2]"]);
+  assert.deepEqual(ieee.found.entries.map((entry) => entry.key), ["taylor2026", "dale2025"]);
+  // A note style makes each citation the next note, the author in the sentence too.
+  const notes = await read("chicago-notes-bibliography");
+  assert.ok(notes.found.notes);
+  assert.deepEqual(notes.found.citations.map((one) => one.note), [1, 2, 0, 3]);
+});
+
+test("a note's csl and lang properties choose its style, as Pandoc reads them", () => {
+  const plugin = new IbisPlugin();
+  plugin.settings = { style: "apa" };
+  const front = { "a.md": { csl: "styles/ieee.csl", lang: "de-DE" }, "b.md": { lang: "not a language" }, "c.md": null };
+  plugin.app.vault.getAbstractFileByPath = (path) => ({ path });
+  plugin.app.metadataCache.getFileCache = (file) => ({ frontmatter: front[file.path] });
+  assert.deepEqual(IbisPlugin.noteStyle(plugin, "a.md"), { style: "ieee", locale: "de-DE" });
+  assert.deepEqual(IbisPlugin.noteStyle(plugin, "b.md"), { style: "apa", locale: null });
+  assert.deepEqual(IbisPlugin.noteStyle(plugin, "c.md"), { style: "apa", locale: null });
+  assert.deepEqual(IbisPlugin.noteStyle(plugin, undefined), { style: "apa", locale: null });
 });
 
 test("Markdown keeps a reference's own asterisks and brackets as text", () => {

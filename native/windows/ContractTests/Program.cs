@@ -28,6 +28,7 @@ var decoders = new Dictionary<string, Func<Turn, (object Value, JsonTypeInfo Inf
     [EngineMethods.PickerFormatPreview.Name] = turn => Decode(EngineMethods.PickerFormatPreview, turn),
     [EngineMethods.PickerWhyFormat.Name] = turn => Decode(EngineMethods.PickerWhyFormat, turn),
     [EngineMethods.PickerPeek.Name] = turn => Decode(EngineMethods.PickerPeek, turn),
+    [EngineMethods.PickerPdfPlace.Name] = turn => Decode(EngineMethods.PickerPdfPlace, turn),
     [EngineMethods.PickerChangeFormat.Name] = turn => Decode(EngineMethods.PickerChangeFormat, turn),
     [EngineMethods.PickerForms.Name] = turn => Decode(EngineMethods.PickerForms, turn),
     [EngineMethods.PickerDeliver.Name] = turn => Decode(EngineMethods.PickerDeliver, turn),
@@ -167,6 +168,9 @@ var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
         new PickerWhyFormatRequest((ulong)sent["revision"]!)),
     ["picker-peek.json turn 0"] = (id, sent) => Request(EngineMethods.PickerPeek, id,
         new PickerPeekRequest(sent["item"].Deserialize(EngineContractJson.Default.ItemRef)!, (ulong)sent["revision"]!)),
+    ["picker-pdf-place.json turn 0"] = (id, sent) => Request(EngineMethods.PickerPdfPlace, id,
+        new PickerPdfPlaceRequest((string)sent["key"]!, (ulong)sent["page"]!,
+            new PickerPrintedPage((string)sent["printed"]!["label"]!, (ulong)sent["printed"]!["page"]!))),
     ["picker-forms.json turn 0"] = (id, _) => Request(EngineMethods.PickerForms, id, new PickerFormsRequest(
         ContentHash: lanternPreview.ContentHash, Item: 0, Ticket: lanternPreview.Ticket)),
     ["picker-forms.refused.json turn 0"] = (id, _) => Request(EngineMethods.PickerForms, id, new PickerFormsRequest(
