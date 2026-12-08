@@ -1837,3 +1837,217 @@ home-pack-saved =
 home-pack-omissions = بعض المراجع بلا ملف PDF محلي أو تعذّرت كتابتها بكل التنسيقات.
 home-library-created = أُنشئ ملف مراجع.
 home-reference-library = اختر اسم ملف ‎.bib لمراجعك.
+
+## Menus, notices and errors
+
+-library-formats = BibTeX أو BibLaTeX أو CSL-JSON أو RIS أو CSV أو EndNote XML
+ai-apps-failed = تعذّر تغيير اتصال تطبيق الذكاء الاصطناعي. تحقّق من إعدادات التطبيق وأذونات المجلد، ثم حاول مجددًا.
+app-share-page-title = قائمة القراءة
+app-share-page-import = يحمّل References.bib هذه المراجع إلى Zotero أو EndNote أو أي مدير مراجع آخر.
+app-share-page-ris = يحمّلها References.ris إلى مدير مراجع يقرأ RIS.
+app-share-page-pdfs = يحوي مجلد PDFs ملفات PDF التي جاءت معها.
+app-file-dialog-title = اختر مكتبة
+app-file-dialog-formats = { -library-formats }
+app-window-picker = منتقي Ibis
+app-window-settings = إعدادات Ibis
+# Read by screen readers; never the citation.
+app-window-notice = إشعار Ibis
+app-open-link-title = افتح الرابط
+app-open-link-copied = تعذّر على Ibis فتح متصفحك. نُسخ الرابط: الصقه في متصفحك.
+# The link follows on its own line.
+app-open-link-failed = تعذّر على Ibis فتح متصفحك. افتح هذا الرابط في متصفحك:
+# The list in System Settings › Privacy & Security that holds the switch, as macOS names it.
+app-paste-list-before-27 = تسهيلات الاستخدام
+app-paste-list-since-27 = التحكم في الجهاز والوصول إلى البيانات
+# The updater's dialogs. $version and $current are version numbers.
+app-update-question-title = أتريد البحث عن التحديثات تلقائيًا؟
+app-update-question = يستطيع Ibis البحث في GitHub عن إصدار أحدث بضع مرات يوميًا. يطلب من GitHub ملفًا صغيرًا واحدًا؛ ويرى GitHub عنوان IP الخاص بك وإصدار Ibis. لا يُرسل شيء من مكتبتك، ولا تُثبَّت التحديثات إلا بموافقتك.
+app-update-check-automatically = ابحث تلقائيًا
+app-update-not-now = ليس الآن
+app-update-offer-title = يتوفر تحديث
+app-update-offer = يتوفر Ibis { $version }؛ ولديك { $current }.
+app-update-offer-steps = سينزّله Ibis، ويتحقق من توقيعه، ويثبّته، ثم يعيد التشغيل.
+app-update-offer-question = أتثبّت هذا التحديث وتعيد تشغيل Ibis؟
+app-update-later = لاحقًا
+app-update-install = ثبّت وأعد التشغيل
+app-update-cancel = إلغاء
+app-update-install-failed = تعذّر تثبيت التحديث. حاول مجددًا لاحقًا. إن لم يعد Ibis يُفتح، نزّل أحدث إصدار من GitHub وأعد تثبيته.
+app-updates-title = التحديثات
+app-loss = لا يستطيع هذا الناتج عرض { $what } كاملًا.
+    .named = لا يستطيع هذا الناتج عرض { $what } كاملًا لـ { $reference }.
+app-project-warning =
+    { $state ->
+        [missing] { $key } مفقود من { $name }.
+        [repeated] يظهر { $key } أكثر من مرة في { $name }.
+        [may-name-another] قد يشير { $key } إلى مرجع آخر في { $name }.
+       *[could-not-check] تعذّر التحقق من { $key } مقابل { $name }.
+    }
+app-tray-open = افتح Ibis
+app-tray-open-shortcut = افتح Ibis ({ $shortcut })
+# The Mac's modifier keys by name, where a menu cannot draw its symbols.
+app-key-control = Control
+app-key-option = Option
+app-key-shift = Shift
+app-key-command = Command
+app-tray-choose = اختر ملفًا…
+app-tray-zotero = Zotero
+app-tray-retry = حاول مجددًا
+app-tray-update = ابحث عن تحديثات…
+app-tray-help = المساعدة
+app-tray-quit = أنهِ { $name }
+app-tray-shortcuts = اختصارات لوحة المفاتيح
+app-tray-whats-new = ما الجديد
+app-tray-problem = أبلغ عن مشكلة…
+app-tray-idea = اقترح فكرة…
+app-tray-reset = أعد ضبط موضع النافذة
+app-tray-fix-library = أصلح في Ibis…
+app-tray-open-file = افتح { $name }
+app-service-needs-passage = حدّد مقطعًا قصيرًا للبحث عن المراجع.
+app-service-needs-doi = حدّد معرّف DOI واحدًا للبحث عنه.
+app-tray-library = المكتبة
+app-tray-no-library = لا مكتبة بعد
+app-tray-opening = يُفتح { $name }…
+app-tray-reading = تُقرأ { $name }…
+app-tray-count =
+    { $count ->
+        [zero] { $name } · لا مراجع
+        [one] { $name } · مرجع واحد
+        [two] { $name } · مرجعان
+        [few] { $name } · { $count } مراجع
+        [many] { $name } · { $count } مرجعًا
+       *[other] { $name } · { $count } مرجع
+    }
+app-tray-count-one = { $name } · مرجع واحد
+app-tray-zotero-newer = يحتاج Zotero إلى إصدار أحدث من Ibis
+app-tray-file-missing = نُقل { $name } أو أنه غير متاح
+app-tray-file-unreadable = تعذّرت قراءة { $name }
+app-tray-file-format = { $name } ليس ملف مكتبة مدعومًا
+app-tray-file-csv = يحتاج { $name } إلى قالب CSV الخاص بـ Ibis
+app-tray-file-too-large = حجم { $name } أكبر من 64 ميبيبايت
+app-tray-file-invalid = لا يحتوي { $name } على مراجع صالحة
+app-tray-zotero-sharing = لا يشارك Zotero مكتبتك
+app-tray-zotero-profile = اختر ملف Zotero الشخصي الذي يُقرأ
+app-tray-zotero-missing = لم يُعثر على مكتبة Zotero
+app-tray-zotero-closed = افتح Zotero لقراءة مكتبتك
+app-tray-zotero-no-space = وفّر بعض المساحة أو افتح Zotero لقراءة مكتبتك
+app-tray-zotero-group-missing = تعذّر العثور على مكتبة مجموعة Zotero مختارة
+app-tray-zotero-work-limit = استغرقت قراءة Zotero وقتًا طويلًا جدًا
+app-tray-not-updated = تعذّر تحديث { $name }
+app-tray-not-opened = تعذّر فتح { $name }
+app-tray-version-copy-failed = تعذّر نسخ الإصدار. حاول مجددًا.
+app-tray-fix-problem = أصلح مشكلة واحدة…
+app-tray-fix-problems =
+    { $count ->
+        [zero] أصلح المشكلات…
+        [one] أصلح مشكلة واحدة…
+        [two] أصلح مشكلتين…
+        [few] أصلح { $count } مشكلات…
+        [many] أصلح { $count } مشكلة…
+       *[other] أصلح { $count } مشكلة…
+    }
+app-tray-fix-failed = تعذّر فتح المكتبة للتعديل. افتحها من المنتقي لتحاول مجددًا.
+app-tray-spoken-reading = Ibis، يقرأ { $name }
+app-tray-spoken-problem = Ibis، { $problem }
+app-tray-spoken-empty = Ibis، لا مكتبة بعد
+app-tray-spoken-ready = Ibis، جاهز
+app-saved-title = احفظ المراجع المستشهد بها منذ الفتح
+app-saved-file = المستشهد به منذ الفتح
+app-saved-page = المراجع المستشهد بها منذ الفتح
+app-library-file-unavailable = تعذّرت قراءة ملف المكتبة
+app-library-file-online-only = ملف المكتبة متاح عبر الإنترنت فقط؛ نزّله إلى هذا الحاسوب أولًا
+app-library-file-changing = ما زال ملف المكتبة قيد الحفظ؛ حاول مجددًا بعد حفظه
+app-library-file-permission = لا يُسمح لـ Ibis بفتح ملف المكتبة؛ تحقّق من أذوناته
+app-library-file-moved = نُقل ملف المكتبة أو أُعيدت تسميته أو أُزيل
+app-library-file-timed-out = لم تكتمل قراءة ملف المكتبة في الوقت المحدد
+app-library-file-invalid = لا يحتوي ملف المكتبة على بيانات مراجع صالحة
+app-library-file-too-large = حجم ملف المكتبة أكبر من 64 ميبيبايت؛ قسّمه إلى ملفات أصغر، أو احفظ المكتبة في Zotero
+app-library-file-unfinished = يحتوي ملف المكتبة على مدخل غير مكتمل
+app-library-work-limit = تجاوزت المكتبة حدّ عمل التحميل؛ قسّمها إلى ملفات أصغر، أو احفظ المكتبة في Zotero
+app-library-file-not-utf8 = ملف المكتبة ليس نصًا بترميز UTF-8؛ احفظه بترميز UTF-8
+app-library-zotero-sharing-off = Zotero مفتوح لكنه لا يشارك مكتبتك مع التطبيقات الأخرى
+app-library-zotero-profile-needed = اختر ملف Zotero الشخصي الذي يُقرأ
+app-library-zotero-closed = لا يمكن قراءة مكتبة Zotero وهو مغلق
+app-library-zotero-not-found = لم يُعثر على مكتبة Zotero على هذا الحاسوب
+app-library-zotero-no-space = لا توجد مساحة حرة كافية لقراءة Zotero وهو مغلق؛ وفّر بعض المساحة أو افتح Zotero
+app-library-zotero-cancelled = أُلغيت قراءة Zotero
+app-library-zotero-work-limit = تجاوزت قراءة Zotero حدّ عملها
+app-library-zotero-newer = قاعدة بيانات Zotero هذه أحدث مما يستطيع Ibis قراءته
+app-library-zotero-group-not-found = لم يُعثر على مكتبة مجموعة Zotero مختارة؛ تحقّق من أنك ما زلت عضوًا فيها
+app-library-zotero-try-again = تعذّرت قراءة Zotero للتو؛ حاول مجددًا
+app-library-not-local = الملف المختار ليس على هذا الحاسوب
+app-library-stopped = توقف تحميل المكتبة بشكل غير متوقع
+# $error is one of the sentences above.
+app-library-kept = { $error }؛ تُبقى آخر المراجع المحمّلة
+# $name is the library’s name; $error is one of the sentences above.
+app-library-retained-not-updated = تعذّر تحديث المكتبة المحفوظة { $name }: { $error }
+app-library-not-refreshed = تعذّر تحديث المكتبة؛ تُبقى آخر المراجع المحمّلة.
+app-library-retained-not-refreshed = تعذّر تحديث المكتبة المحفوظة؛ تُبقى آخر المراجع المحمّلة.
+app-library-not-saved = فُتحت المكتبة لكن تعذّر حفظها للمرة القادمة: { $error }
+app-command-snapshot-changed = تغيّرت المكتبة. ابحث مجددًا.
+app-command-library-loading = المكتبة قيد التحميل
+app-command-cancelled = أُلغي
+app-command-shared-citation-key = مفتاح الاستشهاد `{ $key }` يخص أكثر من مرجع
+app-command-citation-too-large = في هذا الاستشهاد نص كثير جدًا. اختصر حقوله أو أزل بعض المراجع.
+app-command-not-prepared = تعذّر تجهيز الاستشهاد. حاول مجددًا.
+app-command-source-not-opened = تعذّر فتح المصدر. حاول مجددًا.
+app-newer-installed = نسخة أحدث من Ibis مثبّتة. أنهِ Ibis وأعد فتحه لاستخدامها.
+app-failure-cli-status = تعذّرت قراءة إعداد سطر الأوامر.
+app-failure-set-cli-installed = تعذّر تغيير إعداد سطر الأوامر.
+app-failure-copy-cli-profile = تعذّر نسخ إعداد الصدفة.
+app-failure-hide-picker = تعذّر إغلاق المنتقي.
+app-failure-copy-editor-endpoint = تعذّر نسخ عنوان المحرر.
+app-failure-copy-version = تعذّر نسخ الإصدار.
+app-failure-set-window-size = تعذّر حفظ حجم النافذة.
+app-failure-undo-window-position = تعذّرت استعادة موضع النافذة.
+app-failure-copy-project-entry = تعذّر نسخ مدخل المرجع.
+app-failure-finish-paste-guide = تعذّر إكمال إعداد اللصق.
+app-failure-row-context = تعذّرت قراءة تفاصيل المرجع.
+app-failure-find-zotero = تعذّر التحقق من Zotero.
+app-failure-find-sources = تعذّر العثور على المكتبات.
+app-failure-open-found-library = تعذّر فتح هذه المكتبة.
+app-failure-configure-shortcuts = تعذّر فتح إعداد اختصارات لوحة المفاتيح.
+app-failure-use-sample-library = تعذّر فتح المراجع النموذجية.
+app-failure-use-zotero-libraries = اختر مكتبة Zotero واحدة على الأقل، دون تكرار.
+app-failure-recent-references = تعذّرت قراءة المراجع الأخيرة.
+app-failure-search = تعذّر إكمال البحث.
+app-failure-drag-paste-app = تعذّر سحب تطبيق Ibis.
+app-command-no-library = اختر مكتبة للبحث فيها.
+app-project-error-invalid-name = أعطِ المشروع اسمًا من 1 إلى 80 حرفًا، دون محارف تحكم.
+app-project-error-duplicate-name = يحمل مشروع آخر هذا الاسم بالفعل. اختر اسمًا آخر.
+app-project-error-not-found = لم يعد ذلك المشروع متاحًا. اختر مشروعًا مجددًا.
+app-project-error-too-many = يستطيع Ibis تذكّر 64 مشروعًا كحد أقصى. أزل مشروعًا قبل إضافة آخر.
+app-project-error-invalid = تعريفات المشاريع غير صالحة. تحقّق من الإعدادات.
+app-project-error-changed = تغيّر المشروع أو الوجهة. افتح قائمة التنسيق مجددًا.
+app-project-error-editor = يختار طلب المحرر هذا ناتجه بنفسه. أنهِه قبل تغيير المشاريع.
+app-project-error-output = تنسيق هذا المشروع غير متاح في المنتقي. اختر تنسيقًا آخر.
+app-settings-error-unreadable = تعذّرت قراءة ملف الإعدادات أو حفظه.
+app-settings-error-newer = كتب إصدار أحدث من Ibis الإعدادات. حدّث Ibis قبل تغييرها.
+app-settings-error-read-only = الإعدادات للقراءة فقط. اجعل ملف الإعدادات قابلًا للكتابة قبل إعادة المحاولة.
+app-command-output-not-saved = تعذّر حفظ اختيار التنسيق.
+app-command-delivery-not-saved = حُفظ التنسيق، لكن تعذّر حفظ اختيار اللصق.
+app-command-page-missing = المرجع { $number }: يحتاج { $label } إلى صفحة أو نطاق. أدخل واحدًا بعد التسمية، أو امسح { $label }.
+app-command-page-invalid = المرجع { $number }: يحتاج { $label } إلى صفحة أو نطاق صالح بعد تسميته. صحّحه، أو امسح { $label }.
+app-command-locator-missing = المرجع { $number }: يحتاج { $label } إلى قيمة. أدخل واحدة بعد التسمية، أو امسح المحدِّد.
+app-command-locator-invalid = المرجع { $number }: يحتاج { $label } إلى قيمة صالحة. صحّحها، أو امسح المحدِّد.
+app-reference-number = المرجع { $number }
+app-command-locator-conflict = المرجع { $number }: لا يمكن الجمع بين محدِّد مكتوب ومحدِّد ملتقط.
+app-command-bibliography-unsupported = لا يستطيع هذا النمط كتابة هذه المراجع: { $references }. أزلها من هذه القائمة للمتابعة.
+app-bibliography-unavailable = تعذّر تجهيز قائمة المراجع. حاول مجددًا.
+app-bibliography-not-saved = تعذّر حفظ قائمة المراجع. حاول مجددًا.
+app-bibliography-name-taken = يوجد ملف بهذا الاسم هناك بالفعل. اختر اسمًا آخر.
+app-bibliography-format = احفظها بصيغة ‎.rtf أو ‎.html أو ‎.txt.
+app-clipboard-unavailable = تعذّرت الكتابة في الحافظة. حاول مجددًا.
+app-recent-history-not-saved = تعذّر نسيان الاستشهادات الأخيرة. حاول مجددًا.
+app-project-citation-conflict = مفاتيح الاستشهاد { $keys } تحدّد أعمالًا مختلفة في قائمة المراجع. تحقّق من قائمة المراجع قبل النسخ.
+app-settings-error-changed = تغيّرت الإعدادات أثناء الحفظ. حاول مجددًا.
+app-settings-error-busy = نسخة أخرى من Ibis تحفظ الإعدادات. انتظر حتى تنتهي، ثم حاول مجددًا.
+app-settings-error-still-saving = ما زالت الإعدادات قيد الحفظ. تحقّق مجددًا بعد لحظة.
+app-settings-error-document-format = اختر نمطًا للمستندات.
+app-settings-error-key-format = اختر تنسيق مفاتيح لـ LaTeX وMarkdown وObsidian.
+app-project-error-context-unavailable = تعذّرت قراءة قائمة مراجع المستند ونمط استشهاده. حاول مجددًا.
+app-project-error-invalid-context = سمِّ قائمة مراجع واحدة ونمط CSL واحدًا كقيم عادية في المستند.
+app-project-error-ambiguous-context = يطابق أكثر من مشروع قائمة المراجع ونمط الاستشهاد هذين. اختر مشروعًا باسمه.
+app-failure-open-settings-file = تعذّر فتح ملف الإعدادات. حاول مجددًا.
+app-failure-agent-apps = { ai-apps-failed }
+app-failure-connect-agent-app = { ai-apps-failed }
+app-failure-disconnect-agent-app = { ai-apps-failed }
