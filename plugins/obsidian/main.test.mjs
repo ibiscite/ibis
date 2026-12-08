@@ -2,7 +2,7 @@
 // Obsidian API: `IBIS=target/debug/ibis node --test plugins/obsidian/`.
 // crates/ibis-cli/tests/obsidian.rs runs it with the built command.
 import assert from "node:assert/strict";
-import { copyFile, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import Module, { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -148,6 +148,32 @@ test("an older search never replaces a newer one", { skip: !process.env.IBIS && 
   // Clearing the field while a search runs leaves it empty when that search answers.
   await Promise.all([opened.getSuggestions("synthetic").then(show), opened.getSuggestions("").then(show)]);
   assert.deepEqual(shown, []);
+});
+
+test("the plugin speaks Obsidian's language, with English for any word a translation lacks", async () => {
+  // The generated table with a French language added, as gen.mjs would write one.
+  const source = (await readFile(join(here, "main.js"), "utf8")).replace("\n// End of generated words.",
+    '\nLANGUAGES.fr = "fr";\nWORDS.fr = { ...WORDS["en-US"], insertCitation: "Insérer une citation", openNoteFor: "Ouvrir la note de {key}" };\n// End of generated words.');
+  const folder = await mkdtemp(join(tmpdir(), "ibis-obsidian-"));
+  try {
+    const names = {};
+    for (const language of ["fr", "de"]) {
+      const path = join(folder, `${language}.js`);
+      await writeFile(path, source);
+      obsidian.getLanguage = () => language;
+      const Plugin = createRequire(import.meta.url)(path);
+      const plugin = new Plugin();
+      plugins.push(plugin);
+      await plugin.onload();
+      names[language] = Object.fromEntries(plugin.commands.map((command) => [command.id, command.name]));
+    }
+    assert.equal(names.fr["insert-citation"], "Insérer une citation");
+    assert.equal(names.fr["edit-citation"], "Edit citation at cursor", "the table carries English for a word French lacks");
+    assert.equal(names.de["insert-citation"], "Insert citation", "a language Ibis lacks falls back to English");
+  } finally {
+    delete obsidian.getLanguage;
+    await rm(folder, { recursive: true, force: true });
+  }
 });
 
 test("a missing command says how to install it", async () => {

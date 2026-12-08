@@ -15,6 +15,7 @@ export const OUTPUTS = Object.freeze({
   windowsLayout: "native/windows/IbisPicker/LayoutTokens.g.cs",
   linuxLayout: "native/linux/src/layout_tokens.rs",
   cli: "docs/cli.md",
+  obsidianPlugin: "plugins/obsidian/main.js",
 });
 
 /** Made from docs/parity-native.json alone; the script tests compare it on every pull request. */
