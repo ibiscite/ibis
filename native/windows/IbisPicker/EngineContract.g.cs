@@ -3757,6 +3757,7 @@ public sealed partial record SettingsCatalogueResult(
 [JsonDerivedType(typeof(SettingsChangeRequestRestoreNightly), "restore-nightly")]
 [JsonDerivedType(typeof(SettingsChangeRequestResetAll), "reset-all")]
 [JsonDerivedType(typeof(SettingsChangeRequestResetPage), "reset-page")]
+[JsonDerivedType(typeof(SettingsChangeRequestResetRow), "reset-row")]
 [JsonDerivedType(typeof(SettingsChangeRequestResetPickerKeys), "reset-picker-keys")]
 [JsonDerivedType(typeof(SettingsChangeRequestClearHistory), "clear-history")]
 [JsonDerivedType(typeof(SettingsChangeRequestClearSearchHistory), "clear-search-history")]
@@ -3814,6 +3815,8 @@ public sealed partial record SettingsChangeRequestRestoreNightly : SettingsChang
 public sealed partial record SettingsChangeRequestResetAll : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestResetPage(
     [property: JsonPropertyName("page"), JsonRequired] SettingsPageId Page) : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestResetRow(
+    [property: JsonPropertyName("row"), JsonRequired] SettingsRowId Row) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestResetPickerKeys : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestClearHistory : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestClearSearchHistory : SettingsChangeRequest;

@@ -2296,6 +2296,11 @@ internal static partial class SettingsDeclaration {
 
     private static readonly Dictionary<string, Dictionary<string, string>> Words = new() {
         ["en-US"] = new() {
+            ["about-fact-bill"] = "An ibis finds food by touch, probing mud with its long curved bill.",
+            ["about-fact-flight"] = "Ibises fly in a V, taking turns at the front.",
+            ["about-fact-label"] = "Ibis fact",
+            ["about-fact-scarlet"] = "A scarlet ibis gets its colour from the shrimp and crabs it eats.",
+            ["about-fact-thoth"] = "In ancient Egypt the ibis stood for Thoth, the god of writing.",
             ["about-licences"] = "Licences",
             ["about-mission"] = "One shortcut to cite from your library in any app.",
             ["ai-apps-description"] = "Connect Ibis to the AI apps on this computer.",
@@ -2620,6 +2625,7 @@ internal static partial class SettingsDeclaration {
             ["settings-reset-page-line"] = "Restore the defaults for the settings on this page.",
             ["settings-reset-picker-keys"] = "Reset all picker keys",
             ["settings-reset-picker-keys-line"] = "Restore the default keys for all picker commands on this computer.",
+            ["settings-reset-row"] = "Reset to Default",
             ["settings-resume-ai"] = "Resume AI Access",
             ["settings-retractions"] = "Crossref",
             ["settings-retractions-line"] = "Checks Crossref for retractions when you ask.",

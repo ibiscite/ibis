@@ -14,10 +14,12 @@ struct PickerCitationShelf: View {
     private var title: String { PickerWords.text(.details) }
 
     var body: some View {
+        // The button fills the card, so the whole card takes the click: its content insets itself.
         button
             .pickerCard(interactive: !reduceMotion && store.canOpenCitationDetails)
             .onHover { hovered = $0 }
             .anchor(.citation)
+            .padding(.horizontal, scale.rowInset)
     }
 
     private func toggleDetails() {
@@ -36,7 +38,13 @@ struct PickerCitationShelf: View {
             } trailing: {
                 if store.added.count > 1 {
                     // How many references the citation holds, beside the disclosure that lists them.
-                    Pill(text: store.added.count.formatted())
+                    // A round badge for one digit, a capsule for more, centred on the citation's capitals.
+                    Text(store.added.count.formatted())
+                        .macTextStyle(.caption).fontWeight(.semibold).monospacedDigit()
+                        .padding(.horizontal, scale.tightSpacing)
+                        .frame(minWidth: badge, minHeight: badge)
+                        .background(.quaternary, in: Capsule())
+                        .centredOnCaps(of: citationFont)
                         .accessibilityHidden(true)
                 }
                 Image(systemName: store.citationWarnings != nil ? "exclamationmark.triangle"
@@ -77,6 +85,7 @@ struct PickerCitationShelf: View {
     }
 
     private var citationFont: NSFont { .systemFont(ofSize: scale.pointSize(.title3)) }
+    private var badge: CGFloat { (scale.iconWidth * 0.75).rounded() }
 
     private var citationLine: Text {
         if let preview {
@@ -116,7 +125,6 @@ struct PickerCitationDetails: View {
     var body: some View {
         VStack(spacing: scale.spacing) {
             PickerCitationShelf(store: store, focus: focus)
-                .padding(.horizontal, scale.rowInset)
             ScrollViewReader { scroll in
                 ScrollView {
                     references

@@ -47,7 +47,7 @@ struct ReviewChangesView: View {
         HStack {
             VStack(alignment: .leading) {
                 Text(words.title).macTextStyle(.headline).accessibilityAddTraits(.isHeader)
-                Text(changes.summary).fontWeight(.regular).foregroundStyle(settingsSupportingInk)
+                Text(changes.summary).fontWeight(.regular).foregroundStyle(supportingInk)
             }
             Spacer()
             Toggle(words.showDiff, isOn: $showsDiff)
@@ -106,7 +106,7 @@ struct EntryChangeRow: View {
                 }
             }
             if let title = entry.title {
-                Text(title).foregroundStyle(settingsSupportingInk).lineLimit(1)
+                Text(title).foregroundStyle(supportingInk).lineLimit(1)
             }
             if entry.change != .removed, !entry.fields.isEmpty {
                 Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: MacLayout.spacing,

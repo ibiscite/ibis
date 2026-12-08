@@ -3,9 +3,6 @@ import CIbisNative
 import SwiftUI
 import UniformTypeIdentifiers
 
-// Keep the hierarchy of the system secondary color on pale grouped forms.
-let settingsSupportingInk = Color.secondary.mix(with: .primary, by: 0.26)
-
 /// The sidebar of panes with search, and the chosen pane beside it.
 struct SettingsRoot: View {
     private enum SidebarRow: Hashable {
@@ -142,25 +139,15 @@ struct SettingsRoot: View {
                 } else if model.matches.isEmpty {
                     Text(PickerWords.text(.settingsNoResults, model.query)).foregroundStyle(.secondary)
                 }
-                ForEach(model.matches) { match in
-                    Button { model.reveal(match) } label: {
-                        Label {
-                            VStack(alignment: .leading, spacing: MacLayout.hairline) {
-                                Text(match.title).lineLimit(2)
-                                Text(match.pane.title).macTextStyle(.caption)
-                            }
-                        } icon: {
-                            SettingsSidebarIcon(pane: match.pane.root)
-                                .anchor(.sidebarIcon(match.id.rawValue), if: ReviewState.requested != nil)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                        .anchor(.systemSelection, if: ReviewState.requested != nil && model.highlighted == match.id)
+                // Results group under their pane, as the sidebar groups panes,
+                // so a pane's name and icon are said once, not on every row.
+                ForEach(matchGroups, id: \.root) { group in
+                    Section {
+                        ForEach(group.matches) { match in matchRow(match) }
+                    } header: {
+                        // The pane's name on the rows' edge, as the sidebar heads its groups.
+                        Text(group.root.title).foregroundStyle(supportingInk)
                     }
-                    .buttonStyle(.plain)
-                    .tag(SidebarRow.match(match.id))
-                    .accessibilityLabel(Text(match.title))
-                    .accessibilityValue(Text(match.pane.title))
                 }
             }
         }
@@ -168,6 +155,37 @@ struct SettingsRoot: View {
             if searchingSettings { model.revealHighlighted() }
         }
         .accessibilityLabel(Text(PickerWords.text(searchingSettings ? .settingsSearchResults : .settings)))
+    }
+
+    private var matchGroups: [(root: SettingsPane, matches: [SettingsMatch])] {
+        var groups: [(root: SettingsPane, matches: [SettingsMatch])] = []
+        for match in model.matches {
+            if let index = groups.firstIndex(where: { $0.root == match.pane.root }) {
+                groups[index].matches.append(match)
+            } else {
+                groups.append((match.pane.root, [match]))
+            }
+        }
+        return groups
+    }
+
+    private func matchRow(_ match: SettingsMatch) -> some View {
+        Button { model.reveal(match) } label: {
+            VStack(alignment: .leading, spacing: MacLayout.hairline) {
+                Text(match.title).lineLimit(2)
+                // A setting on a page inside the pane names that page.
+                if match.pane != match.pane.root {
+                    Text(match.pane.title).macTextStyle(.caption).foregroundStyle(supportingInk)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .anchor(.systemSelection, if: ReviewState.requested != nil && model.highlighted == match.id)
+        }
+        .buttonStyle(.plain)
+        .tag(SidebarRow.match(match.id))
+        .accessibilityLabel(Text(match.title))
+        .accessibilityValue(Text(match.pane.title))
     }
 
     private func sidebarLabel(_ pane: SettingsPane) -> some View {
@@ -254,12 +272,14 @@ private struct SettingsPaneView: View {
                                 settingsRows(rows)
                             }
                         } header: {
-                            if let title = group.title, group.id != "row-fields" {
+                            // A lone row that names its group says the title itself.
+                            if let title = group.title, group.id != "row-fields",
+                               rows.count > 1 || rows.first.map({ SettingsDeclaration.text($0.label) }) != SettingsDeclaration.text(title) {
                                 Text(SettingsDeclaration.text(title))
                             }
                         } footer: {
                             if let footer = group.footer {
-                                Text(SettingsDeclaration.text(footer)).macTextStyle(.caption).foregroundStyle(settingsSupportingInk)
+                                Text(SettingsDeclaration.text(footer)).macTextStyle(.caption).foregroundStyle(supportingInk)
                             }
                         }
                     }
@@ -313,8 +333,7 @@ private struct SettingsPaneView: View {
 
 /// One declared row, drawn by its kind of control. Its values come from the engine,
 /// or for a native row from macOS, so a new row of an existing kind needs no Swift.
-/// Each row shows its short help line; the longer help is its tooltip. Settings and
-/// the Welcome window both draw rows with it.
+/// Each row shows its short help line; the longer help is its tooltip.
 struct SettingsRowView: View {
     let row: SettingsRow
     @ObservedObject var model: SettingsModel
@@ -323,7 +342,6 @@ struct SettingsRowView: View {
     @ObservedObject var libraries: LibrarySources
     @ObservedObject var word = WordPane.shared
     let fixLibrary: (PickerFix) -> Void
-    var welcomeAction: ((SettingsAction) -> Void)?
     @State private var confirmingReset = false
 
     private var title: String { SettingsDeclaration.text(row.label) }
@@ -331,17 +349,12 @@ struct SettingsRowView: View {
     private var help: String {
         [SettingsDeclaration.text(row.help), row.settingsKey].compactMap { $0 }.joined(separator: "\n")
     }
-    private var changed: Bool {
-        if row.binding == .native(key: .loginItem) { return loginItem.status.isOn }
-        if row.binding == .native(key: .automaticUpdates) { return model.updates?.automatic == false }
-        return model.saved?.changedRows.contains(row.id) == true
-    }
     private var locked: Bool { model.busy || shortcuts.saving || libraries.isReplacing }
     /// The declaration dims a row until the switch it depends on is on.
     private var dependencyOff: Bool {
         switch row.enabledWhen {
         case nil: false
-        case let .on(key): model.saved?.preferences.value(key).isOn != true
+        case let .on(key): model.preference(key)?.isOn != true
         }
     }
 
@@ -349,13 +362,6 @@ struct SettingsRowView: View {
         content
             .disabled(locked || dependencyOff)
             .help(help)
-            .overlay(alignment: .leading) {
-                if changed {
-                    Circle().fill(Color.accentColor).frame(width: MacLayout.changedDot, height: MacLayout.changedDot)
-                        .offset(x: MacLayout.changedDotOffset)
-                        .accessibilityLabel(SettingsDeclaration.text(model.pane.page.changedMarker))
-                }
-            }
             .contextMenu {
                 if let key = row.settingsKey {
                     Button(SettingsDeclaration.text("settings-copy-key")) { copy(key) }
@@ -376,9 +382,11 @@ struct SettingsRowView: View {
         switch row.control {
         case .toggle:
             if let isOn {
-                Toggle(isOn: isOn) { label }
-                    .toggleStyle(.switch)
-                    .disabled(row.binding == .native(key: .loginItem) && !loginItem.status.canToggle)
+                resettable {
+                    Toggle(isOn: isOn) { label }
+                        .toggleStyle(.switch)
+                        .disabled(row.binding == .native(key: .loginItem) && !loginItem.status.canToggle)
+                }
                 if row.binding == .native(key: .loginItem) { LoginItemNotice(item: loginItem) }
             }
         case let .choice(_, options, style):
@@ -388,9 +396,11 @@ struct SettingsRowView: View {
                         Text(SettingsDeclaration.text(option.label)).tag(option.id)
                     }
                 } label: { label }
-                switch style {
-                case .segmented: picker.pickerStyle(.segmented)
-                case .menu: picker.pickerStyle(.menu)
+                resettable {
+                    switch style {
+                    case .segmented: picker.pickerStyle(.segmented)
+                    case .menu: picker.pickerStyle(.menu)
+                    }
                 }
             }
         case .shortcut:
@@ -448,7 +458,7 @@ struct SettingsRowView: View {
         if row.target != nil {
             SettingsDisclosure(action: { perform(key) }, value: nil) {
                 Text(title).macTextStyle(.body)
-                if !helpLine.isEmpty { Text(helpLine).macTextStyle(.subheadline).lineLimit(1).foregroundStyle(.primary) }
+                if !helpLine.isEmpty { Text(helpLine).macTextStyle(.subheadline).lineLimit(2).foregroundStyle(.primary) }
             }
         } else {
             LabeledContent {
@@ -456,20 +466,39 @@ struct SettingsRowView: View {
             } label: {
                 Text(title).macTextStyle(.body)
                 let line = row.id == .settingsFile ? model.file?.note ?? helpLine : helpLine
-                if !line.isEmpty { Text(line).macTextStyle(.subheadline).lineLimit(1).foregroundStyle(.primary) }
+                if !line.isEmpty { Text(line).macTextStyle(.subheadline).lineLimit(2).foregroundStyle(.primary) }
             }
         }
     }
 
+    /// A changed row offers one click back to how Ibis came; an unchanged row shows nothing.
+    private var resetToDefault: (() -> Void)? {
+        if row.binding == .native(key: .loginItem) {
+            return loginItem.status.isOn && loginItem.status.canToggle ? { loginItem.setEnabled(false) } : nil
+        }
+        guard model.saved?.changedRows.contains(row.id) == true else { return nil }
+        return { model.apply(.resetRow(row: row.id)) }
+    }
+
+    /// The row's control with its reset arrow just before it, so the label keeps its place.
+    private func resettable(@ViewBuilder _ control: () -> some View) -> some View {
+        LabeledContent {
+            HStack(spacing: MacLayout.tightSpacing) {
+                if let resetToDefault { SettingsResetButton(action: resetToDefault) }
+                control().labelsHidden()
+            }
+        } label: { label }
+    }
+
     @ViewBuilder private var label: some View {
         Text(title).macTextStyle(.body)
-        if !helpLine.isEmpty { Text(helpLine).macTextStyle(.subheadline).lineLimit(1).foregroundStyle(settingsSupportingInk) }
+        if !helpLine.isEmpty { Text(helpLine).macTextStyle(.subheadline).lineLimit(2).foregroundStyle(supportingInk) }
     }
 
     private var isOn: Binding<Bool>? {
         switch row.binding {
         case let .preference(key):
-            Binding(get: { model.saved?.preferences.value(key).isOn ?? false },
+            Binding(get: { model.preference(key)?.isOn ?? false },
                     set: { model.change(key, .boolean($0)) })
         case .native(.loginItem):
             Binding(get: { loginItem.status.isOn }, set: loginItem.setEnabled)
@@ -480,8 +509,8 @@ struct SettingsRowView: View {
 
     private var choice: Binding<String>? {
         guard case let .preference(key) = row.binding else { return nil }
-        return Binding(get: { model.saved?.preferences.value(key).choice ?? "" },
-                       set: { if $0 != model.saved?.preferences.value(key).choice { model.change(key, .string($0)) } })
+        return Binding(get: { model.preference(key)?.choice ?? "" },
+                       set: { if $0 != model.preference(key)?.choice { model.change(key, .string($0)) } })
     }
 
     private var shortcutRecorder: some View {
@@ -489,9 +518,6 @@ struct SettingsRowView: View {
         let note: String? = shortcuts.issue.map { PickerWords.text($0) }
         return recorderRow(restore: restore, note: note) {
             OpeningShortcutButton(shortcuts: shortcuts)
-            if let welcomeAction {
-                Button(PickerWords.text(.open)) { welcomeAction(.openPicker) }
-            }
         }
     }
 
@@ -508,12 +534,12 @@ struct SettingsRowView: View {
         }
     }
 
-    /// A shortcut row: its title and note, then Restore while the key is custom, and the recorder.
+    /// A shortcut row: its title and note, then the reset arrow while the key is custom, and the recorder.
     private func recorderRow(restore: (() -> Void)?, note: String?,
                              @ViewBuilder recorder: () -> some View) -> some View {
         LabeledContent {
             HStack(spacing: MacLayout.spacing) {
-                if let restore { Button(PickerWords.text(.restoreShortcut), action: restore) }
+                if let restore { SettingsResetButton(action: restore) }
                 recorder()
             }
         } label: {
@@ -521,7 +547,7 @@ struct SettingsRowView: View {
             if let note {
                 Text(note).macTextStyle(.subheadline).foregroundStyle(.primary)
             } else if !helpLine.isEmpty {
-                Text(helpLine).macTextStyle(.subheadline).lineLimit(1).foregroundStyle(.primary)
+                Text(helpLine).macTextStyle(.subheadline).lineLimit(2).foregroundStyle(.primary)
             }
         }
     }
@@ -575,7 +601,6 @@ struct SettingsRowView: View {
         case .openSettingsFile: model.openSettingsFile()
         case .resetSettings: confirmingReset = true
         case .checkForUpdates, .installUpdate, .restartToUpdate: model.updates?.perform(action)
-        case .openPicker, .showShortcutCard, .tryPractice: welcomeAction?(action)
         case .setEditorEndpoint: model.setEditorEndpoint(model.saved?.editorEndpoint.on != true)
         case .setUpWord: word.setUp()
         case .removeWord: word.remove()
@@ -592,7 +617,8 @@ struct SettingsRowView: View {
         case .chooseDefaultFormat, .chooseCitationLocale, .chooseZoteroProfile, .managePinnedStyles,
              .manageCustomStyles, .manageProjects, .editAppFormats, .openAboutLinks, .viewLicence, .openSourceLicences,
              .importSettings, .exportSettings, .installCli, .copyDiagnostics, .copyVersion, .pauseAi,
-             .clearHistory, .clearSearchHistory, .resetPickerKeys, .setUnpaywallEmail: break
+             .clearHistory, .clearSearchHistory, .resetPickerKeys, .setUnpaywallEmail,
+             .openPicker, .showShortcutCard, .tryPractice: break
         case .setUpLogin: loginItem.setEnabled(true)
         }
     }
@@ -600,6 +626,21 @@ struct SettingsRowView: View {
         _ = withUtf8(text) { ibis_native_copy_text($0) }
     }
 
+}
+
+/// The light arrow beside a changed setting that puts it back as it came.
+struct SettingsResetButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        let name = SettingsDeclaration.text("settings-reset-row")
+        Button(action: action) {
+            Label(name, systemImage: "arrow.uturn.backward").labelStyle(.iconOnly)
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(supportingInk)
+        .help(name)
+    }
 }
 
 /// A status in the engine's words, with its one action while one is due.
@@ -642,11 +683,17 @@ private struct SettingsUpdatesRow: View {
     var body: some View {
         switch row.control {
         case .toggle:
-            Toggle(isOn: $updates.automatic) {
+            LabeledContent {
+                HStack(spacing: MacLayout.tightSpacing) {
+                    if !updates.automatic { SettingsResetButton { updates.automatic = true } }
+                    Toggle(title, isOn: $updates.automatic).toggleStyle(.switch).labelsHidden()
+                }
+            } label: {
                 Text(title).macTextStyle(.body)
-                if !helpLine.isEmpty { Text(helpLine).lineLimit(1).foregroundStyle(settingsSupportingInk) }
+                if !helpLine.isEmpty {
+                    Text(helpLine).macTextStyle(.subheadline).lineLimit(2).foregroundStyle(supportingInk)
+                }
             }
-            .toggleStyle(.switch)
         case let .status(states):
             if let state = states.first(where: { $0.id == updates.stateID }) {
                 if updates.isReady {

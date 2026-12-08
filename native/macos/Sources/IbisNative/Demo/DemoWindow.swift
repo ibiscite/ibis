@@ -298,7 +298,7 @@ private struct DemoPresenterNotes: View {
                     Text(SettingsDeclaration.text(declaration.presenterNotes)).macTextStyle(.headline)
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: MacLayout.spacing)
-                    Text(SettingsDeclaration.text(tab.title)).foregroundStyle(settingsSupportingInk)
+                    Text(SettingsDeclaration.text(tab.title)).foregroundStyle(supportingInk)
                 }
                 .padding(.horizontal, MacLayout.windowInset)
                 .padding(.bottom, MacLayout.spacing)
@@ -327,7 +327,7 @@ private struct DemoPresenterNotes: View {
                 .fixedSize(horizontal: false, vertical: true)
             Text(SettingsDeclaration.text(session.usesSamples ? declaration.library : declaration.libraryCopy))
                 .macTextStyle(.caption)
-                .foregroundStyle(settingsSupportingInk)
+                .foregroundStyle(supportingInk)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -345,13 +345,13 @@ private struct DemoDocumentHeader: View {
             HStack(spacing: MacLayout.columnGap) {
                 WritingPlaceMark(place: place)
                     .frame(width: MacLayout.iconWidth * scale, height: MacLayout.iconWidth * scale)
-                    .foregroundStyle(settingsSupportingInk)
+                    .foregroundStyle(supportingInk)
                 Text(text(writing.title)).fontWeight(.semibold)
                 Spacer(minLength: MacLayout.spacing)
                 if let example = writing.example {
-                    Text(example).monospaced().foregroundStyle(settingsSupportingInk).lineLimit(1)
+                    Text(example).monospaced().foregroundStyle(supportingInk).lineLimit(1)
                 } else if !presenting, let line = writing.line {
-                    Text(text(line)).foregroundStyle(settingsSupportingInk).lineLimit(1)
+                    Text(text(line)).foregroundStyle(supportingInk).lineLimit(1)
                 }
             }
             .padding(.horizontal, MacLayout.windowInset)
@@ -483,7 +483,7 @@ private struct DemoTourView: View {
                 }
             } header: {
                 VStack(alignment: .leading, spacing: MacLayout.spacing) {
-                    Text(text(declaration.line)).foregroundStyle(settingsSupportingInk)
+                    Text(text(declaration.line)).foregroundStyle(supportingInk)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.bottom, MacLayout.tightSpacing)
                     HStack(alignment: .firstTextBaseline) {
@@ -491,7 +491,7 @@ private struct DemoTourView: View {
                         Spacer()
                         Text(SettingsDeclaration.text(declaration.tourProgress, "\(done)")
                             .replacingOccurrences(of: "{IBIS_COUNT}", with: "\(declaration.steps.count)"))
-                            .foregroundStyle(settingsSupportingInk)
+                            .foregroundStyle(supportingInk)
                     }
                     ProgressView(value: Double(done), total: Double(declaration.steps.count))
                         .controlSize(.small)
@@ -501,11 +501,11 @@ private struct DemoTourView: View {
             } footer: {
                 VStack(alignment: .leading, spacing: MacLayout.spacing) {
                     if done == declaration.steps.count {
-                        Text(text(declaration.tourDone)).foregroundStyle(settingsSupportingInk)
+                        Text(text(declaration.tourDone)).foregroundStyle(supportingInk)
                     }
                     HStack(spacing: MacLayout.spacing) {
                         Button(text(declaration.reset), action: reset)
-                        Text(text(declaration.resetLine)).foregroundStyle(settingsSupportingInk)
+                        Text(text(declaration.resetLine)).foregroundStyle(supportingInk)
                     }
                 }
             }
@@ -533,7 +533,7 @@ private struct DemoStepRow: View {
                     Spacer(minLength: MacLayout.spacing)
                     if let keys { PickerKeycap(glyph: keys) }
                 }
-                Text(hint).foregroundStyle(settingsSupportingInk).fixedSize(horizontal: false, vertical: true)
+                Text(hint).foregroundStyle(supportingInk).fixedSize(horizontal: false, vertical: true)
             }
         } icon: {
                 Image(systemName: done ? "checkmark.circle.fill" : "circle")
@@ -584,7 +584,7 @@ private struct DemoConversation: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: MacLayout.columnGap) {
                         if !document.presenting {
-                            Text(text(declaration.exampleLine)).foregroundStyle(settingsSupportingInk)
+                            Text(text(declaration.exampleLine)).foregroundStyle(supportingInk)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         ForEach(Array(declaration.conversation.prefix(shown).enumerated()), id: \.offset) { index, turn in
@@ -625,13 +625,13 @@ private struct DemoTurnView: View {
         case .tool:
             HStack(alignment: .firstTextBaseline, spacing: MacLayout.spacing) {
                 Image(systemName: toolSymbol)
-                    .foregroundStyle(settingsSupportingInk)
+                    .foregroundStyle(supportingInk)
                     .frame(width: MacLayout.iconWidth)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: MacLayout.tightSpacing / 2) {
                     Text(verbatim: "ibis · \(turn.tool ?? "")").macTextStyle(.subheadline, monospaced: true)
                         .fontWeight(.medium)
-                    Text(words).foregroundStyle(settingsSupportingInk)
+                    Text(words).foregroundStyle(supportingInk)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

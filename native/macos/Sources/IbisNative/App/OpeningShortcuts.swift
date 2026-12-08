@@ -51,18 +51,6 @@ final class OpeningShortcuts: ObservableObject {
         return try? OpeningShortcut.parse(savedBinding)
     }
 
-    var takenShortcut: OpeningShortcut? {
-        guard registrationIssue == .shortcutInUse || registrationIssue == .missingShortcut else { return nil }
-        return wanted
-    }
-
-    func retryRegistration() {
-        guard !saving, !recording, let takenShortcut, hotKey.register(takenShortcut) else { return }
-        if issue == registrationIssue { issue = nil }
-        registrationIssue = nil
-        publish()
-    }
-
     private func registerSavedShortcut() {
         let fallback = OpeningShortcut.repoDefault
         let wanted = self.wanted
