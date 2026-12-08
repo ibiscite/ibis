@@ -2,7 +2,8 @@
 // Obsidian API: `IBIS=target/debug/ibis node --test plugins/obsidian/`.
 // crates/ibis-cli/tests/obsidian.rs runs it with the built command.
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
 import Module, { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -139,4 +140,23 @@ test("searches are answered by one running ibis, stopped on unload", { skip: !pr
   assert.equal(plugin.engine.child, running);
   plugin.onunload();
   assert.equal(plugin.engine.child, null);
+});
+
+test("searches fired together while the command is still being found start one ibis", { skip: !process.env.IBIS && "IBIS is not set" }, async (t) => {
+  const temp = await mkdtemp(join(tmpdir(), "ibis-obsidian-"));
+  const path = process.env.PATH;
+  t.after(() => { process.env.PATH = path; return rm(temp, { recursive: true, force: true }); });
+  await symlink(process.env.IBIS, join(temp, "ibis"));
+  const file = join(temp, "only-here.bib");
+  await copyFile(references, file);
+  process.env.PATH = `${temp}:${path}`;
+  const { opened, plugin } = await modal({ command: "", file });
+  const [one, two] = await Promise.all([opened.getSuggestions("synthetic"), plugin.engine.call("search", { query: "invented", limit: 1 })]);
+  assert.equal(one[0].key, "taylor2026");
+  assert.equal(two.hits.length, 1);
+  const running = () => execFileSync("ps", ["-axo", "command"], { encoding: "utf8" }).split("\n").filter((line) => line.includes("serve --stdio") && line.includes(file));
+  assert.equal(running().length, 1);
+  plugin.onunload();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(running().length, 0);
 });

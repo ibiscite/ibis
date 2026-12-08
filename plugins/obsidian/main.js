@@ -73,11 +73,25 @@ class Engine {
     this.child = null;
     this.pending = new Map();
     this.next = 0;
+    this.generation = 0;
   }
 
-  async start() {
-    if (this.child) return this.child;
+  /** The running server, started once however many requests ask at the same time. */
+  start() {
+    if (this.child) return Promise.resolve(this.child);
+    if (!this.starting) {
+      this.starting = this.spawn().finally(() => {
+        this.starting = null;
+      });
+    }
+    return this.starting;
+  }
+
+  async spawn() {
+    const generation = this.generation;
     if (!this.plugin.settings.command && !this.plugin.found) await run(this.plugin, ["--version"]);
+    // Stopped while the command was being found: start nothing.
+    if (generation !== this.generation) throw new Error("ibis serve stopped");
     const command = this.plugin.settings.command || this.plugin.found;
     const chosen = libraries(this.plugin.settings);
     const child = spawn(command, ["serve", "--stdio", ...(chosen.length ? chosen : ["--app-libraries"])], { windowsHide: true });
@@ -141,6 +155,8 @@ class Engine {
   stop() {
     const child = this.child;
     this.child = null;
+    this.starting = null;
+    this.generation++;
     for (const waiting of this.pending.values()) waiting.reject(new Error("ibis serve stopped"));
     this.pending.clear();
     if (child) {
