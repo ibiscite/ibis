@@ -3,7 +3,7 @@
 // straight into the shells' and add-ins' interface calls, so a translation can
 // never miss them. Text that is still literal today is listed in
 // `literal-text.json` until it moves to the catalogue: the test fails on new
-// literal text, and on a listed literal that is gone, so the list only shrinks.
+// literal text. Prune moved ones with `node scripts/literal-text.mjs --write`.
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
@@ -11,6 +11,9 @@ const root = new URL("..", import.meta.url).pathname;
 
 /** A double-quoted literal, its escapes kept. */
 const QUOTED = String.raw`"((?:[^"\\\n]|\\.)*)"`;
+
+/** A JavaScript template literal, its `${…}` kept. */
+const TEMPLATE = "`((?:[^`\\\\]|\\\\.)*)`";
 
 /** Interface calls whose first quoted argument a person reads, per surface. */
 export const SURFACES = [
@@ -71,9 +74,9 @@ export const SURFACES = [
     extensions: [".mjs", ".html"],
     skip: [".test.mjs"],
     skipFolders: ["vendor"],
+    // The pane's own word table: every literal in it.
+    tables: [String.raw`^const words = \{$`],
     calls: [
-      // The pane's own word table and the errors it shows.
-      String.raw`^\s+[A-Za-z]+:\s*`,
       String.raw`\bnew Error\(\s*`,
       String.raw`\b(?:aria-label|title|placeholder)=`,
     ],
@@ -136,6 +139,16 @@ export function literalsIn(path, source, surface) {
   const found = [];
   const body = withoutTests(path, source);
   const quote = path.endsWith(".xaml") || path.endsWith(".html") ? `"([^"{]*)"` : QUOTED;
+  for (const table of surface.tables ?? []) {
+    for (const start of body.matchAll(new RegExp(table, "gm"))) {
+      const end = body.indexOf("\n};", start.index);
+      const block = body.slice(start.index + start[0].length, end < 0 ? undefined : end);
+      for (const match of block.matchAll(new RegExp(`${QUOTED}|${TEMPLATE}`, "g"))) {
+        const literal = match[1] ?? match[2];
+        if (isWords(literal)) found.push(`${path}: ${literal}`);
+      }
+    }
+  }
   for (const call of surface.calls) {
     const pattern = new RegExp(`${call}${quote}`, "gm");
     for (const match of body.matchAll(pattern)) {
