@@ -57,6 +57,15 @@ pub struct HomeWords {
     pub share_pack: String,
     pub open_document: String,
     pub reveal_file: String,
+    pub copy_file: String,
+    pub file_copied: String,
+    pub copy_pack: String,
+    pub list_copied: String,
+    pub include_reference_files: String,
+    pub copy_hint_text: String,
+    pub copy_hint_files: String,
+    pub pack_references: String,
+    pub pack_zip: String,
     pub archive_snapshot: String,
     pub recopy: String,
     pub open_reference: String,
@@ -65,7 +74,6 @@ pub struct HomeWords {
     pub chosen_references: String,
     pub choose_references: String,
     pub include_pdfs: String,
-    pub preview_pack: String,
     pub save_pack: String,
     pub start_references: String,
     pub paste_to_add: String,
@@ -154,6 +162,9 @@ pub enum HomeWork {
     Share {
         source: HomePackSource,
         pdfs: bool,
+        /// The `.bib`, RIS, CSL-JSON and CSV beside the reading list.
+        #[serde(default)]
+        reference_files: bool,
         destination: Option<String>,
         style: Option<String>,
         #[serde(default)]

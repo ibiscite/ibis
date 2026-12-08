@@ -7,10 +7,11 @@ Decided 2026-11-18 with German and Arabic, the 0.4 order's first item
 
 - **One catalogue per language.** `locales/<tag>.ftl` holds every message in
   `en-US.ftl`, with the same variables, references and selector keys; a count
-  says each plural form its language has (Arabic six). A test fails on a
-  missing, extra or unknown message (`apps/desktop/src/i18n/locales.test.ts`),
-  and the pseudolocale test fails on any word the window shows that did not
-  come from the catalogue (`hardcoded.test.tsx`).
+  says each plural form its language has (Arabic six). A test fails on an
+  engine code without words in any language, and `scripts/literal-text.test.mjs`
+  fails on interface text written into a native shell or add-in instead of
+  read from the catalogue. A full message-for-message test returns with the
+  next language.
 - **One owner.** Rust's `catalogue::Language` names the languages; the app
   resolves the language once at start (the Settings choice, else the first of
   the system's preferred languages Ibis speaks, else English) and every window,
@@ -48,3 +49,6 @@ Decided 2026-11-18 with German and Arabic, the 0.4 order's first item
 **Amended** 2026-12-02 by [0073](0073-milestones-and-zotero-documents.md)
 (its 2026-12-02 amendment, point 7): English only until the string freeze, so the German and Arabic
 catalogues, the Language row and its tests are out for now.
+
+**Amended** 2026-12-08 by [0080](0080-languages.md): languages return,
+machine-drafted, with English beneath each message.

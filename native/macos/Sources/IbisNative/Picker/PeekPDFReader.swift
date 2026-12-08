@@ -191,8 +191,8 @@ final class PeekPDFReader: ObservableObject {
                 guard !Task.isCancelled, store?.peek == row.id, index == pageIndex, selection == self.selection,
                       printedPage == self.printedPage else { return }
                 if let text = result.text {
-                    if store?.copyText(text, receipt: String(localized: "Quote with citation copied.")) != true {
-                        problem = String(localized: "Couldn’t copy the quotation.")
+                    if store?.copyText(text, receipt: PickerWords.text(.readerQuoteCopied)) != true {
+                        problem = PickerWords.text(.readerQuoteFailed)
                     }
                     return
                 }
@@ -223,33 +223,33 @@ struct PeekPDFReaderView: View {
                 HStack(spacing: scale.spacing) {
                     Text(reader.row.title).macTextStyle(.headline).lineLimit(2)
                     Spacer(minLength: 0)
-                    Text("PDF page \(reader.pageIndex + 1) of \(reader.document.pageCount)")
+                    Text(PickerWords.text(.readerPageOf, String(reader.pageIndex + 1), String(reader.document.pageCount)))
                         .macTextStyle(.caption).foregroundStyle(.secondary).fixedSize()
                     Button(action: reader.openFind) {
-                        Label("Find in PDF", systemImage: "magnifyingglass").labelStyle(.iconOnly)
+                        Label(PickerWords.text(.readerFind), systemImage: "magnifyingglass").labelStyle(.iconOnly)
                     }
-                    .buttonStyle(.borderless).help("Find in PDF (⌘F)")
-                    Button("Quick Look", action: reader.quickLook).buttonStyle(.borderless)
+                    .buttonStyle(.borderless).help(PickerWords.text(.readerFindTip))
+                    Button(PickerWords.text(.readerQuickLook), action: reader.quickLook).buttonStyle(.borderless)
                 }
             }
             PeekPDFPages(reader: reader, scale: scale)
                 .frame(height: max(120, min(width, height - 144)))
                 .clipShape(.rect(cornerRadius: scale.rowCorner))
             HStack(spacing: scale.spacing) {
-                Text("Page").macTextStyle(.subheadline).accessibilityHidden(true)
-                TextField("Printed page", text: Binding(get: { reader.locator }, set: reader.setLocator),
-                          prompt: Text("Printed"))
+                Text(PickerWords.text(.readerPage)).macTextStyle(.subheadline).accessibilityHidden(true)
+                TextField(PickerWords.text(.readerPrintedPage), text: Binding(get: { reader.locator }, set: reader.setLocator),
+                          prompt: Text(PickerWords.text(.readerPrinted)))
                     .frame(width: scale.inset * 3.5)
-                    .help("Enter the number printed on the page")
+                    .help(PickerWords.text(.readerPrintedTip))
                 Spacer(minLength: 0)
-                Button(action: reader.quote) { Text("Quote with Citation").foregroundStyle(.primary) }
+                Button(action: reader.quote) { Text(PickerWords.text(.readerQuote)).foregroundStyle(.primary) }
                     .buttonStyle(.plain)
                     .disabled(!reader.canQuote)
-                    .help(reader.canQuote ? "Copy the selection with its citation" : "Select text on a page with a printed number")
-                Button("Cite This Page", action: reader.cite)
+                    .help(PickerWords.text(reader.canQuote ? .readerQuoteTip : .readerQuoteNeeds))
+                Button(PickerWords.text(.readerCite), action: reader.cite)
                     .buttonStyle(.borderedProminent)
                     .disabled(reader.printedPage == nil)
-                    .help("Return")
+                    .help(PickerWords.text(.readerCiteTip))
                     .anchor(.systemButton, if: ReviewState.requested != nil && reader.printedPage != nil)
             }
             if let problem = reader.problem { Text(problem).macTextStyle(.caption) }
@@ -263,20 +263,21 @@ struct PeekPDFReaderView: View {
 
     private var findBar: some View {
         HStack(spacing: scale.tightSpacing) {
-            NativeTextField(text: reader.findQuery, focusOnAttach: true, placeholder: "Find in PDF", style: .search,
+            NativeTextField(text: reader.findQuery, focusOnAttach: true, placeholder: PickerWords.text(.readerFind), style: .search,
                             register: { reader.findField = $0 }, change: reader.searchPDF)
             if !reader.findQuery.isEmpty {
-                Text(reader.matches.isEmpty ? "No matches" : "\((reader.matchIndex ?? 0) + 1) of \(reader.matches.count)")
+                Text(reader.matches.isEmpty ? PickerWords.text(.readerNoMatches)
+                     : PickerWords.text(.readerMatch, String((reader.matchIndex ?? 0) + 1), String(reader.matches.count)))
                     .macTextStyle(.caption).foregroundStyle(.secondary).fixedSize()
             }
-            Button { reader.stepMatch(-1) } label: { Label("Previous Match", systemImage: "chevron.up").labelStyle(.iconOnly) }
+            Button { reader.stepMatch(-1) } label: { Label(PickerWords.text(.readerPreviousMatch), systemImage: "chevron.up").labelStyle(.iconOnly) }
                 .disabled(reader.matches.isEmpty)
-            Button { reader.stepMatch(1) } label: { Label("Next Match", systemImage: "chevron.down").labelStyle(.iconOnly) }
+            Button { reader.stepMatch(1) } label: { Label(PickerWords.text(.readerNextMatch), systemImage: "chevron.down").labelStyle(.iconOnly) }
                 .disabled(reader.matches.isEmpty)
             Button(action: reader.closeFind) {
-                Label("Close Find", systemImage: "xmark").labelStyle(.iconOnly)
+                Label(PickerWords.text(.readerCloseFind), systemImage: "xmark").labelStyle(.iconOnly)
             }
-            .help("Close Find (Esc)")
+            .help(PickerWords.text(.readerCloseFindTip))
         }
     }
 }
@@ -305,7 +306,7 @@ private struct PeekPDFPages: NSViewRepresentable {
             pdf.autoScales = true
             pdf.displayMode = .singlePage
             pdf.backgroundColor = .controlBackgroundColor
-            pdf.setAccessibilityLabel("PDF pages")
+            pdf.setAccessibilityLabel(PickerWords.text(.readerPages))
             pdf.document = reader.document
             reader.attach(pdf)
             let thumbnails = PDFThumbnailView()
@@ -315,7 +316,7 @@ private struct PeekPDFPages: NSViewRepresentable {
             thumbnails.maximumNumberOfColumns = 1
             thumbnails.thumbnailSize = NSSize(width: scale.iconWidth * 3, height: scale.iconWidth * 4)
             thumbnails.allowsDragging = false
-            thumbnails.setAccessibilityLabel("Page thumbnails")
+            thumbnails.setAccessibilityLabel(PickerWords.text(.readerPageThumbnails))
             let column = NSStackView(views: [thumbnails, pdf])
             column.orientation = .horizontal
             column.alignment = .top

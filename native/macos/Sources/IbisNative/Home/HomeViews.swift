@@ -574,7 +574,9 @@ private struct HomeShareSheet: View {
                             Text(report.message).textSelection(.enabled)
                             Spacer()
                             if let path = report.saved {
+                                HomePackFile(url: URL(fileURLWithPath: path))
                                 HomeShareButton(label: words.sharePack, url: URL(fileURLWithPath: path))
+                                Button(words.copyFile) { store.copyFile(path) }
                                 Button(words.revealFile) { store.reveal(path) }
                             }
                         }
@@ -588,10 +590,13 @@ private struct HomeShareSheet: View {
             HStack(spacing: MacLayout.spacing) {
                 if store.busy { ProgressView().controlSize(.small) }
                 Spacer()
-                Button(PickerWords.text(.closeWindow)) { store.sharing = false }.keyboardShortcut(.cancelAction)
-                Button(words.previewPack) { store.pack(save: false) }.disabled(store.packSource == nil || store.busy)
+                Button(words.cancel) { store.sharing = false }.keyboardShortcut(.cancelAction)
                 Button(words.savePack) { store.pack(save: true) }
+                    .disabled(store.packSource == nil || store.busy)
+                // Return copies: the quickest way into a chat, an email or a folder.
+                Button(words.copyPack) { store.copyPack() }
                     .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
                     .disabled(store.packSource == nil || store.busy)
             }
             .padding(MacLayout.inset)
@@ -607,14 +612,16 @@ private struct HomeShareView: View {
     var body: some View {
         Section {
             Picker(selection: $store.shareSource) {
-                Text("References").tag(HomeStore.ShareSource.references)
+                Text(words.packReferences).tag(HomeStore.ShareSource.references)
                 Text(words.openDocument).tag(HomeStore.ShareSource.document)
             } label: { EmptyView() }
             .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(maxWidth: .infinity)
             .accessibilityLabel(words.chosenReferences)
             if store.shareSource == .references {
                 ForEach(store.chosen, id: \.item) { Text($0.title) }
-                Button("Choose in Picker and Return…") { store.openPicker() }
+                Button(words.chooseReferences) { store.openPicker() }
             } else if store.shareSource == .document {
                 if let document = store.document {
                     Label(document.name, systemImage: "doc")
@@ -625,12 +632,22 @@ private struct HomeShareView: View {
             CitationFormatChoice(label: words.citationStyle, prompt: words.searchStyles,
                                  defaultLabel: words.defaultStyle, selection: $store.packStyle,
                                  search: store.citationStyles)
-            Picker(words.packFormat, selection: $store.packFolder) {
-                Text("ZIP").tag(false)
-                Text(words.packFolder).tag(true)
-            }
-            .fixedSize()
+        }
+        .disabled(store.busy)
+        // What goes in: the reading list always, PDFs unless turned off, and
+        // the files a reference manager imports when asked for.
+        Section {
             Toggle(words.includePdfs, isOn: $store.includePDFs)
+            Toggle(words.includeReferenceFiles, isOn: $store.includeReferenceFiles)
+            if !store.packIsText {
+                Picker(words.packFormat, selection: $store.packFolder) {
+                    Text(words.packZip).tag(false)
+                    Text(words.packFolder).tag(true)
+                }
+            }
+        } footer: {
+            Text(store.packIsText ? words.copyHintText : words.copyHintFiles)
+                .foregroundStyle(.secondary)
         }
         .disabled(store.busy)
     }
@@ -671,12 +688,12 @@ struct CitationFormatChoice: View {
     var body: some View {
         Group {
             if compact {
-                chooser.help(label)
+                chooser.fixedSize().help(label)
             } else {
-                LabeledContent(label) { chooser }
+                // The row spans the form; only its button keeps its own width.
+                LabeledContent(label) { chooser.fixedSize() }
             }
         }
-        .fixedSize(horizontal: true, vertical: false)
         .popover(isPresented: $choosing) {
             VStack(alignment: .leading, spacing: MacLayout.spacing) {
                 NativeTextField(text: query, focusOnAttach: true, placeholder: prompt,
@@ -713,15 +730,31 @@ struct CitationFormatChoice: View {
             query = ""
             choosing = true
         } label: {
-            Label(selection?.label ?? defaultLabel ?? PickerWords.text(.choose), systemImage: "chevron.up.chevron.down")
-                .labelStyle(.titleAndIcon)
-                .lineLimit(1)
+            // A pop-up button's shape: the choice, then its chevrons.
+            HStack(spacing: MacLayout.tightSpacing) {
+                Text(selection?.label ?? defaultLabel ?? PickerWords.text(.choose)).lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").imageScale(.small).foregroundStyle(.secondary)
+            }
         }
     }
 
     private func select(_ style: SettingsCatalogueOption?) {
         selection = style
         choosing = false
+    }
+}
+
+/// The saved pack as Finder draws it: drag it into Mail, Messages or a folder.
+private struct HomePackFile: View {
+    let url: URL
+
+    var body: some View {
+        Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
+            .resizable()
+            .frame(width: MacLayout.iconWidth, height: MacLayout.iconWidth)
+            .help(url.lastPathComponent)
+            .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
+            .accessibilityLabel(url.lastPathComponent)
     }
 }
 
