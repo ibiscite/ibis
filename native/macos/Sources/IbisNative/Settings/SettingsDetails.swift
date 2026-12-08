@@ -98,6 +98,23 @@ struct SettingsDetailContents: View {
                 .buttonStyle(.plain)
             } else if row.controls.count == 1, case let .button(action, _) = row.controls.first, action.opensSettingsPage {
                 SettingsDisclosure(action: { perform(action) }) { rowLabel(row) }
+            } else if case let .button(action, _) = row.controls.first, action.opensSettingsPage {
+                // A row that opens its own page, as System Settings draws one: the whole row
+                // opens it and ends in a chevron; its other buttons (Connect) stay before it.
+                LabeledContent {
+                    HStack(spacing: MacLayout.spacing) {
+                        ForEach(Array(row.controls.dropFirst().enumerated()), id: \.offset) { _, control in
+                            self.control(control, label: row.label)
+                        }
+                        Image(systemName: "chevron.forward").macTextStyle(.caption).foregroundStyle(.tertiary)
+                            .accessibilityHidden(true)
+                    }
+                } label: {
+                    rowLabel(row)
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { perform(action) }
+                .accessibilityAction(named: Text(row.label)) { perform(action) }
             } else {
                 LabeledContent {
                     ForEach(Array(row.controls.enumerated()), id: \.offset) { _, control in

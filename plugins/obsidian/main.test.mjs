@@ -23,7 +23,22 @@ class Modal {
 }
 const notices = [];
 const obsidian = {
-  Plugin: class { constructor() { this.commands = []; } addCommand(c) { this.commands.push(c); } addSettingTab() {} async loadData() { return this.data; } },
+  Plugin: class {
+    constructor() {
+      this.commands = [];
+      this.app = { workspace: { getActiveViewOfType() { return null; }, on() { return {}; }, getLeavesOfType() { return []; } } };
+    }
+    addCommand(c) { this.commands.push(c); }
+    addSettingTab() {}
+    registerView() {}
+    registerEditorExtension() {}
+    registerEvent() {}
+    async loadData() { return this.data; }
+  },
+  ItemView: class {},
+  TFile: class {},
+  normalizePath: (path) => path.replace(/\/+/g, "/").replace(/^\/|\/$/g, "") || "/",
+  MarkdownView: class {},
   PluginSettingTab: class {},
   Setting: class {},
   SuggestModal: Modal,
@@ -159,4 +174,48 @@ test("searches fired together while the command is still being found start one i
   plugin.onunload();
   await new Promise((resolve) => setTimeout(resolve, 300));
   assert.equal(running().length, 0);
+});
+
+test("the key under the pointer is the one written after @", () => {
+  const { keyAt } = IbisPlugin;
+  const line = "As [@taylor2026, p. 3] and @dale2025. Mail a@b.com or @Ünal-2020:x.";
+  assert.equal(keyAt(line, line.indexOf("taylor")).key, "taylor2026");
+  assert.equal(keyAt(line, line.indexOf("@dale")).key, "dale2025");
+  assert.equal(keyAt(line, line.indexOf("b.com")), null);
+  assert.equal(keyAt(line, line.indexOf("Ünal")).key, "Ünal-2020:x");
+  assert.equal(keyAt(line, 0), null);
+});
+
+test("a note's references are listed once each, with the lines citing them", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
+  const { plugin } = await modal({ file: references });
+  const text = "# Draft\n\nAs [@taylor2026, p. 3] and @missing2020.\n\nAgain @taylor2026.\n";
+  const { rows, complete } = await IbisPlugin.cited(plugin, text);
+  assert.ok(complete);
+  assert.deepEqual(rows.map((row) => [row.key || row.citation, row.status, row.lines]), [
+    ["taylor2026", "found-in-library", [3, 5]],
+    ["missing2020", "not-found", [3]],
+  ]);
+  assert.equal(rows[0].record.csl.title, "Synthetic signals");
+  assert.equal(rows[1].record, null);
+});
+
+test("a reference note's front matter quotes each value; its text keeps the library's", () => {
+  const { fill, fields, noteName } = IbisPlugin;
+  const csl = { title: "Tides: a \"study\"", author: [{ given: "Mira", family: "Vale" }, { literal: "Harbour Board" }], issued: { "date-parts": [[2026]] }, DOI: "10.5555/x" };
+  const values = fields("vale:2026/x", csl);
+  const note = fill("---\ntitle: {{title}}\nauthors: {{authors}}\nyear: {{year}}\nkept: {{unknown}}\n---\n# {{title}}\n{{authors}} · {{doi}}\n", values);
+  assert.equal(note, '---\ntitle: "Tides: a \\"study\\""\nauthors: ["Mira Vale","Harbour Board"]\nyear: "2026"\nkept: {{unknown}}\n---\n# Tides: a "study"\nMira Vale, Harbour Board · 10.5555/x\n');
+  assert.equal(fill("No front matter: {{citekey}}", values), "No front matter: vale:2026/x");
+  assert.equal(noteName("vale:2026/x#1"), "vale-2026-x-1");
+});
+
+test("a note too long for one reading says so instead of listing part of it", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
+  const { plugin } = await modal({ file: references });
+  const long = "[@taylor2026] ".repeat(5000) + "\n".repeat(20000);
+  await assert.rejects(IbisPlugin.cited(plugin, long), /longer than the panel reads at once/);
+  const huge = "x".repeat(2 * 1024 * 1024);
+  await assert.rejects(IbisPlugin.cited(plugin, huge), /longer than the panel reads at once/);
+  // The server is still there for the next note.
+  const { rows } = await IbisPlugin.cited(plugin, "As [@taylor2026].");
+  assert.equal(rows[0].key, "taylor2026");
 });

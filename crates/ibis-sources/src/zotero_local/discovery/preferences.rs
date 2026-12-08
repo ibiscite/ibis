@@ -21,24 +21,63 @@ pub(super) fn data_directory(text: &str) -> Result<Option<String>, ()> {
 /// prefix, holding the job as JSON with the file's `path`.
 const AUTO_EXPORT: &str = "extensions.zotero.translators.better-bibtex.autoExport.";
 
-/// Files Better BibTeX's automatic exports rewrite, as their jobs name them.
-/// A job switched off rewrites nothing and is left out; an unreadable job is
-/// skipped, since it names no file.
-pub(super) fn auto_exports(text: &str) -> Result<Vec<String>, ()> {
-    let mut paths = Vec::new();
+/// What a recursive export puts between the names of a collection and its
+/// parents in a file name; `-` unless set. Better BibTeX joins the names
+/// with it, so a path separator makes folders.
+const DIR_SEP: &str = "extensions.zotero.translators.better-bibtex.autoExportPathReplaceDirSep";
+
+/// One automatic export that is switched on.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct AutoExport {
+    /// The file the job names.
+    pub path: String,
+    /// The job also writes one file for each collection it covers, named
+    /// from the collection in `path`'s folder.
+    pub recursive: bool,
+    /// Those files may also sit in folders below it.
+    pub below: bool,
+}
+
+/// Better BibTeX's automatic exports, as their jobs name them. A job switched
+/// off rewrites nothing and is left out; an unreadable job is skipped, since
+/// it names no file. Two jobs for one file are one export, recursive when
+/// either is.
+pub(super) fn auto_exports(text: &str) -> Result<Vec<AutoExport>, ()> {
+    let mut exports: Vec<AutoExport> = Vec::new();
+    let mut below = false;
     each(text, |key, value| {
-        if let (Some(_), Value::String(job)) = (key.strip_prefix(AUTO_EXPORT), value)
+        if key == DIR_SEP {
+            // A separator Ibis cannot read may make folders.
+            below = match value {
+                Value::String(separator) => separator.contains(['/', '\\']),
+                _ => true,
+            };
+        } else if let (Some(_), Value::String(job)) = (key.strip_prefix(AUTO_EXPORT), value)
             && let Ok(serde_json::Value::Object(job)) = serde_json::from_str(&job)
             && job.get("enabled") != Some(&serde_json::Value::Bool(false))
             && let Some(serde_json::Value::String(path)) = job.get("path")
             && !path.is_empty()
-            && !paths.contains(path)
         {
-            paths.push(path.clone());
+            // Only a job plainly without the option writes just its own file.
+            let recursive = !matches!(
+                job.get("recursive"),
+                None | Some(serde_json::Value::Null | serde_json::Value::Bool(false))
+            );
+            match exports.iter_mut().find(|export| export.path == *path) {
+                Some(export) => export.recursive |= recursive,
+                None => exports.push(AutoExport {
+                    path: path.clone(),
+                    recursive,
+                    below: false,
+                }),
+            }
         }
         Ok(())
     })?;
-    Ok(paths)
+    for export in &mut exports {
+        export.below = export.recursive && below;
+    }
+    Ok(exports)
 }
 
 /// Each `user_pref(key, value);` in order.
@@ -174,7 +213,15 @@ impl<'a> Parser<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{auto_exports, data_directory};
+    use super::{AutoExport, auto_exports, data_directory};
+
+    fn export(path: &str, recursive: bool) -> AutoExport {
+        AutoExport {
+            path: path.to_owned(),
+            recursive,
+            below: false,
+        }
+    }
 
     #[test]
     fn auto_exports_are_the_paths_of_jobs_that_are_on() {
@@ -189,10 +236,53 @@ mod tests {
         "#;
         assert_eq!(
             auto_exports(prefs),
-            Ok(vec!["/invented/thesis.bib".to_owned(), "/invented/研究.bib".to_owned()])
+            Ok(vec![
+                export("/invented/thesis.bib", false),
+                export("/invented/研究.bib", false)
+            ])
         );
         assert_eq!(auto_exports(""), Ok(vec![]));
         assert_eq!(auto_exports("user_pref(nonsense"), Err(()));
+    }
+
+    #[test]
+    fn a_job_is_recursive_unless_plainly_not() {
+        let prefs = r#"
+            user_pref("extensions.zotero.translators.better-bibtex.autoExport.a", "{\"path\":\"/invented/a.bib\",\"recursive\":true}");
+            user_pref("extensions.zotero.translators.better-bibtex.autoExport.b", "{\"path\":\"/invented/b.bib\",\"recursive\":false}");
+            user_pref("extensions.zotero.translators.better-bibtex.autoExport.c", "{\"path\":\"/invented/c.bib\",\"recursive\":null}");
+            user_pref("extensions.zotero.translators.better-bibtex.autoExport.d", "{\"path\":\"/invented/d.bib\",\"recursive\":1}");
+            user_pref("extensions.zotero.translators.better-bibtex.autoExport.b2", "{\"path\":\"/invented/b.bib\",\"recursive\":true}");
+            user_pref("extensions.zotero.translators.better-bibtex.autoExport.a2", "{\"path\":\"/invented/a.bib\"}");
+        "#;
+        assert_eq!(
+            auto_exports(prefs),
+            Ok(vec![
+                export("/invented/a.bib", true),
+                export("/invented/b.bib", true),
+                export("/invented/c.bib", false),
+                export("/invented/d.bib", true),
+            ])
+        );
+    }
+
+    #[test]
+    fn a_separator_with_a_slash_puts_collection_files_in_folders() {
+        let job = r#"user_pref("extensions.zotero.translators.better-bibtex.autoExport.a", "{\"path\":\"/invented/a.bib\",\"recursive\":true}");
+            user_pref("extensions.zotero.translators.better-bibtex.autoExport.b", "{\"path\":\"/invented/b.bib\"}");"#;
+        let below = |separator: &str| {
+            let prefs = format!(
+                "{job}\nuser_pref(\"extensions.zotero.translators.better-bibtex.autoExportPathReplaceDirSep\", {separator});"
+            );
+            auto_exports(&prefs).map(|exports| exports.iter().map(|export| export.below).collect::<Vec<_>>())
+        };
+        // Better BibTeX's default is `-`: every file sits beside the export.
+        assert_eq!(auto_exports(job).map(|exports| exports[0].below), Ok(false));
+        assert_eq!(below(r#""-""#), Ok(vec![false, false]));
+        assert_eq!(below(r#""/""#), Ok(vec![true, false]));
+        assert_eq!(below(r#""\\""#), Ok(vec![true, false]));
+        // A value Ibis cannot read may make folders.
+        assert_eq!(below("1"), Ok(vec![true, false]));
     }
 
     #[test]

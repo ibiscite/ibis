@@ -701,6 +701,10 @@ fn new_target(path: &Path) -> Result<Target, WriteError> {
     let resolved = std::fs::canonicalize(parent)
         .map_err(|_| WriteProblem::Unreadable)?
         .join(path.file_name().ok_or(WriteProblem::Invalid)?);
+    // A new file can be one Better BibTeX is yet to write (0079).
+    if ibis_sources::zotero_source::kept_by_better_bibtex(&resolved) {
+        return Err(WriteProblem::KeptByBetterBibtex.into());
+    }
     Ok(Target {
         library: ibis_sources::library_id(&resolved),
         path: path.to_owned(),

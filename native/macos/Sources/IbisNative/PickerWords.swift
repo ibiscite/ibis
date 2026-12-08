@@ -602,6 +602,7 @@ enum PickerWord {
     case settingsProjectsLine
     case settingsRecentCitations
     case settingsRecentCitationsLine
+    case settingsReload
     case settingsRememberSearch
     case settingsRememberSearchLine
     case settingsRememberSearchWords
@@ -1399,6 +1400,7 @@ enum PickerWords {
             .settingsProjectsLine: "Choose a citation format and an optional bibliography for each project.",
             .settingsRecentCitations: "Citation history",
             .settingsRecentCitationsLine: "Remember recently cited references on this computer.",
+            .settingsReload: "Reload",
             .settingsRememberSearch: "Remember last search",
             .settingsRememberSearchLine: "Reuse the last search while Ibis is running.",
             .settingsRememberSearchWords: "reopen previous query history",
@@ -1482,7 +1484,7 @@ enum PickerWords {
             .settingsWelcomeFeaturePeekLine: "See a whole reference and open its PDF.",
             .settingsWelcomeFeatureShare: "Share a reading list",
             .settingsWelcomeFeatureShareLine: "Send references and their PDFs as one pack.",
-            .settingsWelcomeFeaturesExample: "Where you write, Ibis cites as {IBIS_VALUE}. Settings changes it anytime.",
+            .settingsWelcomeFeaturesExample: "Ibis cites as {IBIS_VALUE} where you write. You can change this in Settings.",
             .settingsWelcomeFeaturesLine: "A few things to try once you’re set up.",
             .settingsWelcomeFeaturesTitle: "What else Ibis can do",
             .settingsWelcomeFile: "Open a Library File…",

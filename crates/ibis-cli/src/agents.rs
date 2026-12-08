@@ -148,7 +148,7 @@ fn run_in<R: BufRead, E: Write>(
                         ),
                     );
                 }
-                let change = if setup {
+                let mut change = if setup {
                     app.connect(home, go && !dry_run, dry_run, replace)
                 } else {
                     app.disconnect(home, go && !dry_run, dry_run)
@@ -163,12 +163,23 @@ fn run_in<R: BufRead, E: Write>(
                     && let Ok((_, path)) = crate::settings_backup::settings_file()
                 {
                     use ibis_core::contract::settings::SettingsGrantActor;
-                    let _ = ibis_engine::settings::agent_access::note_connection(
+                    // The app's settings changed either way; say that Ibis's own record did not.
+                    if ibis_engine::settings::agent_access::note_connection(
                         &path,
                         app.id,
                         change.outcome != Outcome::Removed,
                         SettingsGrantActor::CommandLine,
-                    );
+                    )
+                    .is_err()
+                    {
+                        let note =
+                            "Ibis couldn't record this in its own settings, so its permissions there are unchanged";
+                        change.detail = if change.detail.is_empty() {
+                            note.to_owned()
+                        } else {
+                            format!("{}; {note}", change.detail)
+                        };
+                    }
                 }
                 lines.push(Line { app, change });
             }

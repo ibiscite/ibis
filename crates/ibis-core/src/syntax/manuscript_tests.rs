@@ -326,3 +326,40 @@ fn a_typst_supplement_is_the_locator_of_its_one_key() {
         ]
     );
 }
+
+/// What each citation's place and end enclose, counted in characters.
+fn spans(kind: TextKind, text: &str) -> Vec<String> {
+    let lines: Vec<&str> = text.split('\n').collect();
+    scan(kind, text, &|| false)
+        .citations
+        .into_iter()
+        .map(|cited| {
+            let end = cited.end.expect("a text citation has an end");
+            assert_eq!(cited.place.line, end.line, "{cited:?}");
+            lines[end.line - 1]
+                .chars()
+                .skip(cited.place.column - 1)
+                .take(end.column - cited.place.column)
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn each_citation_ends_where_its_text_does_after_wide_characters() {
+    assert_eq!(
+        spans(
+            TextKind::Markdown,
+            "Lanterns 🏮 [see @vale2024, p. 4; @fen2023].\n北の灯 @vale2024 [ch. 2] glows.\n"
+        ),
+        ["[see @vale2024, p. 4; @fen2023]", "@vale2024 [ch. 2]"]
+    );
+    assert_eq!(
+        spans(TextKind::Latex, "灯 🏮 \\textcite[p.~4]{vale2024} and \\cite{fen2023}."),
+        ["\\textcite[p.~4]{vale2024}", "\\cite{fen2023}"]
+    );
+    assert_eq!(
+        spans(TextKind::Typst, "灯 🏮 @vale2024[p. 4] and #cite(<fen2023>), @fen2023."),
+        ["@vale2024[p. 4]", "#cite(<fen2023>)", "@fen2023"]
+    );
+}

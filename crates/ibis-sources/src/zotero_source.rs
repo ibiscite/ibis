@@ -1408,14 +1408,10 @@ pub fn better_bibtex() -> discovery::BetterBibtex {
         .unwrap_or_default()
 }
 
-/// Whether Better BibTeX on this computer rewrites `file`, an existing file's
-/// canonical path, by automatic export.
-#[allow(clippy::disallowed_methods)]
+/// Whether Better BibTeX on this computer rewrites `file`, a canonical path,
+/// by automatic export ([`discovery::BetterBibtex::keeps`]).
 pub fn kept_by_better_bibtex(file: &Path) -> bool {
-    better_bibtex()
-        .exports
-        .iter()
-        .any(|path| std::fs::canonicalize(path).is_ok_and(|path| path == file))
+    better_bibtex().keeps(file)
 }
 
 #[cfg(test)]

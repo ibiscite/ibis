@@ -12,6 +12,22 @@ const BIB: &str = "@book{zeta2026,\n  title = {Invented Tides},\n  year = {2026}
 /// Give `home` one Zotero profile whose preferences list `jobs`, as
 /// `(path, enabled)` pairs, the way Better BibTeX 9 stores them.
 fn better_bibtex(home: &TestHome, jobs: &[(&Path, Option<bool>)]) {
+    let jobs = jobs
+        .iter()
+        .map(|(path, enabled)| {
+            let mut job = serde_json::json!({"type": "library", "id": 1, "path": path, "status": "done"});
+            if let Some(enabled) = enabled {
+                job["enabled"] = (*enabled).into();
+            }
+            job
+        })
+        .collect::<Vec<_>>();
+    better_bibtex_jobs(home, &jobs, None);
+}
+
+/// Give `home` one Zotero profile whose preferences hold `jobs` as written,
+/// and Better BibTeX's separator for collection names when it is set.
+fn better_bibtex_jobs(home: &TestHome, jobs: &[serde_json::Value], separator: Option<&str>) {
     let profiles = if cfg!(target_os = "macos") {
         home.path().join("Library/Application Support/Zotero")
     } else if cfg!(windows) {
@@ -30,15 +46,17 @@ fn better_bibtex(home: &TestHome, jobs: &[(&Path, Option<bool>)]) {
     let mut prefs = String::from(
         "user_pref(\"extensions.zotero.translators.better-bibtex.citekeyFormat\", \"auth.lower + year\");\n",
     );
-    for (n, (path, enabled)) in jobs.iter().enumerate() {
-        let mut job = serde_json::json!({"type": "library", "id": 1, "path": path, "status": "done"});
-        if let Some(enabled) = enabled {
-            job["enabled"] = (*enabled).into();
-        }
+    for (n, job) in jobs.iter().enumerate() {
         // The job is JSON inside a preference string.
         let value = serde_json::to_string(&job.to_string()).unwrap();
         prefs.push_str(&format!(
             "user_pref(\"extensions.zotero.translators.better-bibtex.autoExport.job{n}\", {value});\n"
+        ));
+    }
+    if let Some(separator) = separator {
+        prefs.push_str(&format!(
+            "user_pref(\"extensions.zotero.translators.better-bibtex.autoExportPathReplaceDirSep\", {});\n",
+            serde_json::to_string(separator).unwrap()
         ));
     }
     std::fs::write(profile.join("prefs.js"), prefs).unwrap();
@@ -76,6 +94,90 @@ fn a_file_better_bibtex_exports_is_left_alone_with_the_reason() {
     assert!(errors.contains("Better BibTeX"), "{errors}");
     assert!(errors.contains("Make the change in Zotero"), "{errors}");
     assert_eq!(std::fs::read_to_string(&kept).unwrap(), BIB, "the file is unchanged");
+}
+
+#[test]
+fn a_recursive_export_keeps_the_collection_files_beside_and_below_it() {
+    let home = TestHome::new().unwrap();
+    std::fs::create_dir_all(home.path().join("thesis/library")).unwrap();
+    let job = home.path().join("thesis/library.bib");
+    // Better BibTeX names each collection's file from Zotero's collections:
+    // flat by default, in folders when its separator is `/`.
+    let collection = library(&home, "thesis/library-Chapter One.bib");
+    let nested = library(&home, "thesis/library/Methods.bib");
+    let own = library(&home, "own.bib");
+    let recursive = |on: bool| [serde_json::json!({"type": "collection", "id": 3, "path": job, "recursive": on})];
+    let refused = |path: &Path| {
+        let (code, errors) = sort(&home, path);
+        assert_ne!(code, 0, "{errors}");
+        assert!(errors.contains("Make the change in Zotero"), "{errors}");
+        assert_eq!(std::fs::read_to_string(path).unwrap(), BIB, "the file is unchanged");
+    };
+    let written = |path: &Path| {
+        let (code, errors) = sort(&home, path);
+        assert_eq!(code, 0, "{errors}");
+        std::fs::write(path, BIB).unwrap();
+    };
+
+    better_bibtex_jobs(&home, &recursive(true), None);
+    refused(&collection);
+    written(&nested);
+    written(&own);
+
+    better_bibtex_jobs(&home, &recursive(true), Some("/"));
+    refused(&collection);
+    refused(&nested);
+    written(&own);
+
+    // The same job without the option writes only its own file.
+    better_bibtex_jobs(&home, &recursive(false), Some("/"));
+    written(&collection);
+    written(&nested);
+}
+
+#[test]
+fn a_new_file_better_bibtex_will_write_is_not_made() {
+    let home = TestHome::new().unwrap();
+    std::fs::create_dir(home.path().join("thesis")).unwrap();
+    let job = home.path().join("thesis/library.bib");
+    let own = library(&home, "own.bib");
+    let draft = home.path().join("draft.tex");
+    std::fs::write(&draft, "An invented claim \\cite{alpha2024}.\n").unwrap();
+    better_bibtex_jobs(
+        &home,
+        &[serde_json::json!({"type": "library", "id": 1, "path": job, "recursive": true})],
+        None,
+    );
+    // `ibis bib export --from OWN --document DRAFT --to PATH --yes`.
+    let export = |to: &Path| {
+        let output = home
+            .command(env!("CARGO_BIN_EXE_ibis"))
+            .args(["bib", "export", "--from"])
+            .arg(&own)
+            .arg("--document")
+            .arg(&draft)
+            .arg("--to")
+            .arg(to)
+            .arg("--yes")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        (
+            output.status.code().unwrap_or(-1),
+            String::from_utf8(output.stdout).unwrap() + &String::from_utf8(output.stderr).unwrap(),
+        )
+    };
+    // The job's own file before its first export, and a collection's.
+    for to in [job.clone(), home.path().join("thesis/library-Chapter Two.bib")] {
+        let (code, errors) = export(&to);
+        assert_ne!(code, 0, "{errors}");
+        assert!(errors.contains("Make the change in Zotero"), "{errors}");
+        assert!(!to.exists(), "{errors}");
+    }
+    let elsewhere = home.path().join("references.bib");
+    let (code, errors) = export(&elsewhere);
+    assert_eq!(code, 0, "{errors}");
+    assert!(std::fs::read_to_string(&elsewhere).unwrap().contains("alpha2024"));
 }
 
 #[test]

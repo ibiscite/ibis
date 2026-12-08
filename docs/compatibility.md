@@ -311,9 +311,11 @@ citation logic of their own:
 - The [Obsidian plugin](../plugins/obsidian/README.md) adds **Insert
   citation**, which searches with Ibis and inserts the citation in the format
   Ibis uses for Obsidian: one reference or several, with a page and a signal
-  such as "see" typed after the search. If the selected reference changes while citing,
+  such as "see" typed after the search. A hover card and a side panel show
+  what a note cites and mark keys no library has, and each reference can have
+  a note made from a template. If the selected reference changes while citing,
   Ibis asks you to search again and leaves the note alone. It runs on Obsidian's desktop apps only and is not
-  yet in Obsidian's community directory, so it is installed by copying two
+  yet in Obsidian's community directory, so it is installed by copying three
   files.
 
 `fidelity.rs` renders a document through Pandoc 3.1 twice, once from the

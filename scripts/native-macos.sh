@@ -155,11 +155,16 @@ export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-3}"
 # of just these two packages does not fetch all of that metadata on its own.
 cargo fetch --locked
 cargo build --locked -p ibis -p ibis-native-ffi ${rust_build[@]+"${rust_build[@]}"}
-# SwiftPM treats both files as linker flags. Relink when their contents change.
+# SwiftPM treats both files as linker flags, so it cannot see their contents
+# change. Remove only what links them, the app and the test bundle, so those
+# relink and the compiled Swift is kept.
 fingerprint=$(shasum -a 256 "$IBIS_NATIVE_RUST_ARCHIVE" ${build_mark:+"$build_mark"})
 link_stamp="$scratch/ibis-link-inputs.sha256"
 if [[ ! -f "$link_stamp" || "$(cat "$link_stamp")" != "$fingerprint" ]]; then
-  swift package "${swift_package[@]}" clean
+  if [[ -d "$scratch" ]]; then
+    find "$scratch" \( -path '*/Products/*' -o -path '*-apple-macosx/*' \) \
+      \( \( -name IbisNative -type f \) -o \( -name '*.xctest' -type d \) \) -prune -exec rm -rf {} +
+  fi
   mkdir -p "$scratch"
   printf '%s\n' "$fingerprint" > "$link_stamp"
 fi

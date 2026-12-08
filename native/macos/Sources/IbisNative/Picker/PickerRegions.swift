@@ -80,10 +80,12 @@ struct PickerShelf: View {
         HStack(spacing: scale.spacing) {
             format
             if store.keepOpen {
-                // The pin shows the window stays open; clicking it lets it close again.
-                Button { store.keepOpen = false } label: {
+                // The pin shows the window stays open; it is a switch, so VoiceOver reads it as on,
+                // and clicking it lets the window close again.
+                Toggle(isOn: Binding(get: { store.keepOpen }, set: { store.keepOpen = $0 })) {
                     Label(store.title(.keepOpen), systemImage: "pin.fill").labelStyle(.iconOnly)
                 }
+                .toggleStyle(.button)
                 .buttonStyle(.borderless)
                 .help([store.title(.keepOpen), store.key(for: .keepOpen)?.glyph].compactMap { $0 }.joined(separator: "  "))
             }

@@ -12,8 +12,10 @@ use ibis_core::contract::{EngineError, ErrorCode, Language};
 use serde::Serialize;
 use std::sync::OnceLock;
 
+pub mod parity;
+
 /// The English catalogue, as it is bundled into every build: the source every
-/// translation follows message for message.
+/// translation follows message for message, and the one beneath each of them.
 pub const SOURCE: &str = include_str!("../../../locales/en-US.ftl");
 
 /// A language's catalogue, bundled into every build.
@@ -89,6 +91,7 @@ fn bundle_in(language: Language) -> &'static FluentBundle<FluentResource> {
         .position(|each| *each == language)
         .unwrap_or_default();
     BUNDLES[index].get_or_init(|| {
+        // A message that does not parse is left out, so English says it.
         let resource = FluentResource::try_new(source(language).to_owned()).unwrap_or_else(|(resource, _)| resource);
         let tag: unic_langid::LanguageIdentifier = language.tag().parse().unwrap_or_default();
         let mut bundle = FluentBundle::new_concurrent(vec![tag]);
@@ -99,6 +102,28 @@ fn bundle_in(language: Language) -> &'static FluentBundle<FluentResource> {
         let _ = bundle.add_resource(resource);
         bundle
     })
+}
+
+/// The bundle that says `id` in this language: its own when it has the
+/// message, else English's, with English plural rules (decision 0080). A
+/// message falls back whole, so a translated sentence never carries an
+/// English fix. `.cli` and `.agent` are English's alone.
+fn bundle_for(language: Language, id: &str, attribute: Option<&str>) -> &'static FluentBundle<FluentResource> {
+    choose(bundle_in(language), bundle_in(Language::English), id, attribute)
+}
+
+fn choose<'b>(
+    own: &'b FluentBundle<FluentResource>,
+    english: &'b FluentBundle<FluentResource>,
+    id: &str,
+    attribute: Option<&str>,
+) -> &'b FluentBundle<FluentResource> {
+    let english_only = matches!(attribute, Some("cli" | "agent" | "cli-form" | "cli-options"));
+    if !english_only && own.has_message(id) {
+        own
+    } else {
+        english
+    }
 }
 
 /// The id of a code in its group: `id("error", ErrorCode::NotFound)` is `error-not-found`.
@@ -166,7 +191,7 @@ pub fn formats_with(id: &str, args: &[(&str, &str)]) -> bool {
         values.set(*name, FluentValue::from(*value));
     }
     Language::ALL.into_iter().all(|language| {
-        let bundle = bundle_in(language);
+        let bundle = bundle_for(language, id, None);
         bundle.get_message(id).is_some_and(|message| {
             let audiences = [Audience::Cli, Audience::Agent, Audience::App]
                 .map(Audience::attribute)
@@ -197,7 +222,7 @@ pub(crate) fn count_with(language: Language, id: &str, count: usize, args: &[(&s
 }
 
 fn format_in(language: Language, id: &str, attribute: Option<&str>, values: &FluentArgs<'_>) -> Option<String> {
-    let bundle = bundle_in(language);
+    let bundle = bundle_for(language, id, attribute);
     let message = bundle.get_message(id)?;
     let pattern = match attribute {
         Some(name) => message.get_attribute(name)?.value(),
@@ -481,9 +506,90 @@ mod tests {
     }
 
     #[test]
-    fn the_system_language_picks_the_first_one_ibis_speaks() {
-        assert_eq!(Language::negotiate(["fr-FR", "de-AT", "en-GB"]), Language::English);
-        assert_eq!(Language::negotiate(["ar_EG.UTF-8"]), Language::English);
-        assert_eq!(Language::negotiate(["fr", "C", ""]), Language::English);
+    fn every_translation_fits_english() {
+        for language in Language::ALL.into_iter().skip(1) {
+            assert_eq!(
+                parity::problems(SOURCE, source(language), language.tag()),
+                Vec::<String>::new(),
+                "{}",
+                language.tag()
+            );
+        }
+    }
+
+    #[test]
+    fn a_missing_message_falls_back_whole_to_english_with_english_plurals() {
+        let bundle = |tag: &str, source: &str| {
+            let mut bundle = FluentBundle::new_concurrent(vec![tag.parse().unwrap_or_default()]);
+            bundle.set_use_isolating(false);
+            let _ = bundle
+                .add_resource(FluentResource::try_new(source.to_owned()).unwrap_or_else(|(resource, _)| resource));
+            bundle
+        };
+        let english = bundle(
+            "en-US",
+            "kept = { $count ->\n    [one] Kept one.\n   *[other] Kept { $count }.\n}\nopen = Open\n    .app = Choose one.\n    .cli = See: ibis --help\nbroken = Fine\n",
+        );
+        let russian = bundle("ru", "open = Открыть\n    .app = Выберите.\nbroken = { $\n");
+        let say = |id: &str, attribute: Option<&str>, count: usize| {
+            let chosen = choose(&russian, &english, id, attribute);
+            let message = chosen.get_message(id)?;
+            let pattern = match attribute {
+                Some(name) => message.get_attribute(name)?.value(),
+                None => message.value()?,
+            };
+            let mut values = FluentArgs::new();
+            values.set("count", count);
+            Some(
+                chosen
+                    .format_pattern(pattern, Some(&values), &mut Vec::new())
+                    .into_owned(),
+            )
+        };
+        assert_eq!(say("open", None, 0).as_deref(), Some("Открыть"));
+        assert_eq!(say("open", Some("app"), 0).as_deref(), Some("Выберите."));
+        assert_eq!(say("open", Some("cli"), 0).as_deref(), Some("See: ibis --help"));
+        // English words, English plurals: 21 is "other" in English, "one" in Russian.
+        assert_eq!(say("kept", None, 21).as_deref(), Some("Kept 21."));
+        assert_eq!(say("kept", None, 1).as_deref(), Some("Kept one."));
+        assert_eq!(
+            say("broken", None, 0).as_deref(),
+            Some("Fine"),
+            "a message that does not parse is English's"
+        );
+    }
+
+    #[test]
+    fn every_language_is_listed_once_with_its_catalogue() {
+        let tags: BTreeSet<_> = Language::ALL.iter().map(|language| language.tag()).collect();
+        assert_eq!(tags.len(), Language::ALL.len(), "a tag is repeated");
+        assert_eq!(Language::ALL[0], Language::English, "English comes first");
+        let files: BTreeSet<_> = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../locales"))
+            .unwrap_or_else(|error| panic!("{error}"))
+            .filter_map(|entry| {
+                let name = entry.ok()?.file_name().into_string().ok()?;
+                name.strip_suffix(".ftl").map(str::to_owned)
+            })
+            .collect();
+        assert_eq!(
+            files,
+            tags.iter().map(|tag| (*tag).to_owned()).collect(),
+            "locales/*.ftl and Language::ALL differ"
+        );
+        for language in Language::ALL {
+            assert_eq!(Language::from_tag(language.tag()), Some(language));
+            assert!(!language.name().is_empty());
+        }
+        let offered: Vec<_> = ibis_core::contract::settings::InterfaceLanguage::OPTIONS
+            .iter()
+            .map(|option| option.id)
+            .collect();
+        let expected: Vec<_> = std::iter::once("system")
+            .chain(Language::ALL.iter().map(|language| language.tag()))
+            .collect();
+        assert_eq!(
+            offered, expected,
+            "the Language row offers the system and every language"
+        );
     }
 }

@@ -23,7 +23,8 @@ Enable squash auto-merge once **Checks** passes.
 
 ## Test
 
-Run `bash scripts/check.sh` for format, Clippy, nextest and script tests.
+Run `bash scripts/check.sh` for format, Clippy, nextest and script tests
+when the machine is free; Quick check runs them on every PR.
 For a focused Rust test, run `cargo nextest run -p CRATE FILTER`.
 Regenerate shared bindings with `node scripts/gen.mjs` after a contract change.
 Run the changed path with invented data and rerun the smallest failing case. Quick check runs on Linux. A PR that touches a native folder
@@ -41,6 +42,25 @@ One agent on the Mac owns `native/macos`, one on the Predator owns
 own branch and checkout, tests locally, and lands small PRs. Any lane can
 change the shared engine or contract in its own small PR. Land it first and
 have the lanes pull main. GitHub is the only handoff.
+
+### Sharing one machine
+
+Several agents often share one Mac. Each Rust checkout grows to 10–20 GB of
+build output, about a third incremental data and a quarter integration-test
+binaries, and parallel full builds drive the machine into swap. So on a
+shared machine:
+
+- Work in one worktree per task at `.worktrees/TOPIC`. Subagents read or edit
+  there; never give them a worktree of their own.
+- Iterate with the narrowest test, `cargo test -p CRATE --test FILE FILTER`
+  (seconds, against minutes for a crate's whole suite). Before the PR run
+  `cargo fmt --all` and `cargo clippy -p CRATE --all-targets`. Quick check runs
+  the full suite.
+- Rebase on `origin/main` right before you push, and again when Checks fails
+  in code you did not touch.
+- Remove your worktree once its PR merges. `bash scripts/sweep.sh` removes every
+  merged, clean and idle worktree, and runs when a Claude session starts here.
+  Claude sessions also cap Cargo at four build jobs (`.claude/settings.json`).
 
 Windows and Linux Nightlies can ship after the
 [first-citation check](docs/compatibility.md#first-citation-check).

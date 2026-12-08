@@ -87,6 +87,7 @@ pub struct PickerSession {
     undo: Option<PickerUndo>,
     redo: Option<PickerUndo>,
     rendered: Option<CachedPreview>,
+    entries: super::Entries,
     format_previews: HashMap<String, PickerFormatPreviewResult>,
     peeks: peek::Peeks,
     problem: Option<PickerStatus>,
@@ -141,6 +142,7 @@ impl PickerSession {
         self.added = rows.into_iter().map(|row| (row, PickerDetails::default())).collect();
         self.keep_order = true;
         self.rendered = None;
+        self.entries.clear();
     }
 
     pub(super) fn open_practice(engine: &Engine, language: Language, choices: PickerChoices) -> (Self, PickerState) {
@@ -469,6 +471,7 @@ impl PickerSession {
         self.undo = None;
         self.redo = None;
         self.rendered = None;
+        self.entries.clear();
     }
 
     /// After a delivery or Start Over, there is no citation left to resume.
@@ -482,6 +485,7 @@ impl PickerSession {
         self.undo = None;
         self.redo = None;
         self.rendered = None;
+        self.entries.clear();
         self.query.clear();
         self.clear_selection();
         self.keep_order = false;
@@ -515,6 +519,7 @@ impl PickerSession {
     /// A delivery spent its ticket but its write failed: the next state renders a new one.
     pub fn forget_preview(&mut self) {
         self.rendered = None;
+        self.entries.clear();
     }
 
     pub(super) fn app_reference_list(&self) -> Option<&super::reference_list::AppReferenceList> {
@@ -590,6 +595,7 @@ impl PickerSession {
         self.scope = Some(scope);
         self.held = None;
         self.rendered = None;
+        self.entries.clear();
         self.redo = None;
         self.retain_supported_forms();
         self.refresh(engine)
@@ -1356,6 +1362,7 @@ impl PickerSession {
             let entry = citation.as_ref().and_then(|citation| {
                 super::bibliography(
                     engine,
+                    &mut self.entries,
                     entries.iter().map(|(row, _, _)| row),
                     &id,
                     self.keep_order,
@@ -1444,7 +1451,15 @@ impl PickerSession {
                         draft.form = form;
                     }
                     draft.output_locale.clone_from(&self.choices.citation_locale);
-                    let result = preview(engine, &entries, draft, format, language, self.online.lookup());
+                    let result = preview(
+                        engine,
+                        &mut self.entries,
+                        &entries,
+                        draft,
+                        format,
+                        language,
+                        self.online.lookup(),
+                    );
                     self.rendered = Some(CachedPreview {
                         entries: entries.clone(),
                         format: format.clone(),
