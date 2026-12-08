@@ -2225,6 +2225,433 @@ home-pack-omissions = بعض المراجع بلا ملف PDF محلي أو تع
 home-library-created = أُنشئ ملف مراجع.
 home-reference-library = اختر اسم ملف ‎.bib لمراجعك.
 
+library-live-updates-off = التحديثات المباشرة غير متاحة. أعد تحميل المكتبة بعد تعديلها.
+library-opening = يُفتح { $name }…
+library-opening-unnamed = تُفتح المكتبة…
+library-reloading = يُعاد تحميل { $name }…
+library-reloading-unnamed = يُعاد تحميل المكتبة…
+library-reloaded = أُعيد تحميل { $name }
+library-zotero-not-read = تعذّرت قراءة { $name }. { $reason }
+library-open-zotero-then-reload = افتح Zotero، ثم أعد التحميل.
+library-file-not-opened = تعذّر فتح المكتبة: { $name }. { $reason } اخترها مجددًا أو أعد توصيل القرص.
+library-the-chosen-file = الملف المختار
+library-empty-title = لا مراجع في { $name }
+library-empty-title-unnamed = لا مراجع في هذه المكتبة
+library-checking = يجري التحقق من المكتبة…
+library-details-unavailable = تفاصيل المكتبة غير متاحة
+library-none-chosen = لم تُختر مكتبة
+library-not-opened = لم تُفتح
+library-moved = نُقلت
+library-not-updated = لم تُحدَّث
+library-no-references = لا مراجع
+library-references =
+    { $count ->
+        [zero] لا مراجع
+        [one] مرجع واحد
+        [two] مرجعان
+        [few] { $count } مراجع
+        [many] { $count } مرجعًا
+       *[other] { $count } مرجع
+    }
+library-skipped =
+    { $count ->
+        [zero] لم يُتخطَّ أي مدخل
+        [one] تُخطّي مدخل واحد
+        [two] تُخطّي مدخلان
+        [few] تُخطّيت { $count } مدخلات
+        [many] تُخطّي { $count } مدخلًا
+       *[other] تُخطّي { $count } مدخل
+    }
+library-to-check = { $count } للتحقق
+library-age-opening = يجري الفتح…
+library-age-reloading = يُعاد التحميل…
+library-updated = حُدّثت { $ago }
+library-checked-at = فُحصت { $ago }، { $time }
+library-last-read-at = آخر قراءة { $ago }، { $time }
+library-zotero-unreachable = تعذّر الوصول إلى Zotero
+library-file-unreadable = تعذّرت قراءة الملف
+library-where = ({ $lines })
+library-key-users = { $count } تستخدم المفتاح { $key }
+library-others-share =
+    { $count ->
+        [zero] لا يشارك أي مدخل آخر مفتاحًا
+        [one] مدخل آخر يشارك مفتاحًا
+        [two] مدخلان آخران يشاركان مفتاحًا
+        [few] { $count } مدخلات أخرى تشارك مفتاحًا
+        [many] { $count } مدخلًا آخر يشارك مفتاحًا
+       *[other] { $count } مدخل آخر يشارك مفتاحًا
+    }
+library-could-not-read =
+    { $skipped ->
+        [zero] تعذّرت قراءة { $count }
+        [one] تعذّرت قراءته
+        [two] تعذّرت قراءة { $count }
+        [few] تعذّرت قراءة { $count }
+        [many] تعذّرت قراءة { $count }
+       *[other] تعذّرت قراءة { $count }
+    }
+library-skipped-because =
+    { $skipped ->
+        [zero] لم يُتخطَّ أي مدخل: { $reasons }.
+        [one] تُخطّي مدخل واحد: { $reasons }.
+        [two] تُخطّي مدخلان: { $reasons }.
+        [few] تُخطّيت { $skipped } مدخلات: { $reasons }.
+        [many] تُخطّي { $skipped } مدخلًا: { $reasons }.
+       *[other] تُخطّي { $skipped } مدخل: { $reasons }.
+    }
+library-check = تحقّق من { $lines }.
+library-check-library = تحقّق من المكتبة.
+library-line = السطر { $line }
+library-line-why = السطر { $line }: { $why }
+library-and-more =
+    { $count ->
+        [zero] ولا شيء آخر
+        [one] وواحد آخر
+        [two] واثنان آخران
+        [few] و{ $count } أخرى
+        [many] و{ $count } أخرى
+       *[other] و{ $count } أخرى
+    }
+library-lines = الأسطر { $lines } و{ $last }
+library-lines-and-others = الأسطر { $lines } و{ $last }، وغيرها
+library-work-limit = المكتبة أكبر من أن تُقرأ كاملة.
+library-cloud-synced = إنها في مجلد متزامن مع السحابة، لذا قد تصل التغييرات متأخرة.
+library-zotero-newer = Zotero أحدث من الإصدار الذي اختُبر معه Ibis هذا. تبدو النتائج صحيحة، لكن حدّث Ibis حين تستطيع.
+library-keys-unavailable = تعذّرت قراءة مفاتيح Better BibTeX، لذا لا مفتاح للعناصر التي ليس لها حقل Citation Key في Zotero.
+library-entries-to-check =
+    { $count ->
+        [zero] لا مدخلات للتحقق
+        [one] مدخل واحد للتحقق
+        [two] مدخلان للتحقق
+        [few] { $count } مدخلات للتحقق
+        [many] { $count } مدخلًا للتحقق
+       *[other] { $count } مدخل للتحقق
+    }
+library-more-not-listed =
+    { $count ->
+        [zero] لا شيء آخر غير مدرج.
+        [one] واحد آخر غير مدرج.
+        [two] اثنان آخران غير مدرجين.
+        [few] { $count } أخرى غير مدرجة.
+        [many] { $count } أخرى غير مدرجة.
+       *[other] { $count } أخرى غير مدرجة.
+    }
+# Native macOS Library window.
+library-window-pdf-not-indexed = لم يُفهرس نص PDF
+library-window-no-local-pdf = لا ملف PDF محلي
+library-window-pdf-text-unavailable = نص PDF غير متاح
+library-window-pdf-too-large = ملف PDF أكبر من أن يُبحث فيه
+library-window-pdf-missing = ملف PDF مفقود
+library-window-pdf-not-local = لا يمكن قراءة PDF كملف محلي
+library-window-file-not-pdf = الملف ليس PDF
+library-window-pdf-damaged = ملف PDF تالف
+library-window-pdf-no-text = لا نص في ملف PDF هذا للبحث فيه؛ ربما هو مسح ضوئي يحتاج إلى التعرّف الضوئي على الحروف.
+library-window-pdf-timed-out = انتهت مهلة قراءة نص PDF
+library-window-passage-changed = تغيّر ملف PDF هذا أو المقطع. ابحث مجددًا للعثور عليه.
+library-window-reference-changed = تغيّر هذا المرجع. اعثر عليه في المنتقي وافتحه مجددًا.
+library-window-no-physical-page = تعذّر على Ibis تحديد موضع هذا المقطع في ملف PDF.
+locator-act = فصل مسرحي
+locator-appendix = ملحق
+locator-article-locator = مادة
+locator-book = كتاب
+locator-canon = قانون كنسي
+locator-chapter = فصل
+locator-column = عمود
+locator-elocation = موقع
+locator-equation = معادلة
+locator-figure = شكل
+locator-folio = ورقة
+locator-issue = عدد
+locator-line = سطر
+locator-note = حاشية
+locator-opus = عمل
+locator-page = صفحة
+locator-paragraph = فقرة
+locator-part = جزء
+locator-rule = قاعدة
+locator-scene = مشهد
+locator-section = قسم
+locator-sub-verbo = تحت مادة
+locator-supplement = تكملة
+locator-table = جدول
+locator-timestamp = الوقت
+locator-title-locator = عنوان
+locator-verse = آية
+locator-version = إصدار
+locator-volume = مجلد
+locator-short-page = ص.
+locator-short-chapter = ف.
+locator-short-section = §
+locator-short-paragraph = ¶
+locator-short-line = س.
+locator-short-verse = آ.
+locator-short-volume = مج.
+locator-short-book = ك.
+locator-short-part = ج.
+locator-short-figure = شكل
+locator-short-table = جدول
+locator-short-note = ح.
+locator-short-appendix = ملحق
+locator-short-article-locator = م.
+locator-short-canon = ق.
+locator-short-column = عمود
+locator-short-elocation = موقع
+locator-short-equation = معادلة
+locator-short-folio = ورقة
+locator-short-issue = ع.
+locator-short-opus = عمل
+locator-short-rule = قاعدة
+locator-short-scene = مشهد
+locator-short-sub-verbo = تحت مادة
+locator-short-supplement = تكملة
+locator-short-timestamp = عند
+locator-short-title-locator = عنوان
+locator-short-version = إصدار
+locator-short-act = فصل
+reader-show = اعرض PDF
+reader-hide = أخفِ PDF
+reader-cite = استشهد بهذه الصفحة
+reader-page-in-view = الصفحة المعروضة
+reader-thumbnails = الصفحات
+reader-pages = صفحات ملف PDF
+reader-region = صفحات { $title }
+reader-unknown = صفحة PDF { $index } من { $count } · بلا رقم صفحة مطبوع
+reader-ask = ما الرقم المطبوع على صفحة PDF { $index }؟
+reader-use-nearby = استخدمه للصفحات المجاورة
+# The PDF reader beside the picker. $index and $count are numbers.
+reader-page-of = صفحة PDF { $index } من { $count }
+reader-find = ابحث في PDF
+reader-find-tip = ابحث في PDF (⌘F)
+reader-quick-look = نظرة سريعة
+reader-printed-page = الصفحة المطبوعة
+reader-printed = مطبوع
+reader-printed-tip = أدخل الرقم المطبوع على الصفحة
+reader-quote = اقتبس مع الاستشهاد
+reader-quote-tip = انسخ التحديد مع استشهاده
+reader-quote-needs = حدّد نصًا في صفحة عليها رقم مطبوع
+reader-quote-copied = نُسخ الاقتباس مع الاستشهاد.
+reader-quote-failed = تعذّر نسخ الاقتباس.
+reader-no-matches = لا تطابقات
+reader-match = { $index } من { $count }
+reader-previous-match = التطابق السابق
+reader-next-match = التطابق التالي
+reader-close-find = أغلق البحث
+reader-close-find-tip = أغلق البحث (Esc)
+reader-page-thumbnails = مصغّرات الصفحات
+reader-recently-cited = استُشهد به مؤخرًا في
+reader-open-in-zotero = افتح في Zotero
+reader-open-in-zotero-tip = افتح هذه الصفحة في Zotero
+# Names inside these sentences arrive isolated (⁨…⁩), so a right-to-left name keeps its place.
+reader-indicator = ص. { $printed } · صفحة PDF { $index } من { $count }
+reader-pdf-page = PDF { $index }
+verify-command = تحقّق من الاستشهادات
+verify-unsupported-file = اختر ملف مخطوطة مدعومًا.
+verify-in-library = موجود في المكتبة
+verify-online = موجود عبر الإنترنت، خارج المكتبة
+verify-not-found = غير موجود
+verify-mismatch = عدم تطابق
+verify-fix = أصلح
+verify-fixed = أُصلح
+verify-add = أضف
+verify-added = أُضيف
+verify-copy-corrected = انسخ النص المصحّح
+verify-copied = نُسخ
+verify-ambiguous = تتطابق عدة مراجع
+verify-year = السنة مختلفة
+verify-doi = DOI مختلف
+verify-title = العنوان مختلف
+verify-page = الصفحة خارج نطاق المرجع
+verify-number = لا يوجد مرجع فريد بهذا الرقم
+verify-online-unavailable = تعذّر التحقق من DOI هذا عبر الإنترنت
+verify-empty = لم يُعثر على استشهادات
+verify-empty-clipboard = لا نص في الحافظة للتحقق منه
+verify-incomplete = تعذّرت قراءة بعض الاستشهادات أو التحقق منها
+writing-title = المشاريع
+writing-loading = تُحمَّل المشاريع…
+writing-saving = يُحفظ المشروع…
+writing-menu = مشروع جديد…
+writing-about = يجمع المشروع تنسيق استشهاده وقائمة مراجعه الاختيارية معًا. يُحفظ اختيارك لهذا التطبيق؛ وتُطبَّق التغييرات أينما تستخدم هذا المشروع. لا يحدّد Ibis هوية المستند.
+writing-session-only = تعذّر على Ibis تحديد التطبيق، لذا يُطبَّق هذا المشروع فقط حتى يُنهى Ibis.
+writing-close = أغلق
+writing-none = لا مشروع
+writing-empty = لا مشاريع بعد. يُطبَّق تنسيق تطبيقك حتى تختار واحدًا.
+writing-use = استخدم { $name }
+writing-selected = المشروع المختار
+writing-selected-label = مختار
+writing-format = التنسيق: { $name }
+writing-bibliography = قائمة المراجع: { $name }
+writing-no-bibliography = لم تُختر قائمة مراجع.
+writing-choose-bibliography = اختر قائمة المراجع…
+writing-remove-bibliography = أزل قائمة المراجع
+writing-create = مشروع جديد…
+writing-confirm-create = أنشئ المشروع
+writing-starts-with = يبدأ بـ { $format }. غيّره في قائمة التنسيق بعد إنشاء المشروع.
+writing-name = اسم المشروع
+writing-rename = أعد تسمية المشروع…
+writing-save-name = احفظ الاسم
+writing-remove = أزل المشروع…
+writing-confirm-remove = أزل المشروع
+writing-cancel = إلغاء
+writing-unsupported = لا يستطيع إصدار هذا التطبيق استخدام تنسيق هذا المشروع.
+writing-not-read = تعذّرت قراءة المشاريع. أغلق هذه الورقة، ثم حاول مجددًا.
+writing-not-saved = تعذّر حفظ المشروع. ما زال اختيارك السابق مطبّقًا. حاول مجددًا.
+writing-bibliography-not-saved = تعذّر حفظ اختيار قائمة المراجع. حاول مجددًا.
+writing-pick = يغيّر اختيارك تنسيق هذا المشروع.
+writing-remove-question = أتزيل { $name } من Ibis؟ يبقى ملف قائمة مراجعه في مكانه.
+writing-remembered = حُفظ لـ { $name }.
+citations-default = التنسيق الافتراضي
+citations-default-description = يُستخدم في معالجات النصوص والبريد والمتصفحات حين لا يكون للتطبيق تنسيق محفوظ.
+citations-recent = الاستشهادات الأخيرة
+citations-recent-description = يعرض ما استشهدت به مؤخرًا في كل تطبيق. إيقافه ينساها.
+citations-recent-words = السجل الأخيرة المستشهد به هنا انسَ الخصوصية history recents forget privacy
+citations-editor = استشهد من محررك
+citations-editor-line = يتيح لمحرر مُعدّ فتح Ibis واستلام الاستشهاد الذي تختاره.
+citations-editor-description = يتيح لمحرر على هذا الحاسوب فتح المنتقي واستلام الاستشهاد الذي تختاره، عبر خاصية Cite as You Write في Better BibTeX. لا تستطيع صفحات الويب استخدامه، ولا يغادر شيء هذا الحاسوب.
+citations-editor-words = محرر منفذ عنوان cayw cite as you write vs code vscode better bibtex zotero endpoint port url editor
+citations-editor-address = العنوان لمحررك
+citations-editor-address-description = الصق هذا في إعداد عنوان Cite as You Write في المحرر. يستطيع أي شخص يملكه فتح المنتقي على هذا الحاسوب؛ وإيقافه ثم تشغيله ينشئ عنوانًا جديدًا.
+citations-editor-copy = انسخ العنوان
+citations-editor-copied = نُسخ
+citations-editor-port-in-use = تعذّر على Ibis فتح منفذ المحرر، لذا المفتاح معطّل.
+citations-editor-bad-setting = لا يمكن استخدام نقطة النهاية المحفوظة. أوقفها ثم شغّلها لإنشاء عنوان جديد.
+citations-editor-unavailable = عنوان المحرر غير متاح. جرّب فتح Ibis مجددًا.
+citations-editor-not-saved = تعذّر تغيير نقطة النهاية. حاول مجددًا.
+citations-key-formats = مفاتيح الاستشهاد
+citations-style-formats = أنماط الاستشهاد
+citations-filter-formats = صفِّ التنسيقات
+citations-documents = في Word وLibreOffice والمستندات الأخرى
+citations-keys = في LaTeX وMarkdown وObsidian
+citations-keys-description = يُستخدم حيث تكتب مفاتيح الاستشهاد، وفي التطبيقات التي لا يعرفها Ibis.
+citations-apps = التنسيقات المحفوظة للتطبيقات
+citations-forget = انسَ
+citations-writings = المشاريع
+citations-unlisted = تنسيق مخصّص
+intent-open-ibis = افتح Ibis
+intent-open-picker = افتح منتقي Ibis
+intent-open-picker-summary = افتح Ibis باحثًا عن { $query }
+intent-control-about = ابحث في مكتبتك واستشهد بمرجع.
+intent-search-references = ابحث في المراجع
+intent-search-references-summary = ابحث في المراجع عن { $query }
+intent-cite = استشهد بالمراجع
+intent-cite-summary = استشهد بـ { $references } بتنسيق { $format }
+intent-cite-rich-text = استشهد بالمراجع كنص منسّق
+intent-cite-rich-text-short = استشهد كنص منسّق
+intent-cite-rich-text-summary = استشهد بـ { $references } كنص منسّق بتنسيق { $format }
+intent-bibliography = قائمة مراجع لمراجع
+intent-bibliography-summary = أنشئ قائمة مراجع لـ { $references } بنمط { $style }
+intent-document-bibliography = قائمة مراجع لمستند
+intent-document-bibliography-summary = أنشئ قائمة مراجع لـ { $document } بنمط { $style }
+intent-look-up = ابحث عن DOI أو معرّف arXiv أو ISBN
+intent-look-up-short = ابحث عن معرّف
+intent-look-up-summary = ابحث عن { $identifier }
+intent-add-to-library = أضف إلى المكتبة
+intent-add-to-library-about = راجع مدخل BibTeX واحدًا أو معرّفًا في Ibis قبل إضافته.
+intent-add-to-library-summary = أضف { $reference } إلى المكتبة
+intent-check-document = تحقّق من المستند
+intent-check-document-summary = تحقّق من الاستشهادات في { $document }
+intent-check-citations = تحقّق من الاستشهادات
+intent-check-citations-summary = تحقّق من الاستشهادات في { $text }
+intent-copy-mcp-setup = انسخ إعداد MCP
+intent-copy-mcp-setup-summary = انسخ إعداد MCP لـ { $app }
+intent-search = البحث
+intent-references = المراجع
+intent-format = التنسيق
+intent-style = النمط
+intent-document = المستند
+intent-identifier = المعرّف
+intent-entry-or-identifier = مدخل BibTeX أو معرّف
+intent-text = النص
+intent-ai-app = تطبيق الذكاء الاصطناعي
+intent-reference = المرجع
+intent-title = العنوان
+intent-citation-format = تنسيق الاستشهاد
+intent-bibliography-style = نمط قائمة المراجع
+intent-phrase-cite = استشهد بالمراجع باستخدام { $applicationName }
+intent-phrase-cite-rich-text = استشهد كنص منسّق باستخدام { $applicationName }
+intent-phrase-bibliography = أنشئ قائمة مراجع باستخدام { $applicationName }
+intent-phrase-document-bibliography = أنشئ قائمة مراجع لمستند باستخدام { $applicationName }
+intent-phrase-look-up = ابحث عن معرّف باستخدام { $applicationName }
+intent-phrase-add = أضف مرجعًا إلى { $applicationName }
+intent-phrase-check = تحقّق من مستند باستخدام { $applicationName }
+intent-phrase-mcp = انسخ إعداد MCP لـ { $applicationName }
+# Keys named by a word, as the system's own menus and keyboards write them.
+key-enter = Enter
+key-escape = Esc
+key-home = Home
+key-end = End
+key-tab = Tab
+key-space = مسافة
+key-backspace = Backspace
+key-delete = Delete
+key-plus = زائد
+key-minus = ناقص
+key-ctrl = Ctrl
+key-alt = Alt
+key-shift = Shift
+key-super = Super
+key-click = نقرة
+# After the keys held while clicking: ⌘-click, Ctrl+click.
+key-click-held = نقرة
+key-source-bibtex = ملف BibTeX
+key-source-csl-json = ملف CSL-JSON
+key-source-zotero = حقل مفتاح الاستشهاد في Zotero
+key-source-zotero-extra = حقل Extra في Zotero
+key-source-better-bibtex = Better BibTeX
+key-move-left = انقل يسارًا
+key-move-right = انقل يمينًا
+key-edit-citation = اعرض تفاصيل الاستشهاد
+key-go-to-citation = انتقل إلى الاستشهاد
+key-title = اختصارات لوحة المفاتيح
+key-close = أغلق
+key-footer = المفاتيح
+key-copy = انسخ
+key-copy-as = انسخ بتنسيق { $format }
+key-copy-several-as =
+    { $count ->
+        [zero] انسخ بتنسيق { $format }
+        [one] انسخ واحدًا بتنسيق { $format }
+        [two] انسخ اثنين بتنسيق { $format }
+        [few] انسخ { $count } بتنسيق { $format }
+        [many] انسخ { $count } بتنسيق { $format }
+       *[other] انسخ { $count } بتنسيق { $format }
+    }
+key-add-to-citation = أضف إلى الاستشهاد
+key-remove-from-citation = أزل من الاستشهاد
+key-close-menu = أغلق القائمة
+key-clear-search = امسح البحث
+key-hide = أخفِ Ibis
+key-copy-entries =
+    { $count ->
+        [zero] انسخ مدخلات { $style }
+        [one] انسخ مدخل { $style }
+        [two] انسخ مدخلَي { $style }
+        [few] انسخ { $count } مدخلات { $style }
+        [many] انسخ { $count } مدخلًا { $style }
+       *[other] انسخ { $count } مدخل { $style }
+    }
+# Quiet feedback, counted on this device only.
+delight-ibis = Ibis
+delight-tip = يُبقي { $keys } برنامج Ibis مفتوحًا بين الاستشهادات.
+delight-library100 = 100 مرجع. بداية جيدة.
+delight-library1000 = 1000 مرجع. مكتبة متينة.
+delight-library10000 = 10000 مرجع. مكتبة لافتة.
+delight-empty = اختر مرجعًا للصقه.
+delight-loading = ما زالت مكتبتك تُفتح.
+delight-no-library = افتح مكتبة للصق مرجع.
+delight-zoom = { $percent }٪
+delight-citation = { $count ->
+    [1] أول استشهاد
+   *[other] الاستشهاد رقم { NUMBER($count) }
+    }
+delight-anniversary = عام مع Ibis اليوم.
+delight-about-words = أبو منجل الإصدار حول تحوت ibis version about thoth
+delight-name = سُمّي على اسم الطائر الذي ربطه المصريون القدماء بتحوت، إله الكتابة وحافظ السجلات.
+delight-fact-touch = يجد أبو منجل الأبيض طعامه باللمس وهو يسبر الطين.
+delight-fact-scarlet = يكتسب أبو منجل القرمزي لونه من أصباغ المحار الذي يأكله.
+delight-fact-mummies = حنّط المصريون القدماء طيور أبي منجل قرابين لتحوت.
+delight-fact-national = أبو منجل القرمزي طائر وطني لترينيداد وتوباغو.
+delight-fact-flight = يتناوب أبو منجل الأصلع الشمالي على قيادة تشكيله على هيئة حرف V.
+
 ## Menus, notices and errors
 
 -library-formats = BibTeX أو BibLaTeX أو CSL-JSON أو RIS أو CSV أو EndNote XML
