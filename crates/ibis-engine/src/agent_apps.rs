@@ -380,6 +380,25 @@ pub fn executable(path: &Path) -> bool {
     }
 }
 
+/// The app bundle a command runs from, such as `/Applications/Ibis.app`.
+fn app_bundle(path: &Path) -> Option<PathBuf> {
+    path.ancestors()
+        .find(|part| part.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("app")))
+        .map(|bundle| fs::canonicalize(bundle).unwrap_or_else(|_| bundle.to_path_buf()))
+}
+
+/// A command inside another copy of the app, such as an old `Ibis Nightly.app`
+/// left behind after a rename: Repair points it at the app running now.
+fn other_app(path: &Path, home: &Home) -> bool {
+    let Some(IbisCommand::Installed(current)) = &home.ibis else {
+        return false;
+    };
+    match (app_bundle(path), app_bundle(current)) {
+        (Some(entry), Some(running)) => entry != running,
+        _ => false,
+    }
+}
+
 /// What an app has for `ibis` now.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 enum Found {
@@ -570,7 +589,7 @@ fn state(client: &Client, home: &Home) -> Found {
                 Some(IbisCommand::Packaged(alias)) => command != Some(alias.as_path()),
                 _ => command.is_none_or(|path| {
                     if path.is_absolute() {
-                        !durable(path) || !executable(path)
+                        !durable(path) || !executable(path) || other_app(path, home)
                     } else {
                         client.needs_full_path()
                             || path != Path::new(COMMAND)
