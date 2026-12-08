@@ -424,11 +424,13 @@ fn seed_manuscripts(config: &Path, bytes: &[u8]) -> io::Result<()> {
         .map(|index| format!("demo-missing-{index}"))
         .find(|key| !used.contains(key.as_str()))
         .ok_or(io::ErrorKind::InvalidData)?;
-    let draft = crate::catalogue::say(
-        None,
+    // Files read plain text, without isolate marks.
+    let draft = crate::catalogue::text(
         "demo-check-manuscript",
+        None,
         &[("known", first), ("missing", &missing)],
-    );
+    )
+    .unwrap_or_default();
     std::fs::write(config.join(CHECK_DRAFT), draft)?;
     let citations = keys
         .iter()
@@ -436,7 +438,7 @@ fn seed_manuscripts(config: &Path, bytes: &[u8]) -> io::Result<()> {
         .map(|key| format!("@{key}"))
         .collect::<Vec<_>>()
         .join("; ");
-    let list = crate::catalogue::say(None, "demo-share-manuscript", &[("citations", &citations)]);
+    let list = crate::catalogue::text("demo-share-manuscript", None, &[("citations", &citations)]).unwrap_or_default();
     std::fs::write(config.join(READING_LIST), list)
 }
 

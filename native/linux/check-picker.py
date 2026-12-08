@@ -20,6 +20,11 @@ ROOT = Path(__file__).resolve().parents[2]
 CATALOGUE = dict(re.findall(r"^([a-z][a-z0-9-]*) = (.+)$", (ROOT / "locales/en-US.ftl").read_text(), re.M))
 
 
+def plain(name):
+    # Interface text isolates names in U+2068 and U+2069 (decision 0080).
+    return name.replace("\u2068", "").replace("\u2069", "")
+
+
 def say(message, **args):
     return re.sub(r"\{ \$(\w+) \}", lambda match: args[match[1]], CATALOGUE[message])
 
@@ -48,7 +53,7 @@ def walk(node):
 
 
 def named(root, name, role=None):
-    return next((node for node in walk(root) if node.name == name and (role is None or node.getRole() == role)), None)
+    return next((node for node in walk(root) if plain(node.name) == name and (role is None or node.getRole() == role)), None)
 
 
 def selected(root, title):
@@ -59,7 +64,7 @@ def result_rows(root, titles):
     for row in walk(root):
         if row.getRole() == pyatspi.ROLE_LIST_ITEM:
             for title in titles:
-                if row.name == title or row.name.startswith(f"{title} "):
+                if plain(row.name) == title or plain(row.name).startswith(f"{title} "):
                     yield title, row
 
 
@@ -180,7 +185,7 @@ def exercise(binary, fixture, drive, close_key, restart=False):
                     output("xdotool", "windowactivate", "--sync", window)
                     def focused_frame():
                         for candidate in walk(desktop):
-                            if candidate.name == "Ibis" and candidate.getRole() == pyatspi.ROLE_FRAME:
+                            if plain(candidate.name) == "Ibis" and candidate.getRole() == pyatspi.ROLE_FRAME:
                                 entry = named(candidate, say("picker-search-label"))
                                 if entry and entry.getState().contains(pyatspi.STATE_FOCUSED):
                                     return candidate
@@ -269,17 +274,17 @@ def open_format_control(control):
             return
         key(step)
         time.sleep(0.05)
-    raise AssertionError(f"Tab did not reach {control.name}")
+    raise AssertionError(f"Tab did not reach {plain(control.name)}")
 
 
 def format_choice(frame, name):
     return next((node for node in walk(frame)
-                 if node.name == name and node.getState().contains(pyatspi.STATE_FOCUSABLE)), None)
+                 if plain(node.name) == name and node.getState().contains(pyatspi.STATE_FOCUSABLE)), None)
 
 
 def format_focused(frame, name):
     # A format can show twice: among the suggested or recent ones, and in the whole list.
-    return any(node.name == name and node.getState().contains(pyatspi.STATE_FOCUSED) for node in walk(frame))
+    return any(plain(node.name) == name and node.getState().contains(pyatspi.STATE_FOCUSED) for node in walk(frame))
 
 
 def select_maps(frame):
@@ -342,7 +347,7 @@ def format_once(frame, citation, reopen, search_label, key_formats, unbracketed)
 def click(root, label):
     def action():
         for node in walk(root):
-            if (node.name == label
+            if (plain(node.name) == label
                     and node.getState().contains(pyatspi.STATE_SHOWING)
                     and node.getState().contains(pyatspi.STATE_SENSITIVE)):
                 try:
@@ -366,7 +371,7 @@ def details_and_headings(frame, _citation, _reopen):
     wait(lambda: named(frame, say("picker-best-matches"), pyatspi.ROLE_HEADING), "the section heading was not exposed")
     assert not named(frame, say("picker-best-matches"), pyatspi.ROLE_LIST_ITEM)
     key("ctrl+l")
-    wait(lambda: any(node.name == say("locator-page") and node.getState().contains(pyatspi.STATE_FOCUSED)
+    wait(lambda: any(plain(node.name) == say("locator-page") and node.getState().contains(pyatspi.STATE_FOCUSED)
                      for node in walk(frame)),
          "Edit Page or Locator did not focus the locator")
     type_text("417")
@@ -376,7 +381,7 @@ def details_and_headings(frame, _citation, _reopen):
     type_text("emphasis added")
     key("Return")
     wait(lambda: search.getState().contains(pyatspi.STATE_FOCUSED), "Return in details did not return to Search")
-    wait(lambda: any("417" in node.name and "emphasis added" in node.name and "see" in node.name for node in walk(frame)),
+    wait(lambda: any("417" in plain(node.name) and "emphasis added" in plain(node.name) and "see" in plain(node.name) for node in walk(frame)),
          "the citation preview did not incorporate locator, before and after")
     key("shift+Return")
     wait(lambda: search.queryText().getText(0, -1) == "", "adding the first reference did not clear Search")
@@ -385,22 +390,22 @@ def details_and_headings(frame, _citation, _reopen):
     key("shift+Return")
     wait(lambda: search.queryText().getText(0, -1) == "", "adding the second reference did not clear Search")
     preview = wait(lambda: next((node for node in walk(frame)
-                                 if node.getRole() == pyatspi.ROLE_PUSH_BUTTON and "417" in node.name), None),
+                                 if node.getRole() == pyatspi.ROLE_PUSH_BUTTON and "417" in plain(node.name)), None),
                    "the reference group preview was not shown")
     assert preview.queryAction().doAction(0)
     click(frame, "Maps of islands that drift")
     click(frame, say("picker-native-move-earlier"))
-    wait(lambda: any("417" in node.name and node.name.find("Reed") >= 0
-                     and node.name.find("Reed") < node.name.find("417") for node in walk(frame)),
+    wait(lambda: any("417" in plain(node.name) and plain(node.name).find("Reed") >= 0
+                     and plain(node.name).find("Reed") < plain(node.name).find("417") for node in walk(frame)),
          "the reference could not be moved earlier")
     preview = wait(lambda: next((node for node in walk(frame)
-                                 if node.getRole() == pyatspi.ROLE_PUSH_BUTTON and "417" in node.name), None),
+                                 if node.getRole() == pyatspi.ROLE_PUSH_BUTTON and "417" in plain(node.name)), None),
                    "the reordered preview was not shown")
     assert preview.queryAction().doAction(0)
     click(frame, "Maps of islands that drift")
     click(frame, say("key-remove-from-citation"))
-    wait(lambda: any(node.getRole() == pyatspi.ROLE_PUSH_BUTTON and "417" in node.name
-                     and "Reed" not in node.name for node in walk(frame)),
+    wait(lambda: any(node.getRole() == pyatspi.ROLE_PUSH_BUTTON and "417" in plain(node.name)
+                     and "Reed" not in plain(node.name) for node in walk(frame)),
          "removing the reference did not update the preview")
     print("GTK exposed a heading and applied page, before, after, Shift+Return, ordering and removal.")
 
@@ -451,12 +456,12 @@ def resume_draft(binary):
                 try:
                     frame = frame_for(app)
                     # The engine shows a resumed draft by its tokens, with no notice of its own.
-                    wait(lambda: any("417" in node.name for node in walk(frame)),
+                    wait(lambda: any("417" in plain(node.name) for node in walk(frame)),
                          "opening a new picker did not restore the draft and locator")
                     type_text(">start over")
                     wait(lambda: selected(frame, say("picker-native-start-over")), "Start Over was not selected in the palette")
                     key("Return")
-                    wait(lambda: not any("417" in node.name for node in walk(frame)),
+                    wait(lambda: not any("417" in plain(node.name) for node in walk(frame)),
                          "Start Over did not clear the draft")
                 finally:
                     app_action("quit")
@@ -500,7 +505,7 @@ def first_run(binary, zotero=False):
                 type_text("shannon")
                 wait(lambda: named(frame, say("picker-native-practice-confirm")), "practice did not offer completion")
                 key("Return")
-                wait(lambda: any(node.name.startswith(say("picker-native-practice-result")) for node in walk(frame)),
+                wait(lambda: any(plain(node.name).startswith(say("picker-native-practice-result")) for node in walk(frame)),
                      "practice did not show its in-app result")
                 assert clipboard() == before, "practice changed the clipboard"
                 print("Welcome opened the picker and sample practice completed in-app without changing the clipboard.")
@@ -550,7 +555,7 @@ def x11_paste(binary):
                 sidebar = wait(lambda: named(settings, say("shortcuts-command-settings"), pyatspi.ROLE_LIST),
                                "the Settings sidebar was missing")
                 citing = [index for index in range(sidebar.childCount)
-                          if sidebar.getChildAtIndex(index).name == say("settings-citing")]
+                          if plain(sidebar.getChildAtIndex(index).name) == say("settings-citing")]
                 assert citing and sidebar.querySelection().selectChild(citing[0]), "Citing could not be selected"
                 click(settings, say("general-paste-label"))
                 wait(lambda: any('"paste": true' in config.read_text()
@@ -608,7 +613,7 @@ def x11_paste(binary):
                 open_format_control(wait(lambda: named(frame, "Format, APA"), "the format button is absent"))
                 group = say("picker-share-formats")
                 wait(lambda: named(frame, group), "the Share references group is missing")
-                labels = [node.name for node in walk(frame)]
+                labels = [plain(node.name) for node in walk(frame)]
                 assert labels.index(say("picker-formatted-styles")) < labels.index(group) < labels.index("BibTeX")
                 open_format_control(wait(lambda: format_choice(frame, "BibTeX"), "BibTeX is absent"))
                 wait(lambda: named(frame, say("picker-native-copy-references"), pyatspi.ROLE_PUSH_BUTTON),

@@ -16,7 +16,7 @@ const LANGUAGES = {};
 // Each language's words, every one in English where a translation lacks it.
 const WORDS = {
   "en-US": {
-    "addTo": "Add to {library}",
+    "addTo": "Add to \u2068{library}\u2069",
     "addWhere": "Ibis: to add a reference, name a .bib file under Library files, or turn on Zotero, in this plugin’s settings.",
     "after": "After",
     "afterExample": "emphasis added",
@@ -28,7 +28,7 @@ const WORDS = {
     "before": "Before",
     "beforeExample": "see",
     "cancel": "Cancel",
-    "chip": "{title}. Click to change its page or wording.",
+    "chip": "\u2068{title}\u2069. Click to change its page or wording.",
     "chosen": "chosen",
     "citations": "Citations",
     "citedCount": {
@@ -45,7 +45,7 @@ const WORDS = {
       },
       "rules": "en-US"
     },
-    "citedInNone": "No note in this vault cites {key} yet.",
+    "citedInNone": "No note in this vault cites \u2068{key}\u2069 yet.",
     "citesNothing": "Ibis: this note cites nothing in your libraries yet.",
     "citesNothingYet": "This note cites nothing yet.",
     "command": "ibis command",
@@ -54,17 +54,17 @@ const WORDS = {
     "editCitation": "Edit citation",
     "editCitationAtCursor": "Edit citation at cursor",
     "editPlaceholder": "Add a reference, or press Enter to update the citation",
-    "failed": "Ibis: {reason}",
+    "failed": "Ibis: \u2068{reason}\u2069",
     "folder": "Folder",
     "folderAbout": "Where Open reference note keeps one note for each reference, named by its citation key.",
-    "folderNotNote": "Ibis: {path} is a folder, not a note.",
+    "folderNotNote": "Ibis: \u2068{path}\u2069 is a folder, not a note.",
     "inThisNote": "in this note",
     "insertCitation": "Insert citation",
     "insertList": "Insert reference list",
     "insertListText": "Insert reference list as text",
     "insertLiveList": "Insert live reference list",
-    "insertRow": "Insert {citation}",
-    "inserts": "Inserts {citation}",
+    "insertRow": "Insert \u2068{citation}\u2069",
+    "inserts": "Inserts \u2068{citation}\u2069",
     "keyAdd": "add another",
     "keyCancel": "cancel",
     "keyInsert": "insert",
@@ -74,7 +74,7 @@ const WORDS = {
     "libraryFiles": "Library files",
     "libraryFilesAbout": "A .bib, CSL-JSON or RIS file to search, one path per line. Leave empty to use the libraries chosen in the Ibis app.",
     "listCopied": "Ibis: reference list copied.",
-    "lookUp": "Look up {id} online",
+    "lookUp": "Look up \u2068{id}\u2069 online",
     "lookUpAbout": "Not in your libraries. Ibis shows the entry before adding it.",
     "missing": "Not in your libraries.",
     "missingCount": {
@@ -85,25 +85,25 @@ const WORDS = {
       "rules": "en-US"
     },
     "missingDetails": "Ibis: this result is missing citation details. Search again.",
-    "missingKeys": "Not in your libraries: {keys}.",
+    "missingKeys": "Not in your libraries: \u2068{keys}\u2069.",
     "narrative": "Author in the sentence",
     "noCitation": "Ibis: no citation for this reference",
     "noKey": "no citation key",
     "noKeyToCite": "Ibis: this reference has no citation key to cite with.",
     "noKeyToName": "Ibis: this reference has no citation key to name its note.",
     "noMatches": "No matching references",
-    "noNoteAt": "Ibis: no note at {path}.",
-    "noNoteNamed": "No note named {links}.",
-    "notInLibraries": "Ibis: {key} is not in your libraries.",
-    "notInLibrariesToEdit": "Ibis: {key} is not in your libraries, so this citation cannot be edited here.",
+    "noNoteAt": "Ibis: no note at \u2068{path}\u2069.",
+    "noNoteNamed": "No note named \u2068{links}\u2069.",
+    "notInLibraries": "Ibis: \u2068{key}\u2069 is not in your libraries.",
+    "notInLibrariesToEdit": "Ibis: \u2068{key}\u2069 is not in your libraries, so this citation cannot be edited here.",
     "notInstalled": "Ibis: the ibis command was not found. Install Ibis from ibiscite.org, or set the command’s path in this plugin’s settings.",
     "noteChanged": "Ibis: the note changed while citing, so nothing was inserted. Try again.",
     "noteLink": "note",
-    "noteUnreadable": "Ibis could not read this note’s citations: {reason}",
+    "noteUnreadable": "Ibis could not read this note’s citations: \u2068{reason}\u2069",
     "onlineOff": "Ibis: looking up references online is off. Turn on Online actions in Ibis › Settings › Permissions, then try again.",
     "openANote": "Open a note to see what it cites.",
     "openBase": "Open base",
-    "openNoteFor": "Open note for {key}",
+    "openNoteFor": "Open note for \u2068{key}\u2069",
     "openNotePlaceholder": "Open the note for a reference: search by author, title, year or key",
     "openReferenceNote": "Open reference note",
     "openReferencesBase": "Open references base",
@@ -113,14 +113,14 @@ const WORDS = {
     "partlyRead": "The note is longer than Ibis reads at once; later citations are not listed.",
     "putCursor": "Ibis: put the cursor in a citation such as [@key, p. 4] to edit it.",
     "quoteFromPdf": "Quote from a reference’s PDF",
-    "quoteNoPdf": "Ibis: {key} has no PDF whose text Ibis can read.",
-    "quotePage": "p. {page}",
+    "quoteNoPdf": "Ibis: \u2068{key}\u2069 has no PDF whose text Ibis can read.",
+    "quotePage": "p. \u2068{page}\u2069",
     "quotePageUnknown": "Ibis: this PDF does not say which printed page the quotation is on, so the citation names none. Add the page by hand.",
-    "quotePdfPage": "PDF page {page}",
-    "quotePlaceholder": "Type words from {key}’s PDF",
+    "quotePdfPage": "PDF page \u2068{page}\u2069",
+    "quotePlaceholder": "Type words from \u2068{key}\u2069’s PDF",
     "quoteReferencePlaceholder": "Search for the reference to quote",
     "quoteTypeWords": "Type three or more letters of the words to quote",
-    "quoted": "“{quote}”",
+    "quoted": "“\u2068{quote}\u2069”",
     "recent": "recent",
     "referenceNotes": "Reference notes",
     "referencesBase": "References base",
@@ -137,19 +137,19 @@ const WORDS = {
     "suggestAbout": "Typing the trigger in a note lists matching references, most cited lately first; Enter writes @ and the citation key. Choose [@ or @@ if another plugin also answers @.",
     "suppress": "Leave out the author",
     "template": "Template",
-    "templateAbout": "A note in this vault to start each reference note from, using any of {fields}. Leave empty for Ibis’s own.",
-    "templateNotFound": "Ibis: the template {path} was not found.",
+    "templateAbout": "A note in this vault to start each reference note from, using any of \u2068{fields}\u2069. Leave empty for Ibis’s own.",
+    "templateNotFound": "Ibis: the template \u2068{path}\u2069 was not found.",
     "tooLong": "This note is longer than the panel reads at once (64 KB), so its citations are not listed.",
     "triggerBrackets": "[@ inside brackets",
     "typeToSearch": "Type to search your references",
     "untitled": "Untitled",
     "updateIbis": "Ibis: this needs a newer ibis command. Update Ibis, then try again.",
-    "updateRow": "Update to {citation}",
-    "updates": "Updates to {citation}",
+    "updateRow": "Update to \u2068{citation}\u2069",
+    "updates": "Updates to \u2068{citation}\u2069",
     "view": "References",
     "writtenInFull": "Written out in full.",
     "zoteroAbout": "Also search the local Zotero library, open or closed.",
-    "zoteroFailed": "Ibis: Zotero could not open {key}."
+    "zoteroFailed": "Ibis: Zotero could not open \u2068{key}\u2069."
   }
 };
 // End of generated words.
@@ -166,6 +166,11 @@ function word(name, values = {}) {
   const chosen = WORDS_HERE[name];
   const text = typeof chosen === "string" ? chosen : chosen.forms[new Intl.PluralRules(chosen.rules).select(values.count)] ?? chosen.forms.other;
   return text.replace(/\{(\w+)\}/g, (whole, key) => (key in values ? String(values[key]) : whole));
+}
+
+/** A word written into a note, without the marks that isolate its values on screen (decision 0080). */
+function noteWord(name, values = {}) {
+  return word(name, values).replace(/[\u2068\u2069]/g, "");
 }
 
 // Obsidian started from the Dock or Start menu may not see the PATH a terminal
@@ -2219,7 +2224,7 @@ class QuoteModal extends SuggestModal {
       const quoted = await this.plugin.engine.call("quote", request);
       const page = quoted.cite_page;
       const citation = await cite(this.plugin, [{ ...this.item, locator: page ? { term: "page", value: page } : undefined }]);
-      const text = `${word("quoted", { quote: quoted.quote })} ${citation}`;
+      const text = `${noteWord("quoted", { quote: quoted.quote })} ${citation}`;
       this.editor.replaceRange(text, this.at);
       this.editor.setCursor?.({ line: this.at.line, ch: this.at.ch + text.length });
       if (!page) new Notice(word("quotePageUnknown"));
