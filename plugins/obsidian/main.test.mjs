@@ -580,6 +580,19 @@ test("other plugins search, cite and list through api.v1", { skip: !process.env.
   assert.ok(Object.isFrozen(ibis));
 });
 
+test("a library file that is gone is left out with one notice; with none left, searching says why", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
+  const gone = join(tmpdir(), "ibis-gone-library.bib");
+  notices.length = 0;
+  const { opened, plugin } = await modal({ file: `${gone}\n${references}` });
+  const [found] = await opened.getSuggestions("synthetic signals");
+  assert.equal(found.key, "taylor2026");
+  await opened.getSuggestions("synthetic");
+  assert.equal(notices.filter((text) => text.includes(gone)).length, 1);
+  plugin.settings.file = gone;
+  plugin.engine.stop();
+  await assert.rejects(plugin.api.v1.search("synthetic"), (error) => error.message.startsWith(`No library file was found: ${gone}.`));
+});
+
 test("edit citation is offered only with the cursor in a citation", () => {
   const { onCitation } = IbisPlugin;
   const line = "See [see @vale2024, p. 4] and @fen2023. A [link] and [x] @y.";

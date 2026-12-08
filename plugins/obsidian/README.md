@@ -66,7 +66,9 @@ prints it in this note: `(Vale, 2024a, p. 12)`, `[3]`, or a note's number in a
 footnote style. Numbers, year letters and later short forms come from the
 whole note, as a finished document would have them, and the panel's list
 agrees. The source shows when the cursor enters a citation, and on hover. A
-citation whose reference is in no library is underlined in red. A note's own
+citation whose reference is in no library is underlined in red. One the style
+cannot write, such as a record whose author list ends in "and others", keeps
+its source, underlined in amber, and its tooltip says why. A note's own
 `csl` and `lang` properties, as Pandoc reads them (`csl: ieee.csl`,
 `lang: en-GB`), choose its style and language. This needs an `ibis` command
 newer than 0.3.13; with an older one, citations show as written.
@@ -144,8 +146,10 @@ Settings › Community plugins.
 
 ## Settings
 
-- **Library files:** a `.bib`, CSL-JSON or RIS file per line. Empty means the
-  libraries chosen in the Ibis app.
+- **Library files:** a `.bib`, CSL-JSON or RIS file per line, as a full path,
+  from `~/`, or in the vault (`References/library.bib`). Empty means the
+  libraries chosen in the Ibis app. A file that is not there is left out, and
+  a notice names it.
 - **Zotero:** also search the local Zotero library, open or closed.
 - **Suggest references as you type:** the trigger, `@`, `[@` or `@@`, and a
   switch to turn suggestions off.
