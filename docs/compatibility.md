@@ -200,7 +200,7 @@ text means; it is not certification of every writing app.
 | Markdown, Quarto, R Markdown (RStudio, Positron), Obsidian | Pandoc keys | Matching bibliography when building the document, or the [Ibis filter](#pandoc-quarto-and-obsidian). |
 | LaTeX (TeXShop, TeXstudio, Texifier), Overleaf | BibLaTeX, Natbib or LaTeX keys | Matching project `.bib`. |
 | Typst | Typst keys | Matching bibliography. |
-| Google Docs, Pages, email | Formatted text | Paste into the document or message. |
+| Google Docs, Pages, Notion, email | Formatted text | Paste into the document or message. |
 | Zotero RTF/ODF Scan add-on | `scannable-cite` markers | References read from Zotero; the separate RTF/ODF Scan add-on, not Zotero's built-in RTF Scan, reads these five-field markers. Not yet qualified end to end. |
 
 The Before and After fields preserve literal `<` and `>` in LaTeX citation notes.

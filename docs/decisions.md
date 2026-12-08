@@ -65,3 +65,4 @@ Read the record for the decision and its rationale. The linked guides own curren
 - [0076 Parallel lanes over one engine, thin clients everywhere](decisions/0076-lanes-and-thin-clients.md)
 - [0077 Ibis serves the Word add-in on localhost](decisions/0077-word-localhost.md)
 - [0078 Reference additions use open metadata providers](decisions/0078-reference-addition-providers.md)
+- [0079 Work with established tools, and never change them](decisions/0079-established-tools.md)
