@@ -376,9 +376,12 @@ test("typing @ suggests references and writes the key", { skip: !process.env.IBI
   const [found] = await suggest.getSuggestions(context);
   assert.equal(found.key, "taylor2026");
   let value = "See [-@synt";
-  suggest.context = { ...context, editor: { replaceRange(text, from, to) { value = value.slice(0, from.ch) + text + value.slice(to.ch); }, setCursor() {} } };
+  suggest.context = { ...context, editor: { replaceRange(text, from, to) { value = value.slice(0, from.ch) + text + value.slice(to.ch); }, setCursor() {}, getLine() { return value; } } };
   suggest.selectSuggestion(found);
   assert.equal(value, "See [-@taylor2026");
+  // The key just chosen does not open the list again; typing on does.
+  assert.equal(suggest.onTrigger({ line: 0, ch: 17 }, line(value)), null);
+  assert.ok(suggest.onTrigger({ line: 0, ch: 18 }, line(`${value}x`)));
   assert.deepEqual(Object.keys(plugin.picks), ["taylor2026"]);
   assert.equal(plugin.app.local["ibis-picks"].taylor2026.count, 1);
   const lately = await suggest.getSuggestions(suggest.onTrigger({ line: 0, ch: 1 }, line("@")));
@@ -472,11 +475,11 @@ test("Markdown keeps a reference's own asterisks and brackets as text", () => {
 
 test("a reference note's front matter is typed for Bases; its text keeps the library's", () => {
   const { fill, fields, noteName } = IbisPlugin;
-  const csl = { title: "Tides: a \"study\"", author: [{ given: "Mira", family: "Vale" }, { literal: "Harbour Board" }], issued: { "date-parts": [[2026]] }, DOI: "10.5555/x", "container-title": "Coastal Notes", type: "article-journal" };
+  const csl = { title: "Tides: a \"study\"", author: [{ given: "Mira", family: "Vale" }, { given: "Jan", "non-dropping-particle": "van den", family: "Berg" }, { literal: "Harbour Board" }], issued: { "date-parts": [[2026]] }, DOI: "10.5555/x", "container-title": "Coastal Notes", type: "article-journal" };
   const values = fields("vale:2026/x", csl);
   const note = fill("---\ntitle: {{title}}\nauthors: {{authors}}\nyear: {{year}}\nvenue: {{venue}}\nurl: {{url}}\nadded: {{date}}\nkept: {{unknown}}\n---\n# {{title}}\n{{authors}} · {{year}} · {{doi}}\n", values);
   const today = new Date().toISOString().slice(0, 10);
-  assert.equal(note, `---\ntitle: "Tides: a \\"study\\""\nauthors: ["Mira Vale","Harbour Board"]\nyear: 2026\nvenue: "Coastal Notes"\nurl: \nadded: ${today}\nkept: {{unknown}}\n---\n# Tides: a "study"\nMira Vale, Harbour Board · 2026 · 10.5555/x\n`);
+  assert.equal(note, `---\ntitle: "Tides: a \\"study\\""\nauthors: ["Mira Vale","Jan van den Berg","Harbour Board"]\nyear: 2026\nvenue: "Coastal Notes"\nurl: \nadded: ${today}\nkept: {{unknown}}\n---\n# Tides: a "study"\nMira Vale, Jan van den Berg, Harbour Board · 2026 · 10.5555/x\n`);
   assert.equal(fill("No front matter: {{citekey}}", values), "No front matter: vale:2026/x");
   assert.equal(fields("x", { issued: { "date-parts": [["2031"]] } }).year, 2031);
   assert.equal(noteName("vale:2026/x#1"), "vale-2026-x-1");

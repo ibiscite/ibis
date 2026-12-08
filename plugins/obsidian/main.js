@@ -1144,6 +1144,10 @@ class KeySuggest extends EditorSuggest {
     const trigger = this.plugin.settings.trigger;
     const match = (trigger === "@@" ? /(^|[\s[;(-])@@([^\s@[\];,]*)$/u : /(^|[\s[;(-])@([^\s@[\];,]*)$/u).exec(before);
     if (!match || inCode(editor, cursor, before)) return null;
+    // A key just chosen is not asked about again while the cursor stays after it.
+    const chosen = this.chosen;
+    if (chosen && chosen.line === cursor.line && chosen.ch === cursor.ch && chosen.text === before) return null;
+    this.chosen = null;
     const at = match.index + match[1].length;
     // With [@, only a citation in square brackets starts suggestions.
     if (trigger === "[@" && !/\[[^\]]*$/u.test(before.slice(0, at))) return null;
@@ -1187,7 +1191,9 @@ class KeySuggest extends EditorSuggest {
     if (!context || !item.key) return;
     const text = `@${item.key}`;
     context.editor.replaceRange(text, context.start, context.end);
-    context.editor.setCursor({ line: context.start.line, ch: context.start.ch + text.length });
+    const end = { line: context.start.line, ch: context.start.ch + text.length };
+    context.editor.setCursor(end);
+    this.chosen = { ...end, text: context.editor.getLine(end.line).slice(0, end.ch) };
     remember(this.plugin, [item]).catch(() => {});
   }
 }
@@ -2106,7 +2112,7 @@ const TEMPLATE_FIELDS = ["citekey", "title", "authors", "year", "venue", "contai
 
 /** What a template may name, from a record's CSL. */
 function fields(key, csl) {
-  const people = (csl.author || csl.editor || []).map((name) => name.literal || [name.given, name.family].filter(Boolean).join(" ")).filter(Boolean);
+  const people = (csl.author || csl.editor || []).map((name) => name.literal || [name.given, name["dropping-particle"], name["non-dropping-particle"], name.family, name.suffix].filter(Boolean).join(" ")).filter(Boolean);
   const year = csl.issued && csl.issued["date-parts"] && csl.issued["date-parts"][0] && csl.issued["date-parts"][0][0];
   return {
     citekey: key,
