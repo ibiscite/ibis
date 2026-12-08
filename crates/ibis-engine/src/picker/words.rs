@@ -325,20 +325,21 @@ pub fn system_words(language: Language) -> BTreeMap<&'static str, BTreeMap<Strin
             .iter()
             .map(|(name, value)| (name.as_str(), value.as_str()))
             .collect();
+        // Plain text: macOS matches phrases and keys as they are written.
         let key = if variables.is_empty() {
             id.clone()
         } else {
-            crate::catalogue::say(Language::English, &id, &args)
+            crate::catalogue::text_in(Language::English, &id, None, &args).unwrap_or_else(|| id.clone())
         };
         let table = if id.starts_with("intent-phrase-") {
             "AppShortcuts"
         } else {
             "Localizable"
         };
-        tables
-            .entry(table)
-            .or_default()
-            .insert(key, crate::catalogue::say(language, &id, &args));
+        tables.entry(table).or_default().insert(
+            key,
+            crate::catalogue::text_in(language, &id, None, &args).unwrap_or_else(|| id.clone()),
+        );
     }
     tables
 }
@@ -639,15 +640,15 @@ mod tests {
             PluginWord::Counted {
                 rules: "en-US",
                 forms: BTreeMap::from([
-                    ("one", "Copied {count} work as {format}.".to_owned()),
-                    ("other", "Copied {count} works as {format}.".to_owned()),
+                    ("one", "Copied {count} work as \u{2068}{format}\u{2069}.".to_owned()),
+                    ("other", "Copied {count} works as \u{2068}{format}\u{2069}.".to_owned()),
                 ]),
             }
         );
         let PluginWord::Counted { forms, .. } = &words["cluesReady"] else {
             panic!("cluesReady is counted");
         };
-        assert_eq!(forms["other"], "{count} of {total} ready");
+        assert_eq!(forms["other"], "{count} of \u{2068}{total}\u{2069} ready");
     }
 
     #[test]
@@ -657,7 +658,10 @@ mod tests {
             words["noMatches"],
             PluginWord::Text("No matching references".to_owned())
         );
-        assert_eq!(words["openNoteFor"], PluginWord::Text("Open note for {key}".to_owned()));
+        assert_eq!(
+            words["openNoteFor"],
+            PluginWord::Text("Open note for \u{2068}{key}\u{2069}".to_owned())
+        );
         assert!(words.keys().all(|name| !name.contains('-')));
     }
 
@@ -669,7 +673,7 @@ mod tests {
         assert_eq!(pane.terms.len(), ibis_core::contract::LocatorTerm::ALL.len());
         assert_eq!(
             pane.words["lookUp"],
-            PluginWord::Text("Look Up {identifier}".to_owned())
+            PluginWord::Text("Look Up \u{2068}{identifier}\u{2069}".to_owned())
         );
     }
 }

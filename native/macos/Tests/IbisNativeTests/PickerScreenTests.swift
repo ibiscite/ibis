@@ -39,7 +39,7 @@ final class PickerScreenTests: XCTestCase {
         }
         XCTAssertNotNil(runs.first ?? nil)
         XCTAssertEqual(Set(runs).count, 1)
-        XCTAssertEqual(store.screen?.referenceList?.detail, "The 2 references you cited in Invented Writer since Ibis opened")
+        XCTAssertEqual(store.screen?.referenceList?.detail, "The 2 references you cited in \u{2068}Invented Writer\u{2069} since Ibis opened")
         XCTAssertEqual(store.title(.referenceList), "Copy Reference List")
         XCTAssertTrue(store.run(.referenceList))
         try await eventually { grants.count == 3 && !store.isDelivering }

@@ -85,11 +85,16 @@ the other languages.
    - GTK sets the default widget direction.
    - The Word pane sets `dir` on its page.
 
-   Interface text isolates each argument with Fluent's FSI and PDI marks, in
-   every language, because an Arabic title in a French sentence breaks
-   without them, just as a Latin title in an Arabic one does. Terminals,
-   agents and anything copied or pasted stay unmarked. Menus and VoiceOver
-   are checked with the marks before the first right-to-left language ships.
+   Interface text isolates each argument with the FSI and PDI marks
+   (U+2068, U+2069), in every language, because an Arabic title in a French
+   sentence breaks without them, just as a Latin title in an Arabic one
+   does. The engine marks an argument that has letters in it, unless the
+   message selects on it: numbers and the engine's own keys stay as they
+   are. `catalogue::say` and app-audience sentences are marked, and shell
+   and plugin tables mark their placeholders. Terminals, agents, files and
+   anything copied or pasted stay unmarked (`catalogue::text`). The Mac's
+   menus and windows show the marks as nothing. VoiceOver is checked with
+   them before the first right-to-left language ships.
 8. **Digits stay Latin and dates follow the interface language.** Numbers in
    interface text use Latin digits (`-u-nu-latn`), as citations, keys and
    pages do. Dates and relative times use the platform's formatter with the

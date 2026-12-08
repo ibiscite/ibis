@@ -153,6 +153,15 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
   };
 }
 
+/**
+ * The isolate marks around arguments (U+2068 and U+2069, decision 0080) as
+ * escapes, so a reader of generated source sees them.
+ */
+export function escapeIsolates(path, text) {
+  const escape = path.endsWith(".swift") ? (code) => `\\u{${code}}` : /\.(cs|js|mjs|json)$/.test(path) ? (code) => `\\u${code}` : null;
+  return escape ? text.replace(/[\u2068\u2069]/g, (mark) => escape(mark.codePointAt(0).toString(16))) : text;
+}
+
 /** Replace exactly one marked section, refusing missing or repeated markers. */
 function section(source, begin, end, content) {
   if (source.split(begin).length !== 2 || source.split(end).length !== 2 || source.indexOf(end) < source.indexOf(begin)) {
@@ -180,7 +189,8 @@ function run(check, target) {
     const files = target === "docs" ? {} : derived(folder, undefined, target);
     if (target !== "native") files[PARITY_PAGE] = renderLedger(readLedger());
     const stale = [];
-    for (const [path, text] of Object.entries(files)) {
+    for (const [path, made] of Object.entries(files)) {
+      const text = escapeIsolates(path, made);
       let current = null;
       try {
         current = readFileSync(join(root, path), "utf8");

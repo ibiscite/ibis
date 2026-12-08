@@ -1725,7 +1725,8 @@ fn shell_replies_are_captured_for_the_shells() {
     assert_eq!(tokens.len(), 2);
     assert_eq!(tokens[0]["label"], "Vale 2026");
     assert_eq!(tokens[0]["added"], true);
-    assert_eq!(tokens[1]["label"], "Fen & Oro 2024");
+    // Each name keeps its own direction in the label.
+    assert_eq!(tokens[1]["label"], "\u{2068}Fen\u{2069} & \u{2068}Oro\u{2069} 2024");
     assert_eq!(tokens[1]["added"], false);
     let preview = typed_reply["result"]["screen"]["preview"].clone();
     transcripts.push(("picker-act.type-more", typed));
@@ -2993,7 +2994,8 @@ fn a_private_picker_refuses_a_citation_from_an_edited_file() {
         let reloaded = engine.call("picker/open", open(true));
         assert_eq!(reloaded["state"]["screen"]["notice"]["kind"], "remark");
         // The remark names the library as people know it, without its extension.
-        let remark = reloaded["state"]["screen"]["notice"]["text"].as_str().unwrap();
+        let remark = ibis_engine::catalogue::unmarked(reloaded["state"]["screen"]["notice"]["text"].as_str().unwrap());
+        let remark = remark.as_str();
         assert!(
             remark.contains("Reloaded invented") && !remark.contains(filename),
             "{remark}"
