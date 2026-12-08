@@ -40,7 +40,7 @@ fn pdf_reader() -> Option<ibis_sources::pdf::PdfReader> {
 
 fn engine_with_pdf(pdf: Option<ibis_sources::pdf::PdfReader>) -> Result<Engine, EngineError> {
     let mut engine = Engine::new()?;
-    if let Ok((_, path)) = settings_backup::settings_file(false) {
+    if let Ok((_, path)) = settings_backup::settings_file() {
         engine = engine.with_online_settings(path);
     }
     if let Some(pdf) = pdf {
@@ -85,7 +85,6 @@ pub(super) enum Intent {
         library: Option<String>,
     },
     KeepFolder {
-        nightly: bool,
         folder: PathBuf,
         skip: BTreeSet<String>,
     },
@@ -102,11 +101,9 @@ pub(super) enum Intent {
         reason: Option<ErrorReason>,
     },
     Edit {
-        nightly: bool,
         edit: writings::Edit,
     },
     Restore {
-        nightly: bool,
         plan: Box<backup::Plan>,
     },
     StartMcp(McpOptions),
@@ -257,12 +254,10 @@ impl Host {
             editors: std::sync::OnceLock::new(),
             problems: ibis_engine::diagnostics::Problems::default(),
         };
-        for nightly in [false, true] {
-            if let Ok((_, path)) = settings_backup::profile_file(nightly)
-                && crate::bounded(move || path.is_file() || path.with_extension("json.bak").is_file()) == Some(true)
-            {
-                let _ = host.settings(nightly);
-            }
+        if let Ok((_, path)) = settings_backup::settings_file()
+            && crate::bounded(move || path.is_file() || path.with_extension("json.bak").is_file()) == Some(true)
+        {
+            let _ = host.settings();
         }
         Ok(host)
     }
@@ -296,8 +291,8 @@ impl Host {
         Ok(engine)
     }
 
-    fn settings(&self, nightly: bool) -> Result<Arc<Owner>, EngineError> {
-        let (_, path) = settings_backup::profile_file(nightly).map_err(|failure| EngineError::new(failure.code()))?;
+    fn settings(&self) -> Result<Arc<Owner>, EngineError> {
+        let (_, path) = settings_backup::settings_file().map_err(|failure| EngineError::new(failure.code()))?;
         Ok(self.settings_for(path, |owner| {
             let path = owner.path().to_path_buf();
             let clear = move |loaded: &ibis_engine::settings::Loaded| {
@@ -361,17 +356,17 @@ impl Host {
             | Intent::CiteKeys { .. }
             | Intent::CiteWriting { .. }
             | Intent::KeyAdvice { .. } => answer_here(engine, &intent, cancel),
-            Intent::KeepFolder { nightly, folder, skip } => {
+            Intent::KeepFolder { folder, skip } => {
                 let (_, settings) =
-                    settings_backup::profile_file(nightly).map_err(|failure| EngineError::new(failure.code()))?;
+                    settings_backup::settings_file().map_err(|failure| EngineError::new(failure.code()))?;
                 encode(keep_folder(engine, &settings, &folder, &skip, cancel))
             }
-            Intent::Edit { nightly, edit } => encode(
-                edit.save(self.settings(nightly)?.as_ref())
+            Intent::Edit { edit } => encode(
+                edit.save(self.settings()?.as_ref())
                     .map_err(writings::SaveProblem::from),
             ),
-            Intent::Restore { nightly, plan } => encode(
-                self.settings(nightly)?
+            Intent::Restore { plan } => encode(
+                self.settings()?
                     .restore(&plan)
                     .map_err(settings_backup::RestoreProblem::from),
             ),
@@ -642,7 +637,6 @@ impl<'a> Backend<'a> {
             Self::Local(engine) => keep_folder(engine, settings, folder, skip, cancel),
             Self::Remote(remote) => locked(remote).call(
                 &Intent::KeepFolder {
-                    nightly: settings_backup::is_nightly(settings),
                     folder: absolute(folder)?,
                     skip: skip.clone(),
                 },
@@ -709,17 +703,15 @@ impl<'a> Backend<'a> {
     }
 
     pub fn edit(&self, path: PathBuf, edit: writings::Edit) -> Result<Writing, Failure> {
-        let nightly = settings_backup::is_nightly(&path);
         match self {
             Self::Local(_) => edit.save(&Owner::open(path)).map_err(writings::failure),
             Self::Remote(remote) => locked(remote)
-                .call::<Result<Writing, writings::SaveProblem>>(&Intent::Edit { nightly, edit }, false)?
+                .call::<Result<Writing, writings::SaveProblem>>(&Intent::Edit { edit }, false)?
                 .map_err(|error| writings::failure(error.into())),
         }
     }
 
     pub fn restore(&self, path: PathBuf, plan: &backup::Plan) -> Result<bool, Failure> {
-        let nightly = settings_backup::is_nightly(&path);
         match self {
             Self::Local(_) => Owner::open(path)
                 .restore(plan)
@@ -727,7 +719,6 @@ impl<'a> Backend<'a> {
             Self::Remote(remote) => locked(remote)
                 .call::<Result<bool, settings_backup::RestoreProblem>>(
                     &Intent::Restore {
-                        nightly,
                         plan: Box::new(plan.clone()),
                     },
                     false,
@@ -826,7 +817,7 @@ fn absolute_fields(params: &mut Value, fields: &[&str]) -> Result<(), EngineErro
 }
 
 pub(super) fn for_reading(engine: Engine) -> Engine {
-    let allowed = crate::bounded(|| app_libraries::format_settings(false))
+    let allowed = crate::bounded(app_libraries::format_settings)
         .and_then(Result::ok)
         .is_some_and(|settings| settings.device.attachment_text_outside_library);
     engine.with_attachment_text_outside_library(allowed)

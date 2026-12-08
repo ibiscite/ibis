@@ -356,9 +356,6 @@ impl Session {
     fn paused(&self) -> bool {
         self.access_path()
             .is_some_and(ibis_engine::settings::agent_access::paused)
-            || crate::settings_backup::profile_file(true).is_ok_and(|(_, path)| {
-                Some(path.as_path()) != self.access_path() && ibis_engine::settings::agent_access::paused(&path)
-            })
     }
 
     fn search_enabled(&self) -> bool {

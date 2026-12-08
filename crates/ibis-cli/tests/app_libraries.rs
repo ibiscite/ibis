@@ -5,7 +5,6 @@
 #[cfg(unix)]
 mod readiness;
 
-use ibis_engine::settings::Channel;
 use ibis_engine::test_support::TestHome;
 use serde_json::{Value, json};
 use std::io::Write;
@@ -13,11 +12,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 const BIB: &str = "@book{lee2024,\n  title = {An Invented Field Guide},\n  author = {Lee, Ada},\n  year = {2024}\n}\n";
-const STABLE: &str = Channel::Stable.profile();
 /// The folder every native picker writes its chosen library to.
-const NIGHTLY: &str = Channel::Nightly.profile();
-/// The Nightly's folder on the other systems, which is never read here.
-const OTHER_NIGHTLY: &str = if cfg!(target_os = "macos") {
+const PROFILE: &str = ibis_engine::settings::PROFILE;
+/// The app's folder on the other systems, which is never read here.
+const OTHER_PROFILE: &str = if cfg!(target_os = "macos") {
     "com.ibiscite.ibis.nightly"
 } else {
     "com.ibiscite.ibis.native"
@@ -78,35 +76,28 @@ fn code(stdout: &str) -> String {
 fn the_library_chosen_in_the_app_is_read_when_none_is_named() {
     let home = Home::new();
     let library = home.library("refs.bib");
-    home.choose(NIGHTLY, &library);
+    home.choose(PROFILE, &library);
     let (status, stdout, stderr) = home.run(&["cite", "lee2024", "--style", "apa"]);
     assert_eq!((status, stderr.as_str()), (0, ""), "{stdout}");
     assert!(stdout.contains("Lee"), "{stdout}");
     let (status, stdout, _) = home.run(&["libraries"]);
     assert_eq!(status, 0);
-    assert!(stdout.contains("Library chosen in Ibis Nightly"), "{stdout}");
+    assert!(stdout.contains("Library chosen in Ibis"), "{stdout}");
     assert!(
         !stdout.contains("refs.bib"),
         "an app-chosen path is never shown: {stdout}"
     );
-    // The stable app wins when both have settings, even when Nightly chose something else.
-    let other = home.home.path().join("other.bib");
-    std::fs::write(&other, BIB.replace("lee2024", "kim2023")).unwrap();
-    home.choose(STABLE, &other);
-    let (status, stdout, _) = home.run(&["search", "invented", "--json"]);
-    assert_eq!(status, 0);
-    assert!(stdout.contains("kim2023") && !stdout.contains("lee2024"), "{stdout}");
 }
 
 #[test]
-fn the_platform_nightly_profile_supplies_the_mcp_library() {
+fn the_platform_profile_supplies_the_mcp_library() {
     let home = Home::new();
     let library = home.library("native.bib");
-    home.choose(OTHER_NIGHTLY, &library);
+    home.choose(OTHER_PROFILE, &library);
     let (status, stdout, _) = home.run(&["search", "invented", "--json"]);
     assert_eq!((status, code(&stdout).as_str()), (2, "usage"));
 
-    home.choose(NIGHTLY, &library);
+    home.choose(PROFILE, &library);
     let mut child = home
         .command(&["mcp", "--app-libraries"])
         .stdin(Stdio::piped())
@@ -141,16 +132,16 @@ fn the_platform_nightly_profile_supplies_the_mcp_library() {
         "{reply}"
     );
 
-    home.settings(NIGHTLY, "{not json");
+    home.settings(PROFILE, "{not json");
     let (status, stdout, stderr) = home.run(&["search", "invented", "--json"]);
     assert_eq!((status, code(&stdout).as_str()), (3, "bad-input"));
-    assert!(stderr.contains("Open Ibis Nightly to repair"), "{stderr}");
+    assert!(stderr.contains("Open Ibis to repair"), "{stderr}");
 }
 
 #[test]
 fn named_libraries_replace_the_app_and_servers_read_it_only_when_asked() {
     let home = Home::new();
-    let settings = home.settings(STABLE, "{\"schema_version\":99}");
+    let settings = home.settings(PROFILE, "{\"schema_version\":99}");
     let library = home.library("refs.bib");
     let file = library.to_str().unwrap();
     // Unusable settings are never read when a library is named, or by servers and
@@ -178,8 +169,7 @@ fn named_libraries_replace_the_app_and_servers_read_it_only_when_asked() {
 fn unusable_settings_stop_with_their_reason_and_never_fall_back() {
     let home = Home::new();
     let library = home.library("refs.bib");
-    // A good Nightly choice must not hide a broken stable one.
-    home.choose(NIGHTLY, &library);
+    home.choose(PROFILE, &library);
     // A full path on every platform; "/invented/..." is relative on Windows.
     let missing = serde_json::json!({
         "schema_version": 2,
@@ -216,7 +206,7 @@ fn unusable_settings_stop_with_their_reason_and_never_fall_back() {
             "its settings file is not valid (Zotero library entry 2)",
         ),
     ] {
-        home.settings(STABLE, text);
+        home.settings(PROFILE, text);
         let (status, stdout, stderr) = home.run(&["search", "invented", "--json"]);
         let found = code(&stdout);
         assert!(
@@ -238,7 +228,7 @@ fn unusable_settings_stop_with_their_reason_and_never_fall_back() {
 fn a_backup_is_not_used_in_place_of_missing_settings() {
     let home = Home::new();
     let library = home.library("refs.bib");
-    let settings = home.choose(STABLE, &library);
+    let settings = home.choose(PROFILE, &library);
     std::fs::rename(&settings, settings.with_extension("json.bak")).unwrap();
     let (status, stdout, stderr) = home.run(&["search", "invented", "--json"]);
     assert_eq!((status, code(&stdout).as_str()), (5, "source-unavailable"), "{stderr}");
@@ -306,7 +296,7 @@ fn doctor_reports_broken_requested_app_settings_even_with_a_healthy_named_file()
             "no library is chosen in Ibis yet",
         ),
     ] {
-        home.settings(STABLE, settings);
+        home.settings(PROFILE, settings);
         let (status, stdout, stderr) = home.run(&["doctor", "--app-libraries", "--file", file, "--json"]);
         assert_eq!(status, 1, "{stdout}{stderr}");
         let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
@@ -333,7 +323,7 @@ fn doctor_reports_broken_requested_app_settings_even_with_a_healthy_named_file()
 #[test]
 fn the_doctor_report_names_what_it_could_not_read_by_code_never_by_path() {
     let home = Home::new();
-    home.settings(STABLE, "{not json");
+    home.settings(PROFILE, "{not json");
     let missing = home.home.path().join("Quokka-missing.bib");
     let folder = home.home.path().join("Wombat-folder.bib");
     std::fs::create_dir_all(&folder).unwrap();
@@ -453,7 +443,11 @@ fn doctor_and_its_report_agree_on_every_check_code_and_exit_status() {
     let library = home.library("invented.bib");
     let folder = home.home.path().join("folder.bib");
     std::fs::create_dir_all(&folder).unwrap();
-    let adapters = home.home.config_dir().join(STABLE).join("source-adapters.json");
+    let adapters = home
+        .home
+        .config_dir()
+        .join("com.ibiscite.ibis")
+        .join("source-adapters.json");
     let missing = home.home.path().join("missing-settings.json");
     let file = |path: &Path| path.to_string_lossy().into_owned();
     let setups: [(&str, Vec<String>, i32); 4] = [
@@ -492,7 +486,7 @@ fn an_endnote_xml_in_app_settings_keeps_native_names_and_matches_supported_readi
     use ibis_engine::test_support::TestHome;
     let home = TestHome::new().unwrap();
     let library = home.path().join("Invented Export.xml");
-    let settings = home.config_dir().join("com.ibiscite.ibis/settings.json");
+    let settings = home.config_dir().join(PROFILE).join("settings.json");
     std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
     std::fs::write(&library, include_str!("../../../fixtures/endnote/readings.xml")).unwrap();
     std::fs::write(

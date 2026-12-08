@@ -387,8 +387,6 @@ pub fn command() -> Command {
                         .conflicts_with_all(["format", "style", "for-app", "request"])
                         .help("Use this project's output and bibliography; list names with: ibis projects list"),
                 )
-                .arg(Arg::new("nightly").long("nightly").action(ArgAction::SetTrue)
-                    .requires("from-app-settings").help("Read the project or the app's formats from Ibis Nightly's settings"))
                 .group(clap::ArgGroup::new("from-app-settings").args(["writing", "for-app", "document"]).multiple(false))
                 .arg(Arg::new("document").long("document").value_name("PATH")
                     .value_parser(clap::value_parser!(PathBuf))
@@ -1838,12 +1836,7 @@ fn mcp_session(settings_client: Option<&str>, startup: Option<crate::mcp::Refusa
         .map_or_else(crate::mcp::Session::default, crate::mcp::Session::without_libraries)
         .with_settings_client(settings_client);
     // `for_app` follows the same settings as `cite --for-app`. Proposals live beside them.
-    let settings = if settings_client.is_some() {
-        settings_backup::assistant_settings_file()
-    } else {
-        settings_backup::settings_file(false)
-    };
-    match settings {
+    match settings_backup::settings_file() {
         Ok((_, path)) => session.with_formats(path),
         Err(failure) => session.without_formats(failure.refusal()),
     }
@@ -1904,29 +1897,12 @@ fn open_libraries(
         || Method::parse(name).is_ok_and(Method::reads_app)
         || (!transient && called.is_some_and(Method::reads_app));
     let app = if asked || (defaults == Defaults::App && !named && reads_app) {
-        let managed = matches
-            .subcommand_matches("mcp")
-            .is_some_and(|args| args.get_one::<String>("settings-client").is_some());
-        let picker = picker_libraries
-            || matches
-                .subcommand_matches("word")
-                .and_then(|args| args.subcommand_matches("insert"))
-                .is_some_and(|args| args.get_flag("with-app"));
-        Some(
-            bounded(move || {
-                if picker {
-                    app_libraries::picker()
-                } else {
-                    app_libraries::load(managed)
-                }
-            })
-            .unwrap_or_else(|| {
-                Err(Failure::explained(
-                    EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::SettingsReadTimeout),
-                    cli("cli-app-settings-timeout", &[]),
-                ))
-            })?,
-        )
+        Some(bounded(app_libraries::load).unwrap_or_else(|| {
+            Err(Failure::explained(
+                EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::SettingsReadTimeout),
+                cli("cli-app-settings-timeout", &[]),
+            ))
+        })?)
     } else {
         None
     };

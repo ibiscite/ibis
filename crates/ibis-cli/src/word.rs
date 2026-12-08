@@ -116,10 +116,14 @@ fn style(help: &'static str) -> Arg {
     Arg::new("style").long("style").value_name("STYLE").help(help)
 }
 
+/// The folder under the config directory that holds the Word certificate. It is
+/// not the app's settings folder; keep the name so existing certificates stay put.
+const CERTIFICATE_PROFILE: &str = "com.ibiscite.ibis";
+
 /// Where setup keeps the certificate, its key and the manifest.
 fn folder() -> Result<PathBuf, Failure> {
     ibis_engine::identity::config_dir()
-        .map(|root| root.join(ibis_engine::settings::Channel::Stable.profile()).join("word"))
+        .map(|root| root.join(CERTIFICATE_PROFILE).join("word"))
         .ok_or_else(|| unavailable("Ibis could not find its settings folder."))
 }
 
@@ -428,26 +432,16 @@ pub(crate) struct Libraries<'a> {
 
 struct Opened<'a> {
     backend: Backend<'a>,
-    settings: Vec<Option<SystemTime>>,
+    settings: Option<SystemTime>,
     used: Instant,
 }
 
-/// When the app's settings files last changed, so a new library choice reopens.
-fn settings_stamp() -> Vec<Option<SystemTime>> {
-    let Some(root) = ibis_engine::identity::config_dir() else {
-        return Vec::new();
-    };
-    [
-        ibis_engine::settings::Channel::Stable,
-        ibis_engine::settings::Channel::Nightly,
-    ]
-    .iter()
-    .map(|channel| {
-        std::fs::metadata(root.join(channel.profile()).join("settings.json"))
-            .and_then(|file| file.modified())
-            .ok()
-    })
-    .collect()
+/// When the app's settings file last changed, so a new library choice reopens.
+fn settings_stamp() -> Option<SystemTime> {
+    let root = ibis_engine::identity::config_dir()?;
+    std::fs::metadata(root.join(ibis_engine::settings::PROFILE).join("settings.json"))
+        .and_then(|file| file.modified())
+        .ok()
 }
 
 impl<'a> Libraries<'a> {

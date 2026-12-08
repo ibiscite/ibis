@@ -160,7 +160,7 @@ fn run_in<R: BufRead, E: Write>(
                         || (change.outcome == Outcome::Connected
                             && app.state != AgentAppState::Connected
                             && app.state != AgentAppState::Plugin))
-                    && let Ok((_, path)) = crate::settings_backup::assistant_settings_file()
+                    && let Ok((_, path)) = crate::settings_backup::settings_file()
                 {
                     use ibis_core::contract::settings::SettingsGrantActor;
                     let _ = ibis_engine::settings::agent_access::note_connection(

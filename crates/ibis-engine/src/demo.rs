@@ -10,7 +10,7 @@
 //! their own, so Windows and Linux reuse it unchanged.
 
 use crate::keys;
-use crate::settings::{self, Channel, LibrarySetting, Settings};
+use crate::settings::{self, LibrarySetting, Settings};
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::LibraryObject;
 use ibis_core::contract::picker::PickerActionId;
@@ -402,7 +402,7 @@ pub fn prepare(config: &Path, source: Option<&Path>) -> io::Result<()> {
     let library = config.join(name);
     std::fs::write(&library, bytes)?;
     seed_manuscripts(config, bytes)?;
-    let profile = config.join(Channel::PICKER.profile());
+    let profile = config.join(settings::PROFILE);
     std::fs::create_dir(&profile)?;
     let seeded = settings(library, crate::SYSTEM);
     let text = serde_json::to_string_pretty(&seeded).map_err(io::Error::other)?;
@@ -565,7 +565,7 @@ mod tests {
     fn a_profile_holds_the_samples_and_each_tab_format() {
         let folder = tempfile::tempdir().unwrap();
         prepare(folder.path(), None).unwrap();
-        let saved = settings::load(&folder.path().join(Channel::PICKER.profile()).join("settings.json"));
+        let saved = settings::load(&folder.path().join(settings::PROFILE).join("settings.json"));
         let saved = saved.cites().unwrap();
         assert_eq!(
             saved.portable.library,

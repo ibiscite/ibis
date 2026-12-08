@@ -16,8 +16,8 @@ use std::{
 };
 
 const KEY_BYTES: usize = 32;
-/// Kept in the stable app's folder whichever build runs, so Nightly and the
-/// command agree with it.
+/// Kept in the app's original settings folder whichever build runs, so every
+/// channel and the command agree with it.
 const KEY_FILE: &str = "com.ibiscite.ibis/library-ids.key";
 
 type Key = [u8; KEY_BYTES];

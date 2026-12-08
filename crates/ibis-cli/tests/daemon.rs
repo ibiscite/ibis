@@ -17,7 +17,7 @@ use std::time::Duration;
 
 const IBIS: &str = env!("CARGO_BIN_EXE_ibis");
 /// The settings every native picker reads and writes.
-const PICKER_PROFILE: &str = ibis_engine::settings::Channel::PICKER.profile();
+const PICKER_PROFILE: &str = ibis_engine::settings::PROFILE;
 
 struct Home(tempfile::TempDir);
 
@@ -657,7 +657,7 @@ fn check_mcp_reconnect(upgrade: bool) {
 #[test]
 fn disabled_empty_history_stays_untouched_during_settings_writes() {
     let home = Home::new();
-    let profile = home.config().join("com.ibiscite.ibis");
+    let profile = home.config().join(ibis_engine::settings::PROFILE);
     std::fs::create_dir_all(&profile).unwrap();
     let history = profile.join("recents.json");
     std::fs::write(
@@ -697,7 +697,7 @@ fn disabled_empty_history_stays_untouched_during_settings_writes() {
 #[test]
 fn restoring_settings_honors_the_apps_writer_lock_and_clears_disabled_history() {
     let home = Home::new();
-    let profile = home.config().join("com.ibiscite.ibis");
+    let profile = home.config().join(ibis_engine::settings::PROFILE);
     std::fs::create_dir_all(&profile).unwrap();
     let settings = profile.join("settings.json");
     let history = profile.join("recents.json");
@@ -910,16 +910,6 @@ fn the_picker_reviews_assistant_output_before_insert_or_export() {
     let library = home.library();
     let mut picker = PrivateEngine::start(&home);
     picker.call("settings/change", json!({"operation":"choose-file","file":library}));
-    let other_profile = home.config().join(ibis_engine::settings::Channel::Stable.profile());
-    std::fs::create_dir_all(&other_profile).unwrap();
-    std::fs::write(
-        other_profile.join("settings.json"),
-        json!({
-            "schema_version":2, "online_actions":true, "library":{"bibtex":library}
-        })
-        .to_string(),
-    )
-    .unwrap();
     let mcp = |method, mut params: Value| {
         let mut child = home
             .command()

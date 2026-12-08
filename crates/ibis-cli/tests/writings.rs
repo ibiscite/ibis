@@ -9,7 +9,10 @@ impl Home {
         Self(TestHome::new().unwrap())
     }
     fn settings(&self) -> PathBuf {
-        self.0.config_dir().join("com.ibiscite.ibis/settings.json")
+        self.0
+            .config_dir()
+            .join(ibis_engine::settings::PROFILE)
+            .join("settings.json")
     }
     /// What a person at a terminal reads.
     fn plain(&self, args: &[&str]) -> String {
