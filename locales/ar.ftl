@@ -15,6 +15,214 @@ error-cancelled = أُلغي الطلب.
 app-settings-error-invalid = ملف الإعدادات غير صالح. افتح الإعدادات لمراجعته.
     .settings = ملف settings.json غير صالح، لذا يستخدم Ibis آخر إعدادات سليمة لديك.
 
+-proposal-ask-again = اطلب من التطبيق الذي أنشأه أن يقترح التغيير مجددًا.
+reason-unknown-style = لا يوجد نمط بهذا الاسم.
+reason-unknown-output = لا يوجد ناتج بهذا المعرّف.
+reason-unknown-locale = لغة الاستشهاد هذه غير متاحة.
+reason-duplicate-key = تعطي المكتبة مفتاح الاستشهاد هذا لأكثر من مدخل، لذا يتخطاها Ibis كلها. أعطِ كل مدخل مفتاحه الخاص.
+reason-damaged-entry = في المكتبة مدخل بمفتاح الاستشهاد هذا، لكن تعذّر على Ibis قراءته، لذا يتخطاه.
+    .app = أصلح المدخل في مكتبتك.
+reason-ambiguous-key = تستخدم عدة مراجع مفتاح الاستشهاد هذا.
+    .app = أعطِ كل واحد منها مفتاحه الخاص في مكتبتك.
+reason-missing-key = لا مفتاح استشهاد لهذا المرجع.
+    .app = اختر نمط استشهاد.
+reason-missing-file = نُقل ملف المكتبة أو أُعيدت تسميته أو أُزيل.
+    .app = حدّد موقع ملف المكتبة.
+reason-file-read-timeout = لم تكتمل قراءة ملف المكتبة في الوقت المحدد.
+reason-online-only-file = ملف المكتبة متاح عبر الإنترنت فقط.
+    .app = نزّله إلى هذا الحاسوب، ثم حاول مجددًا.
+reason-file-changing = ما زال ملف المكتبة قيد الحفظ.
+    .app = حاول مجددًا بعد حفظه.
+reason-file-permission = لا يُسمح لـ Ibis بفتح ملف المكتبة.
+    .app = تحقّق من أذونات الملف، ثم حاول مجددًا.
+reason-app-missing = لم يُعثر على تطبيق Ibis.
+reason-not-ibis = البرنامج المحدد كتطبيق Ibis ليس Ibis.
+reason-no-answer = بدأ تطبيق Ibis لكنه لم يُجب.
+reason-online-actions-off = الإجراءات عبر الإنترنت معطّلة. فعّلها في الإعدادات ← الأذونات.
+reason-online-service-off = الخدمة عبر الإنترنت التي يحتاجها هذا معطّلة. فعّلها في الإعدادات ← الإجراءات عبر الإنترنت ← الخدمات عبر الإنترنت.
+reason-unpaywall-email-missing = يحتاج Unpaywall إلى عنوان بريدك الإلكتروني. أضفه في الإعدادات ← الإجراءات عبر الإنترنت ← الخدمات عبر الإنترنت.
+reason-online-service = تعذّر على الخدمة عبر الإنترنت الإجابة. حاول مجددًا لاحقًا.
+reason-online-offline = تعذّر على Ibis الوصول إلى الإنترنت. تحقّق من اتصالك، ثم حاول مجددًا.
+reason-online-limited = طلبت الخدمة عبر الإنترنت من Ibis الإبطاء. انتظر دقيقة، ثم حاول مجددًا.
+reason-online-not-found = تعذّر على Ibis العثور على مرجع لهذا البحث.
+reason-online-input = أدخل رابطًا عامًا، أو معرّفًا أو استشهادًا قانونيًا مدعومًا، أو عنوانًا، أو عبارة بحث، أو مرجعًا واحدًا بصيغة BibTeX أو RIS أو CSL-JSON.
+reason-online-pdf = تعذّر على Ibis قراءة ملف PDF المحلي هذا. تحقّق من أنه منزَّل ويمكن فتحه.
+reason-online-zotero = تعذّر على Zotero حفظ المرجع. افتح Zotero وحاول مجددًا.
+reason-ai-adding-disabled = إضافة المراجع معطّلة لتطبيق الذكاء الاصطناعي هذا في إعدادات Ibis.
+reason-addition-duplicate = يوجد مرجع مطابق في المكتبة بالفعل أو ينتظر التأكيد.
+reason-addition-changed = تغيّر المرجع أو المكتبة قبل أن يُنهي Ibis.
+reason-zotero-add-authorization = افتح Zotero 10 واسمح لـ Ibis في الإعدادات › تطبيقات الذكاء الاصطناعي. اختر «السماح دائمًا» في Zotero لتفعيل الإضافات.
+reason-online-bib = تعذّر على Ibis تغيير ملف BibTeX ذلك. اختر ملف ‎.bib قابلًا للكتابة وتحقّق من أن المدخل لم يتغيّر.
+reason-settings-read-timeout = انتهت مهلة قراءة إعدادات مكتبة تطبيق Ibis.
+reason-no-library-chosen = لم تُختر مكتبة في Ibis على هذا الحاسوب.
+    .app = اختر مكتبة.
+reason-zotero-sharing-off = Zotero مفتوح لكنه لا يشارك مكتبتك مع التطبيقات الأخرى.
+reason-zotero-profile-needed = Zotero مغلق، ويحتاج Ibis إلى معرفة أي ملفاته الشخصية يقرأ.
+    .app = افتح Zotero، أو اختر ملفًا شخصيًا.
+reason-zotero-needs-opening = لا يمكن قراءة مكتبة Zotero وZotero مغلق.
+reason-zotero-not-found = لم يُعثر على مكتبة Zotero على هذا الحاسوب.
+reason-zotero-no-space = لا توجد مساحة حرة كافية لقراءة Zotero وهو مغلق.
+    .app = وفّر بعض المساحة، أو افتح Zotero.
+reason-zotero-reference-needed = اختر مرجعًا من مكتبة Zotero.
+reason-zotero-pdf-missing = تعذّر على Ibis العثور على ملف PDF لهذا المرجع.
+reason-zotero-pdf-choice-needed = لهذا المرجع عدة ملفات PDF. اختر واحدًا بمفتاح مرفقه.
+reason-csv-template = لا يطابق الصف الأول في ملف CSV هذا قالب Ibis: يجب أن يسمّي عمود نوع وعمود عنوان، وألا يضم إلا الأعمدة التي يسردها القالب.
+    .app = أعد تسمية الأعمدة في صفه الأول؛ يسردها قالب CSV في دليل التوافق الخاص بـ Ibis.
+reason-library-cut-short = لا يحمل أي مرجع هذا المفتاح فيما قرأه Ibis، لكن المكتبة أكبر من أن تُقرأ كاملة (يتوقف Ibis عند 200000 مدخل)، لذا قد يكون المفتاح في الجزء الذي لم يقرأه.
+    .app = قسّم المكتبة إلى ملفات أصغر.
+reason-unknown-format = هذا الملف ليس بتنسيق يقرؤه Ibis: { -library-formats }.
+    .app = اختر ملفًا آخر.
+reason-duplicate-record = لسجلّين مرسلين مع الطلب المعرّف نفسه، مع عدّ 1 و"1" واحدًا، لذا لا يستطيع Ibis معرفة المقصود.
+reason-rejected-record = سجل مرسل مع الطلب ليس CSL-JSON صالحًا، لذا لا يستشهد Ibis بأي سجل بدلًا من إسقاطه.
+reason-no-attachment-text = لا يستطيع Ibis قراءة نص هذا المرفق: لم يفهرسه Zotero، أو أنه رابط، أو أن ملفه مفقود أو تالف أو لا يستطيع Ibis قراءته.
+reason-no-pdf-text = لا نص في ملف PDF هذا للبحث فيه؛ ربما هو مسح ضوئي يحتاج إلى التعرّف الضوئي على الحروف.
+reason-pdf-indexing = يجهّز Ibis نص ملف PDF هذا. تحقّق من حالة فهرسة PDF، ثم افتح المرفق مجددًا.
+reason-import-format = اختر ملف BibTeX أو RIS أو EndNote XML.
+reason-attachment-outside-library = ملف المرفق هذا خارج مجلد المكتبة. يمكنك السماح بالملفات الخارجية في ملف إعدادات Ibis عبر attachment_text_outside_library.
+reason-no-such-pages = لا نص في هذا المرفق لتلك الصفحات، أو أن بداية صفحاته غير معروفة.
+reason-quote-not-found = لم يُعثر على هذه الكلمات معًا في صفحة PDF. تحقّق من الصياغة أو ابحث في PDF عن عبارة أقصر.
+reason-quote-needs-pdf = اختر مرفق PDF للاقتباس منه.
+reason-quote-multiple-pages = تظهر هذه الكلمات في أكثر من صفحة PDF. اختر صفحة PDF أو قدّم جزءًا أكبر من الاقتباس.
+reason-page-images-unavailable = صور الصفحات غير متاحة هنا. لا يرسم Ibis صفحات PDF إلا على Mac مثبّت عليه تطبيق Ibis.
+reason-destination-exists = يوجد شيء بهذا الاسم هناك بالفعل. اختر اسمًا أو مكانًا آخر؛ لا يستبدله Ibis أبدًا.
+reason-destination-unwritable = تعذّر على Ibis الكتابة هناك. اختر مجلدًا موجودًا يمكنك الكتابة فيه، وفي قرصه مساحة متبقية.
+reason-document-citations = تعذّر على Ibis قراءة كل مفاتيح الاستشهاد وحسمها. شغّل ibis check على المخطوطة للتفاصيل.
+reason-no-document-citations = لم يجد Ibis علامات استشهاد بمفاتيح. أضف استشهادًا مثل [@key, p. 12] في Markdown أو Quarto، أو اسرد المفاتيح لمشاركتها.
+reason-source-not-found = تعذّر على Ibis تشغيل محوّل مصدر بهذا الاسم.
+reason-source-manager-closed = مدير المراجع غير مفتوح، ولا يقرؤه هذا المصدر إلا وهو مفتوح.
+reason-source-library-needed = عدة مكتبات من مدير المراجع مفتوحة، لذا يحتاج Ibis إلى معرفة أيها يقرأ.
+reason-source-library-not-found = لا تحمل أي من مكتبات مدير المراجع المفتوحة هذا الاسم.
+reason-source-permission = لم يسمح نظام التشغيل لـ Ibis بأن يطلب من مدير المراجع مكتبته.
+reason-source-failed = لم يقرأ محوّل المصدر المكتبة: لم يستطع، أو توقف، أو استغرق وقتًا طويلًا، أو أجاب بطريقة لا يقبلها Ibis.
+reason-strict-citation = يتطلب الوضع الصارم استشهادًا كاملًا بلا خسائر أو مشكلات في المصدر.
+    .app = تحقّق من المصدر وخيارات الاستشهاد قبل إعادة المحاولة.
+refusal-unknown-proposal = لا يوجد اقتراح بهذا المعرّف.
+    .app = افتح «أضافه الذكاء الاصطناعي» في الإعدادات لتحديث القائمة.
+refusal-proposal-unreadable = تعذّرت قراءة ملف هذا الاقتراح.
+    .app = { -proposal-ask-again }
+refusal-store-unreadable = تعذّر على Ibis قراءة مجلد الاقتراحات. تحقّق من أن Ibis يستطيع قراءته، ثم حاول مجددًا.
+refusal-not-saved = تعذّر حفظ الاقتراح بجانب إعدادات Ibis. تحقّق من أن Ibis يستطيع الكتابة هناك، ثم حاول مجددًا.
+refusal-too-many =
+    { $count ->
+        [zero] لا اقتراحات منتظرة.
+        [one] اقتراح واحد منتظر بالفعل.
+        [two] اقتراحان منتظران بالفعل.
+        [few] { $count } اقتراحات منتظرة بالفعل.
+        [many] { $count } اقتراحًا منتظرًا بالفعل.
+       *[other] { $count } اقتراح منتظر بالفعل.
+    }
+    .app = أكّد إضافة منتظرة أو ارفضها لإفساح المجال.
+refusal-too-large = يحمل الاقتراح { $kib } كيبيبايت كحد أقصى.
+refusal-decided = طُبّق هذا الاقتراح أو رُفض بالفعل.
+refusal-cancelled = { home-cancelled }
+refusal-invalid = لا يمكن استخدام حقل في هذا الاقتراح.
+refusal-invalid-field = لا يمكن استخدام `{ $field }` في اقتراح.
+refusal-no-target = اختر مكتبة للإضافة إليها.
+refusal-unknown-library = المكتبة المسمّاة غير مفتوحة.
+refusal-unknown-reference = المرجع ليس في مكتبة مفتوحة؛ ابحث مجددًا.
+refusal-library-kind = اختر مكتبة BibTeX أو Zotero لإضافة المراجع.
+    .app = اختر مكتبة BibTeX أو Zotero للمرجع الجديد.
+refusal-already-in-library = { reason-addition-duplicate }
+refusal-not-open = المكتبة غير مفتوحة في Ibis.
+    .app = افتح مكتبة الاقتراح في Ibis، ثم حاول مجددًا.
+refusal-changed = { reason-addition-changed }
+    .app = { -proposal-ask-again }
+refusal-folder-changed = تغيّر مجلد PDF أو قائمة مراجعه أثناء حفظ Ibis لملفات PDF. شغّل الأمر مجددًا.
+refusal-key-taken = يستخدم مدخل آخر مفتاح الاستشهاد هذا الآن؛ لم يُكتب شيء.
+    .app = { -proposal-ask-again }
+refusal-no-free-key = كل مفاتيح الاستشهاد المرشحة مستخدمة في هذه المكتبة.
+refusal-damaged = تعذّرت قراءة مدخل ما في الملف، لذا يترك Ibis الملف دون تغيير.
+    .app = تحقّق من المكتبة بحثًا عن مدخلات مشوّهة.
+refusal-string-conflict = يعرّف الملفان @string نفسه بشكل مختلف، لذا لا يدمجهما Ibis.
+    .app = اجعل التعريفين متطابقين، ثم ادمج مجددًا.
+refusal-repeated = لمدخلين في الملف مفتاح الاستشهاد هذا.
+    .app = أعطِ كل مدخل مفتاحًا فريدًا في ملف المكتبة.
+refusal-unreadable = لا يمكن قراءة ملف المكتبة كنص.
+    .app = تحقّق من أن ملف المكتبة ما زال في مكانه وقابلًا للقراءة.
+refusal-backup-failed = تعذّرت كتابة نسخة احتياطية من الملف؛ لم يتغيّر شيء.
+    .app = تحقّق من أن Ibis يستطيع الكتابة في مجلد إعداداته وأن في القرص مساحة حرة، ثم حاول مجددًا.
+refusal-not-written = تعذّرت كتابة الملف؛ لم يتغيّر شيء.
+    .app = تحقّق من أن ملف المكتبة قابل للكتابة وأن في القرص مساحة حرة، ثم حاول مجددًا.
+refusal-adding-disabled = { reason-ai-adding-disabled }
+refusal-zotero-authorization = { reason-zotero-add-authorization }
+refusal-zotero-write = { reason-online-zotero }
+refusal-lookup-off = الإجراءات عبر الإنترنت معطّلة، لذا لا يستطيع Ibis البحث عن هذا المعرّف.
+    .app = فعّل الإجراءات عبر الإنترنت في الإعدادات ← الأذونات، أو قدّم عنوانًا.
+refusal-lookup-not-found = لا يطابق أي سجل فهرسة هذا المعرّف.
+refusal-lookup-unavailable = { reason-online-service }
+refusal-zotero-read-only = مجموعة Zotero هذه للقراءة فقط بالنسبة لك. اختر «مكتبتي» أو مجموعة يمكنك تعديلها.
+refusal-kept-by-better-bibtex = يعيد Better BibTeX كتابة هذا الملف من Zotero، لذا لا يغيّره Ibis.
+    .app = أجرِ التغيير في Zotero، أو اختر ملف ‎.bib لا يكتبه إلا Ibis.
+cause-not-closed = لا يُغلق أبدًا
+cause-no-key = لا مفتاح استشهاد له
+cause-missing-value = حقل بلا قيمة
+    .field = { $field } بلا قيمة
+cause-unbalanced = أقواس حقل أو علامات تنصيصه غير متزاوجة
+    .field = الأقواس أو علامات التنصيص في { $field } غير متزاوجة
+cause-unexpected-text = فيه نص حيث يجب أن يكون حقل
+    .field = في { $field } نص لا يستطيع Ibis قراءته
+cause-unknown-type = نوعه ليس مما يعرفه Ibis
+cause-conflicting = فيه قيم حقول مكررة أو متعارضة
+    .field = { $field } معطى أكثر من مرة
+cause-wrong-cells = فيه خلايا أكثر أو أقل من الصف الأول
+cause-missing-field = حقل مطلوب فارغ
+    .field = { $field } فارغ
+cause-no-start = تأتي حقوله قبل أي سطر TY
+cause-string-definition = تعذّرت قراءة تعريف @string
+cause-unreadable = تعذّرت قراءته
+cause-abbreviation = يستخدم حقل اختصارًا غير معرّف أو لا يمكن توسيعه
+    .field = يستخدم { $field } اختصارًا غير معرّف أو لا يمكن توسيعه
+cause-date = تعذّرت قراءة تاريخ كاملًا
+    .field = تعذّرت قراءة { $field } كاملًا كتاريخ
+cause-names = تعذّرت قراءة قائمة أسماء
+    .field = تعذّرت قراءة الأسماء في { $field }
+cause-role = لدور ما لا مقابل في CSL، لذا تُعدّ تلك الأسماء مساهمين
+    .field = لا مقابل لـ { $field } في CSL، لذا تُعدّ تلك الأسماء مساهمين
+cause-link = رابط خاص أو ليس عنوان ويب، لذا أُسقط
+    .field = { $field } خاص أو ليس عنوان ويب، لذا أُسقط
+cause-inheritance = إحالة مرجعية مفقودة أو دائرية
+    .field = يسمّي { $field } مدخلًا مفقودًا أو دائريًا
+cause-inheritance-limit = بلغ Ibis حدّه في قراءة المدخلات المرتبطة
+    .field = يبلغ { $field } حدّ Ibis في قراءة المدخلات المرتبطة
+cause-too-large = حقل أكبر من أن يُقرأ
+    .field = { $field } أكبر من أن يُقرأ
+cause-identifier = معرّف غير صالح
+    .field = { $field } ليس معرّفًا صالحًا
+cause-language = لغته ليست مما يتعرّف عليه Ibis
+    .field = يسمّي { $field } لغة لا يتعرّف عليها Ibis
+cause-tex-command = يستخدم أمر TeX لا يفهمه Ibis، فأُبقي كما كُتب
+cause-unknown-field = حقل ليس من حقول التنسيق، لذا أُسقط
+    .field = { $field } ليس من حقول التنسيق، لذا أُسقط
+cause-value = تعذّرت قراءة قيمة كما كُتبت
+cause-keys-not-moved = لم ينقل Better BibTeX مفاتيحه إلى Zotero بعد؛ افتح Zotero مرة واحدة ليكمل
+    .field = تعذّرت قراءة { $field } كما كُتب
+operation-failures-recent-history = تعذّر نسيان الاستشهادات الأخيرة. حاول مجددًا.
+operation-failures-project = تعذّر تغيير ملف ‎.bib الذي يُتحقق مقابله. حاول مجددًا.
+operation-failures-row-context = تعذّر فتح قائمة الصف. ينسخ Enter، ويضيف Shift+Enter.
+operation-failures-status = تعذّر على Ibis التحقق من مكتبتك. اختر الملف مجددًا.
+operation-failures-shortcut = تعذّر التحقق من الاختصار. افتح Ibis من شريط القوائم أو علبة النظام.
+operation-failures-choose = لم يُفتح منتقي الملفات. حاول مجددًا.
+operation-failures-drop-refused = أفلت ملفًا واحدًا بتنسيق { -library-formats } في كل مرة.
+operation-failures-zotero = تعذّر على Ibis بدء قراءة Zotero. حاول مجددًا.
+operation-failures-samples = تعذّر على Ibis تغيير المكتبة النموذجية. حاول مجددًا.
+operation-failures-zotero-groups = تعذّر على Ibis سرد مجموعات Zotero. تحقّق من أن Zotero مفتوح، ثم حاول مجددًا.
+operation-failures-reload = تعذّر على Ibis إعادة تحميل مكتبتك. اختر الملف مجددًا.
+operation-failures-hide = تعذّر على Ibis إخفاء هذه النافذة. حاول مجددًا.
+operation-failures-pin = تعذّر على Ibis تغيير التثبيت. حاول مجددًا.
+operation-failures-preferences = تعذّر حفظ اختياراتك في المنتقي. تُطبَّق حتى إعادة التشغيل.
+operation-failures-window-size = تعذّر على Ibis حفظ حجم النافذة. سيُحتفظ به حتى تُنهي البرنامج.
+operation-failures-quit = تعذّر إنهاء Ibis. حاول مجددًا.
+operation-failures-update-events = تقدّم التحديث غير متاح.
+operation-failures-picker-events = تعذّر على Ibis التركيز على مربع البحث. أعد تشغيل Ibis لتحاول مجددًا.
+operation-failures-library-events = قد لا تتحدّث مكتبتك تلقائيًا. استخدم «أعد التحميل»، أو أعد تشغيل Ibis.
+operation-failures-find-sources = تعذّر على Ibis البحث عن المكتبات هنا. اختر ملفًا بدلًا من ذلك.
+operation-failures-open-found = تعذّر فتح ذلك الملف. اختره مجددًا من القائمة الجديدة.
+operation-failures-settings = تعذّر فتح الإعدادات. حاول مجددًا.
+operation-failures-app-choices = تلفت اختيارات التطبيقات. اختر «الصق» أو «انسخ فقط» مجددًا.
+operation-failures-app-read = تعذّر على Ibis معرفة هذا التطبيق. يُطبَّق الافتراضي.
+operation-failures-app-choice = تعذّر على Ibis حفظ الاختيار لهذا التطبيق. حاول مجددًا.
+operation-failures-app-delivery = حفظ Ibis التنسيق لكن ليس «الصق» أو «انسخ فقط». اختره مجددًا.
+
 ## Shortcuts and Siri
 
 intent-authors = المؤلفون
@@ -2957,3 +3165,395 @@ app-failure-open-settings-file = تعذّر فتح ملف الإعدادات. ح
 app-failure-agent-apps = { ai-apps-failed }
 app-failure-connect-agent-app = { ai-apps-failed }
 app-failure-disconnect-agent-app = { ai-apps-failed }
+session-menu = المُستشهد به منذ الفتح…
+session-title = المُستشهد به منذ الفتح
+session-about = ما نسخته بـ Ibis منذ فُتح، أو منذ أعدت ضبط هذه القائمة، في كل التطبيقات. لا يرى Ibis مستندك، لذا قارن هذا به.
+session-empty = لا شيء بعد. تظهر هنا المراجع التي تنسخها.
+session-close = رجوع
+session-remove = أزل
+session-reset = أعد ضبط القائمة
+session-undo-reset = تراجع عن إعادة ضبط القائمة
+session-full = هذه القائمة ممتلئة، لذا لم تُضف المراجع اللاحقة.
+session-copy = انسخ قائمة المراجع
+session-save = احفظ…
+session-copied = نُسخت قائمة المراجع.
+session-changed = تغيّرت القائمة. راجعها، ثم حاول مجددًا.
+session-not-read = تعذّرت قراءة المراجع. حاول مجددًا.
+session-not-formatted = تعذّرت كتابة هذه المراجع كقائمة مراجع. جرّب نمطًا آخر.
+session-not-copied = تعذّر نسخ قائمة المراجع. حاول مجددًا.
+session-not-saved = تعذّر حفظ قائمة المراجع. حاول مجددًا.
+session-remove-named = أزل { $name }
+session-undo-remove = تراجع عن الإزالة
+session-undo-remove-named = تراجع عن إزالة { $name }
+session-absent =
+    { $count ->
+        [zero] كل المراجع في المكتبة المفتوحة.
+        [one] مرجع واحد ليس في المكتبة المفتوحة، لذا أُسقط.
+        [two] مرجعان ليسا في المكتبة المفتوحة، لذا أُسقطا.
+        [few] { $count } مراجع ليست في المكتبة المفتوحة، لذا أُسقطت.
+        [many] { $count } مرجعًا ليست في المكتبة المفتوحة، لذا أُسقطت.
+       *[other] { $count } مرجع ليست في المكتبة المفتوحة، لذا أُسقطت.
+    }
+session-left-out = أُسقطت لأن هذا النمط لا يستطيع كتابتها: { $names }.
+session-bibliography-in = قائمة المراجع بنمط { $style }
+session-saved = حُفظ { $name }.
+problem-empty-selection = لا يوجد ما يُستشهد به.
+problem-too-many-items = يحمل الاستشهاد { $count } مرجعًا كحد أقصى.
+problem-invalid-locator = صحّح الصفحة أو الموضع لهذا المرجع.
+    .named = الصفحة أو الموضع لـ { $reference } فارغ أو يحتوي على محارف تحكم.
+problem-invalid-rich-text = صحّح النص قبل هذا المرجع أو بعده.
+    .named = في النص قبل { $reference } أو بعده محارف لا يستطيع Ibis كتابتها.
+problem-output-too-large = الاستشهاد أكبر من أن يُكتب.
+problem-unsupported-form = لا يستطيع هذا الناتج كتابة شكل الاستشهاد المختار.
+    .app-named = { $reference }: لا يمكن التعبير عن { $form } في هذا الناتج أو هذه المجموعة.
+    .named = لا يستطيع { $output } كتابة { $reference } بهذا الشكل أو بهذه الخيارات.
+    .app = اختر «الاسم بين قوسين»، أو استشهد به وحده، أو اختر ناتجًا آخر.
+    .bibliography = أزل من هذه القائمة المراجع التي لا يستطيع هذا النمط كتابتها.
+problem-missing-item = أُزيل هذا المرجع أثناء الاستشهاد.
+    .named = تغيّر { $reference } أو أُزيل أثناء الاستشهاد.
+    .app = ابحث مجددًا.
+problem-changed-item = تغيّر هذا المرجع أثناء الاستشهاد.
+    .named = تغيّر { $reference } أثناء الاستشهاد.
+    .app = ابحث مجددًا.
+problem-missing-key = لا مفتاح استشهاد لهذا المرجع.
+    .named = لا مفتاح استشهاد لـ { $reference }.
+    .app = أعطه مفتاحًا في مكتبتك (في Zotero، حقل Citation Key أو Better BibTeX)، أو اختر نمطًا.
+problem-missing-details = لا تفاصيل لهذا المرجع للاستشهاد بها بعد. أضفها في مكتبته.
+    .named = لا تفاصيل لـ { $reference } للاستشهاد بها بعد.
+    .app = أضف إليه عنوانًا أو مؤلفًا في مكتبته.
+problem-ambiguous-key = تتشارك عدة مراجع مفتاح الاستشهاد هذا.
+    .named = تتشارك عدة مراجع مفتاح استشهاد { $reference }.
+    .app = أعطِ كل واحد منها مفتاحه الخاص في مكتبتك.
+problem-conflicting-key = لهذا المرجع مفاتيح استشهاد متعارضة.
+    .named = لـ { $reference } أكثر من مفتاح استشهاد في مكتبته.
+    .app = أبقِ واحدًا في مكتبتك، أو اختر نمطًا.
+problem-invalid-key = لا يستطيع هذا الناتج كتابة مفتاح استشهاد المرجع.
+    .named = في مفتاح استشهاد { $reference } محارف لا يستطيع { $output } كتابتها.
+problem-unsupported-output = ناتج الاستشهاد هذا غير متاح.
+    .named = لا يوجد نمط { $output }.
+problem-unsupported-timestamp = لا يستطيع تنسيق الاستشهاد هذا تضمين طابع زمني. اختر تنسيقًا آخر.
+problem-invalid-locale = لغة الاستشهاد هذه غير متاحة.
+    .named = لغة الاستشهاد تلك غير متاحة.
+problem-cancelled = أُلغي الاستشهاد.
+problem-formatter-unavailable = تعذّرت كتابة الاستشهاد الآن.
+    .named = تعذّرت كتابة الاستشهاد الآن. حاول مجددًا.
+problem-annotation-mismatch = هذا التعليق التوضيحي يخص مرجعًا آخر.
+    .named = التعليق التوضيحي المعطى لـ { $reference } يخص مرجعًا آخر.
+problem-not-citable = لا يمكن الاستشهاد بهذا العنصر كمرجع.
+    .named = { $reference } ليس مرجعًا، كأن يكون ملاحظة، لذا لا يمكن الاستشهاد به.
+problem-not-from-zotero = لم يُقرأ هذا المرجع من Zotero.
+    .named = لم يُقرأ { $reference } من مكتبة Zotero، لذا لا يستطيع Zotero العثور عليه.
+    .app = استشهد به من مكتبة Zotero، أو اختر ناتجًا آخر.
+problem-missing-doi = لا DOI صالح للاستخدام لمرجع مختار.
+    .named = لا DOI صالح للاستخدام لـ { $reference }.
+    .app = اختر BibTeX في قائمة تنسيق الاستشهاد.
+citation-details-locator-type = نوع المحدِّد
+citation-details-add-prefix = نص قبله
+citation-details-add-suffix = نص بعده
+citation-token-remove = أزل { $reference }
+citation-details-locator-filter = ابحث عن نوع
+citation-details-locator-placeholder = أضف قيمة
+citation-details-prefix = نص قبله
+citation-details-suffix = نص بعده
+citation-details-none = بلا
+citation-details-page-placeholder = أضف صفحة
+citation-details-page-hint = صفحة أو نطاق أو عدة صفحات، كما هي مطبوعة
+citation-details-form = اعرض كـ
+citation-details-examples-unavailable = الأمثلة غير متاحة
+# Why a citation form is left out of the Show as menu.
+citation-details-unavailable-entries = لا أشكال أسماء لمدخلات المراجع. اختر نمطًا آخر.
+citation-details-unavailable-keys-only = لا أشكال أسماء لـ «المفاتيح فقط». اختر ناتجًا آخر.
+citation-details-unavailable-textcite = ليس مع \textcite
+citation-details-unavailable-cited-alone = فقط عند الاستشهاد به وحده
+citation-details-unavailable-output = ليس في هذا الناتج
+citation-details-edit = عدّل { $reference }
+citation-details-details = تفاصيل الاستشهاد لـ { $reference }
+# Output names and descriptions that are words, not proper names; English repeats the engine's own.
+output-name-pandoc-bare = Pandoc بلا أقواس
+output-name-keys = المفاتيح فقط
+output-name-doi-links = روابط DOI
+output-name-scannable-cite = Zotero RTF/ODF Scan
+output-name-chicago-author-date = Chicago (مؤلف-تاريخ)
+output-name-chicago-notes-bibliography = Chicago (حواشٍ)
+output-name-gb-numeric = GB/T 7714 (رقمي)
+output-name-gb-author-date = GB/T 7714 (مؤلف-تاريخ)
+output-name-gb-note = GB/T 7714 (حواشٍ)
+output-description-apa = APA (الطبعة السابعة)
+output-description-chicago-notes-bibliography = Chicago (حواشٍ وقائمة مراجع)
+output-description-mla = MLA (الطبعة التاسعة)
+output-description-gb-numeric = GB/T 7714-2025 (رقمي)
+output-description-gb-author-date = GB/T 7714-2025 (مؤلف-تاريخ)
+output-description-gb-note = GB/T 7714-2025 (حواشٍ)
+# The desktop's bundled command. Never execute another program to check its version.
+command-install = ثبّت الأمر ibis
+command-install-button = ثبّت
+command-install-description = ابحث واستشهد من الطرفية بالمكتبة والإعدادات نفسها.
+command-remove = أزل الأمر
+command-checking = يجري التحقق من الأمر ibis…
+command-missing = غير مثبّت
+command-matching = ibis { $version } — يطابق هذا التطبيق
+command-different = ibis { $version } — إصدار مختلف عن هذا التطبيق
+command-foreign = يُستخدم ibis آخر: { $path }. الإصدار غير متاح.
+command-profile = أضف هذا السطر إلى ملف تعريف الصدفة، ثم أعد فتح الطرفية. يتحقق Ibis من PATH المتاح للتطبيق.
+command-copy = انسخ
+command-copied = نُسخ
+command-failed = تعذّر تغيير الأمر ibis. تحقّق من أذونات المجلد وحاول مجددًا.
+command-words = سطر الأوامر الطرفية الصدفة وكلاء command line terminal shell PATH agents MCP
+import-preflight-title = افحص ملف الاستيراد
+import-preflight-help = اعرف أي المدخلات يستطيع Ibis استيرادها من ملف BibTeX أو RIS أو EndNote XML.
+import-preflight-choose = اختر ملف الاستيراد
+import-preflight-count = { $accepted } مقبول · { $rejected } مرفوض
+import-preflight-more =
+    { $count ->
+        [zero] لا مدخلات مرفوضة أخرى
+        [one] مدخل مرفوض آخر
+        [two] مدخلان مرفوضان آخران
+        [few] { $count } مدخلات مرفوضة أخرى
+        [many] { $count } مدخلًا مرفوضًا آخر
+       *[other] { $count } مدخل مرفوض آخر
+    }
+import-preflight-incomplete = بلغ القارئ حدّه. ما زالت بعض المدخلات بحاجة إلى فحص.
+import-preflight-line = السطر { $line }
+import-preflight-entry = مدخل بلا اسم
+import-preflight-duplicate = مفتاح الاستشهاد هذا أو هوية السجل مكررة
+import-preflight-placeholder = مفتاح الاستشهاد هذا عنصر نائب
+import-preflight-too-large = هذا المدخل أكبر من أن يُقرأ
+# Lines of `ibis retraction-check`, after adding a reference and on flagged search results. $updates lists the updates.
+online-doi-no-updates = { $doi } — لا يذكر Crossref أي سحب أو تصحيح.
+online-doi-not-found = { $doi } — لا سجل لهذا DOI في Crossref.
+online-doi-unavailable = { $doi } — تعذّر على Ibis التحقق من هذا DOI في Crossref.
+online-doi-invalid = { $doi } — هذا ليس DOI صالحًا.
+online-doi-updates = { $doi } — يذكر Crossref: { $updates }. اقرأ إشعار الناشر قبل الاستشهاد به.
+online-update-notice = إشعار { $update }
+online-update-related = { $update } ({ $doi })
+# Lines of `ibis open-access`. $version is Unpaywall's word for the copy, such as acceptedVersion.
+online-oa-free = { $doi } — نسخة مجانية ({ $version }): { $url } تحقّق من أن النص الكامل هو النسخة التي تستشهد بها.
+online-oa-closed = { $doi } — يعرف Unpaywall هذا العمل لكنه لم يجد نسخة مجانية.
+online-oa-not-found = { $doi } — لا سجل لهذا DOI في Unpaywall.
+online-oa-unavailable = { $doi } — تعذّر على Ibis التحقق من هذا DOI في Unpaywall.
+# Lines of `ibis check-identifiers` and `ibis suggest-names`. $key is a citation key; $value a DOI, ISBN or names.
+review-invalid-doi = { $key } — DOI { $value } غير صالح.
+review-invalid-isbn = { $key } — يفشل ISBN { $value } في رقم التحقق.
+review-doi-not-found = { $key } — لا يعرف doi.org المعرّف { $value }.
+review-doi-tidied = { $key } — اكتب DOI هكذا: { $value }.
+review-doi-found = { $key } — في Crossref عمل بالعنوان والسنة نفسيهما تمامًا: DOI { $value }.
+review-names = { $key } — يعطي ORCID أسماء أكمل: { $value }.
+review-nothing = لا شيء للتغيير.
+review-offline = تحقّق هنا فقط. فعّل الإجراءات عبر الإنترنت وCrossref للتحقق في doi.org وCrossref.
+review-not-checked = { $count ->
+    [zero] تحقّق من كل الأعمال عبر الإنترنت.
+    [one] عمل واحد لم يُتحقق منه عبر الإنترنت. شغّل الفحص مجددًا لاحقًا.
+    [two] عملان لم يُتحقق منهما عبر الإنترنت. شغّل الفحص مجددًا لاحقًا.
+    [few] { $count } أعمال لم يُتحقق منها عبر الإنترنت. شغّل الفحص مجددًا لاحقًا.
+    [many] { $count } عملًا لم يُتحقق منها عبر الإنترنت. شغّل الفحص مجددًا لاحقًا.
+   *[other] { $count } عمل لم يُتحقق منها عبر الإنترنت. شغّل الفحص مجددًا لاحقًا.
+}
+# Source status and reading warnings; separate from citation warnings.
+source-warning-zotero-newer-than-tested = Zotero أحدث من الإصدار الذي اختُبر معه Ibis هذا. تبدو النتائج صحيحة، لكن حدّث Ibis حين تستطيع.
+source-warning-cloud-synced-directory = المكتبة في مجلد متزامن مع السحابة، لذا قد تتأخر التغييرات.
+source-warning-citation-keys-unavailable = تعذّرت قراءة مفاتيح Better BibTeX، لذا لا مفتاح للعناصر التي ليس لها حقل Citation Key في Zotero.
+source-warning-syntax = تعذّرت قراءة مدخل، لذا يتخطاه Ibis.
+source-warning-duplicate-key = يستخدم أكثر من مدخل المفتاح أو المعرّف نفسه، لذا يتخطاها Ibis كلها.
+source-warning-field = تعذّر تحويل حقل كاملًا؛ تحقّق من هذا المدخل.
+source-warning-work-limit = المكتبة أكبر من أن تُقرأ كاملة.
+source-warning-invalid-attachment = رابط مرفق غير صالح.
+source-warning-pdfs-not-kept = في هذا المجلد ملفات PDF لم يحفظها Ibis بعد.
+attachment-text-title = نص المرفقات
+attachment-text-label = اسمح لتطبيقات الذكاء الاصطناعي بقراءة نص المرفقات
+attachment-text-description = يشمل هذا المفتاح تطبيقات الذكاء الاصطناعي المتصلة: يمكنها قراءة نص المرفقات مع أرقام الصفحات، لا الملفات نفسها. لا تحتاج الطرفية التي تشغّل ibis إلى هذا المفتاح.
+attachment-text-words = مرفق نص كامل attachment full text PDF
+attachment-text-empty = لا مكتبة مفتوحة.
+attachment-text-loading = تجري قراءة اختيارات المكتبة…
+attachment-text-outside-label = اسمح بنص المرفقات خارج مجلد المكتبة
+attachment-text-outside-description = اسمح لسطر الأوامر وتطبيقات الذكاء الاصطناعي بقراءة ملفات المرفقات خارج مجلد ملف المكتبة أو مجلد تخزين Zotero على هذا الحاسوب.
+restore-label = استعد الإعدادات
+restore-description = استخدم إعدادات نسخة احتياطية هنا. يعرض Ibis ما سيتغيّر أولًا ويحفظ الإعدادات الحالية باسم settings.json.bak.
+restore-button = استعد…
+restore-from = نسخة احتياطية من { $system }، أنشأها Ibis { $version }
+restore-same = في هذا الحاسوب هذه الإعدادات بالفعل.
+restore-confirm = استعد وأعد التشغيل
+restore-cancel = إلغاء
+restore-restarting = يُعاد تشغيل Ibis بالإعدادات المستعادة…
+choice-use-zotero = استخدم Zotero
+choice-zotero-help = مكتبتك في Zotero، مفتوحًا كان أو مغلقًا
+choice-library-file = اختر ملف مكتبة…
+choice-library-file-help = { -library-formats }
+choice-drop-file = أو اسحب ملفًا بتنسيق { -library-formats } إلى هذه النافذة.
+choice-use-file = استخدم { $name }
+choice-back = اختر مصدرًا آخر
+copied-notice-title = نُسخ
+copied-notice-plugin-note = إن كان هذا المستند يستخدم مكوّنًا إضافيًا لمدير مراجع (Zotero أو Mendeley أو EndNote أو Citavi أو Paperpile وغيرها)، فأدرج بذلك المكوّن.
+copied-notice-source = Ibis
+copied-notice-notice-failed = تعذّر عرض إشعار النسخ.
+copied-notice-suggested = لُصق بتنسيق { $format }
+copied-notice-suggestion = المقترح { $format }
+copied-notice-change = غيّر
+bib-change-apply = { $count ->
+        [zero] لا تغييرات للتطبيق
+        [one] طبّق تغييرًا واحدًا
+        [two] طبّق تغييرين
+        [few] طبّق { $count } تغييرات
+        [many] طبّق { $count } تغييرًا
+       *[other] طبّق { $count } تغيير
+    }
+bib-change-changed = { $count ->
+        [zero] لم يتغيّر أي مدخل
+        [one] تغيّر مدخل واحد
+        [two] تغيّر مدخلان
+        [few] تغيّرت { $count } مدخلات
+        [many] تغيّر { $count } مدخلًا
+       *[other] تغيّر { $count } مدخل
+    }
+bib-change-added = { $count ->
+        [zero] لم يُضف أي مدخل
+        [one] أُضيف مدخل واحد
+        [two] أُضيف مدخلان
+        [few] أُضيفت { $count } مدخلات
+        [many] أُضيف { $count } مدخلًا
+       *[other] أُضيف { $count } مدخل
+    }
+bib-change-removed = { $count ->
+        [zero] لم يُزل أي مدخل
+        [one] أُزيل مدخل واحد
+        [two] أُزيل مدخلان
+        [few] أُزيلت { $count } مدخلات
+        [many] أُزيل { $count } مدخلًا
+       *[other] أُزيل { $count } مدخل
+    }
+bib-change-moved = { $count ->
+        [zero] لم يُنقل أي مدخل
+        [one] نُقل مدخل واحد
+        [two] نُقل مدخلان
+        [few] نُقلت { $count } مدخلات
+        [many] نُقل { $count } مدخلًا
+       *[other] نُقل { $count } مدخل
+    }
+bib-change-outside = يتغيّر نص خارج المدخلات.
+bib-change-none = لا تغييرات.
+loss-locator = الصفحة أو الموضع
+loss-prefix = النص قبله
+loss-suffix = النص بعده
+loss-author-suppression = المؤلف المحذوف
+loss-rich-text = تنسيق النص
+loss-order = ترتيب المراجع
+form-normal = الاسم بين قوسين
+form-narrative = الاسم في الجملة
+form-author-only = الاسم فقط
+form-year-only = السنة فقط
+form-full = المرجع كاملًا
+form-bibliography-only = قائمة المراجع
+notice-needs-document-context = يرقّم هذا النمط الاستشهادات أو يضع الحواشي عبر المستند كله، وهو ما لا يراه Ibis. تحقّق من النتيجة في مستندك.
+notice-reference-entry = هذا هو مدخل المرجع كاملًا.
+notice-full-first-note = هذا هو الشكل الكامل الذي تستخدمه الحاشية الأولى؛ والحواشي اللاحقة للعمل نفسه أقصر عادةً.
+notice-year-suffix-withheld = يتشارك اثنان من هذه الأعمال المؤلف والسنة. أضف حروف السنة (مثل 2026a و2026b) في مستندك، لأنها تعتمد على قائمة مراجعه كاملة.
+notice-input-language-unsupported = لا يتعرّف Ibis على كلمات المحدِّد بهذه اللغة. اكتب الصفحة أو الموضع بالإنجليزية، مثل «p. 12».
+undo-action = تراجع عن { $action }
+undo-remove = إزالة { $reference }
+undo-reset-window = إعادة ضبط موضع النافذة
+undo-shortcut = استعادة الاختصار الافتراضي
+undo-removed = أُزيل { $reference }
+peek-label = تفاصيل { $title }
+peek-container = نُشر في
+peek-year = السنة
+peek-type = النوع
+peek-key = مفتاح الاستشهاد
+error-usage = الأمر غير صالح.
+error-bad-input = المُدخل غير صالح.
+error-resource-limit = الطلب أو نتيجته أكبر من اللازم.
+error-newer-format = كتب إصدار أحدث من Ibis هذه البيانات. حدّث Ibis.
+update-title = يجري تحديث Ibis
+update-downloading = يجري التنزيل
+update-installing = يجري التحقق والتثبيت
+update-failed = لم يُثبَّت التحديث. استخدم «ابحث عن تحديثات» في الإعدادات › حول.
+quote-found-printed-page = عُثر عليه في صفحة PDF { $page }، الصفحة المطبوعة { $label }.
+quote-found-unknown-page = عُثر عليه في صفحة PDF { $page }. تحقّق من الصفحة المطبوعة قبل الاستشهاد.
+quote-found-supplied-page = عُثر عليه في صفحة PDF { $page }. الصفحة المطبوعة غير معروفة. يُستشهد بالصفحة { $label } كما قُدّمت.
+quote-found-across-pages = عُثر عليه عبر صفحتي PDF { $page } و{ $next }، الصفحات المطبوعة { $label }.
+canvas-hovered = تحت المؤشر
+canvas-pressed = مضغوط
+canvas-focused = تركيز لوحة المفاتيح
+keys-title = اختصارات لوحة المفاتيح
+keys-close = رجوع
+keys-action = الإجراء
+time-just-now = قبل لحظات
+time-on = في { $date }
+time-short =
+    { $unit ->
+        [now] الآن
+        [minute] { $n } د
+        [hour] { $n } س
+       *[day] { $n } ي
+    }
+pdf-index-queued = ملفات PDF · { $queued } في الانتظار، و{ $known } في الانتظار أو مفهرسة بالفعل، و{ $unavailable } غير متاحة.
+pdf-index-status = فهرسة PDF · { $waiting } تنتظر، و{ $ready } جاهزة، و{ $failed } فشلت.
+pdf-index-ocr = تُعرّف على { $page } من { $total } صفحة في ملف PDF الحالي.
+warning-source-field = تعذّر تحويل حقل من حقول { $reference } كاملًا. تحقّق منه في مكتبتك.
+warning-sentence-case-expected = يتوقع APA حالة الجملة لعنوان { $reference }. أُبقيت أحرفه الكبيرة كما خُزّنت، لذا تحقّق منها في مستندك.
+project-check-retry = حاول مجددًا
+project-check-locate = حدّد موقع قائمة المراجع…
+# Short word for a CSL item type, read by screen readers; other types say none.
+row-item-type =
+    { $type ->
+        [article] مقال
+        [article-journal] مقال
+        [article-magazine] مقال
+        [article-newspaper] مقال
+        [book] كتاب
+        [chapter] فصل
+        [dataset] مجموعة بيانات
+        [entry-dictionary] مدخل
+        [entry-encyclopedia] مدخل
+        [manuscript] مخطوطة
+        [paper-conference] ورقة
+        [patent] براءة اختراع
+        [post] منشور
+        [post-weblog] منشور
+        [report] تقرير
+        [review] مراجعة
+        [review-book] مراجعة
+        [software] برمجية
+        [speech] محاضرة
+        [standard] معيار
+        [thesis] أطروحة
+        [webpage] صفحة ويب
+       *[other] {""}
+    }
+backup-words = نسخ احتياطي استعادة تصدير استيراد نقل حاسوب جديد مزامنة backup restore export import migrate sync iCloud OneDrive
+backup-label = انسخ الإعدادات احتياطيًا
+backup-description =
+    { $platform ->
+        [linux] ملف للاستعادة على حاسوب آخر. تبقى مواضع النوافذ على هذا الحاسوب.
+       *[other] ملف للاستعادة على حاسوب آخر. تبقى التطبيقات التي سمحت لـ Ibis باللصق فيها، ومواضع النوافذ، على هذا الحاسوب.
+    }
+backup-button = انسخ احتياطيًا…
+backup-saved = حُفظ في { $file }.
+backup-change = { $setting }: { $from } ← { $to }
+backup-note-library = قائمة مراجع النسخة الاحتياطية ليست على هذا الحاسوب. تُحفظ، ويجدها Ibis حين يصل الملف.
+backup-note-shortcut = لا اختصار فتح لهذا النظام في النسخة الاحتياطية، لذا يبقى اختصار هذا الحاسوب.
+backup-note-repairs = ملف الإعدادات على هذا الحاسوب تالف أو مفقود. تعيد الاستعادة كتابته، وتحفظ أي ملف تالف بجانبه.
+backup-setting-library = المكتبة
+backup-setting-shortcut = اختصار الفتح على { $system }
+backup-value-default = الافتراضي
+backup-value-on = مفعّل
+backup-value-off = معطّل
+backup-value-zotero = Zotero، مكتبتي
+backup-value-zotero-many =
+    { $count ->
+        [zero] لا مكتبات Zotero
+        [one] مكتبة Zotero واحدة
+        [two] مكتبتا Zotero
+        [few] { $count } مكتبات Zotero
+        [many] { $count } مكتبة Zotero
+       *[other] { $count } مكتبة Zotero
+    }
+backup-value-zotero-group = مجموعة Zotero { $id }
+backup-problem-not-downloaded = لم تُنزَّل النسخة الاحتياطية إلى هذا الحاسوب بعد. دع مجلد السحابة ينزّلها، ثم حاول مجددًا.
+backup-problem-unreadable = تعذّر على Ibis قراءة ذلك الملف. لم يتغيّر شيء.
+backup-problem-not-a-backup = ذلك الملف ليس نسخة احتياطية لإعدادات Ibis. لم يتغيّر شيء.
+backup-problem-settings-file = هذا ملف إعدادات Ibis نفسه، وليس نسخة احتياطية. اختر ملف نسخة احتياطية بدلًا منه.
+backup-problem-newer = تلك النسخة الاحتياطية من إصدار أحدث من Ibis. حدّث Ibis، ثم حاول مجددًا.
+backup-problem-invalid = تلك النسخة الاحتياطية تالفة. لم يتغيّر شيء.
+backup-problem-settings-unusable = لا يستطيع Ibis استخدام ملف إعداداته كما هو. لم يتغيّر شيء.
+backup-problem-busy = نسخة أخرى من Ibis تحفظ الإعدادات. انتظر حتى تنتهي، ثم حاول مجددًا. لم يتغيّر شيء.
+backup-problem-changed = تغيّرت الإعدادات بعد عرض النسخة الاحتياطية. اخترها مجددًا.
+backup-problem-not-saved = تعذّر على Ibis الحفظ. لم يتغيّر شيء.
