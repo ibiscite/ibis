@@ -324,7 +324,8 @@ citation logic of their own:
   note alone. It runs on Obsidian's desktop apps only and is not yet in
   Obsidian's community directory. `ibis obsidian setup --vault FOLDER` installs
   the copy that comes with Ibis and turns it on, and `ibis obsidian update`
-  keeps installed copies current.
+  keeps the copies in the vaults set up from Ibis current, looking inside no
+  other vault.
 
 Zettlr, Typora, iA Writer, Logseq and Ulysses have no plugin interface for
 Ibis. The Ibis picker pastes Pandoc keys into each of them (see
