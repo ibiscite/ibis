@@ -31,3 +31,101 @@ fn obsidian_plugin_searches_and_inserts_a_citation() {
     );
     assert!(report.lines().any(|line| line == "# pass 19"), "{report}");
 }
+
+/// Runs `ibis obsidian ARGS --json` against an invented Obsidian profile.
+fn obsidian(home: &TestHome, profile: &Path, args: &[&str]) -> (bool, serde_json::Value) {
+    let out = home
+        .command(env!("CARGO_BIN_EXE_ibis"))
+        .arg("--json")
+        .arg("obsidian")
+        .arg("--obsidian-profile")
+        .arg(profile)
+        .args(args)
+        .output()
+        .unwrap_or_else(|e| panic!("cannot run ibis: {e}"));
+    let answer = serde_json::from_slice(&out.stdout).unwrap_or(serde_json::Value::Null);
+    (out.status.success(), answer)
+}
+
+#[test]
+fn obsidian_setup_installs_updates_and_removes_the_plugin_in_a_vault() {
+    let home = TestHome::new().unwrap_or_else(|e| panic!("{e}"));
+    let root = home.path().join("obsidian-test");
+    let (notes, essays, gone, profile) = (
+        root.join("Notes"),
+        root.join("Essays"),
+        root.join("Gone"),
+        root.join("profile"),
+    );
+    for folder in [&notes, &essays, &profile] {
+        std::fs::create_dir_all(folder.join(".obsidian")).unwrap_or_else(|e| panic!("{e}"));
+    }
+    let list = serde_json::json!({"vaults": {
+        "a": {"path": notes, "ts": 1, "open": true},
+        "b": {"path": essays, "ts": 2},
+        "c": {"path": gone, "ts": 3},
+    }});
+    std::fs::write(profile.join("obsidian.json"), list.to_string()).unwrap_or_else(|e| panic!("{e}"));
+    let plugins = notes.join(".obsidian/community-plugins.json");
+    std::fs::write(&plugins, r#"["dataview"]"#).unwrap_or_else(|e| panic!("{e}"));
+
+    // The newest vault first; a vault whose folder is gone is left out.
+    let (ok, status) = obsidian(&home, &profile, &["status"]);
+    assert!(ok, "{status}");
+    let paths: Vec<_> = status["vaults"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|v| v["path"].clone())
+        .collect();
+    assert_eq!(paths, [serde_json::json!(essays), serde_json::json!(notes)]);
+    assert_eq!(status["vaults"][1]["open"], true);
+    assert_eq!(status["vaults"][1]["installed"], false);
+
+    let (ok, set) = obsidian(
+        &home,
+        &profile,
+        &["setup", "--vault", notes.to_str().unwrap_or_default()],
+    );
+    assert!(ok, "{set}");
+    assert_eq!(set["vaults"][0]["current"], true);
+    assert_eq!(set["vaults"][0]["enabled"], true);
+    let enabled = std::fs::read_to_string(&plugins).unwrap_or_default();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&enabled).ok(),
+        Some(serde_json::json!(["dataview", "ibis"]))
+    );
+
+    // An old copy is brought up to date; the plugin's own settings stay.
+    let folder = notes.join(".obsidian/plugins/ibis");
+    std::fs::write(folder.join("main.js"), "old").unwrap_or_else(|e| panic!("{e}"));
+    std::fs::write(folder.join("data.json"), "{}").unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(obsidian(&home, &profile, &["status"]).1["vaults"][1]["current"], false);
+    let (ok, updated) = obsidian(&home, &profile, &["update"]);
+    assert!(ok, "{updated}");
+    assert_eq!(updated["vaults"][1]["current"], true);
+    assert_eq!(updated["vaults"][0]["installed"], false, "update installs nowhere new");
+
+    let (ok, removed) = obsidian(
+        &home,
+        &profile,
+        &["remove", "--vault", notes.to_str().unwrap_or_default()],
+    );
+    assert!(ok, "{removed}");
+    assert_eq!(removed["vaults"][0]["installed"], false);
+    assert!(folder.join("data.json").is_file(), "settings are kept");
+    assert!(!folder.join("main.js").exists());
+    let enabled = std::fs::read_to_string(&plugins).unwrap_or_default();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&enabled).ok(),
+        Some(serde_json::json!(["dataview"]))
+    );
+
+    // A folder that is not a vault is refused.
+    let (ok, _) = obsidian(
+        &home,
+        &profile,
+        &["setup", "--vault", gone.to_str().unwrap_or_default()],
+    );
+    assert!(!ok);
+}
