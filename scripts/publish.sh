@@ -15,8 +15,11 @@ notes=(--generate-notes --notes "Ibis Nightly $VERSION from \`$GITHUB_SHA\`.")
 if [ -n "$previous" ]; then notes+=(--notes-start-tag "$previous"); fi
 files=(dist/*)
 if [ -d feed ]; then files+=(feed/*); fi
-gh release create "$TAG" "${files[@]}" --target "$GITHUB_SHA" --prerelease --latest=false \
-  --title "Ibis Nightly $VERSION" "${notes[@]}"
+# A rerun after a failed feed update finds its release already published.
+if ! gh release view "$TAG" > /dev/null 2>&1; then
+  gh release create "$TAG" "${files[@]}" --target "$GITHUB_SHA" --prerelease --latest=false \
+    --title "Ibis Nightly $VERSION" "${notes[@]}"
+fi
 if [ ! -d feed ]; then exit; fi
 
 # The updates branch holds only the current feed, which ibiscite.org redirects
@@ -24,10 +27,11 @@ if [ ! -d feed ]; then exit; fi
 branch=updates
 path=nightly/appcast-arm64.xml
 build=${VERSION##*.}
-head=$(gh api "repos/$GH_REPO/git/ref/heads/$branch" --jq .object.sha 2>/dev/null || true)
+# gh prints the error body on stdout, so a missing branch or feed means empty.
+head=$(gh api "repos/$GH_REPO/git/ref/heads/$branch" --jq .object.sha 2>/dev/null) || head=""
 if [ -n "$head" ]; then
-  current=$(gh api "repos/$GH_REPO/contents/$path?ref=$head" --jq .content | base64 -d |
-    sed -n 's|.*<sparkle:version>\([0-9]*\)</sparkle:version>.*|\1|p')
+  feed_now=$(gh api "repos/$GH_REPO/contents/$path?ref=$head" --jq .content 2>/dev/null) || feed_now=""
+  current=$(base64 -d <<< "$feed_now" | sed -n 's|.*<sparkle:version>\([0-9]*\)</sparkle:version>.*|\1|p')
   if [ -n "$current" ] && [ "$current" -ge "$build" ]; then
     echo "The feed already offers build $current."
     exit
