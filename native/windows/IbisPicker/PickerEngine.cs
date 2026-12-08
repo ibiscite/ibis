@@ -89,7 +89,7 @@ internal sealed class PickerEngine : IDisposable
     {
         this.language = language;
         return CallAsync(EngineMethods.PickerOpen, new PickerOpenRequest(Language: language, App: app, Editor: editor, File: file, Identity: identity,
-            Presentation: presentation, Reload: reload, Resume: resume, Site: site, Summoned: summoned), cancellation);
+            Presentation: presentation, Reload: reload, Resume: resume, RowsFirst: true, Site: site, Summoned: summoned), cancellation);
     }
 
     public Task<PickerEditorWaitResult> WaitForEditorAsync(ulong after, CancellationToken cancellation) =>

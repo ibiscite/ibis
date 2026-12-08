@@ -645,7 +645,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             do {
                 let refreshed = try await connection.open(PickerOpenRequest(
                     app: nil, appRun: nil, editor: nil, file: file?.path, historyDocument: nil, identity: nil,
-                    language: PickerWords.language, presentation: nil, reload: true, resume: false, site: nil,
+                    language: PickerWords.language, presentation: nil, reload: true, resume: false, rowsFirst: nil, site: nil,
                     summoned: false
                 ))
                 guard !panel.pickerIsOpen, !libraries.isReplacing,

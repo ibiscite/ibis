@@ -128,7 +128,7 @@ public sealed partial class PickerWindow
             PickerActionId.Practice => !opening && !Practicing,
             PickerActionId.ChooseLibrary or PickerActionId.Reload => !opening,
             PickerActionId.LocateLibrary => !opening && openedLibrary?.File is not null,
-            PickerActionId.Deliver or PickerActionId.Copy => Search.IsEnabled && preview is not null,
+            PickerActionId.Deliver or PickerActionId.Copy => Search.IsEnabled && (preview is not null || PreviewPending),
             PickerActionId.Format => FormatChooser.IsEnabled,
             PickerActionId.WhyFormat => FormatChooser.IsEnabled && !InputPending,
             PickerActionId.Toggle => Search.IsEnabled && shownState?.Highlight is not null,

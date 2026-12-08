@@ -49,7 +49,15 @@ public sealed partial class PickerWindow
 
     private void ShowPreview(PickerState? state)
     {
-        if (state is null || state.Screen.Preview is not { Text.Length: > 0 } rendered)
+        // While the engine formats the highlighted row's citation, the last one stays in place.
+        var (text, display, warnings) = state?.Screen switch
+        {
+            { Preview: { Text.Length: > 0 } rendered } =>
+                (rendered.Text, rendered.Display, string.Join("\n", rendered.Warnings.Select(warning => warning.Text))),
+            { PreviewPending: true, ShownPreview: { Text.Length: > 0 } shown } => (shown.Text, shown.Display, ""),
+            _ => (null, null, ""),
+        };
+        if (state is null || text is null || display is null)
         {
             CitationPreviewButton.Visibility = Visibility.Collapsed;
             Preview.Text = "";
@@ -59,11 +67,10 @@ public sealed partial class PickerWindow
 
         CitationPreviewButton.Visibility = Visibility.Visible;
         ShowStatusLine();
-        AutomationProperties.SetName(CitationPreviewButton, SettingsDeclaration.Text("token", rendered.Text));
-        var warnings = string.Join("\n", rendered.Warnings.Select(warning => warning.Text));
-        ToolTipService.SetToolTip(CitationPreviewButton, warnings.Length == 0 ? rendered.Text : $"{rendered.Text}\n{warnings}");
+        AutomationProperties.SetName(CitationPreviewButton, SettingsDeclaration.Text("token", text));
+        ToolTipService.SetToolTip(CitationPreviewButton, warnings.Length == 0 ? text : $"{text}\n{warnings}");
         AutomationProperties.SetHelpText(CitationPreviewButton, warnings);
-        ShowDisplay(Preview, rendered.Display, rendered.Text, singleLine: true,
+        ShowDisplay(Preview, display, text, singleLine: true,
             quiet: index => index < (ulong)state.Citation.Length && !state.Citation[(int)index].Added, quietBrush: ReadsAs.Foreground);
     }
 

@@ -809,6 +809,8 @@ enum Input {
         activated_row: bool,
         copy_only: bool,
         shown: Option<(DeliveryAction, Option<CopyReason>)>,
+        /// The citation the rows left pending has been asked for.
+        previewed: bool,
     },
 }
 
@@ -903,6 +905,10 @@ struct Picker {
     pending: RefCell<VecDeque<Input>>,
     search_revision: Cell<u64>,
     ticket: RefCell<Option<Preview>>,
+    /// The rows came first: the highlighted row's citation is still to be formatted.
+    preview_pending: Cell<bool>,
+    /// The pending citation has been asked for since the last other turn.
+    preview_asked: Cell<bool>,
     palette: RefCell<Option<PickerPalette>>,
     submit_keys: RefCell<Vec<Binding>>,
     online_result: RefCell<Option<String>>,
@@ -1250,6 +1256,8 @@ impl Picker {
             pending: RefCell::new(VecDeque::new()),
             search_revision: Cell::new(0),
             ticket: RefCell::new(None),
+            preview_pending: Cell::new(false),
+            preview_asked: Cell::new(false),
             palette: RefCell::new(None),
             submit_keys: RefCell::new(Vec::new()),
             online_result: RefCell::new(None),
@@ -1517,8 +1525,10 @@ impl Picker {
                             return None;
                         }
                     }
+                    // A citation still being formatted is not the highlighted row's yet.
                     let text = picker.preview.text();
-                    (!text.is_empty()).then(|| gdk::ContentProvider::for_value(&text.to_value()))
+                    (!text.is_empty() && !picker.preview_pending.get())
+                        .then(|| gdk::ContentProvider::for_value(&text.to_value()))
                 }
             ));
             widget.add_controller(drag);
@@ -2031,6 +2041,7 @@ impl Picker {
             activated_row,
             copy_only,
             shown: self.delivery_shown.get(),
+            previewed: false,
         });
     }
 
@@ -2039,10 +2050,17 @@ impl Picker {
             return;
         };
         loop {
-            let Some(input) = self.pending.borrow_mut().pop_front() else {
-                self.stream.set(Some(stream));
+            let input = self.pending.borrow_mut().pop_front();
+            let Some(input) = input else {
+                // Typing and arrows are done: format the citation their rows left pending.
+                if self.preview_pending.get() && !self.preview_asked.replace(true) {
+                    self.request(Turn::Edit(PickerIntent::Preview), stream);
+                } else {
+                    self.stream.set(Some(stream));
+                }
                 return;
             };
+            self.preview_asked.set(false);
             let turn = match input {
                 Input::Open(_) | Input::Reload => Turn::Open {
                     editor: match input {
@@ -2167,6 +2185,7 @@ impl Picker {
                     activated_row,
                     copy_only,
                     shown,
+                    previewed,
                 } => {
                     if self.practice.get() {
                         if !copy_only && self.practice_can_complete.get() {
@@ -2197,6 +2216,18 @@ impl Picker {
                     if !seen_now && !self.citation_decided.get() {
                         self.announce_status();
                         continue;
+                    }
+                    // Return delivers the highlighted row once its citation is formatted.
+                    if self.preview_pending.get() && !previewed {
+                        self.pending.borrow_mut().push_front(Input::Submit {
+                            seen,
+                            activated_row,
+                            copy_only,
+                            shown,
+                            previewed: true,
+                        });
+                        self.request(Turn::Edit(PickerIntent::Preview), stream);
+                        return;
                     }
                     let Some(ticket) = self.ticket.take() else {
                         self.announce_status();
@@ -2253,7 +2284,10 @@ impl Picker {
             && editing.is_none()
         {
             self.ticket.take();
-            self.copy.set_sensitive(false);
+            // Return and Copy stay live while the pending citation is formatted: they wait for it.
+            if !matches!(turn, Turn::Edit(PickerIntent::Preview)) {
+                self.copy.set_sensitive(false);
+            }
         }
         let picker = Rc::downgrade(self);
         glib::spawn_future_local(async move {
@@ -3043,18 +3077,16 @@ impl Picker {
                 }
             });
         }
-        let preview_text = state
-            .screen
-            .preview
-            .as_ref()
-            .map_or("", |preview| preview.text.as_str());
+        let pending = !self.practice.get() && state.screen.preview_pending;
+        // While the engine formats the highlighted row's citation, the last one stays in place.
+        let shown = match (&state.screen.preview, &state.screen.shown_preview) {
+            (Some(preview), _) => Some((&preview.display, preview.text.as_str())),
+            (None, Some(shown)) if pending => Some((&shown.display, shown.text.as_str())),
+            _ => None,
+        };
+        let preview_text = shown.map_or("", |(_, text)| text);
         // Italic titles and other styling show as they will paste, as on the Mac.
-        match state
-            .screen
-            .preview
-            .as_ref()
-            .and_then(|preview| display_markup(&preview.display, &preview.text))
-        {
+        match shown.and_then(|(display, text)| display_markup(display, text)) {
             Some(markup) => self.preview.set_markup(&markup),
             None => self.preview.set_text(preview_text),
         }
@@ -3091,10 +3123,12 @@ impl Picker {
             .preview
             .clone()
             .filter(|_| copy.is_some_and(|copy| copy.enabled));
-        self.copy.set_sensitive(ticket.is_some());
+        // Return waits for a citation still being formatted, so its button stays.
+        let deliverable = ticket.is_some() || pending;
+        self.copy.set_sensitive(deliverable);
         let bar = !self.practice.get() && state.screen.show_action_row;
         // With nothing to deliver there is no primary button, never a disabled one.
-        self.copy.set_visible(bar && ticket.is_some());
+        self.copy.set_visible(bar && deliverable);
         // Practice keeps the row for its own Practice Citation button.
         if let Some(row) = self.copy.parent() {
             row.set_visible(bar || self.practice.get() && !palette);
@@ -3103,6 +3137,7 @@ impl Picker {
         self.tall.set(state.screen.expanded);
         self.fit_frame();
         self.ticket.replace(ticket);
+        self.preview_pending.set(pending);
         self.stream.set(Some(stream));
         if let Some(effect) = state.palette_effect {
             self.perform_palette_effect(effect);
@@ -3284,6 +3319,7 @@ impl Picker {
                 activated_row: false,
                 copy_only: effect.action == Copy,
                 shown: self.delivery_shown.get(),
+                previewed: false,
             }),
             CopyOnlineResult => self.copy_online_result(),
             Settings => {

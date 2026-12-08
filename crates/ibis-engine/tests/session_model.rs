@@ -12,6 +12,9 @@
 //! - **stale:** every reply rises in revision, and a request built from an
 //!   older reply never changes the session.
 //!
+//! The connection opens rows first, as every shell does: typing and moving
+//! leave the citation pending until the shell asks for it.
+//!
 //! Every reference here is invented.
 #![cfg(test)]
 use ibis_core::contract::picker::*;
@@ -85,7 +88,9 @@ enum Op {
     /// Remember a format for the app, from the newest reply's scope or an older one's.
     Remember(usize, Option<usize>),
     Forget(Option<usize>),
-    /// Return on the newest reply.
+    /// Ask for the citation a reply left pending, as a shell does once idle.
+    Preview,
+    /// Return on the newest reply, asking first for a pending citation.
     Deliver,
     /// Return on an older reply, as a late or repeated press would send it.
     DeliverOld(usize),
@@ -116,6 +121,7 @@ fn op() -> impl Strategy<Value = Op> {
         1 => Just(Op::Dismiss),
         2 => (0..FORMATS.len(), prop::option::weighted(0.3, older.clone())).prop_map(|(format, old)| Op::Remember(format, old)),
         1 => prop::option::weighted(0.3, older.clone()).prop_map(Op::Forget),
+        3 => Just(Op::Preview),
         4 => Just(Op::Deliver),
         2 => older.clone().prop_map(Op::DeliverOld),
         1 => older.prop_map(Op::FormsOld),
@@ -133,6 +139,7 @@ struct Reply {
     can_undo: bool,
     keep_order: bool,
     preview: Option<(String, String, String)>,
+    pending: bool,
 }
 
 impl Reply {
@@ -162,6 +169,7 @@ impl Reply {
             can_undo: state.can_undo,
             keep_order: state.keep_order,
             preview,
+            pending: state.screen.preview_pending,
         }
     }
 }
@@ -273,7 +281,8 @@ impl<'s> Connection<'s> {
 
     /// `picker/open`.
     fn open(&mut self, resume: bool) -> PickerState {
-        let request = json!({"file": self.library, "app": APP, "language": "en-US", "resume": resume});
+        let request = json!({"file": self.library, "app": APP, "language": "en-US", "resume": resume,
+            "rows_first": true});
         self.call::<PickerOpenResult>(ShellMethod::Open, request).unwrap().state
     }
 
@@ -439,6 +448,7 @@ impl<'s> Model<'s> {
             Op::ClearSearch => ClearSearch,
             Op::StartOver => StartOver,
             Op::Dismiss => Dismiss,
+            Op::Preview => Preview,
             _ => return None,
         })
     }
@@ -491,6 +501,17 @@ impl<'s> Model<'s> {
                 }
             }
             Op::Deliver => {
+                // Return on a pending citation waits for it, then delivers it.
+                if before.pending {
+                    let state = self
+                        .connection
+                        .act(PickerIntent::Preview)
+                        .map_err(|error| TestCaseError::fail(format!("preview refused: {error:?}")))?;
+                    self.receive(&state)?;
+                    prop_assert!(!self.newest().pending, "a preview the shell asked for is not pending");
+                    prop_assert_eq!(&self.newest().added, &before.added, "a preview keeps the references");
+                    before = self.newest().clone();
+                }
                 let live = !self.newest_spent;
                 if let Some((ticket, hash, text)) = before.preview.clone() {
                     let delivered = self.connection.deliver(&ticket, &hash);
@@ -590,6 +611,16 @@ impl<'s> Model<'s> {
                 prop_assert!(after.added.is_empty() && !after.can_undo);
                 self.undo_to = None;
             }
+            Op::Preview => {
+                prop_assert!(!after.pending, "a preview the shell asked for is not pending");
+                // Pending only when a citation follows: never an empty or stale shelf.
+                prop_assert!(
+                    !before.pending || after.preview.is_some(),
+                    "a pending citation is formatted when asked for"
+                );
+                prop_assert_eq!(&after.added, &before.added, "a preview keeps the references");
+                prop_assert_eq!(after.can_undo, before.can_undo, "a preview keeps Undo");
+            }
             _ => {
                 let changed = after.added != before.added || matches!(op, Op::KeepOrder);
                 if changed {
@@ -635,8 +666,10 @@ fn a_fixed_session_delivers_undoes_and_refuses_a_dead_ticket() {
     let mut model = Model::new(&shared);
     let steps = [
         Op::Type(TYPED.iter().position(|typed| *typed == "lanterns").unwrap()),
+        Op::Preview,
         Op::Add,
         Op::Type(TYPED.iter().position(|typed| *typed == "bridges").unwrap()),
+        Op::Preview,
         Op::Add,
         Op::Undo,
         Op::Page(0, 7),
@@ -694,6 +727,37 @@ fn a_blocked_citation_withdraws_the_ticket_shown_before() {
     assert_eq!((model.connection.deliveries, model.connection.delivered), (1, 0));
 }
 
+/// Rows first formats only a citation that changed, and keeps the last one
+/// on screen, never deliverable, while the next is pending.
+#[test]
+fn rows_first_leaves_only_a_changed_citation_pending() {
+    let shared = Shared::default();
+    let mut connection = Connection::new(&shared);
+    connection.open(false);
+    let mut typed = |query: &str| connection.act(PickerIntent::Type { query: query.into() }).unwrap();
+    let first = typed("vale 2024");
+    assert!(first.screen.preview_pending && first.screen.preview.is_none());
+    let shown = connection.act(PickerIntent::Preview).unwrap();
+    let text = shown.screen.preview.as_ref().unwrap().text.clone();
+    assert!(!shown.screen.preview_pending && shown.screen.shown_preview.is_none());
+    let mut typed = |query: &str| connection.act(PickerIntent::Type { query: query.into() }).unwrap();
+    // The same reference on top: its citation is ready.
+    let same = typed("vale 2024 ");
+    assert!(!same.screen.preview_pending);
+    assert_eq!(same.screen.preview.as_ref().unwrap().text, text);
+    let other = typed("bridges");
+    assert!(other.screen.preview_pending && other.screen.preview.is_none());
+    assert_eq!(other.screen.shown_preview.as_ref().unwrap().text, text);
+    // No rows, nothing to format: nothing is pending and the old citation goes.
+    for query in ["zz-no-such-reference", ""] {
+        let empty = typed(query);
+        assert!(
+            !empty.screen.preview_pending && empty.screen.shown_preview.is_none(),
+            "{query:?}"
+        );
+    }
+}
+
 /// Start Over discards the citation, and with it the ticket it showed.
 #[test]
 fn start_over_withdraws_the_ticket_shown_before() {
@@ -701,6 +765,7 @@ fn start_over_withdraws_the_ticket_shown_before() {
     let mut model = Model::new(&shared);
     let steps = [
         Op::Type(TYPED.iter().position(|typed| *typed == "vale").unwrap()),
+        Op::Preview,
         Op::StartOver,
         Op::DeliverOld(1),
     ];

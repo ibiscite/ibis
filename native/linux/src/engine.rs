@@ -352,6 +352,7 @@ impl Stream {
             }),
             reload,
             resume: true,
+            rows_first: true,
             summoned: Some(summoned),
         })?;
         self.editor = editor;

@@ -604,7 +604,7 @@ final class EngineClient: @unchecked Sendable {
                                               historyDocument: opening.historyDocument, identity: opening.identity,
                                               language: opening.language, presentation: opening.presentation,
                                               reload: opening.reload, resume: true,
-                                              site: opening.site, summoned: false)
+                                              rowsFirst: opening.rowsFirst, site: opening.site, summoned: false)
             _ = try exchange(PickerOpenMethod.self, continued, on: connected)
             restoredSession = true
         }

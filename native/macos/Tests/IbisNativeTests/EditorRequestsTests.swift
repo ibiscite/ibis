@@ -53,7 +53,7 @@ final class EditorRequestsTests: XCTestCase {
         let id = try XCTUnwrap(request)
         let picker = try await engine.open(PickerOpenRequest(app: nil, appRun: nil, editor: id, file: nil,
                                                            historyDocument: nil, identity: nil, language: .enUS, presentation: nil, reload: nil,
-                                                           resume: false, site: nil, summoned: true))
+                                                           resume: false, rowsFirst: nil, site: nil, summoned: true))
         XCTAssertEqual(picker.state.screen.deliveryPlan.action, .sendToEditor)
         XCTAssertEqual(picker.state.screen.deliveryPlan.title, "Send to Editor")
         let state = try await engine.act(.type(query: "lanterns"))

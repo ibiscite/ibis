@@ -267,7 +267,11 @@ final class PickerStore: ObservableObject {
     var citation: [PickerEntry] { practicing ? [] : state?.citation ?? [] }
     var added: [PickerEntry] { citation.filter(\.added) }
     var libraryReady: Bool { catalog?.libraries.first?.condition == .ready }
-    var settled: Bool { pump == nil && outbox.isEmpty && state?.query == query && !isOpening }
+    /// Nothing is in flight for the query on screen, and its citation is formatted:
+    /// an early Return waits for this and then delivers.
+    var settled: Bool {
+        pump == nil && outbox.isEmpty && state?.query == query && !isOpening && screen?.previewPending != true
+    }
     var returnPending: Bool { pendingReturn != nil }
 
     // A hidden picker may still hold work that exists only in the warm engine.
@@ -490,12 +494,13 @@ final class PickerStore: ObservableObject {
         return notice
     }
     var showsCitationShelf: Bool {
-        showsFooter && !inPalette && !practicing && (screen?.preview != nil || !added.isEmpty)
+        showsFooter && !inPalette && !practicing
+            && (screen?.preview != nil || screen?.previewPending == true || !added.isEmpty)
     }
 
-    // Keep the last rendered line in place during a search. The previous
-    // ticket is not actionable while it is answering a different query.
-    var citationShelfPending: Bool { state?.query != query }
+    // Keep the last rendered line in place during a search and while the
+    // engine formats the highlighted citation. Neither is actionable then.
+    var citationShelfPending: Bool { state?.query != query || screen?.previewPending == true }
     var canOpenCitationDetails: Bool { showsCitationShelf && !citationShelfPending && !isOpening && !isDelivering }
 
     var resultsHeight: CGFloat {
@@ -546,7 +551,7 @@ final class PickerStore: ObservableObject {
         pasteDecision = nil
         open(PickerOpenRequest(app: app, appRun: Self.appRun, editor: nil, file: file?.path, historyDocument: historyDocument, identity: identity, language: PickerWords.language,
                                presentation: initialPresentation(),
-                               reload: nil, resume: true, site: site, summoned: true))
+                               reload: nil, resume: true, rowsFirst: true, site: site, summoned: true))
     }
 
     var editorRequest: UInt64? { opening?.editor }
@@ -564,7 +569,7 @@ final class PickerStore: ObservableObject {
         pasteDecision = nil
         open(PickerOpenRequest(app: nil, appRun: nil, editor: request, file: file?.path, historyDocument: nil, identity: nil,
                                language: PickerWords.language, presentation: nil,
-                               reload: nil, resume: false, site: nil, summoned: true))
+                               reload: nil, resume: false, rowsFirst: true, site: nil, summoned: true))
     }
 
     func reload() {
@@ -572,7 +577,7 @@ final class PickerStore: ObservableObject {
         open(PickerOpenRequest(app: opening.app, appRun: opening.appRun, editor: opening.editor, file: file?.path,
                                historyDocument: opening.historyDocument, identity: opening.identity, language: opening.language,
                                presentation: opening.editor == nil ? initialPresentation() : nil,
-                               reload: true, resume: true, site: opening.site, summoned: false))
+                               reload: true, resume: true, rowsFirst: opening.rowsFirst, site: opening.site, summoned: false))
     }
 
     func useSavedLibrary() {
@@ -585,7 +590,7 @@ final class PickerStore: ObservableObject {
         open(PickerOpenRequest(app: opening.app, appRun: opening.appRun, editor: opening.editor, file: nil,
                                historyDocument: opening.historyDocument, identity: opening.identity, language: opening.language,
                                presentation: opening.editor == nil ? initialPresentation() : nil,
-                               reload: nil, resume: true, site: opening.site, summoned: false))
+                               reload: nil, resume: true, rowsFirst: opening.rowsFirst, site: opening.site, summoned: false))
     }
 
     func reportLibraryChoice(_ libraries: LibrarySources) { failure = .libraryChoice(libraries) }
@@ -851,7 +856,7 @@ final class PickerStore: ObservableObject {
         pasteTargetChanged = false
         pasteDecision = nil
         opening = PickerOpenRequest(app: nil, appRun: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: PickerWords.language,
-                                    presentation: nil, reload: nil, resume: false, site: nil, summoned: nil)
+                                    presentation: nil, reload: nil, resume: false, rowsFirst: true, site: nil, summoned: nil)
         openedOnlyForPractice = true
         beginPractice()
     }
@@ -1121,10 +1126,21 @@ final class PickerStore: ObservableObject {
     }
 
     private func drain() async {
+        // Rows come first; the citation they leave pending is asked for once
+        // nothing else is waiting, and asked again once if that request fails.
+        var askedForPreview = false
+        var retriedPreview = false
         var paletteEffect: (effect: PickerPaletteEffect, query: String, highlight: ItemRef?)?
         var referenceListDelivery: (copyOnly: Bool, plan: DeliveryPlan)?
-        while !outbox.isEmpty, !Task.isCancelled {
+        while !Task.isCancelled {
+            if outbox.isEmpty {
+                guard !askedForPreview, opening != nil, !isOpening, !practicing,
+                      state?.screen.previewPending == true else { break }
+                askedForPreview = true
+                outbox.append(.preview)
+            }
             let intent = outbox.removeFirst()
+            if case .preview = intent {} else { askedForPreview = false }
             if case let .highlight(item) = intent { highlighting = item }
             defer { if !Task.isCancelled { highlighting = nil } }
             do {
@@ -1158,7 +1174,7 @@ final class PickerStore: ObservableObject {
                         }
                         peek = nil
                         closeEditing(refocus: false)
-                    case .presentation, .noticeContext, .noticeFeedback, .inputUsed: break
+                    case .presentation, .noticeContext, .noticeFeedback, .inputUsed, .preview: break
                     default: referenceListDelivery = nil
                     }
                     apply(next, after: intent)
@@ -1178,6 +1194,12 @@ final class PickerStore: ObservableObject {
                 guard !Task.isCancelled else { return }
                 guard opening != nil, !isOpening else { continue }
                 if case .noticeFeedback = intent { continue }
+                // A failed preview would leave the shelf dimmed and Return waiting: ask once more.
+                if case .preview = intent, !retriedPreview, error as? DaemonError != .changed {
+                    retriedPreview = true
+                    askedForPreview = false
+                    continue
+                }
                 referenceListDelivery = nil
                 if error as? DaemonError == .changed, practicing {
                     endPractice()
@@ -1198,7 +1220,7 @@ final class PickerStore: ObservableObject {
                     }
                     open(PickerOpenRequest(app: opening.app, appRun: opening.appRun, editor: nil, file: opening.file, historyDocument: opening.historyDocument, identity: opening.identity,
                                            language: opening.language, presentation: initialPresentation(),
-                                           reload: nil, resume: true, site: opening.site, summoned: false))
+                                           reload: nil, resume: true, rowsFirst: opening.rowsFirst, site: opening.site, summoned: false))
                     return
                 }
             }
@@ -1498,7 +1520,10 @@ final class PickerStore: ObservableObject {
             return
         }
         if !settled {
-            if pump == nil, !isOpening { send(.type(query: query)) }
+            // Only the citation is missing: ask for it rather than search again.
+            if pump == nil, !isOpening {
+                send(state?.query == query && screen?.previewPending == true ? .preview : .type(query: query))
+            }
             pendingReturn = PendingReturn(copyOnly: copyOnly, query: query, shown: shown,
                                           seen: state?.query == query && !isOpening ? highlight : nil, runAction: runAction)
             return

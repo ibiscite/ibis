@@ -161,32 +161,40 @@ fn picker(library: &std::path::Path, formatting: &Formatting, report: &mut serde
         let Turned::Reply(reply) = connection.answer(method, &params, |_| unreachable!()).unwrap() else {
             unreachable!("an ordinary turn replies")
         };
-        let bytes = serde_json::to_vec(&reply.unwrap()).unwrap().len();
-        (start.elapsed(), bytes)
+        let reply = reply.unwrap();
+        let bytes = serde_json::to_vec(&reply).unwrap().len();
+        (start.elapsed(), bytes, reply)
     };
+    // As a shell opens it: typing and moving answer with the rows, and the
+    // shell then asks for the citation they left pending.
     turn(
         ibis_engine::ShellMethod::Open,
-        json!({"file": library, "app": null, "language": "en-US"}),
+        json!({"file": library, "app": null, "language": "en-US", "rows_first": true}),
     );
     let (cpu, _) = process();
-    let (mut typing, mut moves, mut bytes) = (vec![], vec![], vec![]);
+    let (mut typing, mut moves, mut previews, mut bytes) = (vec![], vec![], vec![], vec![]);
+    let mut act = |intent: serde_json::Value, rows: &mut Vec<Duration>| {
+        let (took, size, reply) = turn(ibis_engine::ShellMethod::Act, intent);
+        rows.push(took);
+        bytes.push(size);
+        if reply["screen"]["preview_pending"] == true {
+            previews.push(turn(ibis_engine::ShellMethod::Act, json!({"intent": "preview"})).0);
+        }
+    };
     for query in ["morgan7", "invented letters", "researcher42 2001"] {
         for end in 1..=query.len() {
-            let (took, size) = turn(
-                ibis_engine::ShellMethod::Act,
-                json!({"intent": "type", "query": &query[..end]}),
-            );
-            typing.push(took);
-            bytes.push(size);
+            act(json!({"intent": "type", "query": &query[..end]}), &mut typing);
         }
         for step in [1, 1, 1, 1, 1, -1, -1, -1, -1, -1] {
-            moves.push(turn(ibis_engine::ShellMethod::Act, json!({"intent": "move", "step": step})).0);
+            act(json!({"intent": "move", "step": step}), &mut moves);
         }
     }
     let turns = (typing.len() + moves.len()) as f64;
     report.insert("picker_type_p50_ms".into(), ms(percentile(typing.clone(), 50)).into());
     report.insert("picker_type_p95_ms".into(), ms(percentile(typing, 95)).into());
     report.insert("picker_move_p50_ms".into(), ms(percentile(moves, 50)).into());
+    report.insert("picker_preview_p50_ms".into(), ms(percentile(previews, 50)).into());
+    // Each typed letter or arrow press, with the citation it then showed.
     report.insert(
         "picker_cpu_per_turn_ms".into(),
         (ms(process().0.saturating_sub(cpu)) / turns).into(),
