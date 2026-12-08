@@ -1,4 +1,5 @@
 /target
+/native/linux/target/
 **/*.snap.new
 **/*.pending-snap
 .DS_Store

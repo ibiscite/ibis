@@ -52,7 +52,7 @@ shared machine:
 
 - Work in one worktree per task at `.worktrees/TOPIC`. Subagents read or edit
   there; never give them a worktree of their own.
-- Iterate with the narrowest test, `cargo test -p CRATE --test FILE FILTER`
+- Iterate with the narrowest test, `cargo nextest run -p CRATE FILTER`
   (seconds, against minutes for a crate's whole suite). Before the PR run
   `cargo fmt --all` and `cargo clippy -p CRATE --all-targets`. Quick check runs
   the full suite.
@@ -60,9 +60,11 @@ shared machine:
   in code you did not touch.
 - Give work that needs no Mac app (engine, CLI, docs, website) to a
   cloud session; it builds as on Ubuntu above and hands off through GitHub.
-- Remove your worktree once its PR merges. `bash scripts/sweep.sh` removes every
-  merged, clean and idle worktree, and runs when a Claude session starts here.
-  Claude sessions also cap Cargo at four build jobs (`.claude/settings.json`).
+- Run `bash scripts/sweep.sh --install` once per machine and checkout. Every
+  few hours it removes merged, clean and idle worktrees, clears build output
+  from checkouts idle for 3 days, keeps each `target/` under 20 GB and drops
+  day-old `ibis-*` scratch. It also runs when a Claude session starts here.
+  Claude sessions cap Cargo at four build jobs (`.claude/settings.json`).
 
 Windows and Linux Nightlies can ship after the
 [first-citation check](docs/compatibility.md#first-citation-check).

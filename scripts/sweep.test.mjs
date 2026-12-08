@@ -49,12 +49,15 @@ esac
     if (hours) execFileSync("find", [path, "-exec", "touch", "-t", stamp(hours), "{}", "+"]);
     return path;
   };
+  const scratch = join(root, "tmp");
+  mkdirSync(scratch);
   const sweep = (...args) => spawnSync("bash", [join(main, "scripts", "sweep.sh"), ...args], {
     encoding: "utf8", timeout: 30_000,
-    env: { ...process.env, CI: "", IBIS_SWEEP_GH: gh, IBIS_SWEEP_IDLE_MINUTES: "60" },
+    env: { ...process.env, CI: "", IBIS_SWEEP_GH: gh, IBIS_SWEEP_IDLE_MINUTES: "60",
+      IBIS_SWEEP_TARGET_MB: "1", TMPDIR: scratch, HOME: root },
   });
   execFileSync("cp", [script, join(main, "scripts", "sweep.sh")]);
-  return { main, git, tree, sweep, stamp };
+  return { main, git, tree, sweep, stamp, scratch };
 }
 
 test("the sweep removes finished idle trees and keeps every other one", { skip }, (t) => {
@@ -97,6 +100,34 @@ test("the sweep removes finished idle trees and keeps every other one", { skip }
   assert.ok(!existsSync(join(notes, "target")), "but their tree's build output goes");
   assert.match(git(main, "branch", "--list", "merged-idle"), /merged-idle/, "branches stay");
   assert.ok(existsSync(main));
+});
+
+test("the sweep caps build output and clears old scratch", { skip }, (t) => {
+  const { main, tree, sweep, stamp, scratch } = repository(t);
+  const age = (path, hours) => execFileSync("find", [path, "-exec", "touch", "-t", stamp(hours), "{}", "+"]);
+  // The main checkout is in use: over the cap, only incremental data goes.
+  mkdirSync(join(main, "target/debug/incremental"), { recursive: true });
+  writeFileSync(join(main, "target/debug/incremental/state"), Buffer.alloc(2 << 20));
+  writeFileSync(join(main, "target/debug/ibis"), "build");
+  writeFileSync(join(main, "work.txt"), "today");
+  age(join(main, "target"), 2);
+  // An open pull request idle for a week loses its build, never its work.
+  const idle = tree("open-idle", { hours: 24 * 7, "target/debug/ibis": "build", "native/linux/target/x": "gtk" });
+  const building = tree("open-building", { hours: 0, "target/debug/incremental/x": "now" });
+  const old = join(scratch, "ibis-journey-old"), fresh = join(scratch, "ibis-journey-new");
+  mkdirSync(old); mkdirSync(fresh);
+  writeFileSync(join(old, "shot.png"), "old");
+  age(old, 30);
+
+  const result = sweep();
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(!existsSync(join(main, "target/debug/incremental")), "incremental data goes past the cap");
+  assert.ok(existsSync(join(main, "target/debug/ibis")), "the rest of an active build stays under the cap");
+  assert.ok(!existsSync(join(idle, "target")) && !existsSync(join(idle, "native/linux/target")), "an idle checkout loses its builds");
+  assert.ok(existsSync(idle), "but keeps its files");
+  assert.ok(existsSync(join(building, "target")), "a build written in the last half hour stays");
+  assert.ok(!existsSync(old), "day-old scratch goes");
+  assert.ok(existsSync(fresh), "new scratch stays");
 });
 
 test("the sweep does nothing in CI", { skip }, (t) => {
