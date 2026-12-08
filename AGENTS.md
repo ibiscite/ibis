@@ -6,5 +6,6 @@
 - Share behavior in the engine. Native shells own platform integration. Regenerate bindings after contract changes.
 - Before 1.0, avoid compatibility layers and migrations. Keep licences and notices.
 - Test the real path that changed. Use Checks and squash auto-merge.
+- On a shared machine, follow [Sharing one machine](GUIDE.md#sharing-one-machine): one worktree per task, narrow tests, remove it after merge.
 - Never disable branch protection, force-push main or rewrite history.
 - Only release by hand. Ask before changing secrets or deleting a release or tag.
