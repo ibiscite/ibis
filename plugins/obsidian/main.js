@@ -1720,7 +1720,8 @@ function hover(plugin) {
       create() {
         const dom = createDiv({ cls: "ibis-hover" });
         found.keys.forEach((one, index) => card(dom.createDiv({ cls: "ibis-hover-item" }), one, records[index]));
-        return { dom };
+        // Marks the tooltip around the card, for styles.css, without a :has selector.
+        return { dom, mount: () => dom.closest(".cm-tooltip")?.classList.add("ibis-hover-host") };
       },
     };
   });
