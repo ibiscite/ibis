@@ -27,6 +27,9 @@ internal static class EngineMethods
     /// <summary>Wait on a separate connection for an editor to open or leave the picker.</summary>
     internal static EngineMethod<PickerEditorWaitRequest, PickerEditorWaitResult> PickerEditorWait { get; } =
         new("picker/editor-wait", true, EngineContractJson.Default.PickerEditorWaitRequest, EngineContractJson.Default.PickerEditorWaitResult);
+    /// <summary>The opening again once its library is read, or still loading after a few seconds.</summary>
+    internal static EngineMethod<PickerWaitLibraryRequest, PickerOpenResult> PickerWaitLibrary { get; } =
+        new("picker/wait-library", true, EngineContractJson.Default.PickerWaitLibraryRequest, EngineContractJson.Default.PickerOpenResult);
     /// <summary>Open the practice, apart from any library.</summary>
     internal static EngineMethod<PickerPracticeOpenRequest, PickerPracticeResult> PickerPracticeOpen { get; } =
         new("picker/practice-open", true, EngineContractJson.Default.PickerPracticeOpenRequest, EngineContractJson.Default.PickerPracticeResult);
@@ -133,7 +136,7 @@ internal static class EngineMethods
     internal static EngineMethod<HomeJobRequest, HomeJobState> HomeCancel { get; } =
         new("home/cancel", false, EngineContractJson.Default.HomeJobRequest, EngineContractJson.Default.HomeJobState);
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/capture-policy", "picker/open", "picker/editor-wait", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/pdf-place", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "settings/search", "settings/detail", "settings/file", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "home/model", "home/start", "home/poll", "home/cancel"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/capture-policy", "picker/open", "picker/editor-wait", "picker/wait-library", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/pdf-place", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "settings/search", "settings/detail", "settings/file", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "home/model", "home/start", "home/poll", "home/cancel"];
 }
 
 // Computed members that shells add in partial records never reach the wire.
@@ -174,6 +177,7 @@ internal static class EngineMethods
 [JsonSerializable(typeof(PickerPracticeRequest))]
 [JsonSerializable(typeof(PickerPracticeResult))]
 [JsonSerializable(typeof(PickerState))]
+[JsonSerializable(typeof(PickerWaitLibraryRequest))]
 [JsonSerializable(typeof(PickerWhyFormat))]
 [JsonSerializable(typeof(PickerWhyFormatRequest))]
 [JsonSerializable(typeof(ProjectUndoRequest))]
@@ -2422,7 +2426,7 @@ public sealed partial record PickerEmpty(
     [property: JsonPropertyName("secondary")] PickerAction? Secondary = null);
 
 [JsonConverter(typeof(PickerEmptyKindConverter))]
-public enum PickerEmptyKind { NewLibrary, NoMatches, Choose, PracticeOffer, PracticeSearch, Missing, Unreadable }
+public enum PickerEmptyKind { NewLibrary, NoMatches, Choose, PracticeOffer, PracticeSearch, Loading, Missing, Unreadable }
 
 internal sealed class PickerEmptyKindConverter : JsonConverter<PickerEmptyKind>
 {
@@ -2433,6 +2437,7 @@ internal sealed class PickerEmptyKindConverter : JsonConverter<PickerEmptyKind>
         "choose" => PickerEmptyKind.Choose,
         "practice-offer" => PickerEmptyKind.PracticeOffer,
         "practice-search" => PickerEmptyKind.PracticeSearch,
+        "loading" => PickerEmptyKind.Loading,
         "missing" => PickerEmptyKind.Missing,
         "unreadable" => PickerEmptyKind.Unreadable,
         _ => null,
@@ -2445,6 +2450,7 @@ internal sealed class PickerEmptyKindConverter : JsonConverter<PickerEmptyKind>
         PickerEmptyKind.Choose => "choose",
         PickerEmptyKind.PracticeOffer => "practice-offer",
         PickerEmptyKind.PracticeSearch => "practice-search",
+        PickerEmptyKind.Loading => "loading",
         PickerEmptyKind.Missing => "missing",
         PickerEmptyKind.Unreadable => "unreadable",
         _ => throw new JsonException($"Unknown PickerEmptyKind {value}"),
@@ -2765,7 +2771,7 @@ public sealed partial record PickerLibrary(
     [property: JsonPropertyName("file")] string? File = null);
 
 [JsonConverter(typeof(PickerLibraryConditionConverter))]
-public enum PickerLibraryCondition { Ready, Missing, Unreadable }
+public enum PickerLibraryCondition { Ready, Missing, Unreadable, Loading }
 
 internal sealed class PickerLibraryConditionConverter : JsonConverter<PickerLibraryCondition>
 {
@@ -2774,6 +2780,7 @@ internal sealed class PickerLibraryConditionConverter : JsonConverter<PickerLibr
         "ready" => PickerLibraryCondition.Ready,
         "missing" => PickerLibraryCondition.Missing,
         "unreadable" => PickerLibraryCondition.Unreadable,
+        "loading" => PickerLibraryCondition.Loading,
         _ => null,
     };
 
@@ -2782,6 +2789,7 @@ internal sealed class PickerLibraryConditionConverter : JsonConverter<PickerLibr
         PickerLibraryCondition.Ready => "ready",
         PickerLibraryCondition.Missing => "missing",
         PickerLibraryCondition.Unreadable => "unreadable",
+        PickerLibraryCondition.Loading => "loading",
         _ => throw new JsonException($"Unknown PickerLibraryCondition {value}"),
     };
 
@@ -3533,6 +3541,9 @@ internal sealed class PickerStatusKindConverter : JsonConverter<PickerStatusKind
 
 public sealed partial record PickerUseOnce(
     [property: JsonPropertyName("id")] string? Id = null);
+
+public sealed partial record PickerWaitLibraryRequest(
+    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision);
 
 public sealed partial record PickerWarning(
     [property: JsonPropertyName("text"), JsonRequired] string Text,

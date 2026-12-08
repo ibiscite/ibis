@@ -286,4 +286,64 @@ final class PickerScreenTests: XCTestCase {
         XCTAssertNil(store.screen?.searchPrompt)
         XCTAssertEqual(store.screen?.enterAction, .recovery)
     }
+
+    /// A large library's first read outlasts a turn: the picker shows its
+    /// loading card, keeps what is typed, and shows results once it is read,
+    /// never a failure.
+    @MainActor
+    func testALibraryStillLoadingShowsItsCardAndThenResultsWithoutAFailure() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        let gate = AsyncStream<Void>.makeStream()
+        var loading: PickerOpenResult?
+        var waits: [UInt64] = []
+        let store = PickerStore(engine: engine, file: fixture.library, openPicker: { request in
+            let opened = try Self.stillLoading(try await engine.open(request))
+            loading = opened
+            return opened
+        }, waitLibrary: { revision in
+            waits.append(revision)
+            if waits.count == 1 {
+                // The engine's few seconds pass with the library still being read.
+                var held = gate.stream.makeAsyncIterator()
+                _ = await held.next()
+                return try XCTUnwrap(loading)
+            }
+            // Read now: the engine answers with the opening as it stands.
+            return try await engine.waitLibrary(revision: revision)
+        })
+        defer { store.dismiss() }
+        store.present(app: nil)
+
+        try await eventually { store.libraryLoading && store.screen?.empty?.kind == .loading }
+        XCTAssertFalse(store.libraryReady)
+        XCTAssertNil(store.clientProblem)
+        XCTAssertTrue(store.searchVisible)
+        store.type("north")
+        gate.continuation.yield()
+
+        try await eventually { store.libraryReady && store.settled && !store.rows.isEmpty }
+        XCTAssertFalse(store.libraryLoading)
+        XCTAssertNil(store.clientProblem)
+        XCTAssertEqual(waits.count, 2)
+        XCTAssertEqual(store.query, "north")
+    }
+
+    /// The opening as the engine sends it while the library is still being read.
+    private static func stillLoading(_ opened: PickerOpenResult) throws -> PickerOpenResult {
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(opened)) as? [String: Any])
+        var libraries = try XCTUnwrap(json["libraries"] as? [[String: Any]])
+        libraries[0]["condition"] = "loading"
+        json["libraries"] = libraries
+        var state = try XCTUnwrap(json["state"] as? [String: Any])
+        var screen = try XCTUnwrap(state["screen"] as? [String: Any])
+        screen["empty"] = ["kind": "loading", "title": "Opening Invented…",
+                           "detail": "A large library can take a minute to open the first time."]
+        screen["search_prompt"] = NSNull()
+        screen["sections"] = [Any]()
+        state["screen"] = screen
+        json["state"] = state
+        return try JSONDecoder().decode(PickerOpenResult.self, from: JSONSerialization.data(withJSONObject: json))
+    }
 }
