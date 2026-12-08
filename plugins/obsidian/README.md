@@ -15,21 +15,39 @@ another in Ibis. Assign the command a hotkey in Obsidian's settings.
 If a reference changes in the library before you insert it, Ibis leaves the
 note alone and asks you to search again.
 
+Hold the pointer over a citation key such as `@vale2024lanterns` to see the
+reference it names, or that no library has it. **Ibis: Show references in this
+note** opens a side panel listing each reference the note cites, once, with
+the lines citing it; a key that is not in your libraries is marked, and a line
+number takes you there. The panel follows the note you are writing.
+
+**Ibis: Open reference note** opens one note for each reference, named by its
+citation key, in the folder you choose (`References` unless you change it).
+The first time, Ibis makes it from your template or its own: title, authors,
+year, DOI and abstract. It never changes a note that is already there. The
+panel's **note** link opens the same note.
+
 It needs Obsidian 1.5.7 or later on a desktop and an `ibis` command that
 supports `cite --request --for-app` ([install](../../docs/cli.md#install)). It does not run on Obsidian's phone
 and tablet apps.
 
 ## Install
 
-Until the plugin is in Obsidian's community directory, copy `main.js` and
-`manifest.json` into `.obsidian/plugins/ibis/` in your vault, then turn on
-**Ibis** under Settings › Community plugins.
+Until the plugin is in Obsidian's community directory, copy `main.js`,
+`manifest.json` and `styles.css` into `.obsidian/plugins/ibis/` in your vault,
+then turn on **Ibis** under Settings › Community plugins.
 
 ## Settings
 
 - **Library files:** a `.bib`, CSL-JSON or RIS file per line. Empty means the
   libraries chosen in the Ibis app.
 - **Zotero:** also search the local Zotero library, open or closed.
+- **Reference notes folder** and **Reference note template:** where reference
+  notes go, and a note in the vault to start them from. The template may use
+  `{{citekey}}`, `{{title}}`, `{{authors}}`, `{{year}}`, `{{container}}`,
+  `{{publisher}}`, `{{doi}}`, `{{url}}`, `{{abstract}}`, `{{type}}` and
+  `{{date}}`. In its front matter each value is written quoted, so write
+  `title: {{title}}`.
 - **ibis command:** the command's full path. Empty finds it on PATH or where
   Ibis (`~/.local/bin`) and Homebrew put it, since Obsidian opened from the
   Dock does not see a terminal's PATH.
@@ -41,8 +59,10 @@ Obsidian.
 The plugin is plain JavaScript with no build step and no dependencies. While
 it is on, it keeps one `ibis serve --stdio` running so results follow your
 typing, and stops it when Obsidian closes or the plugin is turned off. It
-starts `ibis cite` to insert, and `ibis search` only to explain a search that
-failed. It reads no file itself and opens no network connection.
+answers searches, hover cards and the panel, which it reads from the note's
+text in the editor. It starts `ibis cite` to insert, and `ibis search` only to
+explain a search that failed. It reads no library file itself, writes only
+the reference notes you open, and opens no network connection.
 
 The plugin sends each chosen item's ID, full `expected_cite` fingerprint, and
 any page and signal in the JSON for `ibis cite --request --for-app ID`. Omit
