@@ -34,11 +34,13 @@ pub(super) fn status(directory: &Path) -> Status {
 /// yet, and installs the add-in. A repeat changes nothing that already works;
 /// an ending certificate is replaced, and its trust with it.
 pub(super) fn setup(directory: &Path) -> Result<Status, Failure> {
-    if certificate::ending(&directory.join(CERT)) {
+    // A missing certificate file means any "Ibis Word" certificate left in the
+    // keychain belongs to an earlier setup; clear it before trusting a new one.
+    let cert = directory.join(CERT);
+    if !cert.is_file() || certificate::ending(&cert) {
         untrust(directory);
     }
     let manifest = certificate::ensure(directory)?;
-    let cert = directory.join(CERT);
     if !trusted(&cert) {
         trust(&cert)?;
         if !trusted(&cert) {
@@ -62,7 +64,8 @@ pub(super) fn refresh(directory: &Path) {
 
 /// Removes the add-in, the certificate's trust and the files setup made.
 pub(super) fn remove(directory: &Path) -> Result<Status, Failure> {
-    remove_add_in()?;
+    // Trust and files come first: macOS may keep Ibis out of Word's folder,
+    // and that must not leave a trusted certificate behind.
     untrust(directory);
     // The person can refuse the system's question. The files stay then, so
     // status still shows the trust and a second remove can find it.
@@ -74,6 +77,7 @@ pub(super) fn remove(directory: &Path) -> Result<Status, Failure> {
     if directory.exists() {
         fs::remove_dir_all(directory).map_err(|_| unavailable("Ibis could not remove its Word certificate files."))?;
     }
+    remove_add_in()?;
     Ok(status(directory))
 }
 
@@ -255,9 +259,16 @@ fn remove_add_in() -> Result<(), Failure> {
         let _ = fs::remove_file(documents.join("wef").join("ibis-word.xml"));
     }
     match sideloaded() {
-        Some(path) if path.is_file() => {
-            fs::remove_file(path).map_err(|_| unavailable("Ibis could not remove itself from Word's add-ins folder."))
-        }
+        Some(path) if path.is_file() => fs::remove_file(&path).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::PermissionDenied {
+                unavailable(&format!(
+                    "Ibis removed its certificate, but macOS kept it out of Word's add-ins folder. In Finder, delete {}, then restart Word.",
+                    path.display()
+                ))
+            } else {
+                unavailable("Ibis could not remove itself from Word's add-ins folder.")
+            }
+        }),
         _ => Ok(()),
     }
 }
