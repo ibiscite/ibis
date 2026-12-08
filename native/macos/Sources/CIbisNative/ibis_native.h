@@ -38,6 +38,8 @@ size_t ibis_native_diagnostics_unreachable(IbisUtf8 facts, uint8_t *out, size_t 
 size_t ibis_native_language(IbisUtf8 preferred, uint8_t *out, size_t capacity);
 // Whether IBIS_PSEUDO_LANGUAGE turns on a pseudo-language for review.
 bool ibis_native_pseudo_on(void);
+// Whether that pseudo-language runs right to left (ar-XB).
+bool ibis_native_pseudo_right_to_left(void);
 // A shell word in that pseudo-language, placeholders kept, copied into out as
 // UTF-8. Returns its length, or 0 when none is on, unread or too long.
 size_t ibis_native_pseudo(IbisUtf8 text, uint8_t *out, size_t capacity);

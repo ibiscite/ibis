@@ -47,10 +47,13 @@ terminal once.
 accented English ([decision 0080](../../docs/decisions/0080-languages.md)):
 every word from the catalogue comes out accented and 30 to 40% longer, so
 plain English is text that skipped the catalogue and a clipped label is one
-that would clip in German. It works in debug builds only. It skips the
+that would clip in German. `IBIS_PSEUDO_LANGUAGE=ar-XB` takes them in
+mirrored English: the whole app runs right to left and every word from the
+catalogue reads backwards, so a screen that does not mirror, or a word that
+reads forwards, would break in Arabic. Both work in debug builds only. They skip the
 contrast check, which finds native controls by their English words. Each
-shot starts its own engine, which reads the variable too; an engine that is
-already running does not.
+shot starts its own engine, which reads the variable too; an engine that
+is already running does not.
 
 The build produces `target/native-macos/Ibis.app` with the bundle ID
 `com.ibiscite.ibis.native` and a local ad-hoc signature. Opening Ibis manually
