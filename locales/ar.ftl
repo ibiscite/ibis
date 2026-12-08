@@ -1372,6 +1372,136 @@ settings-library-include-line = ابحث في هذه المكتبة المحفو
 
 ## The Word pane and Obsidian
 
+word-pane-views = لوحة مهام Ibis
+word-pane-cite = استشهد
+word-pane-document = المستند
+word-pane-clues = العناصر النائبة
+word-pane-waiting = في انتظار Office.
+word-pane-desktop = يحتاج Ibis إلى Word أو PowerPoint أو Excel لسطح المكتب على Mac أو Windows. حدّث Office إن كنت تستخدم تطبيق سطح المكتب بالفعل.
+word-pane-shortcut = يعيد { $keys } فتح Ibis والبحث جاهز.
+word-pane-plain-text = الاستشهادات هنا نص عادي. يحفظ Ibis ما يستشهد به هذا الملف لقائمة مراجعه.
+word-pane-reference-list = أدرج قائمة المراجع
+word-pane-nowhere = انقر حيث يذهب الاستشهاد، في نص شريحة أو في خلية، ثم حاول مجددًا.
+word-pane-unsaved = أُدرج الاستشهاد، لكن تعذّر على Ibis تسجيله لقائمة المراجع.
+word-pane-search-library = ابحث في مكتبتك
+word-pane-search-replacement = ابحث عن بديل
+word-pane-clear-search = امسح البحث
+word-pane-dismiss = تجاهل الرسالة
+word-pane-references = المراجع
+word-pane-no-results = لم يُعثر على مراجع.
+word-pane-look-up = ابحث عن { $identifier }
+word-pane-online = ليس في مكتبتك. يستطيع Ibis البحث عنه عبر الإنترنت.
+word-pane-online-off = فعّل الإجراءات عبر الإنترنت في إعدادات Ibis للاستشهاد بمعرّف DOI أو ISBN أو PubMed أو arXiv.
+word-pane-online-not-found = لم يُعثر على شيء لهذا المعرّف.
+word-pane-online-service = لم تُجب خدمة البحث. حاول مجددًا بعد لحظة.
+word-pane-start-title = استشهد أثناء الكتابة
+word-pane-start-search = ابحث في مكتبتك بالمؤلف أو العنوان أو السنة. أضف بعده صفحة أو فصلًا، مثل Vale 2024 p. 41.
+word-pane-start-insert = يُدرج { $key } الاستشهاد.
+word-pane-start-add = يضيف { $key } مرجعًا آخر إليه.
+word-pane-cited-here = مُستشهد به في هذا المستند
+word-pane-cited-in-file = مُستشهد به في هذا الملف
+word-pane-export-cited = انسخ الأعمال المستشهد بها
+word-pane-find-in-pdf = ابحث في PDF
+word-pane-pdf-words = الكلمات المطلوبة
+word-pane-back-to-results = عد إلى النتائج
+word-pane-pdf-nothing = هذه الكلمات ليست في ملف PDF هذا.
+word-pane-pdf-page = صفحة PDF { $page }
+word-pane-printed-page = ص. { $page }
+word-pane-quote = اقتبس
+word-pane-show-page = اعرض الصفحة
+word-pane-hide-page = أخفِ الصفحة
+word-pane-zoom-page = انقر للتكبير أو التصغير
+word-pane-reading-list = قائمة القراءة
+word-pane-untitled-heading = عنوان بلا اسم
+word-pane-not-copied = لم يسمح Word بالنسخ. حاول مجددًا.
+word-pane-nothing-cited = لا يستشهد هذا المستند بشيء بعد.
+word-pane-cite-again = ابحث عن { $title }
+word-pane-locator = المحدِّد
+word-pane-locator-for = المحدِّد لـ { $title }
+word-pane-untitled = مرجع بلا عنوان
+word-pane-style = نمط الاستشهاد
+word-pane-style-for-new = نمط الاستشهاد
+word-pane-restyled = يستخدم المستند الآن { $title }.
+word-pane-insert = أدرج الاستشهاد
+word-pane-add = أضف
+word-pane-add-tip = أضف مرجعًا آخر إلى هذا الاستشهاد ({ $key }+Enter)
+word-pane-more = المزيد
+word-pane-prefix = نص قبله
+word-pane-suffix = نص بعده
+word-pane-omit-author = احذف المؤلف
+word-pane-author-omitted = المؤلف محذوف
+word-pane-in-citation = في هذا الاستشهاد
+word-pane-remove = أزل { $title }
+word-pane-citations = الاستشهادات
+word-pane-read = حدّث
+word-pane-no-citations = لا استشهادات بعد.
+word-pane-empty-citation = استشهاد فارغ
+word-pane-manual = معدّل يدويًا
+word-pane-missing = تفاصيل المرجع مفقودة
+word-pane-locked = مقفل في Zotero
+word-pane-fix = أصلح
+word-pane-swap = بدّل
+word-pane-cancel = إلغاء
+word-pane-save = احفظ
+word-pane-bibliography = أدرج قائمة المراجع
+word-pane-refresh = حدّث كل الاستشهادات
+word-pane-language = لغة الاستشهاد
+word-pane-style-language = لغة النمط
+word-pane-unlink = افصل الاستشهادات
+word-pane-unlink-title = أتفصل الاستشهادات؟
+word-pane-unlink-body = يصبح كل استشهاد وقائمة المراجع نصًا عاديًا. لن يستطيع Ibis ولا Zotero تحديثها بعد ذلك. يعيدها أمر التراجع في Word.
+word-pane-unlink-confirm = افصل
+word-pane-unlinked = أصبحت الاستشهادات وقائمة المراجع نصًا عاديًا الآن.
+word-pane-clue-help = أثناء الكتابة، اكتب عنصرًا نائبًا مثل { $example }. يعرض «ابحث عن العناصر النائبة» ما يطابقه كل منها، ويحوّلها «استشهد بالكل» إلى استشهادات.
+word-pane-find = ابحث عن العناصر النائبة
+word-pane-pick = اختر تطابقًا آخر
+word-pane-hide-matches = أخفِ التطابقات
+word-pane-include = أدرج { $clue } في «استشهد بالكل»
+word-pane-no-match = لم يُعثر على تطابق
+word-pane-cite-all = استشهد بالكل
+word-pane-no-clues = لم يُعثر على عناصر نائبة.
+word-pane-invalid-clue-empty-reference = يحتاج كل جزء من العنصر النائب إلى مرجع.
+word-pane-invalid-clue-too-long = هذا العنصر النائب طويل جدًا.
+word-pane-invalid-clue-too-many-references = في هذا العنصر النائب مراجع كثيرة جدًا.
+word-pane-changed = تغيّرت بعض الاستشهادات في Word. حدّث القائمة وحاول مجددًا.
+word-pane-unavailable = تعذّر على Ibis الإجابة. افتح Ibis، ثم حاول مجددًا.
+word-pane-no-library = اختر مكتبة في Ibis، ثم حاول مجددًا.
+word-pane-word-error = تعذّر على Word إكمال هذا الإجراء.
+word-pane-did-not-finish = تعذّر على Ibis تحديث الاستشهادات.
+word-pane-empty-left = { $message } قد يبقى استشهاد فارغ أو قائمة مراجع فارغة في المستند.
+word-pane-refusal-no-style = اختر نمط استشهاد لهذا المستند.
+word-pane-refusal-unknown-style = لا يتعرّف Ibis على نمط الاستشهاد هذا.
+word-pane-refusal-unreadable-prefs = تعذّر على Ibis قراءة تفضيلات الاستشهاد في هذا المستند.
+word-pane-refusal-unreadable-field = تعذّر على Ibis قراءة استشهاد. تحقّق من وجود مرجع مفقود وجرّب «بدّل».
+word-pane-refusal-same-id = تعذّر على Ibis التمييز بين استشهادين. حدّث القائمة وحاول مجددًا.
+word-pane-refusal-reference = تعذّر على Ibis العثور على مرجع في مكتبتك.
+word-pane-refusal-citation = لا يستطيع نمط الاستشهاد هذا تنسيق أحد المراجع كما طُلب.
+word-pane-refusal-locator-not-printed = لا يستطيع نمط الاستشهاد هذا عرض الصفحة أو القسم الذي أدخلته.
+word-pane-refusal-style-cannot-write = لا يستطيع نمط الاستشهاد هذا تنسيق استشهادات المستند.
+# How many of the placeholders found are ready to cite.
+word-pane-clues-ready = { $count } من { $total } جاهزة
+word-pane-clues-cited =
+    { $count ->
+        [zero] لم يُستشهد بأي عنصر نائب.
+        [one] استُشهد بعنصر نائب واحد.
+        [two] استُشهد بعنصرين نائبين.
+        [few] استُشهد بـ { $count } عناصر نائبة.
+        [many] استُشهد بـ { $count } عنصرًا نائبًا.
+       *[other] استُشهد بـ { $count } عنصر نائب.
+    }
+word-pane-updates-made =
+    { $count ->
+        [zero] لم يُجرَ أي تحديث في Word.
+        [one] أُجري تحديث واحد في Word.
+        [two] أُجري تحديثان في Word.
+        [few] أُجريت { $count } تحديثات في Word.
+        [many] أُجري { $count } تحديثًا في Word.
+       *[other] أُجري { $count } تحديث في Word.
+    }
+word-pane-no-updates = لا حاجة إلى تحديثات.
+# Citations whose text the writer edited by hand, which a refresh left alone.
+word-pane-kept-edited = { $count } أُبقيت كما عُدّلت.
+
 word-pane-copied =
     { $count ->
         [zero] لم يُنسخ أي عمل بتنسيق { $format }.
@@ -1408,3 +1538,302 @@ obsidian-missing-count =
         [many] { $count } مفقودًا
        *[other] { $count } مفقود
     }
+
+obsidian-no-matches = لا مراجع مطابقة
+obsidian-type-to-search = اكتب للبحث في مراجعك
+obsidian-too-long = هذه الملاحظة أطول مما تقرؤه اللوحة دفعة واحدة (64 كيلوبايت)، لذا لا تُسرد استشهاداتها.
+obsidian-update-ibis = Ibis: يحتاج هذا إلى أمر ibis أحدث. حدّث Ibis، ثم حاول مجددًا.
+obsidian-not-installed = Ibis: لم يُعثر على الأمر ibis. ثبّت Ibis من ibiscite.org، أو اضبط مسار الأمر في إعدادات هذا المكوّن الإضافي.
+obsidian-failed = Ibis: { $reason }
+obsidian-no-citation = Ibis: لا استشهاد لهذا المرجع
+obsidian-untitled = بلا عنوان
+obsidian-paragraph-too-long = Ibis: هذه الفقرة أطول من أن تُقرأ دفعة واحدة.
+obsidian-paragraph-unreadable = تعذّر على Ibis قراءة استشهادات هذه الفقرة.
+obsidian-not-in-libraries = Ibis: { $key } ليس في مكتباتك.
+obsidian-not-in-libraries-to-edit = Ibis: { $key } ليس في مكتباتك، لذا لا يمكن تعديل هذا الاستشهاد هنا.
+obsidian-put-cursor = Ibis: ضع المؤشر داخل استشهاد مثل [@key, p. 4] لتعديله.
+obsidian-no-note-at = Ibis: لا ملاحظة في { $path }.
+obsidian-search-placeholder = ابحث بالمؤلف أو العنوان أو السنة أو المفتاح؛ أضف صفحة مثل p 12
+obsidian-edit-placeholder = أضف مرجعًا، أو اضغط Enter لتحديث الاستشهاد
+obsidian-key-insert = أدرج
+obsidian-key-update = حدّث
+obsidian-key-add = أضف آخر
+obsidian-key-narrative = المؤلف في الجملة
+obsidian-key-link = اربط ملاحظته
+obsidian-key-cancel = إلغاء
+obsidian-chip = { $title }. انقر لتغيير صفحته أو صياغته.
+obsidian-remove = أزل
+obsidian-page-or-place = الصفحة أو الموضع
+obsidian-before = قبله
+obsidian-before-example = انظر
+obsidian-after = بعده
+obsidian-after-example = التشديد مضاف
+obsidian-narrative = المؤلف في الجملة
+obsidian-suppress = احذف المؤلف
+obsidian-insert-row = أدرج { $citation }
+obsidian-update-row = حدّث إلى { $citation }
+obsidian-inserts = يُدرج { $citation }
+obsidian-updates = يحدّث إلى { $citation }
+obsidian-no-key-to-cite = Ibis: لا مفتاح استشهاد لهذا المرجع للاستشهاد به.
+obsidian-missing-details = Ibis: تنقص هذه النتيجة تفاصيل الاستشهاد. ابحث مجددًا.
+obsidian-no-key = لا مفتاح استشهاد
+obsidian-author-left-out = المؤلف محذوف
+obsidian-chosen = مختار
+obsidian-in-this-note = في هذه الملاحظة
+obsidian-recent = حديث
+obsidian-note-changed = Ibis: تغيّرت الملاحظة أثناء الاستشهاد، لذا لم يُدرج شيء. حاول مجددًا.
+obsidian-missing = ليس في مكتباتك.
+obsidian-missing-keys = ليس في مكتباتك: { $keys }.
+obsidian-no-note-named = لا ملاحظة باسم { $links }.
+obsidian-zotero-failed = Ibis: تعذّر على Zotero فتح { $key }.
+obsidian-view = المراجع
+obsidian-open-a-note = افتح ملاحظة لترى ما تستشهد به.
+obsidian-note-unreadable = تعذّر على Ibis قراءة استشهادات هذه الملاحظة: { $reason }
+obsidian-cites-nothing-yet = لا تستشهد هذه الملاحظة بشيء بعد.
+obsidian-cites-nothing = Ibis: لا تستشهد هذه الملاحظة بشيء من مكتباتك بعد.
+obsidian-copy-list = انسخ قائمة المراجع
+obsidian-list-copied = Ibis: نُسخت قائمة المراجع.
+obsidian-insert-list-text = أدرج قائمة المراجع كنص
+obsidian-written-in-full = مكتوب كاملًا.
+obsidian-partly-read = الملاحظة أطول مما يقرؤه Ibis دفعة واحدة؛ لا تُسرد الاستشهادات اللاحقة.
+obsidian-note-link = ملاحظة
+obsidian-template-not-found = Ibis: لم يُعثر على القالب { $path }.
+obsidian-folder-not-note = Ibis: { $path } مجلد، وليس ملاحظة.
+obsidian-open-note-placeholder = افتح ملاحظة مرجع: ابحث بالمؤلف أو العنوان أو السنة أو المفتاح
+obsidian-no-key-to-name = Ibis: لا مفتاح استشهاد لهذا المرجع لتسمية ملاحظته.
+obsidian-library-files = ملفات المكتبة
+obsidian-library-files-about = ملف ‎.bib أو CSL-JSON أو RIS للبحث فيه، مسار واحد في كل سطر. اتركه فارغًا لاستخدام المكتبات المختارة في تطبيق Ibis.
+obsidian-zotero-about = ابحث أيضًا في مكتبة Zotero المحلية، مفتوحة كانت أو مغلقة.
+obsidian-command = أمر ibis
+obsidian-command-about = اتركه فارغًا لاستخدام أمر تطبيق Ibis نفسه، أو للعثور عليه في PATH أو حيث يثبّته Ibis وHomebrew. يُحفظ على هذا الحاسوب فقط.
+obsidian-citations = الاستشهادات
+obsidian-suggest = اقترح المراجع أثناء الكتابة
+obsidian-suggest-about = كتابة المحفّز في ملاحظة تسرد المراجع المطابقة، الأكثر استشهادًا مؤخرًا أولًا؛ يكتب Enter الرمز @ ومفتاح الاستشهاد. اختر [@ أو @@ إن كان مكوّن إضافي آخر يستجيب أيضًا لـ @.
+obsidian-trigger-brackets = [@ داخل أقواس
+obsidian-style = نمط الاستشهاد
+obsidian-style-about = كيف تعرض الملاحظات الاستشهادات، وكيف تكتبها قائمة لوحة المراجع و«أدرج قائمة المراجع». تحلّ خاصيتا csl وlang في الملاحظة نفسها، كما يقرؤهما Pandoc، محلّه في تلك الملاحظة.
+obsidian-render = اعرض الاستشهادات بالنمط
+obsidian-render-about = في عرض القراءة والمعاينة الحية، اعرض كل استشهاد كما يطبعه النمط في الملاحظة، مثل (Vale, 2024a, p. 4) أو رقم حاشية. يظهر المصدر حين يدخله المؤشر.
+obsidian-reference-notes = ملاحظات المراجع
+obsidian-folder = المجلد
+obsidian-folder-about = حيث يحفظ «افتح ملاحظة المرجع» ملاحظة واحدة لكل مرجع، مسمّاة بمفتاح استشهاده.
+obsidian-template = القالب
+obsidian-template-about = ملاحظة في هذه الخزنة تبدأ منها كل ملاحظة مرجع، باستخدام أيٍّ من { $fields }. اتركه فارغًا لقالب Ibis نفسه.
+obsidian-references-base = قاعدة المراجع
+obsidian-references-base-about = قاعدة في المجلد أعلاه تسرد ملاحظات مراجعك حسب السنة، مع عرض مجمّع حسب النوع. تُنشأ أول مرة تفتحها.
+obsidian-open-base = افتح القاعدة
+obsidian-insert-citation = أدرج استشهادًا
+obsidian-edit-citation-at-cursor = عدّل الاستشهاد عند المؤشر
+obsidian-insert-live-list = أدرج قائمة مراجع حية
+obsidian-insert-list = أدرج قائمة المراجع
+obsidian-open-reference-note = افتح ملاحظة المرجع
+obsidian-open-references-base = افتح قاعدة المراجع
+# The base of reference notes: its file name, its views and the name column.
+obsidian-base-name = المراجع
+obsidian-base-all = كل المراجع
+obsidian-base-by-type = حسب النوع
+obsidian-base-key = المفتاح
+obsidian-show-references = اعرض المراجع في هذه الملاحظة
+obsidian-edit-citation = عدّل الاستشهاد
+obsidian-open-note-for = افتح ملاحظة { $key }
+# A picker row for a DOI, arXiv ID or ISBN that no library has.
+obsidian-look-up = ابحث عن { $id } عبر الإنترنت
+obsidian-look-up-about = ليس في مكتباتك. يعرض Ibis المدخل قبل إضافته.
+obsidian-online-off = Ibis: البحث عن المراجع عبر الإنترنت معطّل. فعّل الإجراءات عبر الإنترنت في Ibis › الإعدادات › الأذونات، ثم حاول مجددًا.
+obsidian-service-off = Ibis: الخدمة عبر الإنترنت التي يحتاجها هذا البحث معطّلة. فعّلها في Ibis › الإعدادات › عبر الإنترنت › الخدمات عبر الإنترنت، ثم حاول مجددًا.
+obsidian-add-where = Ibis: لإضافة مرجع، سمِّ ملف ‎.bib تحت «ملفات المكتبة»، أو فعّل Zotero، في إعدادات هذا المكوّن الإضافي.
+obsidian-add-to = أضف إلى { $library }
+obsidian-cancel = إلغاء
+# Quoting a reference's PDF, with the page the quotation is printed on.
+obsidian-quote-from-pdf = اقتبس من ملف PDF لمرجع
+obsidian-quote-reference-placeholder = ابحث عن المرجع الذي تقتبس منه
+obsidian-quote-placeholder = اكتب كلمات من ملف PDF الخاص بـ { $key }
+obsidian-quote-type-words = اكتب ثلاثة أحرف أو أكثر من الكلمات التي تقتبسها
+obsidian-quote-no-pdf = Ibis: لا يوجد لـ { $key } ملف PDF يستطيع Ibis قراءة نصه.
+obsidian-quote-page = ص. { $page }
+obsidian-quote-pdf-page = صفحة PDF { $page }
+obsidian-quoted = «{ $quote }»
+obsidian-quote-page-unknown = Ibis: لا يذكر ملف PDF هذا الصفحة المطبوعة التي يقع فيها الاقتباس، لذا لا يذكر الاستشهاد أي صفحة. أضف الصفحة يدويًا.
+
+## The Ibis window
+
+home-open = افتح نافذة Ibis
+home-share-references = شارك هذه المراجع
+home-document = هذا المستند
+home-cited = المُستشهد به
+home-share = المشاركة
+home-choose-document = اختر مستندًا…
+home-drop-document = أفلت هنا ملف Word أو OpenDocument أو Markdown أو LaTeX أو Quarto.
+home-check-document = تحقّق من المستند
+home-finish-document = أنهِ المستند…
+home-export-references = صدّر المراجع
+home-export-bibtex = صدّر BibTeX…
+home-export-ris = صدّر RIS…
+home-export-csl-json = صدّر CSL-JSON…
+home-export-csv = صدّر CSV…
+home-export-cff = صدّر CITATION.cff…
+home-export-html = HTML…
+home-export-markdown = Markdown…
+home-export-text = نص عادي…
+home-export-rich-text = نص منسّق…
+home-save-bibliography = احفظ قائمة المراجع
+home-history = السجل
+home-history-all = السجل كله
+home-history-since-opening = منذ الفتح
+home-citation-style = نمط الاستشهاد
+home-pack-format = تنسيق الحزمة
+home-pack-folder = مجلد
+home-pack-zip = ZIP
+home-pack-references = المراجع
+home-share-pack = حزمة المشاركة
+home-archive-snapshot = ابحث عن لقطة مؤرشفة
+home-finding-snapshot = يجري البحث عن لقطة مؤرشفة…
+home-no-snapshot = لا توجد في Wayback لقطة لهذا الرابط.
+home-open-document = افتح المستند
+home-reveal-file = اكشف الملف
+home-copy-file = انسخ الملف
+home-file-copied = نُسخت الحزمة. الصقها في Mail أو Messages أو مجلد في Finder.
+home-copy-pack = انسخ
+home-list-copied = نُسخت قائمة القراءة. الصقها في أي محادثة أو رسالة بريد.
+home-include-reference-files = ملفات المراجع (‎.bib وRIS وCSV)
+home-copy-hint-text = ينسخ Return قائمة القراءة كنص، لأي محادثة أو رسالة بريد.
+home-copy-hint-files = ينسخ Return الحزمة كملف واحد. الصقها في Mail أو Messages أو مجلد في Finder.
+home-recopy = انسخ الاستشهاد
+home-open-reference = افتح المرجع
+home-refresh = حدّث
+home-current-draft = المسودة الحالية
+home-chosen-references = المراجع المختارة
+home-choose-references = اختر في المنتقي
+home-include-pdfs = أدرج ملفات PDF
+home-save-pack = احفظ الحزمة…
+home-start-references = ابدأ ملف مراجع…
+home-paste-to-add = الصق للإضافة…
+home-reference-input = أدخل معرّفًا أو مرجعًا أو عنوانًا.
+home-add-reference = أضف مرجعًا
+home-references-filename = المراجع
+home-finished-suffix = نهائي
+home-cancel = إلغاء
+home-opening = يجري الفتح…
+home-loading-library = تجري قراءة المكتبة…
+home-reading-history = تجري قراءة الاستشهادات الأخيرة…
+home-checking = يجري التحقق من الاستشهادات…
+home-checking-online = يجري فحص الروابط ومعرّفات DOI عبر الإنترنت…
+home-exporting = يجري تصدير المراجع…
+home-finishing = تجري صناعة نسخة ثابتة…
+home-copying = يجري تجهيز الاستشهاد…
+home-packing = يجري بناء حزمة المشاركة…
+home-saving = يجري الحفظ…
+home-cancelling = يجري الإلغاء…
+home-cancelled = أُلغي.
+home-done = تم.
+home-unsupported-document = اختر مستند Word أو OpenDocument أو Markdown أو Quarto أو R Markdown أو LaTeX أو Typst.
+home-unreadable-document = تعذّر على Ibis قراءة هذا المستند.
+# The Ibis window's subtitle for a checked document.
+home-checked =
+    { $citations ->
+        [zero] لا استشهادات
+        [one] استشهاد واحد
+        [two] استشهادان
+        [few] { $citations } استشهادات
+        [many] { $citations } استشهادًا
+       *[other] { $citations } استشهاد
+    }{ $findings ->
+        [0] {""}
+        [zero] {""}
+        [one] {" · "}واحد يحتاج إلى انتباه
+        [two] {" · "}اثنان يحتاجان إلى انتباه
+        [few] {" · "}{ $findings } تحتاج إلى انتباه
+        [many] {" · "}{ $findings } تحتاج إلى انتباه
+       *[other] {" · "}{ $findings } تحتاج إلى انتباه
+    }
+home-local-check = تحقّق دون اتصال. فعّل الإجراءات عبر الإنترنت لفحص الروابط ومعرّفات DOI أيضًا.
+home-incomplete-check = تعذّر التحقق من جزء من المستند.
+home-check-marker = علامة استشهاد غير مقروءة
+home-check-missing = { $key } ليس في مكتبتك
+home-check-ambiguous = { $key } يطابق أكثر من مرجع
+home-check-damaged = تعذّرت قراءة مدخل { $key }
+home-check-renamed = أصبح { $key } الآن { $current }
+home-check-everything = يستشهد بقائمة المراجع كلها
+home-check-quote-page = اقتباس بلا رقم صفحة
+home-check-review = تحقّق من الاستشهاد لـ { $key }
+home-check-doi = DOI غير صالح لـ { $key }
+home-check-doi-not-found = لا يوجد في Crossref سجل لـ { $doi }
+home-check-doi-unavailable = تعذّر التحقق من { $doi } في Crossref
+home-check-doi-update = يذكر Crossref تحديثًا لـ { $doi }: { $update }
+home-update-retracted = سحب
+home-update-partial = سحب جزئي
+home-update-withdrawn = استبعاد
+home-update-corrected = تصحيح
+home-update-concern = تعبير عن قلق
+home-update-reinstated = إعادة اعتماد
+home-added-by-ai = أضافه الذكاء الاصطناعي
+home-documents = المستندات
+home-needs-attention = يحتاج إلى انتباه
+home-citations = الاستشهادات
+home-document-no-citations = لا استشهادات في هذا المستند بعد.
+home-share-action = شارك…
+# Where a citation is. Word and OpenDocument count paragraphs; text files count lines.
+home-place-paragraph = الفقرة { $line }
+home-place-line = السطر { $line }
+home-review-changes = راجع التغييرات
+home-tidy-file = رتّب ملف المراجع…
+home-show-diff = اعرض الفروق
+home-change-added = مُضاف
+home-change-removed = مُزال
+home-change-changed = متغيّر
+home-change-moved = منقول
+home-applied = طُبّقت التغييرات.
+home-check-link-dead = رابط معطّل: { $url }
+home-check-link-unavailable = تعذّر فحص هذا الرابط: { $url }
+home-check-link-refused = لا تسمح قواعد الروابط عبر الإنترنت بهذا الرابط
+home-exported = حُفظت المراجع المستشهد بها.
+home-export-partial = حُفظت المراجع التي تمكّن Ibis من تصديرها. بعض الاستشهادات تحتاج إلى انتباه.
+home-export-empty = لا مراجع محسومة لتصديرها.
+home-finished =
+    حُفظت نسخة ثابتة فيها { $citations ->
+        [zero] لا استشهادات
+        [one] استشهاد واحد
+        [two] استشهادان
+        [few] { $citations } استشهادات
+        [many] { $citations } استشهادًا
+       *[other] { $citations } استشهاد
+    } و{ $references ->
+        [zero] لا مراجع.
+        [one] مرجع واحد.
+        [two] مرجعان.
+        [few] { $references } مراجع.
+        [many] { $references } مرجعًا.
+       *[other] { $references } مرجع.
+    }
+home-finish-left = راجع العلامات المتروكة خارج متن المستند.
+home-finish-markers = راجع الاستشهادات المعلّمة قبل صناعة نسخة ثابتة.
+home-finish-no-markers = لا علامات استشهاد في هذا المستند لإنهائها.
+home-finish-style = تعذّر على هذا النمط كتابة نسخة ثابتة من هذه الاستشهادات.
+home-finish-destination = اختر ملفًا جديدًا من نوع المستند الأصلي نفسه.
+home-no-citations = ستظهر الاستشهادات الأخيرة هنا بعد أن تستشهد.
+home-history-off = سجل الاستشهادات الأخيرة معطّل.
+home-cited-group = { $document } · { $app }
+home-no-reference-link = تعذّر على Ibis العثور على ملف أو رابط لفتح هذا المرجع.
+home-copied = نُسخ الاستشهاد.
+home-no-draft = ابدأ استشهادًا في المنتقي، ثم اختر «شارك هذه المراجع».
+home-pack-preview =
+    { $files ->
+        [zero] لن تحتوي هذه الحزمة على أي ملف.
+        [one] ستحتوي هذه الحزمة على ملف واحد.
+        [two] ستحتوي هذه الحزمة على ملفين.
+        [few] ستحتوي هذه الحزمة على { $files } ملفات.
+        [many] ستحتوي هذه الحزمة على { $files } ملفًا.
+       *[other] ستحتوي هذه الحزمة على { $files } ملف.
+    }
+home-pack-saved =
+    { $files ->
+        [zero] حُفظت حزمة مشاركة بلا ملفات.
+        [one] حُفظت حزمة مشاركة فيها ملف واحد.
+        [two] حُفظت حزمة مشاركة فيها ملفان.
+        [few] حُفظت حزمة مشاركة فيها { $files } ملفات.
+        [many] حُفظت حزمة مشاركة فيها { $files } ملفًا.
+       *[other] حُفظت حزمة مشاركة فيها { $files } ملف.
+    }
+home-pack-omissions = بعض المراجع بلا ملف PDF محلي أو تعذّرت كتابتها بكل التنسيقات.
+home-library-created = أُنشئ ملف مراجع.
+home-reference-library = اختر اسم ملف ‎.bib لمراجعك.
