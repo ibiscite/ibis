@@ -1,15 +1,25 @@
-using System.Globalization;
+using Microsoft.UI.Xaml;
 
 namespace IbisPicker;
 
 internal static partial class SettingsDeclaration
 {
-    /// The contract language that matches the system's, else English. Follows
-    /// the generated Language, so a catalogue added there is offered here.
-    public static Language Language { get; } = Enum.GetValues<Language>().FirstOrDefault(language =>
-        LanguageConverter.Wire(language).Split('-')[0] == CultureInfo.CurrentUICulture.TwoLetterISOLanguageName, Language.EnUS);
+    /// The engine's choice for the user's Windows languages (decision 0080).
+    public static Language Language { get; } = NativeLanguage.Negotiate();
 
-    internal static string Text(string id) => Words[LanguageConverter.Wire(Language)][id];
+    /// Which way the interface runs: the language's direction, or ar-XB's in a review build.
+    public static FlowDirection Flow { get; } =
+        NativeLanguage.RightToLeft(Language) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+
+    /// Lays a window out in the interface's direction. Windows does not flip a window by itself
+    /// when its language changes, and a Window has no FlowDirection, so its content takes it.
+    internal static void Mirror(Window window)
+    {
+        if (window.Content is FrameworkElement root)
+            root.FlowDirection = Flow;
+    }
+
+    internal static string Text(string id) => NativeLanguage.Pseudo(Words[LanguageConverter.Wire(Language)][id]);
 
     internal static string Text(string id, string value) => Text(id).Replace("{IBIS_VALUE}", value);
 }

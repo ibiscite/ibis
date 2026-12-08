@@ -111,6 +111,7 @@ internal sealed partial class IbisWindow : Window
         }
 
         Content = navigation;
+        SettingsDeclaration.Mirror(this);
         navigation.Loaded += SizeOnOpen;
         Show(Section.Document);
     }

@@ -18,6 +18,7 @@ public sealed partial class WelcomeWindow : Window
         Action reloadLibrary, OpeningShortcutHost opening, Action openPicker)
     {
         InitializeComponent();
+        SettingsDeclaration.Mirror(this);
         this.openPicker = openPicker;
         Title = SettingsDeclaration.Text(Words.Title);
         SystemBackdrop = new MicaBackdrop();
