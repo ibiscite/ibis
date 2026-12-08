@@ -317,7 +317,7 @@ struct PeekReferenceHistory: View {
     let places: [String]
 
     var body: some View {
-        DisclosureGroup("Recently cited in") {
+        DisclosureGroup(PickerWords.text(.readerRecentlyCited)) {
             ForEach(Array(places.enumerated()), id: \.offset) { _, place in
                 Text(place).macTextStyle(.subheadline).foregroundStyle(.secondary)
             }
