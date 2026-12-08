@@ -6,14 +6,17 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import Module, { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const references = join(here, "../../fixtures/syntax-tools/references.bib");
 
 class Modal {
-  constructor(app) { this.app = app; }
+  constructor(app) {
+    this.app = app;
+    this.inputEl = { value: "", dispatchEvent() {}, addEventListener() {} };
+  }
   setPlaceholder() {}
   open() { this.opened = true; }
 }
@@ -31,8 +34,13 @@ Module._load = function (request, ...rest) {
 };
 const IbisPlugin = createRequire(import.meta.url)("./main.js");
 
+// Every plugin's `ibis serve` stops when the tests end, as on Obsidian's unload.
+const plugins = [];
+after(() => plugins.forEach((plugin) => plugin.onunload()));
+
 async function modal(data) {
   const plugin = new IbisPlugin();
+  plugins.push(plugin);
   plugin.data = { command: process.env.IBIS, ...data };
   await plugin.onload();
   // A note holding "See ." with the cursor before the full stop.
@@ -47,7 +55,7 @@ async function modal(data) {
   Modal.prototype.open = function () { opened = this; };
   plugin.commands.find((c) => c.id === "insert-citation").editorCallback(editor);
   Modal.prototype.open = open;
-  return { opened, editor };
+  return { opened, editor, plugin };
 }
 
 test("searching and choosing inserts the citation in Obsidian's format", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
@@ -101,4 +109,34 @@ test("a missing command says how to install it", async () => {
   assert.deepEqual(await opened.getSuggestions("anything"), []);
   assert.match(opened.emptyStateText, /ibis command was not found/);
   assert.deepEqual(notices, []);
+});
+
+test("a page and a signal typed after the search go into the citation", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
+  const { opened, editor } = await modal({ file: references });
+  const [found] = await opened.getSuggestions("see synthetic signals p 12");
+  assert.equal(found.key, "taylor2026");
+  assert.deepEqual([found.prefix, found.typed], ["see", "p 12"]);
+  await opened.onChooseSuggestion(found);
+  assert.equal(editor.value, "See [see @taylor2026, p. 12].");
+});
+
+test("references added one by one are cited together, in order", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
+  const { opened, editor } = await modal({ file: references });
+  const [first] = await opened.getSuggestions("invented data");
+  opened.add(first);
+  assert.equal(opened.inputEl.value, "");
+  const [second] = await opened.getSuggestions("synthetic signals pp. 3-4");
+  await opened.onChooseSuggestion(second);
+  assert.equal(editor.value, "See [@dale2025; @taylor2026, pp. 3-4].");
+});
+
+test("searches are answered by one running ibis, stopped on unload", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
+  const { opened, plugin } = await modal({ file: references });
+  await opened.getSuggestions("synthetic");
+  const running = plugin.engine.child;
+  assert.ok(running && running.pid);
+  await opened.getSuggestions("invented");
+  assert.equal(plugin.engine.child, running);
+  plugin.onunload();
+  assert.equal(plugin.engine.child, null);
 });
