@@ -52,6 +52,24 @@ citation whose reference is in no library is underlined in red. A note's own
 `lang: en-GB`), choose its style and language. This needs an `ibis` command
 newer than 0.3.13; with an older one, citations show as written.
 
+**A live reference list.** A code block named `ibis-bibliography` shows the
+note's reference list in its style and writes it again whenever the note
+changes. **Ibis: Insert live reference list** adds one. Lines inside it can
+name a style and a language for the list alone, and list several notes, such
+as a book's chapters, to number and list them as one manuscript:
+
+````markdown
+```ibis-bibliography
+style: ieee
+lang: en-GB
+from: [[Chapter 1]], [[Chapter 2]]
+```
+````
+
+Keys no library has, and notes that are not found, are named under the list.
+**Ibis: Insert reference list** writes the list as plain text instead, which
+stays as it is.
+
 **Ibis: Open reference note** opens one note for each reference, named by its
 citation key, in the folder you choose (`References` unless you change it).
 The first time, Ibis makes it from your template or its own: title, authors,

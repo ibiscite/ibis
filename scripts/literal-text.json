@@ -67,6 +67,7 @@
   "plugins/obsidian/main.js: Ibis: this result is missing citation details. Search again.",
   "plugins/obsidian/main.js: In reading view and Live Preview, show each citation as the style prints it in the note, such as (Vale, 2024a, p. 4) or a note's number. The source shows when the cursor enters it.",
   "plugins/obsidian/main.js: Insert citation",
+  "plugins/obsidian/main.js: Insert live reference list",
   "plugins/obsidian/main.js: Insert reference list",
   "plugins/obsidian/main.js: Leave empty to use the Ibis app's own, or find it on PATH or where Ibis and Homebrew install it. Kept on this computer only.",
   "plugins/obsidian/main.js: Library files",

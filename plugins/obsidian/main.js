@@ -5,7 +5,7 @@
 // Obsidian loads as it is, with no build step and no dependencies.
 "use strict";
 
-const { EditorSuggest, ItemView, MarkdownView, Notice, Plugin, PluginSettingTab, Setting, SuggestModal, TFile, normalizePath } = require("obsidian");
+const { EditorSuggest, ItemView, MarkdownRenderChild, MarkdownView, Notice, Plugin, PluginSettingTab, Setting, SuggestModal, TFile, normalizePath } = require("obsidian");
 const { execFile, spawn } = require("child_process");
 const { homedir } = require("os");
 const { join } = require("path");
@@ -31,6 +31,8 @@ const TRIGGERS = { "@": "@", "[@": "[@ inside brackets", "@@": "@@" };
 // differs from one computer to the next, and so do the references cited there.
 const LOCAL_COMMAND = "ibis-command";
 const LOCAL_PICKS = "ibis-picks";
+// The code block that shows a note's reference list, kept current.
+const BLOCK = "ibis-bibliography";
 // A reference note when no template is chosen. In the front matter Ibis quotes
 // each value, so a title with a colon stays one value.
 const TEMPLATE = `---
@@ -945,9 +947,17 @@ async function openInZotero(plugin, key) {
 function noteStyle(plugin, path) {
   const file = path && plugin.app.vault.getAbstractFileByPath(path);
   const front = (file && plugin.app.metadataCache.getFileCache(file)?.frontmatter) || {};
-  const named = typeof front.csl === "string" ? front.csl.trim().split(/[\\/]/).pop().replace(/\.csl$/i, "") : "";
-  const locale = typeof front.lang === "string" && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(front.lang.trim()) ? front.lang.trim() : null;
-  return { style: named || plugin.settings.style || DEFAULT_STYLE, locale };
+  return { style: styleName(front.csl) || plugin.settings.style || DEFAULT_STYLE, locale: localeName(front.lang) };
+}
+
+/** A style as Pandoc's `csl` names it, a name or a path to a .csl file, by its file name. */
+function styleName(csl) {
+  return typeof csl === "string" ? csl.trim().split(/[\\/]/).pop().replace(/\.csl$/i, "") : "";
+}
+
+/** A language tag such as `de-DE`, or null. */
+function localeName(lang) {
+  return typeof lang === "string" && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(lang.trim()) ? lang.trim() : null;
 }
 
 /**
@@ -956,10 +966,11 @@ function noteStyle(plugin, path) {
  * numbers, year letters and notes the whole note gives it, and the
  * reference list. Answers are kept for the last few texts.
  */
-function written(plugin, text, path, chosen = false) {
-  const asked = noteStyle(plugin, path);
+function written(plugin, text, path, chosen = false, want = null) {
+  const own = noteStyle(plugin, path);
+  const asked = { style: want?.style || own.style, locale: want?.locale || own.locale };
   const { style, locale } = chosen ? { style: plugin.settings.style || DEFAULT_STYLE, locale: null } : asked;
-  if (path && plugin.styles && !plugin.styles.has(path)) plugin.styles.set(path, `${asked.style}\u0000${asked.locale || ""}`);
+  if (path && plugin.styles && !plugin.styles.has(path)) plugin.styles.set(path, `${own.style}\u0000${own.locale || ""}`);
   const cacheKey = `${style}\u0000${locale || ""}\u0000${text}`;
   const kept = plugin.written.get(cacheKey);
   if (kept) return kept;
@@ -993,6 +1004,92 @@ function written(plugin, text, path, chosen = false) {
 
 function samePlace(a, b) {
   return !!a && !!b && a.line === b.line && a.column === b.column;
+}
+
+/**
+ * An `ibis-bibliography` block's options, one per line: `style: ieee` or a
+ * .csl path, `lang: de-DE`, and `from: [[Chapter 1]], [[Chapter 2]]` for one
+ * list across several notes, in that order.
+ */
+function blockOptions(source) {
+  const options = { style: "", locale: null, from: [] };
+  for (const line of source.split("\n")) {
+    const match = /^\s*(style|csl|lang|from)\s*:\s*(.*?)\s*$/iu.exec(line);
+    if (!match) continue;
+    const name = match[1].toLowerCase();
+    if (name === "from") options.from.push(...[...match[2].matchAll(/\[\[([^\]|#]+)(?:[#|][^\]]*)?\]\]/gu)].map((link) => link[1].trim()));
+    else if (name === "lang") options.locale = localeName(match[2]);
+    else options.style = styleName(match[2]);
+  }
+  return options;
+}
+
+/** The notes a block lists, or its own note, and their text joined in order. */
+async function blockText(plugin, options, path) {
+  const { metadataCache, vault } = plugin.app;
+  const files = options.from.length ? options.from.map((link) => metadataCache.getFirstLinkpathDest(link, path || "")) : [vault.getAbstractFileByPath(path)];
+  const found = files.filter((file) => file instanceof TFile);
+  const texts = await Promise.all(found.map((file) => vault.cachedRead(file)));
+  const missing = options.from.filter((link, index) => !(files[index] instanceof TFile));
+  return { paths: found.map((file) => file.path), missing, text: texts.join("\n\n") };
+}
+
+/** A live reference list in a note, written again when the notes it reads change. */
+class Bibliography extends MarkdownRenderChild {
+  constructor(plugin, el, source, path) {
+    super(el);
+    this.plugin = plugin;
+    this.options = blockOptions(source);
+    this.path = path;
+    this.paths = [path];
+  }
+
+  onload() {
+    this.plugin.blocks.add(this);
+    this.registerEvent(
+      this.plugin.app.metadataCache.on("changed", (file) => {
+        if (!this.paths.includes(file.path)) return;
+        clearTimeout(this.waiting);
+        this.waiting = setTimeout(() => this.render(), PAUSE_MS * 4);
+      }),
+    );
+    this.render();
+  }
+
+  onunload() {
+    clearTimeout(this.waiting);
+    this.plugin.blocks.delete(this);
+  }
+
+  async render() {
+    const asked = (this.asked || 0) + 1;
+    this.asked = asked;
+    const el = this.containerEl;
+    let found, read;
+    try {
+      read = await blockText(this.plugin, this.options, this.path);
+      this.paths = read.paths;
+      found = read.text.includes("@") ? await written(this.plugin, read.text, this.path, false, this.options) : { entries: [], citations: [] };
+    } catch (error) {
+      if (asked !== this.asked) return;
+      el.empty();
+      el.createEl("small", { cls: "ibis-block-note", text: error.message });
+      return;
+    }
+    if (asked !== this.asked) return;
+    el.empty();
+    el.addClass("ibis-bibliography");
+    for (const entry of found.entries) {
+      const runs = [...(entry.margin || []), ...(entry.margin?.length ? [{ text: " " }] : []), ...entry.content];
+      runsInto(el.createDiv({ cls: "ibis-entry-text" }), runs);
+    }
+    const missing = new Set(found.citations.flatMap((one) => one.missing));
+    const notes = [];
+    if (!found.entries.length) notes.push(read.paths.length > 1 ? "These notes cite nothing in your libraries yet." : "This note cites nothing in your libraries yet.");
+    if (missing.size) notes.push(`Not in your libraries: ${[...missing].map((key) => `@${key}`).join(", ")}.`);
+    if (read.missing.length) notes.push(`No note named ${read.missing.map((link) => `[[${link}]]`).join(", ")}.`);
+    if (notes.length) el.createEl("small", { cls: "ibis-block-note", text: notes.join(" ") });
+  }
 }
 
 /** A citation as the style prints it, into `el`: its text, or its note's number. */
@@ -1522,6 +1619,11 @@ class IbisPlugin extends Plugin {
       editorCallback: (editor) => editCitation(this, editor),
     });
     this.addCommand({
+      id: "insert-live-reference-list",
+      name: "Insert live reference list",
+      editorCallback: (editor) => editor.replaceSelection(`\`\`\`${BLOCK}\n\`\`\`\n`),
+    });
+    this.addCommand({
       id: "insert-reference-list",
       name: "Insert reference list",
       editorCallback: async (editor, view) => {
@@ -1550,6 +1652,9 @@ class IbisPlugin extends Plugin {
     // Each note as the chosen style prints it, for the last few texts read.
     this.written = new Map();
     this.registerMarkdownPostProcessor((el, ctx) => renderCitations(this, el, ctx));
+    // A live reference list: a code block named ibis-bibliography.
+    this.blocks = new Set();
+    this.registerMarkdownCodeBlockProcessor(BLOCK, (source, el, ctx) => ctx.addChild(new Bibliography(this, el, source, ctx.sourcePath)));
     const preview = livePreview(this);
     if (preview) this.registerEditorExtension(preview);
     this.addSettingTab(new IbisSettings(this));
@@ -1592,6 +1697,7 @@ class IbisPlugin extends Plugin {
   /** Shows every open note's citations again, as the style now reads. */
   restyle() {
     this.written.clear();
+    for (const block of this.blocks) block.render();
     this.restyleEditors?.();
     this.app.workspace.iterateAllLeaves((leaf) => {
       if (leaf.view instanceof MarkdownView) leaf.view.previewMode?.rerender(true);
@@ -1663,3 +1769,5 @@ module.exports.markdown = markdown;
 module.exports.written = written;
 module.exports.noteStyle = noteStyle;
 module.exports.ranked = ranked;
+module.exports.blockOptions = blockOptions;
+module.exports.blockText = blockText;

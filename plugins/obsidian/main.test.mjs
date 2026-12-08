@@ -40,12 +40,14 @@ const obsidian = {
     registerView() {}
     registerEditorExtension() {}
     registerMarkdownPostProcessor() {}
+    registerMarkdownCodeBlockProcessor() {}
     registerEditorSuggest(suggest) { this.suggests = [...(this.suggests || []), suggest]; }
     async saveData(data) { this.saved = data; }
     registerEvent() {}
     async loadData() { return this.data; }
   },
   ItemView: class {},
+  MarkdownRenderChild: class {},
   EditorSuggest: class { constructor(app) { this.app = app; } },
   TFile: class {},
   normalizePath: (path) => path.replace(/\/+/g, "/").replace(/^\/|\/$/g, "") || "/",
@@ -413,4 +415,25 @@ test("the @ trigger can be [@ or @@ when another plugin answers @", async () => 
   assert.equal(suggest.onTrigger({ line: 0, ch: 7 }, line("On @tom")), null);
   const context = suggest.onTrigger({ line: 0, ch: 8 }, line("On @@tay"));
   assert.deepEqual([context.start.ch, context.query], [3, "tay"]);
+});
+
+test("a reference list block reads its options and the notes it lists", async () => {
+  const { blockOptions, blockText } = IbisPlugin;
+  assert.deepEqual(blockOptions("style: styles/ieee.csl\nlang: de-DE\nfrom: [[Chapter 1]], [[Chapter 2#Methods|two]]\nfrom: [[Gone]]\nnoise"), {
+    style: "ieee",
+    locale: "de-DE",
+    from: ["Chapter 1", "Chapter 2", "Gone"],
+  });
+  assert.deepEqual(blockOptions(""), { style: "", locale: null, from: [] });
+  const plugin = new IbisPlugin();
+  const notes = { "Book/Chapter 1.md": "One [@a].", "Book/Chapter 2.md": "Two [@b].", "Book/Index.md": "Here [@c]." };
+  const { TFile } = obsidian;
+  const file = (path) => Object.assign(new TFile(), { path });
+  plugin.app.vault.getAbstractFileByPath = (path) => (notes[path] ? file(path) : null);
+  plugin.app.vault.cachedRead = async (one) => notes[one.path];
+  plugin.app.metadataCache.getFirstLinkpathDest = (link) => (notes[`Book/${link}.md`] ? file(`Book/${link}.md`) : null);
+  const listed = await blockText(plugin, blockOptions("from: [[Chapter 1]], [[Chapter 2]], [[Gone]]"), "Book/Index.md");
+  assert.deepEqual(listed, { paths: ["Book/Chapter 1.md", "Book/Chapter 2.md"], missing: ["Gone"], text: "One [@a].\n\nTwo [@b]." });
+  const own = await blockText(plugin, blockOptions(""), "Book/Index.md");
+  assert.deepEqual(own, { paths: ["Book/Index.md"], missing: [], text: "Here [@c]." });
 });

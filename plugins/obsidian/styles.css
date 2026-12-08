@@ -273,3 +273,13 @@
   text-decoration: underline wavy var(--text-error);
   text-decoration-skip-ink: none;
 }
+
+/* An ibis-bibliography block: the reference list, kept current. */
+.ibis-bibliography .ibis-entry-text {
+  margin-bottom: var(--size-4-2);
+}
+
+.ibis-block-note {
+  display: block;
+  color: var(--text-muted);
+}
