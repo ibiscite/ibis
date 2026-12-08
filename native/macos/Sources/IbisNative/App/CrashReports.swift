@@ -1,10 +1,9 @@
-import AppKit
-import CIbisNative
+import Foundation
 
 /// Local crash capture. macOS writes its own report when Ibis crashes, and the
 /// daemon leaves a small one when it panics. At launch Ibis looks for a report
-/// newer than the last it knew of and offers to copy it, so the person can paste
-/// it into an issue. Nothing is read beyond its name and date until the person
+/// newer than the last it knew of, and the next picker offers to copy it, so the
+/// person can paste it into an issue. Nothing is read beyond its name and date until the person
 /// asks, and nothing is ever sent (decision 0008).
 struct CrashReport: Equatable {
     let url: URL
@@ -61,18 +60,5 @@ enum CrashReports {
         defer { try? handle.close() }
         guard let data = try? handle.read(upToCount: copyLimit) else { return nil }
         return String(decoding: data, as: UTF8.self)
-    }
-
-    /// Offer a new report once: Copy Crash Report puts it on the clipboard.
-    @MainActor static func offerNew() {
-        guard let report = fresh() else { return }
-        let alert = NSAlert()
-        alert.messageText = SettingsDeclaration.text("settings-crash-title")
-        alert.informativeText = SettingsDeclaration.text(
-            "settings-crash-line", report.date.formatted(date: .abbreviated, time: .shortened))
-        alert.addButton(withTitle: SettingsDeclaration.text("settings-crash-copy"))
-        alert.addButton(withTitle: SettingsDeclaration.text("settings-crash-dismiss"))
-        guard alert.runModal() == .alertFirstButtonReturn, let text = text(of: report) else { return }
-        _ = withUtf8(text) { ibis_native_copy_text($0) }
     }
 }

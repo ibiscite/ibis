@@ -1276,6 +1276,8 @@ pub enum PickerNoticeAction {
 pub enum NoticePrompt {
     OpenAtLogin,
     RestartToUpdate,
+    /// Ibis quit unexpectedly since it last ran; the app offers to copy the report.
+    CrashReport,
     ShorthandTip,
     PageTip,
     AddTip,

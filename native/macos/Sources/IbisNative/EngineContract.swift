@@ -1643,6 +1643,7 @@ enum NoticePrompt: String, Codable, Hashable, Sendable {
     case bibliographyTip = "bibliography-tip"
     case verifyTip = "verify-tip"
     case fieldTip = "field-tip"
+    case crashReport = "crash-report"
 }
 
 enum OnlineService: String, Codable, Hashable, Sendable {

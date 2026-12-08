@@ -451,10 +451,6 @@ enum PickerWord {
     case settingsConnectionWriting
     case settingsCopiedTextWords
     case settingsCopyKey
-    case settingsCrashCopy
-    case settingsCrashDismiss
-    case settingsCrashLine
-    case settingsCrashTitle
     case settingsCustomStyleLoad
     case settingsCustomStyles
     case settingsCustomStylesLine
@@ -1202,10 +1198,6 @@ enum PickerWords {
             .settingsConnectionWriting: "Writing apps",
             .settingsCopiedTextWords: "receipt copied clipboard confirmation",
             .settingsCopyKey: "Copy Setting Key",
-            .settingsCrashCopy: "Copy Crash Report",
-            .settingsCrashDismiss: "Not Now",
-            .settingsCrashLine: "Ibis stopped working on {IBIS_VALUE}. You can copy a report to paste into an issue. Nothing is sent anywhere.",
-            .settingsCrashTitle: "Ibis quit unexpectedly",
             .settingsCustomStyleLoad: "Load Style…",
             .settingsCustomStyles: "Custom CSL styles",
             .settingsCustomStylesLine: "Load an independent .csl file to use it in the picker and pin it as a favourite.",

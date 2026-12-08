@@ -70,6 +70,8 @@ final class PickerStore: ObservableObject {
     private var availableNoticeOffers: [NoticePrompt] = []
     /// A staged update the next picker may offer to restart into.
     private var updateReady = false
+    /// A crash report from since Ibis last ran, offered in the picker until copied or dismissed.
+    private(set) var crashReport: CrashReport?
     private var completedNoticeDeliveries: UInt64?
     var performNoticeOffer: ((NoticePrompt) -> Void)?
     /// The reference whose page and details are open in the popover.
@@ -443,11 +445,20 @@ final class PickerStore: ObservableObject {
         updateNoticeContext()
     }
 
+    /// A new crash report, or none once it is copied: offered quietly in the
+    /// next picker, never as an alert that would take focus from it.
+    func offerCrashReport(_ report: CrashReport?) {
+        guard report != crashReport else { return }
+        crashReport = report
+        updateNoticeContext()
+    }
+
     func updateNoticeContext() {
         guard opening != nil, libraryReady, !isOpening, !practicing else { return }
         let deliveries = completedNoticeDeliveries ?? loginOffer?.completedDeliveries ?? 0
-        let offers = updateReady && !availableNoticeOffers.contains(.restartToUpdate)
-            ? [.restartToUpdate] + availableNoticeOffers : availableNoticeOffers
+        var offers = availableNoticeOffers
+        if updateReady, !offers.contains(.restartToUpdate) { offers.insert(.restartToUpdate, at: 0) }
+        if crashReport != nil, !offers.contains(.crashReport) { offers.append(.crashReport) }
         send(.noticeContext(completedDeliveries: deliveries, offers: offers))
     }
 
