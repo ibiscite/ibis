@@ -220,9 +220,11 @@ fn cite_for_an_app_uses_that_apps_output_and_says_how_it_arrives() {
     assert_eq!(obsidian["structuredContent"]["text"], "[@demo2026]");
     let unknown = cite(json!({"items":[{"ref":"demo2026"}],"for_app":"com.example.unknown","format":"typst"}));
     assert_eq!(unknown["structuredContent"]["text"], "@demo2026");
+    // An ID no table knows stays on the running system, and Linux never pastes.
+    let unknown_action = if cfg!(target_os = "linux") { "copy" } else { "paste" };
     assert_eq!(
         unknown["structuredContent"]["destination"]["delivery"]["action"],
-        "copy"
+        unknown_action
     );
     assert_eq!(
         cite(json!({"items":[{"ref":"demo2026"}],"for_app":""}))["isError"],

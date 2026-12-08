@@ -117,7 +117,9 @@ fn the_answer_says_whether_the_app_pastes_or_copies() -> Result {
 
     let unknown = destination("com.example.unknown")?;
     assert_eq!(unknown["name"], Value::Null);
-    assert_eq!(unknown["delivery"]["action"], "copy");
+    // An ID no table knows stays on the running system, and Linux never pastes.
+    let unknown_action = if cfg!(target_os = "linux") { "copy" } else { "paste" };
+    assert_eq!(unknown["delivery"]["action"], unknown_action);
     Ok(())
 }
 
