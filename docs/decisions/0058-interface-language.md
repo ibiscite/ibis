@@ -8,9 +8,9 @@ Decided 2026-11-18 with German and Arabic, the 0.4 order's first item
 - **One catalogue per language.** `locales/<tag>.ftl` holds every message in
   `en-US.ftl`, with the same variables, references and selector keys; a count
   says each plural form its language has (Arabic six). A test fails on a
-  missing, extra or unknown message (`apps/desktop/src/i18n/locales.test.ts`),
-  and the pseudolocale test fails on any word the window shows that did not
-  come from the catalogue (`hardcoded.test.tsx`).
+  missing, extra or unknown message, and `scripts/literal-text.test.mjs`
+  fails on interface text written into a native shell or add-in instead of
+  read from the catalogue.
 - **One owner.** Rust's `catalogue::Language` names the languages; the app
   resolves the language once at start (the Settings choice, else the first of
   the system's preferred languages Ibis speaks, else English) and every window,
