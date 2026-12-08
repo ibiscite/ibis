@@ -65,7 +65,7 @@ Operating-system signing and updater signatures are separate; see
 [code signing](code-signing.md).
 
 - **macOS:** after moving Ibis to Applications, use System Settings › Privacy
-  & Security › Open Anyway if Gatekeeper blocks it. Ibis Nightly is signed
+  & Security › Open Anyway if Gatekeeper blocks it. Ibis is signed
   with Ibis's own certificate, not Apple's Developer ID, so macOS blocks its
   first opening: open it once, choose **Open Anyway** in Privacy & Security,
   confirm with your password or Touch ID, then click **Open** when macOS asks
@@ -76,9 +76,9 @@ Operating-system signing and updater signatures are separate; see
   icon from the small Ibis window beside System Settings into the list. If
   Ibis still asks after you switch it on, quit and reopen Ibis. Until the
   grant is visible, Ibis copies citations for Command-V. If macOS turns off
-  the grant during a Nightly update, Ibis shows its permission alert after the
+  the grant during an update, Ibis shows its permission alert after the
   restart, but only when the build it updated from had recorded the grant as
-  on. If pasting stops after an update, turn Ibis Nightly on again in
+  on. If pasting stops after an update, turn Ibis on again in
   Accessibility.
 
 ### Bind a system shortcut
@@ -94,15 +94,13 @@ shortcut instructions are available with [0.3.13](https://github.com/ibiscite/ib
 
 | Build | Default opening shortcut |
 | --- | --- |
-| Mac numbered preview (Ibis) and native Mac Nightly (Ibis Nightly) | Shift+Command+Y (⇧⌘Y) |
+| Mac | Shift+Command+Y (⇧⌘Y) |
 | Windows and Linux X11 | Ctrl+Shift+Y |
 
-Open native Ibis Nightly from Applications to show the picker. On either Mac
-build, you can also click its icon in the menu bar and choose **Open Ibis**.
-Change the opening shortcut in **Settings →
-Shortcuts**; an explicitly saved shortcut is kept. If Mac Nightly reports a
-shortcut conflict, choose **Shortcuts…** from its menu bar icon. If you run Ibis
-and Ibis Nightly together, give each app its own shortcut.
+On Mac, open Ibis from Applications to show the picker, or click its icon in
+the menu bar and choose **Open Ibis**. Change the opening shortcut in
+**Settings → Shortcuts**; an explicitly saved shortcut is kept. If Ibis reports
+a shortcut conflict, choose **Shortcuts…** from its menu bar icon.
 
 On macOS, letter shortcuts follow the active keyboard layout and its Command
 layer. If no key types the letter, Ibis uses its US-key position and says so.

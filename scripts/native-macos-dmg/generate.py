@@ -11,7 +11,7 @@ from mac_alias import Alias, TargetInfo, VolumeInfo
 layout = Path(__file__).resolve().parent
 width, height = 560, 270
 icon_y = 153
-product = "Ibis Nightly"
+product = "Ibis"
 background = ".background.tiff"
 
 colors = json.loads((layout.parent.parent / "brand/exports/colors.json").read_text())["scarlet"]

@@ -29,7 +29,7 @@ test("two real signed DMGs and update archives retain the same requirement", { s
     const requirements = [];
     for (const version of [1, 2]) {
       const source = join(dir, `source${version}`);
-      const app = join(source, "Ibis Nightly.app");
+      const app = join(source, "Ibis.app");
       mkdirSync(join(app, "Contents", "MacOS"), { recursive: true });
       writeFileSync(join(dir, "main.c"), `int main(void) { return ${version}; }\n`);
       run("clang", [join(dir, "main.c"), "-o", join(app, "Contents", "MacOS", "test")]);
@@ -39,7 +39,7 @@ test("two real signed DMGs and update archives retain the same requirement", { s
       run("codesign", ["--force", "--sign", "-", app]);
       const dist = join(dir, `dist${version}`);
       mkdirSync(dist);
-      run("tar", ["-czf", join(dist, "Ibis-macOS-Apple-silicon.app.tar.gz"), "-C", source, "Ibis Nightly.app"], { env: { ...process.env, COPYFILE_DISABLE: "1" } });
+      run("tar", ["-czf", join(dist, "Ibis-macOS-Apple-silicon.app.tar.gz"), "-C", source, "Ibis.app"], { env: { ...process.env, COPYFILE_DISABLE: "1" } });
       run("bash", [buildDmg, app, join(dist, "Ibis-macOS-Apple-silicon.dmg")]);
       writeFileSync(join(dist, "ibis-macOS-Apple-silicon.tar.gz"), "unchanged CLI fixture");
       const env = { ...process.env, MACOS_SIGNING_P12: readFileSync(join(dir, "identity.p12")).toString("base64"), MACOS_SIGNING_P12_PASSWORD: "disposable-test", MACOS_SIGNING_LEAF: leaf };
@@ -49,7 +49,7 @@ test("two real signed DMGs and update archives retain the same requirement", { s
       const extracted = join(dir, `extracted${version}`);
       mkdirSync(extracted);
       run("tar", ["-xzf", join(dist, "Ibis-macOS-Apple-silicon.app.tar.gz"), "-C", extracted]);
-      const signed = join(extracted, "Ibis Nightly.app");
+      const signed = join(extracted, "Ibis.app");
       run("bash", [script, "requirement", signed, "com.ibiscite.ibis.native", leaf]);
       run("codesign", ["--verify", "--strict", `-R=certificate leaf = H"${leaf}"`, join(signed, "Contents", "MacOS", "ibis")]);
       // codesign writes its display output to stderr.
@@ -59,8 +59,8 @@ test("two real signed DMGs and update archives retain the same requirement", { s
       const mount = join(dir, `mount${version}`);
       run("hdiutil", ["attach", "-readonly", "-nobrowse", "-mountpoint", mount, join(dist, "Ibis-macOS-Apple-silicon.dmg")]);
       try {
-        run("bash", [script, "requirement", join(mount, "Ibis Nightly.app"), "com.ibiscite.ibis.native", leaf]);
-        assert.deepEqual(readdirSync(mount).filter(name => !name.startsWith(".")).sort(), ["Applications", "Ibis Nightly.app"]);
+        run("bash", [script, "requirement", join(mount, "Ibis.app"), "com.ibiscite.ibis.native", leaf]);
+        assert.deepEqual(readdirSync(mount).filter(name => !name.startsWith(".")).sort(), ["Applications", "Ibis.app"]);
         assert.equal(readlinkSync(join(mount, "Applications")), "/Applications");
         assert.deepEqual(readFileSync(join(mount, ".DS_Store")), readFileSync(join(layout, "FinderLayout.dsstore")));
         assert.deepEqual(readFileSync(join(mount, ".background.tiff")), readFileSync(join(layout, "Background.tiff")));

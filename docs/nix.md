@@ -19,7 +19,7 @@ The default package is the CLI on every supported system. Explicitly selecting
 works without the desktop app; see the [CLI reference](cli.md).
 
 For desktop packages, see the
-[download instructions](../README.md#numbered-release-and-other-systems).
+[download instructions](../README.md#other-systems).
 
 ## Which version is this?
 

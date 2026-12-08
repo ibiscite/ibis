@@ -378,7 +378,7 @@ class Check:
             config["SUFeedURL"] = config["SUFeedURL"].replace("arm64.xml", f"{self.arch}.xml")
             for key, value in config.items():
                 self.require(info.get(key) == value, f"the app has an unexpected {key}")
-            # About Ibis Nightly displays exactly two single-line notes from the signed bundle.
+            # About Ibis displays exactly two single-line notes from the signed bundle.
             notes = info.get("IbisReleaseNotes")
             self.require(isinstance(notes, list) and len(notes) == 2 and
                          all(isinstance(note, str) and note.strip() and note.splitlines() == [note] for note in notes),
@@ -540,7 +540,7 @@ def main():
     parser.add_argument("--version", required=True)
     parser.add_argument("--build")
     parser.add_argument("--identifier")
-    parser.add_argument("--product", required=True, help='the app\'s name, "Ibis" or "Ibis Nightly"')
+    parser.add_argument("--product", required=True, help='the app\'s name, "Ibis"')
     parser.add_argument("--signing-leaf")
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--native-updater", action="store_true", help="verify disposable Sparkle packages without a feed")
@@ -553,7 +553,7 @@ def main():
     try:
         if options.native_updater:
             if (options.target not in ("aarch64-apple-darwin", "x86_64-apple-darwin") or
-                    options.product != "Ibis Nightly" or options.identifier != NATIVE_IDENTIFIER):
+                    options.product != "Ibis" or options.identifier != NATIVE_IDENTIFIER):
                 raise Failure("--native-updater requires the native Mac Nightly identity and target")
             updater_build(options.version, options.previous_build)
         if options.self_test:

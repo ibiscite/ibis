@@ -6,10 +6,8 @@ if [[ $# != 2 ]]; then
   exit 2
 fi
 app=${1##*/}
-case "$app" in
-  'Ibis.app'|'Ibis Nightly.app') product=${app%.app} ;;
-  *) echo 'Expected Ibis.app or Ibis Nightly.app' >&2; exit 2 ;;
-esac
+[[ "$app" == Ibis.app ]] || { echo 'Expected Ibis.app' >&2; exit 2; }
+product=Ibis
 
 layout=$(cd "$(dirname "$0")/native-macos-dmg" && pwd)
 staging=$(mktemp -d)
@@ -18,10 +16,8 @@ image="$staging/image"
 mkdir "$image"
 ditto "$1" "$image/$app"
 ln -s /Applications "$image/Applications"
-if [[ "$product" == "Ibis Nightly" ]]; then
-  cp "$layout/FinderLayout.dsstore" "$image/.DS_Store"
-  cp "$layout/Background.tiff" "$image/.background.tiff"
-fi
+cp "$layout/FinderLayout.dsstore" "$image/.DS_Store"
+cp "$layout/Background.tiff" "$image/.background.tiff"
 # Hosted runners sometimes refuse with "Resource busy"; a later attempt succeeds.
 for attempt in 1 2 3; do
   if hdiutil create -fs HFS+ -format UDZO -volname "$product" -srcfolder "$image" "$staging/package.dmg"; then break; fi

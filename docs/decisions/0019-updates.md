@@ -46,6 +46,12 @@ asks again when it was lost.
 
 2026-12-04: updates still install quietly with no interrupting window, and their state is visible in Settings › Updates and the menus, with Check for Updates….
 
+2026-12-08 (maintainer): one Mac app. Nightly and numbered builds are the same
+app, named Ibis, with the identifier `com.ibiscite.ibis.native` and one settings
+profile. The channel sets only the version and the update feed, so installing
+one replaces the other. This replaces the separate stable and Nightly names,
+identifiers and settings above for the Mac.
+
 **Amended** 2026-11-30 by [0071](0071-native-consolidation.md).
 
 The Tauri-specific rules ended with [the removal of the app](https://github.com/ibiscite/ibis/issues/2510).
