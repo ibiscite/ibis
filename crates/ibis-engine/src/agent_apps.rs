@@ -1122,11 +1122,14 @@ pub(crate) fn change_settings(
         };
         // Ibis's own record changes on the side that never grants more than
         // the app has: grants go before a removal and come after a
-        // connection. A connection made but not recorded is said, not hidden.
-        let change = match request.operation {
-            SettingsAiOperation::Remove if record(false).is_err() => None,
-            SettingsAiOperation::Remove => Some(app.disconnect(home, true, false)),
-            SettingsAiOperation::Connect => Some(app.connect(home, true, false, true)),
+        // connection. A removal that fails gets its grants back; a
+        // connection made but not recorded is said, not hidden.
+        let (change, revoked) = match request.operation {
+            SettingsAiOperation::Remove => match record(false) {
+                Err(_) => (None, None),
+                Ok(before) => (Some(app.disconnect(home, true, false)), Some(before)),
+            },
+            SettingsAiOperation::Connect => (Some(app.connect(home, true, false, true)), None),
         };
         let unrecorded = change
             .as_ref()
@@ -1138,7 +1141,11 @@ pub(crate) fn change_settings(
                 ..settings(home)
             });
         };
-        match change.outcome {
+        let still_revoked = change.outcome != Outcome::Removed
+            && revoked.is_some_and(|before| {
+                crate::settings::agent_access::restore_grants(settings_path, app.id, before).is_err()
+            });
+        let said = match change.outcome {
             Outcome::Connected | Outcome::Replaced if unrecorded => {
                 crate::catalogue::say(None, "ai-apps-connected-unrecorded", &[("app", app.name)])
             }
@@ -1172,6 +1179,12 @@ pub(crate) fn change_settings(
                     ),
                 }
             }
+        };
+        if still_revoked {
+            let off = crate::catalogue::say(None, "ai-apps-permissions-off", &[("app", app.name)]);
+            format!("{said} {off}")
+        } else {
+            said
         }
     };
     Ok(SettingsAiResult {

@@ -204,12 +204,14 @@ fn too_many_grants() -> SettingsError {
     io::Error::new(io::ErrorKind::InvalidInput, "too many attachment grants").into()
 }
 
-/// Record a successful change in the app's configuration.
-pub fn note_connection(path: &Path, app: &str, connected: bool, by: Actor) -> Result<(), EngineError> {
+/// Record a change in the app's configuration. Returns the app's grants as
+/// they were, so a removal that then fails can put them back.
+pub fn note_connection(path: &Path, app: &str, connected: bool, by: Actor) -> Result<Option<AppGrants>, EngineError> {
     if !crate::agent_apps::ids().any(|id| id == app) {
         return Err(ErrorCode::BadInput.into());
     }
-    super::transaction(path, |settings| {
+    let (_, before) = super::transaction(path, |settings| {
+        let before = settings.device.ai_grants.get(app).cloned();
         let grants = settings.device.ai_grants.entry(app.to_owned()).or_default();
         if connected {
             grants.search.get_or_insert_with(|| attribution(by));
@@ -226,6 +228,23 @@ pub fn note_connection(path: &Path, app: &str, connected: bool, by: Actor) -> Re
                 };
             }
         }
+        Ok::<_, SettingsError>(before)
+    })
+    .map_err(|error| error.code())?;
+    Ok(before)
+}
+
+/// Put back the grants `note_connection` returned, after the app's own
+/// change failed.
+pub fn restore_grants(path: &Path, app: &str, grants: Option<AppGrants>) -> Result<(), EngineError> {
+    if !crate::agent_apps::ids().any(|id| id == app) {
+        return Err(ErrorCode::BadInput.into());
+    }
+    super::transaction(path, |settings| {
+        match grants {
+            Some(grants) => settings.device.ai_grants.insert(app.to_owned(), grants),
+            None => settings.device.ai_grants.remove(app),
+        };
         Ok::<_, SettingsError>(())
     })
     .map_err(|error| error.code())?;

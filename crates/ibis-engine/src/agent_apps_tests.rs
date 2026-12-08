@@ -742,3 +742,41 @@ fn settings_says_when_ibis_cannot_record_a_change_and_never_hides_one_it_made() 
     assert!(cursor(&kept).connected);
     assert_eq!(fs::read_to_string(&config).unwrap(), written);
 }
+
+/// A removal the app refuses leaves the grants Ibis revoked first as they were.
+#[cfg(unix)]
+#[test]
+fn a_failed_removal_gives_the_app_its_grants_back() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = AgentHome::new().unwrap();
+    let settings_path = home.root.join("ibis").join("settings.json");
+    fs::create_dir_all(settings_path.parent().unwrap()).unwrap();
+    let config = home.root.join(".cursor").join("mcp.json");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    let row = |result: SettingsAiResult| result.apps.into_iter().find(|app| app.id == "cursor").unwrap();
+    let grants = || {
+        crate::settings::load(&settings_path)
+            .cites()
+            .unwrap()
+            .device
+            .ai_grants
+            .get("cursor")
+            .cloned()
+    };
+    let request = row(settings(&home)).action.unwrap().request;
+    let connected = change_settings(&home, &settings_path, request).unwrap();
+    let before = grants();
+    assert!(
+        before.as_ref().is_some_and(|grants| grants.search.is_some()),
+        "{before:?}"
+    );
+
+    fs::set_permissions(&config, fs::Permissions::from_mode(0o444)).unwrap();
+    let request = row(connected).action.unwrap().request;
+    assert!(request.operation == SettingsAiOperation::Remove);
+    let refused = change_settings(&home, &settings_path, request).unwrap();
+    let said = refused.outcome.clone().unwrap();
+    assert!(said.contains("the file is read-only"), "{said}");
+    assert!(row(refused).connected);
+    assert_eq!(grants(), before);
+}
