@@ -265,7 +265,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         ibis_native_watch_own_copies()
-        let event = NSAppleEventManager.shared().currentAppleEvent
+        let loginItem = PickerOpening.launchedAsLoginItem(NSAppleEventManager.shared().currentAppleEvent)
         let afterUpdate = UpdateRelaunch.consume()
         statusMenu.attach(to: status)
         NSApp.servicesProvider = systemIngress
@@ -335,7 +335,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             self.launchSystemOpening = nil
             _ = openFromSystem(launchSystemOpening)
         } else {
-            open(for: .launch(event: event, pendingToggle: !requests.isEmpty,
+            open(for: .launch(loginItem: loginItem, pendingToggle: !requests.isEmpty,
                               afterUpdate: afterUpdate != nil, showRequested: launch.show))
         }
         requests.forEach { _ = answerToggle($0) }

@@ -5,11 +5,19 @@ import XCTest
 
 final class PickerOpeningTests: XCTestCase {
     func testOpenApplicationEventShowsPicker() {
-        XCTAssertTrue(PickerOpening.launch(event: launchEvent(), pendingToggle: false).shouldShow)
+        XCTAssertFalse(PickerOpening.launchedAsLoginItem(launchEvent()))
+        XCTAssertTrue(PickerOpening.launch(loginItem: false, pendingToggle: false).shouldShow)
     }
 
     func testLaunchWithoutAnAppleEventShowsPicker() {
-        XCTAssertTrue(PickerOpening.launch(event: nil, pendingToggle: false).shouldShow)
+        XCTAssertFalse(PickerOpening.launchedAsLoginItem(nil))
+    }
+
+    /// Launched from a shell, AppKit's current event is a null descriptor, and
+    /// asking it for an event class raises. Reading it must not.
+    func testNullLaunchDescriptorIsReadWithoutRaising() {
+        XCTAssertFalse(PickerOpening.launchedAsLoginItem(.null()))
+        XCTAssertFalse(PickerOpening.launchedAsLoginItem(NSAppleEventDescriptor(string: "launch")))
     }
 
     func testReopeningShowsPicker() {
@@ -20,11 +28,12 @@ final class PickerOpeningTests: XCTestCase {
         let event = launchEvent()
         event.setParam(NSAppleEventDescriptor(enumCode: AEKeyword(keyAELaunchedAsLogInItem)),
                        forKeyword: AEKeyword(keyAEPropData))
-        XCTAssertFalse(PickerOpening.launch(event: event, pendingToggle: false).shouldShow)
+        XCTAssertTrue(PickerOpening.launchedAsLoginItem(event))
+        XCTAssertFalse(PickerOpening.launch(loginItem: true, pendingToggle: false).shouldShow)
     }
 
     func testQueuedToggleOwnsPickerOpening() {
-        XCTAssertFalse(PickerOpening.launch(event: launchEvent(), pendingToggle: true).shouldShow)
+        XCTAssertFalse(PickerOpening.launch(loginItem: false, pendingToggle: true).shouldShow)
     }
 
     func testUpdateRelaunchStaysQuietOnce() throws {
@@ -33,7 +42,7 @@ final class PickerOpeningTests: XCTestCase {
         UpdateRelaunch.mark(defaults: defaults, build: "1", now: now, granted: true)
         let afterUpdate = UpdateRelaunch.consume(defaults: defaults, build: "2", now: now, granted: true) != nil
         XCTAssertTrue(afterUpdate)
-        XCTAssertFalse(PickerOpening.launch(event: launchEvent(), pendingToggle: false, afterUpdate: afterUpdate).shouldShow)
+        XCTAssertFalse(PickerOpening.launch(loginItem: false, pendingToggle: false, afterUpdate: afterUpdate).shouldShow)
         XCTAssertNil(UpdateRelaunch.consume(defaults: defaults, build: "2", now: now, granted: true))
     }
 
@@ -76,7 +85,7 @@ final class PickerOpeningTests: XCTestCase {
     }
 
     func testExplicitShowOverrulesUpdateRelaunch() {
-        XCTAssertTrue(PickerOpening.launch(event: launchEvent(), pendingToggle: false,
+        XCTAssertTrue(PickerOpening.launch(loginItem: false, pendingToggle: false,
                                            afterUpdate: true, showRequested: true).shouldShow)
     }
 
