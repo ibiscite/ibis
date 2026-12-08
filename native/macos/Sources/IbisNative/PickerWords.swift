@@ -526,6 +526,7 @@ enum PickerWord {
     case settingsPasteWords
     case settingsPauseAi
     case settingsPauseAiLine
+    case settingsPausePaste
     case settingsPermissionCiting
     case settingsPermissionConnections
     case settingsPermissionEditorUnavailable
@@ -578,6 +579,7 @@ enum PickerWord {
     case settingsResetPickerKeys
     case settingsResetPickerKeysLine
     case settingsResumeAi
+    case settingsResumePaste
     case settingsRowAuthors
     case settingsRowAuthorsLine
     case settingsRowCitekey
@@ -671,6 +673,12 @@ enum PickerWord {
     case settingsWelcomeOfficeLine
     case settingsWelcomeOfficeStep
     case settingsWelcomeOptional
+    case settingsWelcomePasteAllowed
+    case settingsWelcomePasteCitation
+    case settingsWelcomePasteFooter
+    case settingsWelcomePasteLine
+    case settingsWelcomePasteSentence
+    case settingsWelcomePasteTitle
     case settingsWelcomePractice
     case settingsWelcomePracticePrompt
     case settingsWelcomeReadyFooter
@@ -1273,6 +1281,7 @@ enum PickerWords {
             .settingsPasteWords: "paste copy clipboard Enter",
             .settingsPauseAi: "Pause All AI Access",
             .settingsPauseAiLine: "Stop assistant requests across Ibis until you resume access.",
+            .settingsPausePaste: "Pause Pasting",
             .settingsPermissionCiting: "Review Pasting",
             .settingsPermissionConnections: "Manage Connections",
             .settingsPermissionEditorUnavailable: "Enabled · listener unavailable",
@@ -1325,6 +1334,7 @@ enum PickerWords {
             .settingsResetPickerKeys: "Reset all picker keys",
             .settingsResetPickerKeysLine: "Restore the default keys for all picker commands on this computer.",
             .settingsResumeAi: "Resume AI Access",
+            .settingsResumePaste: "Resume Pasting",
             .settingsRowAuthors: "Show authors",
             .settingsRowAuthorsLine: "Each result names who wrote it under its title.",
             .settingsRowCitekey: "Show citation key",
@@ -1418,6 +1428,12 @@ enum PickerWords {
             .settingsWelcomeOfficeLine: "Cite from Word, PowerPoint and Excel. Ibis needs to be running.",
             .settingsWelcomeOfficeStep: "Cite in Office",
             .settingsWelcomeOptional: "Optional Setup",
+            .settingsWelcomePasteAllowed: "Allowed",
+            .settingsWelcomePasteCitation: "(Shannon, 1948)",
+            .settingsWelcomePasteFooter: "Without it, Ibis copies and you press ⌘V. Pause pasting any time from the menu bar.",
+            .settingsWelcomePasteLine: "Ibis puts the citation at your cursor. macOS asks you once.",
+            .settingsWelcomePasteSentence: "as information theory showed",
+            .settingsWelcomePasteTitle: "Paste where you write",
             .settingsWelcomePractice: "Try a Citation",
             .settingsWelcomePracticePrompt: "Search for “shannon”",
             .settingsWelcomeReadyFooter: "Help › Welcome to Ibis opens this again.",

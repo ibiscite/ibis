@@ -795,6 +795,16 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             }
         case .allowPaste:
             PermissionHelper.shared.show(ifEnabled: menuState.pasteEnabled)
+        case let .pausePaste(paused):
+            Task {
+                do {
+                    let saved = try await engine.setPreference(.paste, .boolean(!paused))
+                    menuState.appliedSettings(saved)
+                    settingsWindow?.didSave(saved)
+                    statusMenu.update()
+                    if !paused { PermissionHelper.shared.show(ifEnabled: true) }
+                } catch { NoticeHUD.shared.show(pickerError(error)) }
+            }
         case let .pauseAi(paused):
             Task {
                 do {
