@@ -21,16 +21,17 @@ isolated mixed-direction text.
    `.app` and `.settings` attributes fall back together as one message, so a
    translated sentence never carries an English fix. Translations leave out
    `.cli` and `.agent`, which only English uses (point 10).
-2. **One list of languages.** `locales/languages.json` names each language
-   once, with:
+2. **One list of languages.** `ibis_core::contract::Language` names each
+   language once, with:
    - its BCP 47 tag, such as `zh-Hans` or `pt-BR`;
    - its name in that language;
    - its direction;
    - its review state: `machine` or `reviewed`.
 
-   `catalogue::Language`, the `InterfaceLanguage` preference and its Settings
-   row, the shells' tables and the Mac's `CFBundleLocalizations` are all
-   generated from this list. None of them is a copy kept by hand.
+   The `InterfaceLanguage` preference and its Settings row, the catalogue
+   files it loads, the shells' tables and the Mac's `CFBundleLocalizations`
+   are all made or checked from this list, never kept as copies. Settings
+   shows each language by its own name.
 3. **Machine-drafted until reviewed.** A drafted language ships, and its
    Settings row names it as a machine translation. Once a person fluent in
    the language reviews it, its state becomes `reviewed`. Each translation
