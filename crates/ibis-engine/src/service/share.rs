@@ -325,6 +325,12 @@ impl Engine {
                 }
             }
         }
+        let data = request.reference_files;
+        let (bibtex, not_in_ris, not_in_csv) = if data {
+            (bibtex, not_in_ris, not_in_csv)
+        } else {
+            (None, Vec::new(), Vec::new())
+        };
         let list = reading_list(&listed, &fields, bibtex.is_some(), !pdf_files.is_empty(), &not_in_ris)?;
         let mut files = vec![
             (READING_LIST.to_owned(), Content::Bytes(list.html.into_bytes())),
@@ -334,13 +340,13 @@ impl Engine {
         if let Some(text) = bibtex {
             files.push((BIBTEX_FILE.to_owned(), Content::Bytes(text.into_bytes())));
         }
-        if !ris.is_empty() {
+        if data && !ris.is_empty() {
             files.push((RIS_FILE.to_owned(), Content::Bytes(ris.into_bytes())));
         }
-        if let Some(set) = reference_set.filter(|_| !in_set.is_empty()) {
+        if let Some(set) = reference_set.filter(|_| data && !in_set.is_empty()) {
             files.push((SET_FILE.to_owned(), Content::Bytes(set.text.into_bytes())));
         }
-        if not_in_csv.len() < picks.len() {
+        if data && not_in_csv.len() < picks.len() {
             files.push((CSV_FILE.to_owned(), Content::Bytes(csv.into_bytes())));
         }
         if kept.is_some() {
@@ -375,9 +381,9 @@ impl Engine {
             total_bytes,
             document_keys,
             not_in_list: place(&list.items),
-            not_in_bibtex: place(&in_bibtex),
+            not_in_bibtex: if data { place(&in_bibtex) } else { Vec::new() },
             not_in_ris: not_in_ris.into_iter().map(|at| picks[at].0).collect(),
-            not_in_set: place(&in_set),
+            not_in_set: if data { place(&in_set) } else { Vec::new() },
             not_in_csv,
             without_pdf,
         };

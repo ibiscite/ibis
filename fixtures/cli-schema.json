@@ -24806,6 +24806,11 @@
             "description": "Add each reference's PDFs, only those inside its library's folder or\nZotero's storage.",
             "type": "boolean"
           },
+          "reference_files": {
+            "default": true,
+            "description": "Add the reference files a reference manager imports: `.bib`, RIS,\nCSL-JSON and CSV. Off, the pack is the reading list and any PDFs.",
+            "type": "boolean"
+          },
           "sources": {
             "default": false,
             "description": "Make a source pack: add Sources.csv with what the last online checks\nfound (Crossref updates, link status, Wayback snapshots and their\ndates), and fill a missing access date from the last check that found\nthe link working. Reads only what is kept on this computer.",

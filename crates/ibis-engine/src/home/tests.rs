@@ -133,8 +133,9 @@ fn check_exports_and_packs_the_references_a_document_cites() {
     fs::write(&path, "Read [@lantern2026].\n").unwrap();
     let destination = fixture.path("handout.zip");
     let pack = fixture.report(HomeWork::Share {
-        source: HomePackSource::Document { path },
+        source: HomePackSource::Document { path: path.clone() },
         pdfs: true,
+        reference_files: true,
         destination: Some(destination.clone()),
         style: None,
         folder: false,
@@ -143,6 +144,18 @@ fn check_exports_and_packs_the_references_a_document_cites() {
     assert!(pack.files.iter().any(|name| name == crate::READING_LIST));
     assert!(pack.files.iter().any(|name| name == crate::BIBTEX_FILE));
     assert!(fs::read(&destination).unwrap().starts_with(b"PK"));
+
+    // Without reference files the pack is the reading list alone, and says nothing is missing.
+    let light = fixture.report(HomeWork::Share {
+        source: HomePackSource::Document { path },
+        pdfs: false,
+        reference_files: false,
+        destination: None,
+        style: None,
+        folder: false,
+    });
+    assert!(light.files.iter().any(|name| name == crate::READING_LIST));
+    assert!(!light.files.iter().any(|name| name.starts_with("References.")));
 }
 
 #[cfg(unix)]

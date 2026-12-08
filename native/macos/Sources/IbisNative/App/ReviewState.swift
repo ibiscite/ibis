@@ -62,6 +62,7 @@ enum ReviewState: String, CaseIterable {
     case peekPdfFind = "peek-pdf-find"
     case scopeSuggestions = "scope-suggestions"
     case homeAdd = "home-add"
+    case homeShare = "home-share"
     case homeBibliography = "home-bibliography"
     case referenceAddition = "reference-addition"
     case citationVerification = "citation-verification"
@@ -151,7 +152,7 @@ enum ReviewState: String, CaseIterable {
     private var surface: Surface {
         if settingsPane != nil { return .settings }
         switch self {
-        case .home, .homeAdd, .homeBibliography, .homeReviewChanges: return .home
+        case .home, .homeAdd, .homeShare, .homeBibliography, .homeReviewChanges: return .home
         case .demoLatex, .demoMarkdown, .demoWord, .demoAi, .demoPicker, .demoTour, .demoPresentation, .demoCheck,
              .demoNotes, .demoReveal: return .demo
         case .choose, .practice, .permission, .permissionGuide: return .firstRun
@@ -396,6 +397,15 @@ enum ReviewState: String, CaseIterable {
                 if let sheet = window.attachedSheet {
                     _ = await readyWindows { [sheet] }
                     reportSheetRegions(sheet, parent: window, store: store)
+                    report("\(sheet.windowNumber)")
+                }
+                return
+            }
+            if self == .homeShare {
+                store.sharing = true
+                await waitFor("the Share sheet") { window.attachedSheet?.isVisible == true }
+                if let sheet = window.attachedSheet {
+                    _ = await readyWindows { [sheet] }
                     report("\(sheet.windowNumber)")
                 }
                 return
