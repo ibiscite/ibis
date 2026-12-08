@@ -1298,6 +1298,11 @@ settings-accent-line = اختر لون التمييز في المنتقي.
 settings-accent-ibis = Ibis
 settings-interface-language = لغة الواجهة
 settings-interface-language-line = اختر لغة قوائم Ibis ورسائله.
+settings-interface-language-system-line = { $review ->
+    [machine] ترجمة آلية. اختر لغة Ibis من «إعدادات النظام»، ضمن «اللغة والمنطقة».
+   *[reviewed] اختر لغة Ibis من «إعدادات النظام»، ضمن «اللغة والمنطقة».
+}
+settings-interface-language-open = افتح «إعدادات النظام»
 settings-bibliography-format = تنسيق قائمة المراجع
 settings-bibliography-format-line = اختر كيف ينسخ Ibis مدخلات قائمة المراجع من المنتقي.
 settings-bibliography-rich-text = نص منسّق

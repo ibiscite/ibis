@@ -3547,6 +3547,13 @@ settings-accent-line = Choose the picker’s accent colour.
 settings-accent-ibis = Ibis
 settings-interface-language = Interface language
 settings-interface-language-line = Choose the language of Ibis’s menus and messages.
+# The Mac's row, which opens System Settings. $review is "machine" while the
+# language is a machine translation nobody fluent has reviewed yet.
+settings-interface-language-system-line = { $review ->
+    [machine] Translated by machine. Choose Ibis’s language in System Settings, under Language & Region.
+   *[reviewed] Choose Ibis’s language in System Settings, under Language & Region.
+}
+settings-interface-language-open = Open System Settings
 settings-bibliography-format = Bibliography format
 settings-bibliography-format-line = Choose how Ibis copies bibliography entries from the picker.
 settings-bibliography-rich-text = Rich Text
