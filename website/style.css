@@ -333,6 +333,16 @@ main[tabindex="-1"]:focus, [data-result]:focus { outline: none; }
   .code { border: var(--border-width) solid CanvasText; }
 }
 
+/* Shots: real app captures from the Mac review gallery, light and dark. */
+.shot { margin: var(--website-block-gap) 0; }
+.shot img { display: block; width: 100%; height: auto; border-radius: var(--r-win); }
+.shot .logo-dark { display: none; }
+.shot.window-shot img { border-radius: 0; filter: drop-shadow(0 .5rem 1.5rem rgb(0 0 0 / 18%)); }
+.shot figcaption { margin-top: var(--space-3); }
+.shot-pair { display: grid; gap: 0 var(--space-5); margin: var(--website-block-gap) 0; }
+.shot-pair .shot { margin: 0; }
+@media (min-width: 40rem) { .shot-pair { grid-template-columns: 1fr 1fr; align-items: start; } }
+
 /* Scenes: small, real-looking app windows that act out one feature.
    The resting state is the finished scene, so reduced motion and no script
    show the outcome. Motion runs only while a scene is on screen. */
