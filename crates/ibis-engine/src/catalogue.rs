@@ -14,6 +14,7 @@ use serde::Serialize;
 use std::sync::OnceLock;
 
 pub mod parity;
+pub mod record;
 
 /// The English catalogue, as it is bundled into every build: the source every
 /// translation follows message for message, and the one beneath each of them.
@@ -561,13 +562,107 @@ mod tests {
 
     #[test]
     fn every_translation_fits_english() {
-        for language in Language::ALL.into_iter().skip(1) {
+        for (tag, translation) in translations_on_disk() {
             assert_eq!(
-                parity::problems(SOURCE, source(language), language.tag()),
+                parity::problems(SOURCE, &translation, &tag),
                 Vec::<String>::new(),
+                "{tag}"
+            );
+        }
+        // A listed language's catalogue is one of them, as the build bundles it.
+        for language in Language::ALL.into_iter().skip(1) {
+            assert!(
+                translations_on_disk().contains(&(language.tag().to_owned(), source(language).to_owned())),
                 "{}",
                 language.tag()
             );
+        }
+    }
+
+    /// Every translation in `locales/`, listed in the language list or still
+    /// being drafted, by tag.
+    fn translations_on_disk() -> Vec<(String, String)> {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales");
+        let mut found: Vec<(String, String)> = std::fs::read_dir(&folder)
+            .unwrap()
+            .filter_map(|entry| {
+                let path = entry.ok()?.path();
+                let tag = path.file_name()?.to_str()?.strip_suffix(".ftl")?.to_owned();
+                (tag != Language::English.tag()).then(|| Some((tag, std::fs::read_to_string(&path).ok()?)))?
+            })
+            .collect();
+        found.sort();
+        found
+    }
+
+    /// Where a translation's record of its English is kept.
+    fn record_path(tag: &str) -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../locales")
+            .join(format!("{tag}.from.json"))
+    }
+
+    fn read_record(tag: &str) -> std::collections::BTreeMap<String, String> {
+        std::fs::read_to_string(record_path(tag))
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default()
+    }
+
+    /// Every message a translation has records the English it was made
+    /// from, so a later change of English can be found (decision 0080).
+    #[test]
+    fn every_translation_records_the_english_it_follows() {
+        for (tag, translation) in translations_on_disk() {
+            let recorded: Vec<String> = read_record(&tag).into_keys().collect();
+            assert_eq!(
+                recorded,
+                record::ids(&translation),
+                "run node scripts/translations.mjs record {tag}"
+            );
+        }
+    }
+
+    /// `node scripts/translations.mjs` runs this: `stale` lists messages whose
+    /// English changed since they were drafted; `record` notes the English
+    /// they follow now, for the ids given or else every one not yet noted.
+    #[test]
+    #[ignore = "run by node scripts/translations.mjs"]
+    fn translations() {
+        let action = std::env::var("IBIS_TRANSLATIONS").unwrap_or_default();
+        let only = std::env::var("IBIS_TRANSLATIONS_LANGUAGE").ok();
+        let ids: Vec<String> = std::env::var("IBIS_TRANSLATIONS_IDS")
+            .unwrap_or_default()
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect();
+        let languages = translations_on_disk()
+            .into_iter()
+            .filter(|(tag, _)| only.as_deref().is_none_or(|only| only.is_empty() || only == tag));
+        for (tag, translation) in languages {
+            let record = read_record(&tag);
+            match action.as_str() {
+                "stale" => {
+                    for id in record::stale(SOURCE, &translation, &record) {
+                        println!("{tag} {id}");
+                    }
+                }
+                "record" => {
+                    let chosen = if ids.is_empty() {
+                        record::ids(&translation)
+                            .into_iter()
+                            .filter(|id| !record.contains_key(id))
+                            .collect()
+                    } else {
+                        ids.clone()
+                    };
+                    let updated = record::recorded(SOURCE, &translation, &record, &chosen);
+                    let text = serde_json::to_string_pretty(&updated).unwrap() + "\n";
+                    std::fs::write(record_path(&tag), text).unwrap();
+                    println!("{tag}: recorded {} messages", chosen.len());
+                }
+                other => panic!("unknown action {other:?}: stale or record"),
+            }
         }
     }
 
@@ -669,11 +764,10 @@ mod tests {
                 name.strip_suffix(".ftl").map(str::to_owned)
             })
             .collect();
-        assert_eq!(
-            files,
-            tags.iter().map(|tag| (*tag).to_owned()).collect(),
-            "locales/*.ftl and Language::ALL differ"
-        );
+        // A catalogue not yet in the list is a draft: the build leaves it out
+        // until it covers what people see, and the tests still check it.
+        let listed: BTreeSet<String> = tags.iter().map(|tag| (*tag).to_owned()).collect();
+        assert!(listed.is_subset(&files), "a listed language has no locales/*.ftl");
         for language in Language::ALL {
             assert_eq!(Language::from_tag(language.tag()), Some(language));
             assert!(!language.name().is_empty());
