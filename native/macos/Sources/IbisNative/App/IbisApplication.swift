@@ -426,8 +426,10 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             // A toggle while the engine answered has already opened or closed Ibis.
             guard toggles == toggleCount else { return }
             if let saved { store.pickerPlacement = saved.preferences.pickerPlacement }
-            if let saved, WelcomeWindow.isFirstRun(saved), !panel.pickerIsOpen { showWelcome() }
-            else { showPicker(for: request) }
+            if let saved, WelcomeWindow.isFirstRun(saved), !panel.pickerIsOpen {
+                loginItem.applyDefaultOnce()
+                showWelcome()
+            } else { showPicker(for: request) }
         }
     }
 

@@ -341,17 +341,18 @@ final class SettingsModel: ObservableObject {
         let priorUndo = resetUndo?.token
         send(afterSaving: { [weak self] in
             guard let self, pane == .general else { return }
-            let restoreLogin = login.status.isOn
+            // Open at Login is on by default, so a reset turns it on.
+            let defaultLogin = login.status == .off
             let restoreUpdates = updates?.automatic == false
-            guard restoreLogin || restoreUpdates else { return }
-            if restoreLogin { login.setEnabled(false) }
+            guard defaultLogin || restoreUpdates else { return }
+            if defaultLogin { login.setEnabled(true) }
             if restoreUpdates { updates?.automatic = true }
             if resetUndo?.token == priorUndo {
                 showUndo(SettingsUndo(label: PickerWords.text(.undo), seconds: 8,
                     text: SettingsDeclaration.text("settings-page-reset-done"), token: 0))
             }
             restoreNativeReset = { [weak self] in
-                if restoreLogin, !login.status.isOn { login.setEnabled(true) }
+                if defaultLogin, login.status.isOn { login.setEnabled(false) }
                 if restoreUpdates, self?.updates?.automatic == true { self?.updates?.automatic = false }
             }
         }) { [engine] in try await engine.changeSettings(.resetPage(page: pane)) }
