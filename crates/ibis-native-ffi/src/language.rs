@@ -25,6 +25,22 @@ unsafe extern "C" fn ibis_native_language(preferred: IbisUtf8, out: *mut u8, cap
     unsafe { give(tag, out, capacity) }
 }
 
+/// Whether the interface runs right to left in this language, as its tag
+/// names it: the language list's direction, or `ar-XB`'s in a review build.
+// SAFETY: This symbol is unique. The caller keeps `language` readable for the
+// duration of the call.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ibis_native_right_to_left(language: IbisUtf8) -> bool {
+    if ibis_native_pseudo_right_to_left() {
+        return true;
+    }
+    // SAFETY: The buffer is borrowed for this call only.
+    let Ok(Some(tag)) = (unsafe { language.borrow() }) else {
+        return false;
+    };
+    Language::from_tag(tag).is_some_and(|language| language.direction() == Direction::RightToLeft)
+}
+
 /// The pseudo-language this app shows in place of its words, from
 /// `IBIS_PSEUDO_LANGUAGE`, as the engine reads it.
 fn pseudo() -> Option<Pseudo> {
@@ -100,5 +116,19 @@ mod tests {
             len: 2,
         };
         assert_eq!(unsafe { ibis_native_language(lent, std::ptr::null_mut(), 64) }, 0);
+    }
+
+    #[test]
+    fn a_language_runs_the_way_the_list_says() {
+        for language in Language::ALL {
+            let tag = language.tag();
+            let lent = IbisUtf8 {
+                data: tag.as_ptr(),
+                len: tag.len(),
+            };
+            // SAFETY: The tag lives through the call.
+            let right_to_left = unsafe { ibis_native_right_to_left(lent) };
+            assert_eq!(right_to_left, language.direction() == Direction::RightToLeft, "{tag}");
+        }
     }
 }

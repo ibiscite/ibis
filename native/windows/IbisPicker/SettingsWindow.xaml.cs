@@ -34,6 +34,7 @@ public sealed partial class SettingsWindow : Window
         Func<Task<bool>> copyDiagnostics, Action<SettingsResult> confirmSaved)
     {
         InitializeComponent();
+        SettingsDeclaration.Mirror(this);
         this.search = search;
         this.copyDiagnostics = copyDiagnostics;
         this.confirmSaved = confirmSaved;

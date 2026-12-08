@@ -53,6 +53,7 @@ public sealed partial class PickerWindow : Window
     public PickerWindow()
     {
         InitializeComponent();
+        SettingsDeclaration.Mirror(this);
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Window.ico"));
         Title = SettingsDeclaration.Text("pickerWindow");
         Search.PlaceholderText = SettingsDeclaration.Text("search");
