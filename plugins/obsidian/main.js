@@ -12,7 +12,9 @@ const { join } = require("path");
 
 // Obsidian started from the Dock or Start menu may not see the PATH a terminal
 // has, so the places Ibis and Homebrew install the command are tried too.
+// The Ibis app's own command comes first, so the plugin and the app always match.
 const COMMANDS = [
+  ...(process.platform === "darwin" ? ["/Applications/Ibis.app/Contents/MacOS/ibis", join(homedir(), "Applications", "Ibis.app", "Contents", "MacOS", "ibis")] : []),
   "ibis",
   join(homedir(), ".local", "bin", "ibis"),
   "/opt/homebrew/bin/ibis",
@@ -1426,7 +1428,7 @@ class IbisSettings extends PluginSettingTab {
       .addToggle((toggle) => toggle.setValue(settings.zotero).onChange(save("zotero")));
     new Setting(containerEl)
       .setName("ibis command")
-      .setDesc("Leave empty to find it on PATH or where Ibis and Homebrew install it.")
+      .setDesc("Leave empty to use the Ibis app's own, or find it on PATH or where Ibis and Homebrew install it.")
       .addText((text) => text.setPlaceholder("ibis").setValue(settings.command).onChange(save("command")));
     new Setting(containerEl).setName("Citations").setHeading();
     new Setting(containerEl)

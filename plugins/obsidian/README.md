@@ -79,9 +79,9 @@ then turn on **Ibis** under Settings › Community plugins.
   `{{publisher}}`, `{{doi}}`, `{{url}}`, `{{abstract}}`, `{{type}}` and
   `{{date}}`. In its front matter each value is written quoted, so write
   `title: {{title}}`.
-- **ibis command:** the command's full path. Empty finds it on PATH or where
-  Ibis (`~/.local/bin`) and Homebrew put it, since Obsidian opened from the
-  Dock does not see a terminal's PATH.
+- **ibis command:** the command's full path. Empty uses the Ibis app's own
+  on a Mac, then finds it on PATH or where Ibis (`~/.local/bin`) and Homebrew
+  put it, since Obsidian opened from the Dock does not see a terminal's PATH.
 
 To turn the inserted keys into a document, export with Pandoc and the
 [Ibis filter](../pandoc/README.md), for example through the Pandoc plugin for

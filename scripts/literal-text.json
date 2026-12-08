@@ -83,7 +83,7 @@
   "plugins/obsidian/main.js: In reading view and Live Preview, show each citation as the style prints it in the note, such as (Vale, 2024a, p. 4) or a note's number. The source shows when the cursor enters it.",
   "plugins/obsidian/main.js: Insert citation",
   "plugins/obsidian/main.js: Insert reference list",
-  "plugins/obsidian/main.js: Leave empty to find it on PATH or where Ibis and Homebrew install it.",
+  "plugins/obsidian/main.js: Leave empty to use the Ibis app's own, or find it on PATH or where Ibis and Homebrew install it.",
   "plugins/obsidian/main.js: Library files",
   "plugins/obsidian/main.js: Open reference note",
   "plugins/obsidian/main.js: Open the note for a reference: search by author, title, year or key",
