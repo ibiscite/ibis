@@ -319,10 +319,10 @@ test("a note's citations read in the chosen style, as the whole note numbers the
   const ieee = await read("ieee");
   assert.deepEqual([ieee.shown[0], ieee.shown[3]], ["see [1, p. 3]", "[2]"]);
   assert.deepEqual(ieee.found.entries.map((entry) => entry.key), ["taylor2026", "dale2025"]);
-  // A note style makes each citation the next note.
+  // A note style makes each citation the next note, the author in the sentence too.
   const notes = await read("chicago-notes-bibliography");
   assert.ok(notes.found.notes);
-  assert.deepEqual(notes.found.citations.map((one) => one.note), [1, 0, 0, 2]);
+  assert.deepEqual(notes.found.citations.map((one) => one.note), [1, 2, 0, 3]);
 });
 
 test("a note's csl and lang properties choose its style, as Pandoc reads them", () => {
