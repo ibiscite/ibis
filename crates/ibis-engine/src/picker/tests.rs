@@ -670,6 +670,25 @@ fn a_format_used_once_drops_forms_it_cannot_write() {
 }
 
 #[test]
+fn an_entry_drawn_once_is_drawn_again_when_its_reference_changes() {
+    let (dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    let entry = |state: PickerState| state.screen.preview.and_then(|preview| preview.entry).unwrap().text;
+    assert!(entry(act(&mut picker, &engine, json!({"intent":"type","query":"vale"}))).contains("Imaginary lanterns"));
+    assert!(entry(act(&mut picker, &engine, json!({"intent":"type","query":"fen"}))).contains("Invented bridges"));
+    // Back to the first reference: the kept entry, still its own.
+    assert!(entry(act(&mut picker, &engine, json!({"intent":"type","query":"vale"}))).contains("Imaginary lanterns"));
+    let path = dir.path().join("invented.csljson");
+    let edited = std::fs::read_to_string(&path)
+        .unwrap()
+        .replace("Imaginary lanterns", "Imaginary harbours");
+    std::fs::write(&path, edited).unwrap();
+    engine.open_file_id(&path, &Cancellation::default()).unwrap();
+    picker.refresh(&engine);
+    assert!(entry(act(&mut picker, &engine, json!({"intent":"type","query":"vale"}))).contains("Imaginary harbours"));
+}
+
+#[test]
 fn format_preview_renders_the_highlight_and_draft_without_changing_the_delivery_ticket() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "pandoc");

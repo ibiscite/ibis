@@ -1144,15 +1144,41 @@ struct RenderedPreview {
     bibliography: Option<Bibliography>,
 }
 
+#[derive(Clone)]
 struct Bibliography {
     content: PickerPeekText,
     html: Option<String>,
     rtf: Option<String>,
 }
 
+/// Reference entries this session already rendered. Moving the highlight back
+/// to a row, or typing back to an earlier query, shows the same entry, and an
+/// entry carries no delivery ticket, so it is drawn once. The key holds every
+/// input the entry reads; a record's cite fingerprint changes with its fields.
+#[derive(Default)]
+pub(crate) struct Entries(std::collections::HashMap<EntryKey, Option<Bibliography>>);
+
+type EntryKey = (
+    Vec<(ItemRef, String)>,
+    String,
+    bool,
+    Option<String>,
+    Language,
+    Option<usize>,
+);
+
+impl Entries {
+    const KEPT: usize = 64;
+
+    pub(crate) fn clear(&mut self) {
+        self.0.clear();
+    }
+}
+
 /// Render the citation the person would deliver, as one ticket.
 fn preview(
     engine: &Engine,
+    rendered: &mut Entries,
     entries: &[PickerEntry],
     draft: Draft,
     format: &str,
@@ -1200,6 +1226,7 @@ fn preview(
         .and_then(|citation| citation.result().copy_content(entries.len()));
     let bibliography = bibliography(
         engine,
+        rendered,
         entries.iter().map(|entry| &entry.row),
         format,
         keep_order,
@@ -1231,7 +1258,40 @@ fn preview(
 }
 
 /// Render reference entries without replacing the session's delivery ticket.
+#[allow(clippy::too_many_arguments)]
 fn bibliography<'a>(
+    engine: &Engine,
+    entries: &mut Entries,
+    rows: impl IntoIterator<Item = &'a PickerRow> + Clone,
+    format: &str,
+    keep_order: bool,
+    output_locale: Option<&str>,
+    language: Language,
+    lookup: Option<&Arc<Snapshot>>,
+) -> Option<Bibliography> {
+    let key: EntryKey = (
+        rows.clone()
+            .into_iter()
+            .map(|row| (row.id.clone(), row.cite.as_str().to_owned()))
+            .collect(),
+        format.to_owned(),
+        keep_order,
+        output_locale.map(str::to_owned),
+        language,
+        lookup.map(|snapshot| Arc::as_ptr(snapshot) as usize),
+    );
+    if let Some(entry) = entries.0.get(&key) {
+        return entry.clone();
+    }
+    let entry = render_bibliography(engine, rows, format, keep_order, output_locale, language, lookup);
+    if entries.0.len() >= Entries::KEPT {
+        entries.0.clear();
+    }
+    entries.0.insert(key, entry.clone());
+    entry
+}
+
+fn render_bibliography<'a>(
     engine: &Engine,
     rows: impl IntoIterator<Item = &'a PickerRow>,
     format: &str,

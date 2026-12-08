@@ -367,6 +367,8 @@ impl PickerSession {
                         });
                         super::super::bibliography(
                             engine,
+                            // A one-off copy keeps nothing.
+                            &mut super::super::Entries::default(),
                             [row],
                             format.as_deref().unwrap_or(outputs::DEFAULT_STYLE),
                             false,
