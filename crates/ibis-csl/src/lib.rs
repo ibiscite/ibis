@@ -161,6 +161,12 @@ pub fn style_forms(id: &str) -> Result<Vec<CitationForm>, FormatError> {
     input::style_forms(id)
 }
 
+/// `style_forms` and `style_writes_entries` for many styles at once; `None`
+/// for a style that cannot be read.
+pub fn describe_styles(ids: &[&str]) -> Vec<Option<(Vec<CitationForm>, bool)>> {
+    input::describe_styles(ids)
+}
+
 /// Whether the style `id` writes reference entries, never in-text citations.
 pub fn style_writes_entries(id: &str) -> Result<bool, FormatError> {
     input::style_writes_entries(id)

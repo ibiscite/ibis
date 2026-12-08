@@ -176,8 +176,12 @@ static OUTPUTS: LazyLock<Vec<OutputInfo>> = LazyLock::new(|| {
     });
     // A style the bundle cannot describe is left out rather than listed
     // with forms it may not have; the key outputs never depend on it.
-    let styles = ibis_csl::curated().into_iter().flatten().filter_map(|style| {
+    let curated = ibis_csl::curated().unwrap_or_default();
+    let ids: Vec<_> = curated.iter().map(|style| style.id()).collect();
+    let described = ibis_csl::describe_styles(&ids);
+    let styles = curated.iter().zip(described).filter_map(|(style, described)| {
         let id = style.id();
+        let (forms, entries) = described?;
         Some(OutputInfo {
             id: id.to_owned(),
             name: style.name().to_owned(),
@@ -188,9 +192,9 @@ static OUTPUTS: LazyLock<Vec<OutputInfo>> = LazyLock::new(|| {
                 .find(|(listed, _)| *listed == id)
                 .map(|(_, example)| (*example).to_owned()),
             output: OutputSpec::Csl { style: id.to_owned() },
-            forms: ibis_csl::style_forms(id).ok()?,
+            forms,
             exports_records: false,
-            entries: ibis_csl::style_writes_entries(id).ok()?,
+            entries,
             zotero_items: false,
         })
     });
