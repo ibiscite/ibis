@@ -149,6 +149,30 @@ enum PickerWord {
     case practiceResult
     case previousZoteroUnreadable
     case quit
+    case readerCite
+    case readerCiteTip
+    case readerCloseFind
+    case readerCloseFindTip
+    case readerFind
+    case readerFindTip
+    case readerMatch
+    case readerNextMatch
+    case readerNoMatches
+    case readerPage
+    case readerPageOf
+    case readerPageThumbnails
+    case readerPages
+    case readerPreviousMatch
+    case readerPrinted
+    case readerPrintedPage
+    case readerPrintedTip
+    case readerQuickLook
+    case readerQuote
+    case readerQuoteCopied
+    case readerQuoteFailed
+    case readerQuoteNeeds
+    case readerQuoteTip
+    case readerRecentlyCited
     case readingScreenText
     case recentBibliographyEntry
     case recentPickerCitations
@@ -769,6 +793,10 @@ enum PickerWords {
         return value.map { template.replacingOccurrences(of: "{IBIS_VALUE}", with: $0) } ?? template
     }
 
+    static func text(_ key: PickerWord, _ value: String, _ second: String) -> String {
+        text(key, value).replacingOccurrences(of: "{IBIS_VALUE_2}", with: second)
+    }
+
     private static let words: [Language: [PickerWord: String]] = [
         .enUS: [
             .about: "About Ibis",
@@ -918,6 +946,30 @@ enum PickerWords {
             .practiceResult: "Your practice citation",
             .previousZoteroUnreadable: "Ibis couldn’t read the library settings from the previous Nightly. Choose a library to search.",
             .quit: "Quit Ibis",
+            .readerCite: "Cite This Page",
+            .readerCiteTip: "Return",
+            .readerCloseFind: "Close Find",
+            .readerCloseFindTip: "Close Find (Esc)",
+            .readerFind: "Find in PDF",
+            .readerFindTip: "Find in PDF (⌘F)",
+            .readerMatch: "{IBIS_VALUE} of {IBIS_VALUE_2}",
+            .readerNextMatch: "Next Match",
+            .readerNoMatches: "No matches",
+            .readerPage: "Page",
+            .readerPageOf: "PDF page {IBIS_VALUE} of {IBIS_VALUE_2}",
+            .readerPageThumbnails: "Page thumbnails",
+            .readerPages: "Pages of the PDF",
+            .readerPreviousMatch: "Previous Match",
+            .readerPrinted: "Printed",
+            .readerPrintedPage: "Printed page",
+            .readerPrintedTip: "Enter the number printed on the page",
+            .readerQuickLook: "Quick Look",
+            .readerQuote: "Quote with Citation",
+            .readerQuoteCopied: "Quote with citation copied.",
+            .readerQuoteFailed: "Couldn’t copy the quotation.",
+            .readerQuoteNeeds: "Select text on a page with a printed number",
+            .readerQuoteTip: "Copy the selection with its citation",
+            .readerRecentlyCited: "Recently cited in",
             .readingScreenText: "Reading…",
             .recentBibliographyEntry: "Copy Bibliography Entry · {$citation}",
             .recentPickerCitations: "Recent Citations",

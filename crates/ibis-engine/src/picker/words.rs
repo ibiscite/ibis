@@ -235,8 +235,31 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("aboutProblem", "about-problem"),
         ("aboutFree", "about-free"),
         ("whatsNew", "app-tray-whats-new"),
+        ("readerFind", "reader-find"),
+        ("readerFindTip", "reader-find-tip"),
+        ("readerQuickLook", "reader-quick-look"),
+        ("readerPage", "locator-page"),
+        ("readerPrintedPage", "reader-printed-page"),
+        ("readerPrinted", "reader-printed"),
+        ("readerPrintedTip", "reader-printed-tip"),
+        ("readerQuote", "reader-quote"),
+        ("readerQuoteTip", "reader-quote-tip"),
+        ("readerQuoteNeeds", "reader-quote-needs"),
+        ("readerQuoteCopied", "reader-quote-copied"),
+        ("readerQuoteFailed", "reader-quote-failed"),
+        ("readerCite", "reader-cite"),
+        ("readerCiteTip", "picker-native-return"),
+        ("readerNoMatches", "reader-no-matches"),
+        ("readerPreviousMatch", "reader-previous-match"),
+        ("readerNextMatch", "reader-next-match"),
+        ("readerCloseFind", "reader-close-find"),
+        ("readerCloseFindTip", "reader-close-find-tip"),
+        ("readerPages", "reader-pages"),
+        ("readerPageThumbnails", "reader-page-thumbnails"),
+        ("readerRecentlyCited", "reader-recently-cited"),
     ];
     const VALUE: &str = "{IBIS_VALUE}";
+    const VALUE_2: &str = "{IBIS_VALUE_2}";
     let with_args = [
         ("citedHere", "picker-recent-heading", "state", "cited"),
         ("removeFilter", "picker-remove-filter", "filter", VALUE),
@@ -268,6 +291,11 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("formatForget", "picker-native-forget-format", "app", VALUE),
         ("aboutVersion", "about-version", "version", VALUE),
     ];
+    // Two values, in the order the shell passes them.
+    let with_two = [
+        ("readerPageOf", "reader-page-of", "index", "count"),
+        ("readerMatch", "reader-match", "index", "count"),
+    ];
     let login_item = [
         ("loginItemNeedsApproval", "general-login-needs-approval"),
         ("loginItemRefused", "general-login-refused"),
@@ -281,6 +309,12 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
                 .into_iter()
                 .map(|(key, id, name, value)| (key, crate::catalogue::say(language, id, &[(name, value)]))),
         )
+        .chain(with_two.into_iter().map(|(key, id, first, second)| {
+            (
+                key,
+                crate::catalogue::say(language, id, &[(first, VALUE), (second, VALUE_2)]),
+            )
+        }))
         .chain(login_item.into_iter().map(|(key, id)| {
             (
                 key,

@@ -123,6 +123,11 @@ and at most 64 MiB. Skipped records produce warnings with line numbers.
 | [CSV template](#csv-template) (`.csv`) | None | Formatted citations only. |
 | [A folder of PDFs](#a-folder-of-pdfs) | Keys Ibis gives each PDF | Its `ibis-references.bib`, once kept. |
 
+Better BibTeX's **Better CSL JSON** export, with **Keep updated** ticked, is
+a CSL-JSON library: add the file in **Settings › Libraries** or pass it with
+`--file`, and its `citation-key` fields are the keys. Better CSL YAML and
+Pandoc's YAML `references` are not read; export as Better CSL JSON instead.
+
 ### A folder of PDFs
 
 With no reference manager, a folder of PDFs is a library
@@ -280,6 +285,19 @@ Escape closes the picker and cancels the request.
 The address works on this computer. Turning the switch off and back on
 creates a new address. [Supported formats and options](parity.md#better-bibtex-cite-as-you-write).
 
+| Client | Status |
+| --- | --- |
+| Citation Picker for Zotero 0.2.1, VS Code | Works. In its **Port** setting, paste the address followed by `?format=pandoc`. |
+| Zotero Integration 3.2.1, Obsidian | Cannot connect: it takes only a port number, not an address. Use the [Obsidian plugin](#pandoc-quarto-and-obsidian). |
+
+Citation Picker for Zotero was checked in VS Code 1.149 on macOS on
+2026-12-08, with invented references and the picker answered through its
+protocol: Markdown, LaTeX and formatted citations, two references in one
+citation, a search in Japanese and Escape all inserted what was chosen or left
+the document unchanged. A wrong token or Ibis closed left the document
+unchanged. Zotero Integration's other commands read notes, attachments and
+collections from Zotero itself, which Ibis does not serve.
+
 ## Pandoc, Quarto and Obsidian
 
 Two small plugins in the repository run the `ibis` command and hold no
@@ -303,7 +321,12 @@ citation logic of their own:
 stand-in for Obsidian's interface. Quarto 1.11 was checked by hand on macOS on
 2026-11-28: with `citeproc: true` in the front matter, the references came from
 a `.bib` named in `ibis:` and `@fig-plot` stayed a figure cross-reference.
-RStudio and the Obsidian app are not yet checked.
+The plugin was checked in Obsidian 1.15.1 on macOS on 2026-12-08 with
+invented references: it inserted the chosen key from a `.bib` and from a
+Better CSL JSON file, found a Japanese title, left the note unchanged on
+Escape, showed the reason for a missing file in its list, and inserted nothing
+when the reference's title or key changed after it was shown. RStudio is not
+yet checked.
 
 ## What the tests establish
 

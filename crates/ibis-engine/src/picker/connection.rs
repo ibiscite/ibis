@@ -1549,6 +1549,7 @@ impl<'a> Connection<'a> {
                             style: None,
                             output_locale: None,
                             pdfs: false,
+                            reference_files: true,
                             folder: false,
                             sources: false,
                             destination: Some(PathBuf::from(file)),

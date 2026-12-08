@@ -380,6 +380,10 @@ pub struct ShareRequest {
     /// Zotero's storage.
     #[serde(default)]
     pub pdfs: bool,
+    /// Add the reference files a reference manager imports: `.bib`, RIS,
+    /// CSL-JSON and CSV. Off, the pack is the reading list and any PDFs.
+    #[serde(default = "crate::request::yes")]
+    pub reference_files: bool,
     /// Make a source pack: add Sources.csv with what the last online checks
     /// found (Crossref updates, link status, Wayback snapshots and their
     /// dates), and fill a missing access date from the last check that found
@@ -470,4 +474,8 @@ impl From<&str> for KeyItem {
     fn from(key: &str) -> Self {
         key.to_owned().into()
     }
+}
+
+pub(crate) fn yes() -> bool {
+    true
 }
