@@ -28,6 +28,7 @@ jobs:
       version: ${{ steps.release.outputs.version }}
       build: ${{ steps.release.outputs.build }}
       tag: ${{ steps.release.outputs.tag }}
+      channel: ${{ steps.release.outputs.channel }}
       mac: ${{ steps.release.outputs.mac }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,7 +63,9 @@ jobs:
             matrix: JSON.stringify({ include: platforms.map(platform => ({ platform, runner: runners[platform] })) }),
             version,
             build: requested ? version : version + '+' + process.env.GITHUB_SHA.slice(0, 7),
-            tag: requested ? 'v' + version : 'nightly',
+            // Each Nightly is its own immutable prerelease; the feed names the newest.
+            tag: requested ? 'v' + version : 'nightly-' + stamp,
+            channel: requested ? 'stable' : 'nightly',
             mac: platforms.includes('mac'),
           };
           appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(output).map(([key, value]) => `${key}=${value}\n`).join(''));
@@ -106,7 +109,7 @@ jobs:
       run:
         shell: bash
     env:
-      IBIS_RELEASE_CHANNEL: ${{ needs.prepare.outputs.tag == 'nightly' && 'nightly' || 'stable' }}
+      IBIS_RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
       IBIS_RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
       IBIS_VERSION: ${{ needs.prepare.outputs.build }}
     steps:
@@ -249,7 +252,7 @@ jobs:
   feed:
     name: Sign the Sparkle feed
     needs: [prepare, sign-mac]
-    if: needs.prepare.outputs.tag == 'nightly'
+    if: needs.prepare.outputs.channel == 'nightly'
     runs-on: macos-26
     timeout-minutes: 15
     environment: nightly
@@ -271,6 +274,7 @@ jobs:
       - name: Sign and verify the update
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE: https://github.com/${{ github.repository }}/releases/download/${{ needs.prepare.outputs.tag }}/
           SPARKLE_EDDSA_PRIVATE_KEY: ${{ secrets.SPARKLE_EDDSA_PRIVATE_KEY }}
         run: node scripts/sign-sparkle-nightly.mjs "$RUNNER_TEMP/bin/sign_update" native/macos/NightlyUpdate.plist "$VERSION" Apple-silicon
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -285,7 +289,7 @@ jobs:
     if: >-
       !cancelled() && needs.build.result == 'success' && needs.tests.result == 'success' &&
       (needs.prepare.outputs.mac == 'false' || needs.sign-mac.result == 'success') &&
-      (needs.prepare.outputs.mac == 'false' || needs.prepare.outputs.tag != 'nightly' || needs.feed.result == 'success')
+      (needs.prepare.outputs.mac == 'false' || needs.prepare.outputs.channel != 'nightly' || needs.feed.result == 'success')
     runs-on: ubuntu-26.04
     environment: release
     permissions:
@@ -294,6 +298,7 @@ jobs:
       id-token: write
     env:
       TAG: ${{ needs.prepare.outputs.tag }}
+      CHANNEL: ${{ needs.prepare.outputs.channel }}
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -317,7 +322,7 @@ jobs:
         with:
           subject-path: dist/*
       - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
-        if: env.TAG != 'nightly'
+        if: env.CHANNEL != 'nightly'
         id: release-app
         with:
           app-id: ${{ secrets.RELEASE_APP_ID }}
@@ -330,7 +335,7 @@ jobs:
   tap:
     name: Update Homebrew tap
     needs: [prepare, publish]
-    if: needs.prepare.outputs.tag != 'nightly'
+    if: needs.prepare.outputs.channel != 'nightly'
     runs-on: ubuntu-26.04
     environment: release
     permissions:
@@ -364,7 +369,7 @@ jobs:
   registry:
     name: Publish to MCP Registry
     needs: [prepare, publish]
-    if: needs.prepare.outputs.tag != 'nightly'
+    if: needs.prepare.outputs.channel != 'nightly'
     runs-on: ubuntu-26.04
     permissions:
       contents: read
