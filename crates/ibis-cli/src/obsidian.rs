@@ -5,6 +5,11 @@
 //! Only the plugin's three files and the vault's list of enabled plugins are
 //! written. The plugin's own settings (`data.json`) are never touched, and
 //! Obsidian's restricted mode is left to the person: Obsidian asks them once.
+//!
+//! Ibis looks inside only the vaults the person set it up in, which it
+//! records in its own settings folder. Obsidian's list of vaults is read for
+//! their names alone, so a vault in Documents, Desktop or iCloud Drive that
+//! the person never chose is never opened and never asks for access.
 use crate::Failure;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ibis_core::contract::{ErrorCode, ExitCode};
@@ -18,6 +23,8 @@ use std::{
 
 /// The plugin's id in its manifest, its folder name and its enabled-list entry.
 const ID: &str = "ibis";
+/// The vaults set up from Ibis, in its settings folder: a JSON list of paths.
+const CHOSEN: &str = "obsidian-vaults.json";
 const FILES: [(&str, &str); 3] = [
     ("main.js", include_str!("../../../plugins/obsidian/main.js")),
     ("manifest.json", include_str!("../../../plugins/obsidian/manifest.json")),
@@ -43,8 +50,9 @@ pub(super) fn command() -> Command {
         .subcommand_required(true)
         .arg(profile)
         .subcommand(
-            Command::new("status")
-                .about("List Obsidian's vaults and whether each has the Ibis plugin, up to date and on"),
+            Command::new("status").about(
+                "List Obsidian's vaults, and for those set up from Ibis whether the plugin is up to date and on",
+            ),
         )
         .subcommand(
             Command::new("setup")
@@ -56,7 +64,7 @@ pub(super) fn command() -> Command {
                 .about("Take the Ibis plugin out of a vault, keeping its settings")
                 .arg(vault),
         )
-        .subcommand(Command::new("update").about("Bring the Ibis plugin up to date in every vault that has it"))
+        .subcommand(Command::new("update").about("Bring the Ibis plugin up to date in the vaults set up from Ibis"))
 }
 
 /// One vault as status shows it.
@@ -73,39 +81,90 @@ struct Vault {
     enabled: bool,
 }
 
+impl Vault {
+    /// A vault Ibis was not set up in, which it does not look inside.
+    fn unknown(path: &Path, open: bool) -> Self {
+        Self {
+            path: path.to_path_buf(),
+            open,
+            installed: false,
+            current: false,
+            enabled: false,
+        }
+    }
+}
+
 pub(super) fn run(matches: &ArgMatches, args: &ArgMatches, output: &mut impl Write) -> Result<ExitCode, Failure> {
     let json = matches.get_flag("json");
     let profile = args.get_one::<PathBuf>("profile").cloned().or_else(profile);
     let (name, action) = args
         .subcommand()
         .ok_or_else(|| Failure::new(ErrorCode::Usage, "Name what to do."))?;
+    let listed = listed(profile.as_deref());
+    let is_open = |folder: &Path| listed.iter().any(|(path, open)| path == folder && *open);
+    let mut chosen = chosen();
     let vaults = match name {
-        "status" => known(profile.as_deref()),
+        "status" => {
+            // Obsidian's vaults by name; only those set up from Ibis are looked inside.
+            let mut vaults: Vec<Vault> = listed
+                .iter()
+                .map(|(path, open)| {
+                    if chosen.contains(path) {
+                        describe(path, *open)
+                    } else {
+                        Vault::unknown(path, *open)
+                    }
+                })
+                .collect();
+            for path in chosen.iter().filter(|path| !listed.iter().any(|(one, _)| one == *path)) {
+                vaults.push(describe(path, false));
+            }
+            vaults
+        }
         "update" => {
-            let mut vaults = known(profile.as_deref());
-            for vault in vaults.iter_mut().filter(|vault| vault.installed && !vault.current) {
-                write_files(&vault.path)?;
-                *vault = describe(&vault.path, vault.open);
+            let mut vaults = Vec::new();
+            let mut kept = Vec::new();
+            for path in &chosen {
+                // A vault on a drive that is not attached stays chosen for next time.
+                if !path.join(".obsidian").is_dir() {
+                    kept.push(path.clone());
+                    continue;
+                }
+                let mut vault = describe(path, is_open(path));
+                // The person took the plugin out in Obsidian: Ibis leaves it out.
+                if !vault.installed {
+                    continue;
+                }
+                if !vault.current {
+                    write_files(path)?;
+                    vault = describe(path, vault.open);
+                }
+                kept.push(path.clone());
+                vaults.push(vault);
+            }
+            if kept != chosen {
+                save_chosen(&kept)?;
             }
             vaults
         }
         "setup" | "remove" => {
-            let open = known(profile.as_deref());
             let mut vaults = Vec::new();
             for folder in action.get_many::<PathBuf>("vault").into_iter().flatten() {
                 let folder = std::path::absolute(folder).map_err(|_| not_a_vault(folder))?;
                 if !folder.join(".obsidian").is_dir() {
                     return Err(not_a_vault(&folder));
                 }
+                chosen.retain(|path| path != &folder);
                 if name == "setup" {
                     write_files(&folder)?;
                     set_enabled(&folder, true)?;
+                    chosen.push(folder.clone());
                 } else {
                     remove_files(&folder)?;
                     set_enabled(&folder, false)?;
                 }
-                let is_open = open.iter().any(|vault| vault.path == folder && vault.open);
-                vaults.push(describe(&folder, is_open));
+                save_chosen(&chosen)?;
+                vaults.push(describe(&folder, is_open(&folder)));
             }
             vaults
         }
@@ -144,8 +203,9 @@ fn profile() -> Option<PathBuf> {
     }
 }
 
-/// The vaults Obsidian lists in `obsidian.json`, in its order, each that still has its folder.
-fn known(profile: Option<&Path>) -> Vec<Vault> {
+/// The vaults Obsidian lists in `obsidian.json`, used last first, and whether
+/// each is open, read from that list alone: no vault folder is touched.
+fn listed(profile: Option<&Path>) -> Vec<(PathBuf, bool)> {
     let Some(text) = profile.and_then(|profile| fs::read_to_string(profile.join("obsidian.json")).ok()) else {
         return Vec::new();
     };
@@ -155,22 +215,47 @@ fn known(profile: Option<&Path>) -> Vec<Vault> {
     let Some(Value::Object(vaults)) = root.get("vaults") else {
         return Vec::new();
     };
-    let mut found: Vec<(i64, Vault)> = vaults
+    let mut found: Vec<(i64, PathBuf, bool)> = vaults
         .values()
         .filter_map(|vault| {
             let path = PathBuf::from(vault.get("path")?.as_str()?);
-            path.join(".obsidian").is_dir().then(|| {
-                let open = vault.get("open").and_then(Value::as_bool).unwrap_or(false);
-                (
-                    vault.get("ts").and_then(Value::as_i64).unwrap_or(0),
-                    describe(&path, open),
-                )
-            })
+            let open = vault.get("open").and_then(Value::as_bool).unwrap_or(false);
+            Some((vault.get("ts").and_then(Value::as_i64).unwrap_or(0), path, open))
         })
         .collect();
     // The vault used last first, as Obsidian's switcher lists them.
-    found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.path.cmp(&b.1.path)));
-    found.into_iter().map(|(_, vault)| vault).collect()
+    found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    found.into_iter().map(|(_, path, open)| (path, open)).collect()
+}
+
+/// Where Ibis records the vaults set up from it.
+fn chosen_file() -> Option<PathBuf> {
+    ibis_engine::identity::config_dir().map(|root| root.join(ibis_engine::settings::PROFILE).join(CHOSEN))
+}
+
+/// The vaults set up from Ibis, in the order they were chosen.
+fn chosen() -> Vec<PathBuf> {
+    chosen_file()
+        .and_then(|path| fs::read_to_string(path).ok())
+        .and_then(|text| serde_json::from_str::<Vec<PathBuf>>(&text).ok())
+        .unwrap_or_default()
+}
+
+fn save_chosen(vaults: &[PathBuf]) -> Result<(), Failure> {
+    let failed = || {
+        Failure::new(
+            ErrorCode::SourceUnavailable,
+            "Ibis could not record the vaults it set up.",
+        )
+    };
+    let path = chosen_file().ok_or_else(failed)?;
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder).map_err(|_| failed())?;
+    }
+    let text = serde_json::to_string_pretty(vaults).map_err(|_| failed())?;
+    ibis_os::atomic_file::AtomicFile::new(&path, text.as_bytes())
+        .and_then(ibis_os::atomic_file::AtomicFile::replace)
+        .map_err(|_| failed())
 }
 
 fn plugin_folder(vault: &Path) -> PathBuf {
@@ -281,15 +366,15 @@ fn report(name: &str, vaults: &[Vault], json: bool, output: &mut impl Write) -> 
     } else {
         let mut text = String::new();
         if vaults.is_empty() {
-            text.push_str(if name == "update" || name == "status" {
-                "Obsidian lists no vaults on this computer.\n"
-            } else {
-                ""
+            text.push_str(match name {
+                "status" => "Obsidian lists no vaults on this computer.\n",
+                "update" => "No vault has the Ibis plugin from this Ibis: run ibis obsidian setup --vault FOLDER.\n",
+                _ => "",
             });
         }
         for vault in vaults {
             let state = match (vault.installed, vault.current, vault.enabled) {
-                (false, _, _) => "no Ibis plugin",
+                (false, _, _) => "Ibis plugin not set up",
                 (true, false, _) => "Ibis plugin out of date: run ibis obsidian update",
                 (true, true, false) => "Ibis plugin up to date, turned off",
                 (true, true, true) => "Ibis plugin up to date and on",

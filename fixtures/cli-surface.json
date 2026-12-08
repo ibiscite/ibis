@@ -9156,7 +9156,7 @@
               }
             },
             "argumentsRequiredElseHelp": false,
-            "description": "List Obsidian's vaults and whether each has the Ibis plugin, up to date and on",
+            "description": "List Obsidian's vaults, and for those set up from Ibis whether the plugin is up to date and on",
             "groups": {},
             "hidden": false,
             "longFlag": null,
@@ -9201,7 +9201,7 @@
               }
             },
             "argumentsRequiredElseHelp": false,
-            "description": "Bring the Ibis plugin up to date in every vault that has it",
+            "description": "Bring the Ibis plugin up to date in the vaults set up from Ibis",
             "groups": {},
             "hidden": false,
             "longFlag": null,

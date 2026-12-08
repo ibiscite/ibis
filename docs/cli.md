@@ -718,7 +718,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 
 **`ibis obsidian`**: Cite in Obsidian with the Ibis plugin, installed from this Ibis
 
-**`ibis obsidian status`**: List Obsidian's vaults and whether each has the Ibis plugin, up to date and on
+**`ibis obsidian status`**: List Obsidian's vaults, and for those set up from Ibis whether the plugin is up to date and on
 
 **`ibis obsidian setup`**: Install the Ibis plugin in a vault and turn it on, or bring it up to date
 
@@ -732,7 +732,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | --- | --- |
 | `--vault FOLDER` | An Obsidian vault's folder; repeat for several |
 
-**`ibis obsidian update`**: Bring the Ibis plugin up to date in every vault that has it
+**`ibis obsidian update`**: Bring the Ibis plugin up to date in the vaults set up from Ibis
 
 **`ibis completions`**: Print shell completions
 

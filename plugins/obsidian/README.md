@@ -96,10 +96,12 @@ The plugin comes with Ibis. Install it in a vault and turn it on:
 ibis obsidian setup --vault ~/Notes
 ```
 
-`ibis obsidian status` lists the vaults Obsidian knows and whether each has
-the plugin, up to date and on. `ibis obsidian update` brings every installed
-copy up to date after Ibis updates, and `ibis obsidian remove --vault FOLDER`
-takes it out again, keeping its settings. Reopen the vault after setup. If
+`ibis obsidian status` lists the vaults Obsidian knows and, for those you set
+up, whether the plugin is up to date and on. `ibis obsidian update` brings
+those copies up to date after Ibis updates, and `ibis obsidian remove --vault
+FOLDER` takes it out again, keeping its settings. Ibis records the vaults you
+set up in its own settings folder and looks inside no other vault, so a vault
+in Documents or iCloud Drive you did not choose never asks for access. Reopen the vault after setup. If
 Obsidian is in restricted mode, it asks you to turn on community plugins.
 
 You can also copy `main.js`, `manifest.json` and `styles.css` into

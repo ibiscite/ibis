@@ -69,7 +69,13 @@ fn obsidian_setup_installs_updates_and_removes_the_plugin_in_a_vault() {
     let plugins = notes.join(".obsidian/community-plugins.json");
     std::fs::write(&plugins, r#"["dataview"]"#).unwrap_or_else(|e| panic!("{e}"));
 
-    // The newest vault first; a vault whose folder is gone is left out.
+    // A copy someone put in a vault by hand, which Ibis was never set up in.
+    let by_hand = essays.join(".obsidian/plugins/ibis");
+    std::fs::create_dir_all(&by_hand).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::write(by_hand.join("main.js"), "by hand").unwrap_or_else(|e| panic!("{e}"));
+    std::fs::write(by_hand.join("manifest.json"), "{}").unwrap_or_else(|e| panic!("{e}"));
+
+    // Obsidian's vaults by name, newest first; none is looked inside until Ibis is set up there.
     let (ok, status) = obsidian(&home, &profile, &["status"]);
     assert!(ok, "{status}");
     let paths: Vec<_> = status["vaults"]
@@ -78,9 +84,19 @@ fn obsidian_setup_installs_updates_and_removes_the_plugin_in_a_vault() {
         .flatten()
         .map(|v| v["path"].clone())
         .collect();
-    assert_eq!(paths, [serde_json::json!(essays), serde_json::json!(notes)]);
-    assert_eq!(status["vaults"][1]["open"], true);
-    assert_eq!(status["vaults"][1]["installed"], false);
+    assert_eq!(
+        paths,
+        [
+            serde_json::json!(gone),
+            serde_json::json!(essays),
+            serde_json::json!(notes)
+        ]
+    );
+    assert_eq!(status["vaults"][2]["open"], true);
+    assert_eq!(
+        status["vaults"][1]["installed"], false,
+        "a vault not chosen is not read"
+    );
 
     let (ok, set) = obsidian(
         &home,
@@ -100,11 +116,25 @@ fn obsidian_setup_installs_updates_and_removes_the_plugin_in_a_vault() {
     let folder = notes.join(".obsidian/plugins/ibis");
     std::fs::write(folder.join("main.js"), "old").unwrap_or_else(|e| panic!("{e}"));
     std::fs::write(folder.join("data.json"), "{}").unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(obsidian(&home, &profile, &["status"]).1["vaults"][1]["current"], false);
+    let record = home
+        .config_dir()
+        .join(ibis_engine::settings::PROFILE)
+        .join("obsidian-vaults.json");
+    let chosen = std::fs::read_to_string(&record).unwrap_or_default();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&chosen).ok(),
+        Some(serde_json::json!([notes]))
+    );
+    assert_eq!(obsidian(&home, &profile, &["status"]).1["vaults"][2]["current"], false);
+    // Update touches only the vaults set up from Ibis.
     let (ok, updated) = obsidian(&home, &profile, &["update"]);
     assert!(ok, "{updated}");
-    assert_eq!(updated["vaults"][1]["current"], true);
-    assert_eq!(updated["vaults"][0]["installed"], false, "update installs nowhere new");
+    assert_eq!(updated["vaults"].as_array().map(Vec::len), Some(1));
+    assert_eq!(updated["vaults"][0]["current"], true);
+    assert_eq!(
+        std::fs::read_to_string(by_hand.join("main.js")).unwrap_or_default(),
+        "by hand"
+    );
 
     let (ok, removed) = obsidian(
         &home,
@@ -113,12 +143,31 @@ fn obsidian_setup_installs_updates_and_removes_the_plugin_in_a_vault() {
     );
     assert!(ok, "{removed}");
     assert_eq!(removed["vaults"][0]["installed"], false);
+    let chosen = std::fs::read_to_string(&record).unwrap_or_default();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&chosen).ok(),
+        Some(serde_json::json!([]))
+    );
     assert!(folder.join("data.json").is_file(), "settings are kept");
     assert!(!folder.join("main.js").exists());
     let enabled = std::fs::read_to_string(&plugins).unwrap_or_default();
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&enabled).ok(),
         Some(serde_json::json!(["dataview"]))
+    );
+
+    // A plugin taken out in Obsidian is left out from then on.
+    let notes_arg = notes.to_str().unwrap_or_default();
+    assert!(obsidian(&home, &profile, &["setup", "--vault", notes_arg]).0);
+    std::fs::remove_file(folder.join("main.js")).unwrap_or_else(|e| panic!("{e}"));
+    let (ok, updated) = obsidian(&home, &profile, &["update"]);
+    assert!(ok, "{updated}");
+    assert_eq!(updated["vaults"].as_array().map(Vec::len), Some(0));
+    assert!(!folder.join("main.js").exists(), "update puts nothing back");
+    let chosen = std::fs::read_to_string(&record).unwrap_or_default();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&chosen).ok(),
+        Some(serde_json::json!([]))
     );
 
     // A folder that is not a vault is refused.
