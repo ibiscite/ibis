@@ -2897,10 +2897,13 @@ mod tests {
         let mut expected: Vec<_> = schema.as_object().unwrap()["enum"].as_array().unwrap().clone();
         expected.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
         let word_fields = serde_json::to_value(Preference::WordFields).unwrap();
+        // The Mac takes the interface language from System Settings instead.
+        let language = serde_json::to_value(Preference::InterfaceLanguage).unwrap();
         for platform in Platform::ALL {
             let expected: Vec<_> = expected
                 .iter()
                 .filter(|key| matches!(platform, Platform::Windows) || *key != &word_fields)
+                .filter(|key| !matches!(platform, Platform::MacOS) || *key != &language)
                 .cloned()
                 .collect();
             let mut declared: Vec<_> = PageId::ALL
