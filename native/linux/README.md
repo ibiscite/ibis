@@ -51,10 +51,9 @@ owns windows, focus, clipboard and desktop integration.
 
 Install GTK 4.14 or later and libadwaita 1.5 or later development packages
 (`libgtk-4-dev` and `libadwaita-1-dev` on Ubuntu). From the repository root,
-build both executables into the same directory:
+build both executables into the repository's `target/` (set in `.cargo/config.toml`):
 
 ```sh
-export CARGO_TARGET_DIR="$PWD/target"
 export CARGO_BUILD_JOBS=4
 cargo fetch --locked
 cargo build --locked -p ibis
