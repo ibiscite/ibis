@@ -36,7 +36,13 @@ struct PickerCitationShelf: View {
             } trailing: {
                 if store.added.count > 1 {
                     // How many references the citation holds, beside the disclosure that lists them.
-                    Pill(text: store.added.count.formatted())
+                    // A round badge for one digit, a capsule for more, centred on the citation's capitals.
+                    Text(store.added.count.formatted())
+                        .macTextStyle(.caption).fontWeight(.semibold).monospacedDigit()
+                        .padding(.horizontal, scale.tightSpacing)
+                        .frame(minWidth: badge, minHeight: badge)
+                        .background(.quaternary, in: Capsule())
+                        .centredOnCaps(of: citationFont)
                         .accessibilityHidden(true)
                 }
                 Image(systemName: store.citationWarnings != nil ? "exclamationmark.triangle"
@@ -77,6 +83,7 @@ struct PickerCitationShelf: View {
     }
 
     private var citationFont: NSFont { .systemFont(ofSize: scale.pointSize(.title3)) }
+    private var badge: CGFloat { (scale.iconWidth * 0.75).rounded() }
 
     private var citationLine: Text {
         if let preview {
@@ -251,12 +258,12 @@ struct PickerCitationDetailsFooter: View {
                     Button(store.deliveryTitle) { store.deliver() }
                     Button(store.deliveryShortTitle) { store.deliver() }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.glassProminent)
                 .disabled(!store.canRun(.deliver))
                 .anchor(.systemButton, if: store.canRun(.deliver) && ReviewState.requested != nil)
             }
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.glass)
         .controlSize(scale.footerControlSize)
         .padding(.horizontal, scale.inset)
         .padding(.vertical, scale.rowInset)

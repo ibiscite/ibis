@@ -3,9 +3,6 @@ import CIbisNative
 import SwiftUI
 import UniformTypeIdentifiers
 
-// Keep the hierarchy of the system secondary color on pale grouped forms.
-let settingsSupportingInk = Color.secondary.mix(with: .primary, by: 0.26)
-
 /// The sidebar of panes with search, and the chosen pane beside it.
 struct SettingsRoot: View {
     private enum SidebarRow: Hashable {
@@ -142,25 +139,15 @@ struct SettingsRoot: View {
                 } else if model.matches.isEmpty {
                     Text(PickerWords.text(.settingsNoResults, model.query)).foregroundStyle(.secondary)
                 }
-                ForEach(model.matches) { match in
-                    Button { model.reveal(match) } label: {
-                        Label {
-                            VStack(alignment: .leading, spacing: MacLayout.hairline) {
-                                Text(match.title).lineLimit(2)
-                                Text(match.pane.title).macTextStyle(.caption)
-                            }
-                        } icon: {
-                            SettingsSidebarIcon(pane: match.pane.root)
-                                .anchor(.sidebarIcon(match.id.rawValue), if: ReviewState.requested != nil)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                        .anchor(.systemSelection, if: ReviewState.requested != nil && model.highlighted == match.id)
+                // Results group under their pane, as the sidebar groups panes,
+                // so a pane's name and icon are said once, not on every row.
+                ForEach(matchGroups, id: \.root) { group in
+                    Section {
+                        ForEach(group.matches) { match in matchRow(match) }
+                    } header: {
+                        // The pane's name on the rows' edge, as the sidebar heads its groups.
+                        Text(group.root.title).foregroundStyle(supportingInk)
                     }
-                    .buttonStyle(.plain)
-                    .tag(SidebarRow.match(match.id))
-                    .accessibilityLabel(Text(match.title))
-                    .accessibilityValue(Text(match.pane.title))
                 }
             }
         }
@@ -168,6 +155,37 @@ struct SettingsRoot: View {
             if searchingSettings { model.revealHighlighted() }
         }
         .accessibilityLabel(Text(PickerWords.text(searchingSettings ? .settingsSearchResults : .settings)))
+    }
+
+    private var matchGroups: [(root: SettingsPane, matches: [SettingsMatch])] {
+        var groups: [(root: SettingsPane, matches: [SettingsMatch])] = []
+        for match in model.matches {
+            if let index = groups.firstIndex(where: { $0.root == match.pane.root }) {
+                groups[index].matches.append(match)
+            } else {
+                groups.append((match.pane.root, [match]))
+            }
+        }
+        return groups
+    }
+
+    private func matchRow(_ match: SettingsMatch) -> some View {
+        Button { model.reveal(match) } label: {
+            VStack(alignment: .leading, spacing: MacLayout.hairline) {
+                Text(match.title).lineLimit(2)
+                // A setting on a page inside the pane names that page.
+                if match.pane != match.pane.root {
+                    Text(match.pane.title).macTextStyle(.caption).foregroundStyle(supportingInk)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .anchor(.systemSelection, if: ReviewState.requested != nil && model.highlighted == match.id)
+        }
+        .buttonStyle(.plain)
+        .tag(SidebarRow.match(match.id))
+        .accessibilityLabel(Text(match.title))
+        .accessibilityValue(Text(match.pane.title))
     }
 
     private func sidebarLabel(_ pane: SettingsPane) -> some View {
@@ -254,12 +272,14 @@ private struct SettingsPaneView: View {
                                 settingsRows(rows)
                             }
                         } header: {
-                            if let title = group.title, group.id != "row-fields" {
+                            // A lone row that names its group says the title itself.
+                            if let title = group.title, group.id != "row-fields",
+                               rows.count > 1 || rows.first.map({ SettingsDeclaration.text($0.label) }) != SettingsDeclaration.text(title) {
                                 Text(SettingsDeclaration.text(title))
                             }
                         } footer: {
                             if let footer = group.footer {
-                                Text(SettingsDeclaration.text(footer)).macTextStyle(.caption).foregroundStyle(settingsSupportingInk)
+                                Text(SettingsDeclaration.text(footer)).macTextStyle(.caption).foregroundStyle(supportingInk)
                             }
                         }
                     }
@@ -331,11 +351,6 @@ struct SettingsRowView: View {
     private var help: String {
         [SettingsDeclaration.text(row.help), row.settingsKey].compactMap { $0 }.joined(separator: "\n")
     }
-    private var changed: Bool {
-        if row.binding == .native(key: .loginItem) { return loginItem.status.isOn }
-        if row.binding == .native(key: .automaticUpdates) { return model.updates?.automatic == false }
-        return model.saved?.changedRows.contains(row.id) == true
-    }
     private var locked: Bool { model.busy || shortcuts.saving || libraries.isReplacing }
     /// The declaration dims a row until the switch it depends on is on.
     private var dependencyOff: Bool {
@@ -349,13 +364,6 @@ struct SettingsRowView: View {
         content
             .disabled(locked || dependencyOff)
             .help(help)
-            .overlay(alignment: .leading) {
-                if changed {
-                    Circle().fill(Color.accentColor).frame(width: MacLayout.changedDot, height: MacLayout.changedDot)
-                        .offset(x: MacLayout.changedDotOffset)
-                        .accessibilityLabel(SettingsDeclaration.text(model.pane.page.changedMarker))
-                }
-            }
             .contextMenu {
                 if let key = row.settingsKey {
                     Button(SettingsDeclaration.text("settings-copy-key")) { copy(key) }
@@ -463,7 +471,7 @@ struct SettingsRowView: View {
 
     @ViewBuilder private var label: some View {
         Text(title).macTextStyle(.body)
-        if !helpLine.isEmpty { Text(helpLine).macTextStyle(.subheadline).lineLimit(2).foregroundStyle(settingsSupportingInk) }
+        if !helpLine.isEmpty { Text(helpLine).macTextStyle(.subheadline).lineLimit(2).foregroundStyle(supportingInk) }
     }
 
     private var isOn: Binding<Bool>? {
@@ -644,7 +652,7 @@ private struct SettingsUpdatesRow: View {
         case .toggle:
             Toggle(isOn: $updates.automatic) {
                 Text(title).macTextStyle(.body)
-                if !helpLine.isEmpty { Text(helpLine).lineLimit(2).foregroundStyle(settingsSupportingInk) }
+                if !helpLine.isEmpty { Text(helpLine).lineLimit(2).foregroundStyle(supportingInk) }
             }
             .toggleStyle(.switch)
         case let .status(states):

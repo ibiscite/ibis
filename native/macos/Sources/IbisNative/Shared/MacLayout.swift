@@ -42,9 +42,6 @@ enum MacLayout {
     static let hairline: CGFloat = 1
     /// A pill's padding around its words: count and change badges.
     static let pillInset = CGSize(width: tightSpacing + tightSpacing / 2, height: tightSpacing / 4)
-    /// The dot beside a changed Settings row, centred in the form's leading margin.
-    static let changedDot: CGFloat = 6
-    static let changedDotOffset = -(changedDot + changedDot / 2)
     /// Settings' sidebar may widen this far past its token width.
     static let settingsSidebarMax: CGFloat = 280
     /// A free-text field or progress bar in a Settings row's trailing column.
@@ -73,6 +70,10 @@ enum MacLayout {
         emphasized ? Color(nsColor: .alternateSelectedControlTextColor) : otherwise
     }
 }
+
+/// Secondary text that keeps the system's hierarchy yet stays legible on pale
+/// grouped forms and on glass: bylines, help lines and captions.
+let supportingInk = Color.secondary.mix(with: .primary, by: 0.26)
 
 extension Color {
     /// Ibis red (`--ibis` in tokens.css, from brand/settings.json): the one place it is named.

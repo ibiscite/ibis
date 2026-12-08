@@ -263,7 +263,7 @@ private struct WelcomeView: View {
                     .compactMap({ place in declaration.writing.first { $0.id == place }?.example }).first {
                     Text(SettingsDeclaration.text(declaration.featuresExample, example))
                         .macTextStyle(.subheadline)
-                        .foregroundStyle(settingsSupportingInk)
+                        .foregroundStyle(supportingInk)
                         .padding(.top, MacLayout.windowInset)
                 }
             }
@@ -289,12 +289,12 @@ private struct WelcomeView: View {
         let scale = PickerScale(.larger)
         return HStack(spacing: scale.columnGap) {
             MacBrandMark(size: scale.iconWidth)
-            Text(text("picker-search-placeholder")).font(scale.font(.title2)).foregroundStyle(settingsSupportingInk)
+            Text(text("picker-search-placeholder")).font(scale.font(.title2)).foregroundStyle(supportingInk)
             Spacer(minLength: MacLayout.welcomeMark)
             if let keys = shortcuts.active?.label {
                 PickerKeycap(glyph: keys)
             } else {
-                Text(PickerWords.text(.shortcutNotAssigned)).foregroundStyle(settingsSupportingInk)
+                Text(PickerWords.text(.shortcutNotAssigned)).foregroundStyle(supportingInk)
             }
         }
         .environment(\.pickerScale, scale)
@@ -334,7 +334,7 @@ private struct WelcomeView: View {
             }
         } footer: {
             Text(model.problem ?? libraries.replacementMessage ?? text("settings-welcome-library-footer"))
-                .foregroundStyle(settingsSupportingInk)
+                .foregroundStyle(supportingInk)
         }
         .disabled(model.busy || libraries.isReplacing)
     }
@@ -351,7 +351,7 @@ private struct WelcomeView: View {
                 }
             }
         } footer: {
-            Text(text(declaration.writingFooter)).foregroundStyle(settingsSupportingInk)
+            Text(text(declaration.writingFooter)).foregroundStyle(supportingInk)
         }
     }
 
@@ -362,7 +362,7 @@ private struct WelcomeView: View {
             LabeledContent {
                 // The shortcut as keys, with Change… beside it; recording asks for the new one.
                 if shortcuts.recording {
-                    Text(PickerWords.text(.recordShortcut)).foregroundStyle(settingsSupportingInk)
+                    Text(PickerWords.text(.recordShortcut)).foregroundStyle(supportingInk)
                 } else if let keys = shortcuts.active?.label {
                     PickerKeycap(glyph: keys)
                 }
@@ -371,7 +371,7 @@ private struct WelcomeView: View {
                     .accessibilityLabel(PickerWords.text(.shortcutCardChange))
             } label: {
                 Text(PickerWords.text(.shortcut))
-                if let issue = shortcuts.issue { Text(PickerWords.text(issue)).foregroundStyle(settingsSupportingInk) }
+                if let issue = shortcuts.issue { Text(PickerWords.text(issue)).foregroundStyle(supportingInk) }
             }
             if loginItem.status != .unavailable {
                 LabeledContent {
@@ -391,7 +391,7 @@ private struct WelcomeView: View {
             Text([text("settings-welcome-shortcut-change"),
                   loginItem.status != .unavailable ? text(declaration.loginLine) : nil].compactMap { $0 }
                 .joined(separator: " "))
-                .foregroundStyle(settingsSupportingInk)
+                .foregroundStyle(supportingInk)
         }
     }
 
@@ -418,7 +418,7 @@ private struct WelcomeView: View {
             .disabled(word.state == "ready" || word.state == "working")
             .onAppear { word.refresh() }
         } footer: {
-            Text(text("settings-welcome-office-footer")).foregroundStyle(settingsSupportingInk)
+            Text(text("settings-welcome-office-footer")).foregroundStyle(supportingInk)
         }
     }
 
@@ -432,7 +432,7 @@ private struct WelcomeView: View {
                             PickerKeycap(glyph: text("settings-welcome-tip-\(tip)-keys"))
                                 .padding(.bottom, MacLayout.tightSpacing)
                             Text(text("settings-welcome-tip-\(tip)")).fontWeight(.semibold)
-                            Text(text("settings-welcome-tip-\(tip)-line")).foregroundStyle(settingsSupportingInk)
+                            Text(text("settings-welcome-tip-\(tip)-line")).foregroundStyle(supportingInk)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         .multilineTextAlignment(.center)
@@ -443,7 +443,7 @@ private struct WelcomeView: View {
             }
             .padding(.vertical, MacLayout.spacing)
         } footer: {
-            Text(text("settings-welcome-ready-footer")).foregroundStyle(settingsSupportingInk)
+            Text(text("settings-welcome-ready-footer")).foregroundStyle(supportingInk)
         }
     }
 
@@ -464,7 +464,7 @@ private struct WelcomeView: View {
         Button(action: action) {
             LabeledContent {
                 if let detail { Pill(text: detail, tint: MacLayout.welcomeInk) }
-                if let value { Text(value).foregroundStyle(settingsSupportingInk).lineLimit(1) }
+                if let value { Text(value).foregroundStyle(supportingInk).lineLimit(1) }
                 // Both marks reserve the column, so every row's value ends at one edge.
                 ZStack {
                     Image(systemName: "checkmark").hidden()
@@ -485,11 +485,11 @@ private struct WelcomeView: View {
                 // One icon column, so titles line up whatever the icon.
                 Label {
                     Text(text(title))
-                    if let subtitle { Text(subtitle).foregroundStyle(settingsSupportingInk) }
+                    if let subtitle { Text(subtitle).foregroundStyle(supportingInk) }
                 } icon: {
                     icon
                         .frame(width: MacLayout.iconWidth, height: MacLayout.iconWidth)
-                        .foregroundStyle(settingsSupportingInk)
+                        .foregroundStyle(supportingInk)
                         .anchor(.welcomeAppIcon, if: appIcon && ReviewState.requested != nil)
                 }
             }
@@ -515,14 +515,14 @@ private struct WelcomeView: View {
                             .padding(.bottom, MacLayout.spacing)
                             .accessibilityHidden(true)
                         Text(text(tile.title)).fontWeight(.semibold)
-                        Text(text(tile.line)).macTextStyle(.subheadline).foregroundStyle(settingsSupportingInk)
+                        Text(text(tile.line)).macTextStyle(.subheadline).foregroundStyle(supportingInk)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(maxWidth: .infinity)
                     .accessibilityElement(children: .combine)
                 }
             }
-            Text(text(declaration.introNote)).macTextStyle(.subheadline).foregroundStyle(settingsSupportingInk)
+            Text(text(declaration.introNote)).macTextStyle(.subheadline).foregroundStyle(supportingInk)
                 .fixedSize(horizontal: false, vertical: true)
             // A quiet way to look around first, never a step of its own.
             Button(text(declaration.demo.entry), action: tour)
@@ -549,7 +549,7 @@ private struct WelcomeView: View {
                         Label {
                             VStack(alignment: .leading, spacing: MacLayout.tightSpacing) {
                                 Text(text(tile.title)).fontWeight(.semibold)
-                                Text(text(tile.line)).foregroundStyle(settingsSupportingInk)
+                                Text(text(tile.line)).foregroundStyle(supportingInk)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         } icon: {
@@ -604,12 +604,13 @@ private struct WelcomeView: View {
             Spacer()
             if index > 0 {
                 Button(text("onboarding-back")) { go(to: steps[index - 1]) }
+                    .buttonStyle(.glass)
             }
             Button(isLast ? text("settings-welcome-try-now")
                    : setup.step == .intro ? text("settings-welcome-get-started") : text("onboarding-next")) {
                 if isLast { open() } else { go(to: steps[index + 1]) }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.glassProminent)
             .keyboardShortcut(.defaultAction)
             .disabled(setup.step == .library ? !mayContinue : model.busy)
             .anchor(.systemButton, if: ReviewState.requested != nil)
@@ -643,7 +644,7 @@ private struct WelcomePage<Illustration: View, Content: View>: View {
             Text(title).macTextStyle(.largeTitle)
                 .accessibilityAddTraits(.isHeader)
             Text(line).macTextStyle(.body)
-                .foregroundStyle(settingsSupportingInk)
+                .foregroundStyle(supportingInk)
                 .fixedSize(horizontal: false, vertical: true)
             content
             Spacer(minLength: 0)

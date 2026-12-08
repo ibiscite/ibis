@@ -51,7 +51,10 @@ struct SettingsDetailContents: View {
                     Section {
                         ForEach(group.rows, id: \.id) { row($0, brandMark: detail.brandMark == true) }
                     } header: {
-                        if let title = group.title { Text(title) }
+                        // A lone row that names its group says the title itself.
+                        if let title = group.title, group.rows.count > 1 || group.rows.first?.label != title {
+                            Text(title)
+                        }
                     }
                 }
             } else if problem == nil {
@@ -81,7 +84,9 @@ struct SettingsDetailContents: View {
 
     private func row(_ row: SettingsDetailRow, brandMark: Bool) -> some View {
         Group {
-            if row.controls.count == 1, case let .button(.openLink(address), _) = row.controls.first,
+            if brandMark {
+                aboutHero(row)
+            } else if row.controls.count == 1, case let .button(.openLink(address), _) = row.controls.first,
                let url = URL(string: address) {
                 Link(destination: url) {
                     LabeledContent {
@@ -99,16 +104,7 @@ struct SettingsDetailContents: View {
                         self.control(control, label: row.label)
                     }
                 } label: {
-                    if brandMark {
-                        HStack(spacing: MacLayout.columnGap) {
-                            AboutBird()
-                            VStack(alignment: .leading, spacing: MacLayout.tightSpacing) {
-                                rowLabel(row, titleStyle: .headline)
-                            }
-                        }
-                    } else {
-                        rowLabel(row)
-                    }
+                    rowLabel(row)
                 }
             }
         }
@@ -120,15 +116,44 @@ struct SettingsDetailContents: View {
         }
     }
 
-    @ViewBuilder private func rowLabel(_ row: SettingsDetailRow, titleStyle: Font.TextStyle = .body) -> some View {
-        Text(row.label).macTextStyle(titleStyle)
-        if let help = row.help { Text(help).macTextStyle(.subheadline).foregroundStyle(settingsSupportingInk) }
+    /// About's first row, as a Mac app's About window lays it out: the bird,
+    /// the name, the version, who made it, then its one button.
+    private func aboutHero(_ row: SettingsDetailRow) -> some View {
+        VStack(spacing: MacLayout.spacing) {
+            AboutBird()
+            VStack(spacing: MacLayout.tightSpacing) {
+                Text(row.label).macTextStyle(.title2).fontWeight(.semibold)
+                if let value = row.value {
+                    Text(verbatim: value).macTextStyle(.subheadline).foregroundStyle(supportingInk)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if let help = row.help {
+                Text(help).macTextStyle(.subheadline).foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                ForEach(Array(row.controls.enumerated()), id: \.offset) { _, control in
+                    self.control(control, label: row.label)
+                }
+            }
+            .padding(.top, MacLayout.tightSpacing)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, MacLayout.tightSpacing)
+    }
+
+    @ViewBuilder private func rowLabel(_ row: SettingsDetailRow) -> some View {
+        Text(row.label).macTextStyle(.body)
+        if let help = row.help { Text(help).macTextStyle(.subheadline).foregroundStyle(supportingInk) }
         if let value = row.value {
             Text(verbatim: value).macTextStyle(.subheadline).foregroundStyle(.primary).textSelection(.enabled)
         }
         if let timestamp = row.timestamp {
             Text(Date(timeIntervalSince1970: TimeInterval(timestamp)), format: .dateTime)
-                .macTextStyle(.caption).foregroundStyle(settingsSupportingInk)
+                .macTextStyle(.caption).foregroundStyle(supportingInk)
         }
     }
 
@@ -204,7 +229,7 @@ private struct AboutBird: View {
             hops += 1
             showing = true
         } label: {
-            MacBrandMark()
+            MacBrandMark(size: MacLayout.welcomeMark)
                 .keyframeAnimator(initialValue: Hop(), trigger: hops) { mark, hop in
                     mark.rotationEffect(.degrees(hop.tilt), anchor: .bottom).offset(y: hop.lift)
                 } keyframes: { _ in
@@ -222,6 +247,8 @@ private struct AboutBird: View {
                 }
         }
         .buttonStyle(.plain)
+        .pointerStyle(.link)
+        .help(SettingsDeclaration.text("about-fact-label"))
         .accessibilityLabel(SettingsDeclaration.text("about-fact-label"))
         .popover(isPresented: $showing, arrowEdge: .trailing) {
             Text(SettingsDeclaration.text(Self.facts[max(hops - 1, 0) % Self.facts.count]))

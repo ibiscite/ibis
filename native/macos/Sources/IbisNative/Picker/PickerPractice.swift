@@ -38,14 +38,14 @@ struct PickerPracticeLine: View {
                 Button(PickerWords.text(.practiceConfirm)) {
                     store.deliver()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.glassProminent)
                 .anchor(.systemButton, if: ReviewState.requested != nil)
                 .help(PickerWords.text(.practiceConfirm) + "  ↩")
                 .disabled(result?.state.query != store.query)
                 .accessibilityHint(PickerWords.text(.returnKey))
             }
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.glass)
         .controlSize(scale.footerControlSize)
     }
 }
