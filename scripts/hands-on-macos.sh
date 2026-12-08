@@ -2,7 +2,7 @@
 # Check the latest native Mac Nightly:
 #   curl -fsSL https://raw.githubusercontent.com/ibiscite/ibis/main/scripts/hands-on-macos.sh | bash
 # --manual opens the picker with an invented library for a hands-on check.
-# --journey drives TextEdit and Terminal. The terminal and Ibis Nightly each
+# --journey drives TextEdit and Terminal. The terminal and Ibis each
 # need Accessibility access.
 # Each mode accepts a local package directory from a checkout. The app,
 # profile and evidence live in a new test folder on the desktop.
@@ -93,13 +93,13 @@ verify_downloads() {
 }
 
 stage_app() {
-  app="$dir/check/Ibis Nightly.app"
+  app="$dir/check/Ibis.app"
   mount="$dir/mount"
   mkdir "$mount" "$dir/check"
   touch "$dir/check/.metadata_never_index"
   hdiutil attach -quiet -nobrowse -readonly -mountpoint "$mount" "Ibis-$system.dmg"
-  no_links "$mount/Ibis Nightly.app"
-  ditto "$mount/Ibis Nightly.app" "$app"
+  no_links "$mount/Ibis.app"
+  ditto "$mount/Ibis.app" "$app"
   hdiutil detach -quiet "$mount"
   mount=""
   verify_staged_app "$app"
@@ -109,7 +109,7 @@ verify_staged_app() {
   local staged=$1 plist="$1/Contents/Info.plist"
   codesign --verify --deep --strict "$staged" || return 1
   [ "$(plutil -extract CFBundleIdentifier raw -o - "$plist")" = "$identifier" ] ||
-    { fail "The staged app does not have the native Ibis Nightly identifier."; return 1; }
+    { fail "The staged app does not have the native Ibis identifier."; return 1; }
   [ "$(plutil -extract CFBundleExecutable raw -o - "$plist")" = IbisNative ] ||
     { fail "The native app executable is missing from the bundle metadata."; return 1; }
   version=$(plutil -extract CFBundleShortVersionString raw -o - "$plist")
@@ -137,9 +137,9 @@ launch_fixture() {
   sleep 3
   if ! kill -0 "$app_pid" 2>/dev/null; then
     cat "$dir/startup.log" >&2
-    fail "Ibis Nightly exited during startup."
+    fail "Ibis exited during startup."
   fi
-  echo "Ibis Nightly $version started on macOS $(sw_vers -productVersion) ($system)."
+  echo "Ibis $version started on macOS $(sw_vers -productVersion) ($system)."
 }
 
 ask() {
@@ -181,7 +181,7 @@ reuse_staged_app() {
     fail "Retry needs a generated test folder on the desktop."
     return 1
   fi
-  staged="$fixture/check/Ibis Nightly.app"
+  staged="$fixture/check/Ibis.app"
   no_links "$staged" && no_links "$fixture/check/.metadata_never_index" || return 1
   if [ ! -d "$staged" ] || [ ! -f "$fixture/check/.metadata_never_index" ]; then
     fail "The generated test folder has no staged native app."
@@ -249,7 +249,7 @@ check_command_lines
 case "$mode" in
   --manual) manual_check ;;
   --journey)
-    echo "Allow both this terminal and the staged Ibis Nightly in macOS Accessibility."
+    echo "Allow both this terminal and the staged Ibis in macOS Accessibility."
     printf 'Staged app: %s\n' "$app"
     printf 'To retry this same app: bash %q --retry %q\n' "$scripts/hands-on-macos.sh" "$dir"
     run_journey

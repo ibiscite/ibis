@@ -10,7 +10,6 @@ case "$TARGET" in
 esac
 notices=${NOTICES:-target/notices}
 product=Ibis
-if [[ "${IBIS_RELEASE_CHANNEL:-nightly}" != stable ]]; then product='Ibis Nightly'; fi
 
 mkdir dist cli
 cp "$bundle/dmg/$product.dmg" "dist/Ibis-$platform.dmg"

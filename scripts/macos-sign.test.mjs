@@ -19,7 +19,7 @@ function check({ bundle, designated, status = 0, displayStatus = 0 }, identifier
     // codesign -d -r- writes the requirement to stderr, after other lines.
     writeFileSync(join(dir, "codesign"), `#!/bin/sh\ncase "$*" in *--verify*) exit ${status};; esac\necho 'Executable=/x' >&2\necho '${designated}' >&2\nexit ${displayStatus}\n`);
     for (const tool of ["plutil", "codesign"]) chmodSync(join(dir, tool), 0o755);
-    return spawnSync("bash", [script, "requirement", "Ibis Nightly.app", identifier, leaf], {
+    return spawnSync("bash", [script, "requirement", "Ibis.app", identifier, leaf], {
       encoding: "utf8",
       env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
     });

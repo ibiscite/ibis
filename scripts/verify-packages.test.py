@@ -29,7 +29,7 @@ NOTICES = {
 VERSION = "0.4.1-nightly.20261125000000"
 BUILD = VERSION + "+abc1234"
 OPTIONS = argparse.Namespace(version=VERSION, build=BUILD, identifier=None, signing_leaf=None,
-                             product="Ibis Nightly", native_updater=False, sparkle_config=None, previous_build=None)
+                             product="Ibis", native_updater=False, sparkle_config=None, previous_build=None)
 
 
 def options(**changes):
@@ -107,7 +107,7 @@ class Packages(unittest.TestCase):
         # The command line's belong at the archive's top, not in a folder.
         self.assertFails(self.write("ibis-Linux.tar.gz", tar_bytes({f"notices/{n}": d for n, d in NOTICES.items()} | {"ibis": elf()})),
                          "0 copies of LICENSE at the archive's top")
-        prefix = "Ibis Nightly.app/Contents/Resources/"
+        prefix = "Ibis.app/Contents/Resources/"
         notice = {f"{prefix}elsewhere/{name}": data for name, data in NOTICES.items()}
         archive = self.write("Ibis-macOS-Apple-silicon.app.tar.gz",
                              tar_bytes({prefix + "ibis-menu-bar.png": b"fixture", **notice}))
@@ -228,7 +228,7 @@ class Packages(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "darwin" and shutil.which("cc"), "disk images and signatures need macOS")
     def test_a_disk_image_holds_a_signed_app_of_this_version(self):
         source = self.dir / "image"
-        app = source / "Ibis Nightly.app/Contents"
+        app = source / "Ibis.app/Contents"
         (app / "MacOS").mkdir(parents=True)
         (app / "Resources/notices").mkdir(parents=True)
         (app / "Resources/ibis-menu-bar.png").touch()
@@ -263,7 +263,7 @@ class Packages(unittest.TestCase):
 
 
 class NativeUpdaterTest(unittest.TestCase):
-    app = "Ibis Nightly.app"
+    app = "Ibis.app"
     framework = app + "/Contents/Frameworks/Sparkle.framework"
 
     def require_symlinks(self, root):
@@ -320,7 +320,7 @@ class NativeUpdaterTest(unittest.TestCase):
             self.archive(root, archive)
             opt_in = root / "opt-in"
             opt_in.mkdir()
-            verify.unpack(archive, opt_in, [], "Ibis Nightly")
+            verify.unpack(archive, opt_in, [], "Ibis")
             embedded = opt_in / self.framework
             self.assertTrue((embedded / "Sparkle").is_symlink())
             self.assertEqual((embedded / "Sparkle").read_bytes(), b"fixture")
@@ -333,10 +333,10 @@ class NativeUpdaterTest(unittest.TestCase):
                 with self.subTest(link=link):
                     self.archive(root, archive, link)
                     with self.assertRaisesRegex(verify.Failure, "outside the Sparkle framework"):
-                        verify.untar_macos_updater(archive, root, "Ibis Nightly")
+                        verify.untar_macos_updater(archive, root, "Ibis")
             self.archive(root, archive, extra=self.framework + "/Versions/Current/extra")
             with self.assertRaisesRegex(verify.Failure, "writes through a link"):
-                verify.untar_macos_updater(archive, root, "Ibis Nightly")
+                verify.untar_macos_updater(archive, root, "Ibis")
 
     def test_native_archive_refuses_drive_qualified_link_targets(self):
         with tempfile.TemporaryDirectory() as work:
@@ -347,7 +347,7 @@ class NativeUpdaterTest(unittest.TestCase):
                 with self.subTest(link=link), mock.patch.object(tarfile.TarFile, "extractall") as extract:
                     self.archive(root, archive, link)
                     with self.assertRaisesRegex(verify.Failure, "outside the Sparkle framework"):
-                        verify.untar_macos_updater(archive, root, "Ibis Nightly")
+                        verify.untar_macos_updater(archive, root, "Ibis")
                     extract.assert_not_called()
 
     def test_native_archive_refuses_canonically_equivalent_link_paths(self):
@@ -359,7 +359,7 @@ class NativeUpdaterTest(unittest.TestCase):
                 with self.subTest(extra=extra), mock.patch.object(tarfile.TarFile, "extractall") as extract:
                     self.archive(root, archive, extra=extra, current="e\u0301")
                     with self.assertRaisesRegex(verify.Failure, error):
-                        verify.untar_macos_updater(archive, root, "Ibis Nightly")
+                        verify.untar_macos_updater(archive, root, "Ibis")
                     extract.assert_not_called()
 
     def test_native_archive_refuses_a_symlink_parent_on_disk(self):
@@ -373,7 +373,7 @@ class NativeUpdaterTest(unittest.TestCase):
             (real_directory.parent / "Alias").symlink_to("Real", target_is_directory=True)
             self.archive(root, archive, extra=f"{self.app}/Alias/extra")
             with self.assertRaisesRegex(verify.Failure, "writes through a link"):
-                verify.untar_macos_updater(archive, destination, "Ibis Nightly")
+                verify.untar_macos_updater(archive, destination, "Ibis")
             self.assertFalse((real_directory / "extra").exists())
 
     def test_build_timestamp_rejects_equal_and_backward_versions(self):

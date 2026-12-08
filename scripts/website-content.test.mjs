@@ -91,12 +91,14 @@ test("Get shows every download, installation notes and shared setup steps withou
   assert.doesNotMatch(html, /data-download-privacy/);
   const platforms = [...html.matchAll(/<div class="platform" data-os="(mac|windows|linux)">[\s\S]*?<\/div>/g)];
   assert.deepEqual(platforms.map(m => m[1]), ["mac", "windows", "linux"]);
-  for (const [section] of platforms) {
+  for (const [section] of platforms) assert.doesNotMatch(section, /type="checkbox"|\shidden(?:[\s=>])/);
+  for (const [section] of platforms.slice(1))
     assert.equal((section.match(/<ol class="install">([\s\S]*?)<\/ol>/)[1].match(/<li>/g) || []).length, 2);
-    assert.doesNotMatch(section, /type="checkbox"|\shidden(?:[\s=>])/);
-  }
-  assert.deepEqual([...html.matchAll(/releases\/latest\/download\/(Ibis-macOS-[^"/]+)/g)].map(m => m[1]),
-    ["Ibis-macOS-Apple-silicon.dmg", "Ibis-macOS-Intel.dmg"]);
+  // One Mac app: a single Apple silicon download, its four install steps.
+  assert.equal((platforms[0][0].match(/<ol class="install nightly">([\s\S]*?)<\/ol>/)[1].match(/<li>/g) || []).length, 4);
+  assert.deepEqual([...html.matchAll(/releases\/download\/nightly\/(Ibis-macOS-[^"/]+)/g)].map(m => m[1]),
+    ["Ibis-macOS-Apple-silicon.dmg"]);
+  assert.doesNotMatch(html, /Ibis Nightly/);
   assert.deepEqual([...html.matchAll(/releases\/download\/v0\.3\.13\/([^"/]+)/g)].map(m => m[1]),
     ["Ibis-Windows-setup.exe", "Ibis-Linux.AppImage", "Ibis-Linux.deb"]);
   assert.ok(platforms.slice(1).every(([section]) => section.includes("Use Ibis 0.3.13 until")));

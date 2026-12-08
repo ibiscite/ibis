@@ -164,14 +164,16 @@ isolated profile and invented library in `.build/`. The AppKit smoke test
 runs when a WindowServer session is available. Regenerate the Swift
 contract with `node scripts/gen.mjs --native` after changing picker methods.
 
-## Install Ibis Nightly
+## Install Ibis
 
 The [Nightly downloads](https://github.com/ibiscite/ibis/releases/tag/nightly)
-for Apple silicon and Intel now install the native app. The disk image contains
-Ibis Nightly.app (`com.ibiscite.ibis.native`), for macOS 26 and later. Quit any local native build before opening Nightly. Both native
-builds use the same bundle ID and settings profile.
+for Apple silicon install the native app. The disk image contains
+Ibis.app (`com.ibiscite.ibis.native`), for macOS 26 and later. Nightly and
+numbered builds are the same app with the same bundle ID and settings profile;
+the channel only sets the version and the update feed. Quit any local native
+build before opening a downloaded one.
 
-Install Ibis Nightly in Applications from the disk image. It downloads verified
+Install Ibis in Applications from the disk image. It downloads verified
 updates in the background and applies them by itself when Ibis is not in use.
 Choose Restart to Update from its menu bar to apply a ready update at once. See the [release workflow](../../GUIDE.md#release)
 for verification and signing.
@@ -207,7 +209,7 @@ and places the result in a separate `bundle-sparkle` directory.
     bash "$checkout/scripts/collect-packages.sh" "target/$target/release/bundle-sparkle"
   python3 "$checkout/scripts/verify-packages.py" dist "$target" "$notices" \
     --version "$version" --build "$version+$commit" \
-    --product 'Ibis Nightly' --identifier com.ibiscite.ibis.native --native-updater
+    --product Ibis --identifier com.ibiscite.ibis.native --native-updater
   printf 'Verified packages are in %s/dist\n' "$staging"
 )
 ```

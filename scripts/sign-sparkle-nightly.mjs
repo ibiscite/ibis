@@ -52,9 +52,9 @@ for (const [arch, nameSuffix] of platforms) {
   writeFileSync(appcast, `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>
-    <title>Ibis Nightly</title>
+    <title>Ibis</title>
     <item>
-      <title>Ibis Nightly ${version}</title>
+      <title>Ibis ${version}</title>
       <sparkle:version>${build}</sparkle:version>
       <sparkle:shortVersionString>${version}</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>26.0.0</sparkle:minimumSystemVersion>

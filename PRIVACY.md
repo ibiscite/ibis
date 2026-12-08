@@ -228,7 +228,7 @@ from Microsoft separately from these local requests.
 | --- | --- |
 | Running Zotero | `127.0.0.1:23119`, after choosing Zotero. Reads metadata and Better BibTeX keys; requests stay on this computer. |
 | Editor endpoint | Off by default. While enabled and Ibis is running, the daemon listens on `127.0.0.1:23124` with a private address token and refuses browser requests. The requesting editor receives the citation you select. [Protocol](docs/parity.md#better-bibtex-cite-as-you-write). |
-| Native Mac Nightly updates | Sparkle checks its signed GitHub feed and downloads verified updates automatically in the background. There is no update switch. A downloaded update installs while Ibis is idle, when you choose Restart to Update or when you quit, never while a citation is in progress. Ibis keeps three records in its preferences on this computer: the last unexpected updater error from a feed check, download or install (its error domain, code and time); the last update's paste-permission check (the builds it came from and went to, whether permission was on before and after, and the time); and, from an update until Ibis next starts, a marker whose preference name includes the app's location, holding the previous build, whether paste permission was on and the time. GitHub receives the IP address and standard request headers with app and Sparkle versions. Ibis disables Sparkle’s optional system profile. |
+| Native Mac app updates | Sparkle checks its signed GitHub feed and downloads verified updates automatically in the background. There is no update switch. A downloaded update installs while Ibis is idle, when you choose Restart to Update or when you quit, never while a citation is in progress. Ibis keeps three records in its preferences on this computer: the last unexpected updater error from a feed check, download or install (its error domain, code and time); the last update's paste-permission check (the builds it came from and went to, whether permission was on before and after, and the time); and, from an update until Ibis next starts, a marker whose preference name includes the app's location, holding the previous build, whether paste permission was on and the time. GitHub receives the IP address and standard request headers with app and Sparkle versions. Ibis disables Sparkle’s optional system profile. |
 | Other app updates | Until 1.0, automatic checks are on by default, shown as a switch on the welcome screen before any check runs and in Settings › About. Check for Updates… checks on request. GitHub receives the IP address and app version. Downloads require agreement and a valid channel signature. |
 | Windows installation | Downloads Microsoft's WebView2 bootstrapper/runtime if missing. Microsoft's runtime updates are separate. |
 | Feedback | Opens GitHub in your browser with app version and OS; you decide whether to submit. |
@@ -255,20 +255,20 @@ updates off; that covers the tested runtime, not every OS service.
 
 ## Local storage locations
 
-Stable uses `com.ibiscite.ibis`. Native Mac Nightly uses `com.ibiscite.ibis.native`.
+The native Mac app uses `com.ibiscite.ibis.native` on every channel. Ibis 0.3.13 and earlier use `com.ibiscite.ibis`.
 The 0.3.13-era Nightlies use
 `com.ibiscite.ibis.nightly`. Replace `<id>` below with your app's ID.
 
 | OS | Settings | WebView data/cache defaults |
 | --- | --- | --- |
-| macOS, native Nightly | `~/Library/Application Support/com.ibiscite.ibis.native` | — |
+| macOS, native app | `~/Library/Application Support/com.ibiscite.ibis.native` | — |
 | macOS, 0.3.13 and earlier | `~/Library/Application Support/<id>` | `~/Library/WebKit/<id>`, `~/Library/Caches/<id>`, temporary `$TMPDIR/<id>/WebKit`. |
 | Windows | `%APPDATA%\<id>` | `%LOCALAPPDATA%\<id>`, including `EBWebView` and its Crashpad reports. |
 | Linux | `$XDG_CONFIG_HOME/<id>`, default `~/.config/<id>` | `$XDG_DATA_HOME/<id>`, default `~/.local/share/<id>`. |
 
 XDG overrides, folder redirection and runtime policy can change these paths.
 macOS can also keep `<id>.plist` preferences and `<id>.savedState` state.
-In the native Mac Nightly's preferences, the updater keeps its last failure
+In the native Mac app's preferences, the updater keeps its last failure
 (error domain, number and time) and, after an update, the builds before and
 after with whether the paste permission was on before and after; Copy
 Diagnostics reads both.

@@ -110,11 +110,11 @@ if [[ "$mode" == package || "$mode" == package-app ]]; then
     x86_64-apple-darwin) arch=x86_64 ;;
     *) echo "Unknown native macOS target: $target" >&2; exit 2 ;;
   esac
-  product='Ibis Nightly'
+  # One Mac app on both channels: the same name, identifier and settings.
+  # The channel decides only the version and the update feed.
+  product=Ibis
   identifier=com.ibiscite.ibis.native
   if [[ "${IBIS_RELEASE_CHANNEL:-nightly}" == stable ]]; then
-    product=Ibis
-    identifier=com.ibiscite.ibis
     export IBIS_VERSION="$version"
   else
     export IBIS_VERSION="$version+${commit:0:7}"

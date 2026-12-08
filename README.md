@@ -15,41 +15,40 @@ or link you ask Ibis to look up, check, or archive.
 
 ## Install
 
-### Ibis Nightly for Mac
+### Mac
 
-Ibis Nightly is the native Mac app for Apple silicon, on macOS 26 and 27.
+Ibis is a native Mac app for Apple silicon, on macOS 26 and 27. It has two
+update channels: Nightly, built from the latest changes, and numbered releases.
+Both are the same app, so installing one replaces the other. The native app
+ships on the Nightly channel for now.
 Download the [disk image](https://github.com/ibiscite/ibis/releases/download/nightly/Ibis-macOS-Apple-silicon.dmg).
 On an Intel Mac, use the [latest numbered release](https://github.com/ibiscite/ibis/releases/latest).
 
-1. Open the disk image and drag Ibis Nightly to Applications.
+1. Open the disk image and drag Ibis to Applications.
 2. Open it from Applications. It is signed with Ibis's own certificate, not
    Apple's, so macOS blocks the first opening. Choose System Settings ›
    Privacy & Security › Open Anyway and confirm with your password or Touch
    ID. When macOS asks once more, click **Open**. [Step by step](docs/first-run.md).
 3. The picker opens. Choose Zotero or a library file. If Ibis finds no
    library, press Return to practise with sample references.
-4. Your first real paste asks for Accessibility: turn on Ibis Nightly in the
+4. Your first real paste asks for Accessibility: turn on Ibis in the
    list. Until then Ibis copies the citation for ⌘V.
 
 Updates download in the background, with no switch. A downloaded update
-installs by itself and restarts Ibis Nightly while you are not using it, or
+installs by itself and restarts Ibis while you are not using it, or
 at once when you close the picker and choose **Restart to Update** in the
 menu bar. If macOS turns off paste permission during an update, Ibis opens
 Accessibility after the restart, but only when the build it updated from had
 recorded the permission as on. If pasting stops after an update, open System
-Settings › Privacy & Security › Accessibility and turn Ibis Nightly on, or add
+Settings › Privacy & Security › Accessibility and turn Ibis on, or add
 it with **+** ([installation help](docs/compatibility.md#installation-blocks)).
 To report a problem, open Settings and choose Help › **Copy Diagnostics**,
 then paste it into the report.
 
-### Numbered release and other systems
+### Other systems
 
-On Mac, Ibis and Ibis Nightly install as separate apps. Both are early previews.
+Every release is an early preview.
 See [how to recognise official Ibis](TRADEMARKS.md#how-to-recognise-official-ibis).
-
-For macOS, choose the Apple silicon or Intel disk image from the
-[latest numbered release](https://github.com/ibiscite/ibis/releases/latest).
-Move Ibis to Applications before opening it.
 
 Windows and Linux users should install [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) until their native Nightlies are available.
 

@@ -67,7 +67,7 @@ Click **Open**. Ibis opens its welcome page; later launches are ordinary.
 If you want proof of where the file came from, compare its checksum and
 verify its build attestation as described in
 [RELEASING.md](../GUIDE.md#release). The Sparkle updates
-inside Ibis Nightly are checked against a key built into the app, so updates after the
+inside Ibis are checked against a key built into the app, so updates after the
 first opening need no further steps.
 
 ## Why not a script or a Homebrew cask?
