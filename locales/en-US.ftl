@@ -3148,6 +3148,8 @@ ai-apps-read-failed = Couldn’t check AI app connections. Refresh to try again.
 ai-apps-change-failed = Couldn’t confirm the connection change.
 ai-apps-failed = Could not change the AI app connection. Check the app’s settings and folder permissions, then try again.
 ai-apps-failed-detail = Could not change the AI app connection. { $detail }
+ai-apps-previous-restored = Could not replace the Ibis connection in { $app }, so Ibis put the previous one back. { $detail }
+ai-apps-previous-lost = Could not replace the Ibis connection in { $app }, and Ibis couldn’t put the previous one back. A copy is saved in { $copy }. To add it back, run { $command } in a terminal. { $detail }
 # Short reasons inside a connection failure. They never quote a file.
 ai-apps-cause-permission = permission denied
 ai-apps-cause-read-only = the file is read-only

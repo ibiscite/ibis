@@ -159,6 +159,10 @@ fn settings_offers_claude_code_repair_and_replacement_and_shows_command_failure(
         let result = change_settings(&home, &home.root.join("invented-ibis-settings.json"), action.request).unwrap();
         assert!(result.outcome.unwrap().contains("did not succeed"));
         assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        assert!(
+            saved_copies(&home).is_empty(),
+            "nothing was taken out, so no copy is kept"
+        );
     }
 }
 
@@ -585,4 +589,122 @@ fn reasons_name_the_kind_of_failure_and_never_a_path() {
         first_line(b"\n\x1b[1;31m  error:\x07 invented\x1b[0m  \nnext").as_deref(),
         Some("error: invented")
     );
+}
+
+#[cfg(unix)]
+const OLD_CLAUDE_ENTRY: &str =
+    r#"{"command":"invented-server","args":["--invented"],"env":{"INVENTED_TOKEN":"invented-secret"}}"#;
+
+/// Claude Code whose add always fails after its remove; `restore` is the
+/// shell its add-json runs.
+#[cfg(unix)]
+fn failing_replacement(restore: &str) -> AgentHome {
+    let mut home = AgentHome::new().unwrap();
+    known_command(&mut home);
+    let script = [
+        r#"printf '%s\n' "$*" >> "$HOME/claude-calls""#,
+        r#"case "$2" in"#,
+        r#"remove) printf '{"mcpServers":{}}' > "$HOME/.claude.json" ;;"#,
+        r#"add) printf 'invented: add refused\n' >&2; exit 1 ;;"#,
+        &format!("add-json) {restore} ;;"),
+        "esac",
+    ];
+    fake_claude(&mut home, &script.join("\n"));
+    fs::write(
+        home.root.join(".claude.json"),
+        format!("{{\"mcpServers\":{{\"ibis\":{OLD_CLAUDE_ENTRY}}}}}"),
+    )
+    .unwrap();
+    home
+}
+
+#[cfg(unix)]
+fn saved_copies(home: &Home) -> Vec<PathBuf> {
+    fs::read_dir(&home.root)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.to_string_lossy().contains(".claude.json.ibis-entry"))
+        .collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_claude_code_replacement_puts_the_previous_entry_back() {
+    let home =
+        failing_replacement(r#"read -r entry; printf '{"mcpServers":{"ibis":%s}}' "$entry" > "$HOME/.claude.json""#);
+    let action = claude_code(&home).action.unwrap();
+    assert_eq!(action.label, "Replace Connection");
+    let result = change_settings(&home, &home.root.join("invented-ibis-settings.json"), action.request).unwrap();
+    let shown = result.outcome.unwrap();
+    assert!(shown.contains("so Ibis put the previous one back"), "{shown}");
+    assert!(
+        !shown.contains("invented-secret") && !shown.contains("add refused"),
+        "{shown}"
+    );
+    let config: Value = serde_json::from_str(&fs::read_to_string(home.root.join(".claude.json")).unwrap()).unwrap();
+    assert_eq!(
+        config["mcpServers"]["ibis"],
+        serde_json::from_str::<Value>(OLD_CLAUDE_ENTRY).unwrap()
+    );
+    let claude = CLIENTS.iter().find(|client| client.id == "claude-code").unwrap();
+    assert_eq!(
+        fs::read_to_string(home.root.join("claude-calls")).unwrap(),
+        format!(
+            "mcp remove --scope user ibis\nmcp add --scope user --transport stdio ibis -- {} mcp --app-libraries --settings-client claude-code\nmcp add-json --scope user ibis -\n",
+            command(claude, &home)
+        ),
+        "the entry goes back on standard input, never as an argument"
+    );
+    assert!(saved_copies(&home).is_empty(), "no copy is left once it is back");
+    assert_eq!(
+        claude_code(&home).status,
+        crate::catalogue::say(None, "ai-apps-claude-replace", &[])
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_lost_claude_code_entry_is_kept_in_a_private_copy_named_in_settings() {
+    use std::os::unix::fs::PermissionsExt;
+    for in_settings in [true, false] {
+        let home = failing_replacement("exit 1");
+        let shown = if in_settings {
+            let action = claude_code(&home).action.unwrap();
+            let result =
+                change_settings(&home, &home.root.join("invented-ibis-settings.json"), action.request).unwrap();
+            result.outcome.unwrap()
+        } else {
+            plan(&home, &["claude-code"])
+                .remove(0)
+                .connect(&home, true, false, true)
+                .detail
+        };
+        let [copy] = <[PathBuf; 1]>::try_from(saved_copies(&home)).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&fs::read_to_string(&copy).unwrap()).unwrap(),
+            serde_json::from_str::<Value>(OLD_CLAUDE_ENTRY).unwrap()
+        );
+        assert_eq!(fs::metadata(&copy).unwrap().permissions().mode() & 0o777, 0o600);
+        let restore = format!("claude mcp add-json --scope user ibis \"$(cat {})\"", copy.display());
+        assert!(
+            shown.contains(&restore),
+            "names the copy and how to add it back: {shown}"
+        );
+        if in_settings {
+            assert!(shown.contains("couldn’t put the previous one back"), "{shown}");
+            assert!(
+                !shown.contains("invented-secret"),
+                "Settings never shows the old entry: {shown}"
+            );
+        } else {
+            assert!(
+                shown.contains("add refused"),
+                "the terminal keeps the client's error: {shown}"
+            );
+            assert!(
+                shown.contains("To restore it, put back:\n\"ibis\": {") && shown.contains("invented-secret"),
+                "the terminal shows what to put back: {shown}"
+            );
+        }
+    }
 }

@@ -43,10 +43,13 @@ enum Store {
     /// comments and layout.
     Toml { file: fn(&Home) -> PathBuf },
     /// The app's own command adds and removes servers; its file is only read.
+    /// `restore` adds an entry exactly as saved, given its JSON as the next
+    /// argument, or as `-` with the JSON on standard input.
     Program {
         program: &'static str,
         add: &'static [&'static str],
         remove: &'static [&'static str],
+        restore: &'static [&'static str],
         file: fn(&Home) -> PathBuf,
         read: fn(&str) -> Result<Value, String>,
     },
@@ -80,6 +83,7 @@ const CLIENTS: [Client; 10] = [
                 "--app-libraries",
             ],
             remove: &["mcp", "remove", "--scope", "user", "ibis"],
+            restore: &["mcp", "add-json", "--scope", "user", "ibis"],
             file: |home| home.root.join(".claude.json"),
             read: |text| json_servers(text, "mcpServers"),
         },
@@ -664,6 +668,9 @@ pub struct Change {
     /// own output, the setup guide or a replaced entry's private settings.
     #[serde(skip)]
     shown: Option<String>,
+    /// What became of the entry a failed replacement took out.
+    #[serde(skip)]
+    previous: Option<Previous>,
 }
 
 impl Change {
@@ -672,12 +679,21 @@ impl Change {
             outcome,
             detail,
             shown: None,
+            previous: None,
         }
     }
 
-    /// The terminal gets the client's output and, for setup, the guide.
+    /// The terminal gets the client's output, what became of a replaced
+    /// entry and, for setup, the guide.
     fn failed(failure: Failure, guide: bool) -> Self {
         let output = failure.output.map(|output| format!(": {output}")).unwrap_or_default();
+        let previous = match &failure.previous {
+            None => String::new(),
+            Some(Previous::Restored) => ". The previous Ibis connection was put back".into(),
+            Some(Previous::Lost { copy, command, entry }) => format!(
+                ". The previous Ibis connection was removed and could not be put back. A copy is in {copy}; add it back with: {command}{RESTORE_ENTRY}\"ibis\": {entry}"
+            ),
+        };
         let guide = if guide {
             format!(". Set it up by hand: {GUIDE}")
         } else {
@@ -685,8 +701,9 @@ impl Change {
         };
         Self {
             outcome: Outcome::Failed,
-            detail: format!("{}{output}{guide}", failure.reason),
+            detail: format!("{}{output}{previous}{guide}", failure.reason),
             shown: Some(failure.reason),
+            previous: failure.previous,
         }
     }
 }
@@ -697,12 +714,31 @@ impl Change {
 struct Failure {
     reason: String,
     output: Option<String>,
+    previous: Option<Previous>,
 }
 
 impl From<String> for Failure {
     fn from(reason: String) -> Self {
-        Self { reason, output: None }
+        Self {
+            reason,
+            output: None,
+            previous: None,
+        }
     }
+}
+
+/// A replaced entry after its replacement failed.
+#[derive(Debug, Clone, PartialEq)]
+enum Previous {
+    /// The app has it again.
+    Restored,
+    /// Only Ibis's private `copy` holds it; `command` adds it back. Only the
+    /// terminal shows `entry`, which may hold the server's private settings.
+    Lost {
+        copy: String,
+        command: String,
+        entry: String,
+    },
 }
 
 /// A short, translated reason for a file error. It never carries a path or
@@ -1102,9 +1138,25 @@ pub(crate) fn change_settings(
                 let guide = format!(". Set it up by hand: {GUIDE}");
                 let detail = change.shown.as_deref().unwrap_or(&change.detail);
                 let detail = detail.strip_suffix(&guide).unwrap_or(detail);
-                // The terminal's recovery text can include the old server's private settings.
-                let detail = detail.split_once(RESTORE_ENTRY).map_or(detail, |(reason, _)| reason);
-                crate::catalogue::say(None, "ai-apps-failed-detail", &[("detail", detail)])
+                // Name the private copy, never the entry: it can hold the old server's private settings.
+                match &change.previous {
+                    None => crate::catalogue::say(None, "ai-apps-failed-detail", &[("detail", detail)]),
+                    Some(Previous::Restored) => crate::catalogue::say(
+                        None,
+                        "ai-apps-previous-restored",
+                        &[("app", app.name), ("detail", detail)],
+                    ),
+                    Some(Previous::Lost { copy, command, .. }) => crate::catalogue::say(
+                        None,
+                        "ai-apps-previous-lost",
+                        &[
+                            ("app", app.name),
+                            ("copy", copy),
+                            ("command", command),
+                            ("detail", detail),
+                        ],
+                    ),
+                }
             }
         }
     };
@@ -1244,29 +1296,13 @@ impl AgentApp {
                 Some((&command(client, home), &args)),
             )
             .map_err(Failure::from),
-            Store::Program {
-                program, add, remove, ..
-            } => {
-                let removed = if replacing.is_some() {
-                    run_program(home, program, remove, None)
-                } else {
-                    Ok(())
-                };
-                removed.and_then(|()| {
-                    let command = command(client, home);
-                    run_program(home, program, &add_args(add, &command, &args), None).map_err(
-                        |failure| match &replacing {
-                            Some(old) => Failure {
-                                reason: format!(
-                                    "{}. The previous Ibis connection was removed.{RESTORE_ENTRY}\"ibis\": {old}",
-                                    failure.reason
-                                ),
-                                ..failure
-                            },
-                            None => failure,
-                        },
-                    )
-                })
+            Store::Program { program, add, .. } => {
+                let command = command(client, home);
+                let add = add_args(add, &command, &args);
+                match replacing {
+                    None => run_program(home, program, &add, None),
+                    Some(old) => replace_program(client, home, &add, old),
+                }
             }
         };
         match (done, replacing) {
@@ -1320,6 +1356,77 @@ impl AgentApp {
             Err(failure) => Change::failed(failure, false),
         }
     }
+}
+
+/// The app's own command adds a server only under a free name, so replacing
+/// takes `old` out first. A private copy of it is kept beside the app's
+/// settings until the new entry is in; if that fails, `old` is put back, and
+/// the copy is kept only if that fails too.
+fn replace_program(client: &Client, home: &Home, add: &[&str], old: &Value) -> Result<(), Failure> {
+    let Store::Program {
+        program,
+        remove,
+        restore,
+        file,
+        ..
+    } = client.store
+    else {
+        return Err("the app's own command could not be used".to_owned().into());
+    };
+    let entry = serde_json::to_string(old).map_err(|_| "its previous connection could not be read".to_owned())?;
+    let unsaved = |error: std::io::Error| {
+        format!(
+            "{}; nothing was changed",
+            because("a copy of its previous connection could not be saved", None, &error)
+        )
+    };
+    let (copy, mut saved) = ibis_os::atomic_file::create_numbered(&file(home), ".ibis-entry").map_err(unsaved)?;
+    saved
+        .write_all(format!("{entry}\n").as_bytes())
+        .and_then(|()| saved.sync_all())
+        .inspect_err(|_| {
+            let _ = fs::remove_file(&copy);
+        })
+        .map_err(unsaved)?;
+    drop(saved);
+    let Err(mut failure) =
+        run_program(home, program, remove, None).and_then(|()| run_program(home, program, add, None))
+    else {
+        let _ = fs::remove_file(&copy);
+        return Ok(());
+    };
+    // An exit status can't say how far a failed or stopped command got.
+    let after = state(client, home);
+    let restored = match &after {
+        Found::Connected(_) => {
+            let _ = fs::remove_file(&copy);
+            return Ok(());
+        }
+        found if found.entry() == Some(old) => {
+            // Nothing was taken out.
+            let _ = fs::remove_file(&copy);
+            return Err(failure);
+        }
+        Found::Missing | Found::Plugin => {
+            // On standard input, so the entry's private settings never show in a process list.
+            let mut args = restore.to_vec();
+            args.push("-");
+            run_program(home, program, &args, Some(entry.as_bytes())).is_ok() && state(client, home).entry().is_some()
+        }
+        _ => false,
+    };
+    failure.previous = Some(if restored {
+        let _ = fs::remove_file(&copy);
+        Previous::Restored
+    } else {
+        let path = copy.to_string_lossy();
+        Previous::Lost {
+            command: format!("{program} {} \"$(cat {})\"", restore.join(" "), shell_argument(&path)),
+            copy: path.into_owned(),
+            entry,
+        }
+    });
+    Err(failure)
 }
 
 /// Error output kept from a client command, enough for its first lines.
@@ -1387,6 +1494,7 @@ fn run_program(home: &Home, program: &str, args: &[&str], input: Option<&[u8]>) 
             .recv_timeout(Duration::from_millis(500))
             .ok()
             .and_then(|bytes| first_line(&bytes)),
+        previous: None,
     })
 }
 
