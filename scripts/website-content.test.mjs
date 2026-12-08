@@ -97,8 +97,9 @@ test("Get shows every download, installation notes and shared setup steps withou
     assert.equal((section.match(/<ol class="install">([\s\S]*?)<\/ol>/)[1].match(/<li>/g) || []).length, 2);
   // One Mac app: a single Apple silicon download, its four install steps.
   assert.equal((platforms[0][0].match(/<ol class="install mac">([\s\S]*?)<\/ol>/)[1].match(/<li>/g) || []).length, 4);
-  assert.deepEqual([...html.matchAll(/releases\/download\/nightly\/(Ibis-macOS-[^"/]+)/g)].map(m => m[1]),
-    ["Ibis-macOS-Apple-silicon.dmg"]);
+  // The Worker sends /download/mac to the newest Mac disk image.
+  assert.equal((platforms[0][0].match(/href="\/download\/mac"/g) || []).length, 1);
+  assert.doesNotMatch(html, /releases\/download\/nightly\//);
   assert.doesNotMatch(html, /Ibis Nightly/);
   assert.deepEqual([...html.matchAll(/releases\/download\/v0\.3\.13\/([^"/]+)/g)].map(m => m[1]),
     ["Ibis-Windows-setup.exe", "Ibis-Linux.AppImage", "Ibis-Linux.deb"]);
@@ -115,7 +116,7 @@ test("Get shows every download, installation notes and shared setup steps withou
   assert.doesNotMatch(windows.match(/<ol class="install">([\s\S]*?)<\/ol>/)[1], /Smart App Control|work computer/);
   assert.match(windows, /<p class="small">[^<]*Smart App Control[^<]*work computer[^<]*<a href="https:\/\/github.com\/ibiscite\/ibis\/blob\/main\/docs\/compatibility.md/);
   assert.match(html, /releases\/latest">Release notes/);
-  assert.equal((html.match(/releases\/tag\/nightly/g) || []).length, 1);
+  assert.equal((html.match(/releases\?q=nightly&amp;expanded=true">Latest builds/g) || []).length, 1);
   assert.doesNotMatch(html, /<details\b|<summary\b/);
 });
 

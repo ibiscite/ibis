@@ -19,6 +19,10 @@
   ! Cache-Control
   Cache-Control: public, max-age=3600, must-revalidate
 
+/shots/*
+  ! Cache-Control
+  Cache-Control: public, max-age=3600, must-revalidate
+
 # Brand SVGs contain animation styles, never scripts or external resources.
 /assets/*.svg
   ! Content-Security-Policy

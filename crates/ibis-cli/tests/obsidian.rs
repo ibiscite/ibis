@@ -136,6 +136,18 @@ fn obsidian_setup_installs_updates_and_removes_the_plugin_in_a_vault() {
         "by hand"
     );
 
+    // A later version, from Obsidian's own updater, is not taken back.
+    let later = r#"{"id": "ibis", "version": "99.0.0"}"#;
+    std::fs::write(folder.join("manifest.json"), later).unwrap_or_else(|e| panic!("{e}"));
+    std::fs::write(folder.join("main.js"), "later").unwrap_or_else(|e| panic!("{e}"));
+    let (ok, updated) = obsidian(&home, &profile, &["update"]);
+    assert!(ok, "{updated}");
+    assert_eq!(updated["vaults"][0]["current"], true);
+    assert_eq!(
+        std::fs::read_to_string(folder.join("main.js")).unwrap_or_default(),
+        "later"
+    );
+
     let (ok, removed) = obsidian(
         &home,
         &profile,
