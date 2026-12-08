@@ -117,7 +117,7 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
   const contractTypes = new Set(contractShapes(pickerSchema).types.map(({ name }) => name));
   const native = {
     [OUTPUTS.engineSwift]: swiftBindings(pickerSchema),
-    [OUTPUTS.pickerWords]: swiftWords(pickerWords),
+    [OUTPUTS.pickerWords]: swiftWords(pickerWords, JSON.parse(made("languages.json"))),
     [OUTPUTS.macSystemWords]: systemWords(JSON.parse(made("system-words.json"))),
     [OUTPUTS.macSettings]: nativeSettings(settingsSchema, settingsPages.macos, macWords, false, contractTypes, onboarding("macos")),
     [OUTPUTS.windowsContract]: csharpBindings(pickerSchema),

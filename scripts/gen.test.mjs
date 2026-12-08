@@ -12,6 +12,7 @@ function writeNativeInputs(folder, macWords = {}, windowsWords = {}) {
   const pickerWords = Object.fromEntries(WINDOWS_PICKER_WORDS.map((id) => [id, `Word ${id}`]));
   writeFileSync(join(folder, "picker-words.json"),
     JSON.stringify({ "en-US": { ...pickerWords, busy: "Ibis is busy.", open: "Open Ibis" } }));
+  writeFileSync(join(folder, "languages.json"), JSON.stringify({ "en-US": "left-to-right" }));
   writeFileSync(join(folder, "system-words.json"), JSON.stringify({ "en-US": { Localizable: { "intent-open-ibis": "Open Ibis" } } }));
   for (const schema of ["settings-schema.json"]) {
     writeFileSync(join(folder, schema), '{"title":"SettingsPage","type":"object","properties":{}}');

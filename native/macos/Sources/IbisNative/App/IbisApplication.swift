@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
 struct IbisApplication {
     @MainActor
     static func main() {
+        PickerWords.useDirection()
         let application = NSApplication.shared
         let delegate = PickerApp()
         application.delegate = delegate
