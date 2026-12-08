@@ -206,6 +206,11 @@ pub fn problems(english: &str, translation: &str, tag: &str) -> Vec<String> {
         for variable in facts.variables.difference(&source.variables) {
             found.push(format!("{id}: English has no ${variable}"));
         }
+        // A dropped name or title loses what the sentence is about, and a
+        // phrase or summary macOS keys by its variables no longer matches.
+        for variable in source.variables.difference(&facts.variables) {
+            found.push(format!("{id}: ${variable} is missing"));
+        }
         for reference in &facts.references {
             if !english.contains_key(reference) {
                 found.push(format!("{id}: refers to {reference}, which English lacks"));
@@ -234,6 +239,7 @@ kept = { $count ->
 open = Open { -brand }
     .app = Choose a library.
     .cli = See: ibis --help
+quit = Quit { $name }
 ";
 
     #[test]
@@ -268,6 +274,7 @@ kept = { $count ->
 open = Öffnen { -name }
     .cli = Siehe: ibis --help
 extra = Nicht in Englisch
+quit = Beenden
 ";
         assert_eq!(
             problems(ENGLISH, german, "de"),
@@ -277,6 +284,7 @@ extra = Nicht in Englisch
                 "open: .cli is English's alone",
                 "open: .app is missing",
                 "open: refers to -name, which English lacks",
+                "quit: $name is missing",
             ]
         );
         let russian = "kept = { $count ->\n    [one] Один.\n   *[other] { $count }.\n}\n";
