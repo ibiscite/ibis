@@ -10,6 +10,12 @@ point of [0073](0073-milestones-and-zotero-documents.md) and amends
 per language, citations keep their own language, and logical layout with
 isolated mixed-direction text.
 
+**Amended** the same day, when the maintainer left both open choices to
+research: the Mac follows macOS's per-app language (point 5), and Weblate is
+the translation tool once reviewers come (point 11). The order stays as
+below: foundations, right to left on every platform, the Arabic pilot, then
+the other languages.
+
 ## The decision
 
 1. **English is beneath every language.** A language is a chain of Fluent
@@ -50,9 +56,14 @@ isolated mixed-direction text.
    tags with likely subtags (`fluent-langneg`), not just the first subtag. A
    `zh-TW` or `zh-Hant` system does not get Simplified Chinese, and `pt-PT`
    gets `pt-BR` only when nothing closer exists. Tests pin these cases. The
-   engine's negotiation is the only one. Settings can override the system,
-   and the change applies the next time Ibis opens. Shells take the language
-   from the engine. A table read before the engine starts uses the same
+   engine's negotiation is the only one. On the Mac, the language follows
+   macOS: the system's languages and the per-app language in System
+   Settings, under Language & Region, Applications. The Mac's Settings row
+   opens that page. macOS then words Shortcuts, Spotlight and Siri in the
+   same language as Ibis's windows, which no setting inside Ibis can do.
+   Windows and Linux have no per-app language, so their Settings row chooses
+   it, and the change applies the next time Ibis opens. Shells take the
+   language from the engine. A table read before the engine starts uses the same
    generated negotiation and the saved preference, so it cannot disagree with
    the engine.
 6. **No shell builds a sentence around a number.** Words that select on a
@@ -97,7 +108,10 @@ isolated mixed-direction text.
     pane in the interface language saved in Settings.
 11. **Translation tools come later.** The files stay plain Fluent in the
     repository. A hosted tool can come when reviewers do, if it keeps
-    Fluent's selectors and plurals intact.
+    Fluent's selectors and plurals intact. That tool is Weblate's Libre
+    plan: it is free for public projects under a libre licence, reads
+    Fluent with syntax checks, and is open source, so it can be self-hosted
+    if the plan ends.
 
 ## First languages
 
