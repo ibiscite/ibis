@@ -178,7 +178,7 @@ contract with `node scripts/gen.mjs --native` after changing picker methods.
 
 ## Install Ibis
 
-The [Nightly downloads](https://github.com/ibiscite/ibis/releases/tag/nightly)
+The [Nightly downloads](https://github.com/ibiscite/ibis/releases?q=nightly-&expanded=true)
 for Apple silicon install the native app. The disk image contains
 Ibis.app (`com.ibiscite.ibis.native`), for macOS 26 and later. Nightly and
 numbered builds are the same app with the same bundle ID and settings profile;

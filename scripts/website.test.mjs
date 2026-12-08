@@ -56,6 +56,12 @@ test("public build has four canonical routes, local assets, safe headers and no 
       assert.match(headers, new RegExp(`^/${path.replaceAll(".", "\\.")}\\n  Content-Type: text/markdown; charset=utf-8$`, "m"));
     }
     assert.match(headers, /^\/llms\.txt\n  Content-Type: text\/plain; charset=utf-8$/m);
+    // The Mac Nightly reads its update feed through this site.
+    const plist = await readFile(new URL("../native/macos/NightlyUpdate.plist", import.meta.url), "utf8");
+    const feed = new URL(/<key>SUFeedURL<\/key>\s*<string>([^<]+)<\/string>/.exec(plist)[1]);
+    assert.equal(feed.origin, "https://ibiscite.org");
+    assert.equal(await readFile(join(dir, "_redirects"), "utf8"),
+      `${feed.pathname} https://raw.githubusercontent.com/ibiscite/ibis/updates/nightly/appcast-arm64.xml 302\n`);
     const original = "# Set up Ibis for your assistant\n\n" +
       (await readFile(new URL("../GUIDE.md", import.meta.url), "utf8")).split("\n## Connect assistants\n")[1].trimStart();
     const guide = await readFile(join(dir, "setup"), "utf8");
@@ -82,7 +88,7 @@ test("public build has four canonical routes, local assets, safe headers and no 
     }
     assert.match(await readFile(join(dir, "404.html"), "utf8"), /noindex/);
     assert.equal(await readFile(join(dir, "tokens.css"), "utf8"), await readFile(new URL("../website/shared/tokens.css", import.meta.url), "utf8"));
-    assert.deepEqual((await readdir(dir)).sort(), ["404.html", "LICENSE-phosphor", "_headers", "arrow-up-right.svg", "assets", "cli", "demo-model.mjs", "demo.css", "demo.js", "features", "get", "icon-art.js", "icon.css", "index.html", "keys.js", "llms.txt", "picker-tokens.css", "platform.js", "robots.txt", "setup", "setup.md", "site.js", "sitemap.xml", "style.css", "tokens.css"]);
+    assert.deepEqual((await readdir(dir)).sort(), ["404.html", "LICENSE-phosphor", "_headers", "_redirects", "arrow-up-right.svg", "assets", "cli", "demo-model.mjs", "demo.css", "demo.js", "features", "get", "icon-art.js", "icon.css", "index.html", "keys.js", "llms.txt", "picker-tokens.css", "platform.js", "robots.txt", "setup", "setup.md", "site.js", "sitemap.xml", "style.css", "tokens.css"]);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
