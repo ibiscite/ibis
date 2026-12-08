@@ -13,7 +13,12 @@ if (!folder) {
   process.exit(2);
 }
 mkdirSync(folder, { recursive: true });
-for (const name of ["main.js", "manifest.json", "styles.css", "README.md", "LICENSE"]) copyFileSync(join(plugin, name), join(folder, name));
+for (const name of ["main.js", "manifest.json", "styles.css", "LICENSE"]) copyFileSync(join(plugin, name), join(folder, name));
+const readme = readFileSync(join(plugin, "README.md"), "utf8");
+const source =
+  "\n## Source\n\nThis repository is published from [plugins/obsidian](https://github.com/ibiscite/ibis/tree/main/plugins/obsidian)\n" +
+  "in the Ibis repository. Please open issues and pull requests there.\n";
+writeFileSync(join(folder, "README.md"), readme + source);
 
 // Obsidian picks the newest release an older app can run from versions.json.
 const manifest = JSON.parse(readFileSync(join(plugin, "manifest.json"), "utf8"));
