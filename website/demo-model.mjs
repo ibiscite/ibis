@@ -1,9 +1,9 @@
-// The website demo's three invented references.
+// The website demo's three well-known works.
 // The website never reads a person's library or clipboard.
 export const references = [
-  { key: "vale2024lanterns", kind: "article", authors: "Vale", year: 2024, title: "Lantern gardens and the rhythm of imaginary cities", where: "Journal of Invented Landscapes" },
-  { key: "fen2023clouds", kind: "book", authors: "Fen", year: 2023, title: "A field guide to clockwork clouds", where: "Imaginary Orchard Press" },
-  { key: "reed2025maps", kind: "article", authors: "Reed, Vale", year: 2025, title: "Mapping the quiet islands of an invented sea", where: "Review of Fictional Cartography" },
+  { key: "watson1953molecular", kind: "article", authors: "Watson, Crick", year: 1953, title: "Molecular Structure of Nucleic Acids: A Structure for Deoxyribose Nucleic Acid", where: "Nature" },
+  { key: "darwin1859origin", kind: "book", authors: "Darwin", year: 1859, title: "On the Origin of Species by Means of Natural Selection", where: "John Murray" },
+  { key: "vaswani2017attention", kind: "article", authors: "Vaswani et al.", year: 2017, title: "Attention Is All You Need", where: "Advances in Neural Information Processing Systems" },
 ];
 export const formats = { pandoc: "Pandoc", autocite: "\\autocite", parencite: "\\parencite", textcite: "\\textcite", cite: "\\cite", typst: "Typst", keys: "Keys only" };
 
