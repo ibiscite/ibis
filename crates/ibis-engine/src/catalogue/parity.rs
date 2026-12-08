@@ -17,7 +17,7 @@ const CATEGORIES: [&str; 6] = ["zero", "one", "two", "few", "many", "other"];
 pub const OWN_NAME: &str = "language-name-";
 
 /// Attributes only English carries: what to do at a terminal or as an agent.
-const ENGLISH_ONLY: [&str; 4] = ["cli", "agent", "cli-form", "cli-options"];
+pub(crate) const ENGLISH_ONLY: [&str; 4] = ["cli", "agent", "cli-form", "cli-options"];
 
 #[derive(Default)]
 struct Facts {

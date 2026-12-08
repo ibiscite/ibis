@@ -101,8 +101,15 @@ links to, on this computer, with nothing sent anywhere.
 **Ibis: Open reference note** opens one note for each reference, named by its
 citation key: the key under the cursor, or one you search for, in the folder you choose (`References` unless you change it).
 The first time, Ibis makes it from your template or its own: title, authors,
-year, DOI and abstract. It never changes a note that is already there. The
-panel's **note** link opens the same note.
+year, type, journal or publisher, DOI, the day it was added, and the abstract.
+It never changes a note that is already there. The panel's **note** link opens
+the same note.
+
+The properties are typed, so [Bases](https://help.obsidian.md/bases) can sort
+and filter them: authors are a list, the year a number and the day added a
+date. **Ibis: Open references base** makes a base in the same folder that
+lists your reference notes, newest first, with a second view grouped by type.
+Change it as you like; Ibis makes it only once.
 
 With a reference note open, the panel also lists the notes that cite it, as
 Backlinks lists the notes that link to one. Any note whose `citekey` property
@@ -146,10 +153,11 @@ Settings › Community plugins.
   **Show citations in the style** turns that off.
 - **Reference notes › Folder** and **Template:** where reference
   notes go, and a note in the vault to start them from. The template may use
-  `{{citekey}}`, `{{title}}`, `{{authors}}`, `{{year}}`, `{{container}}`,
-  `{{publisher}}`, `{{doi}}`, `{{url}}`, `{{abstract}}`, `{{type}}` and
-  `{{date}}`. In its front matter each value is written quoted, so write
-  `title: {{title}}`.
+  `{{citekey}}`, `{{title}}`, `{{authors}}`, `{{year}}`, `{{venue}}`,
+  `{{container}}`, `{{publisher}}`, `{{doi}}`, `{{url}}`, `{{abstract}}`,
+  `{{type}}` and `{{date}}`. In its front matter each value is written as a
+  typed YAML value, so write `title: {{title}}`. **References base** opens
+  the base of reference notes.
 - **ibis command:** the command's full path. Empty uses the Ibis app's own
   on a Mac, then finds it on PATH or where Ibis (`~/.local/bin`) and Homebrew
   put it, since Obsidian opened from the Dock does not see a terminal's PATH.
@@ -205,7 +213,7 @@ typing, and stops it when Obsidian closes or the plugin is turned off. It
 answers searches, hover cards and the panel, which it reads from the note's
 text in the editor. It starts `ibis cite` to insert, and `ibis search` only to
 explain a search that failed. It reads no library file itself, writes only
-the reference notes you open, and opens no network connection.
+the reference notes and the base you open, and opens no network connection.
 
 The plugin sends each chosen item's ID, full `expected_cite` fingerprint, and
 any page and signal in the JSON for `ibis cite --request --for-app ID`. Omit
