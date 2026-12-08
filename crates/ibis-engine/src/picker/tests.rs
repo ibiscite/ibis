@@ -120,8 +120,8 @@ fn screen_text_searches_like_typing_and_empty_text_preserves_the_search() {
         .iter()
         .find(|action| action.id == PickerActionId::SearchFromScreen);
     match crate::SYSTEM {
-        System::Macos => assert_eq!(action.unwrap().keys, ["Shift+Command+s"]),
-        System::Windows => assert_eq!(action.unwrap().keys, ["Control+Shift+s"]),
+        System::Macos => assert_eq!(crate::keys::written(&action.unwrap().keys), ["Shift+Command+s"]),
+        System::Windows => assert_eq!(crate::keys::written(&action.unwrap().keys), ["Control+Shift+s"]),
         _ => assert!(action.is_none()),
     }
 }
@@ -867,7 +867,10 @@ fn redo_repeats_the_last_citation_edit_and_a_new_edit_replaces_it() {
         .find(|action| action.id == PickerActionId::Redo)
         .unwrap();
     assert!(action.enabled);
-    assert_eq!(action.keys, crate::keys::defaults(PickerActionId::Redo, crate::SYSTEM));
+    assert_eq!(
+        crate::keys::written(&action.keys),
+        crate::keys::defaults(PickerActionId::Redo, crate::SYSTEM)
+    );
     let redone = act(&mut picker, &engine, json!({"intent":"redo"}));
     assert!(redone.can_undo && !redone.can_redo);
     assert_eq!(redone.citation[0].note.as_deref(), Some("p. 12"));
@@ -1241,7 +1244,7 @@ fn every_action_carries_this_systems_keys_and_a_custom_key_comes_first() {
     let mut picker = session(&engine, "apa");
     let keys = |state: &PickerState, id| {
         let action = state.screen.actions.iter().find(|action| action.id == id).unwrap();
-        action.keys.clone()
+        crate::keys::written(&action.keys)
     };
     let defaults = |id| -> Vec<String> {
         crate::keys::defaults(id, crate::SYSTEM)
@@ -1280,7 +1283,7 @@ fn the_footer_takes_the_keyboard_only_while_it_is_shown() {
             .find(|action| action.id == PickerActionId::FocusFooter)
             .unwrap();
         assert_eq!(action.label, "Focus Picker Footer");
-        assert_eq!(action.keys, ["Shift+Tab"]);
+        assert_eq!(crate::keys::written(&action.keys), ["Shift+Tab"]);
         action.enabled
     };
     let (_dir, engine) = two_books();
@@ -1924,7 +1927,7 @@ fn palette_opens_from_the_key_and_the_optional_prefix() {
             .screen
             .keys
             .iter()
-            .any(|row| row.keys.iter().any(|key| key.ends_with("+/")))
+            .any(|row| row.keys.iter().any(|key| key.key == "/"))
     );
     let closed = act(&mut picker, &engine, json!({"intent":"close-palette"}));
     assert_eq!(closed.query, result.query);

@@ -1579,6 +1579,13 @@ struct ItemRef: Codable, Hashable, Sendable {
     let library: LibraryId
 }
 
+enum KeyModifier: String, Codable, Hashable, Sendable {
+    case control = "control"
+    case alt = "alt"
+    case shift = "shift"
+    case command = "command"
+}
+
 enum KeyPattern: String, Codable, Hashable, Sendable {
     case authorYearWord = "author-year-word"
     case authorYearTitle = "author-year-title"
@@ -1700,7 +1707,7 @@ struct PickerAction: Codable, Hashable, Sendable {
     let enabled: Bool
     let group: String?
     let id: PickerActionId
-    let keys: [String]
+    let keys: [PickerKeyChord]
     let label: String
     let refusal: PickerStatus?
 }
@@ -2384,8 +2391,13 @@ enum PickerIntent: Encodable, Hashable, Sendable {
 
 struct PickerKey: Codable, Hashable, Sendable {
     let group: String?
-    let keys: [String]
+    let keys: [PickerKeyChord]
     let label: String
+}
+
+struct PickerKeyChord: Codable, Hashable, Sendable {
+    let key: String
+    let modifiers: [KeyModifier]
 }
 
 struct PickerLibrary: Codable, Hashable, Sendable {
@@ -4002,7 +4014,7 @@ struct SettingsHit: Codable, Hashable, Sendable {
 struct SettingsKey: Codable, Hashable, Sendable {
     let command: PickerActionId
     let custom: Bool
-    let keys: [String]
+    let keys: [PickerKeyChord]
 }
 
 struct SettingsLibrary: Codable, Hashable, Sendable {

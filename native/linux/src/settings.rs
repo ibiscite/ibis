@@ -350,12 +350,12 @@ impl Settings {
                         }
                     ) {
                         let redo = PickerActionId::Redo;
-                        let keys = ibis_engine::keys::defaults(redo, System::Linux);
+                        let keys = ibis_engine::keys::default_chords(redo, System::Linux);
                         if !keys.is_empty() {
                             let row = adw::ActionRow::builder()
                                 .title(word(ibis_engine::keys::label_id(redo)))
                                 .build();
-                            for binding in keys.iter().filter_map(|key| crate::keys::accelerator(key)) {
+                            for binding in keys.iter().filter_map(crate::keys::accelerator) {
                                 // A fixed key reads as text, as GTK writes keys in menus.
                                 let shown = gtk::accelerator_parse(&binding)
                                     .map(|(key, modifiers)| gtk::accelerator_get_label(key, modifiers).to_string())
@@ -1022,7 +1022,7 @@ impl KeyRows {
             row.shown.replace(
                 saved
                     .and_then(|key| key.keys.first())
-                    .map_or_else(|| word("shortcuts-not-assigned"), |key| crate::keys::shown(key)),
+                    .map_or_else(|| word("shortcuts-not-assigned"), crate::keys::shown),
             );
             row.reset.set_visible(saved.is_some_and(|key| key.custom));
             let refusal = state

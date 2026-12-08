@@ -624,7 +624,7 @@ mod tests {
                 .unwrap()
                 .keys
                 .iter()
-                .any(|key| key == "Return")
+                .any(|key| key.key == "Return" && key.modifiers.is_empty())
         );
         let (reply, id) = turn("picker-act.palette", 1);
         let cleared: PickerState = decode(reply, id).unwrap();

@@ -59,16 +59,15 @@ private struct PickerKeyHint: ViewModifier {
     }
 }
 
-/// The shell translates an engine binding into AppKit's key equivalent.
+/// The shell translates an engine key chord into AppKit's key equivalent.
 struct PickerActionKey {
     let key: String
     let modifiers: NSEvent.ModifierFlags
     private let label: String
 
-    init?(_ binding: String?) {
-        guard let binding else { return nil }
-        var parts = binding.split(separator: "+")
-        guard let name = parts.popLast() else { return nil }
+    init?(_ chord: PickerKeyChord?) {
+        guard let chord else { return nil }
+        let name = chord.key
         let equivalent = switch name {
         case "Tab": ("\t", "⇥")
         case "Return": ("\r", "↩")
@@ -84,7 +83,7 @@ struct PickerActionKey {
         case "End": ("\u{f72b}", "↘")
         case "PageUp": ("\u{f72c}", "⇞")
         case "PageDown": ("\u{f72d}", "⇟")
-        default: (String(name), name.uppercased())
+        default: (name, name.uppercased())
         }
         if name.first == "F", let number = UInt32(name.dropFirst()), (1...24).contains(number),
            let scalar = UnicodeScalar(UInt32(NSF1FunctionKey) + number - 1) {
@@ -93,13 +92,12 @@ struct PickerActionKey {
             key = equivalent.0
         }
         label = equivalent.1
-        modifiers = parts.reduce(into: []) { flags, part in
-            switch part {
-            case "Control": flags.insert(.control)
-            case "Option", "Alt": flags.insert(.option)
-            case "Shift": flags.insert(.shift)
-            case "Command": flags.insert(.command)
-            default: break
+        modifiers = chord.modifiers.reduce(into: []) { flags, modifier in
+            switch modifier {
+            case .control: flags.insert(.control)
+            case .alt: flags.insert(.option)
+            case .shift: flags.insert(.shift)
+            case .command: flags.insert(.command)
             }
         }
     }
@@ -115,7 +113,23 @@ struct PickerActionKey {
             return pressed == [.command] || pressed == [.command, .shift]
         }
         let normalized = character == "\u{19}" ? "\t" : character
-        return key == normalized && modifiers == pressed
+        guard key == normalized else { return false }
+        // The engine leaves Shift out of a symbol key, as the symbol already says
+        // whether Shift typed it: Control and Shift and = arrive as Control and +.
+        return isSymbol ? modifiers.subtracting(.shift) == pressed.subtracting(.shift) : modifiers == pressed
+    }
+
+    private var isSymbol: Bool {
+        guard key.count == 1, let scalar = key.unicodeScalars.first else { return false }
+        return (0x21...0x7e).contains(scalar.value) && !CharacterSet.alphanumerics.contains(scalar)
+    }
+}
+
+extension PickerKeyChord {
+    /// The engine's words for the chord, such as `Control++`, for VoiceOver to read.
+    var words: String {
+        let names: [KeyModifier: String] = [.control: "Control", .alt: "Alt", .shift: "Shift", .command: "Command"]
+        return (modifiers.compactMap { names[$0] } + [key]).joined(separator: "+")
     }
 }
 

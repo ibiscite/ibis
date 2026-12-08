@@ -5,9 +5,9 @@ using Windows.UI.Core;
 namespace IbisPicker;
 
 /// <summary>
-/// Picker keys in the engine's grammar (<c>Control+Shift+c</c>), as Windows
-/// reads and shows them. The engine owns which keys a command has and which
-/// it refuses; this only names the key that was pressed.
+/// Picker keys as Windows reads and shows them. The engine owns which keys a
+/// command has and which it refuses, and sends each as a chord; this only
+/// names the key that was pressed, in the engine's grammar (<c>Control+Shift+c</c>).
 /// </summary>
 internal static class PickerKeys
 {
@@ -37,17 +37,18 @@ internal static class PickerKeys
     }
 
     /// <summary>A key as Windows writes it, such as Ctrl+Shift+C.</summary>
-    internal static string Shown(string binding)
+    internal static string Shown(PickerKeyChord chord)
     {
-        var (modifiers, key) = Split(binding);
-        var parts = modifiers.Split('+', StringSplitOptions.RemoveEmptyEntries)
+        var parts = chord.Modifiers
             .Select(modifier => modifier switch
             {
-                "Control" => "Ctrl",
-                "Command" => "Win",
-                _ => modifier,
+                KeyModifier.Control => "Ctrl",
+                KeyModifier.Alt => "Alt",
+                KeyModifier.Shift => "Shift",
+                _ => "Win",
             })
             .ToList();
+        string key = chord.Key;
         parts.Add(key switch
         {
             "Return" => "Enter",
@@ -60,6 +61,20 @@ internal static class PickerKeys
         });
         return string.Join('+', parts);
     }
+
+    /// <summary>A chord in the engine's grammar, as <see cref="Pressed"/> writes a key, so the two compare.</summary>
+    internal static string Written(PickerKeyChord chord) =>
+        string.Join('+', chord.Modifiers.Select(modifier => modifier switch
+        {
+            KeyModifier.Control => "Control",
+            KeyModifier.Alt => "Alt",
+            KeyModifier.Shift => "Shift",
+            _ => "Command",
+        }).Append(chord.Key));
+
+    /// <summary>Whether a pressed key, in the engine's grammar, is one of these chords.</summary>
+    internal static bool Has(IEnumerable<PickerKeyChord>? keys, string pressed, StringComparison comparison = StringComparison.Ordinal) =>
+        keys?.Any(key => string.Equals(Written(key), pressed, comparison)) == true;
 
     /// <summary>A command's primary key as Windows writes it, or null when it has none.</summary>
     internal static string? Shown(PickerAction? action) =>
@@ -128,17 +143,6 @@ internal static class PickerKeys
     /// <summary>One printable ASCII character that is neither a letter nor a digit, as the engine reads punctuation.</summary>
     private static bool IsSymbol(string name) =>
         name.Length == 1 && name[0] is > ' ' and <= '~' && !char.IsAsciiLetterOrDigit(name[0]);
-
-    /// <summary>The modifiers and the key of a binding; <c>Control++</c> is Control and the plus key.</summary>
-    private static (string Modifiers, string Key) Split(string binding)
-    {
-        if (binding == "+")
-            return ("", "+");
-        if (binding.EndsWith("++", StringComparison.Ordinal))
-            return (binding[..^2], "+");
-        int at = binding.LastIndexOf('+');
-        return at < 0 ? ("", binding) : (binding[..at], binding[(at + 1)..]);
-    }
 
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern nint GetKeyboardLayout(uint thread);

@@ -2845,7 +2845,7 @@ impl Picker {
             action(&state.screen, PickerActionId::Copy)
                 .into_iter()
                 .flat_map(|copy| &copy.keys)
-                .filter_map(|key| Binding::parse(key))
+                .map(Binding::from)
                 .collect(),
         );
         self.action_keys.replace(
@@ -2866,7 +2866,7 @@ impl Picker {
             .filter_map(|id| {
                 action(&state.screen, id)
                     .filter(|action| action.enabled)
-                    .map(|action| (id, action.keys.iter().filter_map(|key| Binding::parse(key)).collect()))
+                    .map(|action| (id, action.keys.iter().map(Binding::from).collect()))
             })
             .collect(),
         );
@@ -2874,7 +2874,7 @@ impl Picker {
             action(&state.screen, PickerActionId::Deliver)
                 .into_iter()
                 .flat_map(|deliver| &deliver.keys)
-                .filter_map(|key| Binding::parse(key))
+                .map(Binding::from)
                 .collect(),
         );
         self.show_online_actions(&state);
@@ -3076,7 +3076,7 @@ impl Picker {
         if let Some(app) = gio::Application::default().and_downcast::<gtk::Application>() {
             for (id, name) in keys::ACTIONS {
                 let accels: Vec<String> = action(&state.screen, id)
-                    .map(|action| action.keys.iter().filter_map(|key| keys::accelerator(key)).collect())
+                    .map(|action| action.keys.iter().filter_map(keys::accelerator).collect())
                     .unwrap_or_default();
                 let accels: Vec<&str> = accels.iter().map(String::as_str).collect();
                 app.set_accels_for_action(name, &accels);
@@ -3138,7 +3138,7 @@ impl Picker {
                 let accelerators: Vec<String> = actions
                     .iter()
                     .find(|action| action.id == *command)
-                    .map(|action| action.keys.iter().filter_map(|key| keys::accelerator(key)).collect())
+                    .map(|action| action.keys.iter().filter_map(keys::accelerator).collect())
                     .unwrap_or_default();
                 if accelerators.is_empty() {
                     continue;
@@ -3343,7 +3343,7 @@ impl Picker {
                 }
                 group = action.group.clone();
             }
-            let key = action.keys.first().map(|key| keys::shown(key));
+            let key = action.keys.first().map(keys::shown);
             let button = menu_item_with_key(&action.label, key.as_deref());
             let command = action.id;
             button.connect_clicked(glib::clone!(
@@ -4061,10 +4061,10 @@ fn section_header(kind: PickerSectionKind, palette: bool) -> gtk::Label {
 
 fn make_row(row: &Row, palette: bool, added: bool, note: Option<&str>) -> gtk::ListBoxRow {
     let byline = row.bylines.first().map_or("", String::as_str);
-    let byline = if palette && Binding::parse(byline).is_some() {
-        keys::shown(byline)
-    } else {
-        byline.to_owned()
+    // A palette row's byline is its command's key in the engine's words.
+    let byline = match Binding::parse(byline).filter(|_| palette) {
+        Some(key) => keys::shown(&key.chord()),
+        None => byline.to_owned(),
     };
     let date = row_date(row);
     // Every result row keeps one height, as on the Mac: the title stays on one line.

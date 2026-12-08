@@ -72,7 +72,7 @@ public sealed partial class PickerWindow
     private bool ShortcutRegistered => openingBinding is not null;
 
     /// <summary>The registered opening shortcut as Windows writes it, such as Ctrl+Shift+Y.</summary>
-    internal string? OpeningLabel => openingBinding is { } binding ? PickerKeys.Shown(binding) : null;
+    internal string? OpeningLabel => openingBinding is { } binding ? OpeningShortcut.Shown(binding) : null;
 
     /// <summary>Registers the saved shortcut, keeping the one in use when Windows refuses it.</summary>
     private void UseOpeningShortcut(string binding)
