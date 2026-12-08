@@ -2894,6 +2894,12 @@ internal static partial class SettingsDeclaration {
             ["windowInboxEmpty"] = "Review added references in Ibis Settings on Mac.",
             ["windowShare"] = "Share",
             ["windowShareEmpty"] = "Build a pack of references, a .bib file and PDFs to share.",
+            ["pickerWindow"] = "Ibis Picker",
+            ["settingsWindow"] = "Ibis Settings",
+            ["searchResults"] = "Search results",
+            ["formatLabel"] = "Citation format",
+            ["actionsTitle"] = "Commands",
+            ["editCopy"] = "Copy",
         },
     };
 }
