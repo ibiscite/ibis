@@ -232,15 +232,7 @@ impl<'s> Connection<'s> {
             ),
         ]);
         std::fs::write(&library, serde_json::to_vec(&records).unwrap()).unwrap();
-        let services = connection::Services {
-            engine: &engine,
-            settings: &owner,
-            histories: &shared.histories,
-            problems: &shared.problems,
-            checks: &shared.checks,
-        };
-        let access = connection::Access::Private { paste: false };
-        let inner = connection::Connection::new(services, access, dir.path().join("settings.json")).unwrap();
+        let inner = Self::connect(shared, &dir);
         Self {
             recents: dir.path().join("recents.json"),
             _dir: dir,
@@ -249,6 +241,24 @@ impl<'s> Connection<'s> {
             deliveries: 0,
             delivered: 0,
         }
+    }
+
+    fn connect(shared: &'s Shared, dir: &tempfile::TempDir) -> connection::Connection<'s> {
+        let services = connection::Services {
+            engine: &engine,
+            settings: &owner,
+            histories: &shared.histories,
+            problems: &shared.problems,
+            checks: &shared.checks,
+        };
+        let access = connection::Access::Private { paste: false };
+        connection::Connection::new(services, access, dir.path().join("settings.json")).unwrap()
+    }
+
+    /// A new connection over the same settings file, as after Ibis restarts:
+    /// only what was saved is remembered.
+    fn relaunch(&mut self, shared: &'s Shared) {
+        self.inner = Self::connect(shared, &self._dir);
     }
 
     fn call<T: DeserializeOwned>(&mut self, method: ShellMethod, params: Value) -> Result<T, ShellError> {
@@ -701,4 +711,72 @@ fn start_over_withdraws_the_ticket_shown_before() {
     }
     assert!(model.older(1).preview.is_some());
     assert_eq!((model.connection.deliveries, model.connection.delivered), (1, 0));
+}
+
+/// A restart or crash report is answered for that update or crash only, and
+/// the answer is saved: after a relaunch the same one stays answered, and the
+/// next update's or crash's is offered again.
+#[test]
+fn an_answered_restart_or_crash_report_returns_only_for_the_next_one() {
+    let shared = Shared::default();
+    let mut connection = Connection::new(&shared);
+    // An offer waits one opening after it is answered, and a day's tip
+    // outranks it before anything is typed.
+    let reopen = |connection: &mut Connection| {
+        connection.open(false);
+        connection.open(false);
+        connection.act(PickerIntent::Type { query: "vale".into() }).unwrap();
+    };
+    let offered = |connection: &mut Connection, offers: Vec<NoticePrompt>, crash_report: Option<u64>| {
+        let context = PickerIntent::NoticeContext {
+            offers,
+            completed_deliveries: 0,
+            crash_report,
+        };
+        connection
+            .act(context)
+            .unwrap()
+            .screen
+            .notice
+            .filter(|notice| notice.prompt.is_some())
+    };
+    let answer = |connection: &mut Connection, notice: PickerNotice, feedback: NoticeFeedback| {
+        let feedback = PickerIntent::NoticeFeedback {
+            opening: notice.opening,
+            prompt: notice.prompt.unwrap(),
+            feedback,
+        };
+        connection.act(feedback).unwrap();
+    };
+    let (first_crash, next_crash) = (1_700_000_000, 1_700_000_060);
+
+    reopen(&mut connection);
+    let crash = offered(&mut connection, Vec::new(), Some(first_crash)).unwrap();
+    assert_eq!(crash.prompt, Some(NoticePrompt::CrashReport));
+    answer(&mut connection, crash, NoticeFeedback::Dismissed);
+
+    // Relaunched with the same report still on disk: it stays answered.
+    connection.relaunch(&shared);
+    reopen(&mut connection);
+    assert!(offered(&mut connection, Vec::new(), Some(first_crash)).is_none());
+    // Ibis crashed again: the next report is offered under the same prompt.
+    let crash = offered(&mut connection, Vec::new(), Some(next_crash)).unwrap();
+    assert_eq!(crash.prompt, Some(NoticePrompt::CrashReport));
+    answer(&mut connection, crash, NoticeFeedback::Answered);
+
+    connection.relaunch(&shared);
+    reopen(&mut connection);
+    let restart = offered(&mut connection, vec![NoticePrompt::RestartToUpdate], Some(next_crash)).unwrap();
+    assert_eq!(restart.prompt, Some(NoticePrompt::RestartToUpdate));
+    answer(&mut connection, restart, NoticeFeedback::Dismissed);
+
+    // Restarted into the update: no restart is offered, and that is saved.
+    connection.relaunch(&shared);
+    reopen(&mut connection);
+    assert!(offered(&mut connection, Vec::new(), None).is_none());
+    // The next update offers a restart again after the next launch.
+    connection.relaunch(&shared);
+    reopen(&mut connection);
+    let restart = offered(&mut connection, vec![NoticePrompt::RestartToUpdate], None).unwrap();
+    assert_eq!(restart.prompt, Some(NoticePrompt::RestartToUpdate));
 }

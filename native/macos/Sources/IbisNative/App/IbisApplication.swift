@@ -102,7 +102,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         store.performNoticeOffer = { [weak self] prompt in
             switch prompt {
             case .restartToUpdate: self?.restartFromNotice()
-            case .crashReport: self?.copyCrashReport()
             default: break
             }
         }
@@ -352,17 +351,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             updates.start()
             WordPane.shared.start(binary: engineBinary)
             editorRequests.start()
-            store.offerCrashReport(CrashReports.fresh())
+            store.offerCrashReport(CrashReports.latest())
         }
-    }
-
-    /// Copy Report in the picker's notice: the report goes on the clipboard, and
-    /// the picker offers it no more.
-    private func copyCrashReport() {
-        guard let report = store.crashReport else { return }
-        store.offerCrashReport(nil)
-        guard let text = CrashReports.text(of: report) else { return }
-        _ = withUtf8(text) { ibis_native_copy_text($0) }
     }
 
     /// The menus follow the updater, and a staged update offers one picker notice.

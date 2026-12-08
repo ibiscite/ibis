@@ -261,6 +261,10 @@ pub struct NoticeMemory {
     /// The day (counted from 1970) and the catalogue tip chosen for it.
     #[serde(skip_serializing_if = "Option::is_none")]
     daily_tip: Option<(u32, NoticePrompt)>,
+    /// The newest crash report answered or dismissed, by when it was written
+    /// (seconds since 1970). Only a report written later is offered.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    crash_report_answered: Option<u64>,
 }
 
 fn prompt_id(prompt: NoticePrompt) -> String {
@@ -364,6 +368,7 @@ impl NoticeMemory {
             && self.openings == 0
             && self.tips_shown.is_empty()
             && self.daily_tip.is_none()
+            && self.crash_report_answered.is_none()
     }
 
     /// At most one catalogue tip a day: the day's choice stays until it is
@@ -397,18 +402,22 @@ pub fn today(now: std::time::SystemTime) -> u32 {
 }
 
 impl NoticeMemory {
-    /// A restart is answered for one update only, and a crash report for one
-    /// crash. Once the app stops offering one, the next update or crash may
-    /// offer it again. True when this forgets an answer, so the caller saves it.
-    pub fn offered(&mut self, offers: &[NoticePrompt]) -> bool {
-        let mut forgot = false;
-        for prompt in [NoticePrompt::RestartToUpdate, NoticePrompt::CrashReport] {
-            forgot |= !offers.contains(&prompt) && self.retired.remove(&prompt_id(prompt));
+    /// A restart is answered for one update only. Once the app stops offering
+    /// one, the next update may offer it again.
+    pub fn offered(&mut self, offers: &[NoticePrompt]) {
+        if !offers.contains(&NoticePrompt::RestartToUpdate) {
+            self.retired.remove(&prompt_id(NoticePrompt::RestartToUpdate));
         }
-        forgot
     }
 
-    pub fn record(&mut self, prompt: NoticePrompt, feedback: NoticeFeedback) {
+    /// Whether the crash report written at `written` is still to be offered:
+    /// answering one report leaves the next crash's report new.
+    pub fn crash_report_is_new(&self, written: u64) -> bool {
+        self.crash_report_answered.is_none_or(|answered| written > answered)
+    }
+
+    /// `crash_report` is when the report on offer was written, if one is.
+    pub fn record(&mut self, prompt: NoticePrompt, feedback: NoticeFeedback, crash_report: Option<u64>) {
         if !is_tip(prompt) {
             self.previous_opening_offered = true;
         }
@@ -420,13 +429,18 @@ impl NoticeMemory {
                     self.retire(prompt);
                 }
             }
+        } else if prompt == NoticePrompt::CrashReport {
+            if let Some(written) = crash_report {
+                self.crash_report_answered = Some(self.crash_report_answered.map_or(written, |seen| seen.max(written)));
+            }
         } else {
             self.retire(prompt);
         }
     }
 
+    /// A crash report is answered by when it was written, never by its prompt.
     pub(crate) fn is_retired(&self, prompt: NoticePrompt) -> bool {
-        self.retired.contains(&prompt_id(prompt))
+        prompt != NoticePrompt::CrashReport && self.retired.contains(&prompt_id(prompt))
     }
 
     pub(crate) fn retire(&mut self, prompt: NoticePrompt) {
@@ -474,7 +488,7 @@ mod tests {
             Some("open at login")
         );
         assert!(!memory.previous_opening_offered);
-        memory.record(OpenAtLogin, NoticeFeedback::Shown);
+        memory.record(OpenAtLogin, NoticeFeedback::Shown, None);
         assert!(memory.previous_opening_offered);
     }
 
@@ -493,7 +507,7 @@ mod tests {
         assert_eq!(first.choose(login(), "", &memory), Some("login"));
         assert_eq!(first.choose(login(), "", &memory), Some("login"));
         assert_eq!(first.choose(restart(), "", &memory), None);
-        memory.record(OpenAtLogin, NoticeFeedback::Shown);
+        memory.record(OpenAtLogin, NoticeFeedback::Shown, None);
         let mut second = NoticeOpening::begin(&mut memory);
         assert_eq!(second.choose(restart(), "", &memory), None);
         let mut third = NoticeOpening::begin(&mut memory);
@@ -503,10 +517,11 @@ mod tests {
     #[test]
     fn a_dismissed_restart_returns_for_the_next_update() {
         let mut memory = NoticeMemory::default();
-        memory.record(RestartToUpdate, NoticeFeedback::Dismissed);
-        memory.record(OpenAtLogin, NoticeFeedback::Dismissed);
+        memory.record(RestartToUpdate, NoticeFeedback::Dismissed, None);
+        memory.record(OpenAtLogin, NoticeFeedback::Dismissed, None);
         // While the same update waits, the answer stands.
-        assert!(!memory.offered(&[RestartToUpdate, OpenAtLogin]));
+        memory.offered(&[RestartToUpdate, OpenAtLogin]);
+        assert!(memory.is_retired(RestartToUpdate));
         let restart = || NoticeCandidates {
             offers: vec![(RestartToUpdate, "restart")],
             ..Default::default()
@@ -514,8 +529,8 @@ mod tests {
         memory.previous_opening_offered = false;
         assert_eq!(NoticeOpening::begin(&mut memory).choose(restart(), "", &memory), None);
         // Ibis restarted into it: the app offers no restart, so the next update may.
-        assert!(memory.offered(&[OpenAtLogin]));
-        assert!(!memory.offered(&[]));
+        memory.offered(&[OpenAtLogin]);
+        memory.offered(&[]);
         assert_eq!(memory.retired, BTreeSet::from([prompt_id(OpenAtLogin)]));
         assert_eq!(
             NoticeOpening::begin(&mut memory).choose(restart(), "", &memory),
@@ -524,15 +539,22 @@ mod tests {
     }
 
     #[test]
-    fn a_copied_crash_report_returns_for_the_next_crash() {
+    fn an_answered_crash_report_leaves_the_next_crash_new() {
         let mut memory = NoticeMemory::default();
-        memory.record(CrashReport, NoticeFeedback::Answered);
-        // While the app still offers this crash's report, the answer stands.
-        assert!(!memory.offered(&[CrashReport]));
-        assert!(memory.is_retired(CrashReport));
-        // The app offers it no longer: the next crash may offer a report again.
-        assert!(memory.offered(&[]));
-        assert!(!memory.is_retired(CrashReport));
+        assert!(memory.crash_report_is_new(1_000));
+        memory.record(CrashReport, NoticeFeedback::Answered, Some(1_000));
+        // The answered report stays answered, and so does any older one.
+        assert!(!memory.crash_report_is_new(1_000) && !memory.crash_report_is_new(900));
+        // The next crash's report is new, whatever the app offered meanwhile.
+        memory.offered(&[]);
+        assert!(memory.crash_report_is_new(1_060));
+        memory.record(CrashReport, NoticeFeedback::Dismissed, Some(1_060));
+        assert!(!memory.crash_report_is_new(1_060));
+        // A report answered from before never moves the mark back.
+        memory.record(CrashReport, NoticeFeedback::Dismissed, Some(900));
+        assert!(!memory.crash_report_is_new(1_000));
+        // The prompt itself is never retired, so no report hides the next.
+        assert!(memory.retired.is_empty() && !memory.is_retired(CrashReport));
         assert!(!is_tip(CrashReport));
     }
 
@@ -570,7 +592,7 @@ mod tests {
         assert_eq!(memory.choose_daily_tip(101, |tip| tip != PeekTip), Some(DetailsTip));
         assert_eq!(memory.daily_tip(101), Some(DetailsTip));
         assert_eq!(memory.daily_tip(102), None);
-        memory.record(DetailsTip, NoticeFeedback::Dismissed);
+        memory.record(DetailsTip, NoticeFeedback::Dismissed, None);
         assert_eq!(memory.choose_daily_tip(101, all), None);
     }
 }
