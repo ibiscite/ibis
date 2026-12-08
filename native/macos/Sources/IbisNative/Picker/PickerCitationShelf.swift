@@ -74,6 +74,7 @@ struct PickerCitationShelf: View {
         }
         .focused(focus, equals: .citation)
         .accessibilityLabel(title)
+        // Never the shown preview: while one is pending it is the previous row's citation.
         .accessibilityValue([preview?.text, store.screen?.chosenLabel].compactMap { $0 }.joined(separator: ", "))
         .help([title, store.citationDetailsKey?.glyph].compactMap { $0 }.joined(separator: "  "))
         .contextMenu {

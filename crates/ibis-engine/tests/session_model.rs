@@ -613,6 +613,8 @@ impl<'s> Model<'s> {
             }
             Op::Preview => {
                 prop_assert!(!after.pending, "a preview the shell asked for is not pending");
+                // Pending only when a citation follows: never an empty or stale shelf.
+                prop_assert!(!before.pending || after.preview.is_some(), "a pending citation is formatted when asked for");
                 prop_assert_eq!(&after.added, &before.added, "a preview keeps the references");
                 prop_assert_eq!(after.can_undo, before.can_undo, "a preview keeps Undo");
             }
@@ -743,6 +745,11 @@ fn rows_first_leaves_only_a_changed_citation_pending() {
     let other = typed("bridges");
     assert!(other.screen.preview_pending && other.screen.preview.is_none());
     assert_eq!(other.screen.shown_preview.as_ref().unwrap().text, text);
+    // No rows, nothing to format: nothing is pending and the old citation goes.
+    for query in ["zz-no-such-reference", ""] {
+        let empty = typed(query);
+        assert!(!empty.screen.preview_pending && empty.screen.shown_preview.is_none(), "{query:?}");
+    }
 }
 
 /// Start Over discards the citation, and with it the ticket it showed.

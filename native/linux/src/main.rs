@@ -2284,7 +2284,10 @@ impl Picker {
             && editing.is_none()
         {
             self.ticket.take();
-            self.copy.set_sensitive(false);
+            // Return and Copy stay live while the pending citation is formatted: they wait for it.
+            if !matches!(turn, Turn::Edit(PickerIntent::Preview)) {
+                self.copy.set_sensitive(false);
+            }
         }
         let picker = Rc::downgrade(self);
         glib::spawn_future_local(async move {

@@ -1127,8 +1127,9 @@ final class PickerStore: ObservableObject {
 
     private func drain() async {
         // Rows come first; the citation they leave pending is asked for once
-        // nothing else is waiting. Not resent if that request fails.
+        // nothing else is waiting, and asked again once if that request fails.
         var askedForPreview = false
+        var retriedPreview = false
         var paletteEffect: (effect: PickerPaletteEffect, query: String, highlight: ItemRef?)?
         var referenceListDelivery: (copyOnly: Bool, plan: DeliveryPlan)?
         while !Task.isCancelled {
@@ -1193,6 +1194,12 @@ final class PickerStore: ObservableObject {
                 guard !Task.isCancelled else { return }
                 guard opening != nil, !isOpening else { continue }
                 if case .noticeFeedback = intent { continue }
+                // A failed preview would leave the shelf dimmed and Return waiting: ask once more.
+                if case .preview = intent, !retriedPreview, error as? DaemonError != .changed {
+                    retriedPreview = true
+                    askedForPreview = false
+                    continue
+                }
                 referenceListDelivery = nil
                 if error as? DaemonError == .changed, practicing {
                     endPractice()
@@ -1513,7 +1520,10 @@ final class PickerStore: ObservableObject {
             return
         }
         if !settled {
-            if pump == nil, !isOpening { send(.type(query: query)) }
+            // Only the citation is missing: ask for it rather than search again.
+            if pump == nil, !isOpening {
+                send(state?.query == query && screen?.previewPending == true ? .preview : .type(query: query))
+            }
             pendingReturn = PendingReturn(copyOnly: copyOnly, query: query, shown: shown,
                                           seen: state?.query == query && !isOpening ? highlight : nil, runAction: runAction)
             return
