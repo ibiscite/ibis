@@ -98,6 +98,15 @@ const WORDS = {
     "paragraphUnreadable": "Ibis could not read this paragraph’s citations.",
     "partlyRead": "The note is longer than Ibis reads at once; later citations are not listed.",
     "putCursor": "Ibis: put the cursor in a citation such as [@key, p. 4] to edit it.",
+    "quoteFromPdf": "Quote from a reference’s PDF",
+    "quoteNoPdf": "Ibis: {key} has no PDF whose text Ibis can read.",
+    "quotePage": "p. {page}",
+    "quotePageUnknown": "Ibis: this PDF does not say which printed page the quotation is on, so the citation names none. Add the page by hand.",
+    "quotePdfPage": "PDF page {page}",
+    "quotePlaceholder": "Type words from {key}’s PDF",
+    "quoteReferencePlaceholder": "Search for the reference to quote",
+    "quoteTypeWords": "Type three or more letters of the words to quote",
+    "quoted": "“{quote}”",
     "recent": "recent",
     "referenceNotes": "Reference notes",
     "remove": "Remove",
@@ -1945,11 +1954,13 @@ async function openNote(plugin, key, csl) {
 
 /** Searches, then opens the chosen reference's note. */
 class NoteModal extends SuggestModal {
-  constructor(plugin) {
+  /** `chosen` takes the reference picked; without it, its note opens. */
+  constructor(plugin, chosen = null, placeholder = word("openNotePlaceholder")) {
     super(plugin.app);
     this.plugin = plugin;
+    this.chosen = chosen;
     this.asked = 0;
-    this.setPlaceholder(word("openNotePlaceholder"));
+    this.setPlaceholder(placeholder);
     this.emptyStateText = NO_MATCHES;
   }
 
@@ -1973,8 +1984,99 @@ class NoteModal extends SuggestModal {
   }
 
   async onChooseSuggestion(item) {
+    if (this.chosen) return this.chosen(item);
     if (!item.key) return new Notice(word("noKeyToName"));
     await openNote(this.plugin, item.key, item.csl);
+  }
+}
+
+/**
+ * Quotes a reference's PDF: the reference under the cursor, or one searched
+ * for, then words typed find passages in its text. The passage chosen goes
+ * in quoted, cited with the printed page it is on.
+ */
+async function quoteFromPdf(plugin, editor) {
+  const at = editor.getCursor("to");
+  const start = async (item) => {
+    try {
+      const answer = await plugin.engine.call("attachments", { item: { by: "id", value: item.id } });
+      const pdf = answer.attachments.find((one) => one.media_type === "application/pdf" && one.text === "available");
+      if (!pdf) return new Notice(word("quoteNoPdf", { key: item.key || item.title }));
+      new QuoteModal(plugin, editor, at, item, pdf.id).open();
+    } catch (error) {
+      new Notice(error.message);
+    }
+  };
+  const cursor = editor.getCursor("from");
+  const found = keyAt(editor.getLine(cursor.line), cursor.ch);
+  if (found) {
+    try {
+      const shown = await lookUp(plugin, found.key, true);
+      if (shown) return start(reference({ item: shown }));
+    } catch {
+      // A key no library has: search for the reference instead.
+    }
+  }
+  new NoteModal(plugin, start, word("quoteReferencePlaceholder")).open();
+}
+
+class QuoteModal extends SuggestModal {
+  constructor(plugin, editor, at, item, attachment) {
+    super(plugin.app);
+    this.plugin = plugin;
+    this.editor = editor;
+    this.at = at;
+    this.item = item;
+    this.attachment = attachment;
+    this.asked = 0;
+    this.setPlaceholder(word("quotePlaceholder", { key: item.key || item.title }));
+    this.emptyStateText = word("quoteTypeWords");
+    this.modalEl?.addClass?.("ibis-picker");
+  }
+
+  async getSuggestions(query) {
+    const asked = ++this.asked;
+    if (query.trim().length < 3) {
+      this.emptyStateText = word("quoteTypeWords");
+      return [];
+    }
+    await new Promise((resolve) => window.setTimeout(resolve, PAUSE_MS));
+    if (asked !== this.asked) return [];
+    try {
+      const answer = await this.plugin.engine.call("find", { attachment: this.attachment, query });
+      if (asked !== this.asked) return [];
+      this.emptyStateText = NO_MATCHES;
+      return answer.passages;
+    } catch (error) {
+      if (asked === this.asked) this.emptyStateText = error.message;
+      return [];
+    }
+  }
+
+  renderSuggestion(passage, el) {
+    el.addClass?.("ibis-row");
+    const main = el.createDiv({ cls: "ibis-row-main" });
+    main.createDiv({ cls: "ibis-row-title", text: passage.quote });
+    main.createDiv({ cls: "ibis-row-meta ibis-quote-context", text: passage.text });
+    const page = passage.cite_page ? word("quotePage", { page: passage.cite_page }) : passage.pdf_page ? word("quotePdfPage", { page: passage.pdf_page }) : "";
+    if (page) el.createDiv({ cls: "ibis-row-side" }).createSpan({ cls: "ibis-badge", text: page });
+  }
+
+  async onChooseSuggestion(passage) {
+    try {
+      const request = { attachment: this.attachment, quote: passage.quote, expected_cite: this.item.fingerprint || null };
+      if (passage.pdf_page) request.pdf_page = passage.pdf_page;
+      const quoted = await this.plugin.engine.call("quote", request);
+      const page = quoted.cite_page;
+      const citation = await cite(this.plugin, [{ ...this.item, locator: page ? { term: "page", value: page } : undefined }]);
+      const text = `${word("quoted", { quote: quoted.quote })} ${citation}`;
+      this.editor.replaceRange(text, this.at);
+      this.editor.setCursor?.({ line: this.at.line, ch: this.at.ch + text.length });
+      if (!page) new Notice(word("quotePageUnknown"));
+      remember(this.plugin, [this.item]).catch(() => {});
+    } catch (error) {
+      new Notice(error.message);
+    }
   }
 }
 
@@ -2155,6 +2257,11 @@ class IbisPlugin extends Plugin {
       callback: () => openNoteAtCursor(this),
     });
     this.addCommand({
+      id: "quote-from-pdf",
+      name: word("quoteFromPdf"),
+      editorCallback: (editor) => quoteFromPdf(this, editor),
+    });
+    this.addCommand({
       id: "show-references",
       name: word("showReferences"),
       callback: () => this.reveal(),
@@ -2324,6 +2431,7 @@ class IbisPlugin extends Plugin {
 module.exports = IbisPlugin;
 module.exports.keyAt = keyAt;
 module.exports.identifierIn = identifierIn;
+module.exports.QuoteModal = QuoteModal;
 module.exports.onlineProblem = onlineProblem;
 module.exports.cited = cited;
 module.exports.citedSummary = citedSummary;
