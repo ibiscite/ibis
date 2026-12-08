@@ -1,6 +1,6 @@
 //! Incomplete entries must not make the CLI rescan the remaining file repeatedly.
 
-mod readiness;
+use crate::readiness;
 
 use std::process::{Command, Stdio};
 use std::time::Duration;

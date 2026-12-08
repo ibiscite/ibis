@@ -1,8 +1,7 @@
 //! `format` end to end through the engine and the real `ibis __document`
 //! child (decision 0060). Every document and reference is invented here.
 #![cfg(test)]
-#[path = "../../ibis-engine/tests/support/zotero.rs"]
-mod zotero;
+use crate::zotero_support as zotero;
 use ibis_engine::test_support::TestHome;
 use ibis_engine::{Cancellation, Engine, FormatRefusal, FormatRequest, FormatResult};
 use ibis_sources::document::Refusal;
@@ -10,8 +9,7 @@ use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 use zip::ZipArchive;
 
-#[path = "../../ibis-sources/tests/support/office.rs"]
-mod office_fixture;
+use crate::office_support as office_fixture;
 use office_fixture::{archive, docx, odt};
 
 const LIBRARY: &str = "\
