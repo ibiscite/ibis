@@ -1355,11 +1355,16 @@ function entryRuns(entry) {
   return [...(entry.margin || []), ...(entry.margin?.length ? [{ text: " " }] : []), ...entry.content];
 }
 
-/** One entry's runs as Markdown: `*italic*` and `**bold**`, the rest escaped. */
+/**
+ * One entry's runs as Markdown: `*italic*`, `**bold**` and `<sup>` or `<sub>`,
+ * the rest escaped.
+ */
 function markdown(runs) {
   return runs
     .map((run) => {
-      const text = run.text.replace(/([\\`*_[\]<>#|])/g, "\\$1");
+      let text = run.text.replace(/([\\`*_[\]<>#|])/g, "\\$1");
+      const tag = SCRIPT_TAGS[run.script];
+      if (tag && text.trim()) text = `<${tag}>${text}</${tag}>`;
       const mark = (run.bold ? "**" : "") + (run.italic ? "*" : "");
       if (!mark || !text.trim()) return text;
       // Markdown emphasis cannot start or end with a space, so the spaces stay outside.
@@ -1370,10 +1375,14 @@ function markdown(runs) {
     .trim();
 }
 
+/** The element for a raised or lowered run, as Nature's citation numbers are. */
+const SCRIPT_TAGS = { superscript: "sup", subscript: "sub" };
+
 /** Writes an entry's runs into `el` as text, never as markup. */
 function runsInto(el, runs) {
   for (const run of runs) {
     let target = el;
+    if (SCRIPT_TAGS[run.script]) target = target.createEl(SCRIPT_TAGS[run.script]);
     if (run.bold) target = target.createEl("strong");
     if (run.italic) target = target.createEl("em");
     if (target === el) el.appendText(run.text);
