@@ -171,7 +171,6 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var busy = false
     @Published var details: [SettingsDetailTarget] = []
     @Published private(set) var detailRevision = 0
-    @Published private(set) var aiConnected = false
     @Published var notice: String?
     @Published var screenGranted = false
     @Published var zoteroPresence: ZoteroPresence?
@@ -199,9 +198,7 @@ final class SettingsModel: ObservableObject {
     /// Counts saves made outside this window, so an older reply here reads again.
     private var savedElsewhere = 0
     let engine: EngineClient
-    private lazy var practiceEngine = engine.separateConnection()
     private lazy var searchEngine = engine.separateConnection()
-    private lazy var welcomeEngine = engine.separateConnection()
     private let libraries: LibrarySources
     private let pasteAccess: () -> Bool
     private let defaults: PreferenceStore
@@ -295,12 +292,6 @@ final class SettingsModel: ObservableObject {
         screenGranted = CGPreflightScreenCaptureAccess()
     }
 
-    func practiceCitation(_ query: String) async throws -> String? {
-        _ = try await practiceEngine.openPractice(.enUS)
-        try Task.checkCancellation()
-        return try await practiceEngine.practice(.type(query: query)).preview?.text
-    }
-
     func discoverLibrary() {
         guard ReviewState.requested == nil else { return }
         Task {
@@ -322,12 +313,6 @@ final class SettingsModel: ObservableObject {
     }
 
     func refreshDetails() { detailRevision += 1 }
-
-    func checkAiForWelcome() {
-        Task {
-            aiConnected = (try? await welcomeEngine.readAiSettings())?.apps.contains(where: \.connected) == true
-        }
-    }
 
     func changeAssistant(_ request: SettingsAiChangeRequest) {
         guard !busy else { return }

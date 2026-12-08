@@ -40,7 +40,6 @@ struct PickerScale {
     }
 
     var searchFont: NSFont { .systemFont(ofSize: (bodyPoints * 1.4).rounded()) }
-    var contentFont: NSFont { .systemFont(ofSize: bodyPoints) }
     var tightSpacing: CGFloat { points(MacLayout.tightSpacing) }
     var spacing: CGFloat { points(MacLayout.spacing) }
     var columnGap: CGFloat { points(MacLayout.columnGap) }

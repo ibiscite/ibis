@@ -300,12 +300,6 @@ final class EngineClient: @unchecked Sendable {
         try await onQueue { try self.read(SettingsReadMethod.self, request) }
     }
 
-    func welcomeLookup(_ doi: String) async throws -> String {
-        try await onQueue {
-            try self.read(WelcomeLookupMethod.self, WelcomeLookupRequest(doi: doi), restoring: false).citation
-        }
-    }
-
     func settingsDetail(_ request: SettingsDetailRequest) async throws -> SettingsDetailResult {
         try await onQueue {
             try self.read(SettingsDetailMethod.self, request, restoring: false)
