@@ -1620,13 +1620,21 @@ async function renderCitations(plugin, el, ctx, drawn = null) {
   } catch {
     return;
   }
-  if (drawn != null) el.innerHTML = drawn;
   // A note style numbers citations across the whole note, which a card cannot.
   if (!info && whole == null && found.notes) return;
-  for (const one of found.citations) {
+  const shown = found.citations.filter((one) => {
     const line = one.cited.place.line - 1;
-    if (!one.source || (info && (line < info.lineStart || line > info.lineEnd))) continue;
-    if (!info && !part.includes(one.source)) continue;
+    return one.source && (info ? line >= info.lineStart && line <= info.lineEnd : part.includes(one.source));
+  });
+  // A part already showing these citations this way is left as it is.
+  const kept = plugin.parts.get(el);
+  const drawing = JSON.stringify(shown.map((one) => [one.source, one.runs, one.missing, one.note]));
+  if (kept) {
+    if (drawn != null && kept.drawing === drawing) return;
+    kept.drawing = drawing;
+  }
+  if (drawn != null) el.innerHTML = drawn;
+  for (const one of shown) {
     if (one.runs) replaceText(el, one.source, (span) => writtenInto(plugin, span, one));
     else if (one.missing.length) {
       replaceText(el, one.source, (span) => {
@@ -1770,6 +1778,8 @@ function livePreview(plugin) {
             }
           }
           editor.dispatch({ effects: arrived.of(null) });
+          // A note's own csl or lang may have changed how its callouts read.
+          plugin.redrawParts?.(editor.state.field(editorInfoField, false)?.file?.path);
         }, PAUSE_MS * 4);
       }
 
@@ -2581,18 +2591,21 @@ class IbisPlugin extends Plugin {
     this.app.workspace.onLayoutReady(() => this.refresh(0));
   }
 
+  /**
+   * Callouts, table cells and Canvas cards that Live Preview drew keep their
+   * own copy; draws each again from what Obsidian drew, for one note or all.
+   */
+  redrawParts(path) {
+    for (const [el, part] of this.parts) {
+      if (!el.isConnected) this.parts.delete(el);
+      else if (path == null || part.ctx.sourcePath === path) renderCitations(this, el, part.ctx, part.html);
+    }
+  }
+
   /** Shows every open note's citations again, as the style now reads. */
   restyle() {
     this.written.clear();
-    // Callouts, table cells and Canvas cards that Live Preview drew keep their
-    // own copy; draw each again from what Obsidian drew.
-    for (const [el, part] of this.parts) {
-      if (!el.isConnected) {
-        this.parts.delete(el);
-        continue;
-      }
-      renderCitations(this, el, part.ctx, part.html);
-    }
+    this.redrawParts();
     for (const block of this.blocks) block.render();
     this.restyleEditors?.();
     this.app.workspace.iterateAllLeaves((leaf) => {
