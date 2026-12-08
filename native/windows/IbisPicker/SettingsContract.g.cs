@@ -34,7 +34,7 @@ internal abstract record SettingsBinding {
         internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey) => onPickerKey(this);
     }
 }
-internal enum SettingsCapability { Always, NativePaste, PastePermission, ClipboardRestore, LoginItem, PickerAppearance, PreviewPanel, ColourMenuBar, ShortcutCard, ShortcutPortal, ScreenReading, Updates, SettingsFile, WordPane }
+internal enum SettingsCapability { Always, NativePaste, PastePermission, ClipboardRestore, LoginItem, PickerAppearance, PreviewPanel, ColourMenuBar, ShortcutCard, ShortcutPortal, ScreenReading, Updates, SettingsFile, WordPane, PickerPlacement }
 internal enum SettingsChoiceStyle { Menu, Segmented }
 internal abstract record SettingsCondition {
     internal abstract void Match(System.Action<On> onOn);

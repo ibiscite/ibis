@@ -6,8 +6,8 @@ use crate::catalogue;
 use ibis_core::contract::Language;
 use ibis_core::contract::picker::PickerActionId;
 use ibis_core::contract::settings::{
-    Accent, Appearance, BibliographyFormat, Density, InterfaceLanguage, OptionLabel, PickerSize, Preference,
-    SearchIcon, SettingsDetailTarget as Detail, TextSize, WritingPlace,
+    Accent, Appearance, BibliographyFormat, Density, InterfaceLanguage, OpeningPlacement, OptionLabel, PickerSize,
+    Preference, SearchIcon, SettingsDetailTarget as Detail, TextSize, WritingPlace,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -185,6 +185,8 @@ pub enum Capability {
     SettingsFile,
     // The Ibis pane in desktop Word, which the app sets up and serves.
     WordPane,
+    // The picker opens in the centre or a chosen corner of the display.
+    PickerPlacement,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -697,6 +699,20 @@ fn row(preference: Preference) -> Row {
             None,
             Capability::Always,
         ),
+        Preference::PickerPlacement => (
+            RowId::PickerPlacement,
+            "general-placement",
+            "general-placement-description",
+            "general-placement-description",
+            &["general-placement-words"] as &[_],
+            Control::Choice {
+                options: OpeningPlacement::OPTIONS,
+                default: OpeningPlacement::DEFAULT.id(),
+                style: ChoiceStyle::Menu,
+            },
+            None,
+            Capability::PickerPlacement,
+        ),
         Preference::OnlineActions => (
             RowId::OnlineActions,
             "settings-online-actions",
@@ -966,6 +982,7 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                     },
                     login_row(),
                     row(Preference::InterfaceLanguage),
+                    row(Preference::PickerPlacement),
                 ],
             ),
             section("updates", "settings-updates", vec![updates_row()]),
@@ -2118,6 +2135,7 @@ impl Platform {
             Capability::PreviewPanel => matches!(self, Self::MacOS | Self::Windows),
             Capability::ShortcutCard | Capability::ColourMenuBar => matches!(self, Self::MacOS),
             Capability::ShortcutPortal => matches!(self, Self::Linux),
+            Capability::PickerPlacement => matches!(self, Self::MacOS),
         }
     }
 

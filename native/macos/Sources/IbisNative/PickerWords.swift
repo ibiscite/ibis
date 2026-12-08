@@ -340,6 +340,14 @@ enum PickerWord {
     case generalPasteLabel
     case generalPasteOpen
     case generalPasteTitle
+    case generalPlacement
+    case generalPlacementBottomLeft
+    case generalPlacementBottomRight
+    case generalPlacementCentre
+    case generalPlacementDescription
+    case generalPlacementTopLeft
+    case generalPlacementTopRight
+    case generalPlacementWords
     case generalRowsDescription
     case generalShowCopiedTextDescription
     case generalShowCopiedTextLabel
@@ -1087,6 +1095,14 @@ enum PickerWords {
             .generalPasteLabel: "Paste into the app you came from",
             .generalPasteOpen: "Open System Settings",
             .generalPasteTitle: "Pasting",
+            .generalPlacement: "Where Ibis opens",
+            .generalPlacementBottomLeft: "Bottom Left",
+            .generalPlacementBottomRight: "Bottom Right",
+            .generalPlacementCentre: "Centre",
+            .generalPlacementDescription: "On the display you’re working on, unless you’ve moved Ibis there.",
+            .generalPlacementTopLeft: "Top Left",
+            .generalPlacementTopRight: "Top Right",
+            .generalPlacementWords: "position screen display corner centre center opens",
             .generalRowsDescription: "Comfortable rows show two lines for each reference; compact rows show one, so more fit.",
             .generalShowCopiedTextDescription: "The copy receipt shows the citation it copied.",
             .generalShowCopiedTextLabel: "Show copied text",

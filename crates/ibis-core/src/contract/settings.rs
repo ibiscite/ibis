@@ -72,6 +72,7 @@ pub enum SettingsRowId {
     PickerSize,
     RememberSearch,
     SearchIcon,
+    PickerPlacement,
     ShortcutPortal,
     AiPermission,
     OnlinePermission,
@@ -357,6 +358,7 @@ macro_rules! preference_table {
             PickerSize picker_size: PickerSize,
             RememberSearch remember_search: bool,
             SearchIcon search_icon: SearchIcon,
+            PickerPlacement picker_placement: OpeningPlacement,
             PreviewPanel preview_panel: bool,
             SmallSurprises small_surprises: bool,
             ShowTips show_tips: bool,
@@ -486,6 +488,15 @@ declared_choice! {
     Bird => ("bird", "settings-search-icon-bird"),
     Magnifier => ("magnifier", "settings-search-icon-magnifier"),
     None => ("none", "settings-search-icon-none"),
+}
+
+declared_choice! {
+    OpeningPlacement, default Centre,
+    Centre => ("centre", "general-placement-centre"),
+    TopLeft => ("top-left", "general-placement-top-left"),
+    TopRight => ("top-right", "general-placement-top-right"),
+    BottomLeft => ("bottom-left", "general-placement-bottom-left"),
+    BottomRight => ("bottom-right", "general-placement-bottom-right"),
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]

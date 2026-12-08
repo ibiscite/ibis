@@ -99,6 +99,8 @@ final class PickerStore: ObservableObject {
     @Published var showItemType = true
     @Published var searchIcon: SearchIcon = .bird
     @Published var pickerSize: PickerSize = .standard
+    /// Where the next opening sits on a display without a remembered move.
+    var pickerPlacement: OpeningPlacement = .centre
     @Published var accent: Accent = .system
     @Published var textSize: TextSize = .default
     var smallSurprises = false
@@ -653,6 +655,7 @@ final class PickerStore: ObservableObject {
                 showItemType = opened.showItemType
                 searchIcon = opened.searchIcon
                 pickerSize = opened.pickerSize
+                pickerPlacement = opened.pickerPlacement
                 density = opened.density
                 textSize = opened.textSize
                 savedSize = opened.textSize
@@ -768,6 +771,7 @@ final class PickerStore: ObservableObject {
         showItemType = settings.preferences.showItemType
         searchIcon = settings.preferences.searchIcon
         pickerSize = settings.preferences.pickerSize
+        pickerPlacement = settings.preferences.pickerPlacement
         accent = settings.preferences.accent
         textSize = settings.preferences.textSize
         savedSize = settings.preferences.textSize
