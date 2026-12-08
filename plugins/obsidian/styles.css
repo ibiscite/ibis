@@ -322,3 +322,11 @@
   white-space: pre-wrap;
   user-select: text;
 }
+
+/* A passage found in a PDF: the words around the match, in two lines at most. */
+.ibis-quote-context {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
