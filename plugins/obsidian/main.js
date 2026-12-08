@@ -79,7 +79,7 @@ const WORDS = {
     "noNoteNamed": "No note named {links}.",
     "notInLibraries": "Ibis: {key} is not in your libraries.",
     "notInLibrariesToEdit": "Ibis: {key} is not in your libraries, so this citation cannot be edited here.",
-    "notInstalled": "Ibis: the ibis command was not found. Install it in Ibis › Settings › AI Apps › Command line, or set its path in this plugin’s settings.",
+    "notInstalled": "Ibis: the ibis command was not found. Install Ibis from ibiscite.org, or set the command’s path in this plugin’s settings.",
     "noteChanged": "Ibis: the note changed while citing, so nothing was inserted. Try again.",
     "noteLink": "note",
     "noteUnreadable": "Ibis could not read this note’s citations: {reason}",
@@ -111,7 +111,7 @@ const WORDS = {
     "triggerBrackets": "[@ inside brackets",
     "typeToSearch": "Type to search your references",
     "untitled": "Untitled",
-    "updateIbis": "Ibis: editing a citation needs a newer ibis command. Update Ibis, then try again.",
+    "updateIbis": "Ibis: this needs a newer ibis command. Update Ibis, then try again.",
     "updateRow": "Update to {citation}",
     "updates": "Updates to {citation}",
     "view": "References",
@@ -283,20 +283,24 @@ class Engine {
         const waiting = this.pending.get(message.id);
         if (!waiting) continue;
         this.pending.delete(message.id);
-        if (message.error) waiting.reject(Object.assign(new Error(message.error.message), { data: message.error.data }));
+        // A method or parameter this ibis does not know: it is older than the plugin.
+        if (message.error && [-32601, -32602].includes(message.error.code)) waiting.reject(new Error(UPDATE_IBIS));
+        else if (message.error) waiting.reject(Object.assign(new Error(message.error.message), { data: message.error.data }));
         else waiting.resolve(message.result);
       }
     });
     child.stderr.on("data", () => {});
     child.stdin.on("error", () => {});
-    const gone = () => {
+    const gone = (error) => {
       if (this.child !== child) return;
       this.child = null;
-      for (const waiting of this.pending.values()) waiting.reject(new Error("ibis serve stopped"));
+      // A command path that names nothing says so, as the one-off command does.
+      const why = error?.code === "ENOENT" ? NOT_INSTALLED : "ibis serve stopped";
+      for (const waiting of this.pending.values()) waiting.reject(new Error(why));
       this.pending.clear();
     };
     child.on("error", gone);
-    child.on("exit", gone);
+    child.on("exit", () => gone());
     return child;
   }
 
@@ -2134,7 +2138,13 @@ class IbisPlugin extends Plugin {
     try {
       if (text && text.includes("@")) found = await written(this, text, note.file?.path);
     } catch {
-      found = null;
+      // An older ibis writes no style: count what the panel counts.
+      found = await cited(this, text)
+        .then((answer) => ({
+          entries: answer.rows.filter((row) => row.status !== "not-found"),
+          citations: [{ missing: answer.rows.filter((row) => row.status === "not-found").map((row) => row.key) }],
+        }))
+        .catch(() => null);
     }
     if (asked !== this.counted || !this.status) return;
     const missing = new Set((found?.citations || []).flatMap((one) => one.missing));

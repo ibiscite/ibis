@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Writes the Obsidian plugin as Obsidian's community directory reads it, with
-// manifest.json at the top of the folder, into a checkout of ibiscite/obsidian-ibis.
+// manifest.json at the top of the folder, into a checkout of the repository the directory installs from.
 // Usage: node scripts/obsidian-mirror.mjs FOLDER
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
