@@ -677,6 +677,10 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             let connected = apps.apps.contains(where: \.connected)
             if connectedAssistant != connected { connectedAssistant = connected; statusMenu.update() }
         }
+        // A shortcut changed by hand in the settings file applies without a restart.
+        if let saved = try? await aiSettingsEngine.readSettings(), !Task.isCancelled, !shortcuts.recording {
+            shortcuts.restore(saved.shortcut)
+        }
     }
 
     private func confirmAiAddition(_ request: AiAdditionConfirmation) async -> Bool? {
