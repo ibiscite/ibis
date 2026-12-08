@@ -939,7 +939,7 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
                 .remove(&crate::keys::Target::Command(command))
                 .unwrap_or_default()
                 .iter()
-                .map(ToString::to_string)
+                .map(crate::keys::Binding::chord)
                 .collect(),
             custom: crate::keys::rebindable(command) && custom.contains_key(&command),
         })
@@ -1606,7 +1606,7 @@ mod tests {
         };
         let keys = |result: &SettingsResult, command| {
             let key = result.keys.iter().find(|key| key.command == command).unwrap();
-            (key.keys.clone(), key.custom)
+            (crate::keys::written(&key.keys), key.custom)
         };
         let reload = crate::keys::defaults(Reload, crate::SYSTEM)[0];
         // A custom key replaces the primary key; fixed aliases such as Linux's F9 stay.

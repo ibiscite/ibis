@@ -3,7 +3,7 @@
 #![cfg(test)]
 
 #[cfg(unix)]
-mod readiness;
+use crate::readiness;
 
 use ibis_engine::test_support::TestHome;
 use serde_json::{Value, json};

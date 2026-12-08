@@ -15,7 +15,7 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
     /// <summary>A palette row's byline is its command's key, which sits at the row's end as Ctrl+Shift+F, as in a menu.</summary>
     private readonly string? key = row.Byline is { Length: > 0 } byline &&
         commands?.FirstOrDefault(action => action.Id.ToString() == row.Id.Key) is { } command &&
-        command.Keys.FirstOrDefault() == byline ? PickerKeys.Shown(byline) : null;
+        command.Keys.FirstOrDefault() is { } primary && PickerKeys.Written(primary) == byline ? PickerKeys.Shown(primary) : null;
     public string Byline => key is null ? Row.Byline ?? "" : "";
     public string Trailing => key ?? Row.DateText ?? "";
 

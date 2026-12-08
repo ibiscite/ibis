@@ -6,7 +6,7 @@ namespace IbisPicker;
 internal sealed record Demo(string ChooseLibraryCopy, string Cite, DemoTurn[] Conversation, string End, string EndPresentation, string Entry, string Example, string ExampleContinue, string ExampleLine, string ExternalFailed, string LatexUnavailable, string Library, string LibraryCopy, string LibraryImportFailed, string Line, string MarkdownUnavailable, string NextScene, string Present, string PresenterNotes, string PreviousScene, string ReplayScene, string Reset, string ResetLine, DemoStep[] Steps, DemoTab[] Tabs, string Title, string TourDone, string TourProgress, string TourTitle, string WordUnavailable);
 internal enum DemoEvent { Cite, Add, Locator, Format, Peek, Bibliography, Commands }
 internal enum DemoRole { Person, Tool, Assistant }
-internal sealed record DemoStep(string Hint, DemoEvent Id, string? Keys, string Title);
+internal sealed record DemoStep(string Hint, DemoEvent Id, PickerKeyChord? Keys, string Title);
 internal sealed record DemoTab(string? Action, string? App, string Cue, string? Format, DemoTabId Id, string? Manuscript, WritingPlace? Place, string? Text, string Title);
 internal enum DemoTabId { Latex, Markdown, Word, Check, Share, Ai }
 internal sealed record DemoTurn(DemoRole Role, string Text, string? Tool);
@@ -1936,20 +1936,30 @@ internal static partial class SettingsDeclaration {
             "demo-reset-line",
             [
                 new DemoStep("demo-step-cite-hint", DemoEvent.Cite, null, "demo-step-cite"),
-                new DemoStep("demo-step-add-hint", DemoEvent.Add, "Shift+Return", "demo-step-add"),
+                new DemoStep(
+                    "demo-step-add-hint",
+                    DemoEvent.Add,
+                    new PickerKeyChord("Return", [KeyModifier.Shift]),
+                    "demo-step-add"
+                ),
                 new DemoStep(
                     "demo-step-locator-hint",
                     DemoEvent.Locator,
-                    "Control+l",
+                    new PickerKeyChord("l", [KeyModifier.Control]),
                     "demo-step-locator"
                 ),
                 new DemoStep(
                     "demo-step-format-hint",
                     DemoEvent.Format,
-                    "Control+Shift+f",
+                    new PickerKeyChord("f", [KeyModifier.Control, KeyModifier.Shift]),
                     "demo-step-format"
                 ),
-                new DemoStep("demo-step-peek-hint", DemoEvent.Peek, "Alt+p", "demo-step-peek"),
+                new DemoStep(
+                    "demo-step-peek-hint",
+                    DemoEvent.Peek,
+                    new PickerKeyChord("p", [KeyModifier.Alt]),
+                    "demo-step-peek"
+                ),
                 new DemoStep(
                     "demo-step-bibliography-hint",
                     DemoEvent.Bibliography,
@@ -1959,7 +1969,7 @@ internal static partial class SettingsDeclaration {
                 new DemoStep(
                     "demo-step-commands-hint",
                     DemoEvent.Commands,
-                    "Control+k",
+                    new PickerKeyChord("k", [KeyModifier.Control]),
                     "demo-step-commands"
                 )
             ],
@@ -2836,7 +2846,6 @@ internal static partial class SettingsDeclaration {
             ["pasted"] = "Pasted list",
             ["cited"] = "In citation",
             ["removedToken"] = "Removed {IBIS_VALUE}",
-            ["referenceCount"] = "{IBIS_VALUE} chosen",
             ["token"] = "Citation: {IBIS_VALUE}",
             ["editPage"] = "Edit Page or Locator",
             ["moveEarlier"] = "Move Earlier",

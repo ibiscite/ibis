@@ -1,7 +1,7 @@
-//! Picker keys in the engine's grammar (`Control+Shift+c`), as GTK reads,
-//! writes and shows them.
+//! Picker keys as GTK reads, writes and shows them. A pressed key goes to
+//! the engine in its grammar (`Control+Shift+c`); keys come back as chords.
 use gtk::gdk;
-use ibis_core::contract::picker::PickerActionId;
+use ibis_core::contract::picker::{KeyModifier, PickerActionId, PickerKeyChord};
 use ibis_engine::keys::Binding;
 
 /// Engine commands this picker runs from a key, and the application action each runs.
@@ -57,29 +57,27 @@ pub fn matches(keys: &[Binding], key: gdk::Key, modifiers: gdk::ModifierType) ->
 }
 
 /// The same label GTK uses for its accelerators.
-pub fn shown(binding: &str) -> String {
-    accelerator(binding)
+pub fn shown(chord: &PickerKeyChord) -> String {
+    accelerator(chord)
         .and_then(|key| gtk::accelerator_parse(&key))
         .map_or_else(
-            || binding.to_owned(),
+            || Binding::from(chord).to_string(),
             |(key, modifiers)| gtk::accelerator_get_label(key, modifiers).into(),
         )
 }
 
-/// A key in the engine's grammar as a GTK accelerator, such as `<Control><Shift>c`.
-pub fn accelerator(binding: &str) -> Option<String> {
-    let (modifiers, key) = split(binding);
+/// An engine key as a GTK accelerator, such as `<Control><Shift>c`.
+pub fn accelerator(chord: &PickerKeyChord) -> Option<String> {
     let mut accelerator = String::new();
-    for modifier in modifiers.split('+').filter(|modifier| !modifier.is_empty()) {
+    for modifier in &chord.modifiers {
         accelerator.push_str(match modifier {
-            "Control" => "<Control>",
-            "Alt" => "<Alt>",
-            "Shift" => "<Shift>",
-            "Command" => "<Super>",
-            _ => return None,
+            KeyModifier::Control => "<Control>",
+            KeyModifier::Alt => "<Alt>",
+            KeyModifier::Shift => "<Shift>",
+            KeyModifier::Command => "<Super>",
         });
     }
-    let name = match key {
+    let name = match chord.key.as_str() {
         "Backspace" => "BackSpace".to_owned(),
         "Space" => "space".to_owned(),
         "PageUp" => "Page_Up".to_owned(),
@@ -127,15 +125,6 @@ const SYMBOLS: [(&str, &str); 32] = [
     ("~", "asciitilde"),
 ];
 
-/// The modifiers and the key of a binding; `Control++` is Control and the plus key.
-fn split(binding: &str) -> (&str, &str) {
-    match binding.strip_suffix("++") {
-        Some(modifiers) => (modifiers, "+"),
-        None if binding == "+" => ("", "+"),
-        None => binding.rsplit_once('+').unwrap_or(("", binding)),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -164,10 +153,22 @@ mod tests {
             ("Alt+p", "<Alt>p"),
             ("F9", "F9"),
             ("Control+Backspace", "<Control>BackSpace"),
+            ("Shift+Command+F10", "<Shift><Super>F10"),
         ] {
-            assert_eq!(super::accelerator(binding).as_deref(), Some(accelerator), "{binding}");
+            let chord = Binding::parse(binding).unwrap().chord();
+            assert_eq!(super::accelerator(&chord).as_deref(), Some(accelerator), "{binding}");
         }
-        assert_eq!(super::accelerator("Hyper+y"), None);
+        let plus = PickerKeyChord {
+            modifiers: vec![KeyModifier::Control],
+            key: "+".to_owned(),
+        };
+        assert_eq!(super::accelerator(&plus).as_deref(), Some("<Control>plus"));
+        let run = PickerKeyChord {
+            modifiers: vec![KeyModifier::Alt],
+            key: "1–9".to_owned(),
+        };
+        assert_eq!(super::accelerator(&run), None);
+        assert_eq!(super::shown(&run), "Alt+1–9");
         for (symbol, name) in SYMBOLS {
             let key = gdk::Key::from_name(name).unwrap_or_else(|| panic!("{name}"));
             assert_eq!(key.to_unicode().map(String::from).as_deref(), Some(symbol), "{name}");

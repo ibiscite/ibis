@@ -35,9 +35,9 @@ impl Fixture {
         self.engine
             .check_document(
                 &CheckRequest {
-                    document: document.to_owned(),
+                    document: Some(document.to_owned()),
                     set: set.map(Path::to_owned),
-                    quotes: false,
+                    ..CheckRequest::default()
                 },
                 &Cancellation::default(),
             )
@@ -635,9 +635,9 @@ fn a_quotation_is_checked_against_the_cited_page_of_the_source() {
          \"Clouds gather\" [@fen2023].\n",
     );
     let request = CheckRequest {
-        document: draft,
-        set: None,
+        document: Some(draft),
         quotes: true,
+        ..CheckRequest::default()
     };
     let read = read(engine.check_document(&request, &Cancellation::default()).unwrap().value);
     let found: Vec<_> = read
@@ -692,5 +692,71 @@ fn a_cited_page_holds_its_following_pages_lettered_parts_and_roman_ranges() {
         ("12ab", "12"),
     ] {
         assert!(!on_page(locator, page), "{locator} does not hold {page}");
+    }
+}
+
+#[test]
+fn sent_text_lists_each_citation_with_its_parts_and_end() {
+    let fixture = Fixture::new(LIBRARY);
+    let request = CheckRequest {
+        text: Some("北の灯 🏮 [see @vale2024, p. 4; @fen2023].\n".into()),
+        kind: Some(TextKind::Markdown),
+        cited: true,
+        ..CheckRequest::default()
+    };
+    let CheckResult::Checked(checked) = fixture
+        .engine
+        .check_document(&request, &Cancellation::default())
+        .unwrap()
+        .value
+    else {
+        panic!("not checked");
+    };
+    assert!(checked.read.settled(), "{:?}", checked.read);
+    let [cited] = checked.cited.as_slice() else {
+        panic!("{:?}", checked.cited);
+    };
+    assert_eq!((cited.place.line, cited.place.column), (1, 7));
+    assert_eq!(cited.end, Some(Place { line: 1, column: 38 }));
+    assert_eq!(cited.cites[0].prefix, "see");
+    assert_eq!(cited.cites[0].locator.as_ref().unwrap().value, "4");
+    assert_eq!(cited.cites[1].key, "fen2023");
+
+    // Unasked, the list is left out; text with a path, or with quotes, is refused.
+    let unasked = CheckRequest {
+        cited: false,
+        ..request.clone()
+    };
+    let CheckResult::Checked(checked) = fixture
+        .engine
+        .check_document(&unasked, &Cancellation::default())
+        .unwrap()
+        .value
+    else {
+        panic!("not checked");
+    };
+    assert!(checked.cited.is_empty());
+    for wrong in [
+        CheckRequest {
+            document: Some(fixture.file("a.md", "[@vale2024]")),
+            ..request.clone()
+        },
+        CheckRequest {
+            quotes: true,
+            ..request.clone()
+        },
+        CheckRequest {
+            kind: None,
+            ..request.clone()
+        },
+        CheckRequest::default(),
+    ] {
+        assert_eq!(
+            fixture
+                .engine
+                .check_document(&wrong, &Cancellation::default())
+                .unwrap_err(),
+            EngineError::new(ErrorCode::BadInput)
+        );
     }
 }

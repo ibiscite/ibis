@@ -1516,6 +1516,62 @@ mod tests {
     }
 
     #[test]
+    fn a_library_with_pdf_links_is_read_again_only_when_a_linked_file_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("synthetic.bib");
+        let library = |title: &str| {
+            format!(
+                "@article{{one,title={{{title}}},file={{one.pdf}}}}\n\
+                 @article{{two,title={{Invented gears}},file={{two.pdf}}}}\n\
+                 @article{{three,title={{Invented springs}},file={{three.pdf}}}}\n"
+            )
+        };
+        std::fs::write(&path, library("Synthetic widgets")).unwrap();
+        let loads = Arc::new(ibis_sources::FileLoads::default());
+        let cancel = Cancellation::default();
+        // Each open is a new connection, as when the picker follows the window.
+        let availability = || {
+            let engine = Engine::new().unwrap().with_file_loads(loads.clone());
+            engine.open_file(&path, &cancel).unwrap();
+            let snapshot = engine.snapshot().unwrap();
+            let mut found: Vec<_> = snapshot
+                .objects()
+                .iter()
+                .filter_map(|item| match &item.object {
+                    LibraryObject::Attachment(attachment) => {
+                        Some((attachment.parent.clone().unwrap().key, attachment.availability))
+                    }
+                    _ => None,
+                })
+                .collect();
+            found.sort_by(|left, right| left.0.cmp(&right.0));
+            found
+        };
+        let broken = Availability::BrokenLink;
+        let on_disk = Availability::OnDisk;
+        let three = |one, two, three| {
+            vec![
+                ("record:one".to_owned(), one),
+                ("record:three".to_owned(), three),
+                ("record:two".to_owned(), two),
+            ]
+        };
+        assert_eq!(availability(), three(broken, broken, broken));
+        assert_eq!(availability(), three(broken, broken, broken));
+        assert_eq!(loads.parses(), 1);
+        std::fs::write(dir.path().join("two.pdf"), b"%PDF-1.4 invented").unwrap();
+        assert_eq!(availability(), three(broken, on_disk, broken));
+        assert_eq!(loads.parses(), 2);
+        // One entry edited while another's file appears: unchanged entries
+        // are reused from the last read, their attachments asked again.
+        std::fs::write(&path, library("Synthetic levers")).unwrap();
+        std::fs::write(dir.path().join("three.pdf"), b"%PDF-1.4 invented").unwrap();
+        assert_eq!(availability(), three(broken, on_disk, on_disk));
+        assert_eq!(availability(), three(broken, on_disk, on_disk));
+        assert_eq!(loads.parses(), 3);
+    }
+
+    #[test]
     fn owner_probe_refusal_names_sharing_off_and_the_same_engine_recovers() {
         use ibis_sources::zotero_source::discovery::{DiscoveryRoots, Platform, discover};
         let home = tempfile::tempdir().unwrap();

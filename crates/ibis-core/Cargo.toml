@@ -21,6 +21,10 @@ serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
 thiserror = "2.0.21"
 unicode-normalization = "0.1.26"
 memchr = "2.8.3"
+# Full-tag language matching with likely subtags, so zh-TW finds zh-Hant
+# (decision 0080). Shells call it through the FFI before the engine starts.
+fluent-langneg = { version = "0.13.1", features = ["cldr"] }
+unic-langid = "0.9.6"
 url = "2.5.8"
 
 [dev-dependencies]

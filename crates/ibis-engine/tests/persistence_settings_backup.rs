@@ -1,8 +1,7 @@
 //! Taking settings to another computer (#1561): portable paths, shortcuts per
 //! system, and backups that are checked whole before anything changes.
 #![cfg(test)]
-#[path = "support/settings.rs"]
-mod fixture;
+use crate::support::settings as fixture;
 use std::fs;
 use std::path::{Path, PathBuf};
 

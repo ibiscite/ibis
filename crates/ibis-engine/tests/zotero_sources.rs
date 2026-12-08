@@ -1,5 +1,4 @@
-#[path = "support/zotero.rs"]
-mod fixture;
+use crate::support::zotero as fixture;
 use ibis_core::contract::{ErrorCode, ErrorReason, GoldenCase};
 use ibis_engine::{Cancellation, Engine, Method, request::ZoteroLibrary};
 use serde_json::json;

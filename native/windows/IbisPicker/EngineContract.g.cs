@@ -1761,6 +1761,36 @@ public sealed partial record ItemRef(
     [property: JsonPropertyName("key"), JsonRequired] string Key,
     [property: JsonPropertyName("library"), JsonRequired] string Library);
 
+[JsonConverter(typeof(KeyModifierConverter))]
+public enum KeyModifier { Control, Alt, Shift, Command }
+
+internal sealed class KeyModifierConverter : JsonConverter<KeyModifier>
+{
+    internal static KeyModifier? Parse(string? wire) => wire switch
+    {
+        "control" => KeyModifier.Control,
+        "alt" => KeyModifier.Alt,
+        "shift" => KeyModifier.Shift,
+        "command" => KeyModifier.Command,
+        _ => null,
+    };
+
+    internal static string Wire(KeyModifier value) => value switch
+    {
+        KeyModifier.Control => "control",
+        KeyModifier.Alt => "alt",
+        KeyModifier.Shift => "shift",
+        KeyModifier.Command => "command",
+        _ => throw new JsonException($"Unknown KeyModifier {value}"),
+    };
+
+    public override KeyModifier Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown KeyModifier");
+
+    public override void Write(Utf8JsonWriter writer, KeyModifier value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
 [JsonConverter(typeof(KeyPatternConverter))]
 public enum KeyPattern { AuthorYearWord, AuthorYearTitle, AuthorTitleYear, AuthorYear, AuthorColonYear }
 
@@ -2126,7 +2156,7 @@ internal sealed class PasteUncertaintyConverter : JsonConverter<PasteUncertainty
 public sealed partial record PickerAction(
     [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled,
     [property: JsonPropertyName("id"), JsonRequired] PickerActionId Id,
-    [property: JsonPropertyName("keys"), JsonRequired] string[] Keys,
+    [property: JsonPropertyName("keys"), JsonRequired] PickerKeyChord[] Keys,
     [property: JsonPropertyName("label"), JsonRequired] string Label,
     [property: JsonPropertyName("group")] string? Group = null,
     [property: JsonPropertyName("refusal")] PickerStatus? Refusal = null);
@@ -2713,9 +2743,13 @@ public sealed partial record PickerIntentDismiss : PickerIntent;
 public sealed partial record PickerIntentStartOver : PickerIntent;
 
 public sealed partial record PickerKey(
-    [property: JsonPropertyName("keys"), JsonRequired] string[] Keys,
+    [property: JsonPropertyName("keys"), JsonRequired] PickerKeyChord[] Keys,
     [property: JsonPropertyName("label"), JsonRequired] string Label,
     [property: JsonPropertyName("group")] string? Group = null);
+
+public sealed partial record PickerKeyChord(
+    [property: JsonPropertyName("key"), JsonRequired] string Key,
+    [property: JsonPropertyName("modifiers"), JsonRequired] KeyModifier[] Modifiers);
 
 public sealed partial record PickerLibrary(
     [property: JsonPropertyName("condition"), JsonRequired] PickerLibraryCondition Condition,
@@ -3436,6 +3470,7 @@ public sealed partial record PickerState(
     [property: JsonPropertyName("screen"), JsonRequired] PickerScreen Screen,
     [property: JsonPropertyName("status"), JsonRequired] PickerStatus[] Status,
     [property: JsonPropertyName("zotero_highlight_pending"), JsonRequired] bool ZoteroHighlightPending,
+    [property: JsonPropertyName("added_label")] string? AddedLabel = null,
     [property: JsonPropertyName("count_label")] string? CountLabel = null,
     [property: JsonPropertyName("format")] string? Format = null,
     [property: JsonPropertyName("format_choices")] PickerFormatChoices? FormatChoices = null,
@@ -4174,7 +4209,7 @@ public sealed partial record SettingsHit(
 public sealed partial record SettingsKey(
     [property: JsonPropertyName("command"), JsonRequired] PickerActionId Command,
     [property: JsonPropertyName("custom"), JsonRequired] bool Custom,
-    [property: JsonPropertyName("keys"), JsonRequired] string[] Keys);
+    [property: JsonPropertyName("keys"), JsonRequired] PickerKeyChord[] Keys);
 
 public sealed partial record SettingsLibrary(
     [property: JsonPropertyName("missing"), JsonRequired] bool Missing,

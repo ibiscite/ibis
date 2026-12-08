@@ -1,8 +1,7 @@
 //! Run with --release -- --nocapture to report ranking and keystroke latency.
 #![allow(clippy::unwrap_used)]
 
-#[path = "support/zotero.rs"]
-mod zotero;
+use crate::support::zotero;
 
 use ibis_core::{contract::*, destination::AppId, search::MatchField};
 use ibis_engine::{Cancellation, Engine, request::SearchRequest};

@@ -6,6 +6,8 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 publish = false
+# One test program links the engine once; see tests/engine.rs.
+autotests = false
 
 [features]
 test-support = []
@@ -28,6 +30,9 @@ ibis-csl = { path = "../ibis-csl" }
 notify = "8.2.0"
 # Words every front end shows, from the one catalogue at locales/ (#1675).
 fluent-bundle = "0.16.0"
+# The parity check reads translations as Fluent syntax.
+fluent-syntax = "0.12.0"
+intl_pluralrules = "7.0.2"
 unic-langid = "0.9.6"
 # A pack of references travels as one zip file (#1953); stored entries only.
 zip = { version = "9.0.5", default-features = false }
@@ -66,6 +71,26 @@ rusqlite = { version = "0.43.0", default-features = false }
 stats_alloc = "0.1.10"
 # Document tests read in process; the engine itself only starts the child.
 ibis-sources = { path = "../ibis-sources", features = ["documents"] }
+
+[[test]]
+name = "engine"
+path = "tests/engine.rs"
+
+[[test]]
+name = "inspection_identity"
+path = "tests/inspection_identity.rs"
+
+[[test]]
+name = "library_memory"
+path = "tests/library_memory.rs"
+
+[[test]]
+name = "native_generation"
+path = "tests/native_generation.rs"
+
+[[test]]
+name = "perf"
+path = "tests/perf.rs"
 
 [lints]
 workspace = true

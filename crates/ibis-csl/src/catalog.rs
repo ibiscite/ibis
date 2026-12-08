@@ -179,19 +179,29 @@ fn unpack(frame: &[u8]) -> Result<Vec<u8>, FormatError> {
 }
 
 fn file(block: usize, offset: usize, length: usize) -> Result<String, FormatError> {
-    let (_, _, blocks) = sections()?;
-    let &(start, compressed, _) = header()?.blocks.get(block).ok_or(FormatError::Runtime)?;
-    let frame = blocks
-        .get(start..start.saturating_add(compressed))
-        .ok_or(FormatError::Runtime)?;
-    let mut bytes = unpack(frame)?;
+    file_in(block, offset, length, &mut None)
+}
+
+/// The block unpacked last, kept so the next style in it needs no unpacking.
+/// Only one is kept: each is about a megabyte.
+type Unpacked = Option<(usize, Vec<u8>)>;
+
+fn file_in(block: usize, offset: usize, length: usize, unpacked: &mut Unpacked) -> Result<String, FormatError> {
+    let bytes = match unpacked {
+        Some((kept, bytes)) if *kept == block => bytes,
+        _ => {
+            *unpacked = None;
+            let (_, _, blocks) = sections()?;
+            let &(start, compressed, _) = header()?.blocks.get(block).ok_or(FormatError::Runtime)?;
+            let frame = blocks
+                .get(start..start.saturating_add(compressed))
+                .ok_or(FormatError::Runtime)?;
+            &mut unpacked.insert((block, unpack(frame)?)).1
+        }
+    };
     let end = offset.checked_add(length).ok_or(FormatError::Runtime)?;
-    if end > bytes.len() {
-        return Err(FormatError::Runtime);
-    }
-    bytes.truncate(end);
-    bytes.drain(..offset);
-    String::from_utf8(bytes).map_err(|_| FormatError::Runtime)
+    let bytes = bytes.get(offset..end).ok_or(FormatError::Runtime)?;
+    String::from_utf8(bytes.to_vec()).map_err(|_| FormatError::Runtime)
 }
 
 fn rows() -> Result<Vec<StyleRow>, FormatError> {
@@ -263,9 +273,46 @@ pub(crate) fn resolve(id: &str) -> Result<Arc<Resolved>, FormatError> {
             return Ok(style.clone());
         }
     }
+    let resolved = Arc::new(with_rows(|rows| build(id, rows, &mut None))??);
+    *LAST.lock().map_err(|_| FormatError::Runtime)? = Some(resolved.clone());
+    Ok(resolved)
+}
+
+/// Several styles from one read of the catalogue, which each lookup would
+/// otherwise unpack again: the list of curated styles at startup.
+pub(crate) fn resolve_all(ids: &[&str]) -> Result<Vec<Result<Resolved, FormatError>>, FormatError> {
+    with_rows(|rows| {
+        // Styles in the same block, together, so each block is unpacked once.
+        let mut order: Vec<_> = (0..ids.len()).collect();
+        order.sort_by_key(|&index| block_of(ids[index], rows));
+        let mut unpacked = None;
+        let mut resolved: Vec<_> = order
+            .into_iter()
+            .map(|index| (index, renamed(ids[index]).and_then(|id| build(id, rows, &mut unpacked))))
+            .collect();
+        resolved.sort_by_key(|(index, _)| *index);
+        resolved.into_iter().map(|(_, style)| style).collect()
+    })
+}
+
+fn block_of(id: &str, rows: &[Lookup<'_>]) -> Option<usize> {
+    let row = |id: &str| {
+        rows.binary_search_by(|row| row.0.cmp(id))
+            .ok()
+            .map(|index| &rows[index])
+    };
+    let own = row(renamed(id).ok()?)?;
+    Some(own.3.map_or(Some(own), row)?.7)
+}
+
+fn with_rows<T>(read: impl FnOnce(&[Lookup<'_>]) -> T) -> Result<T, FormatError> {
     let (_, rows, _) = sections()?;
     let bytes = unpack(rows)?;
     let rows: Vec<Lookup<'_>> = serde_json::from_slice(&bytes).map_err(|_| FormatError::Runtime)?;
+    Ok(read(&rows))
+}
+
+fn build(id: &str, rows: &[Lookup<'_>], unpacked: &mut Unpacked) -> Result<Resolved, FormatError> {
     let row = |id: &str| {
         rows.binary_search_by(|row| row.0.cmp(id))
             .map(|index| &rows[index])
@@ -273,10 +320,10 @@ pub(crate) fn resolve(id: &str) -> Result<Arc<Resolved>, FormatError> {
     };
     let own = row(id)?;
     let rules = own.3.map_or(Ok(own), row)?;
-    let xml: Arc<str> = file(rules.7, rules.8, rules.9)?.into();
+    let xml: Arc<str> = file_in(rules.7, rules.8, rules.9, unpacked)?.into();
     let forced_locale = own.3.and(own.4).map(str::to_owned);
     let sentence_titles = sentence_titles(own.0) || sentence_titles(rules.0);
-    let resolved = Arc::new(Resolved {
+    Ok(Resolved {
         id: own.0.to_owned(),
         rules: rules.0.to_owned(),
         traits: crate::input::style_traits(&xml),
@@ -291,9 +338,7 @@ pub(crate) fn resolve(id: &str) -> Result<Arc<Resolved>, FormatError> {
         sentence_titles,
         verified_forms: crate::STYLES.iter().any(|(id, _)| *id == rules.0),
         xml,
-    });
-    *LAST.lock().map_err(|_| FormatError::Runtime)? = Some(resolved.clone());
-    Ok(resolved)
+    })
 }
 
 /// The bundled tag a request's language means: exact, or a language's main
@@ -501,6 +546,24 @@ mod tests {
         let (old, new) = header().unwrap().renames.iter().next().unwrap();
         assert_eq!(&resolve(old).unwrap().id, new);
         assert_eq!(resolve("invented-style").err(), Some(FormatError::UnsupportedStyle));
+    }
+
+    #[test]
+    fn styles_read_together_match_each_read_alone() {
+        let (old, _) = header().unwrap().renames.iter().next().unwrap();
+        let mut ids: Vec<_> = curated().unwrap().iter().map(Curated::id).collect();
+        ids.extend([old.as_str(), "invented-style"]);
+        let together = resolve_all(&ids).unwrap();
+        for (id, together) in ids.iter().zip(together) {
+            let alone = resolve(id);
+            assert_eq!(together.as_ref().err(), alone.as_ref().err(), "{id}");
+            if let (Ok(together), Ok(alone)) = (together, alone) {
+                assert_eq!(together.id, alone.id);
+                assert_eq!(together.rules, alone.rules);
+                assert_eq!(together.xml, alone.xml);
+                assert_eq!(together.language, alone.language);
+            }
+        }
     }
 
     #[test]

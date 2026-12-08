@@ -2,6 +2,10 @@
 use ibis_core::contract::Language;
 use std::collections::BTreeMap;
 
+/// Where a shell puts its value into a word, and its second value.
+const VALUE: &str = "{IBIS_VALUE}";
+const VALUE_2: &str = "{IBIS_VALUE_2}";
+
 pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
     let fixed = [
         ("app", "picker-native-app"),
@@ -258,9 +262,45 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("readerPageThumbnails", "reader-page-thumbnails"),
         ("readerRecentlyCited", "reader-recently-cited"),
     ];
-    const VALUE: &str = "{IBIS_VALUE}";
-    const VALUE_2: &str = "{IBIS_VALUE_2}";
-    let with_args = [
+    let with_args = with_args();
+    let login_item = [
+        ("loginItemNeedsApproval", "general-login-needs-approval"),
+        ("loginItemRefused", "general-login-refused"),
+        ("loginItemUnavailable", "general-login-unreadable"),
+    ];
+    fixed
+        .into_iter()
+        .map(|(key, id)| (key, crate::catalogue::say(language, id, &[])))
+        .chain(
+            with_args
+                .into_iter()
+                .map(|(key, id, name, value)| (key, crate::catalogue::say(language, id, &[(name, value)]))),
+        )
+        .chain(WITH_TWO.into_iter().map(|(key, id, first, second)| {
+            (
+                key,
+                crate::catalogue::say(language, id, &[(first, VALUE), (second, VALUE_2)]),
+            )
+        }))
+        .chain(login_item.into_iter().map(|(key, id)| {
+            (
+                key,
+                crate::catalogue::say(language, id, &[("name", VALUE), ("platform", "macos")]),
+            )
+        }))
+        .collect()
+}
+
+/// Words with two values, in the order the shell passes them.
+const WITH_TWO: [(&str, &str, &str, &str); 2] = [
+    ("readerPageOf", "reader-page-of", "index", "count"),
+    ("readerMatch", "reader-match", "index", "count"),
+];
+
+/// Words with one argument a shell fills in, or the engine fixes. The value
+/// is `{IBIS_VALUE}` where the shell fills it in.
+fn with_args() -> Vec<(&'static str, &'static str, &'static str, &'static str)> {
+    vec![
         ("citedHere", "picker-recent-heading", "state", "cited"),
         ("removeFilter", "picker-remove-filter", "filter", VALUE),
         ("rememberedFormat", "picker-format-menu-remembered", "format", VALUE),
@@ -270,7 +310,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("accessTitle", "picker-native-access-title", "app", VALUE),
         ("accessWhy", "picker-native-access-why", "app", VALUE),
         ("accessTurnOn", "picker-native-access-turn-on", "app", VALUE),
-        ("referenceCount", "picker-native-reference-count", "count", VALUE),
         ("findLibrary", "picker-native-find-library", "name", VALUE),
         ("libraryMissing", "picker-native-library-missing", "name", VALUE),
         ("token", "picker-native-token", "citation", VALUE),
@@ -290,36 +329,49 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("formatLibraryUsual", "picker-native-use-usual", "format", VALUE),
         ("formatForget", "picker-native-forget-format", "app", VALUE),
         ("aboutVersion", "about-version", "version", VALUE),
-    ];
-    // Two values, in the order the shell passes them.
-    let with_two = [
-        ("readerPageOf", "reader-page-of", "index", "count"),
-        ("readerMatch", "reader-match", "index", "count"),
-    ];
-    let login_item = [
-        ("loginItemNeedsApproval", "general-login-needs-approval"),
-        ("loginItemRefused", "general-login-refused"),
-        ("loginItemUnavailable", "general-login-unreadable"),
-    ];
-    fixed
-        .into_iter()
-        .map(|(key, id)| (key, crate::catalogue::say(language, id, &[])))
-        .chain(
-            with_args
-                .into_iter()
-                .map(|(key, id, name, value)| (key, crate::catalogue::say(language, id, &[(name, value)]))),
-        )
-        .chain(with_two.into_iter().map(|(key, id, first, second)| {
-            (
-                key,
-                crate::catalogue::say(language, id, &[(first, VALUE), (second, VALUE_2)]),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalogue::{parity, source};
+
+    /// A table holds one form of each word, so a shell cannot choose a plural
+    /// or any other form by the value it fills in. Words that need one come
+    /// from the engine, as `PickerState::added_label` does (decision 0080).
+    #[test]
+    fn no_shell_word_fills_in_a_value_a_language_selects_on() {
+        let filled = with_args()
+            .into_iter()
+            .filter(|(_, _, _, value)| *value == VALUE)
+            .map(|(key, id, name, _)| (key, id, name))
+            .chain(
+                WITH_TWO
+                    .into_iter()
+                    .flat_map(|(key, id, first, second)| [(key, id, first), (key, id, second)]),
             )
-        }))
-        .chain(login_item.into_iter().map(|(key, id)| {
-            (
-                key,
-                crate::catalogue::say(language, id, &[("name", VALUE), ("platform", "macos")]),
-            )
-        }))
-        .collect()
+            .chain(
+                ["loginItemNeedsApproval", "loginItemRefused", "loginItemUnavailable"]
+                    .into_iter()
+                    .zip([
+                        "general-login-needs-approval",
+                        "general-login-refused",
+                        "general-login-unreadable",
+                    ])
+                    .map(|(key, id)| (key, id, "name")),
+            );
+        let mut found = Vec::new();
+        for (key, id, name) in filled {
+            for language in Language::ALL {
+                if parity::selectors(source(language), id).contains(name) {
+                    found.push(format!(
+                        "{key} ({id}) fills in ${name}, which {} selects on",
+                        language.tag()
+                    ));
+                }
+            }
+        }
+        assert_eq!(found, Vec::<String>::new());
+    }
 }

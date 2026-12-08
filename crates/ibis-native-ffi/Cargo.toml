@@ -21,6 +21,7 @@ serde_json = "1.0.154"
 ibis-core = { path = "../ibis-core" }
 ibis-native = { path = "../ibis-native" }
 ibis-os = { path = "../ibis-os" }
+serde_json = "1.0.154"
 dispatch2 = "0.3.1"
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [

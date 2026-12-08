@@ -1,19 +1,38 @@
 # Ibis for Obsidian
 
-One command, **Ibis: Insert citation**, searches your references with the
-`ibis` command and inserts the citation at the cursor, in the format Ibis uses
-for Obsidian: Pandoc keys such as `[@vale2024lanterns]` unless you chose
-another in Ibis. Assign the command a hotkey in Obsidian's settings.
+**Ibis: Insert citation** searches your references with the `ibis` command
+and inserts the citation at the cursor, in the format Ibis uses for Obsidian:
+Pandoc keys such as `[@vale2024lanterns]` unless you chose another in Ibis.
+Assign the command a hotkey in Obsidian's settings.
 
-- **Enter** inserts the reference you chose.
+- **Enter** inserts the reference you chose, with any already chosen.
 - **Shift+Enter** adds it and clears the search for the next one; Enter then
   cites them all together, in order: `[@vale2024lanterns; @fen2023clouds]`.
   **Backspace** in an empty search takes back the last one.
+- **Cmd+Enter** (Ctrl+Enter on Windows and Linux) puts the author in the
+  sentence: `@vale2024lanterns`.
+- **Alt+Enter** inserts a link to the reference's note, `[[vale2024lanterns]]`.
 - A page or a signal typed with the search goes into the citation:
-  `see vale lanterns p 12` inserts `[see @vale2024lanterns, p. 12]`.
+  `see vale lanterns p 12` inserts `[see @vale2024lanterns, p. 12]`. A `-`
+  before the search leaves out the author: `[-@vale2024lanterns]`.
+- The references chosen wait above the search. Click one to change its page,
+  chapter or other place, the words before and after it, or how the author
+  shows; its × removes it. The line below them is the citation as it will be
+  written.
+- An empty search lists the references you cited lately.
 
 If a reference changes in the library before you insert it, Ibis leaves the
 note alone and asks you to search again.
+
+**Typing `@`** in a note lists matching references as you type, as Zettlr
+does: `[see @vale` then Enter writes `[see @vale2024lanterns`. An `@` alone
+offers those cited lately. Turn it off in the settings.
+
+**Ibis: Edit citation at cursor** opens the picker on the citation the cursor
+is in, with each reference, page, signal, words after and author form already
+set. Add one, take one back or change one, and Enter writes the new citation
+in its place. It needs an `ibis` command newer than 0.3.13; an older one
+says to update Ibis.
 
 Hold the pointer over a citation key such as `@vale2024lanterns` to see the
 reference it names, or that no library has it. **Ibis: Show references in this

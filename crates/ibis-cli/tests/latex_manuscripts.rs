@@ -12,8 +12,8 @@
 //!
 //! It runs where TeX Live (pdfLaTeX, biblatex, biblatex-apa, Biber) and
 //! Poppler's `pdftotext` are installed; `IBIS_REQUIRE_TEX=1` makes them required.
-mod corpus;
-mod readiness;
+use crate::corpus;
+use crate::readiness;
 use corpus::{Reader, TestResult, csl_json_reader, zotero_reader};
 use ibis_core::contract::{CitationRequest, ItemOutcome};
 use ibis_engine::Cancellation;

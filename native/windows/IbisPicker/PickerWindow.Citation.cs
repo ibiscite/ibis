@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -39,7 +38,7 @@ public sealed partial class PickerWindow
         ReferencesButton.Visibility = added > 1 ? Visibility.Visible : Visibility.Collapsed;
         if (added > 1)
         {
-            string label = SettingsDeclaration.Text("referenceCount", added.ToString(CultureInfo.CurrentCulture));
+            string label = state?.AddedLabel ?? "";
             ReferencesLabel.Text = label;
             AutomationProperties.SetName(ReferencesButton, label);
         }
@@ -176,7 +175,7 @@ public sealed partial class PickerWindow
         editor.Content.PreviewKeyDown += (_, args) =>
         {
             if (PickerKeys.Pressed(args.Key, args.KeyStatus.ScanCode) is { } key &&
-                Action(PickerActionId.Page)?.Keys.Contains(key) == true)
+                PickerKeys.Has(Action(PickerActionId.Page)?.Keys, key))
             {
                 args.Handled = true;
                 detailsFlyout.Hide();

@@ -1082,6 +1082,7 @@ dependencies = [
 name = "ibis-core"
 version = "0.3.13"
 dependencies = [
+ "fluent-langneg",
  "memchr",
  "proptest",
  "schemars",
@@ -1090,6 +1091,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "thiserror",
+ "unic-langid",
  "unicode-normalization",
  "url",
 ]
@@ -1117,6 +1119,7 @@ version = "0.3.13"
 dependencies = [
  "encoding_rs",
  "fluent-bundle",
+ "fluent-syntax",
  "getrandom 0.4.3",
  "html5ever",
  "ibis-core",
@@ -1124,6 +1127,7 @@ dependencies = [
  "ibis-os",
  "ibis-sources",
  "indexmap",
+ "intl_pluralrules",
  "libc",
  "md-5",
  "notify",

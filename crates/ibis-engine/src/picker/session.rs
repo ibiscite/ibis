@@ -366,15 +366,19 @@ impl PickerSession {
             .choices
             .keys
             .get(&action)
-            .and_then(|keys| keys.first().map(String::as_str))
-            .or_else(|| crate::keys::defaults(action, crate::SYSTEM).first().copied());
+            .and_then(|keys| keys.first().cloned())
+            .or_else(|| {
+                crate::keys::defaults(action, crate::SYSTEM)
+                    .first()
+                    .and_then(|key| crate::keys::Binding::parse(key))
+            });
         let id = match prompt {
             PageTip => "picker-tip-page",
             AddTip => "picker-tip-add",
             ActionsTip => "picker-tip-actions",
             _ => unreachable!(),
         };
-        if let Some(key) = key.and_then(crate::keys::Binding::parse) {
+        if let Some(key) = key {
             let label = key.label(crate::SYSTEM);
             self.notice_tip = Some((prompt, crate::catalogue::say(self.language, id, &[("key", &label)])));
         }
@@ -1871,12 +1875,17 @@ impl PickerSession {
         screen.sections = sections;
         screen.preview = (can_deliver && screen.show_action_row).then_some(preview).flatten();
         screen.notice = if palette.is_some() { None } else { notice };
+        let added = entries.iter().filter(|entry| entry.added).count();
+        let added_label = (added > 1)
+            .then(|| crate::catalogue::count_in(language, "picker-native-reference-count", added))
+            .flatten();
         PickerState {
             revision: self.revision,
             query: self.query.clone(),
             screen,
             resumed: self.resumed.clone(),
             count_label,
+            added_label,
             highlight,
             zotero_highlight: self.highlight_card.as_ref().map(|card| card.shown.clone()),
             zotero_highlight_pending: self.highlight_read.is_some(),

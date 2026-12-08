@@ -1020,7 +1020,7 @@ pub struct SettingsLibrary {
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SettingsKey {
     pub command: super::picker::PickerActionId,
-    pub keys: Vec<String>,
+    pub keys: Vec<super::picker::PickerKeyChord>,
     /// The primary key is a custom one; Reset returns to the default.
     pub custom: bool,
 }

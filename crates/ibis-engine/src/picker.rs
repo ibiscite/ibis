@@ -376,7 +376,7 @@ pub struct PickerOpening {
 #[derive(Clone, Debug, PartialEq)]
 pub struct PickerChoices {
     /// Each command's keys; a command missing here has its default keys.
-    pub keys: std::collections::BTreeMap<PickerActionId, Vec<String>>,
+    pub keys: std::collections::BTreeMap<PickerActionId, Vec<crate::keys::Binding>>,
     pub text_size: settings_contract::TextSize,
     pub details: RowDetails,
     pub commands_in_search: bool,

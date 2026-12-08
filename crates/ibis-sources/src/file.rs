@@ -11,7 +11,7 @@ use notify::{RecursiveMode, Watcher};
 use thiserror::Error;
 
 use crate::{LoadedLibrary, attachments, bibtex, csl_json, exported};
-use ibis_core::contract::{Fingerprint, LibraryObject, Snapshot};
+use ibis_core::contract::{Availability, Fingerprint, LibraryObject, Snapshot};
 
 mod io;
 mod watch;
@@ -299,8 +299,16 @@ impl SourceRevision {
 /// now. The spelling of a source path still controls its write capabilities.
 #[derive(Default)]
 pub struct FileLoads {
-    recent: Mutex<Vec<(SourceRevision, bool, LoadedLibrary)>>,
+    recent: Mutex<Vec<Kept>>,
     parses: AtomicU64,
+}
+
+struct Kept {
+    revision: SourceRevision,
+    bibtex: bool,
+    loaded: LoadedLibrary,
+    /// What each attachment probe answered, for a library that has attachments.
+    probed: Option<Vec<(String, Availability)>>,
 }
 
 impl FileLoads {
@@ -308,6 +316,8 @@ impl FileLoads {
         self.parses.load(Ordering::Relaxed)
     }
 
+    /// The revision is None when the library depends on more than its bytes,
+    /// so an engine installs it again rather than trusting what it has.
     pub fn open(
         &self,
         path: &Path,
@@ -317,48 +327,69 @@ impl FileLoads {
         let observation = SourceSnapshot::read_with(path, || {}, &scope)?;
         let revision = observation.revision();
         let bibtex = Format::named(path) == Some(Format::Bibtex);
+        let base = observation.source.parent().ok_or(SourceError::Unavailable)?;
         let mut recent = self.recent.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let loaded = if let Some(index) = recent
+        if let Some(index) = recent
             .iter()
-            .position(|(seen, writable, _)| *seen == revision && *writable == bibtex)
+            .position(|kept| kept.revision == revision && kept.bibtex == bibtex)
         {
-            let entry = recent.remove(index);
-            let loaded = entry.2.clone();
-            recent.push(entry);
-            loaded
-        } else {
-            let previous = recent.iter().rev().find(|(seen, _, _)| seen.source == revision.source);
-            self.parses.fetch_add(1, Ordering::Relaxed);
-            let loaded = parse(path, &observation, previous.map(|entry| &entry.2.snapshot), &scope)?;
-            // Folder listings and attachment availability can change without
-            // changing the source file's bytes.
-            if loaded.kind == ibis_core::contract::LibraryKind::Folder
-                || loaded
-                    .snapshot
-                    .objects()
+            let kept = recent.remove(index);
+            // Attachment availability can change without the source's bytes.
+            let current = match &kept.probed {
+                Some(probed) => scope.unchanged(base, probed),
+                None => Ok(true),
+            };
+            let loaded = kept.loaded.clone();
+            let kept_revision = kept.probed.is_none().then(|| revision.clone());
+            recent.push(kept);
+            if current? {
+                return Ok((loaded, observation, kept_revision));
+            }
+        }
+        let previous = recent.iter().rev().find(|kept| kept.revision.source == revision.source);
+        self.parses.fetch_add(1, Ordering::Relaxed);
+        let mut probed = Vec::new();
+        let loaded = parse(
+            path,
+            &observation,
+            previous.map(|kept| &kept.loaded.snapshot),
+            &scope,
+            Some(&mut probed),
+        )?;
+        // A folder listing can change without the source's bytes.
+        if loaded.kind == ibis_core::contract::LibraryKind::Folder {
+            return Ok((loaded, observation, None));
+        }
+        let probed = loaded
+            .snapshot
+            .objects()
+            .iter()
+            .any(|item| matches!(item.object, LibraryObject::Attachment(_)))
+            .then_some(probed);
+        recent.retain(|kept| {
+            kept.revision.source != revision.source || (kept.revision == revision && kept.bibtex != bibtex)
+        });
+        // A large library can occupy the cache by itself. The engine that
+        // opened it keeps its snapshot alive independently of eviction.
+        while recent.len() >= 8
+            || (!recent.is_empty()
+                && recent
                     .iter()
-                    .any(|item| matches!(item.object, LibraryObject::Attachment(_)))
-            {
-                return Ok((loaded, observation, None));
-            }
-            recent.retain(|(seen, _, _)| seen.source != revision.source || *seen == revision);
-            // A large library can occupy the cache by itself. The engine that
-            // opened it keeps its snapshot alive independently of eviction.
-            while recent.len() >= 8
-                || (!recent.is_empty()
-                    && recent
-                        .iter()
-                        .map(|entry| entry.2.snapshot.objects().len())
-                        .sum::<usize>()
-                        + loaded.snapshot.objects().len()
-                        > 100_000)
-            {
-                recent.remove(0);
-            }
-            recent.push((revision.clone(), bibtex, loaded.clone()));
-            loaded
-        };
-        Ok((loaded, observation, Some(revision)))
+                    .map(|kept| kept.loaded.snapshot.objects().len())
+                    .sum::<usize>()
+                    + loaded.snapshot.objects().len()
+                    > 100_000)
+        {
+            recent.remove(0);
+        }
+        let returned = probed.is_none().then(|| revision.clone());
+        recent.push(Kept {
+            revision,
+            bibtex,
+            loaded: loaded.clone(),
+            probed,
+        });
+        Ok((loaded, observation, returned))
     }
 }
 
@@ -393,7 +424,7 @@ fn load_file_snapshot_with(
     scope: &io::Scope<'_>,
 ) -> Result<(LoadedLibrary, SourceSnapshot), SourceError> {
     let observation = SourceSnapshot::read_with(path, after_read, scope)?;
-    let loaded = parse(path, &observation, None, scope)?;
+    let loaded = parse(path, &observation, None, scope, None)?;
     Ok((loaded, observation))
 }
 
@@ -436,7 +467,7 @@ fn reload_file_snapshot_with(
     scope: &io::Scope<'_>,
 ) -> Result<(LoadedLibrary, SourceSnapshot), SourceError> {
     let observation = stable_observation_with(path, || std::thread::sleep(SETTLE), scope)?;
-    let loaded = parse(path, &observation, previous, scope)?;
+    let loaded = parse(path, &observation, previous, scope, None)?;
     Ok((loaded, observation))
 }
 
@@ -447,7 +478,15 @@ pub(crate) fn stable_observation(path: &Path) -> Result<SourceSnapshot, SourceEr
 
 /// A file read as a library without becoming one, tolerating damaged entries.
 pub(crate) fn parse_for_project(path: &Path, text: &str) -> Result<LoadedLibrary, SourceError> {
-    parse_with_budget(path, path, text, bibtex::Budget::for_input(text.len()), None, None)
+    parse_with_budget(
+        path,
+        path,
+        text,
+        bibtex::Budget::for_input(text.len()),
+        None,
+        None,
+        None,
+    )
 }
 
 /// `key`'s original entry in the file `item` came from, when the file still
@@ -467,6 +506,7 @@ pub fn original_entry(
         path,
         &observation.text,
         bibtex::Budget::for_input(observation.text.len()),
+        None,
         None,
         None,
     )
@@ -504,10 +544,11 @@ fn parse(
     observation: &SourceSnapshot,
     previous: Option<&Snapshot>,
     scope: &io::Scope<'_>,
+    probed: Option<&mut Vec<(String, Availability)>>,
 ) -> Result<LoadedLibrary, SourceError> {
     let text = &observation.text;
     let budget = bibtex::Budget::for_input(text.len());
-    parse_with_budget(&observation.source, asked, text, budget, previous, Some(scope))
+    parse_with_budget(&observation.source, asked, text, budget, previous, Some(scope), probed)
 }
 
 fn parse_with_budget(
@@ -517,6 +558,7 @@ fn parse_with_budget(
     budget: bibtex::Budget,
     previous: Option<&Snapshot>,
     scope: Option<&io::Scope<'_>>,
+    probed: Option<&mut Vec<(String, Availability)>>,
 ) -> Result<LoadedLibrary, SourceError> {
     let (source, library, format, parsed) = parse_format(path, text, budget, previous)?;
     let parsed_cut_short = parsed.cut_short;
@@ -535,11 +577,25 @@ fn parse_with_budget(
                 warnings.push(crate::SourceWarning::at(crate::WarningCode::PdfsNotKept, None));
             }
         }
+        let asked: Vec<_> = match probed {
+            Some(_) => references.iter().take(io::MAX_ATTACHMENT_PROBES).cloned().collect(),
+            None => Vec::new(),
+        };
         scope.attachments(
             &mut objects,
             source.parent().ok_or(SourceError::Unavailable)?,
             references,
         )?;
+        // What each probe answered, so a cached load can ask again.
+        if let Some(probed) = probed {
+            *probed = asked
+                .into_iter()
+                .filter_map(|(index, location)| match &objects[index] {
+                    LibraryObject::Attachment(attachment) => Some((location, attachment.availability)),
+                    _ => None,
+                })
+                .collect();
+        }
     }
     let mut snapshot = match previous {
         Some(previous) => Snapshot::new_reusing(objects, previous, &parsed.reused),
@@ -1031,7 +1087,7 @@ fn stable_read(
     if snapshot.take().is_some_and(|previous| previous == seen) && !error_reported {
         return Ok(None);
     }
-    parse(path, &after, previous, scope).map(|loaded| Some((loaded, seen)))
+    parse(path, &after, previous, scope, None).map(|loaded| Some((loaded, seen)))
 }
 
 impl Drop for SourceWatch {
