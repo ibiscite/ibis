@@ -27,9 +27,12 @@ const obsidian = {
     constructor() {
       this.commands = [];
       this.app = {
-        workspace: { getActiveViewOfType() { return null; }, on() { return {}; }, getLeavesOfType() { return []; }, iterateAllLeaves() {} },
+        workspace: { getActiveViewOfType() { return null; }, on() { return {}; }, getLeavesOfType() { return []; }, iterateAllLeaves() {}, onLayoutReady() {} },
         metadataCache: { on() { return {}; }, getFileCache() { return null; } },
         vault: { getAbstractFileByPath() { return null; } },
+        local: {},
+        loadLocalStorage(key) { return this.local[key] ?? null; },
+        saveLocalStorage(key, value) { this.local[key] = value; },
       };
     }
     addCommand(c) { this.commands.push(c); }
@@ -37,14 +40,23 @@ const obsidian = {
     registerView() {}
     registerEditorExtension() {}
     registerMarkdownPostProcessor() {}
+    registerMarkdownCodeBlockProcessor() {}
+    addStatusBarItem() {
+      const el = { text: "", shown: true, addClass() {}, empty() { this.text = ""; }, hide() { this.shown = false; }, show() { this.shown = true; }, setText(text) { this.text = text; }, toggleClass() {}, setAttr() {} };
+      this.statusEl = el;
+      return el;
+    }
+    registerDomEvent() {}
     registerEditorSuggest(suggest) { this.suggests = [...(this.suggests || []), suggest]; }
     async saveData(data) { this.saved = data; }
     registerEvent() {}
     async loadData() { return this.data; }
   },
   ItemView: class {},
+  MarkdownRenderChild: class {},
   EditorSuggest: class { constructor(app) { this.app = app; } },
   TFile: class {},
+  setIcon() {},
   normalizePath: (path) => path.replace(/\/+/g, "/").replace(/^\/|\/$/g, "") || "/",
   MarkdownView: class {},
   PluginSettingTab: class {},
@@ -65,7 +77,9 @@ after(() => plugins.forEach((plugin) => plugin.onunload()));
 async function modal(data) {
   const plugin = new IbisPlugin();
   plugins.push(plugin);
-  plugin.data = { command: process.env.IBIS, ...data };
+  const { command = process.env.IBIS, ...synced } = data;
+  plugin.app.local["ibis-command"] = command;
+  plugin.data = synced;
   await plugin.onload();
   // A note holding "See ." with the cursor before the full stop.
   const editor = {
@@ -208,7 +222,7 @@ test("a citation is edited in place, after wide characters, keeping its pages", 
   let opened;
   const open = Modal.prototype.open;
   Modal.prototype.open = function () { opened = this; };
-  await plugin.commands.find((c) => c.id === "edit-citation").editorCallback(editor);
+  await IbisPlugin.editCitation(plugin, editor);
   Modal.prototype.open = open;
   assert.ok(opened, notices.at(-1));
   assert.deepEqual(opened.picks.map(IbisPlugin.picked), ["see @taylor2026, p. 12", "@dale2025"]);
@@ -222,7 +236,7 @@ test("a citation is edited in place, after wide characters, keeping its pages", 
     const note = { ...editor, value: text, getCursor: () => ({ line: 0, ch }) };
     opened = null;
     Modal.prototype.open = function () { opened = this; };
-    await plugin.commands.find((c) => c.id === "edit-citation").editorCallback(note);
+    await IbisPlugin.editCitation(plugin, note);
     Modal.prototype.open = open;
     if (opened) await opened.onChooseSuggestion((await opened.getSuggestions(""))[0]);
     return note.value;
@@ -259,10 +273,12 @@ test("typing @ suggests references and writes the key", { skip: !process.env.IBI
   suggest.context = { ...context, editor: { replaceRange(text, from, to) { value = value.slice(0, from.ch) + text + value.slice(to.ch); }, setCursor() {} } };
   suggest.selectSuggestion(found);
   assert.equal(value, "See [-@taylor2026");
-  assert.deepEqual(plugin.settings.recent, ["taylor2026"]);
+  assert.deepEqual(Object.keys(plugin.picks), ["taylor2026"]);
+  assert.equal(plugin.app.local["ibis-picks"].taylor2026.count, 1);
   const lately = await suggest.getSuggestions(suggest.onTrigger({ line: 0, ch: 1 }, line("@")));
   assert.deepEqual(lately.map((item) => item.key), ["taylor2026"]);
-  // A key no library holds any more is left out; the rest keep their order.
+  // A key no library holds any more is left out; the later of two cited once comes first.
+  plugin.picks.taylor2026.last -= 1000;
   await IbisPlugin.remember(plugin, [{ key: "gone2020" }, { key: "dale2025" }]);
   const again = await suggest.getSuggestions(suggest.onTrigger({ line: 0, ch: 1 }, line("@")));
   assert.deepEqual(again.map((item) => item.key), ["dale2025", "taylor2026"]);
@@ -361,4 +377,109 @@ test("a note too long for one reading says so instead of listing part of it", { 
   // The server is still there for the next note.
   const { rows } = await IbisPlugin.cited(plugin, "As [@taylor2026].");
   assert.equal(rows[0].key, "taylor2026");
+});
+
+test("cited references rank by how often and how lately they were cited", () => {
+  const { ranked } = IbisPlugin;
+  const now = Date.UTC(2026, 11, 8);
+  const hour = 3_600_000;
+  const picks = {
+    // Ten citations a month ago weigh 5; three this week weigh 6; one just now weighs 8.
+    old: { count: 10, last: now - 700 * hour },
+    week: { count: 3, last: now - 30 * hour },
+    now: { count: 1, last: now - 1000 },
+    // Two citations today also weigh 8; a tie goes to the later one.
+    today: { count: 2, last: now - 2 * hour },
+    earlier: { count: 2, last: now - 3 * hour },
+  };
+  assert.deepEqual(ranked(picks, now), ["now", "today", "earlier", "week", "old"]);
+});
+
+test("settings keep known keys from data.json and the command on this computer", async () => {
+  const plugin = new IbisPlugin();
+  plugin.data = { file: "a.bib", command: "/elsewhere/ibis", recent: ["x"], trigger: "#", render: "yes" };
+  plugin.app.local["ibis-command"] = "/here/ibis";
+  await plugin.loadSettings();
+  assert.equal(plugin.settings.command, "/here/ibis");
+  assert.equal(plugin.settings.file, "a.bib");
+  assert.equal(plugin.settings.trigger, "@");
+  assert.equal(plugin.settings.render, true);
+  plugin.settings.command = "/new/ibis";
+  await plugin.saveSettings();
+  assert.equal(plugin.app.local["ibis-command"], "/new/ibis");
+  assert.equal("command" in plugin.saved || "recent" in plugin.saved, false);
+});
+
+test("the @ trigger can be [@ or @@ when another plugin answers @", async () => {
+  const { plugin } = await modal({});
+  const [suggest] = plugin.suggests;
+  const line = (text) => ({ getLine: () => text });
+  plugin.settings.trigger = "[@";
+  assert.equal(suggest.onTrigger({ line: 0, ch: 6 }, line("On @tom")), null);
+  assert.equal(suggest.onTrigger({ line: 0, ch: 9 }, line("[x] @tom")), null);
+  assert.equal(suggest.onTrigger({ line: 0, ch: 18 }, line("See [@a, p. 2; @ta")).query, "ta");
+  plugin.settings.trigger = "@@";
+  assert.equal(suggest.onTrigger({ line: 0, ch: 7 }, line("On @tom")), null);
+  const context = suggest.onTrigger({ line: 0, ch: 8 }, line("On @@tay"));
+  assert.deepEqual([context.start.ch, context.query], [3, "tay"]);
+});
+
+test("a reference list block reads its options and the notes it lists", async () => {
+  const { blockOptions, blockText } = IbisPlugin;
+  assert.deepEqual(blockOptions("style: styles/ieee.csl\nlang: de-DE\nfrom: [[Chapter 1]], [[Chapter 2#Methods|two]]\nfrom: [[Gone]]\nnoise"), {
+    style: "ieee",
+    locale: "de-DE",
+    from: ["Chapter 1", "Chapter 2", "Gone"],
+  });
+  assert.deepEqual(blockOptions(""), { style: "", locale: null, from: [] });
+  const plugin = new IbisPlugin();
+  const notes = { "Book/Chapter 1.md": "One [@a].", "Book/Chapter 2.md": "Two [@b].", "Book/Index.md": "Here [@c]." };
+  const { TFile } = obsidian;
+  const file = (path) => Object.assign(new TFile(), { path });
+  plugin.app.vault.getAbstractFileByPath = (path) => (notes[path] ? file(path) : null);
+  plugin.app.vault.cachedRead = async (one) => notes[one.path];
+  plugin.app.metadataCache.getFirstLinkpathDest = (link) => (notes[`Book/${link}.md`] ? file(`Book/${link}.md`) : null);
+  const listed = await blockText(plugin, blockOptions("from: [[Chapter 1]], [[Chapter 2]], [[Gone]]"), "Book/Index.md");
+  assert.deepEqual(listed, { paths: ["Book/Chapter 1.md", "Book/Chapter 2.md"], missing: ["Gone"], text: "One [@a].\n\nTwo [@b]." });
+  const own = await blockText(plugin, blockOptions(""), "Book/Index.md");
+  assert.deepEqual(own, { paths: ["Book/Index.md"], missing: [], text: "Here [@c]." });
+});
+
+test("other plugins search, cite and list through api.v1", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
+  const { plugin } = await modal({ file: references });
+  const ibis = plugin.api.v1;
+  const [found] = await ibis.search("synthetic");
+  assert.equal(found.key, "taylor2026");
+  assert.equal(await ibis.cite([found]), "[@taylor2026]");
+  assert.equal(await ibis.cite(["@taylor2026", "dale2025"]), "[@taylor2026; @dale2025]");
+  assert.equal(await ibis.cite({ ...found, locator: { term: "page", value: "4" } }), "[@taylor2026, p. 4]");
+  await assert.rejects(ibis.cite(["gone2020"]), /@gone2020 is not in your libraries/);
+  await assert.rejects(ibis.references("Nowhere.md"), /no note at Nowhere.md/);
+  assert.ok(Object.isFrozen(ibis));
+});
+
+test("edit citation is offered only with the cursor in a citation", () => {
+  const { onCitation } = IbisPlugin;
+  const line = "See [see @vale2024, p. 4] and @fen2023. A [link] and [x] @y.";
+  assert.equal(onCitation(line, line.indexOf("p. 4")), true);
+  assert.equal(onCitation(line, line.indexOf("[see")), false);
+  assert.equal(onCitation(line, line.indexOf("[see") + 1), true);
+  assert.equal(onCitation(line, line.indexOf("fen")), true);
+  assert.equal(onCitation(line, line.indexOf("and @")), false);
+  assert.equal(onCitation(line, line.indexOf("link")), false);
+  assert.equal(onCitation(line, line.indexOf("x]")), false);
+});
+
+test("a note's properties are not its citations, and hover finds the citation under a rendered one", () => {
+  const { withoutProperties, keysIn, citationSpan } = IbisPlugin;
+  const note = "---\ndoi: \"10.1/x\"\nauthor: \"@me\"\n---\nSee [@vale2024, p. 4; @fen2023] and @fen2023 or @dale2025.";
+  assert.equal(withoutProperties(note), "\n\n\n\nSee [@vale2024, p. 4; @fen2023] and @fen2023 or @dale2025.");
+  assert.equal(withoutProperties("No properties [@a]."), "No properties [@a].");
+  assert.deepEqual(keysIn(note), ["vale2024", "fen2023", "dale2025"]);
+  const line = "See [see @vale2024, p. 4; @fen2023] and [x].";
+  const span = { from: 4, to: 35, keys: ["vale2024", "fen2023"] };
+  assert.deepEqual(citationSpan(line, 4), span);
+  assert.deepEqual(citationSpan(line, 35), span);
+  assert.equal(citationSpan(line, 37), null);
+  assert.equal(citationSpan(line, line.indexOf("[x]") + 1), null);
 });

@@ -26,19 +26,29 @@ note alone and asks you to search again.
 
 **Typing `@`** in a note lists matching references as you type, as Zettlr
 does: `[see @vale` then Enter writes `[see @vale2024lanterns`. An `@` alone
-offers those cited lately. Turn it off in the settings.
+offers the works this note cites, then those you cite most, recent ones
+first. If another plugin, such as
+Natural Language Dates, also answers `@`, set the trigger to `[@` (only inside
+square brackets) or `@@` (Enter writes a single `@`).
 
 **Ibis: Edit citation at cursor** opens the picker on the citation the cursor
 is in, with each reference, page, signal, words after and author form already
 set. Add one, take one back or change one, and Enter writes the new citation
-in its place. It needs an `ibis` command newer than 0.3.13; an older one
-says to update Ibis.
+in its place. The command is offered only with the cursor in a citation, and
+right-clicking a citation offers it too. It needs an `ibis` command newer
+than 0.3.13; an older one says to update Ibis.
 
-Hold the pointer over a citation key such as `@vale2024lanterns` to see the
-reference it names, or that no library has it. **Ibis: Show references in this
-note** opens a side panel listing each reference the note cites, once, with
-the lines citing it; a key that is not in your libraries is marked, and a line
-number takes you there. The panel follows the note you are writing.
+Hold the pointer over a citation key such as `@vale2024lanterns`, or over a
+citation shown in its style, to see each reference it names, or that no
+library has it. The status bar counts what the note cites, `3 cited · 1
+missing`; click it, or run **Ibis: Show references in this note**, for a side
+panel listing each reference once, with the lines citing it. Keys no library
+has come first, and a line number takes you there. The panel follows the
+note you are writing, and its buttons copy the list or insert it. A note's
+properties, such as a reference note's `doi`, are not counted as citations.
+
+With nothing typed, the picker offers the works this note already cites,
+then those you cite most.
 
 In Live Preview and reading view, each citation shows as the citation style
 prints it in this note: `(Vale, 2024a, p. 12)`, `[3]`, or a note's number in a
@@ -50,13 +60,31 @@ citation whose reference is in no library is underlined in red. A note's own
 `lang: en-GB`), choose its style and language. This needs an `ibis` command
 newer than 0.3.13; with an older one, citations show as written.
 
+**A live reference list.** A code block named `ibis-bibliography` shows the
+note's reference list in its style and writes it again whenever the note
+changes. **Ibis: Insert live reference list** adds one. Lines inside it can
+name a style and a language for the list alone, and list several notes, such
+as a book's chapters, to number and list them as one manuscript:
+
+````markdown
+```ibis-bibliography
+style: ieee
+lang: en-GB
+from: [[Chapter 1]], [[Chapter 2]]
+```
+````
+
+Keys no library has, and notes that are not found, are named under the list.
+**Ibis: Insert reference list** writes the list as plain text instead, which
+stays as it is.
+
 **Ibis: Open reference note** opens one note for each reference, named by its
-citation key, in the folder you choose (`References` unless you change it).
+citation key: the key under the cursor, or one you search for, in the folder you choose (`References` unless you change it).
 The first time, Ibis makes it from your template or its own: title, authors,
 year, DOI and abstract. It never changes a note that is already there. The
 panel's **note** link opens the same note.
 
-It needs Obsidian 1.5.7 or later on a desktop and an `ibis` command that
+It needs Obsidian 1.8.7 or later on a desktop and an `ibis` command that
 supports `cite --request --for-app` ([install](../../docs/cli.md#install)). It does not run on Obsidian's phone
 and tablet apps.
 
@@ -83,6 +111,8 @@ Settings › Community plugins.
 - **Library files:** a `.bib`, CSL-JSON or RIS file per line. Empty means the
   libraries chosen in the Ibis app.
 - **Zotero:** also search the local Zotero library, open or closed.
+- **Suggest references as you type:** the trigger, `@`, `[@` or `@@`, and a
+  switch to turn suggestions off.
 - **Citation style:** the style citations show in, and the panel's list.
   **Show citations in the style** turns that off.
 - **Reference notes › Folder** and **Template:** where reference
@@ -95,9 +125,32 @@ Settings › Community plugins.
   on a Mac, then finds it on PATH or where Ibis (`~/.local/bin`) and Homebrew
   put it, since Obsidian opened from the Dock does not see a terminal's PATH.
 
+The command's path and the references you cite most stay on each computer, so
+syncing a vault through Obsidian Sync, iCloud or git does not carry one
+computer's path to another. Every other setting is in the vault's
+`data.json` and syncs with it.
+
 To turn the inserted keys into a document, export with Pandoc and the
 [Ibis filter](../pandoc/README.md), for example through the Pandoc plugin for
 Obsidian.
+
+## For other plugins and scripts
+
+Templater, QuickAdd, Dataview and your own scripts can ask Ibis through
+`app.plugins.plugins.ibis.api.v1`:
+
+| Call | Answers |
+| --- | --- |
+| `search(words, { limit })` | References matching words, a key or a DOI, best first |
+| `cite(references)` | The citation as the plugin writes it, for references from `search` or keys such as `"vale2024lanterns"` |
+| `pick()` | Opens the picker; the chosen citation's text, or `null` |
+| `references(path)` | A note's reference list in its style, one Markdown entry each |
+| `written(text, path)` | Each citation in a text and its list, in the style the note names |
+
+A reference from `search` can carry a page: `cite({ ...found, locator: { term:
+"page", value: "12" } })`. In a Templater template,
+`<% await app.plugins.plugins.ibis.api.v1.pick() %>` inserts a citation where
+the template runs.
 
 ## What it runs and reads
 

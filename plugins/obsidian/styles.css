@@ -231,17 +231,28 @@
 
 /* The references panel: its reference list in the chosen style. */
 .ibis-panel-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--size-4-2);
-  margin-bottom: var(--size-4-3);
+  margin-bottom: var(--size-4-2);
 }
 
-.ibis-panel-head p {
-  flex: 1 1 auto;
-  margin: 0;
+.ibis-panel-summary {
+  margin-bottom: var(--size-4-3);
   color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.ibis-reference.is-missing > div {
+  color: var(--text-error);
+}
+
+/* The status bar count; it warns when a key is in no library. */
+.ibis-status.is-missing {
+  color: var(--text-error);
+}
+
+.ibis-hover-item + .ibis-hover-item {
+  margin-top: var(--size-4-2);
+  padding-top: var(--size-4-2);
+  border-top: var(--border-width) solid var(--background-modifier-border);
 }
 
 .ibis-entry-text {
@@ -272,4 +283,25 @@
 .ibis-unresolved {
   text-decoration: underline wavy var(--text-error);
   text-decoration-skip-ink: none;
+}
+
+/* An ibis-bibliography block: the reference list, kept current. */
+.ibis-bibliography .ibis-entry-text {
+  margin-bottom: var(--size-4-2);
+}
+
+.ibis-block-note {
+  display: block;
+  color: var(--text-muted);
+}
+
+.ibis-hover-note {
+  margin-bottom: var(--size-4-2);
+}
+
+.ibis-hover-source {
+  display: block;
+  margin-bottom: var(--size-4-2);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
 }
