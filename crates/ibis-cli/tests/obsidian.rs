@@ -29,5 +29,5 @@ fn obsidian_plugin_searches_and_inserts_a_citation() {
         "{report}\n{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(report.lines().any(|line| line == "# pass 17"), "{report}");
+    assert!(report.lines().any(|line| line == "# pass 19"), "{report}");
 }
