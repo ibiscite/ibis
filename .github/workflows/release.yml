@@ -335,7 +335,11 @@ jobs:
   tap:
     name: Update Homebrew tap
     needs: [prepare, publish]
-    if: needs.prepare.outputs.channel != 'nightly'
+    # The skipped feed job of a numbered release would skip this job too
+    # without the explicit status check.
+    if: >-
+      !cancelled() && needs.publish.result == 'success' &&
+      needs.prepare.outputs.channel != 'nightly'
     runs-on: ubuntu-26.04
     environment: release
     permissions:
@@ -369,7 +373,11 @@ jobs:
   registry:
     name: Publish to MCP Registry
     needs: [prepare, publish]
-    if: needs.prepare.outputs.channel != 'nightly'
+    # The skipped feed job of a numbered release would skip this job too
+    # without the explicit status check.
+    if: >-
+      !cancelled() && needs.publish.result == 'success' &&
+      needs.prepare.outputs.channel != 'nightly'
     runs-on: ubuntu-26.04
     permissions:
       contents: read
