@@ -87,9 +87,23 @@ export const SURFACES = [
     extensions: [".js"],
     skip: [".test.mjs"],
     calls: [
-      String.raw`\bnew Notice\(\s*`,
-      String.raw`\.(?:setName|setDesc|setButtonText|setPlaceholder|setTooltip|setText)\(\s*`,
-      String.raw`\bname:\s*`,
+      String.raw`\bnew (?:Notice|Error)\(\s*`,
+      String.raw`\.(?:setName|setDesc|setButtonText|setPlaceholder|setTooltip|setText|setTitle)\(\s*`,
+      String.raw`\b(?:name|text|placeholder|title|"aria-label"):\s*`,
+      String.raw`\.setAttr\??\.?\(\s*"aria-label",\s*`,
+      String.raw`\bemptyStateText\s*=\s*`,
+      // The plugin's own helpers that put their text on screen.
+      String.raw`\b(?:button|field|toggle)\(\s*(?:"[^"]*",\s*)?`,
+      // Sentences kept as constants, and the second branch of a choice.
+      String.raw`^const [A-Z_]+ =\s*`,
+      String.raw`\?\s*(?:"(?:[^"\\\n]|\\.)*"|\`[^\`]*\`)\s*:\s*`,
+      String.raw`\?\s*`,
+    ],
+    // Not words to translate: example paths, the default folder and note,
+    // a product's name, an identifier's prefix and a reason the plugin catches.
+    keep: [
+      String.raw`^/path/to/references\.bib$`, String.raw`^Templates/Reference\.md$`, String.raw`^References$`,
+      String.raw`^---\ncitekey:`, String.raw`^Zotero$`, String.raw`^doi:\$\{`, String.raw`^ibis serve stopped$`,
     ],
   },
 ];
@@ -137,22 +151,26 @@ function* files(folder, surface) {
 /** Every literal interface text in one source file, as `path: text`. */
 export function literalsIn(path, source, surface) {
   const found = [];
+  const kept = (surface.keep ?? []).map((pattern) => new RegExp(pattern));
+  const isText = (literal) => isWords(literal) && !kept.some((pattern) => pattern.test(literal));
   const body = withoutTests(path, source);
-  const quote = path.endsWith(".xaml") || path.endsWith(".html") ? `"([^"{]*)"` : QUOTED;
+  const quote = path.endsWith(".xaml") || path.endsWith(".html") ? `"([^"{]*)"`
+    : path.endsWith(".js") ? `(?:${QUOTED}|${TEMPLATE})` : QUOTED;
   for (const table of surface.tables ?? []) {
     for (const start of body.matchAll(new RegExp(table, "gm"))) {
       const end = body.indexOf("\n};", start.index);
       const block = body.slice(start.index + start[0].length, end < 0 ? undefined : end);
       for (const match of block.matchAll(new RegExp(`${QUOTED}|${TEMPLATE}`, "g"))) {
         const literal = match[1] ?? match[2];
-        if (isWords(literal)) found.push(`${path}: ${literal}`);
+        if (isText(literal)) found.push(`${path}: ${literal}`);
       }
     }
   }
   for (const call of surface.calls) {
     const pattern = new RegExp(`${call}${quote}`, "gm");
     for (const match of body.matchAll(pattern)) {
-      if (isWords(match[1])) found.push(`${path}: ${match[1]}`);
+      const literal = match[1] ?? match[2];
+      if (isText(literal)) found.push(`${path}: ${literal}`);
     }
   }
   return found;
