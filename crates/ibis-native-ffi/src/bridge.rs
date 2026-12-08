@@ -49,6 +49,34 @@ unsafe extern "C" fn ibis_native_diagnostics_unreachable(facts: IbisUtf8, out: *
     text.len()
 }
 
+/// The interface language for the system's preferred languages, best first,
+/// as a JSON array of tags: the engine's own negotiation (decision 0080), so
+/// words shown before the engine starts agree with it. Its tag's length,
+/// copied into `out`, or 0 when the list does not read or does not fit.
+// SAFETY: This symbol is unique. The caller keeps `preferred` readable and
+// `out` writable for `capacity` bytes for the duration of the call.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ibis_native_language(preferred: IbisUtf8, out: *mut u8, capacity: usize) -> usize {
+    if out.is_null() {
+        return 0;
+    }
+    // SAFETY: The buffer is borrowed for this call only.
+    let Ok(Some(preferred)) = (unsafe { preferred.borrow() }) else {
+        return 0;
+    };
+    let Ok(tags) = serde_json::from_str::<Vec<String>>(preferred) else {
+        return 0;
+    };
+    let tag = ibis_core::contract::Language::negotiate(tags.iter().map(String::as_str)).tag();
+    if tag.len() > capacity {
+        return 0;
+    }
+    // SAFETY: `out` is non-null and valid for `capacity` bytes, checked above
+    // to hold all of `tag`; the two allocations cannot overlap.
+    unsafe { std::ptr::copy_nonoverlapping(tag.as_ptr(), out, tag.len()) };
+    tag.len()
+}
+
 /// Whether Ibis's windows are followed for its own copies.
 static WATCHING: AtomicBool = AtomicBool::new(false);
 
