@@ -218,9 +218,9 @@ private struct SearchHeader: View {
                            besideTextIn: font)
         }
         .padding(.horizontal, scale.inset)
-        .padding(.top, scale.columnGap)
-        // The same gap as between the rows and the footer.
-        .padding(.bottom, scale.spacing)
+        // The same room above and below, so the line sits centred between the panel's edge and the
+        // first row, and the glyph as far from the top as from the side.
+        .padding(.vertical, scale.columnGap)
         .background {
             Color.clear.contentShape(Rectangle())
                 .gesture(WindowDragGesture().onEnded { _ in store.panel?.rememberPosition() })
