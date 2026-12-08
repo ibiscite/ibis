@@ -1,7 +1,7 @@
 //! What the native picker and the engine say to each other (decision 0066).
 //! Shells decode these replies and send these requests; the engine answers
 //! them. Each type reads back what it writes.
-use super::settings::{Appearance, Density, PickerSize, SearchIcon, TextSize, ZoteroPresence};
+use super::settings::{Appearance, Density, OpeningPlacement, PickerSize, SearchIcon, TextSize, ZoteroPresence};
 use super::{CitationForm, DisplayTree, Fingerprint, ItemRef, Language, LibraryKind, Locator, LocatorTerm};
 use crate::destination::{AppPaste, CopyReason, FormatFrom, FormatKind};
 use schemars::JsonSchema;
@@ -89,6 +89,8 @@ pub struct PickerOpenResult {
     pub show_item_type: bool,
     pub picker_size: PickerSize,
     pub search_icon: SearchIcon,
+    /// Where the picker opens on a display without a remembered move.
+    pub picker_placement: OpeningPlacement,
     /// The session as it opens, drawn before the first key.
     pub state: PickerState,
 }

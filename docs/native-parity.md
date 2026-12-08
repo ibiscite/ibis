@@ -26,7 +26,7 @@ Track remaining work for native parity. Kept outcomes link to their implementati
 | Use the same picker instance when reopening the app. | [Kept](../native/macos/Sources/IbisNative/App/IbisApplication.swift) | Open | [Kept](../native/linux/src/main.rs) |
 | Keep the picker open while working in another window. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerPanel.swift) | Open | Open |
 | Move the picker and return it to its usual spot on a display. | [Kept](../native/macos/Sources/IbisNative/Picker/Placement.swift) | Open | Open |
-| Choose whether the picker opens in the centre or a corner of the screen. | Open. The Mac picker has a default spot and remembers where it was moved. | Open | Open |
+| Choose whether the picker opens in the centre or a corner of the screen. | [Kept](../native/macos/Sources/IbisNative/Picker/Placement.swift) | Open | Open |
 | Resize the picker and keep the size for next time. | Open | Open | Open |
 
 ## Connect and find references

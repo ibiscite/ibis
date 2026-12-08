@@ -597,7 +597,8 @@ saved_as_itself!(
     Density,
     TextSize,
     PickerSize,
-    SearchIcon
+    SearchIcon,
+    OpeningPlacement
 );
 
 impl Saved for InterfaceLanguage {
@@ -1998,6 +1999,96 @@ mod tests {
         let kept: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(kept["search_glyph"], "magnifier");
         assert_eq!(saved.libraries[0].name, "another.bib");
+    }
+
+    #[test]
+    fn where_ibis_opens_starts_at_centre_unwritten_and_each_choice_round_trips() {
+        use crate::settings::declaration::{Binding, Control, PageId, Platform, compile};
+        use ibis_core::contract::Language;
+        use ibis_core::contract::settings::OpeningPlacement;
+
+        let offered = |platform| {
+            compile(platform, Language::English)
+                .unwrap()
+                .pages
+                .into_iter()
+                .flat_map(|page| page.groups.into_iter().map(move |group| (page.id, group)))
+                .flat_map(|(page, group)| group.rows.into_iter().map(move |row| (page, row)))
+                .find(|(_, row)| {
+                    matches!(
+                        row.binding,
+                        Binding::Preference {
+                            key: Preference::PickerPlacement
+                        }
+                    )
+                })
+        };
+        let (page, row) = offered(Platform::MacOS).expect("the Mac offers Where Ibis opens");
+        assert_eq!(page, PageId::General);
+        let Control::Choice { options, default, .. } = row.control else {
+            panic!("Where Ibis opens is a choice");
+        };
+        assert_eq!(default, "centre");
+        assert_eq!(
+            options.iter().map(|option| option.id).collect::<Vec<_>>(),
+            ["centre", "top-left", "top-right", "bottom-left", "bottom-right"]
+        );
+        // Only the Mac picker places itself by this choice so far.
+        assert!(offered(Platform::Windows).is_none());
+        assert!(offered(Platform::Linux).is_none());
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let read = || {
+            read_settings(SettingsReadRequest::Read {}, &Owner::open(path.clone()), None)
+                .unwrap()
+                .preferences
+                .picker_placement
+        };
+        let owner = Owner::open(path.clone());
+        let set = |id: &str| {
+            change_settings(
+                SettingsChangeRequest::Set {
+                    key: Preference::PickerPlacement,
+                    value: PreferenceValue::Choice(id.into()),
+                },
+                &owner,
+                None,
+                |_| panic!("rows only"),
+            )
+        };
+        let saved = || -> serde_json::Value { serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap() };
+        assert_eq!(read(), OpeningPlacement::Centre);
+        assert!(!path.exists());
+
+        for (id, placement) in [
+            ("top-left", OpeningPlacement::TopLeft),
+            ("top-right", OpeningPlacement::TopRight),
+            ("bottom-left", OpeningPlacement::BottomLeft),
+            ("bottom-right", OpeningPlacement::BottomRight),
+        ] {
+            assert_eq!(set(id).unwrap().preferences.picker_placement, placement);
+            assert_eq!(read(), placement);
+            assert_eq!(saved()["picker_placement"], id);
+            assert_eq!(
+                crate::settings::load(&path)
+                    .cites()
+                    .unwrap()
+                    .portable
+                    .picker_placement(),
+                placement
+            );
+        }
+
+        // Centre is the default, so choosing it again leaves the file without the key.
+        assert_eq!(
+            set("centre").unwrap().preferences.picker_placement,
+            OpeningPlacement::Centre
+        );
+        assert!(saved().get("picker_placement").is_none());
+        assert_eq!(read(), OpeningPlacement::Centre);
+        assert_eq!(set("middle").err().map(|error| error.code), Some(ErrorCode::BadInput));
+        assert!(saved().get("picker_placement").is_none());
     }
 
     #[test]

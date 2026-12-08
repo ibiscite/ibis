@@ -300,6 +300,7 @@ fn open_result(
         show_item_type: settings.portable.show_item_type(),
         picker_size: settings.portable.picker_size(),
         search_icon: settings.portable.search_icon(),
+        picker_placement: settings.portable.picker_placement(),
     }
 }
 
