@@ -21,6 +21,8 @@ class Modal {
   setPlaceholder() {}
   open() { this.opened = true; }
 }
+// Obsidian runs the plugin in a window; Node has its timers on globalThis.
+globalThis.window ??= globalThis;
 const notices = [];
 const obsidian = {
   Plugin: class {

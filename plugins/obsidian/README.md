@@ -1,5 +1,11 @@
 # Ibis for Obsidian
 
+Cite from Zotero, BibTeX, CSL-JSON or RIS while you write in Obsidian, and see
+each citation and the reference list in the style you choose. The plugin works
+with [Ibis](https://ibiscite.org), a free and open-source reference app, which
+must be installed on the same computer. It runs on Obsidian for Mac, Windows
+and Linux, not on phones and tablets.
+
 **Ibis: Insert citation** searches your references with the `ibis` command
 and inserts the citation at the cursor, in the format Ibis uses for Obsidian:
 Pandoc keys such as `[@vale2024lanterns]` unless you chose another in Ibis.
@@ -85,12 +91,15 @@ year, DOI and abstract. It never changes a note that is already there. The
 panel's **note** link opens the same note.
 
 It needs Obsidian 1.8.7 or later on a desktop and an `ibis` command that
-supports `cite --request --for-app` ([install](../../docs/cli.md#install)). It does not run on Obsidian's phone
+supports `cite --request --for-app` ([install](https://github.com/ibiscite/ibis/blob/main/docs/cli.md#install)). It does not run on Obsidian's phone
 and tablet apps.
 
 ## Install
 
-The plugin comes with Ibis. Install it in a vault and turn it on:
+Install [Ibis](https://ibiscite.org) first. Then, in Obsidian, open
+Settings › Community plugins, search for **Ibis**, install it and turn it on.
+
+The plugin also comes with Ibis. To install that copy in a vault and turn it on:
 
 ```sh
 ibis obsidian setup --vault ~/Notes
@@ -133,7 +142,7 @@ computer's path to another. Every other setting is in the vault's
 `data.json` and syncs with it.
 
 To turn the inserted keys into a document, export with Pandoc and the
-[Ibis filter](../pandoc/README.md), for example through the Pandoc plugin for
+[Ibis filter](https://github.com/ibiscite/ibis/blob/main/plugins/pandoc/README.md), for example through the Pandoc plugin for
 Obsidian.
 
 ## For other plugins and scripts
@@ -155,6 +164,12 @@ A reference from `search` can carry a page: `cite({ ...found, locator: { term:
 the template runs.
 
 ## What it runs and reads
+
+- **A program outside Obsidian.** The plugin needs the `ibis` command, which
+  comes with the Ibis app, and runs it.
+- **Files outside the vault.** Through `ibis`, it searches the library files
+  you name and your local Zotero library. The plugin itself reads none of them.
+- **No network requests, account, payment, ads or telemetry** from the plugin.
 
 The plugin is plain JavaScript with no build step and no dependencies. While
 it is on, it keeps one `ibis serve --stdio` running so results follow your
