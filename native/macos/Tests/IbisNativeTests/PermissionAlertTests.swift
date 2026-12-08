@@ -50,7 +50,7 @@ final class PermissionAlertTests: XCTestCase {
     func testAPasteAsksMacOSOnceAndNeverAfterWelcomeAnswered() {
         var requests = 0
         func launch(_ defaults: TestDefaults) -> PermissionHelper {
-            PermissionHelper(defaults: defaults, granted: { false }, requestAccess: { requests += 1 })
+            PermissionHelper(defaults: defaults, granted: { false }, listed: { false }, requestAccess: { requests += 1 })
         }
 
         let pasted = TestDefaults()
