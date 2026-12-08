@@ -36,6 +36,11 @@ size_t ibis_native_diagnostics_unreachable(IbisUtf8 facts, uint8_t *out, size_t 
 // of tags, best first), as the engine negotiates it: its tag copied into out
 // as UTF-8. Returns its length, or 0 when unread or too long.
 size_t ibis_native_language(IbisUtf8 preferred, uint8_t *out, size_t capacity);
+// Whether IBIS_PSEUDO_LANGUAGE turns on a pseudo-language for review.
+bool ibis_native_pseudo_on(void);
+// A shell word in that pseudo-language, placeholders kept, copied into out as
+// UTF-8. Returns its length, or 0 when none is on, unread or too long.
+size_t ibis_native_pseudo(IbisUtf8 text, uint8_t *out, size_t capacity);
 
 // Main thread. Capture the external target before making the panel key.
 int32_t ibis_native_command_key(uint16_t preferred, uint8_t lower_ascii);

@@ -77,6 +77,54 @@ unsafe extern "C" fn ibis_native_language(preferred: IbisUtf8, out: *mut u8, cap
     tag.len()
 }
 
+/// The pseudo-language this app shows in place of its words, from
+/// `IBIS_PSEUDO_LANGUAGE`, as the engine reads it (decision 0080).
+fn pseudo() -> Option<ibis_core::pseudo::Pseudo> {
+    static CHOSEN: std::sync::OnceLock<Option<ibis_core::pseudo::Pseudo>> = std::sync::OnceLock::new();
+    // Review builds only: a release never reads it.
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    *CHOSEN.get_or_init(|| {
+        std::env::var(ibis_core::pseudo::VARIABLE)
+            .ok()
+            .and_then(|tag| ibis_core::pseudo::Pseudo::from_tag(&tag))
+    })
+}
+
+/// Whether a pseudo-language is on, so the shell rewrites its own words.
+#[unsafe(no_mangle)]
+pub extern "C" fn ibis_native_pseudo_on() -> bool {
+    pseudo().is_some()
+}
+
+/// A shell word in the pseudo-language that is on, with its placeholders
+/// kept. Its length, copied into `out`, or 0 when none is on, the text does
+/// not read or the result does not fit.
+// SAFETY: This symbol is unique. The caller keeps `text` readable and `out`
+// writable for `capacity` bytes for the duration of the call.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ibis_native_pseudo(text: IbisUtf8, out: *mut u8, capacity: usize) -> usize {
+    let Some(pseudo) = pseudo() else {
+        return 0;
+    };
+    if out.is_null() {
+        return 0;
+    }
+    // SAFETY: The buffer is borrowed for this call only.
+    let Ok(Some(text)) = (unsafe { text.borrow() }) else {
+        return 0;
+    };
+    let text = pseudo.apply(text);
+    if text.len() > capacity {
+        return 0;
+    }
+    // SAFETY: `out` is non-null and valid for `capacity` bytes, checked above
+    // to hold all of `text`; the two allocations cannot overlap.
+    unsafe { std::ptr::copy_nonoverlapping(text.as_ptr(), out, text.len()) };
+    text.len()
+}
+
 /// Whether Ibis's windows are followed for its own copies.
 static WATCHING: AtomicBool = AtomicBool::new(false);
 

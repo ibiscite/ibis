@@ -157,7 +157,8 @@ function run(check, target) {
     for (const [crate, testTarget, test] of writers[target]) {
       execFileSync("cargo", ["test", "-q", "-p", crate, "--locked", ...testTarget, test, "--", "--ignored", "--exact"], {
         cwd: root,
-        env: { ...process.env, IBIS_GEN_DIR: folder },
+        // A pseudo-language is for looking at the app, never for its files.
+        env: { ...process.env, IBIS_GEN_DIR: folder, IBIS_PSEUDO_LANGUAGE: undefined },
         stdio: ["ignore", "ignore", "inherit"],
       });
     }

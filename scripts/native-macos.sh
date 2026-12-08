@@ -631,8 +631,14 @@ HTML
       if [[ -s "$picture" ]]; then pictures+=("$picture"); fi
     done
   done < "$config/selected"
-  xcrun swiftc -O scripts/native-macos-contrast.swift -o "$config/contrast"
-  "$config/contrast" --regions "$config/contrast-regions" ${pictures[@]+"${pictures[@]}"} || status=1
+  if [[ -n "${IBIS_PSEUDO_LANGUAGE:-}" ]]; then
+    # The contrast check knows the native controls it excuses by their English
+    # words, which a pseudo-language rewrites. These shots are for layout.
+    printf 'Contrast not checked: %s rewrites the English words it reads.\n' "$IBIS_PSEUDO_LANGUAGE" >&2
+  else
+    xcrun swiftc -O scripts/native-macos-contrast.swift -o "$config/contrast"
+    "$config/contrast" --regions "$config/contrast-regions" ${pictures[@]+"${pictures[@]}"} || status=1
+  fi
   gallery > "$config/gallery.html"
   mv -f -- "$config/gallery.html" "$out/gallery.html"
   printf 'Review gallery in %s/gallery.html\n' "$out"
@@ -644,6 +650,9 @@ if [[ "$mode" == run ]]; then
   launch=(-a "$installed")
   if [[ -n "${IBIS_CONFIG_DIR:-}" ]]; then
     launch+=(--env "IBIS_CONFIG_DIR=$IBIS_CONFIG_DIR")
+  fi
+  if [[ -n "${IBIS_PSEUDO_LANGUAGE:-}" ]]; then
+    launch+=(--env "IBIS_PSEUDO_LANGUAGE=$IBIS_PSEUDO_LANGUAGE")
   fi
   args=()
   while [[ $# -gt 0 ]]; do
