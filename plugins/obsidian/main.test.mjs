@@ -457,6 +457,9 @@ test("a note's csl and lang properties choose its style, as Pandoc reads them", 
   assert.deepEqual(IbisPlugin.noteStyle(plugin, "b.md"), { style: "apa", locale: null });
   assert.deepEqual(IbisPlugin.noteStyle(plugin, "c.md"), { style: "apa", locale: null });
   assert.deepEqual(IbisPlugin.noteStyle(plugin, undefined), { style: "apa", locale: null });
+  // Text just typed wins over Obsidian's cache, which catches up later.
+  assert.deepEqual(IbisPlugin.noteStyle(plugin, "a.md", "---\ncsl: 'nature.csl'\ntags: [x]\n---\nSee [@a]."), { style: "nature", locale: null });
+  assert.deepEqual(IbisPlugin.noteStyle(plugin, "a.md", "No properties [@a]."), { style: "ieee", locale: "de-DE" });
 });
 
 test("Markdown keeps a reference's own asterisks and brackets as text", () => {

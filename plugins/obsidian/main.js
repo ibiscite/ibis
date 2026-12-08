@@ -1378,6 +1378,11 @@ function markdown(runs) {
 /** The element for a raised or lowered run, as Nature's citation numbers are. */
 const SCRIPT_TAGS = { superscript: "sup", subscript: "sub" };
 
+/** Whether a citation shows as a raised number: a note's mark, or Nature's. */
+function raised(one) {
+  return !!one.note || one.runs?.[0]?.script === "superscript";
+}
+
 /** Writes an entry's runs into `el` as text, never as markup. */
 function runsInto(el, runs) {
   for (const run of runs) {
@@ -1415,10 +1420,23 @@ async function openInZotero(plugin, key) {
  * reads them (`csl: chicago-author-date.csl`, `lang: en-GB`), or the chosen
  * style. A `csl` path names the style by its file's name.
  */
-function noteStyle(plugin, path) {
+function noteStyle(plugin, path, text = null) {
   const file = path && plugin.app.vault.getAbstractFileByPath(path);
-  const front = (file && plugin.app.metadataCache.getFileCache(file)?.frontmatter) || {};
+  // The text being written knows its properties before Obsidian's cache does.
+  const front = frontOf(text) || (file && plugin.app.metadataCache.getFileCache(file)?.frontmatter) || {};
   return { style: styleName(front.csl) || plugin.settings.style || DEFAULT_STYLE, locale: localeName(front.lang) };
+}
+
+/** The `csl` and `lang` a note's text names in its front matter, or null without one. */
+function frontOf(text) {
+  const block = typeof text === "string" && /^---\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)\s*(?:\r?\n|$)/.exec(text);
+  if (!block) return null;
+  const front = {};
+  for (const key of ["csl", "lang"]) {
+    const line = new RegExp(`^${key}:[ \\t]*(.*?)[ \\t]*$`, "m").exec(block[1]);
+    if (line) front[key] = line[1].replace(/^(["'])(.*)\1$/, "$2");
+  }
+  return front;
 }
 
 /** A style as Pandoc's `csl` names it, a name or a path to a .csl file, by its file name. */
@@ -1438,7 +1456,7 @@ function localeName(lang) {
  * reference list. Answers are kept for the last few texts.
  */
 function written(plugin, text, path, chosen = false, want = null) {
-  const own = noteStyle(plugin, path);
+  const own = noteStyle(plugin, path, text);
   const asked = { style: want?.style || own.style, locale: want?.locale || own.locale };
   const { style, locale } = chosen ? { style: plugin.settings.style || DEFAULT_STYLE, locale: null } : asked;
   if (path && plugin.styles && !plugin.styles.has(path)) plugin.styles.set(path, `${own.style}\u0000${own.locale || ""}`);
@@ -1644,7 +1662,7 @@ async function renderCitations(plugin, el, ctx, again = false) {
   }
   if (again) unwrite(el);
   for (const one of shown) {
-    if (one.runs) replaceText(el, one.source, (span) => writtenInto(plugin, span, one));
+    if (one.runs) replaceText(el, one.source, (span) => writtenInto(plugin, span, one), raised(one));
     else if (one.missing.length) {
       replaceText(el, one.source, (span) => {
         span.addClass("ibis-cite", "ibis-unresolved");
@@ -1686,17 +1704,20 @@ async function noteText(plugin, path) {
 }
 
 /** Replaces the first text of `el`, outside code, that reads `source` exactly. */
-function replaceText(el, source, fill) {
+function replaceText(el, source, fill, raised = false) {
   const walker = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (node.parentElement?.closest("code, pre, .ibis-cite")) continue;
-    const at = node.data.indexOf(source);
+    let at = node.data.indexOf(source);
     if (at < 0) continue;
+    // A raised number sits against the word before it, as Pandoc prints it.
+    const taken = raised && node.data[at - 1] === " " ? ` ${source}` : source;
+    at -= taken.length - source.length;
     const rest = node.splitText(at);
-    rest.data = rest.data.slice(source.length);
+    rest.data = rest.data.slice(taken.length);
     const span = el.ownerDocument.createElement("span");
     fill(span);
-    span.dataset.ibisSource = source;
+    span.dataset.ibisSource = taken;
     rest.before(span);
     return true;
   }
@@ -1787,7 +1808,9 @@ function livePreview(plugin) {
             for (const one of found.citations) {
               if (!one.source) continue;
               const line = editor.state.doc.line(one.cited.place.line);
-              const from = line.from + unitsBefore(line.text, one.cited.place.column);
+              let from = line.from + unitsBefore(line.text, one.cited.place.column);
+              // A raised number sits against the word before it, as Pandoc prints it.
+              if (one.runs && raised(one) && from > line.from && editor.state.doc.sliceString(from - 1, from) === " ") from -= 1;
               const to = line.from + unitsBefore(line.text, one.cited.end.column);
               this.ranges.push({ from, to, widget: one.runs ? new Citation(one) : null, missing: one.missing });
             }
