@@ -361,15 +361,28 @@ function noteLink(key) {
 async function remember(plugin, picks) {
   const keys = picks.map((pick) => pick.key);
   plugin.settings.recent = [...new Set([...keys, ...(plugin.settings.recent || [])])].slice(0, RECENT);
+  plugin.lately = null;
   await plugin.saveData(plugin.settings);
 }
 
-/** The references cited lately that the libraries still hold. */
-async function recent(plugin) {
-  const found = await Promise.all(
-    (plugin.settings.recent || []).map((key) => lookUp(plugin, key, true).then((shown) => shown && { ...reference({ item: shown }), recent: true }, () => null)),
-  );
-  return found.filter(Boolean);
+/**
+ * The references cited lately that the libraries still hold, looked up one
+ * at a time so a long list never fills the server's queue, and kept until
+ * the next citation.
+ */
+function recent(plugin) {
+  if (!plugin.lately) {
+    plugin.lately = (async () => {
+      const found = [];
+      for (const key of plugin.settings.recent || []) {
+        const shown = await lookUp(plugin, key, true);
+        if (shown) found.push({ ...reference({ item: shown }), recent: true });
+      }
+      return found;
+    })();
+    plugin.lately.catch(() => (plugin.lately = null));
+  }
+  return plugin.lately;
 }
 
 /**
@@ -401,6 +414,8 @@ class CiteModal extends SuggestModal {
       { command: "alt ↵", purpose: "link its note" },
       { command: "esc", purpose: "cancel" },
     ]);
+    // The references cited lately, ready before the empty search asks.
+    recent(plugin).catch(() => {});
     this.modalEl?.addClass?.("ibis-picker");
     this.headEl = this.modalEl?.createDiv?.({ cls: "ibis-picker-head" });
     this.inputEl?.parentElement?.before?.(this.headEl);
@@ -425,7 +440,8 @@ class CiteModal extends SuggestModal {
 
   /** Keys act on the search only while it has the focus, not a chip's fields. */
   typing() {
-    return typeof document === "undefined" || !document.activeElement || document.activeElement === this.inputEl;
+    const active = this.inputEl.ownerDocument?.activeElement;
+    return !active || active === this.inputEl;
   }
 
   selected() {
@@ -435,10 +451,16 @@ class CiteModal extends SuggestModal {
 
   /** Keeps a reference to cite with the next ones and clears the search. */
   add(item) {
-    if (!item || item.chosen) return;
+    if (!item || item.chosen || this.repeats(item)) return;
     if (!this.usable(item)) return;
     this.picks.push({ ...item, recent: false });
     this.changed();
+  }
+
+  /** The same reference at the same place is already chosen. */
+  repeats(item) {
+    const place = (one) => JSON.stringify(one.locator || null);
+    return this.picks.some((pick) => pick.key === item.key && place(pick) === place(item));
   }
 
   remove(index) {
@@ -574,7 +596,7 @@ class CiteModal extends SuggestModal {
     if (!query.trim()) {
       // An empty search offers the chosen references, then those cited lately.
       try {
-        found = await recent(this.plugin);
+        found = [...(await recent(this.plugin))];
       } catch {
         found = [];
       }
@@ -629,8 +651,9 @@ class CiteModal extends SuggestModal {
   /** Writes the chosen references, with this one last, and closes. */
   async choose(item, how = {}) {
     if (this.choosing) return;
-    if (item && !item.chosen && !this.usable(item)) return;
-    const picks = item && !item.chosen ? [...this.picks, { ...item, ...how }] : this.picks;
+    if (item && !item.chosen && !this.repeats(item) && !this.usable(item)) return;
+    const fresh = item && !item.chosen && !this.repeats(item);
+    const picks = fresh ? [...this.picks, { ...item, ...how }] : this.picks;
     if (!picks.length) return;
     this.choosing = true;
     this.close?.();
@@ -660,6 +683,23 @@ class CiteModal extends SuggestModal {
 }
 
 /**
+ * The cursor is in code or front matter, where `@` starts no citation: inline
+ * code on its line, a fenced block above it, or the note's opening `---` block.
+ */
+function inCode(editor, cursor, before) {
+  if ((before.match(/`/g) || []).length % 2) return true;
+  let fenced = false;
+  let front = editor.getLine(0).trim() === "---" && cursor.line > 0;
+  for (let line = front ? 1 : 0; line < cursor.line; line++) {
+    const text = editor.getLine(line).trim();
+    if (front) {
+      if (text === "---" || text === "...") front = false;
+    } else if (/^(```|~~~)/.test(text)) fenced = !fenced;
+  }
+  return front || fenced;
+}
+
+/**
  * Suggests references while you type `@` in a note, as Zettlr does: after a
  * space, `[`, `;` or `-`, never inside a word such as an email address. An
  * `@` alone offers the references cited lately.
@@ -677,7 +717,7 @@ class KeySuggest extends EditorSuggest {
     if (!this.plugin.settings.suggest) return null;
     const before = editor.getLine(cursor.line).slice(0, cursor.ch);
     const match = /(^|[\s[;(-])@([^\s@[\];,]*)$/u.exec(before);
-    if (!match) return null;
+    if (!match || inCode(editor, cursor, before)) return null;
     const at = match.index + match[1].length;
     return { start: { line: cursor.line, ch: at }, end: cursor, query: match[2] };
   }
@@ -1110,3 +1150,4 @@ module.exports.noteName = noteName;
 module.exports.citationAt = citationAt;
 module.exports.KeySuggest = KeySuggest;
 module.exports.picked = picked;
+module.exports.remember = remember;

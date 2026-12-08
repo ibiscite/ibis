@@ -229,6 +229,7 @@ test("a citation is edited in place, after wide characters, keeping its pages", 
     ["As [@dale2025, p. 4, emphasis added].", "As [@dale2025, {p. 4}, emphasis added]."],
     ["As @dale2025 says.", "As @dale2025 says."],
     ["As [see -@dale2025, ch. 2].", "As [see -@dale2025, chap. 2]."],
+    ["As @dale2025 [ch. 2] says.", "As @dale2025 [chap. 2] says."],
   ]) {
     assert.equal(await edit(text, 6), written);
   }
@@ -239,6 +240,12 @@ test("typing @ suggests references and writes the key", { skip: !process.env.IBI
   const [suggest] = plugin.suggests;
   const line = (text) => ({ getLine: () => text });
   assert.equal(suggest.onTrigger({ line: 0, ch: 9 }, line("mail a@b.")), null);
+  // Code and front matter start no citation.
+  const note = (...lines) => ({ getLine: (n) => lines[n] });
+  assert.equal(suggest.onTrigger({ line: 0, ch: 5 }, note("`x @d")), null);
+  assert.equal(suggest.onTrigger({ line: 2, ch: 4 }, note("Text", "```", "x @d")), null);
+  assert.equal(suggest.onTrigger({ line: 1, ch: 11 }, note("---", "author: @me", "---")), null);
+  assert.ok(suggest.onTrigger({ line: 4, ch: 4 }, note("---", "a: 1", "---", "", "x @d")));
   const context = suggest.onTrigger({ line: 0, ch: 11 }, line("See [-@synt"));
   assert.deepEqual([context.start.ch, context.query], [6, "synt"]);
   const [found] = await suggest.getSuggestions(context);
@@ -250,6 +257,10 @@ test("typing @ suggests references and writes the key", { skip: !process.env.IBI
   assert.deepEqual(plugin.settings.recent, ["taylor2026"]);
   const lately = await suggest.getSuggestions(suggest.onTrigger({ line: 0, ch: 1 }, line("@")));
   assert.deepEqual(lately.map((item) => item.key), ["taylor2026"]);
+  // A key no library holds any more is left out; the rest keep their order.
+  await IbisPlugin.remember(plugin, [{ key: "gone2020" }, { key: "dale2025" }]);
+  const again = await suggest.getSuggestions(suggest.onTrigger({ line: 0, ch: 1 }, line("@")));
+  assert.deepEqual(again.map((item) => item.key), ["dale2025", "taylor2026"]);
 });
 
 test("the key under the pointer is the one written after @", () => {

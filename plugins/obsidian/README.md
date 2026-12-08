@@ -31,7 +31,8 @@ offers those cited lately. Turn it off in the settings.
 **Ibis: Edit citation at cursor** opens the picker on the citation the cursor
 is in, with each reference, page, signal, words after and author form already
 set. Add one, take one back or change one, and Enter writes the new citation
-in its place.
+in its place. It needs an `ibis` command newer than 0.3.13; an older one
+says to update Ibis.
 
 Hold the pointer over a citation key such as `@vale2024lanterns` to see the
 reference it names, or that no library has it. **Ibis: Show references in this
