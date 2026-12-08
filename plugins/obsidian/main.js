@@ -1607,7 +1607,7 @@ function citationHover(plugin, el, one) {
  * the tooltip. A citation Ibis cannot write, or split by other markup, is
  * left as written.
  */
-async function renderCitations(plugin, el, ctx, drawn = null) {
+async function renderCitations(plugin, el, ctx, again = false) {
   if (!plugin.settings.render) return;
   // Reading view gives the section's source. A callout, table cell or embed
   // that Live Preview draws gives none: its rendered text keeps the citations.
@@ -1615,10 +1615,10 @@ async function renderCitations(plugin, el, ctx, drawn = null) {
   // Kept as drawn, so a new style or library can draw it again.
   if (!info && !plugin.parts.has(el)) {
     if (plugin.parts.size > 500) for (const old of plugin.parts.keys()) if (!old.isConnected) plugin.parts.delete(old);
-    plugin.parts.set(el, { html: el.innerHTML, ctx });
+    plugin.parts.set(el, { ctx });
   }
   // Drawn again for a new style: the old text stays until the new one is ready.
-  const part = info ? info.text : drawn != null ? textOf(el, drawn) : el.textContent || "";
+  const part = info ? info.text : again ? unwritten(el).textContent : el.textContent || "";
   if (!part.includes("@")) return;
   // A part is written as its whole note writes it, so numbers and later short
   // forms agree; a Canvas card has no note around it.
@@ -1639,10 +1639,10 @@ async function renderCitations(plugin, el, ctx, drawn = null) {
   const kept = plugin.parts.get(el);
   const drawing = JSON.stringify(shown.map((one) => [one.source, one.runs, one.missing, one.note]));
   if (kept) {
-    if (drawn != null && kept.drawing === drawing) return;
+    if (again && kept.drawing === drawing) return;
     kept.drawing = drawing;
   }
-  if (drawn != null) el.innerHTML = drawn;
+  if (again) unwrite(el);
   for (const one of shown) {
     if (one.runs) replaceText(el, one.source, (span) => writtenInto(plugin, span, one));
     else if (one.missing.length) {
@@ -1661,11 +1661,16 @@ async function renderCitations(plugin, el, ctx, drawn = null) {
   }
 }
 
-/** The text of some HTML as `el` would read it. */
-function textOf(el, html) {
-  const copy = el.ownerDocument.createElement("div");
-  copy.innerHTML = html;
-  return copy.textContent || "";
+/** Puts back the source of each citation drawn in `el`. */
+function unwrite(el) {
+  for (const span of el.querySelectorAll(".ibis-cite[data-ibis-source]")) span.replaceWith(span.dataset.ibisSource);
+  el.normalize();
+  return el;
+}
+
+/** A copy of `el` with its citations' source put back. */
+function unwritten(el) {
+  return unwrite(el.cloneNode(true));
 }
 
 /** A note's text as it is being written, or as saved; null for anything else. */
@@ -1691,6 +1696,7 @@ function replaceText(el, source, fill) {
     rest.data = rest.data.slice(source.length);
     const span = el.ownerDocument.createElement("span");
     fill(span);
+    span.dataset.ibisSource = source;
     rest.before(span);
     return true;
   }
@@ -2607,7 +2613,7 @@ class IbisPlugin extends Plugin {
   redrawParts(path) {
     for (const [el, part] of this.parts) {
       if (!el.isConnected) this.parts.delete(el);
-      else if (path == null || part.ctx.sourcePath === path) renderCitations(this, el, part.ctx, part.html);
+      else if (path == null || part.ctx.sourcePath === path) renderCitations(this, el, part.ctx, true);
     }
   }
 
