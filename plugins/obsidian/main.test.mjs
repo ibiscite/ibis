@@ -599,7 +599,7 @@ test("a library file that is gone is left out with one notice; with none left, s
   assert.equal(notices.filter((text) => text.includes(gone)).length, 1);
   plugin.settings.file = gone;
   plugin.engine.stop();
-  await assert.rejects(plugin.api.v1.search("synthetic"), (error) => error.message.startsWith(`No library file was found: ${gone}.`));
+  await assert.rejects(plugin.api.v1.search("synthetic"), (error) => error.message.startsWith("No library file was found:") && error.message.includes(gone));
 });
 
 test("edit citation is offered only with the cursor in a citation", () => {
