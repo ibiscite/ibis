@@ -317,7 +317,7 @@ enum SettingsDeclaration {
                                 default: "system",
                                 options: [
                                     SettingsOption(id: "system", label: "look-system"),
-                                    SettingsOption(id: "en-US", label: "settings-language-english")
+                                    SettingsOption(id: "en-US", label: "language-name-en-US")
                                 ],
                                 style: .menu
                             ),
@@ -2527,6 +2527,7 @@ enum SettingsDeclaration {
         "import-preflight-choose": .importPreflightChoose,
         "import-preflight-help": .importPreflightHelp,
         "import-preflight-title": .importPreflightTitle,
+        "language-name-en-US": .languageNameEnUS,
         "look-appearance": .lookAppearance,
         "look-appearance-description": .lookAppearanceDescription,
         "look-dark": .lookDark,
@@ -2673,7 +2674,6 @@ enum SettingsDeclaration {
         "settings-keys-library": .settingsKeysLibrary,
         "settings-keys-navigation": .settingsKeysNavigation,
         "settings-keys-view": .settingsKeysView,
-        "settings-language-english": .settingsLanguageEnglish,
         "settings-learn-search": .settingsLearnSearch,
         "settings-learn-search-line": .settingsLearnSearchLine,
         "settings-libraries": .settingsLibraries,

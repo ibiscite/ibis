@@ -403,6 +403,7 @@ enum PickerWord {
     case importPreflightChoose
     case importPreflightHelp
     case importPreflightTitle
+    case languageNameEnUS
     case lookAppearance
     case lookAppearanceDescription
     case lookDark
@@ -549,7 +550,6 @@ enum PickerWord {
     case settingsKeysLibrary
     case settingsKeysNavigation
     case settingsKeysView
-    case settingsLanguageEnglish
     case settingsLearnSearch
     case settingsLearnSearchLine
     case settingsLibraries
@@ -1252,6 +1252,7 @@ enum PickerWords {
             .importPreflightChoose: "Choose Import File",
             .importPreflightHelp: "See which entries Ibis can import from a BibTeX, RIS or EndNote XML file.",
             .importPreflightTitle: "Check Import File",
+            .languageNameEnUS: "English",
             .lookAppearance: "Appearance",
             .lookAppearanceDescription: "Follow the system, or choose Light or Dark for Ibis.",
             .lookDark: "Dark",
@@ -1398,7 +1399,6 @@ enum PickerWords {
             .settingsKeysLibrary: "Library",
             .settingsKeysNavigation: "Navigation",
             .settingsKeysView: "View",
-            .settingsLanguageEnglish: "English",
             .settingsLearnSearch: "Learn from what I cite",
             .settingsLearnSearchLine: "Use citations on this computer to order equally relevant search results.",
             .settingsLibraries: "Libraries",
