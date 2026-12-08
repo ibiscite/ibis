@@ -5,7 +5,7 @@
 // Obsidian loads as it is, with no build step and no dependencies.
 "use strict";
 
-const { EditorSuggest, ItemView, MarkdownRenderChild, MarkdownView, Notice, Plugin, PluginSettingTab, Setting, SuggestModal, TFile, normalizePath } = require("obsidian");
+const { EditorSuggest, HoverPopover, ItemView, MarkdownRenderChild, MarkdownView, Notice, Plugin, PluginSettingTab, Setting, SuggestModal, TFile, normalizePath, setIcon } = require("obsidian");
 const { execFile, spawn } = require("child_process");
 const { homedir } = require("os");
 const { join } = require("path");
@@ -419,6 +419,17 @@ function recent(plugin) {
   return plugin.lately;
 }
 
+/** What an empty search offers: the works this note cites, then those cited most lately. */
+async function offered(plugin, text) {
+  const here = [];
+  for (const key of keysIn(text).slice(0, RECENT)) {
+    const shown = await lookUp(plugin, key, true);
+    if (shown) here.push({ ...reference({ item: shown }), here: true });
+  }
+  const lately = (await recent(plugin)).filter((item) => !here.some((one) => one.key === item.key));
+  return [...here, ...lately];
+}
+
 /**
  * The citation picker. Search by author, title, year or key, with a page and
  * a signal typed after: `see vale lanterns p 12`. Chosen references wait as
@@ -628,9 +639,10 @@ class CiteModal extends SuggestModal {
     let found = [];
     let message = NO_MATCHES;
     if (!query.trim()) {
-      // An empty search offers the chosen references, then those cited lately.
+      // An empty search offers the chosen references, those this note cites, then those cited lately.
       try {
-        found = [...(await recent(this.plugin))];
+        found = await offered(this.plugin, this.target.text);
+        if (asked !== this.asked) return [];
       } catch {
         found = [];
       }
@@ -674,6 +686,7 @@ class CiteModal extends SuggestModal {
     const shape = [item.prefix, item.suppress ? "author left out" : "", item.locator ? typed(item.locator) : item.typed].filter(Boolean).join(" · ");
     if (shape) side.createSpan({ cls: "ibis-badge is-accent", text: shape });
     if (this.picks.some((pick) => pick.key && pick.key === item.key)) side.createSpan({ cls: "ibis-badge", text: "chosen" });
+    else if (item.here) side.createSpan({ cls: "ibis-badge", text: "in this note" });
     else if (item.recent) side.createSpan({ cls: "ibis-badge", text: "recent" });
     if (!item.key) el.addClass?.("is-disabled");
   }
@@ -821,16 +834,16 @@ class KeySuggest extends EditorSuggest {
     // replaced, so every answer is the newest search's.
     const asked = ++this.asked;
     // A replaced answer waits for its replacement's, which may itself wait for a newer one.
-    const answer = this.find(context.query, asked).then((found) => (asked === this.asked ? found : this.newest));
+    const answer = this.find(context.query, asked, context.editor).then((found) => (asked === this.asked ? found : this.newest));
     this.newest = answer;
     return answer;
   }
 
-  async find(query, asked) {
+  async find(query, asked, editor) {
     if (this.ticket.id) this.plugin.engine.cancel(this.ticket.id);
     this.ticket = {};
     try {
-      if (!query) return (await recent(this.plugin)).slice(0, this.limit);
+      if (!query) return (await offered(this.plugin, editor?.getValue?.() || "")).slice(0, this.limit);
       await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
       if (asked !== this.asked) return [];
       return (await search(this.plugin, query, this.ticket, this.limit)).filter((item) => item.key);
@@ -900,6 +913,45 @@ async function openNoteAtCursor(plugin) {
   }
 }
 
+/**
+ * The note with its properties blanked, line for line: a reference note's
+ * `doi:` is a property, not a citation.
+ */
+function withoutProperties(text) {
+  return text.replace(/^---\r?\n[\s\S]*?\r?\n---(?=\r?\n|$)/, (block) => block.replace(/[^\r\n]/g, ""));
+}
+
+/** The keys a note cites, in order, once each, as written. */
+function keysIn(text) {
+  const keys = [];
+  for (const line of withoutProperties(text).split("\n")) {
+    for (let at = line.indexOf("@"); at >= 0; at = line.indexOf("@", at + 1)) {
+      const found = keyAt(line, at);
+      if (found && found.from === at && !keys.includes(found.key)) keys.push(found.key);
+    }
+  }
+  return keys;
+}
+
+/**
+ * The bracketed citation that `at` is in or at either edge of, such as
+ * `[see @vale2024, p. 4; @fen2023]`, with its keys.
+ */
+function citationSpan(line, at) {
+  for (const match of line.matchAll(/\[[^[\]]*@[^[\]]*\]/gu)) {
+    const from = match.index;
+    const to = from + match[0].length;
+    if (at < from || at > to) continue;
+    const keys = [];
+    for (let i = match[0].indexOf("@"); i >= 0; i = match[0].indexOf("@", i + 1)) {
+      const found = keyAt(match[0], i);
+      if (found && found.from === i && !keys.includes(found.key)) keys.push(found.key);
+    }
+    if (keys.length) return { from, to, keys };
+  }
+  return null;
+}
+
 /** The record a citation key names in the libraries, or null when none does. */
 async function lookUp(plugin, key, whole = false) {
   try {
@@ -931,7 +983,7 @@ function card(el, key, record) {
 async function cited(plugin, text) {
   // Ibis reads at most this much pasted text at once.
   if (Buffer.byteLength(text) > VERIFY_BYTES) throw new Error(TOO_LONG);
-  const answer = await plugin.engine.call("verify", { text });
+  const answer = await plugin.engine.call("verify", { text: withoutProperties(text) });
   const rows = new Map();
   for (const found of answer.citations) {
     const name = found.key || found.citation;
@@ -1182,16 +1234,36 @@ class Bibliography extends MarkdownRenderChild {
 }
 
 /** A citation as the style prints it, into `el`: its text, or its note's number. */
-function writtenInto(el, one) {
+function writtenInto(plugin, el, one) {
   el.addClass("ibis-cite");
   if (one.note) {
     el.addClass("is-note");
     el.createEl("sup", { text: String(one.note) });
-    el.setAttr("aria-label", `${one.runs.map((run) => run.text).join("")}\n${one.source || ""}`.trim());
   } else {
     runsInto(el, one.runs);
-    if (one.source) el.setAttr("aria-label", one.source);
   }
+  citationHover(plugin, el, one);
+}
+
+/**
+ * Hovering a citation shown in its style opens Obsidian's own hover card:
+ * the note's text for a footnote style, what it was written as, and each
+ * reference it names.
+ */
+function citationHover(plugin, el, one) {
+  const keys = keysIn(one.source || "");
+  if (!keys.length || !HoverPopover) return;
+  const parent = { hoverPopover: null };
+  el.addEventListener("mouseover", () => {
+    if (parent.hoverPopover) return;
+    const popover = new HoverPopover(parent, el, 300);
+    const body = popover.hoverEl.createDiv({ cls: "ibis-hover" });
+    if (one.note && one.runs) runsInto(body.createDiv({ cls: "ibis-hover-note" }), one.runs);
+    body.createEl("code", { cls: "ibis-hover-source", text: one.source });
+    Promise.all(keys.map((key) => lookUp(plugin, key)))
+      .then((records) => keys.forEach((key, index) => card(body.createDiv({ cls: "ibis-hover-item" }), key, records[index])))
+      .catch(() => {});
+  });
 }
 
 /**
@@ -1213,7 +1285,7 @@ async function renderCitations(plugin, el, ctx) {
   for (const one of found.citations) {
     const line = one.cited.place.line - 1;
     if (!one.source || line < info.lineStart || line > info.lineEnd) continue;
-    if (one.runs) replaceText(el, one.source, (span) => writtenInto(span, one));
+    if (one.runs) replaceText(el, one.source, (span) => writtenInto(plugin, span, one));
     else if (one.missing.length) {
       replaceText(el, one.source, (span) => {
         span.addClass("ibis-cite", "ibis-unresolved");
@@ -1255,6 +1327,7 @@ function livePreview(plugin) {
     return null;
   }
   const { editorInfoField, editorLivePreviewField } = require("obsidian");
+  plugin.drawn = new WeakMap();
   const arrived = state.StateEffect.define();
   const restyled = state.StateEffect.define();
   // Every open editor reads its note again, in a newly chosen style.
@@ -1275,7 +1348,7 @@ function livePreview(plugin) {
     }
     toDOM() {
       const span = document.createElement("span");
-      writtenInto(span, this.one);
+      writtenInto(plugin, span, this.one);
       return span;
     }
     ignoreEvent() {
@@ -1334,10 +1407,15 @@ function livePreview(plugin) {
       }
 
       build(editor) {
-        if (!plugin.settings.render || !editor.state.field(editorLivePreviewField, false)) return view.Decoration.none;
+        if (!plugin.settings.render || !editor.state.field(editorLivePreviewField, false)) {
+          plugin.drawn.delete(editor);
+          return view.Decoration.none;
+        }
         const selection = editor.state.selection.ranges;
         const shown = editor.visibleRanges;
         const decorations = [];
+        // Citations shown in their style open their own hover card, not the editor's.
+        const drawn = [];
         for (const range of this.ranges) {
           // Only what is on screen is drawn; scrolling draws the rest.
           if (!shown.some((one) => one.from <= range.to && one.to >= range.from)) continue;
@@ -1348,8 +1426,10 @@ function livePreview(plugin) {
             decorations.push(view.Decoration.mark({ class: "ibis-unresolved", attributes: { "aria-label": label } }).range(range.from, range.to));
           } else {
             decorations.push(view.Decoration.replace({ widget: range.widget }).range(range.from, range.to));
+            drawn.push(range);
           }
         }
+        plugin.drawn.set(editor, drawn);
         return view.Decoration.set(decorations, true);
       }
 
@@ -1370,12 +1450,15 @@ function hover(plugin) {
     return null;
   }
   return codemirror.hoverTooltip(async (view, pos) => {
+    if (plugin.drawn?.get(view)?.some((range) => range.from <= pos && pos <= range.to)) return null;
     const line = view.state.doc.lineAt(pos);
-    const found = keyAt(line.text, pos - line.from);
+    // A key, or a whole citation, which Live Preview may show in its style.
+    const key = keyAt(line.text, pos - line.from);
+    const found = key ? { ...key, keys: [key.key] } : citationSpan(line.text, pos - line.from);
     if (!found) return null;
-    let record;
+    let records;
     try {
-      record = await lookUp(plugin, found.key);
+      records = await Promise.all(found.keys.map((one) => lookUp(plugin, one)));
     } catch {
       return null;
     }
@@ -1385,7 +1468,7 @@ function hover(plugin) {
       above: true,
       create() {
         const dom = createDiv({ cls: "ibis-hover" });
-        card(dom, found.key, record);
+        found.keys.forEach((one, index) => card(dom.createDiv({ cls: "ibis-hover-item" }), one, records[index]));
         return { dom };
       },
     };
@@ -1448,20 +1531,37 @@ class ReferencesView extends ItemView {
     if (asked !== this.asked) return;
     el.empty();
     const missing = answer.rows.filter((row) => row.status === "not-found").length;
-    const summary = answer.rows.length ? `${answer.rows.length} cited${missing ? `, ${missing} not in your libraries` : ""}` : "This note cites nothing yet.";
-    const head = el.createDiv({ cls: "ibis-panel-head" });
-    head.createEl("p", { text: summary });
+    // Worded as the status bar words it.
+    const summary = answer.rows.length ? `${answer.rows.length - missing} cited${missing ? ` · ${missing} missing` : ""}` : "This note cites nothing yet.";
+    // Obsidian's own pane header: icon buttons with tooltips, as Backlinks and Outline have.
+    const head = el.createDiv({ cls: "nav-header ibis-panel-head" });
+    const buttons = head.createDiv({ cls: "nav-buttons-container" });
+    const button = (icon, label, act) => {
+      const one = buttons.createDiv({ cls: "clickable-icon nav-action-button", attr: { "aria-label": label } });
+      setIcon(one, icon);
+      one.addEventListener("click", act);
+    };
     if (entries && entries.length) {
       const text = entries.map((entry) => markdown(entry.runs)).join("\n\n");
-      const copy = head.createEl("button", { text: "Copy list" });
-      copy.addEventListener("click", async () => {
+      button("copy", "Copy reference list", async () => {
         await navigator.clipboard.writeText(text);
         new Notice("Ibis: reference list copied.");
       });
-      const insert = head.createEl("button", { text: "Insert list" });
-      insert.addEventListener("click", () => this.plugin.note?.editor?.replaceSelection(`${text}\n`));
+      button("list-plus", "Insert reference list as text", () => this.plugin.note?.editor?.replaceSelection(`${text}\n`));
     }
-    const listed = new Set();
+    if (!note.editor.getValue().includes(`\`\`\`${BLOCK}`)) {
+      button("list-restart", "Insert live reference list", () => this.plugin.note?.editor?.replaceSelection(`\`\`\`${BLOCK}\n\`\`\`\n`));
+    }
+    el.createDiv({ cls: "ibis-panel-summary", text: summary });
+    // Keys no library has come first: they are what needs doing.
+    for (const row of answer.rows) {
+      if (row.status !== "not-found") continue;
+      const item = el.createDiv({ cls: "ibis-reference is-missing" });
+      item.createEl("div", { text: row.key ? `@${row.key}` : row.citation.replace(/^@?/, "@") });
+      item.createEl("small", { text: "Not in your libraries." });
+      this.links(item.createEl("small", { cls: "ibis-links" }), row, false);
+    }
+    const listed = new Set(answer.rows.filter((row) => row.status === "not-found"));
     for (const entry of entries || []) {
       listed.add(entry.row);
       const item = el.createDiv({ cls: "ibis-reference ibis-entry" });
@@ -1797,9 +1897,20 @@ class IbisPlugin extends Plugin {
         this.refresh(0);
       }
     }));
+    // A note opened in the same tab keeps its view, so follow the file too.
+    this.registerEvent(this.app.workspace.on("file-open", () => {
+      const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+      if (view) this.note = view;
+      this.refresh(0);
+    }));
     this.registerEvent(this.app.workspace.on("editor-change", (_editor, info) => {
       if (info === this.note) this.refresh(600);
     }));
+    // The status bar counts what the note cites; a click opens the panel.
+    this.status = this.addStatusBarItem();
+    this.status.addClass("mod-clickable", "ibis-status");
+    this.registerDomEvent(this.status, "click", () => this.reveal());
+    this.app.workspace.onLayoutReady(() => this.refresh(0));
   }
 
   /** Shows every open note's citations again, as the style now reads. */
@@ -1815,6 +1926,7 @@ class IbisPlugin extends Plugin {
   refresh(wait) {
     clearTimeout(this.waiting);
     this.waiting = setTimeout(() => {
+      this.count();
       // A hidden panel reads the note again only when it shows.
       for (const leaf of this.app.workspace.getLeavesOfType(VIEW)) {
         if (!(leaf.view instanceof ReferencesView)) continue;
@@ -1822,6 +1934,33 @@ class IbisPlugin extends Plugin {
         else leaf.view.refresh();
       }
     }, wait);
+  }
+
+  /** "4 cited · 1 missing" in the status bar, for the note being written; nothing when it cites nothing. */
+  async count() {
+    const note = this.note;
+    const text = note?.editor?.getValue?.();
+    const asked = (this.counted || 0) + 1;
+    this.counted = asked;
+    let found = null;
+    try {
+      if (text && text.includes("@")) found = await written(this, text, note.file?.path);
+    } catch {
+      found = null;
+    }
+    if (asked !== this.counted || !this.status) return;
+    const missing = new Set((found?.citations || []).flatMap((one) => one.missing));
+    const works = found?.entries.length || 0;
+    if (!works && !missing.size) {
+      this.status.empty();
+      this.status.hide?.();
+      return;
+    }
+    this.status.show?.();
+    this.status.setText(`${works} cited${missing.size ? ` · ${missing.size} missing` : ""}`);
+    this.status.toggleClass?.("is-missing", missing.size > 0);
+    this.status.setAttr?.("aria-label", "Show references in this note");
+    this.status.setAttr?.("data-tooltip-position", "top");
   }
 
   async reveal() {
@@ -1882,3 +2021,6 @@ module.exports.blockText = blockText;
 module.exports.api = api;
 module.exports.onCitation = onCitation;
 module.exports.editCitation = editCitation;
+module.exports.withoutProperties = withoutProperties;
+module.exports.keysIn = keysIn;
+module.exports.citationSpan = citationSpan;

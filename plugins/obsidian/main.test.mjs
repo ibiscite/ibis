@@ -27,7 +27,7 @@ const obsidian = {
     constructor() {
       this.commands = [];
       this.app = {
-        workspace: { getActiveViewOfType() { return null; }, on() { return {}; }, getLeavesOfType() { return []; }, iterateAllLeaves() {} },
+        workspace: { getActiveViewOfType() { return null; }, on() { return {}; }, getLeavesOfType() { return []; }, iterateAllLeaves() {}, onLayoutReady() {} },
         metadataCache: { on() { return {}; }, getFileCache() { return null; } },
         vault: { getAbstractFileByPath() { return null; } },
         local: {},
@@ -41,6 +41,12 @@ const obsidian = {
     registerEditorExtension() {}
     registerMarkdownPostProcessor() {}
     registerMarkdownCodeBlockProcessor() {}
+    addStatusBarItem() {
+      const el = { text: "", shown: true, addClass() {}, empty() { this.text = ""; }, hide() { this.shown = false; }, show() { this.shown = true; }, setText(text) { this.text = text; }, toggleClass() {}, setAttr() {} };
+      this.statusEl = el;
+      return el;
+    }
+    registerDomEvent() {}
     registerEditorSuggest(suggest) { this.suggests = [...(this.suggests || []), suggest]; }
     async saveData(data) { this.saved = data; }
     registerEvent() {}
@@ -50,6 +56,7 @@ const obsidian = {
   MarkdownRenderChild: class {},
   EditorSuggest: class { constructor(app) { this.app = app; } },
   TFile: class {},
+  setIcon() {},
   normalizePath: (path) => path.replace(/\/+/g, "/").replace(/^\/|\/$/g, "") || "/",
   MarkdownView: class {},
   PluginSettingTab: class {},
@@ -461,4 +468,18 @@ test("edit citation is offered only with the cursor in a citation", () => {
   assert.equal(onCitation(line, line.indexOf("and @")), false);
   assert.equal(onCitation(line, line.indexOf("link")), false);
   assert.equal(onCitation(line, line.indexOf("x]")), false);
+});
+
+test("a note's properties are not its citations, and hover finds the citation under a rendered one", () => {
+  const { withoutProperties, keysIn, citationSpan } = IbisPlugin;
+  const note = "---\ndoi: \"10.1/x\"\nauthor: \"@me\"\n---\nSee [@vale2024, p. 4; @fen2023] and @fen2023 or @dale2025.";
+  assert.equal(withoutProperties(note), "\n\n\n\nSee [@vale2024, p. 4; @fen2023] and @fen2023 or @dale2025.");
+  assert.equal(withoutProperties("No properties [@a]."), "No properties [@a].");
+  assert.deepEqual(keysIn(note), ["vale2024", "fen2023", "dale2025"]);
+  const line = "See [see @vale2024, p. 4; @fen2023] and [x].";
+  const span = { from: 4, to: 35, keys: ["vale2024", "fen2023"] };
+  assert.deepEqual(citationSpan(line, 4), span);
+  assert.deepEqual(citationSpan(line, 35), span);
+  assert.equal(citationSpan(line, 37), null);
+  assert.equal(citationSpan(line, line.indexOf("[x]") + 1), null);
 });

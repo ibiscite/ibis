@@ -26,7 +26,8 @@ note alone and asks you to search again.
 
 **Typing `@`** in a note lists matching references as you type, as Zettlr
 does: `[see @vale` then Enter writes `[see @vale2024lanterns`. An `@` alone
-offers those you cite most, recent ones first. If another plugin, such as
+offers the works this note cites, then those you cite most, recent ones
+first. If another plugin, such as
 Natural Language Dates, also answers `@`, set the trigger to `[@` (only inside
 square brackets) or `@@` (Enter writes a single `@`).
 
@@ -37,11 +38,17 @@ in its place. The command is offered only with the cursor in a citation, and
 right-clicking a citation offers it too. It needs an `ibis` command newer
 than 0.3.13; an older one says to update Ibis.
 
-Hold the pointer over a citation key such as `@vale2024lanterns` to see the
-reference it names, or that no library has it. **Ibis: Show references in this
-note** opens a side panel listing each reference the note cites, once, with
-the lines citing it; a key that is not in your libraries is marked, and a line
-number takes you there. The panel follows the note you are writing.
+Hold the pointer over a citation key such as `@vale2024lanterns`, or over a
+citation shown in its style, to see each reference it names, or that no
+library has it. The status bar counts what the note cites, `3 cited · 1
+missing`; click it, or run **Ibis: Show references in this note**, for a side
+panel listing each reference once, with the lines citing it. Keys no library
+has come first, and a line number takes you there. The panel follows the
+note you are writing, and its buttons copy the list or insert it. A note's
+properties, such as a reference note's `doi`, are not counted as citations.
+
+With nothing typed, the picker offers the works this note already cites,
+then those you cite most.
 
 In Live Preview and reading view, each citation shows as the citation style
 prints it in this note: `(Vale, 2024a, p. 12)`, `[3]`, or a note's number in a
