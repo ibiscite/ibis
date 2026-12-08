@@ -2387,6 +2387,11 @@ enum SettingsDeclaration {
     }
 
     private static let words: [String: PickerWord] = [
+        "about-fact-bill": .aboutFactBill,
+        "about-fact-flight": .aboutFactFlight,
+        "about-fact-label": .aboutFactLabel,
+        "about-fact-scarlet": .aboutFactScarlet,
+        "about-fact-thoth": .aboutFactThoth,
         "about-licences": .aboutLicences,
         "about-mission": .aboutMission,
         "ai-apps-description": .aiAppsDescription,

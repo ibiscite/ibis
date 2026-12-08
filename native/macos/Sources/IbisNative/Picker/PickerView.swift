@@ -293,8 +293,10 @@ private struct ResultsList: View {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(store.resultSections, id: \.kind) { section in
                     if !store.inPalette && (store.resultSections.count > 1 || ![.best, .closest].contains(section.kind)) {
+                        // A count helps only where the rows are a search's; the recent lists are short by design.
                         SectionHeading(title: section.kind.label,
-                                       overflowCount: layout.maximumOffset > 0 ? section.rows.count : nil)
+                                       overflowCount: layout.maximumOffset > 0 && section.kind.countsMatches
+                                           ? section.rows.count : nil)
                             .pickerTextColumn()
                     }
                     ForEach(section.rows, id: \.id) { row in
@@ -386,18 +388,42 @@ private struct ResultsList: View {
 }
 
 /// A scrollbar in the picker can come and go without moving the result rails.
+/// With a mouse attached macOS prefers legacy scrollers, which take a column
+/// from the rows; the system and SwiftUI both reapply that preference, so the
+/// overlay style is set again whenever either might have changed it.
 struct PickerOverlayScroller: NSViewRepresentable {
     func makeNSView(context: Context) -> View { View() }
 
-    func updateNSView(_ view: View, context: Context) {}
+    func updateNSView(_ view: View, context: Context) { view.overlay() }
 
     final class View: NSView {
+        private var preference: NSObjectProtocol?
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if let scroll = enclosingScrollView {
-                scroll.scrollerStyle = .overlay
-                scroll.autohidesScrollers = true
+            overlay()
+            guard window != nil, preference == nil else { return }
+            preference = NotificationCenter.default.addObserver(
+                forName: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                // The scroll view applies the new preference first.
+                Task { @MainActor in self?.overlay() }
             }
+        }
+
+        override func layout() {
+            super.layout()
+            overlay()
+        }
+
+        func overlay() {
+            guard let scroll = enclosingScrollView else { return }
+            if scroll.scrollerStyle != .overlay { scroll.scrollerStyle = .overlay }
+            if !scroll.autohidesScrollers { scroll.autohidesScrollers = true }
+        }
+
+        deinit {
+            if let preference { NotificationCenter.default.removeObserver(preference) }
         }
     }
 }
@@ -411,7 +437,10 @@ struct SectionHeading: View {
     var body: some View {
         HStack {
             Text(title).measured("heading \(title)").frame(maxWidth: .infinity, alignment: .leading)
-            if let overflowCount { Text(overflowCount.formatted()).monospacedDigit().accessibilityHidden(true) }
+            if let overflowCount {
+                Text(overflowCount.formatted()).monospacedDigit().fontWeight(.regular)
+                    .foregroundStyle(.secondary).accessibilityHidden(true)
+            }
         }
             .macTextStyle(.subheadline).fontWeight(.semibold).foregroundStyle(.primary)
             .padding(.vertical, scale.tightSpacing)
@@ -1086,6 +1115,16 @@ private struct PickerFlagMarkStyle: LabelStyle {
             HStack(spacing: 0) { configuration.icon; Text(verbatim: " "); configuration.title }
         } else {
             configuration.icon
+        }
+    }
+}
+
+extension PickerSectionKind {
+    /// Rows a search found, where how many there are is news.
+    var countsMatches: Bool {
+        switch self {
+        case .best, .closest, .chosen: true
+        case .citedHere, .recentlyAdded, .pasted: false
         }
     }
 }

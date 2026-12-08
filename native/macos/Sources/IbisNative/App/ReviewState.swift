@@ -81,6 +81,7 @@ enum ReviewState: String, CaseIterable {
     case resultsLongTitle = "results-long-title"
     case flaggedRowDifferentiate = "flagged-row-differentiate"
     case chosenReduceTransparency = "chosen-reduce-transparency"
+    case opening
 
     private struct ScenarioList: Decodable {
         var format: String

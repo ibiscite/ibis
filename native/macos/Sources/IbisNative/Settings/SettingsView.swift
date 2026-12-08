@@ -448,7 +448,7 @@ struct SettingsRowView: View {
         if row.target != nil {
             SettingsDisclosure(action: { perform(key) }, value: nil) {
                 Text(title).macTextStyle(.body)
-                if !helpLine.isEmpty { Text(helpLine).macTextStyle(.subheadline).lineLimit(1).foregroundStyle(.primary) }
+                if !helpLine.isEmpty { Text(helpLine).macTextStyle(.subheadline).lineLimit(2).foregroundStyle(.primary) }
             }
         } else {
             LabeledContent {
@@ -456,14 +456,14 @@ struct SettingsRowView: View {
             } label: {
                 Text(title).macTextStyle(.body)
                 let line = row.id == .settingsFile ? model.file?.note ?? helpLine : helpLine
-                if !line.isEmpty { Text(line).macTextStyle(.subheadline).lineLimit(1).foregroundStyle(.primary) }
+                if !line.isEmpty { Text(line).macTextStyle(.subheadline).lineLimit(2).foregroundStyle(.primary) }
             }
         }
     }
 
     @ViewBuilder private var label: some View {
         Text(title).macTextStyle(.body)
-        if !helpLine.isEmpty { Text(helpLine).macTextStyle(.subheadline).lineLimit(1).foregroundStyle(settingsSupportingInk) }
+        if !helpLine.isEmpty { Text(helpLine).macTextStyle(.subheadline).lineLimit(2).foregroundStyle(settingsSupportingInk) }
     }
 
     private var isOn: Binding<Bool>? {
@@ -521,7 +521,7 @@ struct SettingsRowView: View {
             if let note {
                 Text(note).macTextStyle(.subheadline).foregroundStyle(.primary)
             } else if !helpLine.isEmpty {
-                Text(helpLine).macTextStyle(.subheadline).lineLimit(1).foregroundStyle(.primary)
+                Text(helpLine).macTextStyle(.subheadline).lineLimit(2).foregroundStyle(.primary)
             }
         }
     }
@@ -644,7 +644,7 @@ private struct SettingsUpdatesRow: View {
         case .toggle:
             Toggle(isOn: $updates.automatic) {
                 Text(title).macTextStyle(.body)
-                if !helpLine.isEmpty { Text(helpLine).lineLimit(1).foregroundStyle(settingsSupportingInk) }
+                if !helpLine.isEmpty { Text(helpLine).lineLimit(2).foregroundStyle(settingsSupportingInk) }
             }
             .toggleStyle(.switch)
         case let .status(states):

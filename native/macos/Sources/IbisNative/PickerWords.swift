@@ -251,6 +251,11 @@ enum PickerWord {
     case wrongPeer
     case zoteroLibraryHint
     case zoteroPresenceUnknown
+    case aboutFactBill
+    case aboutFactFlight
+    case aboutFactLabel
+    case aboutFactScarlet
+    case aboutFactThoth
     case aboutLicences
     case aiAppsDescription
     case aiAppsGroup
@@ -998,6 +1003,11 @@ enum PickerWords {
             .wrongPeer: "Ibis could not verify its local engine.",
             .zoteroLibraryHint: "Your Zotero library, open or closed",
             .zoteroPresenceUnknown: "Zotero could not be checked.",
+            .aboutFactBill: "An ibis finds food by touch, probing mud with its long curved bill.",
+            .aboutFactFlight: "Ibises fly in a V, taking turns at the front.",
+            .aboutFactLabel: "Ibis fact",
+            .aboutFactScarlet: "A scarlet ibis gets its colour from the shrimp and crabs it eats.",
+            .aboutFactThoth: "In ancient Egypt the ibis stood for Thoth, the god of writing.",
             .aboutLicences: "Licences",
             .aiAppsDescription: "Connect Ibis to the AI apps on this computer.",
             .aiAppsGroup: "Apps on this computer",

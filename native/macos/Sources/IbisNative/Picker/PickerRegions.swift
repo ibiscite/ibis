@@ -82,11 +82,12 @@ struct PickerShelf: View {
         HStack(spacing: scale.spacing) {
             format
             if store.keepOpen {
+                // The pin shows the window stays open; clicking it lets it close again.
                 Button { store.keepOpen = false } label: {
-                    Label("Close when leaving the picker", systemImage: "pin.fill").labelStyle(.iconOnly)
+                    Label(store.title(.keepOpen), systemImage: "pin.fill").labelStyle(.iconOnly)
                 }
                 .buttonStyle(.borderless)
-                .help("Close when leaving the picker")
+                .help([store.title(.keepOpen), store.key(for: .keepOpen)?.glyph].compactMap { $0 }.joined(separator: "  "))
             }
             Spacer(minLength: 0)
             Button(PickerWords.text(.commands), action: openCommands)

@@ -101,7 +101,7 @@ struct SettingsDetailContents: View {
                 } label: {
                     if brandMark {
                         HStack(spacing: MacLayout.columnGap) {
-                            MacBrandMark()
+                            AboutBird()
                             VStack(alignment: .leading, spacing: MacLayout.tightSpacing) {
                                 rowLabel(row, titleStyle: .headline)
                             }
@@ -188,5 +188,51 @@ private extension SettingsDetailAction {
         case .navigate, .page: true
         default: false
         }
+    }
+}
+
+/// The About bird: a click makes it hop and tells one ibis fact, the next one each time.
+private struct AboutBird: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hops = 0
+    @State private var showing = false
+    private static let facts = ["about-fact-thoth", "about-fact-scarlet", "about-fact-bill", "about-fact-flight"]
+
+    var body: some View {
+        Button {
+            // Each click hops and tells the next fact, even as the last one closes.
+            hops += 1
+            showing = true
+        } label: {
+            MacBrandMark()
+                .keyframeAnimator(initialValue: Hop(), trigger: hops) { mark, hop in
+                    mark.rotationEffect(.degrees(hop.tilt), anchor: .bottom).offset(y: hop.lift)
+                } keyframes: { _ in
+                    // With Reduce Motion the bird stays put; the fact still shows.
+                    let motion: CGFloat = reduceMotion ? 0 : 1
+                    KeyframeTrack(\.lift) {
+                        SpringKeyframe(-6 * motion, duration: 0.14)
+                        SpringKeyframe(0, duration: 0.3, spring: .bouncy)
+                    }
+                    KeyframeTrack(\.tilt) {
+                        CubicKeyframe(-8 * motion, duration: 0.12)
+                        CubicKeyframe(4 * motion, duration: 0.14)
+                        SpringKeyframe(0, duration: 0.24)
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(SettingsDeclaration.text("about-fact-label"))
+        .popover(isPresented: $showing, arrowEdge: .trailing) {
+            Text(SettingsDeclaration.text(Self.facts[max(hops - 1, 0) % Self.facts.count]))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: MacLayout.popoverWidth)
+                .padding(MacLayout.columnGap)
+        }
+    }
+
+    private struct Hop {
+        var lift: CGFloat = 0
+        var tilt: CGFloat = 0
     }
 }
