@@ -59,7 +59,7 @@ public sealed partial class PickerWindow
         rowMenu.Items.Add(new MenuFlyoutSeparator());
         if (Action(PickerActionId.Copy) is { Enabled: true } copy)
             rowMenu.Items.Add(CommandItem(copy));
-        var commands = screen?.RowMenus.FirstOrDefault(menu => menu.Item == result.Row.Id)?.Commands ?? [];
+        var commands = screen?.RowMenus.FirstOrDefault(menu => menu.Items.Contains(result.Row.Id))?.Commands ?? [];
         foreach (var command in commands)
             rowMenu.Items.Add(MenuItem(command.Label, () => SubmitAct(new PickerIntentRowAction(command.Id, result.Row.Id))));
         var open = new[] { PickerActionId.OpenReference, PickerActionId.OpenAtPage, PickerActionId.OpenSource }

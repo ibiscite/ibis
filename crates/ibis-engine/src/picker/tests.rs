@@ -1982,6 +1982,42 @@ fn filter_chips_remove_the_exact_token_and_sort_keeps_the_citation_choice() {
 }
 
 #[test]
+fn references_with_the_same_commands_share_one_menu() {
+    let (_dir, engine) = library(vec![
+        json!({"id":"vale", "title":"Imaginary lanterns", "type":"article-journal",
+        "DOI":"10.5555/invented.1", "author":[{"family":"Vale","given":"Mira"}]}),
+        json!({"id":"fen", "title":"Imaginary harbours", "type":"article-journal",
+        "DOI":"10.5555/invented.2", "author":[{"family":"Fen","given":"Ada"}]}),
+        json!({"id":"orr", "title":"Imaginary bridges", "type":"article-journal",
+        "author":[{"family":"Orr","given":"Ida"}]}),
+    ]);
+    let mut picker = session(&engine, "pandoc");
+    let shown = act(&mut picker, &engine, json!({"intent":"type", "query":"imaginary"}));
+    let menus = &shown.screen.row_menus;
+    let keys = |menu: &PickerRowMenu| {
+        let mut keys: Vec<_> = menu.items.iter().map(|item| item.key.clone()).collect();
+        keys.sort_unstable();
+        keys
+    };
+    assert_eq!(menus.len(), 2);
+    let with_doi = menus.iter().find(|menu| menu.items.len() == 2).unwrap();
+    assert_eq!(keys(with_doi), ["record:fen", "record:vale"]);
+    let without = menus.iter().find(|menu| menu.items.len() == 1).unwrap();
+    assert!(
+        with_doi
+            .commands
+            .iter()
+            .any(|command| command.id == PickerRowAction::CopyDoi)
+    );
+    assert!(
+        !without
+            .commands
+            .iter()
+            .any(|command| command.id == PickerRowAction::CopyDoi)
+    );
+}
+
+#[test]
 fn reference_actions_copy_each_export_format_and_open_the_doi() {
     let (_dir, engine) = library(vec![
         json!({"id":"vale", "citation-key":"vale2024", "title":"Imaginary lanterns",
@@ -2009,7 +2045,7 @@ fn reference_actions_copy_each_export_format_and_open_the_doi() {
     }
     let mut run = |action| {
         let intent = PickerIntent::RowAction {
-            item: menu.item.clone(),
+            item: menu.items[0].clone(),
             action,
         };
         match picker.act(&engine, intent).unwrap().row_effect {

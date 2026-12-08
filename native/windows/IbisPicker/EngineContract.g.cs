@@ -3302,7 +3302,7 @@ internal sealed class PickerRowKindConverter : JsonConverter<PickerRowKind>
 
 public sealed partial record PickerRowMenu(
     [property: JsonPropertyName("commands"), JsonRequired] PickerRowCommand[] Commands,
-    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item);
+    [property: JsonPropertyName("items"), JsonRequired] ItemRef[] Items);
 
 public sealed partial record PickerScopeSuggestion(
     [property: JsonPropertyName("label"), JsonRequired] string Label,

@@ -187,7 +187,7 @@ extension PickerStore {
             (PickerWords.text(.peek), { [weak self] in self?.togglePeek(item) })
         ]
         if entry(item) != nil { actions.insert((PickerWords.text(.editPage), { [weak self] in self?.edit(item) }), at: 1) }
-        for command in screen?.rowMenus.first(where: { $0.item == item })?.commands ?? [] {
+        for command in screen?.rowMenus.first(where: { $0.items.contains(item) })?.commands ?? [] {
             actions.append((command.label, { [weak self] in self?.send(.rowAction(action: command.id, item: item)) }))
         }
         return actions

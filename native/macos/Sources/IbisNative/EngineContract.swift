@@ -2872,7 +2872,7 @@ enum PickerRowKind: String, Codable, Hashable, Sendable {
 
 struct PickerRowMenu: Codable, Hashable, Sendable {
     let commands: [PickerRowCommand]
-    let item: ItemRef
+    let items: [ItemRef]
 }
 
 struct PickerScopeSuggestion: Codable, Hashable, Sendable {
