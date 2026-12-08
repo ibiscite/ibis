@@ -728,9 +728,10 @@ class KeySuggest extends EditorSuggest {
     // Obsidian closes the list on any empty answer, even one for words since
     // replaced, so every answer is the newest search's.
     const asked = ++this.asked;
-    const answer = this.find(context.query, asked);
+    // A replaced answer waits for its replacement's, which may itself wait for a newer one.
+    const answer = this.find(context.query, asked).then((found) => (asked === this.asked ? found : this.newest));
     this.newest = answer;
-    return answer.then((found) => (asked === this.asked ? found : this.newest));
+    return answer;
   }
 
   async find(query, asked) {
@@ -1118,10 +1119,12 @@ function livePreview(plugin) {
         const selection = editor.state.selection.ranges;
         const decorations = [];
         for (const range of this.ranges) {
+          // The citation being written shows as it is, unmarked.
+          if (selection.some((one) => one.from <= range.to && one.to >= range.from)) continue;
           if (!range.widget) {
             const label = `Not in your libraries: ${range.missing.map((key) => `@${key}`).join(", ")}`;
             decorations.push(view.Decoration.mark({ class: "ibis-unresolved", attributes: { "aria-label": label } }).range(range.from, range.to));
-          } else if (!selection.some((one) => one.from <= range.to && one.to >= range.from)) {
+          } else {
             decorations.push(view.Decoration.replace({ widget: range.widget }).range(range.from, range.to));
           }
         }
@@ -1192,6 +1195,7 @@ class ReferencesView extends ItemView {
   }
 
   async refresh() {
+    this.stale = false;
     const asked = ++this.asked;
     const note = this.plugin.note;
     const el = this.contentEl;
@@ -1522,9 +1526,14 @@ class IbisPlugin extends Plugin {
       if (before !== undefined && before !== now) {
         this.restyleEditors?.();
         for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
-          if (leaf.view.file?.path === file.path) leaf.view.previewMode?.rerender(true);
+          if (leaf.view instanceof MarkdownView && leaf.view.file?.path === file.path) leaf.view.previewMode?.rerender(true);
         }
         this.refresh(0);
+      }
+    }));
+    this.registerEvent(this.app.workspace.on("layout-change", () => {
+      for (const leaf of this.app.workspace.getLeavesOfType(VIEW)) {
+        if (leaf.view instanceof ReferencesView && leaf.view.stale && leaf.view.containerEl.isShown?.() !== false) leaf.view.refresh();
       }
     }));
     // The panel follows the note being written, and its edits once typing pauses.
@@ -1552,7 +1561,12 @@ class IbisPlugin extends Plugin {
   refresh(wait) {
     clearTimeout(this.waiting);
     this.waiting = setTimeout(() => {
-      for (const leaf of this.app.workspace.getLeavesOfType(VIEW)) leaf.view.refresh?.();
+      // A hidden panel reads the note again only when it shows.
+      for (const leaf of this.app.workspace.getLeavesOfType(VIEW)) {
+        if (!(leaf.view instanceof ReferencesView)) continue;
+        if (leaf.view.containerEl.isShown?.() === false) leaf.view.stale = true;
+        else leaf.view.refresh();
+      }
     }, wait);
   }
 
@@ -1562,7 +1576,7 @@ class IbisPlugin extends Plugin {
       leaf = this.app.workspace.getRightLeaf(false);
       await leaf.setViewState({ type: VIEW, active: true });
     }
-    this.app.workspace.revealLeaf(leaf);
+    await this.app.workspace.revealLeaf(leaf);
   }
 
   onunload() {
