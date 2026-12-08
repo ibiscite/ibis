@@ -74,6 +74,717 @@ picker-native-quit = أنهِ Ibis
 picker-native-panel = Ibis، منتقي الاستشهادات
 keys-shortcut = الاختصار
 
+picker-native-settings-libraries = المكتبات
+picker-native-settings-paste-access = إذن اللصق
+picker-native-settings-give-back = استعد الحافظة بعد اللصق
+picker-native-settings-give-back-description = بعد ثانية من اللصق، يعيد Ibis ما كنت قد نسخته، حين يسمح macOS لـ Ibis بقراءة الحافظة دون أن يسأل. لا تُعاد كلمات المرور، ولا ما يعدّه تطبيقٌ نسخًا خاصًا، ولا النص المنسوخ داخل Ibis. قد يحصل تطبيقٌ بطيء في قراءة اللصق على نسختك السابقة بدلًا منه.
+picker-native-settings-give-back-words = الحافظة استعادة سابق السجل مدير clipboard restore
+picker-native-settings-library-description = اختر المكتبة التي يبحث فيها Ibis.
+picker-native-settings-picker = المنتقي
+picker-native-edit-menu = تحرير
+picker-native-redo = إعادة
+picker-native-cut = قص
+picker-native-copy = نسخ
+picker-native-paste = لصق
+picker-native-select-all = تحديد الكل
+picker-native-login-item-remove = أزل عنصر تسجيل الدخول
+picker-native-window-menu = نافذة
+picker-native-close-window = أغلق النافذة
+picker-native-help-menu = مساعدة
+picker-native-paste-step-return = عد إلى مستندك وافتح Ibis مرة أخرى. اضغط Return للمحاولة مجددًا.
+picker-native-shortcut-needs-modifier =
+    { $platform ->
+        [windows] أضف Ctrl أو Alt. لا يكفي Shift وحده.
+       *[other] أضف Control أو Option أو Command. لا يكفي Shift وحده.
+    }
+picker-native-copy-diagnostics = انسخ التشخيصات
+picker-native-diagnostics-copied = نُسخت التشخيصات. لا تحوي عناوين ولا مفاتيح ولا مسارات ملفات.
+picker-native-settings-give-back-line = يعيد ما كنت قد نسخته، بعد ثانية من اللصق.
+picker-key-origin = { $key } · { $sources }
+picker-order-kept = يُحافَظ على ترتيبك
+picker-your-order = ترتيبك
+picker-choose-project = تحقّق مقابل ملف ‎.bib…
+picker-choose-other-project = تحقّق مقابل قائمة مراجع أخرى…
+picker-open-zotero = افتح Zotero
+picker-show-in-zotero = اعرض في Zotero
+picker-source-changed = تغيّرت المكتبة؛ اختر المرجع مرة أخرى.
+picker-search-placeholder = ابحث في المراجع…
+picker-drag-search-bar = اسحب حافة شريط البحث لتحريك المنتقي
+picker-search-error = تعذّر على Ibis البحث في مكتبتك. استخدم «إعادة التحميل»، ثم حاول مجددًا.
+picker-copy-error = لم يُنسخ شيء. حاول مجددًا، أو استخدم «إعادة التحميل».
+picker-snapshot-changed = تغيّرت المكتبة. ابحث مجددًا واختر المراجع ثانيةً قبل النسخ.
+picker-shared-key = أكثر من مرجع يحمل المفتاح { $key }، لذا لا يمكن الاستشهاد به بالمفتاح. أعطِ أحدها مفتاحًا مختلفًا في Zotero أو في ملف ‎.bib.
+picker-using-shorthand = يُستخدم { $value }
+picker-apply = طبّق
+picker-shorthand-hint = «{ $word } 417» لصفحة، و«see { $word }» لكلمة «see».
+picker-tip-page = في المرة القادمة، اضغط { $key } لتعديل الصفحة.
+picker-tip-add = في المرة القادمة، اضغط { $key } لإضافة مرجع.
+picker-tip-actions = في المرة القادمة، اضغط { $key } لفتح الإجراءات.
+picker-tip-commands = اكتب > للعثور على أمر.
+picker-tip-card-title = هل تعلم؟
+picker-tip-card-commands = اكتب > في البحث لتشغيل أي أمر.
+picker-tip-card-peek = تعرض «نظرة» تفاصيل المرجع وملف PDF بجانب المنتقي.
+picker-tip-card-details = انقر الاستشهاد لإضافة صفحة أو كلمات حوله.
+picker-tip-card-lookup = الصق DOI أو رابطًا لإضافة مرجع ليس لديك.
+picker-tip-card-drag = اسحب المنقار بجانب الاستشهاد إلى مستندك.
+picker-tip-card-bibliography = «انسخ قائمة المراجع» في الأوامر تنسخ قائمة المراجع.
+picker-tip-card-verify = «تحقّق من الاستشهادات» تفحص الاستشهادات المنسوخة مقابل مكتبتك.
+picker-tip-card-fields = اكتب a:Vale أو y:2021 للبحث عن مؤلف واحد أو سنة واحدة.
+picker-kept-words = أُبقيت كلمات. لصفحةٍ، أضف فاصلة: «room, 22».
+picker-practice-offer = جرّب اللصق هنا أولًا: اضغط Enter.
+picker-practice-pasted = لُصق { $citation } هنا. بعد ذلك، يلصق Enter في تطبيقك.
+picker-search-as-typed = ابحث كما كُتب
+picker-apply-locator = طبّق محدد الموضع على { $key }
+picker-key-formats = تنسيقات المفاتيح
+picker-formatted-styles = أنماط الاستشهاد
+picker-format-active-project = المشروع · { $name }
+picker-share-formats = شارك المراجع
+picker-formats-more = المزيد
+picker-filter-formats = صفِّ التنسيقات
+picker-format-for-app = { $format } · { $app }
+picker-format-this-paste = { $format } · هذا اللصق
+picker-format-remembered = محفوظ لـ { $app }.
+picker-format-suggested = مقترح لـ { $app }.
+picker-format-app-default = لا تنسيق محفوظًا لـ { $app }، لذا يُطبَّق تنسيقك الافتراضي.
+picker-format-no-app = لا يعرف Ibis لأي تطبيق هذا، لذا يُطبَّق تنسيقك الافتراضي.
+picker-format-held = يُطبَّق { $format } على هذا اللصق فقط.
+picker-pick-replaces = اختيارك يحلّ محله.
+picker-pick-remembered = يُحفظ اختيارك لهذا التطبيق.
+picker-pick-default = يصبح اختيارك هو الافتراضي.
+picker-pick-this-paste = يُطبَّق اختيارك على هذا اللصق فقط.
+picker-pick-to-remember = اختر تنسيقًا ليُحفظ لهذا التطبيق.
+picker-pick-to-set-default = اختر تنسيقًا ليصبح الافتراضي.
+picker-for-app = لـ { $app }
+picker-pick-heading-default = التنسيق الافتراضي
+picker-pick-heading-this-paste = هذا اللصق فقط
+picker-paste-from-now-on = الصق في { $app } من الآن فصاعدًا
+picker-copy-only = انسخ فقط
+picker-preview = معاينة
+picker-citation-details = تفاصيل الاستشهاد
+picker-details = التفاصيل
+picker-citation-warnings = تحذيرات الاستشهاد
+picker-window-reset = أُعيد تعيين موضع النافذة.
+picker-notices = الإشعارات
+picker-undo-failed = تعذّر التراجع. حاول مجددًا.
+picker-preview-pending = جارٍ التنسيق…
+picker-preview-error = تعذّر تنسيق هذا الاستشهاد. اختر نمطًا آخر، أو انسخ مفاتيح الاستشهاد.
+picker-preview-refused = تعذّر تجهيز هذا الاستشهاد. أغلق Ibis وافتحه مجددًا للمحاولة.
+picker-preview-style-error = تعذّر التنسيق بنمط { $style }. اختر نمطًا آخر، أو انسخ المفاتيح.
+picker-entry-only = تعتمد أرقام { $style } على مستندك كله، لذا ينسخ Ibis مدخل المرجع بدلًا منها.
+picker-entry-only-short = مدخل المرجع
+picker-first-note = تُختصر الحواشي اللاحقة للعمل نفسه، وأيّ حاشية تأتي أولًا يعتمد على مستندك كله، لذا ينسخ Ibis الحاشية الأولى كاملة.
+picker-first-note-short = الحاشية الأولى كاملة
+picker-shelf-stale = تغيّرت المكتبة. تُقرأ مجددًا…
+picker-dismiss = تجاهل
+picker-dismiss-warnings = تجاهل تحذيرات النسخ
+picker-copy-warnings = تحذيرات النسخ
+picker-citation-selection = اختيار الاستشهاد
+picker-selected-references = المراجع المختارة
+picker-details-add = أضف مرجعًا
+picker-search-results = نتائج البحث
+picker-results = النتائج
+picker-no-date = بلا تاريخ
+picker-native-read-date = قُرئ في { $date }
+picker-added-to-citation = أُضيف إلى الاستشهاد
+picker-add-named = أضف { $name } إلى الاستشهاد
+picker-remove-named = أزل { $name } من الاستشهاد
+picker-pasted-list = القائمة الملصقة
+picker-paste-into = الصق في { $app } · { $output }
+picker-bar-paste-entries =
+    { $count ->
+        [zero] الصق المدخلات في { $app }
+        [one] الصق المدخل في { $app }
+        [two] الصق المدخلين في { $app }
+        [few] الصق { $count } مدخلات في { $app }
+        [many] الصق { $count } مدخلًا في { $app }
+       *[other] الصق { $count } مدخل في { $app }
+    }
+picker-bar-copy =
+    { $count ->
+        [zero] انسخ
+        [one] انسخ
+        [two] انسخ الاستشهادين
+        [few] انسخ { $count } استشهادات
+        [many] انسخ { $count } استشهادًا
+       *[other] انسخ { $count } استشهاد
+    }
+picker-bar-copy-entries =
+    { $count ->
+        [zero] انسخ المدخلات
+        [one] انسخ المدخل
+        [two] انسخ المدخلين
+        [few] انسخ { $count } مدخلات
+        [many] انسخ { $count } مدخلًا
+       *[other] انسخ { $count } مدخل
+    }
+picker-bar-send = أرسل إلى المحرر
+picker-bar-change = غيّر الاستشهاد
+picker-bar-practice = الصق هنا للتجربة
+picker-bar-refused = لم يُلصق ولم يُنسخ. { $reason }
+picker-last-outcome = آخر نتيجة. { $outcome }
+picker-closest-match = أقرب تطابق
+picker-spelling-match = تطابق إملائي
+picker-closest-match-warning = «{ $title }» أقرب تطابق: لم تتطابق إلا بعض كلمات البحث.
+picker-no-matches = لا مراجع مطابقة
+picker-no-matches-for = لا تطابقات لـ «{ $query }»
+picker-no-matches-in-library = لا شيء في { $name } يطابق. ابحث عنه على الإنترنت، أو جرّب كلمات أقل.
+picker-filter-obstacle = لا تطابقات مع هذا المرشح
+picker-filter-obstacle-hint = وسمٌ أو سنةٌ أو حقلٌ في بحثك لا يُبقي شيئًا.
+picker-scope-obstacle-hint = بعض مكتبات Zotero لديك مستبعدة من هذا البحث.
+picker-not-in-libraries = ليس في مكتباتك
+picker-not-in-libraries-hint = أضفه إلى مكتبتك، ثم ابحث مجددًا.
+picker-search-all-libraries = ابحث في كل مكتبات Zotero
+picker-more = المزيد
+picker-keep-my-order = حافظ على ترتيبي
+picker-change-last-citation = غيّر آخر استشهاد
+picker-paste-reference-list = الصق قائمة المراجع
+picker-copy-reference-list = انسخ قائمة المراجع
+picker-reference-list-title = قائمة المراجع
+picker-reference-list-help =
+    { $count ->
+        [zero] لم تستشهد بأي مرجع في { $app } منذ فُتح Ibis
+        [one] المرجع الذي استشهدت به في { $app } منذ فُتح Ibis
+        [two] المرجعان اللذان استشهدت بهما في { $app } منذ فُتح Ibis
+        [few] المراجع الـ { $count } التي استشهدت بها في { $app } منذ فُتح Ibis
+        [many] المراجع الـ { $count } التي استشهدت بها في { $app } منذ فُتح Ibis
+       *[other] المراجع الـ { $count } التي استشهدت بها في { $app } منذ فُتح Ibis
+    }
+picker-forget-recent = انسَ الاستشهادات الأخيرة
+picker-change-citation = غيّر الاستشهاد · { $format }
+picker-keep-open = أبقِ النافذة مفتوحة
+picker-keep-open-menu = أبقِ النافذة مفتوحة
+picker-change-format = غيّر التنسيق…
+picker-drag-citation = اسحب الاستشهاد إلى أي تطبيق
+picker-more-title = إجراءات أخرى ({ $keys })
+picker-use-zotero = استخدم Zotero
+picker-library-region = المكتبة
+picker-picker-actions = إجراءات المنتقي
+picker-library-status = حالة المكتبة
+picker-reload-library = أعد تحميل المكتبة
+picker-try-again = حاول مجددًا
+picker-choose-zotero-profile = اختر ملف Zotero الشخصي…
+picker-zotero-profile = ملف Zotero الشخصي
+picker-choose-library-menu = اختر مكتبة…
+picker-format-label = تنسيق الاستشهاد
+picker-quit-label = أنهِ Ibis
+picker-settings = الإعدادات…
+picker-zotero-libraries = مكتبات Zotero
+picker-search-in = ابحث في
+picker-all-libraries = كل المكتبات
+picker-my-library = مكتبتي
+picker-group-library = المجموعة { $id }
+picker-keep-one-library = أبقِ مكتبة Zotero واحدة على الأقل مفعّلة.
+picker-project-state =
+    { $state ->
+        [in] موجود في { $name }
+        [missing] غير موجود في { $name }
+        [could-not-check] تعذّر التحقق من { $name }
+        [repeated] يتكرر المفتاح أكثر من مرة
+       *[may-name-another] قد يشير المفتاح إلى مرجع آخر
+    }
+picker-project-lines =
+    { $count ->
+        [zero] الأسطر { $lines }
+        [one] السطر { $lines }
+        [two] السطران { $lines }
+        [few] الأسطر { $lines }
+        [many] الأسطر { $lines }
+       *[other] الأسطر { $lines }
+    }
+picker-project-reading = تُقرأ { $name }
+picker-project-undo = تراجع عن إلحاق قائمة المراجع لـ { $project }
+picker-project-undone = استُعيدت قائمة المراجع لـ { $project }.
+picker-project-damaged = تعذّرت قراءة { $name } كاملًا، لذا لا يُعدّ شيء مفقودًا.
+picker-project-failed = تعذّرت قراءة { $name }.
+picker-project-problem-unavailable = إنه غير موجود، أو لم يصل إلى هذا الحاسوب بعد.
+picker-project-problem-not-a-file = إنه ليس ملفًا.
+picker-project-problem-too-large = حجمه أكبر من 64 ميبيبايت.
+picker-project-problem-not-utf8 = ليس نصًا بترميز UTF-8.
+picker-project-problem-changing = ما زال يتغيّر.
+picker-project-problem-not-bibtex = يجب أن يكون ملف BibTeX أو BibLaTeX.
+picker-project-checking = يُتحقَّق مقابل { $name }
+picker-project-check-lines =
+    { $count ->
+        [zero] تحقّق من الأسطر { $lines }.
+        [one] تحقّق من السطر { $lines }.
+        [two] تحقّق من السطرين { $lines }.
+        [few] تحقّق من الأسطر { $lines }.
+        [many] تحقّق من الأسطر { $lines }.
+       *[other] تحقّق من الأسطر { $lines }.
+    }
+picker-stop-project = أوقف التحقق مقابل { $name }
+picker-copy-project-entry = انسخ المدخل لـ { $name }
+picker-project-entry =
+    { $outcome ->
+        [copied] نُسخ مدخل { $key } كما هو في ملفك، بما في ذلك أي حقل ملف أو ملاحظة. راجعه، ثم أضفه إلى { $name }.
+        [no-original] لا يوجد لهذا المرجع مدخل BibTeX أصلي هنا. صدّره من مدير المراجع بلهجة مشروعك، مع الإبقاء على مفتاحه.
+        [changed] تغيّرت المكتبة أو قائمة المراجع. ابحث مجددًا، ثم حاول مرة أخرى.
+        [repeated] يكرر ملف المكتبة هذا المفتاح، لذا لا يعرف Ibis أي مدخل ينسخ.
+       *[dependency] يعتمد هذا المدخل على crossref أو xdata أو @string لا يمكن نقله معه. صدّره من مدير المراجع، مع الإبقاء على مفتاحه.
+    }
+picker-editor-waiting = يُستشهد لمحررك بتنسيق { $format }. يلغي Esc.
+picker-editor-asking = يُستشهد لمحررك. يلغي Esc.
+picker-send = أرسل · { $format }
+picker-delivery-editor = المحرر
+picker-delivery-clipboard = الحافظة
+picker-delivery-paste = لصق تلقائي
+picker-find-source = ابحث عن { $name }…
+picker-find-source-unnamed = ابحث…
+picker-show-source-folder =
+    { $platform ->
+        [macos] اعرض في Finder
+       *[other] اعرض في المجلد
+    }
+picker-open-source = افتح { $name }
+picker-open-library = افتح المكتبة
+picker-source-open-failed =
+    { $source ->
+        [zotero] تعذّر فتح Zotero. حاول مجددًا.
+       *[file] تعذّر فتح الملف المصدر. حاول مجددًا.
+    }
+picker-warning-count =
+    { $count ->
+        [zero] لا تحذيرات
+        [one] تحذير واحد
+        [two] تحذيران
+        [few] { $count } تحذيرات
+        [many] { $count } تحذيرًا
+       *[other] { $count } تحذير
+    }
+picker-copy-citations =
+    { $count ->
+        [zero] انسخ الاستشهادات
+        [one] انسخ استشهادًا واحدًا
+        [two] انسخ استشهادين
+        [few] انسخ { $count } استشهادات
+        [many] انسخ { $count } استشهادًا
+       *[other] انسخ { $count } استشهاد
+    }
+picker-entry-output =
+    { $count ->
+        [zero] لا مدخلات بنمط { $style }
+        [one] مدخل بنمط { $style }
+        [two] مدخلان بنمط { $style }
+        [few] { $count } مدخلات بنمط { $style }
+        [many] { $count } مدخلًا بنمط { $style }
+       *[other] { $count } مدخل بنمط { $style }
+    }
+picker-missing-citations = ليس في مكتبتك: { $keys }
+picker-matched-in =
+    { $field ->
+        [doi] تطابق في DOI
+        [keyword] تطابق في الكلمات المفتاحية
+        [container] تطابق في المجلة أو الكتاب
+        [abstract] تطابق في الملخص
+        [identifier] تطابق في معرّف أو رابط
+        [publisher] تطابق في الناشر
+        [collection] تطابق في مجموعة
+        [type] تطابق في نوع المرجع
+        [note] تطابق في ملاحظة
+        [attachment] تطابق في مرفق
+        [citekey] تطابق في مفتاح الاستشهاد
+        [year] تطابق في السنة
+       *[other] تطابق في { $field }
+    }
+picker-recent-heading =
+    { $state ->
+        [cited] استُشهد به هنا مؤخرًا
+       *[added] أُضيف مؤخرًا
+    }
+picker-more-references = +{ $count } أخرى
+picker-selection-count =
+    { $count ->
+        [zero] لم يُختر أي مرجع للاستشهاد
+        [one] مرجع واحد مختار للاستشهاد
+        [two] مرجعان مختاران للاستشهاد
+        [few] { $count } مراجع مختارة للاستشهاد
+        [many] { $count } مرجعًا مختارًا للاستشهاد
+       *[other] { $count } مرجع مختار للاستشهاد
+    }
+picker-shortcut-not-used = لم يُستخدم إعداد اختصارك: { $reason }
+picker-shortcut-unavailable = الاختصار { $shortcut } غير متاح: { $reason }
+picker-paste-refusal =
+    { $reason ->
+        [paste-off] اللصق معطّل في الإعدادات.
+        [unsupported-system] اللصق التلقائي غير متاح هنا.
+        [no-target] لا يوجد تطبيق للصق فيه.
+        [copy-only] اخترت «انسخ فقط» لهذا التطبيق.
+        [nonstandard-shortcut] استخدم أمر اللصق الخاص بهذا التطبيق.
+        [target-changed] تغيّر التطبيق أو النافذة المستهدفة.
+        [clipboard-changed] { picker-delivery-clipboard-changed }
+        [paste-expired] انتهت صلاحية اللصق.
+        [no-permission] يحتاج Ibis إلى موافقتك ليلصق.
+        [accessibility-required] يحتاج Ibis إلى إذن تسهيلات الاستخدام ليلصق بأمان.
+        [terminal] يترك Ibis لك اللصق في الطرفية.
+        [remote-desktop] يترك Ibis لك اللصق في سطح المكتب البعيد.
+        [virtual-machine] يترك Ibis لك اللصق في الآلة الافتراضية.
+        [secure-field] لا يلصق Ibis في حقول كلمات المرور.
+        [secure-input] إدخال لوحة المفاتيح الآمن مفعّل.
+        [elevated-app] { $named ->
+            [yes] يعمل { $app } بصلاحيات المسؤول.
+           *[no] يعمل التطبيق بصلاحيات المسؤول.
+        }
+        [selection-not-shown] لا يستبدل Ibis إلا نصًا عرضه عليك.
+        [citation-not-selected] لا يستبدل Ibis استشهادًا إلا حين يكون محددًا.
+        [prior-paste] { picker-delivery-prior-paste }
+       *[paste-unavailable] تعذّر على Ibis التأكد من مكان وصول النص.
+    }
+picker-delivery-copied =
+    { $reason ->
+        [explicit-copy] نُسخ. اضغط { $key } للصق.
+        [clipboard-changed] { picker-paste-refusal }
+        [nonstandard-shortcut] نُسخ. { picker-paste-refusal }
+        [terminal] نُسخ. استخدم أمر اللصق في الطرفية.
+        [citation-not-selected] نُسخ. حدّد الاستشهاد القديم، ثم اضغط { $key }.
+        [elevated-app] { $named ->
+            [yes] نُسخ. يعمل { $app } بصلاحيات المسؤول. اضغط { $key } هناك.
+           *[no] نُسخ. يعمل التطبيق بصلاحيات المسؤول. اضغط { $key } للصق.
+        }
+        [prior-paste] نُسخ. { picker-paste-refusal } { picker-delivery-check }
+       *[refused] نُسخ. { picker-paste-refusal } اضغط { $key } للصق.
+    }
+picker-delivery-paste-sent =
+    { $named ->
+        [yes] أُرسل اللصق إلى { $app }.
+       *[no] { picker-delivery-paste-sent-generic }
+    }
+picker-delivery-paste-sent-generic = أُرسل اللصق.
+picker-delivery-clipboard-changed = تغيّرت الحافظة. انسخ الاستشهاد مجددًا.
+picker-delivery-prior-paste = ربما أُرسل لصقٌ بالفعل.
+picker-delivery-check =
+    { $named ->
+        [yes] راجع { $app } واضغط { $key } هناك فقط إن كان الاستشهاد مفقودًا.
+       *[no] راجع مستندك واضغط { $key } فقط إن كان الاستشهاد مفقودًا.
+    }
+picker-delivery-uncertain =
+    { $reason ->
+        [ctrl-held] أرسل Ibis اللصق. اضغط Ctrl وحرّره قبل الكتابة.
+        [v-held] أرسل Ibis اللصق. اضغط V وحرّره، ثم احذف حرف v الذي يكتبه.
+        [ctrl-and-v-held] أرسل Ibis اللصق. اضغط Ctrl وحرّره، ثم V، واحذف حرف v الذي يكتبه.
+        [word-field] { picker-word-field-unconfirmed }
+       *[partial-input] تعذّر على Ibis إكمال إرسال اللصق. { picker-delivery-check }
+    }
+picker-delivery-write-failed = لم تقبل الحافظة الاستشهاد. حاول مجددًا.
+picker-word-insert-editable = أدرج استشهادًا قابلًا للتعديل
+picker-word-pasted-text = لُصق كنص عادي لأن Word تعذّر عليه إدراج استشهاد قابل للتعديل. تراجع في Word قبل إعادة المحاولة.
+picker-word-copied-text = نُسخ كنص عادي لأن Word تعذّر عليه إدراج استشهاد قابل للتعديل. الصقه أو أعد فتح المنتقي لإعادة المحاولة.
+picker-word-paste-uncertain = تعذّر على Word إدراج استشهاد قابل للتعديل. ابحث في المستند عن لصق نصي عادي قبل إعادة المحاولة.
+picker-word-insert-failed = تعذّر على Word إدراج استشهاد قابل للتعديل أو نسخ النص. أعد فتح المنتقي لإعادة المحاولة.
+picker-word-field-unconfirmed = لم يؤكد Word الإدراج. تحقّق من وجود الاستشهاد في المستند قبل إعادة المحاولة.
+picker-use-usual = استخدم { $format } في { $app } مجددًا
+picker-stop-writing = توقف عن استخدام { $name } في { $app }
+picker-find-open = افتح PDF، أو اعرض العنصر في Zotero
+picker-format-suggestion = مقترح إلى أن تختار تنسيقًا.
+picker-native-cite = استشهد…
+picker-native-review-additions = راجع…
+picker-online-lookup = ابحث على الإنترنت
+picker-online-enable-lookup = فعّل وابحث
+picker-online-lookup-named = ابحث عن «{ $query }» على الإنترنت
+picker-online-lookup-title = ابحث على الإنترنت
+picker-online-confirm-lookup = أتفعّل الإجراءات عبر الإنترنت لإضافة المراجع؟ يرسل البحث عبر الإنترنت المعرّف أو الرابط أو نص البحث المُرسَل. يقرأ Ibis الاستشهادات القانونية الملصقة على هذا الجهاز.
+picker-online-confirm-pdf = أتبحث على الإنترنت عن { $id }؟ يرسل Ibis المعرّف الموجود في ملف PDF.
+picker-online-save-to-stage = احفظ هذا المرجع لإضافته إلى مسودة.
+picker-flag-retracted = مسحوب
+picker-flag-withdrawn = مستبعد
+picker-flag-partial = مسحوب جزئيًا
+picker-flag-concern = تعبير عن قلق
+picker-flag-corrected = مصحَّح
+picker-flag-update-line = تذكر Crossref إشعارًا عن هذا العمل. اقرأه قبل الاستشهاد.
+picker-flag-dead-link = رابط معطّل
+picker-flag-dead-link-line = كان هذا الرابط معطّلًا عند آخر فحص.
+picker-flag-archived-line = كان هذا الرابط معطّلًا عند آخر فحص. تتوفر نسخة مؤرشفة.
+picker-flag-open-notice = افتح الإشعار
+picker-flag-open-doi = افتح DOI
+picker-flag-open-archive = افتح النسخة المؤرشفة
+picker-online-retraction = تحقّق من سحب أو تصحيح
+picker-online-dead-link = افحص الرابط
+picker-online-archive = ابحث عن لقطة في Wayback
+picker-online-save = اطلب لقطة عامة في Wayback
+picker-online-bibtex = احفظ في BibTeX
+picker-online-zotero = احفظ في Zotero
+picker-online-undo = تراجع عن الإضافة
+picker-online-copy = انسخ النتيجة من الإنترنت
+picker-online-open-pdf = افتح ملف PDF المجاني
+picker-online-choose-bibtex = اختر ملف ‎.bib…
+picker-online-attachment = PDF
+picker-online-confirm-save = احفظ المرجع
+picker-online-cancel-save = إلغاء
+picker-online-cite-existing = استشهد بالموجود
+picker-online-saved-bibtex = حُفظ المرجع في BibTeX.
+picker-online-saved-zotero = حُفظ المرجع في Zotero.
+
+picker-online-saved-pdf = حُفظ المرجع وملف PDF في Zotero.
+picker-online-pdf-failed = حُفظ المرجع في Zotero. لم يُرفق Zotero ملف PDF.
+picker-online-undone = أُلغيت الإضافة.
+picker-word-bibliography = أدرج قائمة المراجع
+picker-word-refresh = حدّث الاستشهادات
+picker-word-restyle = غيّر نمط المستند
+picker-word-restyle-named = غيّر نمط المستند إلى { $format }
+picker-add-reference = أضف مرجعًا…
+picker-cited-since-opening = ما استُشهد به منذ الفتح
+picker-switch-library = بدّل المكتبة…
+picker-open-named-source = افتح { $name }
+picker-keys-navigation = التنقل
+picker-keys-search = البحث
+picker-keys-deliver = التسليم
+picker-format-title = التنسيق
+picker-format-pin = ثبّت التنسيق
+picker-format-unpin = ألغِ تثبيت التنسيق
+picker-format-remember-app = تذكّره لهذا التطبيق
+picker-format-menu-remembered = محفوظ لهذا التطبيق: { $format }
+picker-format-options = خيارات التنسيق
+# Native macOS picker and menu bar.
+picker-native-app = Ibis
+picker-native-reset-position = أعد ضبط موضع المنتقي
+picker-native-allow-paste = اسمح باللصق…
+picker-native-paste-copy-mode = ينسخ Ibis الاستشهادات. اضغط ⌘V للصق.
+picker-native-open-library = افتح المكتبة
+picker-native-shortcut-unavailable = اختصار Ibis غير متاح.
+picker-native-shortcut-not-saved = تعذّر على Ibis التأكد من حفظ الاختصار.
+picker-native-start-over = ابدأ من جديد
+picker-native-resumed-now = من حيث توقفت، قبل لحظات
+picker-native-format = التنسيق
+picker-native-cite-highlight = استشهد بهذه الصفحة
+picker-native-format-value = التنسيق، { $format }
+picker-native-search-hint = ابحث بأي شيء في مكتبتك.
+picker-type-for-actions = اكتب > للإجراءات
+picker-native-resumed-other-app = مسودتك مفتوحة في تطبيق آخر.
+picker-chosen-references = المراجع المختارة
+picker-keyboard-help = اختصارات لوحة المفاتيح
+picker-key-move = حرّك التمييز
+picker-key-run-action = نفّذ الإجراء
+picker-key-next-control = عنصر التحكم التالي
+picker-key-close = أغلق أو امسح
+picker-key-remove-last = أزل آخر مرجع
+picker-key-deliver-by-number = سلّم بالرقم
+picker-key-move-token = تنقّل بين المراجع
+picker-reopen-last = غيّر آخر استشهاد
+picker-row-menu = إجراءات المرجع
+picker-row-copy-doi = انسخ DOI
+picker-row-copy-bibtex = انسخ BibTeX
+picker-row-copy-link = انسخ الرابط
+picker-row-copy-ris = انسخ RIS
+picker-row-copy-csl-json = انسخ CSL-JSON
+picker-row-open-link = افتح الرابط
+picker-row-open-pdf = افتح PDF
+picker-row-open-pdf-in-zotero = افتح PDF في Zotero
+picker-row-reveal-pdf = اعرض PDF في Finder
+picker-row-show-in-bibdesk = اعرض في BibDesk
+picker-row-quick-look-pdf = نظرة سريعة على PDF
+picker-row-no-local-pdf = لا يوجد لهذا المرجع ملف PDF محلي لمعاينته.
+picker-row-no-local-pdf-open = لا يوجد لهذا المرجع ملف PDF محلي لفتحه.
+picker-deliver-entry = سلّم مدخل قائمة المراجع
+picker-tray-recent-citations = الاستشهادات الأخيرة
+picker-tray-recent-bibliography = انسخ مدخل قائمة المراجع · { $citation }
+picker-tray-last-ai-request = آخر طلب للذكاء الاصطناعي { $time }
+picker-spotlight-library = اعرض المراجع في Spotlight
+picker-spotlight-named-library = اعرض { $name } في Spotlight
+picker-spotlight-explanation = يمكن لـ Spotlight العثور على هذه العناوين خارج Ibis على هذا الـ Mac.
+picker-larger-picker = منتقٍ أكبر
+picker-sort = رتّب النتائج
+picker-sort-command = رتّب حسب { $order }
+picker-sort-relevance = الصلة
+picker-sort-year = السنة
+picker-sort-date-added = تاريخ الإضافة
+picker-remove-filter = أزل { $filter }
+picker-copy-instead = انسخ بدلًا من ذلك
+picker-copy-entry = انسخ مدخل قائمة المراجع
+picker-preview-note = ملاحظة
+picker-native-choose-title = اختر مكتبة
+picker-native-sample-intro = جرّب استشهادًا واحدًا هنا قبل اختيار مكتبة.
+picker-sample-card-title = جرّب Ibis بمراجع نموذجية
+picker-sample-card-line = اكتب shannon، ثم اضغط Enter.
+picker-sample-card-line-mac = اكتب shannon، ثم اضغط Return.
+picker-use-own-library = استخدم مكتبتك…
+picker-native-practice-confirm = استشهاد تجريبي
+picker-native-practice-result = استشهادك التجريبي
+picker-native-login-offer = أتريد فتح Ibis عند تسجيل الدخول؟
+picker-native-login-offer-turn-on = فعّل
+picker-native-login-offer-not-now = ليس الآن
+picker-native-notice-restart = تحديث Ibis جاهز.
+picker-native-notice-restart-action = أعد التشغيل للتحديث
+picker-native-notice-crash = توقف Ibis بشكل غير متوقع في المرة السابقة.
+picker-native-notice-crash-action = انسخ التقرير
+picker-native-notice-dismiss = تجاهل الإشعار
+picker-native-focus-footer = ركّز على تذييل المنتقي
+picker-native-choose-sources = اختر Zotero أو ملف مكتبة.
+picker-native-choose-hint = اختر Zotero أو ملف مكتبة للبحث فيه.
+picker-native-choose-to-search = اختر مكتبة للبحث فيها
+picker-native-use-previous-zotero = استخدم Zotero من الإصدار الليلي السابق
+picker-native-previous-zotero-unreadable = تعذّر على Ibis قراءة إعدادات المكتبة من الإصدار الليلي السابق. اختر مكتبة للبحث فيها.
+picker-native-settings-read-failed = تعذّر على Ibis قراءة إعداداتك.
+picker-native-settings-replace-library = استبدل المكتبة…
+picker-native-settings-paste-ready = مسموح
+picker-native-settings-paste-access-needed = غير مسموح · ينسخ Ibis بدلًا من ذلك
+picker-native-library-loading = يُفتح { $name }…
+picker-native-library-loading-hint = قد تستغرق المكتبة الكبيرة دقيقة لتُفتح أول مرة.
+picker-native-library-missing = تعذّر العثور على { $name }.
+picker-native-library-missing-hint = ربما نُقل أو أُعيدت تسميته.
+picker-library-gone = نُقل ملف المكتبة أو حُذف. اعثر عليه لتستشهد منه مجددًا.
+picker-zotero-closed = أُغلق Zotero، لذا يعرض Ibis مراجعك كما كانت حين كان مفتوحًا.
+picker-native-library-unreadable = تعذّر على Ibis قراءة { $name }
+picker-native-locate-file = اعثر على الملف…
+# $reason is a complete explanation without its final period.
+picker-native-library-unreadable-detail = { $reason }.
+picker-native-library-unreadable-hint = اختر ملف مكتبة آخر أو اربط Zotero.
+picker-native-zotero-sharing-off = في Zotero، افتح الإعدادات › متقدم وفعّل «السماح للتطبيقات الأخرى على هذا الحاسوب بالتواصل مع Zotero». يحاول Ibis مجددًا في كل مرة يُفتح فيها.
+picker-native-select-reference = اختر مرجعًا أولًا.
+picker-native-no-citation = اختر مرجعًا للاستشهاد به.
+picker-native-order-unavailable = يتطلب الحفاظ على ترتيبك مرجعين مضافين ونمط استشهاد.
+picker-native-nothing-to-undo = لا يوجد ما يمكن التراجع عنه.
+picker-native-nothing-to-redo = لا يوجد ما يمكن إعادته.
+picker-native-no-draft = لا يوجد استشهاد مستأنف.
+picker-native-no-missing-file = لا يوجد ملف مكتبة مفقود للعثور عليه.
+picker-native-text-limit = بلغ المنتقي حدّ حجم النص.
+picker-native-no-notice = لا يوجد إشعار لاتخاذ إجراء بشأنه.
+picker-native-no-search = البحث فارغ بالفعل.
+picker-native-citation-unavailable = تعذّر على Ibis تجهيز هذا الاستشهاد. تحقّق من المراجع المختارة والتنسيق.
+picker-native-find-library = اعثر على { $name }…
+picker-native-zotero = Zotero
+picker-native-untitled = بلا عنوان
+picker-native-cited = في الاستشهاد
+picker-native-journal-article = مقال في مجلة
+picker-native-other-reference = مرجع
+
+row-et-al = وآخرون
+picker-native-author-others = { $author } { row-et-al }
+picker-token-two-authors = { $first } و{ $last }
+picker-native-unmatched-segment = اختر مرجعًا لـ «{ $query }».
+picker-native-token = الاستشهاد: { $citation }
+picker-native-locator-type = نوع المحدِّد
+picker-native-edit-page = عدّل الصفحة أو المحدِّد
+picker-native-return = Return
+picker-native-open-source = افتح المصدر
+picker-native-text-larger = نص أكبر
+picker-native-text-smaller = نص أصغر
+picker-native-text-reset = حجم النص الافتراضي
+picker-native-density = كثافة الصفوف
+# macOS and Windows: search the library for text recognized on screen.
+picker-native-search-from-screen = ابحث من الشاشة
+picker-native-snip-no-text = لم يُعثر على نص في تلك المنطقة.
+# Windows: the snipping overlay would not open.
+picker-native-snip-unavailable = تعذّر على Windows فتح أداة القصاصة. انسخ لقطة شاشة بزر Print Screen، ثم اختر «استخدم لقطة الشاشة المنسوخة».
+picker-native-screen-recording-required = لرسم مربع، اسمح بتسجيل الشاشة لـ Ibis في إعدادات النظام. يمكنك أيضًا نسخ لقطة شاشة بـ Control-Shift-Command-4، ثم اختيار «ابحث من الشاشة» مجددًا وتحديد «استخدم لقطة الشاشة المنسوخة».
+picker-allow-screen-recording = افتح إعدادات تسجيل الشاشة
+picker-use-copied-screenshot = استخدم لقطة الشاشة المنسوخة
+# macOS: Screen Recording was just allowed; the system applies it only after Ibis restarts.
+picker-native-screen-recording-restart = بعد تفعيل Ibis في تسجيل الشاشة، أعد تشغيل Ibis ليسمح له macOS برؤية الشاشة.
+picker-native-restart-ibis = أعد تشغيل Ibis
+# macOS: open Privacy & Security → Automation so Ibis may control Word.
+picker-allow-automation = افتح إعدادات الأتمتة
+# macOS: open Privacy & Security → Files and Folders so Ibis may read the library.
+picker-allow-file-access = افتح إعدادات الملفات والمجلدات
+picker-word-automation-denied = لم يسمح macOS لـ Ibis بالتحكم في Word، لذا استخدم Ibis نصًا عاديًا. في الخصوصية والأمن ← الأتمتة، فعّل Microsoft Word تحت Ibis.
+picker-settings-unreadable = تعذّر على Ibis قراءة ملف إعداداته
+picker-settings-unreadable-hint = افتح الإعدادات لمعرفة الخطأ أو لإعادة ضبطها. لم تتغيّر مكتبتك.
+picker-native-copied-screenshot = من لقطة الشاشة التي نسختها.
+picker-native-reading-screen-text = تجري القراءة…
+picker-allow-paste = فعّل اللصق…
+picker-native-secure-input-shortcut = إدخال لوحة المفاتيح الآمن مفعّل. قد لا يعمل الاختصار.
+picker-native-access-title = اسمح لـ { $app } باللصق
+picker-native-access-why = يحتاج { $app } إلى إذن تسهيلات الاستخدام ليضغط ⌘V في التطبيق الذي أتيت منه. لا يقرأ أبدًا ما تكتبه.
+picker-native-access-turn-on = فعّل { $app } في القائمة
+picker-native-access-drag = غير موجود؟ اسحب هذه الأيقونة إليها.
+picker-native-move-earlier = انقل إلى الأمام
+picker-native-move-later = انقل إلى الخلف
+picker-native-read-locator = { $term } { $value }
+picker-native-read-prefix = «{ $text }» قبله
+picker-native-read-more =
+    { $count ->
+        [zero] ولا مراجع أخرى
+        [one] ثم مرجع واحد آخر
+        [two] ثم مرجعان آخران
+        [few] ثم { $count } مراجع أخرى
+        [many] ثم { $count } مرجعًا آخر
+       *[other] ثم { $count } مرجع آخر
+    }
+picker-native-engine-disconnected = توقف محرك Ibis. حاول مجددًا.
+picker-native-engine-invalid = أرسل محرك Ibis استجابة غير صالحة.
+picker-native-engine-peer = تعذّر على Ibis التحقق من محركه المحلي.
+picker-native-engine-newer = نسخة أحدث من Ibis قيد التشغيل. أنهِ هذه النسخة وافتح الأحدث.
+picker-native-engine-launch = تعذّر على Ibis تشغيل محركه المحلي.
+picker-native-engine-busy = يجري تسليم آخر من Ibis.
+picker-native-engine-changed = تغيّر الاستشهاد. راجعه قبل إعادة المحاولة.
+picker-native-request-failed = تعذّر على Ibis إكمال هذا الطلب. حاول مجددًا.
+picker-native-before-example = انظر
+picker-native-after-example = التشديد مضاف
+picker-native-form-narrative = الاسم في المتن
+picker-native-copy-citation = انسخ الاستشهاد
+picker-native-copy-key = انسخ مفتاح الاستشهاد
+picker-native-window-document = هذا المستند
+picker-native-window-document-empty = أفلت مستندًا هنا للتحقق من استشهاداته وتصدير ما يستشهد به.
+picker-native-window-cited = المُستشهد به
+picker-native-window-cited-empty = تظهر هنا الاستشهادات التي تصنعها، حسب المستند والتطبيق.
+picker-native-window-inbox = الوارد
+picker-native-window-inbox-empty = راجع المراجع المضافة في إعدادات Ibis على Mac.
+picker-native-window-share = المشاركة
+picker-native-window-share-empty = أنشئ حزمة من المراجع وملف ‎.bib وملفات PDF لمشاركتها.
+picker-native-copy-references = انسخ المراجع
+picker-native-paste-reference-list = الصق قائمة المراجع
+picker-native-copy-reference-list = انسخ قائمة المراجع
+picker-native-reference-list-detail =
+    { $count ->
+        [zero] لم تستشهد بأي مرجع في { $app } منذ فُتح Ibis
+        [one] المرجع الذي استشهدت به في { $app } منذ فُتح Ibis
+        [two] المرجعان اللذان استشهدت بهما في { $app } منذ فُتح Ibis
+        [few] المراجع الـ { $count } التي استشهدت بها في { $app } منذ فُتح Ibis
+        [many] المراجع الـ { $count } التي استشهدت بها في { $app } منذ فُتح Ibis
+       *[other] المراجع الـ { $count } التي استشهدت بها في { $app } منذ فُتح Ibis
+    }
+picker-native-format-preview = معاينة
+picker-native-format-preview-unavailable = لا تتوفر معاينة
+picker-why-format = لماذا هذا التنسيق؟
+picker-why-documents = المستندات
+picker-why-keys = مفاتيح الاستشهاد
+picker-why-this-app = هذا التطبيق
+picker-why-in-use = قيد الاستخدام
+picker-why-alternative = تنسيق آخر
+picker-why-yours-label = تنسيقك المعتاد لـ { $kind }
+picker-why-suggested-label = التنسيق المقترح
+picker-why-project = يستخدم { $project } التنسيق { $format }.
+picker-why-remembered = يتذكر Ibis التنسيق { $format } لـ { $app }.
+picker-why-yours = { $format } هو تنسيقك المعتاد لـ { $kind }.
+picker-why-suggestion = يقترح Ibis التنسيق { $format } لـ { $kind }.
+picker-why-held = اخترت { $format } لهذا الاستشهاد. { $reason }
+picker-why-use-once = استخدمه مرة واحدة
+picker-why-show-preview = اعرض المعاينة
+picker-why-make-default = اجعله الافتراضي
+picker-why-make-default-for = اجعله الافتراضي لـ { $app }
+picker-peek-heading = معروض بتنسيق { $format }
+picker-sample-sentence = احتفظت مدن الموانئ بجداول المد والجزر الخاصة بها طويلًا بعد وصول التقاويم المطبوعة
+picker-sample-sentence-end = .
+picker-sample-heading-references = المراجع
+picker-sample-heading-bibliography = قائمة المراجع
+picker-sample-heading-works-cited = الأعمال المستشهد بها
+picker-peek-key = المفتاح
+picker-peek-citation = الاستشهاد
+picker-peek-entry = قائمة المراجع
+picker-peek-choose-format = اختر تنسيق استشهاد لرؤية معاينة.
+picker-peek-project = راجع قائمة مراجع المشروع قبل معاينة هذا المرجع.
+picker-peek-no-entry = يترك هذا التنسيق قائمة المراجع لتطبيق الكتابة لديك.
+picker-peek-numbered = يوفّر المستند رقم الاستشهاد في المتن.
+picker-peek-unavailable = تعذّر تجهيز المعاينة.
+picker-native-paste-short = الصق
+picker-native-linux-paste-destination = التطبيق السابق
+picker-native-remember-format = تذكّره لـ { $app }
+picker-native-format-project = المشروع: { $name }
+picker-native-format-project-blocked = افتح { $name } في منتقي سطح المكتب للتحقق من قائمة مراجعه قبل الاستشهاد.
+picker-native-use-usual = استخدم { $format } مجددًا
+picker-native-forget-format = انسَ التنسيق لـ { $app }
+picker-assistant-output = اقترح { $app } { $title }.
+picker-assistant-output-more =
+    { $count ->
+        [zero] اقترح { $app } { $title }.
+        [one] اقترح { $app } { $title } وعنصرًا آخر.
+        [two] اقترح { $app } { $title } وعنصرين آخرين.
+        [few] اقترح { $app } { $title } و{ $count } عناصر أخرى.
+        [many] اقترح { $app } { $title } و{ $count } عنصرًا آخر.
+       *[other] اقترح { $app } { $title } و{ $count } عنصر آخر.
+    }
+picker-assistant-insert = راجع الاستشهاد
+picker-assistant-export = احفظ التصدير…
+picker-assistant-export-done = حُفظ التصدير المقترح.
+
 ## Settings
 
 app-tray-settings = الإعدادات…
@@ -98,6 +809,566 @@ look-appearance = المظهر
 look-system = النظام
 look-light = فاتح
 look-dark = داكن
+
+settings-pages = صفحات الإعدادات
+settings-general = عام
+settings-shortcuts = الاختصارات
+settings-shortcuts-line = غيّر مفاتيح الأوامر في المنتقي.
+settings-startup = بدء التشغيل
+settings-shortcut-line = يفتح Ibis من أي تطبيق.
+settings-picker-keys = في المنتقي
+settings-key-line = يعمل حين يكون المنتقي مفتوحًا.
+settings-key-help = اضغط تركيبة مفاتيح جديدة لتغييره، أو أعِده إلى الافتراضي. يرفض Ibis تركيبة يستخدمها النظام أو مفتاح آخر في Ibis.
+settings-key-words = اختصار مفتاح لوحة المفاتيح تركيبة ربط shortcut key keyboard hotkey
+settings-key-notice-action = إجراء الإشعار
+settings-key-deliver = الصق الاستشهاد أو انسخه
+settings-key-unreadable = لا يستطيع Ibis استخدام هذا المفتاح. جرّب حرفًا أو رقمًا أو مفتاح وظيفة مع مفتاح تعديل.
+settings-key-needs-modifier =
+    { $platform ->
+        [macos] أضف Control أو Option أو Command، لتبقى الكتابة في حقل البحث ممكنة.
+       *[other] أضف Ctrl أو Alt، لتبقى الكتابة في حقل البحث ممكنة.
+    }
+settings-key-system = يستخدم النظام أو تحرير النص هذه التركيبة بالفعل.
+settings-key-taken-open = يستخدم الاختصار الذي يفتح Ibis هذه التركيبة بالفعل.
+settings-key-taken = يستخدم { $command } هذه التركيبة بالفعل.
+settings-shortcut-edge-line = يفتح Ctrl+Shift+Y أيضًا مجموعات Edge؛ غيّره هنا إن كنت تستخدمها.
+settings-shortcut-edge = يفتح Ctrl+Shift+Y أيضًا المجموعات في Microsoft Edge؛ يأخذه Ibis أثناء تشغيله. غيّره هنا إن كنت تستخدم المجموعات.
+settings-library-ready =
+    { $count ->
+        [zero] جاهزة · لا مراجع
+        [one] جاهزة · مرجع واحد
+        [two] جاهزة · مرجعان
+        [few] جاهزة · { $count } مراجع
+        [many] جاهزة · { $count } مرجعًا
+       *[other] جاهزة · { $count } مرجع
+    }
+settings-library-missing = تعذّر العثور على هذا الملف
+settings-library-unreadable = تعذّرت قراءة هذه المكتبة
+settings-library-sharing-off = لا يشاركها Zotero
+settings-library-not-opened = تُفتح مع المنتقي
+settings-online-actions = الإجراءات عبر الإنترنت
+settings-projects = المشاريع
+settings-projects-line = اختر تنسيق استشهاد وقائمة مراجع اختيارية لكل مشروع.
+settings-project-add = أنشئ مشروعًا
+settings-project-name = اسم المشروع
+settings-project-format = تنسيق الاستشهاد
+settings-project-bibliography = قائمة المراجع
+settings-project-append-bibliography = أضف المراجع المستشهد بها إلى قائمة المراجع
+settings-project-choose-bibliography = اختر ملف BibTeX…
+settings-project-clear-bibliography = امسح قائمة المراجع
+settings-project-remove = أزل المشروع
+settings-project-save = احفظ المشروع
+settings-project-none = لا مشروع
+settings-online-actions-help = يرسل معرّفًا أو رابطًا أو عبارة بحث حين تطلب.
+settings-online-actions-words = الخصوصية الإنترنت الشبكة سحب بحث تحقق الروابط أرشيف PubMed Crossref OpenAlex Wayback
+settings-online-services = الخدمات عبر الإنترنت
+settings-online-services-line = لا يُرسل شيء إلى أي خدمة حتى تفعّلها.
+settings-online-services-words = الخصوصية الإنترنت الشبكة الخدمات أرشيف البريد الوصول المفتوح Crossref DataCite PubMed arXiv Open Library OpenAlex Wayback Unpaywall ORCID
+settings-online-service-crossref = Crossref وDataCite
+settings-online-service-crossref-line = يرسل DOI أو عنوانًا وسنة إلى doi.org وCrossref وDataCite للبحث أو التحقق أو التحقق من السحب.
+settings-online-service-pubmed = PubMed
+settings-online-service-pubmed-line = يرسل معرّف PubMed إلى NCBI للبحث عنه.
+settings-online-service-arxiv = arXiv
+settings-online-service-arxiv-line = يرسل معرّف arXiv إلى arXiv للبحث عنه.
+settings-online-service-open-library = Open Library
+settings-online-service-open-library-line = يرسل ISBN إلى Open Library للبحث عنه.
+settings-online-service-openalex = OpenAlex
+settings-online-service-openalex-line = يرسل العنوان أو الكلمات التي تبحث عنها إلى OpenAlex.
+settings-online-service-wayback = أرشيف الإنترنت
+settings-online-service-wayback-line = يرسل رابطًا إلى Wayback Machine للعثور على لقطة. لا يحفظ لقطة عامة إلا حين تطلب.
+settings-online-service-websites = المواقع المرتبطة
+settings-online-service-websites-line = يسأل الموقع الذي يشير إليه المرجع إن كان الرابط ما زال يعمل.
+settings-online-service-unpaywall = Unpaywall
+settings-online-service-unpaywall-line = يرسل DOI وبريدك الإلكتروني إلى Unpaywall للعثور على نسخة مجانية.
+settings-online-service-orcid = ORCID
+settings-online-service-orcid-line = يرسل DOI إلى ORCID للعثور على الأسماء التي سجّلها مؤلفوه.
+settings-online-service-needs-email = يحتاج إلى بريدك الإلكتروني
+settings-unpaywall-email = البريد الإلكتروني لـ Unpaywall
+settings-unpaywall-email-line = يحتاج Unpaywall إلى عنوان بريد إلكتروني، لا يُرسل إلا إلى Unpaywall مع كل فحص.
+settings-unpaywall-email-placeholder = you@example.org
+settings-permissions = الخصوصية والأذونات
+settings-permission-words = إذن تسهيلات الاستخدام الخصوصية الأمن السماح الوصول permission accessibility
+settings-ai = الذكاء الاصطناعي والتكاملات
+settings-word-title = Microsoft Word
+settings-word-fields = استشهادات قابلة للتعديل في Word
+settings-word-fields-line = يُدرج Enter استشهادات تتحدّث، كما في Zotero؛ وعند إيقافه يلصق نصًا عاديًا.
+settings-word-fields-words = وورد حقول تحديث تلقائي قابل للتعديل نص عادي word microsoft office fields zotero docx
+settings-word = لوحة Ibis في Word
+settings-word-line = اختياري: لوحة بجانب مستندك تسرد استشهاداته.
+settings-word-help = ينشئ Ibis شهادة لا يستخدمها إلا هذا الحاسوب، ويطلب منك الوثوق بها، ويضيف لوحة Ibis إلى Word. تُحفظ الاستشهادات بتنسيق Zotero نفسه، لذا يستطيع Zotero تحديثها أيضًا.
+settings-word-words = وورد إضافة لوحة مكوّن قائمة المراجع حقول word microsoft office add-in pane zotero docx
+settings-word-ready = جاهزة · في Word، انقر Ibis في علامة التبويب «الصفحة الرئيسية»
+settings-word-needed = غير مُعدّة
+settings-word-working = يجري الإعداد · أكّد نافذة الأمان، وقد تكون خلف هذه النافذة
+settings-word-removing = تجري الإزالة · أكّد نافذة الأمان، وقد تكون خلف هذه النافذة
+settings-word-missing = Word غير موجود على هذا الحاسوب
+settings-word-set-up = أعِدّ Word…
+settings-word-remove = أزل
+settings-word-stopped = متوقفة · لا تستطيع لوحة Ibis في Word الوصول إلى Ibis
+settings-word-restart = أعد التشغيل
+settings-word-port-busy = برنامج آخر يستخدم المنفذ 37477 الذي تحتاجه لوحة Ibis · أنهِه، ثم حاول مجددًا
+settings-word-try-again = حاول مجددًا
+settings-word-expired = شهادة اللوحة توشك على الانتهاء · جدّدها وأكّد نافذة الأمان
+settings-word-renew = جدّد…
+settings-word-outdated = في Word لوحة Ibis أقدم
+settings-word-update = حدّث
+settings-updates = التحديثات
+settings-updates-words = تحديث ترقية إصدار جديد ليلي update upgrade version release nightly
+settings-updates-check = ابحث عن تحديثات
+settings-updates-check-description = يبحث Ibis عن إصدار أحدث على GitHub بضع مرات يوميًا.
+# $value is a time the app shows, such as 10:14.
+settings-updates-checked = آخر فحص { $value }
+settings-updates-never = لم يُفحص بعد
+settings-updates-checking = يجري الفحص…
+# $value is the new version, such as 0.5.
+settings-updates-available = Ibis { $value } متاح
+# $value is the new version, such as 0.5.
+settings-updates-downloading = يجري تنزيل Ibis { $value }…
+settings-updates-failed = تعذّر الفحص. سيحاول Ibis مجددًا لاحقًا.
+# $value is the new version, such as 0.5.
+settings-updates-ready = Ibis { $value } جاهز
+settings-updates-check-now = افحص الآن
+settings-updates-restart = أعد التشغيل للتحديث
+settings-updates-install = ثبّت وأعد التشغيل
+settings-updates-automatic = أبقِ Ibis محدّثًا
+settings-updates-automatic-line = يثبّت إصدارًا جديدًا حين لا تستخدم Ibis.
+settings-updates-automatic-description = يثبّت إصدارًا جديدًا حين لا تستخدم Ibis. حين يكون هذا معطّلًا، ينتظر الإصدار الجديد حتى تختار «أعد التشغيل للتحديث».
+settings-paste-access-line =
+    { $platform ->
+        [macos] يتيح لـ Ibis ضغط ⌘V في التطبيق الذي أتيت منه.
+       *[other] يتيح لـ Ibis ضغط Ctrl+V في التطبيق الذي أتيت منه.
+    }
+settings-text-size-words = حجم النص الخط أكبر أصغر تكبير text size font zoom
+settings-row-authors = اعرض المؤلفين
+settings-row-authors-line = تذكر كل نتيجة من كتبها تحت عنوانها.
+settings-row-year = اعرض السنة
+settings-row-year-line = تعرض كل نتيجة تاريخها في نهاية صفّها.
+settings-row-venue = اعرض المجلة أو الموقع
+settings-row-venue-line = تذكر كل نتيجة أين نُشرت، كمجلتها أو موقعها.
+settings-doi-words = معرّف الكائن الرقمي digital object identifier DOI
+settings-tags-words = كلمات مفتاحية وسوم تفاصيل الصف keywords tags
+settings-row-details-words = تفاصيل الصف المؤلفون السنة التاريخ المجلة الموقع إظهار إخفاء row details authors year journal
+settings-preview-panel = افتح النظرة الخاطفة بجانب المنتقي
+settings-preview-panel-line = يعرض استشهاد المرجع المميّز ومدخله في قائمة المراجع أثناء البحث.
+settings-preview-panel-words = لوحة معاينة استشهاد قائمة المراجع نظرة خاطفة preview peek quick look
+settings-file = ملف الإعدادات
+settings-file-line = كل إعداد موجود في ملف نصي واحد يمكنك تعديله.
+settings-file-open = افتح ملف الإعدادات
+settings-file-unreadable = لا يستطيع Ibis استخدام هذا الملف حتى يُصلح: { $reason }
+settings-file-unknown = لا يستخدم Ibis هذه الإعدادات، لذا يتركها كما هي: { $names }.
+settings-file-words = ملف الإعدادات نص تعديل محرر تهيئة متقدم settings file json config
+settings-reset-all = أعد ضبط كل الإعدادات
+settings-reset-all-line = يعيد كل إعداد كما جاء به Ibis، عدا مكتبتك.
+settings-reset-all-button = أعد ضبط كل الإعدادات
+settings-reset-all-confirm = أتعيد ضبط كل الإعدادات؟
+settings-reset-all-confirm-line = ستعود تفضيلاتك إلى قيمها الافتراضية. يمكنك التراجع عن إعادة الضبط خلال ثماني ثوانٍ.
+settings-reset-all-confirm-button = أعد الضبط
+settings-reset-all-done = أُعيد ضبط كل الإعدادات.
+settings-reset-all-words = إعادة ضبط الافتراضي استعادة مسح البدء من جديد reset defaults restore
+settings-density-words = الصفوف التباعد مضغوط مريح القائمة الحجم rows spacing compact density
+settings-about-description = الإصدار والتحديثات ومن أين يأتي Ibis.
+settings-sidebar-using = استخدام Ibis
+settings-sidebar-connections = الاتصالات
+settings-sidebar-control = التحكم
+settings-citing = الاستشهاد
+settings-integrations = التكاملات
+settings-online = عبر الإنترنت
+settings-more = خيارات أخرى
+settings-library-source = المصدر
+settings-library-reload = أعد تحميل المكتبة
+settings-reload = أعد التحميل
+settings-library-reload-line = اقرأ أحدث المراجع من مكتبتك.
+settings-zotero-profile = ملف Zotero الشخصي
+settings-zotero-profile-line = اختر المكتبة التي يقرأها Ibis حين يكون Zotero مغلقًا.
+settings-zotero-profile-default = اسأل عند الحاجة
+settings-zotero-groups = مكتبات Zotero ومجموعاته
+settings-zotero-groups-line = اختر مكتبات Zotero التي يُبحث فيها.
+settings-zotero-personal = مكتبتي
+settings-zotero-group = مجموعة
+settings-zotero-groups-unavailable = افتح Zotero لرؤية المجموعات المتاحة.
+settings-zotero-better-bibtex = استخدم مفاتيح Better BibTeX
+settings-zotero-better-bibtex-line = استخدم مفاتيح Better BibTeX حين لا يكون لـ Zotero مفتاح خاص. أعد تحميل المكتبة بعد تغيير هذا الخيار.
+settings-zotero-auto-export = أبقِ ملف ‎.bib محدّثًا
+settings-zotero-auto-export-how = كيف
+settings-zotero-auto-export-missing = Better BibTeX غير مثبّت
+settings-zotero-auto-export-missing-line = لـ LaTeX أو Pandoc أو Overleaf، يستطيع مكوّن Zotero الإضافي Better BibTeX إبقاء ملف ‎.bib محدّثًا. ثبّته في Zotero من الأدوات › المكونات الإضافية.
+settings-zotero-auto-export-none = لا تصدير تلقائي بعد
+settings-zotero-auto-export-none-line = في Zotero، صدّر مكتبتك أو مجموعة بتنسيق Better BibLaTeX أو Better BibTeX وحدّد «أبقِه محدّثًا».
+settings-zotero-auto-export-on = يبقيه Better BibTeX محدّثًا
+settings-zotero-auto-export-on-line = يحدّث Better BibTeX { $files } من Zotero. يقرأها Ibis ولا يغيّرها أبدًا.
+settings-library-kept = يديره Better BibTeX
+settings-library-kept-line = يعيد Better BibTeX كتابة هذا الملف من Zotero، لذا يقرأه Ibis ولا يغيّره أبدًا. أضف المراجع في Zotero.
+settings-citing-formats = التنسيقات
+settings-default-format = تنسيق الاستشهاد وقائمة المراجع الافتراضي
+settings-default-format-line = اضبط النمط المعتاد للاستشهادات وقوائم المراجع في المستندات.
+settings-format-default = التنسيق المقترح
+settings-app-formats = تنسيقات التطبيقات
+settings-app-formats-line = أدِر التنسيقات التي تذكّرتها لتطبيقات ومواقع بعينها.
+settings-edit-app-formats = أدِر التنسيقات
+settings-app-formats-empty = لم تُحفظ تنسيقات لأي تطبيق أو موقع بعد.
+settings-citation-locale = لغة الاستشهاد
+settings-citation-locale-line = استخدم هذه اللغة للمصطلحات والتواريخ وعلامات الترقيم في الاستشهادات المنسّقة.
+settings-citation-style-default = استخدم لغة النمط
+settings-picker-appearance = المظهر
+settings-picker-row-fields = تفاصيل النتائج
+settings-picker-behaviour = السلوك
+settings-double-click = أرسل بالنقر المزدوج
+settings-double-click-line = انقر نقرًا مزدوجًا على مرجع مختار لتنفيذ الإجراء نفسه الذي ينفّذه Return.
+settings-double-click-words = الفأرة نقر لصق نسخ استشهاد mouse click paste copy
+settings-commands-in-search = افتح الأوامر بـ >
+settings-commands-in-search-line = ابدأ البحث بـ > للعثور على أوامر المنتقي.
+settings-commands-in-search-words = علامة أكبر من لوحة الأوامر إجراءات command palette actions
+settings-item-type = اعرض نوع العنصر
+settings-item-type-line = اعرض أيقونة لنوع كل مرجع بجانب عنوانه.
+settings-item-type-words = أيقونة كتاب مقال نوع حقول الصف icon book article type
+settings-picker-size = حجم المنتقي
+settings-picker-size-line = اختر المساحة التي يشغلها المنتقي على الشاشة.
+settings-picker-size-words = نافذة عرض ارتفاع مضغوط كبير window width height compact large
+settings-picker-compact = مضغوط
+settings-picker-standard = قياسي
+settings-picker-large = كبير
+settings-search-icon = أيقونة البحث
+settings-search-icon-line = اختر الرمز بجانب حقل البحث في المنتقي.
+settings-search-icon-words = طائر عدسة مكبرة شعار بلا ترويسة bird magnifier logo none
+settings-search-icon-bird = طائر أبو منجل
+settings-search-icon-magnifier = عدسة مكبرة
+settings-search-icon-none = بلا
+settings-remember-search = تذكّر آخر بحث
+settings-remember-search-line = أعد استخدام آخر بحث أثناء تشغيل Ibis.
+settings-remember-search-words = إعادة فتح الاستعلام السابق السجل history query
+settings-editor-title = المحررات
+settings-keys-opening = فتح Ibis
+settings-keys-citing = الاستشهاد
+settings-keys-navigation = التنقل
+settings-keys-library = المكتبة
+settings-keys-view = العرض
+settings-keys-help = المساعدة والأوامر
+settings-reset-picker-keys = أعد ضبط كل مفاتيح المنتقي
+settings-reset-picker-keys-line = استعد المفاتيح الافتراضية لكل أوامر المنتقي على هذا الحاسوب.
+settings-reset-keys-button = أعد ضبط مفاتيح المنتقي
+settings-permission-portal = الاختصار العام
+settings-permission-portal-line = يتيح لسطح المكتب فتح Ibis من أي تطبيق.
+settings-permission-portal-ready = الاختصار مسجّل
+settings-permission-portal-needed = يلزم موافقة سطح المكتب
+settings-permission-shortcuts = راجع الاختصار
+settings-permission-ai-line = يتيح لتطبيقات الذكاء الاصطناعي المتصلة إرسال طلبات إلى Ibis على هذا الحاسوب.
+settings-permission-ai-ready = تطبيق ذكاء اصطناعي متصل
+settings-permission-ai-needed = لا تطبيقات ذكاء اصطناعي متصلة
+settings-permission-connections = أدِر الاتصالات
+settings-permission-online-line = يسمح لعمليات بحث مختارة بإرسال معرّف أو عبارة بحثك.
+settings-permission-online = راجع الإعدادات عبر الإنترنت
+settings-permission-editor-line = يتيح للمحررات المحلية طلب استشهاد عبر Ibis.
+settings-permission-editor-ready = يستمع للطلبات المحلية
+settings-permission-editor-unavailable = مفعّل · المستمع غير متاح
+settings-permission-citing = راجع اللصق
+settings-permission-on = مسموح
+settings-permission-off = معطّل
+settings-reset-page = أعد ضبط هذه الصفحة
+settings-reset-page-line = استعد القيم الافتراضية لإعدادات هذه الصفحة.
+settings-page-reset-done = أُعيد ضبط الصفحة.
+settings-reset-row = أعد إلى الافتراضي
+settings-library-switched = بُدّلت المكتبة.
+settings-changed = متغيّر عن الافتراضي
+settings-settings-files = ملفات الإعدادات
+settings-troubleshooting = استكشاف الأخطاء وإصلاحها
+settings-import = استورد الإعدادات
+settings-import-line = طبّق الخيارات القابلة للنقل من نسخة احتياطية لإعدادات Ibis.
+settings-import-button = استورد…
+settings-import-confirm = أتستورد الإعدادات؟
+settings-import-confirm-line = يطبّق هذا الخيارات الموجودة في النسخة الاحتياطية المختارة على Ibis.
+settings-import-done = استُوردت الإعدادات.
+settings-export = صدّر الإعدادات
+settings-export-line = احفظ نسخة احتياطية من إعداداتك القابلة للنقل.
+settings-export-button = صدّر…
+settings-export-done = صُدّرت الإعدادات.
+settings-diagnostics = التشخيص
+settings-diagnostics-line = انسخ تقريرًا دون اتصال عن مشكلة تريد مشاركتها.
+settings-choose = اختر…
+settings-about-title = حول
+settings-about-app-name = Ibis
+settings-about-creator = أنشأه Diyanko Bhowmik
+settings-about-licence = ترخيص Ibis
+settings-about-licence-line = اقرأ رخصة GNU Affero العمومية العامة، الإصدار 3 أو أحدث.
+settings-view-licence = اعرض الترخيص
+settings-about-open-source = تراخيص المصادر المفتوحة
+settings-about-open-source-line = تصفّح الحزم المضمّنة في هذا الإصدار وتراخيصها.
+settings-view-licences = اعرض تراخيص المصادر المفتوحة
+settings-licences-search = ابحث في التراخيص
+settings-licences-empty = لا تراخيص مطابقة.
+settings-about-links-line = اعثر على معلومات المشروع وأبلغ عن مشكلة.
+settings-about-links-button = اعرض الروابط
+settings-about-changelog = سجل التغييرات
+settings-about-privacy = الخصوصية
+settings-about-trademarks = العلامات التجارية
+settings-about-stable = مستقر
+settings-about-nightly = ليلي
+settings-about-development = قيد التطوير
+
+settings-about-version-line = الإصدار { $version } · { $channel }
+settings-about-build = البنية { $build }
+settings-about-commit = الإيداع { $commit }
+settings-welcome-file = افتح ملف مكتبة…
+settings-welcome-change = غيّر…
+settings-welcome-optional = إعداد اختياري
+settings-welcome-done = تم
+settings-welcome-setup = اختر مكتبتك
+settings-welcome-start = اختصارك
+settings-welcome-shortcut-card-done = عُرضت بطاقة الاختصار
+settings-practice-done = اكتمل التمرين
+settings-advanced-title = متقدم
+settings-reset-words = إعادة ضبط افتراضي استعادة استخدام الافتراضي reset default restore
+# Settings window pages and visual choices.
+settings-look = المظهر
+settings-citations = الاستشهادات
+settings-results = نتائج البحث
+settings-results-count = { $count ->
+    [zero] لا نتائج
+    [one] نتيجة واحدة
+    [two] نتيجتان
+    [few] { $count } نتائج
+    [many] { $count } نتيجة
+   *[other] { $count } نتيجة
+    }
+settings-read-failed = تعذّر على Ibis قراءة إعداداتك؛ أعد فتح الإعدادات لتحاول مجددًا.
+settings-forget-failed = تعذّر على Ibis نسيان تنسيق التطبيق؛ يظهر الخيار المحفوظ.
+settings-open-failed = تعذّر على Ibis فتح ملف الإعدادات.
+settings-choice-failed = تعذّر على Ibis حفظ هذا الخيار؛ تظهر القيمة المحفوظة.
+settings-startup-words = بدء التشغيل الإطلاق إعادة التشغيل تسجيل الدخول startup launch login
+settings-windows-startup-disabled-by-user = Ibis معطّل في Windows. فعّله في الإعدادات > التطبيقات > بدء التشغيل.
+settings-windows-startup-disabled-by-policy = تمنع سياسة Windows بدء Ibis عند تسجيل الدخول.
+settings-windows-startup-enabled-by-policy = تُبقي سياسة Windows برنامج Ibis مفعّلًا عند تسجيل الدخول.
+settings-windows-startup-read-failed = تعذّر على Ibis قراءة إعداد بدء التشغيل في Windows.
+settings-windows-startup-change-failed = لم يغيّر Windows ما إذا كان Ibis يبدأ عند تسجيل الدخول.
+settings-paste-words = لصق نسخ الحافظة إدخال paste copy clipboard Enter
+settings-app-delivery = التسليم لكل تطبيق
+settings-app-delivery-line = اختر ما يفعله Enter في كل تطبيق.
+settings-app-delivery-help = اختر ما يفعله Enter في كل تطبيق. يزيل «انسَ» الخيار المحفوظ للتطبيق.
+settings-app-delivery-copy-only = انسخ فقط
+settings-app-delivery-forget = انسَ
+settings-app-delivery-empty = تظهر التطبيقات هنا بعد أن تسلّم استشهادًا.
+settings-app-delivery-unknown = تطبيق غير معروف
+settings-appearance-words = الوضع الداكن الفاتح السمة النظام dark light theme system
+settings-shortcut-restored = استُعيد الاختصار الافتراضي
+settings-newer-title = من Ibis أحدث
+settings-newer-description = هذا الإعداد للقراءة فقط في هذا الإصدار من Ibis.
+settings-read-only = ملف الإعدادات للقراءة فقط؛ تظهر القيمة المحفوظة.
+settings-surprises-words = مفاجأة متعة بيضة عيد الفصح delight easter egg fun
+settings-tips-words = هل تعلم تلميح مساعدة تعلّم tip hint help
+settings-copied-text-words = إيصال منسوخ الحافظة تأكيد receipt copied clipboard
+settings-open-file = افتح ملف الإعدادات
+settings-open = افتح
+settings-file-description = تُطبَّق التعديلات على settings.json أثناء تشغيل Ibis.
+settings-obsidian = Obsidian
+settings-obsidian-footer = يضع Ibis مكوّنه الإضافي في الخزائن التي تفعّلها ويبقيه محدّثًا.
+settings-obsidian-vault-off = غير مثبّت
+settings-obsidian-vault-on = مثبّت ومفعّل
+settings-obsidian-vault-outdated = مثبّت · يوجد تحديث معلّق
+settings-obsidian-vault-disabled = مثبّت · معطّل في المكونات الإضافية المجتمعية في Obsidian
+settings-obsidian-reopen = أعد فتح الخزنة في Obsidian. إن سأل Obsidian، فعّل المكونات الإضافية المجتمعية.
+settings-obsidian-update = حدّث
+settings-welcome-obsidian-step = استشهد في Obsidian
+settings-welcome-obsidian-line = فعّل Ibis في الخزائن التي تكتب فيها.
+settings-welcome-obsidian-more = توجد خزائن أخرى في الإعدادات › الاستشهاد.
+settings-welcome-apps-step = استشهد في Office وObsidian
+settings-welcome-apps-line = أضف Ibis إلى التطبيقات التي تكتب فيها.
+settings-welcome-login = افتح عند تسجيل الدخول
+settings-welcome-login-line = ينتظر Ibis اختصارك في شريط القوائم، فيُفتح فورًا.
+settings-welcome-office = وظيفة Office الإضافية
+settings-welcome-office-line = استشهد من Word وPowerPoint وExcel. يجب أن يكون Ibis قيد التشغيل.
+settings-welcome-office-button = أضف إلى Office
+settings-welcome-office-step = استشهد في Office
+settings-welcome-try-now = جرّبه الآن
+settings-welcome-recommended = موصى به
+settings-welcome-get-started = ابدأ
+settings-welcome-zotero-found = موجود على هذا الـ Mac
+settings-welcome-file-line = ملف ‎.bib أو RIS أو EndNote من مدير المراجع لديك
+settings-welcome-create-line = أنشئ ملفًا جديدًا فارغًا وأضف الأوراق بالـ DOI أو العنوان
+settings-welcome-sample-line = استكشف Ibis بأوراق شهيرة من شانون إلى داروين
+settings-welcome-shortcut-change = غيّره هنا الآن، أو في الإعدادات في أي وقت.
+settings-welcome-library-line = اختر مكان مراجعك.
+settings-welcome-library-footer = يمكنك تغيير هذا لاحقًا في الإعدادات.
+settings-welcome-ready-title = أنت جاهز
+settings-welcome-ready-line = اضغط { $value } في أي تطبيق لتستشهد من مكتبتك.
+settings-welcome-ready-footer = يفتح «المساعدة › مرحبًا بك في Ibis» هذا مجددًا.
+settings-welcome-office-footer = يطلب جهاز Mac كلمة مرورك مرة واحدة. ثم أعد فتح Word أو PowerPoint أو Excel واختر Ibis في علامة التبويب «الصفحة الرئيسية».
+settings-welcome-tip-peek-keys = ⌘Y
+settings-welcome-tip-peek = نظرة خاطفة
+settings-welcome-tip-peek-line = افتح المرجع المميّز.
+settings-welcome-tip-commands-keys = ⌘K
+settings-welcome-tip-commands = الأوامر
+settings-welcome-tip-commands-line = اعثر على أي إجراء باسمه.
+settings-welcome-tip-format-keys = ⇧⌘F
+settings-welcome-tip-format = التنسيق
+settings-welcome-tip-format-line = غيّر نمط الاستشهاد.
+settings-welcome-shortcut-title = استشهد باختصار واحد
+settings-welcome-shortcut-line = اضغطه في أي تطبيق لتجد مرجعًا وتلصق استشهاده.
+settings-welcome-paste-title = الصق حيث تكتب
+settings-welcome-paste-line = يضع Ibis الاستشهاد عند مؤشرك. يسألك macOS مرة واحدة.
+settings-welcome-paste-allowed = مسموح
+settings-welcome-paste-sentence = كما أظهرت نظرية المعلومات
+settings-welcome-paste-citation = (Shannon, 1948)
+settings-welcome-paste-footer = من دونه، ينسخ Ibis وتضغط أنت ⌘V. أوقف اللصق مؤقتًا في أي وقت من شريط القوائم.
+settings-welcome-intro-shortcut = اختصار واحد
+settings-welcome-intro-shortcut-line = استشهد في أي تطبيق.
+settings-welcome-intro-library = مكتبتك الخاصة
+settings-welcome-intro-library-line = Zotero أو ملف ‎.bib.
+settings-welcome-intro-offline = يعمل دون اتصال
+settings-welcome-intro-offline-line = لا حاجة إلى حساب.
+settings-welcome-intro-ai = وتطبيقات الذكاء الاصطناعي أيضًا
+settings-welcome-intro-ai-line = يستطيع Claude وChatGPT الاستشهاد منها.
+settings-welcome-intro-note = ليس Ibis مدير مراجع. إنه يستشهد من المدير الذي تستخدمه بالفعل.
+settings-welcome-writing-title = أين تكتب؟
+settings-welcome-writing-line = اختر كل ما ينطبق. الأول يحدّد الافتراضي.
+settings-welcome-writing-footer = يبقى كل ما عدا ذلك على بُعد مفتاح واحد في الإعدادات، فلا شيء مقيّد.
+settings-welcome-writing-latex = LaTeX
+settings-welcome-writing-markdown = Markdown أو Pandoc
+settings-welcome-writing-word = Word
+settings-welcome-writing-word-line = مع وظيفة Ibis الإضافية
+settings-welcome-writing-google-docs = مستندات Google
+settings-welcome-writing-anywhere = في أي مكان آخر
+settings-welcome-writing-anywhere-line = يتكيّف Ibis مع كل تطبيق
+settings-welcome-features-example = يستشهد Ibis بتنسيق { $value } حيث تكتب. يمكنك تغيير هذا في الإعدادات.
+settings-welcome-features-title = ما الذي يستطيع Ibis فعله أيضًا
+settings-welcome-features-line = بعض الأشياء التي تستحق التجربة بعد الإعداد.
+settings-welcome-feature-peek = ألقِ نظرة على أي ورقة
+settings-welcome-feature-peek-line = اطّلع على المرجع كاملًا وافتح ملف PDF الخاص به.
+settings-welcome-feature-share = شارك قائمة قراءة
+settings-welcome-feature-share-line = أرسل المراجع وملفات PDF الخاصة بها في حزمة واحدة.
+settings-welcome-feature-check = تحقّق من الاستشهادات
+settings-welcome-feature-check-line = اكتشف الاستشهادات غير المتطابقة، وراجع كل إصلاح.
+settings-welcome-feature-bibliography = انسخ قائمة مراجعك
+settings-welcome-feature-bibliography-line = الصق قائمة منسّقة في Word أو مستندات Google أو رسالة بريد.
+settings-welcome-feature-bibliography-line-mac = الصق قائمة منسّقة في Word أو Pages أو مستندات Google.
+settings-privacy = الخصوصية
+settings-monochrome-menu-bar = أيقونة أحادية اللون في شريط القوائم
+settings-monochrome-menu-bar-line = يعرض أيقونة Ibis بلون واحد، مثل أيقونات النظام.
+settings-monochrome-menu-bar-words = شريط القوائم أيقونة لون أحادي أسود أبيض menu bar tray icon monochrome
+# Per-setting reset actions name their setting for assistive technology.
+settings-use-default = استخدم الافتراضي لـ { $setting }
+settings-default-restored = استُعيد الافتراضي لـ { $setting }
+settings-undo-default = استعد الافتراضي لـ { $setting }
+settings-details = التفاصيل…
+
+settings-shortcut-words = لوحة المفاتيح اختصار ربط المفاتيح keyboard hotkey keybinding
+settings-backup-no-settings = لا توجد إعدادات على هذا الحاسوب بعد؛ افتح Ibis واختر بعضها أولًا.
+settings-backup-current-newer = { $reason }؛ حدّث Ibis قبل إعادة المحاولة.
+settings-backup-current-repair = { $reason }؛ افتح Ibis لإصلاحها.
+settings-backup-exists = هذا الملف موجود بالفعل؛ اختر اسمًا آخر، أو أضف ‎--force لاستبداله.
+settings-backup-not-saved = تعذّرت كتابة النسخة الاحتياطية هناك.
+settings-backup-not-downloaded = لم تُنزَّل النسخة الاحتياطية إلى هذا الحاسوب بعد؛ افتحها في Finder أو مستكشف الملفات لتُنزَّل، ثم حاول مجددًا.
+settings-backup-no-file = لا يوجد ملف نسخة احتياطية في ذلك المسار.
+settings-backup-unreadable = تعذّرت قراءة ملف النسخة الاحتياطية.
+settings-backup-not-a-backup = هذا الملف ليس نسخة احتياطية لإعدادات Ibis.
+settings-backup-settings-file = هذا ملف إعدادات Ibis، وليس نسخة احتياطية؛ أنشئ نسخة احتياطية بالأمر: ibis settings export FILE
+settings-backup-invalid = النسخة الاحتياطية غير صالحة: { $reason }.
+settings-backup-changed = تغيّرت الإعدادات أثناء الاستعادة؛ لم يُستعد شيء. حاول مجددًا.
+settings-backup-newer = أُنشئت النسخة الاحتياطية بإصدار أحدث من Ibis؛ حدّث Ibis لاستعادتها.
+settings-backup-zotero-entry = النسخة الاحتياطية غير صالحة: مدخل مكتبة Zotero رقم { $position } فيها خاطئ.
+settings-backup-settings-invalid = الإعدادات في النسخة الاحتياطية غير صالحة.
+settings-backup-unchanged = لم يتغيّر شيء.
+settings-error-changed = تغيّر settings.json أثناء الحفظ؛ حاول مجددًا
+settings-error-busy = نسخة أخرى من Ibis تحفظ الإعدادات
+settings-error-busy-retry = نسخة أخرى من Ibis تحفظ الإعدادات؛ انتظر حتى تنتهي، ثم حاول مجددًا
+settings-error-unreadable = تعذّرت قراءة settings.json
+settings-error-invalid = settings.json غير صالح
+settings-error-zotero-entry = في settings.json مدخل مكتبة Zotero غير صالح
+settings-error-zotero-entry-at = settings.json غير صالح: يجب أن يكون مدخل مكتبة Zotero رقم { $position } إما "user" أو { "{" }"group": <non-negative integer ID>{ "}" }
+settings-error-newer = كتب إصدار أحدث من Ibis الملف settings.json
+settings-error-backup-newer = كتب إصدار أحدث من Ibis الملف settings.json.bak
+settings-error-backup-invalid = settings.json.bak غير صالح
+settings-error-backup-unreadable = تعذّرت قراءة settings.json.bak
+# Settings and ibis agents share these app connections.
+settings-ai-apps = تطبيقات الذكاء الاصطناعي
+# Settings navigation and preferences
+settings-libraries = المكتبات
+settings-connections = الاتصالات
+settings-connection-writing = تطبيقات الكتابة
+settings-connection-services = المساعدون والخدمات عبر الإنترنت
+settings-connection-open = افتح التفاصيل
+settings-libreoffice = LibreOffice
+settings-libreoffice-line = استخدم المنتقي لنسخ الاستشهادات أو لصقها في LibreOffice.
+settings-doi = البحث بـ DOI وPubMed
+settings-doi-line = يبحث عن DOI أو معرّف PubMed حين تطلب.
+settings-retractions = Crossref
+settings-retractions-line = يتحقق من السحب في Crossref حين تطلب.
+settings-links = فحص الروابط وWayback Machine
+settings-links-line = يفحص رابطًا أو يطلب من Wayback Machine نسخة مؤرشفة حين تطلب.
+settings-accent = لون التمييز
+settings-accent-line = اختر لون التمييز في المنتقي.
+settings-accent-ibis = Ibis
+settings-interface-language = لغة الواجهة
+settings-interface-language-line = اختر لغة قوائم Ibis ورسائله.
+settings-bibliography-format = تنسيق قائمة المراجع
+settings-bibliography-format-line = اختر كيف ينسخ Ibis مدخلات قائمة المراجع من المنتقي.
+settings-bibliography-rich-text = نص منسّق
+settings-bibliography-plain-text = نص عادي
+settings-row-citekey = اعرض مفتاح الاستشهاد
+settings-row-citekey-line = اعرض مفتاح استشهاد كل مرجع في النتائج.
+settings-row-doi = اعرض DOI
+settings-row-doi-line = اعرض DOI حين يكون للمرجع واحد.
+settings-row-tags = اعرض الوسوم
+settings-row-tags-line = اعرض الوسوم المحفوظة مع كل مرجع.
+settings-pinned-styles = التنسيقات المثبّتة
+settings-pinned-styles-line = أبقِ التنسيقات المفضلة قرب أعلى قائمة التنسيق في المنتقي.
+settings-custom-styles = أنماط CSL مخصّصة
+settings-custom-styles-line = حمّل ملف ‎.csl مستقلًا لاستخدامه في المنتقي وتثبيته كمفضّل.
+settings-custom-style-load = حمّل نمطًا…
+settings-custom-style-folder = ملفات الأنماط المثبّتة
+settings-open-folder = افتح المجلد
+settings-recent-citations = سجل الاستشهادات
+settings-recent-citations-line = تذكّر المراجع المستشهد بها مؤخرًا على هذا الحاسوب.
+settings-clear-history = امسح سجل الاستشهادات
+settings-clear-history-line = أزل المراجع الأخيرة التي حفظها Ibis.
+settings-learn-search = تعلّم مما أستشهد به
+settings-learn-search-line = استخدم الاستشهادات على هذا الحاسوب لترتيب نتائج البحث المتساوية في الصلة.
+settings-clear-search-history = امسح سجل البحث
+settings-clear-search-history-line = أزل ما تعلّمه Ibis من استشهاداتك.
+settings-clear-button = امسح
+settings-screen-access = قراءة الشاشة
+settings-screen-access-line = يسمح لـ Ibis بقراءة النص من لقطة شاشة تلتقطها.
+settings-permission-review = راجع الوصول
+settings-pause-ai = أوقف كل وصول الذكاء الاصطناعي مؤقتًا
+settings-resume-ai = استأنف وصول الذكاء الاصطناعي
+settings-pause-paste = أوقف اللصق مؤقتًا
+settings-resume-paste = استأنف اللصق
+settings-pause-ai-line = أوقف طلبات المساعدين في Ibis كله حتى تستأنف الوصول.
+settings-ai-paused = وصول الذكاء الاصطناعي متوقف مؤقتًا في Ibis.
+settings-install-cli = ثبّت أداة سطر الأوامر
+settings-install-cli-line = اختر مجلدًا في PATH للأمر ibis.
+settings-install-cli-windows = أضف المجلد الذي يحتوي ibis.exe إلى PATH الخاص بك.
+settings-install-cli-linux = اربط الأمر ibis في ‎~/.local/bin دون تغيير إعدادات النظام.
+settings-tool-path-installed = ثُبّتت أداة سطر الأوامر. افتح طرفية جديدة لاستخدامها.
+settings-install-cli-button = ثبّت…
+settings-copy-key = انسخ مفتاح الإعداد
+settings-cancel = إلغاء
+settings-reset-page-confirm = أتعيد ضبط هذه الصفحة إلى قيمها الافتراضية؟
+settings-licence-no-text = لم يُرفق نص ترخيص مع هذه الحزمة.
+settings-licence-see-notices = انظر إشعارات الترخيص المرفقة.
+settings-welcome-create = ابدأ من جديد…
+settings-welcome-practice = جرّب استشهادًا
+settings-welcome-practice-prompt = ابحث عن «shannon»
+settings-welcome-filename = references.bib
+settings-tool-installed = ثُبّتت أداة سطر الأوامر.
+settings-install-cli-failed = تعذّر على Ibis إنشاء الرابط. اختر مجلدًا قابلًا للكتابة لا يحتوي على أمر ibis.
+settings-app-remembered-format = { $value }، محفوظ لهذا التطبيق أو الموقع.
+settings-permission-screen-open = افتح إعدادات تسجيل الشاشة
+settings-library-path = المسار
+settings-library-details = تفاصيل المكتبة
+settings-remembered = التطبيقات والمواقع المحفوظة
+settings-remembered-line = راجع أو انسَ الخيارات التي حفظتها لتطبيقات ومواقع بعينها.
+settings-remembered-empty = لم يُحفظ أي تطبيق أو موقع بعد.
+settings-detail-select = اختر
+settings-detail-selected = مختار
+settings-detail-no-results = لا إعدادات مطابقة.
+settings-detail-refresh = حدّث
+settings-about-links = الروابط
+settings-about-copy-version = انسخ الإصدار
+settings-doi-field = DOI
+settings-doi-lookup = ابحث
+settings-doi-enable = اسمح بالبحث عبر الإنترنت في الإعدادات للاستشهاد بالـ DOI.
+settings-project-append = اسمح بالإضافة إلى قائمة مراجع هذا المشروع
+settings-library-include = أدرجها في بحث المنتقي
+settings-library-include-line = ابحث في هذه المكتبة المحفوظة عند فتح Ibis.
 
 ## The Word pane and Obsidian
 
