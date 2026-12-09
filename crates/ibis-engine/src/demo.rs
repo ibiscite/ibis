@@ -50,6 +50,12 @@ pub struct Demo {
     pub replay_scene: &'static str,
     /// The scene menu in the toolbar.
     pub scene: &'static str,
+    /// Present mode opens and closes on a slide of its own: what Ibis is,
+    /// then where to get it.
+    pub intro_title: &'static str,
+    pub intro_line: &'static str,
+    pub outro_title: &'static str,
+    pub outro_line: &'static str,
     pub previous_scene: &'static str,
     pub next_scene: &'static str,
     pub library_copy: &'static str,
@@ -82,6 +88,10 @@ pub struct DemoTab {
     pub title: &'static str,
     /// A prompt for the presenter.
     pub cue: &'static str,
+    /// In Present mode the scene opens on a slide: the feature in a few
+    /// words, then one line on what the audience is about to see.
+    pub slide_title: &'static str,
+    pub slide_line: &'static str,
     pub manuscript: Option<&'static str>,
     pub action: Option<&'static str>,
     /// The text the tab starts with; the citation goes in where the cursor is.
@@ -162,6 +172,22 @@ pub fn demo(system: System) -> Demo {
         id,
         title,
         cue,
+        slide_title: match id {
+            DemoTabId::Latex => "demo-slide-latex",
+            DemoTabId::Markdown => "demo-slide-markdown",
+            DemoTabId::Word => "demo-slide-word",
+            DemoTabId::Check => "demo-slide-check",
+            DemoTabId::Share => "demo-slide-share",
+            DemoTabId::Ai => "demo-slide-ai",
+        },
+        slide_line: match id {
+            DemoTabId::Latex => "demo-slide-latex-line",
+            DemoTabId::Markdown => "demo-slide-markdown-line",
+            DemoTabId::Word => "demo-slide-word-line",
+            DemoTabId::Check => "demo-slide-check-line",
+            DemoTabId::Share => "demo-slide-share-line",
+            DemoTabId::Ai => "demo-slide-ai-line",
+        },
         manuscript: match id {
             DemoTabId::Check => Some(CHECK_DRAFT),
             DemoTabId::Share => Some(READING_LIST),
@@ -199,6 +225,10 @@ pub fn demo(system: System) -> Demo {
         presenter_notes: "demo-presenter-notes",
         replay_scene: "demo-replay-scene",
         scene: "demo-scene",
+        intro_title: "demo-intro-title",
+        intro_line: "demo-intro-line",
+        outro_title: "demo-outro-title",
+        outro_line: "demo-outro-line",
         previous_scene: "demo-previous-scene",
         next_scene: "demo-next-scene",
         library_copy: "demo-library-copy",
@@ -332,6 +362,10 @@ impl Demo {
             self.presenter_notes,
             self.replay_scene,
             self.scene,
+            self.intro_title,
+            self.intro_line,
+            self.outro_title,
+            self.outro_line,
             self.previous_scene,
             self.next_scene,
             self.library_copy,
@@ -354,7 +388,16 @@ impl Demo {
         .chain(
             self.tabs
                 .iter()
-                .flat_map(|tab| [Some(tab.title), Some(tab.cue), tab.text, tab.action])
+                .flat_map(|tab| {
+                    [
+                        Some(tab.title),
+                        Some(tab.cue),
+                        Some(tab.slide_title),
+                        Some(tab.slide_line),
+                        tab.text,
+                        tab.action,
+                    ]
+                })
                 .flatten(),
         )
         .chain(self.steps.iter().flat_map(|step| [step.title, step.hint]))

@@ -88,6 +88,8 @@ struct PickerScale {
         case .headline: .system(size: bodyPoints, weight: .semibold)
         case .body, .callout, .subheadline, .footnote, .caption, .caption2, .title3: .system(size: pointSize(style))
         case .title2: Font(searchFont)
+        // Headings keep the system ratio to body: title 22 and large title 26 at body 13.
+        case .title, .largeTitle: .system(size: pointSize(style))
         default: .system(style)
         }
     }
@@ -100,6 +102,8 @@ struct PickerScale {
         case .caption, .caption2: bodyPoints - 3
         case .title3: bodyPoints + 2
         case .title2: searchFont.pointSize
+        case .title: (bodyPoints * 22 / Self.standardPoints).rounded()
+        case .largeTitle: bodyPoints * 2
         default: bodyPoints
         }
     }

@@ -331,6 +331,8 @@ enum PickerWord {
     case demoExampleContinue
     case demoExampleLine
     case demoExternalFailed
+    case demoIntroLine
+    case demoIntroTitle
     case demoLatexUnavailable
     case demoLibraryCopy
     case demoLibraryImportFailed
@@ -338,6 +340,8 @@ enum PickerWord {
     case demoMarkdownUnavailable
     case demoNextScene
     case demoOpenWord
+    case demoOutroLine
+    case demoOutroTitle
     case demoPresent
     case demoPresenterNotes
     case demoPreviousScene
@@ -347,6 +351,18 @@ enum PickerWord {
     case demoResetLine
     case demoScene
     case demoShareAction
+    case demoSlideAi
+    case demoSlideAiLine
+    case demoSlideCheck
+    case demoSlideCheckLine
+    case demoSlideLatex
+    case demoSlideLatexLine
+    case demoSlideMarkdown
+    case demoSlideMarkdownLine
+    case demoSlideShare
+    case demoSlideShareLine
+    case demoSlideWord
+    case demoSlideWordLine
     case demoStepAdd
     case demoStepAddHint
     case demoStepBibliography
@@ -1194,6 +1210,8 @@ enum PickerWords {
             .demoExampleContinue: "Run Next Step",
             .demoExampleLine: "An invented conversation: an AI app asks Ibis for references through its MCP tools.",
             .demoExternalFailed: "Ibis couldn’t open the demo output. Check the selected tool and try again.",
+            .demoIntroLine: "Ibis searches your reference library and puts the citation where you are writing. It is free, works offline and needs no account.",
+            .demoIntroTitle: "Your next citation, a shortcut away",
             .demoLatexUnavailable: "Install latexmk and pdfLaTeX to compile the demo chapter.",
             .demoLibraryCopy: "Demo Library Copy",
             .demoLibraryImportFailed: "Ibis couldn’t make a demo copy of that library. Choose a BibTeX or CSL-JSON export with references in it.",
@@ -1201,6 +1219,8 @@ enum PickerWords {
             .demoMarkdownUnavailable: "Install Pandoc to preview the demo Markdown.",
             .demoNextScene: "Next Scene",
             .demoOpenWord: "Open in Word…",
+            .demoOutroLine: "Free, with Zotero or a BibTeX library. Get it at ibiscite.org.",
+            .demoOutroTitle: "Try Ibis",
             .demoPresent: "Present",
             .demoPresenterNotes: "Presenter Notes",
             .demoPreviousScene: "Previous Scene",
@@ -1210,6 +1230,18 @@ enum PickerWords {
             .demoResetLine: "Clears the document and the tour.",
             .demoScene: "Scene",
             .demoShareAction: "Preview Reading Pack",
+            .demoSlideAi: "Your AI app asks your library",
+            .demoSlideAiLine: "Through Ibis’s MCP tools an AI app searches, cites and verifies, so the reference is a real one.",
+            .demoSlideCheck: "Catch a missing source before you send",
+            .demoSlideCheckLine: "Ibis checks every citation in a draft against your library, on your Mac.",
+            .demoSlideLatex: "One shortcut in every editor",
+            .demoSlideLatexLine: "Find a reference by author, title or year, add a page, and Ibis writes LaTeX’s own citation command.",
+            .demoSlideMarkdown: "Any format, remembered for each app",
+            .demoSlideMarkdownLine: "The same reference as a Pandoc key or a formatted citation, then rendered by Pandoc with its bibliography.",
+            .demoSlideShare: "Share what you cite",
+            .demoSlideShareLine: "A reading list and the library files a collaborator can open in their own tools.",
+            .demoSlideWord: "Editable citations in Word",
+            .demoSlideWordLine: "Ibis inserts a citation field Word can update, and the bibliography entry to go with it.",
             .demoStepAdd: "Cite two at once",
             .demoStepAddHint: "Add one with this key, then choose another and press Return.",
             .demoStepBibliography: "Paste a bibliography entry",

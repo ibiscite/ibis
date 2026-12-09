@@ -11,6 +11,8 @@ struct Demo: Hashable, Sendable {
     let exampleContinue: String
     let exampleLine: String
     let externalFailed: String
+    let introLine: String
+    let introTitle: String
     let latexUnavailable: String
     let library: String
     let libraryCopy: String
@@ -18,6 +20,8 @@ struct Demo: Hashable, Sendable {
     let line: String
     let markdownUnavailable: String
     let nextScene: String
+    let outroLine: String
+    let outroTitle: String
     let present: String
     let presenterNotes: String
     let previousScene: String
@@ -61,6 +65,8 @@ struct DemoTab: Hashable, Sendable {
     let id: DemoTabId
     let manuscript: String?
     let place: WritingPlace?
+    let slideLine: String
+    let slideTitle: String
     let text: String?
     let title: String
 }
@@ -2003,6 +2009,8 @@ enum SettingsDeclaration {
             exampleContinue: "demo-example-continue",
             exampleLine: "demo-example-line",
             externalFailed: "demo-external-failed",
+            introLine: "demo-intro-line",
+            introTitle: "demo-intro-title",
             latexUnavailable: "demo-latex-unavailable",
             library: "setup-sample-title",
             libraryCopy: "demo-library-copy",
@@ -2010,6 +2018,8 @@ enum SettingsDeclaration {
             line: "demo-line",
             markdownUnavailable: "demo-markdown-unavailable",
             nextScene: "demo-next-scene",
+            outroLine: "demo-outro-line",
+            outroTitle: "demo-outro-title",
             present: "demo-present",
             presenterNotes: "demo-presenter-notes",
             previousScene: "demo-previous-scene",
@@ -2070,6 +2080,8 @@ enum SettingsDeclaration {
                     id: .latex,
                     manuscript: nil,
                     place: .latex,
+                    slideLine: "demo-slide-latex-line",
+                    slideTitle: "demo-slide-latex",
                     text: "demo-text-latex",
                     title: "demo-tab-latex"
                 ),
@@ -2081,6 +2093,8 @@ enum SettingsDeclaration {
                     id: .markdown,
                     manuscript: nil,
                     place: .markdown,
+                    slideLine: "demo-slide-markdown-line",
+                    slideTitle: "demo-slide-markdown",
                     text: "demo-text-markdown",
                     title: "demo-tab-markdown"
                 ),
@@ -2092,6 +2106,8 @@ enum SettingsDeclaration {
                     id: .word,
                     manuscript: nil,
                     place: .word,
+                    slideLine: "demo-slide-word-line",
+                    slideTitle: "demo-slide-word",
                     text: "demo-text-word",
                     title: "demo-tab-word"
                 ),
@@ -2103,6 +2119,8 @@ enum SettingsDeclaration {
                     id: .check,
                     manuscript: "Demo Draft.md",
                     place: nil,
+                    slideLine: "demo-slide-check-line",
+                    slideTitle: "demo-slide-check",
                     text: nil,
                     title: "demo-tab-check"
                 ),
@@ -2114,6 +2132,8 @@ enum SettingsDeclaration {
                     id: .share,
                     manuscript: "Demo Reading List.md",
                     place: nil,
+                    slideLine: "demo-slide-share-line",
+                    slideTitle: "demo-slide-share",
                     text: nil,
                     title: "demo-tab-share"
                 ),
@@ -2125,6 +2145,8 @@ enum SettingsDeclaration {
                     id: .ai,
                     manuscript: nil,
                     place: nil,
+                    slideLine: "demo-slide-ai-line",
+                    slideTitle: "demo-slide-ai",
                     text: nil,
                     title: "demo-tab-ai"
                 )
@@ -2457,6 +2479,8 @@ enum SettingsDeclaration {
         "demo-example-continue": .demoExampleContinue,
         "demo-example-line": .demoExampleLine,
         "demo-external-failed": .demoExternalFailed,
+        "demo-intro-line": .demoIntroLine,
+        "demo-intro-title": .demoIntroTitle,
         "demo-latex-unavailable": .demoLatexUnavailable,
         "demo-library-copy": .demoLibraryCopy,
         "demo-library-import-failed": .demoLibraryImportFailed,
@@ -2464,6 +2488,8 @@ enum SettingsDeclaration {
         "demo-markdown-unavailable": .demoMarkdownUnavailable,
         "demo-next-scene": .demoNextScene,
         "demo-open-word": .demoOpenWord,
+        "demo-outro-line": .demoOutroLine,
+        "demo-outro-title": .demoOutroTitle,
         "demo-present": .demoPresent,
         "demo-presenter-notes": .demoPresenterNotes,
         "demo-previous-scene": .demoPreviousScene,
@@ -2473,6 +2499,18 @@ enum SettingsDeclaration {
         "demo-reset-line": .demoResetLine,
         "demo-scene": .demoScene,
         "demo-share-action": .demoShareAction,
+        "demo-slide-ai": .demoSlideAi,
+        "demo-slide-ai-line": .demoSlideAiLine,
+        "demo-slide-check": .demoSlideCheck,
+        "demo-slide-check-line": .demoSlideCheckLine,
+        "demo-slide-latex": .demoSlideLatex,
+        "demo-slide-latex-line": .demoSlideLatexLine,
+        "demo-slide-markdown": .demoSlideMarkdown,
+        "demo-slide-markdown-line": .demoSlideMarkdownLine,
+        "demo-slide-share": .demoSlideShare,
+        "demo-slide-share-line": .demoSlideShareLine,
+        "demo-slide-word": .demoSlideWord,
+        "demo-slide-word-line": .demoSlideWordLine,
         "demo-step-add": .demoStepAdd,
         "demo-step-add-hint": .demoStepAddHint,
         "demo-step-bibliography": .demoStepBibliography,

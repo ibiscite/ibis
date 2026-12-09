@@ -1555,6 +1555,23 @@ demo-check-manuscript =
     Start with this reference [@{ $known }].
     Another claim still needs its source [@{ $missing }].
 demo-share-manuscript = Reading to share [{ $citations }].
+# Present mode's slides: each scene opens on one, before the live window.
+demo-intro-title = Your next citation, a shortcut away
+demo-intro-line = Ibis searches your reference library and puts the citation where you are writing. It is free, works offline and needs no account.
+demo-outro-title = Try Ibis
+demo-outro-line = Free, with Zotero or a BibTeX library. Get it at ibiscite.org.
+demo-slide-latex = One shortcut in every editor
+demo-slide-latex-line = Find a reference by author, title or year, add a page, and Ibis writes LaTeX’s own citation command.
+demo-slide-markdown = Any format, remembered for each app
+demo-slide-markdown-line = The same reference as a Pandoc key or a formatted citation, then rendered by Pandoc with its bibliography.
+demo-slide-word = Editable citations in Word
+demo-slide-word-line = Ibis inserts a citation field Word can update, and the bibliography entry to go with it.
+demo-slide-check = Catch a missing source before you send
+demo-slide-check-line = Ibis checks every citation in a draft against your library, on your Mac.
+demo-slide-share = Share what you cite
+demo-slide-share-line = A reading list and the library files a collaborator can open in their own tools.
+demo-slide-ai = Your AI app asks your library
+demo-slide-ai-line = Through Ibis’s MCP tools an AI app searches, cites and verifies, so the reference is a real one.
 demo-cue-ai = Walk through how an AI app can find, cite, and verify a reference through Ibis.
 # Each tab's starting text; the citation goes in where the cursor is.
 demo-text-latex =
