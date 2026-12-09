@@ -180,22 +180,6 @@ cause-keys-not-moved = Better BibTeXのキーはまだZoteroに移行されて�
 
 ## The command line’s own sentences about a refusal.
 
-cli-together-refused = 指定の方法では、{ $output }でこれらの参考文献をまとめて引用できません。どの参考文献が原因か確かめるには、1件ずつ引用してください。
-cli-loss-left-out = { $output }では{ $what }{ $target }を表示できないため、省略しました。
-cli-loss-flattened = { $output }では{ $what }{ $target }をプレーンテキストで出力しました。
-cli-writing-without-bibliography = .bibファイルなし
-cli-loss-unknown = { $output }で{ $what }{ $target }が変わりましたが、このバージョンのIbisでは変更内容を特定できません。引用を確認してください。
-cli-loss-something = 引用の一部
-cli-doctor-about = 何も書き込んだり送信したりすることなく、オフラインでライブラリと設定を確認できます。
-cli-doctor-summary = Ibis { $version } · コントラクト { $contract } · エンジンメソッド { $methods }件、主な出力形式 { $outputs }件、引用スタイル { $styles }件
-cli-spelling-match = （つづりが近い結果）
-cli-no-references = 開いているライブラリに参考文献がありません。参考文献を追加するか、--file または --zotero で別のライブラリを開いてください。対応するファイル形式は { -library-formats } です。CSVの場合は、Ibisのテンプレートを使用してください。
-cli-file-help = { -library-formats }のファイル、またはIbisで登録したPDFのフォルダを開きます。複数のライブラリを開く場合は、このオプションを繰り返し指定してください。
-cli-folder-kept = { $folder }： { $kept ->
-       *[other] PDF { $kept } 件を
-    } ibis-references.bib に保存しました（うち { $unread } 件は詳細を読み込めませんでした）。あとで再試行するには { $retry }。
-cli-folder-not-kept = このフォルダの PDF はまだ Ibis に保存されていません。先に ibis sources keep --file FOLDER を実行してください。
-cli-file-unreadable = ファイルを読み込めないか、ライブラリの形式が { -library-formats } に該当しません。ファイルの権限と内容を確認してください。
 app-file-dialog-title = ライブラリを選択
 app-file-dialog-formats = { -library-formats }
 
@@ -1419,98 +1403,9 @@ onboarding-card-close = 閉じる
 # Nothing in it changes the person's own library, settings or apps.
 demo-title = Ibisデモ
 demo-line = サンプルの参考文献でIbisを試せます。ここでの操作は、お使いのライブラリや設定には反映されません。
-demo-cite = 引用…
-demo-end = デモを終了
-demo-present = プレゼンテーションを開始
-demo-end-presentation = プレゼンテーションを終了
-demo-presenter-notes = プレゼンターノート
-demo-replay-scene = シーンを再生し直す
-demo-scene = シーン
-demo-previous-scene = 前のシーン
-demo-next-scene = 次のシーン
-demo-library-copy = デモライブラリのコピー
-demo-choose-library-copy = ライブラリのコピーを読み込む…
-demo-library-import-failed = デモ用のライブラリを作成できませんでした。参考文献を含むBibTeXまたはCSL-JSONの書き出しファイルを選択してください。
-demo-word-unavailable = 編集可能なデモ書類を開くにはMicrosoft Wordをインストールしてください。
-demo-markdown-unavailable = デモのMarkdownをプレビューするには、Pandocをインストールしてください。
-demo-latex-unavailable = デモ章をコンパイルするには、latexmkとpdfLaTeXをインストールしてください。
-demo-external-failed = デモの出力を開けませんでした。選択したツールを確認してから、もう一度お試しください。
-demo-open-word = Wordで開く…
-demo-render-markdown = Markdownをプレビュー
-demo-compile-latex = PDFを生成
-demo-tab-latex = chapter.tex
-demo-tab-markdown = notes.md
-demo-tab-word = 小論文
-demo-tab-check = ドラフトを確認
-demo-tab-share = 文献パック
-demo-tab-ai = AIアプリ
-demo-cue-latex = 参考文献を2件まとめて引用してください。ページ番号も追加し、Ibisが生成するLaTeXの引用コマンドを確認してください。
-demo-cue-markdown = Markdownに引用を挿入し、別の形式を選んで、同じ参考文献が別のスタイルでどう表示されるか確認してください。
-demo-cue-word = 小論文をWordで開いて、最後の語の後ろにカーソルを置きます。Ibisのショートカットで編集可能な引用を挿入してください。
-demo-cue-check = 有効な引用と、参考文献が見つからない引用が1件ずつある原稿を確認します。原稿を送る前にIbisで問題を見つける手順を示してください。
-demo-cue-share = 共同執筆者が普段のツールで開けるパックを作成し、付属の文献リストとライブラリファイルを表示してください。
-demo-check-action = 引用を確認
-demo-share-action = 文献パックをプレビュー
-demo-example-continue = 次のステップを実行する
-demo-check-manuscript =
-    まずこの文献を参照する [@{ $known }]。
-    別の主張にはまだ出典が必要だ [@{ $missing }]。
-demo-share-manuscript = 共有する参考文献 [{ $citations }]。
 # Present mode's slides: each scene opens on one, before the live window.
-demo-intro-title = ショートカット1つで次の引用
-demo-intro-line = Ibisでライブラリを検索し、入力中の位置に引用を挿入できます。無料でオフラインでも使え、アカウントは不要です。
-demo-outro-title = Ibisを試す
-demo-outro-line = 無料です。ZoteroまたはBibTeXライブラリが必要です。ibiscite.orgで入手できます。
-demo-slide-latex = どのエディタでも同じショートカット
-demo-slide-latex-line = 著者、タイトル、出版年で参考文献を探し、ページを指定すると、IbisがLaTeXの引用コマンドを生成します。
-demo-slide-markdown = アプリごとに引用形式を記憶
-demo-slide-markdown-line = 同じ参考文献をPandocの引用キーや書式付きの引用として挿入できます。Pandocで処理すると、引用と文献リストが生成されます。
-demo-slide-word = Wordで編集できる引用
-demo-slide-word-line = Ibisは、Wordで更新できる引用フィールドと、対応する文献リストの項目を挿入できます。
-demo-slide-check = 送信前に参考文献の不足を確認
-demo-slide-check-line = IbisはMac上で、原稿にあるすべての引用をライブラリと照合します。
-demo-slide-share = 引用した参考文献を共有
-demo-slide-share-line = 共同執筆者が普段のツールで開ける文献リストとライブラリファイルを作成します。
-demo-slide-ai = AIアプリからライブラリを利用
-demo-slide-ai-line = AIアプリはIbisのMCPツールを使って、実在する参考文献を検索、引用、照合できます。
-demo-cue-ai = AIアプリがIbisを通じて参考文献を検索、引用、検証する方法を説明します。
 # Each tab's starting text; the citation goes in where the cursor is.
-demo-text-latex =
-    \section{"{"}コンピューティングの始まり{"}"}
-    機械は考えられるのかという問いは、当初、質問と応答のゲームとして提示された~
-demo-text-markdown =
-    # 情報についての覚え書き
-    情報はビットで数えられる。この考え方は、以来あらゆるネットワークの基礎になっている
-demo-text-word = リスクを伴う意思決定は、期待値だけでは説明できない。人は同じ大きさの利益よりも損失を重く見る
-demo-tour-title = ツアー
 # $value is how many steps are done and $count how many there are.
-demo-tour-progress = { $value }／{ $count }件完了
-demo-tour-done = 基本の操作は完了です。続けてほかの機能を試すか、最初からやり直せます。
-demo-reset = 最初からやり直す
-demo-reset-line = 書類とツアーの進行状況をリセットします。
-demo-step-cite = 参考文献を引用する
-demo-step-cite-hint = 書類でIbisを開き、turingと入力して Returnキーを押します。
-demo-step-add = 2件まとめて引用
-demo-step-add-hint = このキーで1件追加し、別の文献を選んで Returnキーを押します。
-demo-step-locator = ページを引用する
-demo-step-locator-hint = turing, 433のように、コンマのあとにページ番号を入力します。
-demo-step-format = 形式を変更
-demo-step-format-hint = 別の形式を選んでください。Ibisはこのタブの形式を記憶します。
-demo-step-peek = 参考文献をプレビュー
-demo-step-peek-hint = 引用する前に、参考文献の詳細を確認できます。
-demo-step-bibliography = 文献リストの項目をペースト
-demo-step-bibliography-hint = Returnキーの代わりにこのキーを押します。
-demo-step-commands = コマンドを開く
-demo-step-commands-hint = すべての操作が1つのリストにまとまっていて、検索できます。
-demo-example = 例
-demo-example-line = AIアプリがMCPツールを使ってIbisに参考文献を問い合わせる会話の例です。
-demo-ai-ask = Transformerを初めて紹介した論文はどれですか？ ノート用に APA形式で引用してください。
-demo-ai-search = 「transformer attention」で検索 → 参考文献1件：Attention Is All You Need（2017）
-demo-ai-cite = APAスタイル → (Vaswani et al., 2017)
-demo-ai-answer = Transformerは「Attention Is All You Need」で紹介されました (Vaswani et al., 2017)。ライブラリのデータに基づく引用なので、登録内容と一致します。
-demo-ai-check = 下書きの Turingの引用は合っていますか？
-demo-ai-verify = 「(Turing, 1950)」を照合 → Computing Machinery and Intelligence、Mind 59に一致
-demo-ai-verified = はい。(Turing, 1950) は、ライブラリの「Computing Machinery and Intelligence」と一致します。
 setup-own-library = 自分のライブラリを使う
 setup-own-library-help = Zoteroまたはライブラリファイルを選択
 setup-empty-line = 参考文献を追加するか、別のライブラリを選んでください。
@@ -2543,13 +2438,6 @@ palette-words-quit = 終了 閉じる 停止
 reason-strict-citation = 厳密モードでは、情報の欠落や出典の問題がない、完全な引用が必要です。
     .app = 出典と引用のオプションを確認してから、もう一度お試しください。
 
-cli-strict-help = 情報の欠落、引用の拒否、または出典の問題がある場合に引用の作成を中止します。
-mcp-strict-help = 情報の欠落、引用の拒否、または出典の問題がある場合に処理を中止します。
-mcp-citation-hidden = 引用に不可視文字が含まれているため、そのまま返せません。ユーザに元のデータの修正を依頼するか、別の出力形式を選択してください。
-mcp-citation-source-failed = 出典が最新の状態でない場合があります。この引用には最後に正常に読み込んだデータを使用しました。引用結果の記録で、その読み込みを確認できます。
-mcp-citation-source-warnings = 出典の読み込みに関する警告がある場合は、引用結果の記録に警告の件数が示されます。
-mcp-cite-description = 検索で得た参考文献を、必要に応じて引用箇所を指定し、指定順に引用します。返されたテキストはそのまま使い、通知、欠落した情報、警告をユーザに伝えてください。
-
 # The desktop's bundled command. Never execute another program to check its version.
 command-install = ibis コマンドをインストール
 command-install-button = インストール
@@ -2584,8 +2472,6 @@ settings-details = 詳細…
 settings-shortcut-words = キーボード ホットキー キー割り当て
 
 ## Citation diagnostics carried to clients before rendering.
-cli-ambiguous-suggestion = このキーは複数の参考文献に一致します。検索結果から対象のIDを選び、同じライブラリを指定して ibis show --id ID_JSON を実行してください。
-cli-ambiguous-search-keys = 注：引用キーで参考文献を特定できなかったため、ヒントを{ $count }件省略しました。--json で検索し、結果のIDを使用してください。
 problem-empty-selection = 引用するものは何もありません。
 problem-too-many-items = 1つの引用に含められる参考文献は{ $count }件までです。
 problem-invalid-locator = この参考文献のページ番号または引用箇所を修正してください。
@@ -2686,57 +2572,6 @@ app-command-locator-conflict = 参考文献{ $number }：手入力した引用�
 app-command-bibliography-unsupported = このスタイルでは次の参考文献を出力できません：{ $references }。続けるには、これらをリストから削除してください。
 
 ## MCP validation facts.
-mcp-error-arguments = 引数はオブジェクトで指定してください。
-mcp-error-query = query には、著者の姓、タイトルの語句、出版年、引用キーなどを数語指定してください。
-mcp-error-search-filter = { $name }の名前またはキーを指定してください。
-mcp-error-shorthand = shorthand には true または false を指定してください。
-mcp-error-reference = ref には、search が返した ref を文字列で指定してください。
-mcp-error-items = items には、search が返した ref をそれぞれ含むオブジェクトのリストを指定してください。
-mcp-error-app = for_app には、macOSのバンドルIDまたはWindowsの実行ファイル名を指定してください。
-mcp-error-keep-order = keep_order には true または false を指定してください。
-mcp-error-output-choice = format と style のどちらか一方を指定してください。
-mcp-error-style = style には、スタイルIDを文字列で指定してください。
-mcp-error-locale = locale には、de-DE などの言語タグを文字列で指定してください。
-mcp-error-key-locale = locale は引用スタイルにのみ適用されます。引用キーで出力する場合、引用の言語は書類を処理するアプリで指定します。
-mcp-error-form = form には、このツールの入力スキーマで選べる値を指定してください。
-mcp-error-records-or-items = records と items のどちらか一方を指定してください。for_app を使う場合は items が必要です。
-mcp-error-records-order = keep_order を使うには items が必要です。records には対応していません。
-mcp-error-records = records には、id と type をそれぞれ含むCSL-JSONオブジェクトのリストを指定してください。
-mcp-error-manuscript-kind = kind には markdown、quarto、latex、typst のいずれかを指定してください。kind は text と組み合わせて使用します。
-mcp-error-quotation = quotation には true または false を指定してください。
-mcp-error-quotation-locator = 引用文にはページ番号などの引用箇所が必要です。引用元のどこにあるかユーザに確認し、locator に指定してください。
-mcp-error-manuscript-path = 原稿は形式とともにテキストで送信するか、保存済みファイルの絶対パスで指定してください。
-mcp-error-bib-path = 保存済みの .bib ファイルの絶対パスを指定してください。
-mcp-error-set = set には、参考文献セットのレコードをCSL-JSONオブジェクトのリストで指定してください。
-mcp-error-item = 各項目は、search が返した ref を含むオブジェクトで指定してください。
-mcp-error-locator = 引用箇所を読み取れません。「p. 12」「ch. 3」「12-14」のように入力してください。
-mcp-error-omit-author = omit_author には true または false を指定してください。
-mcp-error-empty-output = この出力では、これらの項目のテキストが生成されませんでした。別の引用の表示方法、形式、またはスタイルをお試しください。
-mcp-error-limit = limit には1以上の整数を指定してください。返される結果は最大{ $limit }件です。
-mcp-error-unknown-argument = { $tool } に「{ $name }」という引数はありません。使用できる引数は { $names } です。
-mcp-error-format = format には、次のいずれかを指定してください：{ $formats }。
-mcp-error-text = { $name }は文字列で指定してください。
-mcp-error-affix = { $name }が1,000文字を超えています。数語に短くしてください。
-mcp-error-quotation-lost = 項目{ $number }は引用文ですが、指定した形式またはスタイルでは引用箇所を表示できません。ページ番号を表示できるものを選択してください。
-mcp-error-number-minimum = { $name }は0以上の整数で指定してください。
-mcp-error-stale-reference = 検索結果を返したあとに、この参考文献が変更されました。もう一度検索して、目的の参考文献か確認してください。
-mcp-error-attachment-text = ユーザは、AIアプリがこのライブラリの添付ファイルのテキストを読み取ることを許可していません。Ibisの設定でこのライブラリへのアクセスを許可できることを伝えてください。
-mcp-error-no-library = ライブラリが開いていません。Ibisでライブラリを選ぶか、--file または --zotero を付けて `ibis mcp` を起動するようユーザに依頼し、新しいセッションを開始してください。
-mcp-error-writes = { reason-ai-adding-disabled }
-mcp-error-strict = { mcp-strict-help }
-mcp-error-hidden-citation = { mcp-citation-hidden }
-mcp-item-error = 項目{ $number }：{ $reason }
-mcp-item-name = 項目{ $number }
-mcp-output-name = この出力形式
-mcp-tool-error = エラー：{ $code }。{ $reason }
-mcp-error-busy = Ibisは別の処理を実行中です。少し待ってから、このツールをもう一度実行してください。
-
-cli-key-suggestions = もしかして：{ $keys }？
-cli-key-not-found = キー「{ $key }」の参考文献はありません{ $choices }
-    確認するには：{ $command }{ $route }
-
-mcp-startup-failed = セッション開始時にライブラリを開けませんでした。{ $error } 問題を解決してから、新しいMCPセッションを開始してください。
-
 app-bibliography-unavailable = 文献リストを作ることができませんでした。もう一度やり直してください。
 app-bibliography-not-saved = 文献リストを保存できませんでした。もう一度お試しください。
 app-bibliography-name-taken = 同じ名前のファイルがすでにあります。別の名前を選択してください。
@@ -2754,81 +2589,11 @@ app-settings-error-key-format = LaTeX, Markdown, Obsidianのキー形式を選�
 app-project-error-context-unavailable = この書類の文献リストと引用スタイルを読み込めませんでした。もう一度お試しください。
 app-project-error-invalid-context = 書類内で文献リストとCSLスタイルを1つずつ、単一の値として指定してください。
 app-project-error-ambiguous-context = この文献リストと引用スタイルに一致するプロジェクトが複数あります。プロジェクト名を指定してください。
-mcp-error-citation-format = この形式はレコードまたはZoteroのマーカーを書き出すためのものです。引用形式を選択してください。
-
 app-failure-open-settings-file = 設定ファイルを開くことができませんでした。もう一度試してください。
 
 ## Command-line requests, diagnostics and reports.
 
-cli-keys-unreadable = キーのリストを読み込めませんでした。キーを1行に1件ずつ記載したUTF-8テキストを指定してください。
-cli-keys-too-large = キーのリストが1 MiBを超えています。一度に指定するキーの件数を減らしてください。
-cli-keys-not-utf8 = キーを1行に1件ずつ記載したUTF-8テキストを指定してください。
-cli-keys-empty = キーのリストが空です。引用キーを1件以上指定してください。
-cli-key-file-unavailable = キーファイルが見つからないか、読み込めないか、通常のファイルではありません。パスを確認するか、標準入力を使う場合は - を指定してください。
-cli-key-file-unopened = キーファイルを開けませんでした。パスと権限を確認してください。
-cli-key-file-not-regular = --keys-from には、通常のファイルを指定してください。標準入力を使う場合は - を指定してください。
-cli-key-file-timeout = キーファイルの読み込みがタイムアウトしました。もう一度お試しください。
-cli-toggle-unprepared = 設定の切り替えを準備できませんでした。一時フォルダに書き込めることを確認してから、もう一度お試しください。
-cli-app-libraries-unavailable = ここでは --app-libraries を使用できません。読み込むライブラリを指定してください。
-cli-records-with-libraries = --records は標準入力のレコードだけを引用します。ライブラリを指定するオプションは省いてください。
-cli-search-words-needed = 著者名、タイトルの語句、出版年、引用キーなどの検索語を指定してください。
-cli-search-words-too-long = 検索語が長すぎます。短くしてから、もう一度お試しください。
-cli-id-not-found = --id で指定した参考文献が、開いているライブラリにありません。
-cli-attachment-not-found = 開いているライブラリに添付ファイルがないか、対応する参考文献が変更されました。ibis attachments をもう一度実行して、新しいIDを取得してください。
-cli-find-in-words = 検索する語句を200文字以内で指定してください。
-cli-records-too-large = 標準入力のレコードが1 MiBを超えています。一度に送信するレコードの件数を減らしてください。
-cli-bibliography-needs-style = --bibliography には引用スタイルが必要です。--style、またはスタイルに対応する --format を指定してください。
-cli-project-too-many-keys = 一度に確認できるキーは1,000件までです。
-cli-styles-limit = --limitは1から20000の間の数値でなければなりません。
-cli-request-help = 標準入力に CitationRequest のJSONオブジェクトを1つ指定してください。詳しくは ibis schema cite を実行してください。
-cli-request-app-output = --for-app で形式を選ぶ場合は、JSONリクエストの output を省略してください。
-cli-records-help = 標準入力にCSL-JSONレコードのJSON配列を1つ指定してください。詳しくは ibis schema records を実行してください。
-cli-id-help = --id には、ibis search --json が出力する参考文献IDをJSONで指定してください。
-cli-key-option-owner = --{ $flag } は、適用する引用キーの直後に指定してください。
-cli-key-option-repeated = キー「{ $key }」に --{ $flag } が2回指定されています。
-cli-locator-unreadable = --locator の値「{ $locator }」を読み取れません。「p. 12」「ch. 3」「12-14」のように指定してください。
-cli-method-unknown = メソッド「{ $method }」はありません。次のいずれかを選択してください：{ $names }
-cli-style-unknown = スタイル「{ $style }」はありません。ibis styles で一覧を確認できます。
-cli-locale-unknown = 言語「{ $locale }」には対応していません。ibis styles --locales で一覧を確認できます。
-cli-params-help = --params には { $method } の引数をJSONで指定してください。詳しくは ibis schema { $method } を実行してください。
-cli-source-findings = 注：ライブラリに警告があるか、更新できませんでした。詳細：ibis libraries{ $libraries }{ $json }
-cli-keys-waiting = キーを1行に1件ずつ入力してください。Ctrl+Dで入力を終了できます。
-cli-search-keyless =
-    { $plural ->
-        [one] 注：検索結果 { $count } 件に引用キーがありません。ibis search { $query }{ $libraries } --json で確認できます。
-       *[other] 注：検索結果 { $count } 件に引用キーがありません。ibis search { $query }{ $libraries } --json で確認できます。
-    }
-cli-search-more =
-    { $plural ->
-        [one] 注：先頭の { $count } 件を表示しています。さらに表示するには --limit { $next } を指定してください。
-       *[other] 注：先頭の { $count } 件を表示しています。さらに表示するには --limit { $next } を指定してください。
-    }
-cli-search-narrow = 注：先頭の{ $count }件を表示しています。より具体的な検索語で絞り込んでください。
-cli-file-name-invalid = { $path }を開けません。名前に無効な文字が含まれています。名前を変更してください。
 -cli-name-library = --file PATH、--zotero、--zotero-group ID のいずれかでライブラリを指定してください
-cli-app-settings-timeout = Ibisアプリの設定を読み込めませんでした。もう一度試すか、{ -cli-name-library }。
-cli-chosen-library-unopened = { $app }で選択したライブラリを開けませんでした。{ $reason } アプリで選び直すか、{ -cli-name-library }。
-cli-app-settings-missing = ライブラリが指定されておらず、Ibisアプリに設定がありません。{ -cli-name-library }。
-cli-app-formats-unreadable = { $app }で選択した形式を読み込めませんでした。{ $reason } { $app }を開き、設定を修復してください。
-cli-app-libraries-unreadable = { $app }で選択したライブラリを読み込めません。{ $reason } { $fix }。または、{ -cli-name-library }。
-cli-app-library-unchosen = { $app }でライブラリが選択されていません。アプリで選択するか、{ -cli-name-library }。
-cli-app-library-relative = { $app }で選択したライブラリが絶対パスで指定されていません。アプリで選び直すか、{ -cli-name-library }。
-cli-app-settings-changed = 保存中に設定が変更されました。もう一度お試しください。
-cli-app-settings-permission = このプログラムに設定ファイルを読み込む権限がありません。権限を付与するか、サンドボックス外で実行してください。
-cli-app-settings-file-missing = 設定ファイルが見つかりません。
-cli-app-settings-unreadable = 設定ファイルを読み込めませんでした。
-cli-app-settings-invalid = その設定ファイルは有効ではありません。
-cli-app-settings-backup-unused = { $reason } この場合、Ibisはバックアップを使用しません。
-cli-app-settings-update = ibis コマンドを{ $app }に合わせてアップデートしてください
-cli-app-settings-repair = { $app }を開いて設定を修復してください
-cli-app-settings-zotero-invalid = 設定ファイルが無効です（Zoteroライブラリの項目{ $position }）。
-cli-app-settings-newer = 設定は新しいバージョンのIbisで作成されています（形式{ $version }）。
-cli-settings-no-folder = このコンピュータでアプリの設定フォルダを特定できません。HOMEまたはAPPDATAが設定されていません。
-cli-settings-action-needed = export または import を選んでください。詳細：ibis settings --help
-cli-settings-backup-needed = 復元するバックアップファイルを指定してください。
-cli-settings-folder-timeout = 設定フォルダへのアクセスがタイムアウトしました。もう一度お試しください。
-cli-settings-exported = { $app }の設定を{ $name }にバックアップしました。
-    ペーストの許可とウインドウの位置は、このコンピュータに保持されます。
 settings-backup-no-settings = このコンピュータにはまだ設定がありません。先にIbisを開いて設定してください。
 settings-backup-current-newer = { $reason } Ibisをアップデートしてから、もう一度お試しください。
 settings-backup-current-repair = { $reason } Ibisを開いて設定を修復してください。
@@ -2856,225 +2621,10 @@ settings-error-newer = settings.json は新しいバージョンのIbisで作成
 settings-error-backup-newer = settings.json.bak は新しいバージョンのIbisで作成されました。
 settings-error-backup-invalid = settings.json.bak が無効です。
 settings-error-backup-unreadable = settings.json.bak を読み込めませんでした。
-cli-settings-backup-made = { $system }でIbis { $version }が作成したバックアップ
-cli-settings-unchanged = { $app }の設定は、すでに{ $backup }の内容と一致しています。設定は変更されませんでした。
-cli-settings-would-restore = { $backup }を復元すると、{ $app }の設定は次のように変わります。
-cli-settings-restored = { $backup }の設定を{ $app }に復元しました。
-cli-settings-library-not-found = 注：バックアップに記録された文献リストファイルは、このコンピュータにありません。設定は保持され、ファイルを配置するとIbisで利用できます。
-cli-settings-shortcut-kept = 注：バックアップにこのシステム用の起動ショートカットがないため、このコンピュータの設定を保持します。
-cli-settings-repairs-settings = 注：このコンピュータの設定ファイルは破損しているか、見つかりません。復元すると設定ファイルが作成され、破損したファイルがあれば同じフォルダに保存されます。
-cli-settings-dry-run = 設定は変更されませんでした。復元するには --dry-run を外してもう一度実行してください。
-cli-settings-replaced-backup = 置き換え前の設定は settings.json.bak に保存されています。
-cli-settings-restored-next = ペーストの許可とウインドウの位置はそのままです。
-    次回Ibisを開いたときに、復元した設定が適用されます。Ibisが起動中の場合は、終了して開き直してください。
-cli-writing-style-unavailable = その引用スタイルは利用できません。ibis styles で一覧を確認できます。
-cli-writing-output-unavailable = その出力形式は利用できません。ibis outputs で一覧を確認できます。
-cli-writing-bibliography-needed = 拡張子が .bib のBibTeXまたはBibLaTeX文献リストを指定してください。
-cli-writing-folder-unavailable = 現在のフォルダを利用できません。文献リストの絶対パスを指定してください。
-cli-writing-action-needed = list、create、rename、update、remove のいずれかを指定してください。
-cli-writings-empty = プロジェクトはまだありません。作成するには ibis projects create NAME --format pandoc を実行してください。
-cli-writing-format-needed = --format または --style を指定してください。
-cli-writing-citation-unavailable = プロジェクトの引用を利用できません。
-cli-writing-saved =
-    { $action ->
-        [create] プロジェクト「{ $name }」を作成しました。
-        [rename] プロジェクト名を「{ $name }」に変更しました。
-        [remove] プロジェクト「{ $name }」を削除しました。文献リストのファイルは保持されています。
-       *[update] プロジェクト「{ $name }」を更新しました。
-    }
-cli-no-library = 開いているライブラリがありません。--file <library> または --zotero を追加してください。
-cli-search-no-match-terminal = 一致する参考文献が見つかりませんでした。検索語を短くしてお試しください。
-cli-search-no-match = 参考文献は見つかりませんでした。
-cli-libraries-empty = ライブラリが読み込まれていません。--file <library> で開いてください。
-cli-styles-no-match = 検索語に一致するスタイルがありません。
-cli-share-written =
-    { $count ->
-       *[other] ファイル { $count } 件（{ $size }）を { $path } に書き出しました。
-    }
-cli-share-preview =
-    { $count ->
-       *[other] ファイル { $count } 件（{ $size }）。パックを書き出すには --to PATH を追加してください。
-    }
-cli-share-not-in-list = このスタイルでは出力できないため、文献リストから省略した参考文献：{ $keys }
-cli-share-not-in-bibtex = 使用可能な引用キーがないため、References.bibから省略した参考文献：{ $keys }
-cli-share-not-in-ris = RISに安全に書き出せなかった項目：{ $keys }
-cli-share-not-in-set = 参考文献セットから省略した項目：{ $keys }
-cli-share-not-in-csv = 種類とタイトルが必要なため、CSVから省略した項目：{ $keys }
-cli-share-without-pdf = ライブラリ内のPDFを追加できなかった参考文献：{ $keys }
-cli-export-bib-written =
-    { $count ->
-       *[other] { $count } 件を { $path } に書き出しました。
-    }
-cli-export-bib-unchanged = { $path }はすでに最新です。
-cli-export-bib-left-out = 使用できる引用キーがないか、別の参考文献とキーが重複しているため、省略した項目：{ $keys }
-cli-outline-none = この参考文献には添付ファイルはありません。
-cli-outline-pages = テキスト、{ $count }ページ
-cli-outline-printed-pages = テキストあり、印刷ページ番号付き{ $count }ページ
-cli-outline-text = テキストあり、ページ不明
-cli-outline-not-indexed = テキストなし：Zoteroで索引が未作成
-cli-outline-no-file = テキストなし：ファイルを伴わないリンク
-cli-outline-too-large = テキストなし：Ibisで読み込めるサイズを超過
-cli-outline-not-yet = テキストなし：このファイルはIbisではまだ読み込めません
-cli-outline-missing = テキストなし：ライブラリに記録された場所にファイルがありません
-cli-outline-not-local = テキストなし：リンクやオンライン専用ファイルなど、このコンピュータ上に通常のファイルとして存在しません
-cli-outline-not-pdf = テキストなし：PDF以外のファイル
-cli-outline-damaged = テキストなし：PDFが破損しています
-cli-outline-timed-out = テキストなし：PDFの読み込みがタイムアウトしました
-cli-read-page = ［ファイルの{ $page }ページ目］
-cli-read-printed-page = ［ファイルの{ $page }ページ目、印刷ページ番号{ $label }］
-cli-read-more = 続きのテキスト：{ $command }
-cli-find-in-none = その語句を含む箇所はありません。
-cli-find-in-more = 先頭の{ $count }件を表示しています。検索語を追加して絞り込んでください。
 quote-found-printed-page = PDFの{ $page }ページ目（印刷ページ番号{ $label }）に一致する箇所が見つかりました。
 quote-found-unknown-page = PDFの{ $page }ページ目で見つかりました。引用する前に、印刷ページ番号を確認してください。
 quote-found-supplied-page = PDFの{ $page }ページ目で見つかりました。印刷ページ番号が不明なため、指定された{ $label }ページとして引用します。
 quote-found-across-pages = PDFの{ $page }ページ目と{ $next }ページ目（印刷ページ番号{ $label }）にまたがって見つかりました。
-cli-entry-no-original = この参考文献の元の BibTeX 項目はありません。元の項目を保持するのは .bib ライブラリのみで、Zotero、CSL-JSON、RIS、CSV ライブラリでは保持されません。フィールドから項目を作るには ibis cite KEY --format bibtex を実行します。または、キーを保持したまま、文献管理ツールからプロジェクトで使用する形式で書き出してください。
-cli-entry-changed = ライブラリファイルが変更されたか、読み取ることができませんでした。ファイルを再読み込みしてからもう一度お試しください。
-cli-entry-repeated = ライブラリファイルに同じキーの項目が複数あるため、出力する項目を特定できません。
-cli-entry-dependency = この項目に必要な相互参照、xdata、@stringのいずれかを含められません。文献管理ツールでキーを保持したまま書き出してください。
-cli-library-refresh-failed = 注：ライブラリを更新できませんでした。最後に正常に読み込んだ結果を表示しています。
-cli-library-not-watched = 注：変更は自動的に反映されません。
-cli-warning-unknown-field = 認識できないフィールドを省略し、参考文献は保持しました。
-cli-warning-unknown-type = 未対応の種類のため、この項目をスキップしました。
-cli-warning-duplicate-key = 同じキーまたはIDを使う項目が複数あるため、該当する項目をすべてスキップしました。
-cli-warning-syntax-entry = 読み込めないため、この項目をスキップしました。
-cli-warning-entry-too-large = 大きすぎて読み込めないため、この項目をスキップしました。
-cli-warning-library-incomplete = ライブラリを最後まで読み込めませんでした。一部の参考文献が含まれていない可能性があります。
-cli-warning-attachment-skipped = 添付ファイルへのリンクが無効なため、省略しました。
-cli-warning-syntax = 読み込めない項目はスキップしました。
-cli-warning-field = フィールドを完全に変換できませんでした。この項目を確認してください。
-cli-warning-work-limit = ライブラリが大きすぎて、すべての項目を読み込めませんでした。
-cli-warning-invalid-attachment = 添付ファイルへのリンクが無効です。
-cli-warning-pdfs-not-kept = このフォルダに、Ibisでまだ登録していないPDFがあります。ibis sources keep --file FOLDER を実行してください。
-cli-warning-cloud-directory = ライブラリはクラウド同期フォルダにあるので、変更は遅れることがあります。
-cli-warning-keys-unavailable = Better BibTeXのキーを読み込めなかったため、Zoteroの引用キーフィールドが空の項目にはキーがありません。
-cli-warning-unknown = ライブラリに確認が必要な項目があります。
-cli-output-disk-full = ディスクに空き容量がないため、出力を書き込めませんでした。空き容量を増やしてから、もう一度お試しください。
-cli-output-unwritten = 出力を書き込めませんでした。出力先を確認してから、もう一度お試しください。
-cli-file-busy = ファイルへの書き込みが進行中か、現在は読み込めません。少し待ってから、もう一度お試しください。
-cli-file-too-large = Ibisの読み込み上限を超えているか、一度に開いているファイルが多すぎます。ライブラリを分割するか、開くファイルを減らしてください。
-cli-file-missing = 指定されたパスにファイルがありません。パスの綴りを確認するか、絶対パスを指定してください。
-cli-file-is-folder = 指定されたのはフォルダです。その中のライブラリファイルを指定してください。
-cli-file-permission = このプログラムに読み込み権限がありません。権限を確認するか、サンドボックス外で実行してください。
-cli-zotero-unavailable = ローカルのZoteroライブラリが見つからないか、読み込めませんでした。Zoteroをインストールして一度開いたことを確認するか、--file を使用してください。
-cli-zotero-damaged = Zoteroのデータを読み取れませんでした。データベースを修復できるように、Zoteroを一度開いてください。
-cli-zotero-newer = 新しいバージョンのZoteroで作成されたデータです。Ibisをアップデートしてください。
-cli-zotero-too-large = Ibisが一度に読み込めるサイズを超えています。
-cli-key-empty = 引用キーは空白にはできません。
-cli-search-partial = すべての検索語に一致する参考文献がありません。検索語に近い結果：
-    { $rows }
-cli-styles-showing = スタイル{ $total }件のうち{ $shown }件を表示しています。絞り込むには ibis styles WORDS を実行してください。
-cli-project-unreadable = { $name }を読み込めませんでした。{ $reason }
-cli-project-appended = { $name }に項目を{ $count }件追加しました。取り消し用トークン：{ $undo }
-cli-project-undone = { $name }を追加前の状態に戻しました。
-cli-project-damaged = { $name }の一部を読み込めませんでした。{ $lines }行目を確認してください。
-cli-warning-text-kept = { $subject }を完全に変換できなかったため、元のテキストを使用します。
-cli-warning-date = { $subject }を完全に変換できませんでした。参考文献は保持しました。引用する前に日付を確認してください。
-cli-warning-link = { $subject }は非公開か、ウェブアドレスではないため、省略しました。
-cli-warning-names = { $subject }を完全に読み取れなかったため、読み取れた名前を使用します。
-cli-warning-fields-kept = { $subject }を完全に変換できなかったため、読み込めたフィールドだけで参考文献を保持しました。
-cli-warning-syntax-field = { $subject }を読み取れなかったため、この項目をスキップしました。
-cli-warning-duplicate-key-named = 「{ $key }」をキーまたはIDとして使う項目が複数あるため、該当する項目をすべてスキップしました。
-cli-search-stale-at = 注：{ $name }を更新できませんでした。{ $time }に読み込んだ結果を表示しています。
-cli-search-stale = 注：{ $name }を更新できませんでした。最後に正常に読み込んだ結果を表示しています。
-cli-file-unopened = { $path }を開けませんでした。{ $reason }
-cli-zotero-unreadable-profiles = Zoteroライブラリを読み込めませんでした。{ $reason } プロファイル：{ $profiles }。
-cli-zotero-unreadable = Zoteroライブラリを読み込めませんでした。{ $reason }
-cli-key-duplicate = 引用キー「{ $key }」を使う項目が複数あります{ $at }。Ibisは該当する項目をすべてスキップします。項目ごとに異なるキーを付けてください。
-cli-key-damaged = キー「{ $key }」の項目{ $at }を読み込めなかったため、スキップしました{ $reason }。ライブラリで修正してください。
-cli-key-library-incomplete = 「{ $key }」が見つかりません。{ $reason }
-cli-key-ambiguous = 引用キー「{ $key }」を使う参考文献が複数あります。ライブラリ内の各参考文献に異なるキーを付けてください。
-cli-key-ambiguous-libraries = 次のライブラリで、異なる参考文献が引用キー「{ $key }」を使用しています：{ $libraries }。引用元のライブラリだけを開いてください。
-cli-key-without-library = ライブラリが開いていないため「{ $key }」を検索できません。--file <library> または --zotero を追加してください。
-cli-key-not-found-search = 引用キー「{ $key }」を使う参考文献はありません。ibis search <words> で正しいキーを確認してください。
-cli-key-too-long = 引用キー「{ $key }…」が長すぎます。
-cli-project-unavailable = 指定された場所にファイルがないか、まだこのコンピュータにダウンロードされていません。
-cli-project-not-file = 指定された項目はファイルではありません。
-cli-project-too-large = ファイルが64 MiBを超えています。
-cli-project-not-utf8 = ファイルがUTF-8でエンコードされていません。
-cli-project-changing = ファイルの変更がまだ終わっていません。
-cli-project-not-bibtex = 文献リストにはBibTeXまたはBibLaTeXのファイルを指定してください。
-cli-project-fields-differ = この項目はライブラリ内の項目と内容が異なります。
-cli-project-case-differs = キーが大文字・小文字の違いだけで一致します。
-cli-project-alias = 別の項目の別名です。
-cli-project-helper = 引用できない @xdata 項目に属しています。
-cli-project-commented = @comment 内にあります。一部のツールでは、この項目も読み込まれます。
-cli-project-key-doubt = キーが別の参考文献を指している可能性があります（{ $line }行目）。{ $reason }
-cli-destination-paste = 注：Ibisは{ $name }にペーストします。
-cli-destination-unsupported = 注：このシステムではまだペーストに対応していないため、Ibisはコピーします。
-cli-destination-terminal = 注：{ $name }ではペーストした内容がキーボード入力として実行されるため、Ibisはコピーします。
-cli-destination-remote = 注：{ $name }ではキー入力が別のシステムに送られるため、Ibisはコピーします。
-cli-destination-shortcut = 注：{ $name }ではペースト用のキーが別の動作をするため、Ibisはコピーします。
-cli-destination-copy = 注：Ibisは{ $name }用にコピーします。
-cli-doctor-all-good = 問題は見つかりませんでした。
-cli-doctor-one-finding = 確認が必要な項目が1件あります。
-cli-doctor-findings = 確認が必要な項目が{ $count }件あります。
-cli-doctor-last-read = 最後に正常に読み込んだ時点：{ $age }。
-cli-doctor-check-failed = チェックに失敗しました。
-cli-search-shorthand = 引用で使用：{ $cited }。検索語：{ $words }
-cli-project-key-in = { $name }に登録済み（{ $line }行目）
-cli-project-key-missing = { $name }に未登録
-cli-project-key-unchecked = { $name }を確認できませんでした
-cli-project-key-repeated = 同じキーが複数あります（{ $lines }行目）
-cli-check-summary = 読み取った引用：{ $citations }件、キー：{ $keys }件、問題：{ $problems }件。
-cli-check-markers-pandoc = [@key, p. 12] などのPandocの引用マーカーを読み取ります。
-cli-check-markers-latex = \cite などのLaTeXの引用コマンドを読み取ります。
-cli-check-markers-typst = @key などのTypstの引用マーカーを読み取ります。
-cli-check-incomplete = 原稿の一部を読み取れなかったため、確認は完了していません。
-cli-check-document-unreadable = 原稿を読み込めませんでした。{ $reason }
-cli-check-set-unreadable = 参考文献セットを読み込めませんでした。{ $reason }
-cli-check-file-missing = 指定されたパスにファイルがありません。
-cli-check-file-not-local = このコンピュータ上の通常のファイルではありません。
-cli-check-file-timed-out = ファイルの読み込みがタイムアウトしました。
-cli-check-file-unsupported = Ibisで読み込めるのは、Markdown、Quarto、R Markdown、LaTeX、Typst、Word、OpenDocumentの原稿と、CSL-JSONの参考文献セットです。
-cli-check-file-too-large = ファイルが大きすぎて読み込めません。
-cli-check-file-not-text = ファイルがUTF-8でエンコードされていません。
-cli-check-file-damaged = ファイルの内容が指定された形式として無効です。
-cli-check-file-unavailable = 書類の読み込み処理を開始できませんでした。
-cli-check-unclosed = ここで始まる引用が閉じられていないため、段落の残りを読み込めませんでした。
-cli-check-without-key = 引用の一部にキーがありません。
-cli-check-two-keys = 2つのキーの間に ; がありません。
-cli-check-locator = 波括弧内の内容を引用箇所として読み取れません。
-cli-check-scan = Zotero Scanマーカーの項目識別子か前後のテキストが無効です。
-cli-check-too-long = テキストが長すぎるか複雑すぎるため、ここで読み込みを停止しました。
-cli-check-missing = 開いているライブラリにこのキーがありません。
-cli-check-ambiguous = このキーに一致する参考文献が複数あります。
-cli-check-duplicate = ライブラリにこのキーを持つ項目が2件あるため、どちらも使用しません。
-cli-check-damaged = ライブラリの項目を読み込めませんでした。
-cli-check-cut-short = ライブラリが大きすぎて最後まで読み込めませんでした。このキーは未読み込みの項目にある可能性があります。
-cli-check-invalid = Ibisで検索できるキーではありません。
-cli-check-not-in-set = このキーに対応するレコードが参考文献セットにありません。
-cli-check-changed = 参考文献セットの作成後にレコードが変更されました。
-cli-check-twice-in-set = 参考文献セットにこのキーが2件あります。
-cli-check-uncompared = 参考文献セットとレコードを照合できませんでした。
-cli-check-renamed = このキーは古いものです。現在、ライブラリではこの参考文献に{ $current }が使われています。
-cli-set-saved = 参考文献セットに保存しました：{ $key }。
-cli-set-forgotten = 参考文献セットから{ $key }を削除しました。
-cli-set-key-changed = 参考文献セットのキー「{ $key }」を確認してください。参考文献を保存し直す前に、このキーを削除してください。
-cli-set-offer-mint = 「{ $key }」をセットに追加するには ibis reference-set SET_FILE --mint { $key } を実行してください。
-cli-set-offer-mint-item = 引用する参考文献にはプロジェクトのキーが必要です。対象は{ $item }です。search --json で得た項目IDを ibis reference-set SET_FILE --id ID_JSON に渡してください。
-cli-set-offer-forget = 「{ $key }」を削除するには ibis reference-set SET_FILE --forget { $key } を実行してください。
-cli-check-cites-everything = \nocite{"{"}*{"}"} は文献リスト全体を引用します。キーを明示した引用だけを確認しました。
-cli-check-quote-not-found = 引用文が、引用した参考文献の本文にありません。
-cli-check-quote-on-other-page = 引用文は指定したページにはなく、{ $pages }にあります。
-cli-check-quote-page-unknown = 引用文は参考文献内にありますが、印刷ページ番号が不明なため、引用したページは確認できませんでした。
-cli-check-quote-unchecked = 引用した参考文献に、テキストを読み取れる添付ファイルがありません。
-cli-check-quote-without-locator = 引用文にページ番号などの引用箇所が指定されていません。
-cli-citation-language = 注：引用の言語は{ $language }です。
-cli-library-stale-note = （更新に失敗したため、最後に正常に読み込んだ結果を表示）
-cli-library-watch-note = （変更は自動で反映されません）
-cli-greeting = Ibis { $version } は参考文献を検索し、どこでも引用できます。
-
-    使い方：
-      ibis search lantern --file refs.bib       参考文献を検索
-      ibis cite vale2024lanterns --file refs.bib --style apa
-                                                引用を作成
-      ibis doctor --file refs.bib               ライブラリを確認
-
-    Ibis アプリをインストールしている場合は、--file を省略できます。
-    スクリプトやエージェントで使うには、任意のコマンドに --json を追加します。コマンド一覧：ibis --help
-
 # Settings and ibis agents share these app connections.
 settings-ai-apps = AIアプリ
 ai-apps-group = このコンピュータ上のアプリ
@@ -3508,11 +3058,6 @@ ai-add-lookup-unavailable = この参考文献をカタログで確認できま�
 ai-add-conflicting-title = カタログから、指定されたタイトルとは異なるタイトルが返されました。
 ai-add-receipt = { $app }が{ $reference }を追加しました
 ai-add-zotero-authorize = Zoteroへの追加を許可…
-ai-add-mcp-pending = Ibisでユーザが確認するのを待っています。
-ai-add-mcp-writing = 参考文献がライブラリに追加されたか確認しています。
-ai-add-mcp-added = Ibisが参考文献を追加しました。
-ai-add-mcp-rejected = 参考文献を追加せずにリクエストを終了しました。
-ai-add-mcp-removed = ユーザがIbisで追加した参考文献を削除しました。
 ai-apps-online = オンラインで照会
 ai-apps-attachments = ファイルのテキストを読み取る
 ai-apps-allow-once = 一度だけ許可
@@ -3531,13 +3076,6 @@ picker-assistant-output-more = { $app }が{ $title }と、ほか{ $count }件を
 picker-assistant-insert = 引用を確認
 picker-assistant-export = 書き出しファイルを保存…
 picker-assistant-export-done = 提案された書き出しファイルを保存しました。
-mcp-proposed-output = Ibisのピッカーで、ユーザが提案を確認するのを待っています。
-mcp-paused = AIアクセスは一時停止中です。Ibisの「設定」で再開してください。
-mcp-search-disabled = このアシスタントの検索と引用はオフになっています。
-cli-settings-key-unknown = Ibisには{ $key }という設定はなく、row_yearのような設定ヘルプに示されているキーを使用してください。
-cli-settings-value-invalid = { $key }に{ $value }は設定できません。true、false、nullなど、その設定で使用できる値を指定してください。
-mcp-error-paused = AIアクセスは一時停止中です。Ibisの「設定」で再開してください。
-mcp-error-search-disabled = このアシスタントの検索と引用はオフになっています。
 settings-library-include = ピッカーの検索対象に含める
 settings-library-include-line = Ibisを開いたときに、この保存済みのライブラリも検索します。
 
@@ -3556,23 +3094,6 @@ bib-change-moved = { $count ->
     }
 bib-change-outside = 項目の外にあるテキストが変更されます。
 bib-change-none = 変更はありません。
-cli-engine-stopped = Ibisのバックグラウンドエンジンは応答する前に停止しました。コマンドが完了しているか結果を確認してから、もう一度実行してください。
-cli-bib-clean = 問題は見つかりませんでした。
-cli-bib-needs = bib { $action }には{ $option }が必要です。参照：ibis bib --help
-cli-bib-pattern-invalid = --find に指定した正規表現は使用できません。( や [ や . を文字どおりに検索するには、直前にバックスラッシュを付けてください。
-cli-bib-preview = 書き込みは行われませんでした。この変更を書き込むには --yes を付けてもう一度実行してください。
-cli-bib-ask = この変更を{ $name }に書き込みますか？ [y/N]
-cli-bib-not-written = 書き込みは行われませんでした。
-cli-bib-applied = { $name }に書き込みました。取り消すには ibis bib undo { $name } { $undo } を実行してください。
-cli-bib-undone = ファイルを変更前の状態に戻しました。
-cli-bib-renamed = { $key }を{ $new }に変更します。
-cli-bib-renamed-cited = { $key }を{ $new }に変更します。{ $documents }で対応する引用を変更してください。
-cli-bib-kept = { $key }は @comment ブロック内のグループに含まれるため、そのまま保持します。
-cli-bib-duplicate = { $key }は省略します。同じ文献が{ $existing }としてすでにファイルにあります。
-cli-bib-missing = { $key }は引用されているものの、ファイルには項目がありません。
-cli-bib-skipped = { $name }の{ $line }行目の項目を読み込めないため、省略しました。
-cli-bib-damaged-at = { $line }行目の項目を読み込めないため、ファイルは変更されませんでした。ibis bib check ですべての問題を確認できます。修正してから、もう一度実行してください。
-
 ## The Obsidian plugin. `node scripts/gen.mjs` writes these into
 ## plugins/obsidian/main.js, each by its name after `obsidian-` in camel case,
 ## in every language. The plugin fills in each variable as it is, so no

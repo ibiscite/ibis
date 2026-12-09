@@ -187,24 +187,6 @@ cause-keys-not-moved = Better BibTeX aún no ha trasladado las claves de cita a 
 
 ## The command line’s own sentences about a refusal.
 
-cli-together-refused = { $output } no admite estas referencias juntas tal como las has pedido. Cítalas por separado para ver cuál falla.
-cli-loss-left-out = { $output } no puede mostrar { $what }{ $target }, por lo que se omitió.
-cli-loss-flattened = { $output } escribió { $what }{ $target } como texto sin formato.
-cli-writing-without-bibliography = ningún archivo .bib
-cli-loss-unknown = { $output } ha cambiado { $what }{ $target } de una forma que esta versión de Ibis no puede describir. Comprueba la cita.
-cli-loss-something = parte de la cita
-cli-doctor-about = Comprueba tus bibliotecas y ajustes sin conexión, sin escribir ni enviar nada
-cli-doctor-summary = Ibis { $version } · contrato { $contract } · { $methods } métodos del motor, { $outputs } formatos principales, { $styles } estilos de cita
-cli-spelling-match = (coincidencia ortográfica)
-cli-no-references = Ninguna biblioteca abierta contiene referencias. Añade referencias o abre otra biblioteca con --file o --zotero. Formatos admitidos: { -library-formats }. Para CSV, usa la plantilla de Ibis.
-cli-file-help = Abre un archivo en uno de estos formatos: { -library-formats }. También puedes abrir una carpeta de PDF ya registrados en Ibis. Repite la opción para abrir varias bibliotecas
-cli-folder-kept = { $folder }: se registraron { $kept ->
-        [one] 1 PDF
-        [many] { $kept } PDF
-       *[other] { $kept } PDF
-    } en ibis-references.bib ({ $unread } sin detalles legibles). Usa { $retry } para volver a intentarlo más tarde
-cli-folder-not-kept = Ibis aún no ha registrado los PDF de esta carpeta. Ejecuta primero ibis sources keep --file FOLDER.
-cli-file-unreadable = No se puede leer la biblioteca o su formato es incompatible. Formatos admitidos: { -library-formats }. Comprueba los permisos y el contenido del archivo.
 app-file-dialog-title = Elige una biblioteca
 app-file-dialog-formats = { -library-formats }
 
@@ -1434,98 +1416,9 @@ onboarding-card-close = Cerrar
 # Nothing in it changes the person's own library, settings or apps.
 demo-title = Demostración de Ibis
 demo-line = Prueba Ibis con referencias de muestra. La demostración no cambia tu biblioteca ni tus ajustes.
-demo-cite = Citar…
-demo-end = Finalizar demostración
-demo-present = Presentar
-demo-end-presentation = Finalizar presentación
-demo-presenter-notes = Notas del presentador
-demo-replay-scene = Reproducir escena
-demo-scene = Escena
-demo-previous-scene = Escena anterior
-demo-next-scene = Siguiente escena
-demo-library-copy = Copia de la biblioteca de demostración
-demo-choose-library-copy = Importar una copia de la biblioteca…
-demo-library-import-failed = Ibis no pudo hacer una copia de esta biblioteca para la demostración. Elige un archivo BibTeX o CSL-JSON exportado que contenga referencias.
-demo-word-unavailable = Instala Microsoft Word para abrir el documento de demostración editable.
-demo-markdown-unavailable = Instala Pandoc para obtener una vista previa de la demostración Markdown.
-demo-latex-unavailable = Instala latexmk y pdfLaTeX para compilar el capítulo de demostración.
-demo-external-failed = Ibis no pudo abrir el archivo generado por la demostración. Comprueba la herramienta seleccionada e inténtalo de nuevo.
-demo-open-word = Abrir en Word…
-demo-render-markdown = Mostrar vista previa de Markdown
-demo-compile-latex = Compilar PDF
-demo-tab-latex = chapter.tex
-demo-tab-markdown = notes.md
-demo-tab-word = Ensayo
-demo-tab-check = Revisar borrador
-demo-tab-share = Paquete de lectura
-demo-tab-ai = App de IA
-demo-cue-latex = Cita dos referencias juntas. Añade un número de página para mostrar cómo Ibis escribe los comandos de cita de LaTeX.
-demo-cue-markdown = Inserta una cita de Markdown y cambia de formato para mostrar la misma referencia en otro estilo.
-demo-cue-word = Abre el ensayo en Word, coloca el cursor después de la última palabra y luego usa el atajo de Ibis para insertar una cita editable.
-demo-cue-check = Revisa un borrador con una cita válida y una referencia que falta. Muestra cómo Ibis detecta el problema antes de enviar el borrador.
-demo-cue-share = Prepara un paquete que un colaborador pueda abrir en sus propias herramientas. Muestra la lista de lectura y los archivos de la biblioteca que la acompañan.
-demo-check-action = Comprobar citas
-demo-share-action = Vista previa del paquete de lectura
-demo-example-continue = Dar el siguiente paso
-demo-check-manuscript =
-    Empieza con esta referencia [@{ $known }].
-    Otra afirmación aún necesita una fuente [@{ $missing }].
-demo-share-manuscript = Lecturas para compartir [{ $citations }].
 # Present mode's slides: each scene opens on one, before the live window.
-demo-intro-title = Tu próxima cita, con un solo atajo
-demo-intro-line = Ibis busca en tu biblioteca y coloca la cita donde escribes. Es gratis, funciona sin conexión y no requiere una cuenta.
-demo-outro-title = Prueba Ibis
-demo-outro-line = Gratis, con Zotero o una biblioteca BibTeX. Descárgalo en ibiscite.org.
-demo-slide-latex = Un atajo para todos tus editores
-demo-slide-latex-line = Busca una referencia por autor, título o año. Añade una página e Ibis escribirá el comando de cita de LaTeX.
-demo-slide-markdown = Cualquier formato, guardado para cada app
-demo-slide-markdown-line = Usa la misma referencia como clave de Pandoc o como cita con formato. Pandoc la mostrará junto a su entrada bibliográfica.
-demo-slide-word = Citas editables en Word
-demo-slide-word-line = Ibis inserta un campo de cita que Word puede actualizar y la entrada bibliográfica correspondiente.
-demo-slide-check = Detecta si falta una fuente antes de enviar el borrador
-demo-slide-check-line = Ibis comprueba en tu Mac que las citas del borrador coincidan con tu biblioteca.
-demo-slide-share = Comparte lo que citas
-demo-slide-share-line = Una lista de lectura y los archivos de la biblioteca que un colaborador puede abrir en sus propias herramientas.
-demo-slide-ai = Tu app de IA consulta tu biblioteca
-demo-slide-ai-line = Con las herramientas MCP de Ibis, una app de IA busca, cita y verifica referencias de tu biblioteca.
-demo-cue-ai = Descubre cómo una app de IA puede encontrar, citar y verificar una referencia a través de Ibis.
 # Each tab's starting text; the citation goes in where the cursor is.
-demo-text-latex =
-    \section{"{"}Los orígenes de la informática{"}"}
-    La pregunta de si una máquina puede pensar se planteó primero como un juego de preguntas y respuestas~
-demo-text-markdown =
-    # Apuntes sobre la información
-    La información puede medirse en bits. Desde entonces, todas las redes se han basado en esta idea
-demo-text-word = Al decidir en condiciones de riesgo, las personas se guían por algo más que el valor esperado: una pérdida pesa más que una ganancia del mismo valor
-demo-tour-title = Recorrido
 # $value is how many steps are done and $count how many there are.
-demo-tour-progress = { $value } de { $count } completados
-demo-tour-done = Has probado lo esencial. Sigue explorando o empieza de nuevo.
-demo-reset = Empezar de nuevo
-demo-reset-line = Borra el documento y el recorrido.
-demo-step-cite = Citar una referencia
-demo-step-cite-hint = Abre Ibis en el documento, escribe turing y luego pulsa Retorno.
-demo-step-add = Citar dos referencias a la vez
-demo-step-add-hint = Añade una referencia con esta tecla. Elige otra y pulsa Retorno.
-demo-step-locator = Citar una página
-demo-step-locator-hint = Escribe la página después de una coma, como en “turing, 433”.
-demo-step-format = Cambiar el formato
-demo-step-format-hint = Elige otro formato. Ibis lo recuerda para esta pestaña.
-demo-step-peek = Mostrar la vista rápida de una referencia
-demo-step-peek-hint = Mira la referencia completa antes de citarla.
-demo-step-bibliography = Pegar una entrada bibliográfica
-demo-step-bibliography-hint = Pulsa esta tecla en lugar de Retorno.
-demo-step-commands = Abrir los comandos
-demo-step-commands-hint = Busca cualquier acción en una sola lista.
-demo-example = Ejemplo
-demo-example-line = Una conversación inventada: una app de IA solicita referencias a Ibis a través de sus herramientas MCP.
-demo-ai-ask = ¿Qué artículo presentó el Transformer? Cítalo en APA para mis notas.
-demo-ai-search = consulta «transformer attention» → 1 referencia: Attention Is All You Need (2017)
-demo-ai-cite = estilo APA → (Vaswani et al., 2017)
-demo-ai-answer = El Transformer se presentó en «Attention Is All You Need» (Vaswani et al., 2017). La cita procede de tu biblioteca y coincide con tus registros.
-demo-ai-check = ¿Es correcta la cita de Turing en mi borrador?
-demo-ai-verify = texto «(Turing, 1950)» → coincide con Computing Machinery and Intelligence, Mind 59
-demo-ai-verified = Sí. (Turing, 1950) coincide con «Computing Machinery and Intelligence» en tu biblioteca.
 setup-own-library = Usar tu propia biblioteca
 setup-own-library-help = Elige Zotero o un archivo de biblioteca para usar tus propias referencias
 setup-empty-line = Añade referencias o elige otra biblioteca.
@@ -2612,13 +2505,6 @@ palette-words-quit = salir cerrar terminar
 reason-strict-citation = El modo estricto requiere una cita completa sin pérdidas ni problemas de fuentes.
     .app = Comprueba las opciones de fuente y cita antes de volver a intentarlo.
 
-cli-strict-help = Rechazar citas con pérdidas, rechazos o problemas de fuente
-mcp-strict-help = Rechazar citas con pérdidas, elementos no admitidos o problemas con las fuentes.
-mcp-citation-hidden = Esta cita contiene caracteres ocultos y no se puede devolver sin cambios. Pide al usuario que corrija la fuente o elige otro formato.
-mcp-citation-source-failed = No se ha podido actualizar una fuente. La cita usa la última copia que se pudo leer. El comprobante indica cuándo se leyó correctamente por última vez.
-mcp-citation-source-warnings = Una de las fuentes citadas tiene avisos. El comprobante incluye el número de avisos.
-mcp-cite-description = Cita las referencias que devolvió la búsqueda, en orden y con localizadores opcionales. Usa el texto devuelto sin modificarlo e informa al usuario de los avisos, las pérdidas y las advertencias.
-
 # The desktop's bundled command. Never execute another program to check its version.
 command-install = Instalar el comando ibis
 command-install-button = Instalar
@@ -2653,8 +2539,6 @@ settings-details = Detalles…
 settings-shortcut-words = atajo teclado teclas combinación
 
 ## Citation diagnostics carried to clients before rendering.
-cli-ambiguous-suggestion = Esta clave es ambigua. Elige el identificador de un resultado de búsqueda y usa ibis show --id ID_JSON con las mismas bibliotecas.
-cli-ambiguous-search-keys = nota: Se han omitido { $count } resultados con claves de cita ambiguas. Busca con --json y usa el identificador del resultado.
 problem-empty-selection = No hay nada que citar.
 problem-too-many-items = Una cita puede contener como máximo { $count } referencias.
 problem-invalid-locator = Corrige la página o ubicación de esta referencia.
@@ -2755,57 +2639,6 @@ app-command-locator-conflict = Referencia { $number }: no se puede combinar un l
 app-command-bibliography-unsupported = Este estilo no admite las siguientes referencias: { $references }. Quítalas de la lista para continuar.
 
 ## MCP validation facts.
-mcp-error-arguments = los argumentos deben ser un objeto.
-mcp-error-query = La consulta debe ser breve. Escribe el apellido de un autor, palabras del título, un año o una clave de cita.
-mcp-error-search-filter = Indica un nombre o una clave para { $name }.
-mcp-error-shorthand = shorthand debe ser true o false.
-mcp-error-reference = ref debe ser una referencia de la búsqueda, como texto.
-mcp-error-items = items debe ser una lista de objetos, cada uno con una referencia devuelta por la búsqueda.
-mcp-error-app = for_app debe ser un identificador de paquete de macOS o el nombre de un ejecutable de Windows.
-mcp-error-keep-order = keep_order debe ser true o false.
-mcp-error-output-choice = Indica format o style.
-mcp-error-style = style debe ser el identificador del estilo, en texto.
-mcp-error-locale = locale debe ser una etiqueta de idioma en texto, como de-DE.
-mcp-error-key-locale = locale solo se aplica a los estilos. Cuando se usa una clave, el procesador de documentos determina el idioma.
-mcp-error-form = form debe tener uno de los valores del esquema de entrada de esta herramienta.
-mcp-error-records-or-items = Indica records o items. for_app requiere items.
-mcp-error-records-order = keep_order requiere items y no admite records.
-mcp-error-records = records debe ser una lista de objetos CSL-JSON, cada uno con un identificador y un tipo.
-mcp-error-manuscript-kind = kind debe ser Markdown, Quarto, LaTeX o Typst. Solo puede acompañar a text.
-mcp-error-quotation = quotation debe ser true o false.
-mcp-error-quotation-locator = Una cita textual necesita una página u otro localizador. Pregúntale a la persona en qué parte de la fuente aparece y envía ese lugar como locator.
-mcp-error-manuscript-path = Envía el manuscrito como texto con su tipo o como la ruta absoluta de un archivo guardado.
-mcp-error-bib-path = Envía la ruta absoluta de un archivo .bib guardado.
-mcp-error-set = set debe ser una lista de objetos CSL-JSON con los registros del conjunto de referencias.
-mcp-error-item = Cada elemento debe ser un objeto con una referencia devuelta por la búsqueda.
-mcp-error-locator = No se pudo leer el localizador. Escríbelo como “p. 12”, “ch. 3” o “12-14”.
-mcp-error-omit-author = omit_author debe ser true o false.
-mcp-error-empty-output = El formato no ha generado texto para estos elementos. Prueba con otra forma de cita, formato o estilo.
-mcp-error-limit = el límite debe ser un número entero, 1 o más. Se devuelven como máximo { $limit } resultados.
-mcp-error-unknown-argument = { $tool } no admite el argumento «{ $name }». Argumentos admitidos: { $names }.
-mcp-error-format = el formato debe ser uno de: { $formats }.
-mcp-error-text = { $name } debe ser texto.
-mcp-error-affix = { $name } tiene más de 1000 caracteres. Mantenlo en unas pocas palabras.
-mcp-error-quotation-lost = El elemento { $number } es una cita textual y este formato o estilo no admite su localizador. Elige uno que muestre los números de página.
-mcp-error-number-minimum = { $name } debe ser un número entero, 0 o más.
-mcp-error-stale-reference = Esta referencia ha cambiado desde la búsqueda. Vuelve a buscar y comprueba que sea la referencia que querías.
-mcp-error-attachment-text = El usuario no ha permitido que las apps de IA lean el texto de los adjuntos de esta biblioteca. Avísale de que puede conceder el permiso para esta biblioteca en los ajustes de Ibis.
-mcp-error-no-library = Ninguna biblioteca está abierta. Solicita al usuario que elija una biblioteca en Ibis o que inicie `ibis mcp` con --file o --zotero y luego inicia una nueva sesión.
-mcp-error-writes = { reason-ai-adding-disabled }
-mcp-error-strict = { mcp-strict-help }
-mcp-error-hidden-citation = { mcp-citation-hidden }
-mcp-item-error = Elemento { $number }: { $reason }
-mcp-item-name = Elemento { $number }
-mcp-output-name = Este formato
-mcp-tool-error = error: { $code }. { $reason }
-mcp-error-busy = Ibis está ocupado. Vuelve a intentar la llamada en un momento.
-
-cli-key-suggestions = ¿Querías decir { $keys }?
-cli-key-not-found = ninguna referencia tiene la clave '{ $key }'{ $choices }
-    Prueba: { $command }{ $route }
-
-mcp-startup-failed = No se pudo abrir la biblioteca al iniciar la sesión. { $error } Resuelve el problema e inicia una sesión nueva de MCP.
-
 app-bibliography-unavailable = No se pudo preparar la bibliografía. Inténtalo de nuevo.
 app-bibliography-not-saved = No se pudo guardar la bibliografía. Inténtalo de nuevo.
 app-bibliography-name-taken = Ya existe un archivo con ese nombre. Elige otro nombre.
@@ -2823,81 +2656,11 @@ app-settings-error-key-format = Elige un formato de clave para LaTeX, Markdown y
 app-project-error-context-unavailable = No se pudo leer la bibliografía y el estilo de cita del documento. Inténtalo de nuevo.
 app-project-error-invalid-context = Indica una bibliografía y un estilo CSL como valores simples en el documento.
 app-project-error-ambiguous-context = Más de un proyecto tiene esta bibliografía y este estilo de cita. Elige el proyecto por su nombre.
-mcp-error-citation-format = Este formato exporta registros o marcadores de Zotero. Elige un formato de cita.
-
 app-failure-open-settings-file = No se pudo abrir el archivo de ajustes. Inténtalo de nuevo.
 
 ## Command-line requests, diagnostics and reports.
 
-cli-keys-unreadable = no se pudo leer la lista de claves. Proporciona texto UTF-8 con una clave por línea.
-cli-keys-too-large = la lista de claves supera 1 MiB. Envía menos claves a la vez.
-cli-keys-not-utf8 = la lista de claves debe ser texto UTF-8, con una clave por línea.
-cli-keys-empty = la lista de claves está vacía. Indica al menos una clave de cita.
-cli-key-file-unavailable = el archivo de claves no está disponible, no se puede leer o no es un archivo normal. Comprueba la ruta o usa - para leer de stdin.
-cli-key-file-unopened = no se pudo abrir el archivo de claves. Comprueba la ruta y los permisos.
-cli-key-file-not-regular = --keys-from necesita un archivo normal o - para stdin.
-cli-key-file-timeout = se ha agotado el tiempo de espera al leer el archivo de claves. Inténtalo de nuevo.
-cli-toggle-unprepared = no se pudo preparar el cambio de estado. Comprueba que se pueda escribir en la carpeta temporal y vuelve a intentarlo.
-cli-app-libraries-unavailable = --app-libraries no está disponible aquí. Indica qué bibliotecas quieres leer.
-cli-records-with-libraries = --records cita solo los registros en stdin. Omite las opciones de la biblioteca.
-cli-search-words-needed = indica algunas palabras para buscar: un autor, palabras del título, un año o una clave de cita.
-cli-search-words-too-long = el texto de búsqueda es demasiado largo. Usa menos palabras.
-cli-id-not-found = ninguna biblioteca abierta contiene la referencia indicada por --id.
-cli-attachment-not-found = ninguna biblioteca abierta contiene ese adjunto, o su referencia ha cambiado. Ejecuta ibis attachments de nuevo para obtener el ID.
-cli-find-in-words = indica las palabras que quieres buscar, hasta 200 caracteres.
-cli-records-too-large = los registros en stdin ocupan más de 1 MiB. Envía menos registros a la vez.
-cli-bibliography-needs-style = --bibliography necesita un estilo. Indícalo con --style o elige un estilo con --format.
-cli-project-too-many-keys = se pueden comprobar como máximo 1000 claves a la vez.
-cli-styles-limit = --limit debe estar entre 1 y 20000.
-cli-request-help = stdin debe contener un objeto JSON de tipo CitationRequest. Consulta ibis schema cite
-cli-request-app-output = Omite el formato en la solicitud JSON si lo eliges con --for-app.
-cli-records-help = stdin debe contener una matriz JSON de registros CSL-JSON. Consulta ibis schema records
-cli-id-help = --id debe ser el identificador de una referencia, es decir, el JSON que imprime ibis search --json.
-cli-key-option-owner = --{ $flag } debe seguir la clave a la que pertenece.
-cli-key-option-repeated = --{ $flag } aparece dos veces para «{ $key }».
-cli-locator-unreadable = Ibis no reconoce el localizador --locator “{ $locator }”. Escríbelo como “p. 12”, “ch. 3” o “12-14”.
-cli-method-unknown = no existe el método «{ $method }». Elige uno de los siguientes: { $names }
-cli-style-unknown = no existe el estilo “{ $style }”. Enumera los estilos con ibis styles
-cli-locale-unknown = no existe el idioma “{ $locale }”. Enumera los idiomas con ibis styles --locales
-cli-params-help = --params debe contener los parámetros JSON de { $method }. Consulta ibis schema { $method }
-cli-source-findings = nota: hay avisos de la biblioteca o la actualización ha fallado. Consulta ibis libraries{ $libraries }{ $json }
-cli-keys-waiting = esperando claves de cita, una por línea. Pulsa Ctrl+D para terminar.
-cli-search-keyless =
-    { $plural ->
-        [one] nota: { $count } resultado sin clave de cita. Consulta ibis search { $query }{ $libraries } --json
-       *[other] nota: { $count } resultados sin clave de cita. Consulta ibis search { $query }{ $libraries } --json
-    }
-cli-search-more =
-    { $plural ->
-        [one] nota: se muestra la primera coincidencia ({ $count }). Para ver más, usa --limit { $next }
-       *[other] nota: se muestran las primeras { $count } coincidencias. Para ver más, usa --limit { $next }
-    }
-cli-search-narrow = nota: se muestran las primeras { $count } coincidencias. Usa términos de búsqueda más específicos
-cli-file-name-invalid = no se puede abrir { $path }: el nombre contiene texto no válido. Cámbiale el nombre.
 -cli-name-library = indica una biblioteca con --file PATH, --zotero o --zotero-group ID
-cli-app-settings-timeout = se ha agotado el tiempo de espera al leer los ajustes de Ibis. Inténtalo de nuevo o { -cli-name-library }.
-cli-chosen-library-unopened = no se puede abrir la biblioteca elegida en { $app }: { $reason } Elígela de nuevo allí, o { -cli-name-library }.
-cli-app-settings-missing = no has indicado ninguna biblioteca y no hay ajustes de Ibis aquí. Para continuar, { -cli-name-library }.
-cli-app-formats-unreadable = no se pueden leer los formatos elegidos en { $app }: { $reason }. Abre { $app } para reparar sus ajustes.
-cli-app-libraries-unreadable = no se pueden leer las bibliotecas elegidas en { $app }: { $reason }. { $fix }, o { -cli-name-library }.
-cli-app-library-unchosen = aún no se ha elegido una biblioteca en { $app }. Elige una en la app o { -cli-name-library }.
-cli-app-library-relative = la ruta de la biblioteca elegida en { $app } no es absoluta. Vuelve a elegir la biblioteca en la app o { -cli-name-library }.
-cli-app-settings-changed = los ajustes de la app han cambiado mientras se guardaban. Inténtalo de nuevo
-cli-app-settings-permission = este programa no puede leer el archivo de ajustes de la app. Dale permiso o ejecútalo fuera del entorno aislado
-cli-app-settings-file-missing = falta el archivo de ajustes de la app
-cli-app-settings-unreadable = no se pudo leer el archivo de ajustes de la app
-cli-app-settings-invalid = el archivo de ajustes de la app no es válido
-cli-app-settings-backup-unused = { $reason }. Ibis no usa la copia de seguridad en este caso
-cli-app-settings-update = Actualiza este comando ibis para que coincida con { $app }
-cli-app-settings-repair = Abre { $app } para reparar sus ajustes.
-cli-app-settings-zotero-invalid = el archivo de ajustes de la app no es válido (entrada { $position } de la biblioteca de Zotero)
-cli-app-settings-newer = una versión más reciente de Ibis guardó los ajustes (formato { $version })
-cli-settings-no-folder = este equipo no tiene una carpeta para los ajustes de las apps porque no está definida la variable HOME o APPDATA.
-cli-settings-action-needed = elige exportar o importar. Consulta ibis settings --help
-cli-settings-backup-needed = indica el archivo de copia de seguridad que quieres restaurar.
-cli-settings-folder-timeout = se ha agotado el tiempo de espera al acceder a la carpeta de ajustes. Inténtalo de nuevo.
-cli-settings-exported = Se ha guardado una copia de seguridad de los ajustes de { $app } en { $name }.
-    Los permisos de pegado y la posición de las ventanas se conservan en este equipo.
 settings-backup-no-settings = todavía no hay ajustes en este equipo. Abre Ibis y elige los tuyos.
 settings-backup-current-newer = { $reason }. Actualiza Ibis antes de volver a intentarlo.
 settings-backup-current-repair = { $reason }. Abre Ibis para repararlos.
@@ -2925,231 +2688,10 @@ settings-error-newer = settings.json fue escrito por una versión más nueva de 
 settings-error-backup-newer = settings.json.bak fue escrito por una versión más nueva de Ibis
 settings-error-backup-invalid = settings.json.bak no es válido
 settings-error-backup-unreadable = settings.json.bak no se pudo leer
-cli-settings-backup-made = una copia de seguridad realizada en { $system } por Ibis { $version }
-cli-settings-unchanged = { $app } ya tiene los ajustes de { $backup }. No se ha cambiado nada.
-cli-settings-would-restore = Restaurar { $backup } cambiaría los ajustes de { $app }:
-cli-settings-restored = Se ha restaurado { $backup } en { $app }:
-cli-settings-library-not-found = Nota: el archivo de bibliografía de la copia de seguridad no está en este equipo. Ibis conserva la ruta y lo encontrará cuando esté disponible.
-cli-settings-shortcut-kept = Nota: la copia de seguridad no incluye un atajo de apertura para este sistema. Se conserva el de este equipo.
-cli-settings-repairs-settings = Nota: el archivo de ajustes de este equipo no existe o está dañado. Al restaurar, Ibis vuelve a escribir el archivo y conserva una copia del archivo dañado si lo hay.
-cli-settings-dry-run = No se ha cambiado nada. Vuelve a ejecutar el comando sin --dry-run para restaurar los ajustes.
-cli-settings-replaced-backup = Los ajustes reemplazados se mantienen como settings.json.bak.
-cli-settings-restored-next = Los permisos de pegado y la posición de las ventanas se mantienen como estaban.
-    Ibis usará los ajustes restaurados la próxima vez que se abra. Si está abierto, sal de Ibis y vuelve a abrirlo.
-cli-writing-style-unavailable = Ese estilo de cita no está disponible. Enumera los estilos con ibis styles
-cli-writing-output-unavailable = Ese formato no está disponible. Enumera los formatos con ibis outputs
-cli-writing-bibliography-needed = Elige una bibliografía BibTeX o BibLaTeX con un nombre de archivo .bib.
-cli-writing-folder-unavailable = La carpeta actual no está disponible. Indica la ruta completa de la bibliografía.
-cli-writing-action-needed = Elige si quieres mostrar la lista, crear, renombrar, actualizar o eliminar un proyecto.
-cli-writings-empty = Aún no hay proyectos. Crea uno con ibis projects create NAME --format pandoc
-cli-writing-format-needed = Elige --format o --style.
-cli-writing-citation-unavailable = La cita del proyecto no está disponible.
-cli-writing-saved =
-    { $action ->
-        [create] Se ha creado el proyecto { $name }.
-        [rename] Se ha cambiado el nombre del proyecto a { $name }.
-        [remove] Se ha eliminado el proyecto { $name }. Se ha conservado su archivo de bibliografía.
-       *[update] Se ha actualizado el proyecto { $name }.
-    }
-cli-no-library = Ninguna biblioteca está abierta. Añade --file <biblioteca> o --zotero.
-cli-search-no-match-terminal = No hay referencias coincidentes. Prueba una consulta más corta.
-cli-search-no-match = No se encontraron referencias.
-cli-libraries-empty = No hay bibliotecas cargadas. Abre una con --file <biblioteca>.
-cli-styles-no-match = Ningún estilo coincide con esas palabras.
-cli-share-written =
-    { $count ->
-        [one] Se ha guardado 1 archivo ({ $size }) en { $path }.
-        [many] Se han guardado { $count } archivos ({ $size }) en { $path }.
-       *[other] Se han guardado { $count } archivos ({ $size }) en { $path }.
-    }
-cli-share-preview =
-    { $count ->
-        [one] 1 archivo, { $size }. Añade --to PATH para escribir el paquete.
-        [many] { $count } archivos, { $size }. Añade --to PATH para escribir el paquete.
-       *[other] { $count } archivos, { $size }. Añade --to PATH para escribir el paquete.
-    }
-cli-share-not-in-list = el estilo de la lista de lectura no admite estas referencias y se han omitido: { $keys }
-cli-share-not-in-bibtex = References.bib omite las referencias que no tienen una clave de cita válida: { $keys }
-cli-share-not-in-ris = RIS no pudo exportar de forma segura estas entradas: { $keys }
-cli-share-not-in-set = El conjunto de referencias omite estas entradas: { $keys }
-cli-share-not-in-csv = El CSV omite estas entradas, que necesitan un tipo y un título: { $keys }
-cli-share-without-pdf = no se ha podido añadir ningún PDF de la carpeta de biblioteca para estas referencias: { $keys }
-cli-export-bib-written =
-    { $count ->
-        [one] Se ha guardado 1 entrada en { $path }.
-        [many] Se han guardado { $count } entradas en { $path }.
-       *[other] Se han guardado { $count } entradas en { $path }.
-    }
-cli-export-bib-unchanged = { $path } ya está actualizado.
-cli-export-bib-left-out = referencias omitidas porque no tienen clave de cita válida o comparten su clave: { $keys }
-cli-outline-none = Esta referencia no tiene archivos adjuntos.
-cli-outline-pages = texto, { $count } páginas
-cli-outline-printed-pages = texto, { $count } páginas con números de página impresos
-cli-outline-text = texto, número de páginas desconocido
-cli-outline-not-indexed = sin texto: Zotero no lo ha indexado
-cli-outline-no-file = sin texto: el adjunto es un enlace y no tiene archivo
-cli-outline-too-large = sin texto: el archivo supera el tamaño que admite Ibis
-cli-outline-not-yet = sin texto: Ibis no puede leer este archivo todavía
-cli-outline-missing = sin texto: no hay ningún archivo en la ruta indicada en la biblioteca
-cli-outline-not-local = sin texto: el adjunto no es un archivo local normal. Puede ser un enlace o un archivo disponible solo en línea
-cli-outline-not-pdf = sin texto: el archivo no es un PDF
-cli-outline-damaged = sin texto: el PDF está dañado
-cli-outline-timed-out = sin texto: la lectura del PDF alcanzó su límite de tiempo
-cli-read-page = [página del archivo { $page }]
-cli-read-printed-page = [página del PDF { $page }, número impreso { $label }]
-cli-read-more = Más texto: { $command }
-cli-find-in-none = Ningún pasaje contiene esas palabras.
-cli-find-in-more = Se muestran los primeros { $count } pasajes. Añade palabras para acotar la búsqueda.
 quote-found-printed-page = El fragmento está en la página { $page } del PDF, con el número impreso { $label }.
 quote-found-unknown-page = El fragmento está en la página { $page } del PDF. Comprueba el número impreso antes de citar.
 quote-found-supplied-page = El fragmento está en la página { $page } del PDF. Ibis desconoce el número impreso y cita el que has indicado: { $label }.
 quote-found-across-pages = El fragmento abarca las páginas { $page } y { $next } del PDF, con los números impresos { $label }.
-cli-entry-no-original = La entrada BibTeX original no está aquí. Solo se conserva en bibliotecas .bib. Las de Zotero, CSL-JSON, RIS y CSV no guardan el original. Para generar una entrada a partir de sus campos, ejecuta ibis cite KEY --format bibtex o expórtala desde tu gestor de referencias en la variante de BibTeX de tu proyecto, conservando la clave de cita.
-cli-entry-changed = El archivo de la biblioteca cambió o no se pudo leer. Vuelve a cargarlo y vuelve a intentarlo.
-cli-entry-repeated = La clave se repite en el archivo de biblioteca. Ibis no puede determinar qué entrada devolver.
-cli-entry-dependency = Esta entrada depende de una referencia cruzada, xdata o @string que no se puede copiar junto con ella. Expórtala desde tu gestor de referencias y conserva la clave de cita.
-cli-library-refresh-failed = nota: no se ha podido actualizar la biblioteca. Se muestran los datos de la última lectura correcta
-cli-library-not-watched = nota: los cambios no se detectan automáticamente
-cli-warning-unknown-field = se omitió un campo no reconocido. Ibis mantuvo la referencia
-cli-warning-unknown-type = Ibis ha omitido la entrada porque no admite su tipo
-cli-warning-duplicate-key = varias entradas usan esta clave o identificador e Ibis las ha omitido todas
-cli-warning-syntax-entry = Ibis no ha podido leer la entrada y la ha omitido
-cli-warning-entry-too-large = la entrada supera el tamaño que Ibis puede leer y se ha omitido
-cli-warning-library-incomplete = Ibis no pudo leer la biblioteca en su totalidad. Algunas referencias pueden faltar
-cli-warning-attachment-skipped = Ibis ha omitido un enlace de adjunto no válido
-cli-warning-syntax = no se pudo leer una entrada, por lo que Ibis la omite
-cli-warning-field = un campo no se pudo convertir completamente. Revisa esta entrada
-cli-warning-work-limit = la biblioteca es demasiado grande para leerla completa
-cli-warning-invalid-attachment = el enlace de un adjunto no es válido
-cli-warning-pdfs-not-kept = la carpeta contiene PDF que Ibis aún no ha registrado. Ejecuta ibis sources keep --file FOLDER
-cli-warning-cloud-directory = la biblioteca está en una carpeta sincronizada con la nube. Los cambios pueden tardar en aparecer
-cli-warning-keys-unavailable = no se pudieron leer las claves de Better BibTeX. Los elementos sin un campo de clave de cita en Zotero se quedan sin clave
-cli-warning-unknown = hay datos de la biblioteca que debes revisar
-cli-output-disk-full = no se pudo guardar el resultado porque el disco está lleno. Libera espacio y vuelve a intentarlo.
-cli-output-unwritten = no se pudo escribir el resultado. Comprueba el destino y vuelve a intentarlo.
-cli-file-busy = el archivo se está guardando o no se puede leer en este momento. Vuelve a intentarlo en un momento.
-cli-file-too-large = se ha superado el tamaño que admite Ibis o hay demasiados archivos abiertos a la vez. Divide la biblioteca o abre menos archivos.
-cli-file-missing = no hay ningún archivo en esa ruta. Comprueba cómo se escribe o indica la ruta completa.
-cli-file-is-folder = es una carpeta. Indica el archivo de biblioteca que contiene.
-cli-file-permission = este programa no puede leer el archivo. Comprueba sus permisos o ejecuta el programa fuera del entorno aislado.
-cli-zotero-unavailable = no se pudo encontrar o leer una biblioteca local de Zotero. Comprueba que Zotero esté instalado y que lo hayas abierto al menos una vez, o usa --file.
-cli-zotero-damaged = no se pudieron leer los datos. Abre Zotero una vez para que pueda reparar su base de datos.
-cli-zotero-newer = los datos se han guardado con una versión más reciente de Zotero. Actualiza Ibis.
-cli-zotero-too-large = supera el tamaño que Ibis puede leer de una vez.
-cli-key-empty = una clave de cita no puede estar vacía.
-cli-search-partial = Ninguna referencia coincide con todas las palabras. Coincidencias más cercanas:
-    { $rows }
-cli-styles-showing = Se muestran { $shown } de { $total } estilos. Acota la búsqueda con ibis styles WORDS
-cli-project-unreadable = No se pudo leer { $name }: { $reason }.
-cli-project-appended = Se han añadido { $count } entradas a { $name }. Código para deshacer el cambio: { $undo }
-cli-project-undone = Se ha restaurado { $name } al estado anterior a la incorporación de las entradas.
-cli-project-damaged = No se pudo leer todo { $name }: comprueba la línea { $lines }.
-cli-warning-text-kept = { $subject } no se pudo convertir completamente. Ibis utiliza el texto tal como está escrito.
-cli-warning-date = No se pudo convertir { $subject } por completo. Ibis ha conservado la referencia. Comprueba la fecha antes de citarla
-cli-warning-link = Ibis ha omitido { $subject } porque el enlace es privado o no es una dirección web
-cli-warning-names = No se pudo leer { $subject } por completo. Ibis usa los nombres que ha podido leer.
-cli-warning-fields-kept = No se pudo convertir { $subject } por completo. Ibis ha conservado la referencia con los campos que ha podido leer.
-cli-warning-syntax-field = Ibis no ha podido leer { $subject } y ha omitido la entrada
-cli-warning-duplicate-key-named = varias entradas usan «{ $key }» como clave o identificador e Ibis las ha omitido todas
-cli-search-stale-at = nota: no se ha podido actualizar { $name }. Se muestran los resultados de { $time }
-cli-search-stale = nota: no se ha podido actualizar { $name }. Se muestran los datos de la última lectura correcta
-cli-file-unopened = no se puede abrir { $path }: { $reason }
-cli-zotero-unreadable-profiles = no se pudo leer la biblioteca de Zotero: { $reason } Perfiles: { $profiles }.
-cli-zotero-unreadable = no se pudo leer la biblioteca de Zotero: { $reason }
-cli-key-duplicate = la clave de cita '{ $key }' es utilizada por más de una entrada { $at }, por lo que Ibis las omite todas. Da a cada entrada su propia clave.
-cli-key-damaged = no se pudo leer la entrada «{ $key }»{ $at } y se ha omitido{ $reason }. Corrígela en tu biblioteca.
-cli-key-library-incomplete = no se puede encontrar '{ $key }': { $reason }
-cli-key-ambiguous = varias referencias usan la clave de cita «{ $key }». Asigna una clave distinta a cada referencia en tu biblioteca.
-cli-key-ambiguous-libraries = distintas referencias usan la clave de cita «{ $key }» en estas bibliotecas: { $libraries }. Abre solo la biblioteca de la que quieras citar.
-cli-key-without-library = no se puede buscar '{ $key }': no hay ninguna biblioteca abierta. Añade --file <biblioteca> o --zotero.
-cli-key-not-found-search = ninguna referencia tiene la clave “{ $key }”. Busca la clave correcta con ibis search <words>
-cli-key-too-long = la clave de cita '{ $key }…' es demasiado larga.
-cli-project-unavailable = el archivo no está en esa ubicación o aún no se ha descargado en este equipo
-cli-project-not-file = no es un archivo
-cli-project-too-large = el archivo tiene más de 64 MiB
-cli-project-not-utf8 = el archivo no es texto UTF-8
-cli-project-changing = el archivo todavía está cambiando
-cli-project-not-bibtex = una bibliografía debe ser un archivo BibTeX o BibLaTeX
-cli-project-fields-differ = esta entrada difiere de la que figura en la biblioteca
-cli-project-case-differs = una clave solo se distingue por el uso de mayúsculas y minúsculas
-cli-project-alias = es el alias de otra entrada
-cli-project-helper = pertenece a una entrada @xdata, que no se puede citar
-cli-project-commented = figura dentro de un bloque @comment que algunas herramientas siguen leyendo
-cli-project-key-doubt = Puede que la clave corresponda a otra referencia (línea { $line }): { $reason }
-cli-destination-paste = nota: Ibis pega la cita en { $name }.
-cli-destination-unsupported = nota: Ibis copia la cita porque todavía no puede pegarla en este sistema.
-cli-destination-terminal = nota: Ibis copia la cita para { $name }, que al pegar interpreta el texto como si lo hubieras escrito.
-cli-destination-remote = nota: Ibis copia la cita para { $name }, que envía las pulsaciones de teclas a otro sistema.
-cli-destination-shortcut = nota: Ibis copia la cita para { $name }, cuyo atajo de pegado tiene otra función.
-cli-destination-copy = nota: Ibis copia la cita para { $name }.
-cli-doctor-all-good = Todo está bien.
-cli-doctor-one-finding = 1 problema que revisar.
-cli-doctor-findings = { $count } problemas que revisar.
-cli-doctor-last-read = Última lectura correcta: { $age }.
-cli-doctor-check-failed = La verificación falló.
-cli-search-shorthand = Citado con: { $cited }. Buscado: { $words }
-cli-project-key-in = En { $name } (línea { $line })
-cli-project-key-missing = Falta en { $name }
-cli-project-key-unchecked = No se pudo comprobar { $name }
-cli-project-key-repeated = La clave aparece más de una vez (líneas { $lines })
-cli-check-summary = Citas leídas: { $citations }. Claves: { $keys }. Problemas: { $problems }.
-cli-check-markers-pandoc = Lee marcadores de cita de Pandoc, como [@key, p. 12].
-cli-check-markers-latex = Lee comandos de cita de LaTeX como \cite.
-cli-check-markers-typst = Lee marcadores de cita de Typst, como @key.
-cli-check-incomplete = No se ha podido leer parte del manuscrito. La comprobación no se ha superado.
-cli-check-document-unreadable = No se pudo leer el manuscrito: { $reason }.
-cli-check-set-unreadable = No se pudo leer el conjunto de referencias: { $reason }.
-cli-check-file-missing = no hay ningún archivo en esa ruta
-cli-check-file-not-local = no es un archivo normal en este equipo
-cli-check-file-timed-out = se agotó el tiempo de espera al leer el archivo
-cli-check-file-unsupported = Ibis lee manuscritos de Markdown, Quarto, R Markdown, LaTeX, Typst, Word y OpenDocument, así como conjuntos de referencias en CSL-JSON
-cli-check-file-too-large = el archivo es demasiado grande para leerlo
-cli-check-file-not-text = el archivo no es texto UTF-8
-cli-check-file-damaged = el archivo no es válido para el tipo indicado
-cli-check-file-unavailable = no se pudo iniciar el lector de documentos
-cli-check-unclosed = Una cita empieza aquí y queda sin cerrar. No se ha leído el resto del párrafo
-cli-check-without-key = Una parte de la cita no tiene clave.
-cli-check-two-keys = Hay dos claves sin punto y coma entre ellas.
-cli-check-locator = El contenido de las llaves no es un localizador.
-cli-check-scan = El marcador de Zotero Scan tiene un identificador de elemento o un afijo no válido
-cli-check-too-long = La lectura se ha detenido aquí porque el texto es demasiado largo o complejo para leerlo entero
-cli-check-missing = Ninguna biblioteca abierta tiene esta clave.
-cli-check-ambiguous = Varias referencias coinciden con esta clave.
-cli-check-duplicate = Tu biblioteca contiene esta clave dos veces. Ibis omite las dos entradas.
-cli-check-damaged = No se pudo leer la entrada de tu biblioteca.
-cli-check-cut-short = Una biblioteca supera el tamaño que Ibis puede leer íntegramente. Es posible que la clave esté en la parte que no se ha leído
-cli-check-invalid = No hay ninguna clave que Ibis pueda buscar
-cli-check-not-in-set = El conjunto de referencias no contiene ningún registro para esta clave.
-cli-check-changed = El registro ha cambiado desde que se guardó el conjunto de referencias.
-cli-check-twice-in-set = El conjunto de referencias contiene esta clave dos veces.
-cli-check-uncompared = No se pudo comparar el registro con el conjunto de referencias.
-cli-check-renamed = Clave antigua: la biblioteca ahora identifica esta referencia con { $current }
-cli-set-saved = Se ha guardado { $key } en el conjunto de referencias.
-cli-set-forgotten = Se ha eliminado { $key } del conjunto de referencias.
-cli-set-key-changed = Revisa la clave de proyecto { $key }. Quítala del conjunto antes de volver a guardar la referencia.
-cli-set-offer-mint = Añade { $key } al conjunto con ibis reference-set SET_FILE --mint { $key }.
-cli-set-offer-mint-item = Una referencia citada necesita una clave de proyecto. Su referencia es { $item }. Pasa el ID del elemento que devuelve search --json a ibis reference-set SET_FILE --id ID_JSON.
-cli-set-offer-forget = Quita { $key } con ibis reference-set SET_FILE --forget { $key }.
-cli-check-cites-everything = \nocite{"{"}*{"}"} cita toda la bibliografía. Solo se verificaron las claves citadas por nombre.
-cli-check-quote-not-found = El fragmento no aparece en el texto de la referencia citada
-cli-check-quote-on-other-page = El fragmento aparece en { $pages } en lugar de la página citada
-cli-check-quote-page-unknown = El fragmento figura en la referencia, pero no se ha podido comprobar la página citada porque Ibis desconoce los números impresos.
-cli-check-quote-unchecked = La referencia citada no tiene ningún archivo adjunto cuyo texto pueda leerse.
-cli-check-quote-without-locator = La cita textual no indica una página ni otro localizador
-cli-citation-language = nota: la cita se ha generado en { $language }.
-cli-library-stale-note = (se muestra la última lectura correcta porque no se ha podido actualizar)
-cli-library-watch-note = (los cambios no se detectan automáticamente)
-cli-greeting = Ibis { $version } encuentra referencias y las cita en cualquier lugar.
-
-    Pruébalo:
-      ibis search lantern --file refs.bib  buscar una referencia
-      ibis cite vale2024lanterns --file refs.bib --style apa
-                                                crear una cita
-      ibis doctor --file refs.bib          comprobar una biblioteca
-
-    Con la app Ibis instalada puedes omitir --file.
-    Añade --json a cualquier comando para scripts y agentes. Todos los comandos: ibis --help
-
 # Settings and ibis agents share these app connections.
 settings-ai-apps = Apps de IA
 ai-apps-group = Apps en este equipo
@@ -3591,11 +3133,6 @@ ai-add-lookup-unavailable = Ibis no pudo verificar esta referencia con el catál
 ai-add-conflicting-title = El título del catálogo no coincide con el que se ha indicado.
 ai-add-receipt = { $app } ha añadido { $reference }
 ai-add-zotero-authorize = Autorizar la incorporación de referencias a Zotero…
-ai-add-mcp-pending = Esperando que el usuario confirme en Ibis.
-ai-add-mcp-writing = Ibis está comprobando si la referencia se ha añadido a la biblioteca.
-ai-add-mcp-added = Ibis añadió la referencia.
-ai-add-mcp-rejected = Se ha cerrado la solicitud sin añadir la referencia.
-ai-add-mcp-removed = El usuario ha quitado la referencia propuesta en Ibis.
 ai-apps-online = Buscar en línea
 ai-apps-attachments = Leer el texto de los adjuntos
 ai-apps-allow-once = Permitir una vez
@@ -3614,13 +3151,6 @@ picker-assistant-output-more = { $app } propuso { $title } y { $count } más.
 picker-assistant-insert = Revisar cita
 picker-assistant-export = Guardar exportación…
 picker-assistant-export-done = Se guardó la exportación propuesta.
-mcp-proposed-output = La propuesta está pendiente de revisión en el selector de Ibis.
-mcp-paused = El acceso de las apps de IA está en pausa. Reanúdalo en los ajustes de Ibis.
-mcp-search-disabled = Este asistente no tiene permiso para buscar y citar.
-cli-settings-key-unknown = No hay ningún ajuste en Ibis con la clave { $key }. Usa la que aparece en la ayuda del ajuste, por ejemplo, row_year.
-cli-settings-value-invalid = No se puede asignar { $value } a { $key }. Usa un valor admitido por el ajuste, como true, false o null.
-mcp-error-paused = El acceso de las apps de IA está en pausa. Reanúdalo en los ajustes de Ibis.
-mcp-error-search-disabled = Este asistente no tiene permiso para buscar y citar.
 settings-library-include = Incluir en la búsqueda del selector
 settings-library-include-line = Busca en esta biblioteca guardada al abrir Ibis.
 
@@ -3647,23 +3177,6 @@ bib-change-moved = { $count ->
     }
 bib-change-outside = Se modifica el texto que queda fuera de las entradas.
 bib-change-none = Sin cambios.
-cli-engine-stopped = El motor de Ibis se ha detenido antes de responder. Es posible que el comando haya terminado. Comprueba el resultado antes de ejecutarlo de nuevo.
-cli-bib-clean = No se encontraron problemas.
-cli-bib-needs = bib { $action } requiere { $option }. Consulta ibis bib --help
-cli-bib-pattern-invalid = --find no es una expresión regular válida para Ibis. Para buscar caracteres como ( [ . de forma literal, antepón una barra invertida.
-cli-bib-preview = No se ha guardado ningún cambio. Vuelve a ejecutar el comando con --yes para guardarlo.
-cli-bib-ask = ¿Guardar este cambio en { $name }? [y/N]
-cli-bib-not-written = No se ha guardado ningún cambio.
-cli-bib-applied = Se escribió { $name }. Para deshacer, ejecuta ibis bib undo { $name } { $undo }
-cli-bib-undone = Se ha restaurado el archivo al estado anterior al cambio.
-cli-bib-renamed = { $key } se convierte en { $new }.
-cli-bib-renamed-cited = { $key } se convierte en { $new }. Cambia sus citas en { $documents }.
-cli-bib-kept = Se conserva la clave { $key } porque figura en un grupo dentro de un bloque @comment.
-cli-bib-duplicate = Se omite { $key } porque el archivo ya contiene esta obra con la clave { $existing }.
-cli-bib-missing = Se cita { $key }, pero el archivo no contiene ninguna entrada con esa clave.
-cli-bib-skipped = La entrada en la línea { $line } de { $name } no se puede leer, por lo que se omite.
-cli-bib-damaged-at = No se pudo leer la entrada de la línea { $line }, así que Ibis conserva el archivo tal como está. Corrígela y vuelve a ejecutar el comando. ibis bib check muestra los problemas.
-
 ## The Obsidian plugin. `node scripts/gen.mjs` writes these into
 ## plugins/obsidian/main.js, each by its name after `obsidian-` in camel case,
 ## in every language. The plugin fills in each variable as it is, so no
