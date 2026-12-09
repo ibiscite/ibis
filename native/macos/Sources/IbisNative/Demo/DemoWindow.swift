@@ -161,13 +161,18 @@ private struct DemoRoot: View {
     private var text: (String) -> String { SettingsDeclaration.text }
 
     private var scale: CGFloat { document.scale.multiplier }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geometry in
             let stageTop = document.presenting ? DemoMetrics.stageInset(height: geometry.size.height, scale: scale) : 0
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
-                    if let tab = document.selectedTab {
+                    if document.presenting, let slide = document.slide {
+                        DemoSlideView(slide: slide, declaration: declaration, scale: scale, shortcut: shortcut())
+                            .id(slide)
+                            .transition(reduceMotion ? .opacity : AnyTransition(BlurReplaceTransition(configuration: .downUp)))
+                    } else if let tab = document.selectedTab {
                         if tab.id == .ai {
                             DemoConversation(document: document, declaration: declaration, stageTop: stageTop)
                         } else if tab.manuscript != nil {
@@ -178,6 +183,7 @@ private struct DemoRoot: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .animation(reduceMotion ? nil : .smooth, value: document.slide)
                 .overlay {
                     if let file = session.preview {
                         DemoOutputPreview(file: file, scale: scale, stageTop: stageTop) { session.preview = nil }
@@ -255,6 +261,7 @@ private struct DemoRoot: View {
                 .accessibilityValue(document.scale.label)
                 Button(text(document.presenting ? declaration.endPresentation : declaration.present)) {
                     document.presenting.toggle()
+                    document.slide = document.presenting ? .intro : nil
                     if document.presenting, document.scale.rawValue < DemoScale.presentation.rawValue {
                         document.scale = .presentation
                     }
@@ -265,7 +272,10 @@ private struct DemoRoot: View {
     }
 
     private var scenes: some View {
-        Picker(text(declaration.scene), selection: $document.selected) {
+        Picker(text(declaration.scene), selection: Binding(get: { document.selected }, set: { tab in
+            document.selected = tab
+            document.slide = nil
+        })) {
             ForEach(declaration.tabs, id: \.id) { tab in Text(text(tab.title)).tag(tab.id) }
         }
         .pickerStyle(.menu)
@@ -275,20 +285,15 @@ private struct DemoRoot: View {
     }
 
     private var sceneNavigation: some View {
-        let index = declaration.tabs.firstIndex { $0.id == document.selected } ?? 0
-        return ControlGroup {
-            Button(text(declaration.previousScene), systemImage: "chevron.backward") {
-                document.selected = declaration.tabs[index - 1].id
-            }
-            .keyboardShortcut("[", modifiers: [.command, .shift])
-            .help(text(declaration.previousScene))
-            .disabled(index == 0)
-            Button(text(declaration.nextScene), systemImage: "chevron.forward") {
-                document.selected = declaration.tabs[index + 1].id
-            }
-            .keyboardShortcut("]", modifiers: [.command, .shift])
-            .help(text(declaration.nextScene))
-            .disabled(index == declaration.tabs.count - 1)
+        ControlGroup {
+            Button(text(declaration.previousScene), systemImage: "chevron.backward") { document.back() }
+                .keyboardShortcut("[", modifiers: [.command, .shift])
+                .help(text(declaration.previousScene))
+                .disabled(!document.canGoBack)
+            Button(text(declaration.nextScene), systemImage: "chevron.forward") { document.forward() }
+                .keyboardShortcut("]", modifiers: [.command, .shift])
+                .help(text(declaration.nextScene))
+                .disabled(!document.canGoForward)
         }
         .labelStyle(.iconOnly)
     }
@@ -452,6 +457,71 @@ private final class DemoTextViewport: NSView {
             text.sizeToFit()
         }
         scroll.reflectScrolledClipView(scroll.contentView)
+    }
+}
+
+/// A Present mode slide, laid out as a Welcome page: a mark, the feature in
+/// a few words, one line on what comes next, and the key that does it.
+private struct DemoSlideView: View {
+    let slide: DemoSlide
+    let declaration: Demo
+    let scale: CGFloat
+    let shortcut: String?
+    private var text: (String) -> String { SettingsDeclaration.text }
+
+    private var tab: DemoTab? {
+        if case let .scene(id) = slide { declaration.tabs.first { $0.id == id } } else { nil }
+    }
+
+    var body: some View {
+        VStack(spacing: MacLayout.spacing * scale) {
+            Spacer(minLength: 0)
+            mark
+                .frame(height: MacLayout.welcomeHero * scale)
+                .padding(.bottom, MacLayout.spacing * scale)
+                .accessibilityHidden(true)
+            Text(title).macTextStyle(.largeTitle)
+                .accessibilityAddTraits(.isHeader)
+            Text(line).macTextStyle(.title3)
+                .foregroundStyle(supportingInk)
+                .fixedSize(horizontal: false, vertical: true)
+            if tab?.app != nil, let shortcut {
+                PickerKeycap(glyph: shortcut).padding(.top, MacLayout.spacing * scale)
+            }
+            Spacer(minLength: 0)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: DemoMetrics.pageWidth * scale)
+        .padding(MacLayout.formInset)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(DemoBackdrop())
+    }
+
+    private var title: String {
+        switch slide {
+        case .intro: text(declaration.introTitle)
+        case .outro: text(declaration.outroTitle)
+        case .scene: tab.map { text($0.slideTitle) } ?? ""
+        }
+    }
+
+    private var line: String {
+        switch slide {
+        case .intro: text(declaration.introLine)
+        case .outro: text(declaration.outroLine)
+        case .scene: tab.map { text($0.slideLine) } ?? ""
+        }
+    }
+
+    @ViewBuilder private var mark: some View {
+        if let tab, let place = tab.place {
+            WritingPlaceMark(place: place, width: MacLayout.welcomeHero * scale)
+        } else if let tab {
+            DemoSymbol(name: tab.id == .check ? "checkmark.seal" : tab.id == .share ? "shippingbox" : "sparkles")
+                .foregroundStyle(MacLayout.welcomeInk)
+        } else {
+            MacBrandMark(size: MacLayout.welcomeHero * scale)
+        }
     }
 }
 

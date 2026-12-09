@@ -82,6 +82,25 @@ final class DemoTests: XCTestCase {
         }
     }
 
+    /// Present mode runs opening slide, each scene's slide then the scene live, closing slide, and back.
+    @MainActor
+    func testPresentModeStepsThroughSlidesAndScenes() {
+        let document = DemoDocument()
+        let ids = document.tabs.map(\.id)
+        document.slide = .intro
+        XCTAssertFalse(document.canGoBack)
+        var visited: [String] = []
+        while document.canGoForward {
+            document.forward()
+            visited.append(document.slide.map { "\($0)" } ?? "live \(document.selected)")
+        }
+        XCTAssertEqual(visited.count, ids.count * 2 + 1)
+        XCTAssertEqual(document.slide, .outro)
+        while document.canGoBack { document.back() }
+        XCTAssertEqual(document.slide, .intro)
+        XCTAssertEqual(document.selected, ids.first)
+    }
+
     /// Word shows the file name in its title bar, so it reads as the Demo's essay.
     @MainActor
     func testTheWordEssayHasAReadableName() {

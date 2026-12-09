@@ -3,11 +3,11 @@
 
 namespace IbisPicker;
 
-internal sealed record Demo(string ChooseLibraryCopy, string Cite, DemoTurn[] Conversation, string End, string EndPresentation, string Entry, string Example, string ExampleContinue, string ExampleLine, string ExternalFailed, string LatexUnavailable, string Library, string LibraryCopy, string LibraryImportFailed, string Line, string MarkdownUnavailable, string NextScene, string Present, string PresenterNotes, string PreviousScene, string ReplayScene, string Reset, string ResetLine, string Scene, DemoStep[] Steps, DemoTab[] Tabs, string Title, string TourDone, string TourProgress, string TourTitle, string WordUnavailable);
+internal sealed record Demo(string ChooseLibraryCopy, string Cite, DemoTurn[] Conversation, string End, string EndPresentation, string Entry, string Example, string ExampleContinue, string ExampleLine, string ExternalFailed, string IntroLine, string IntroTitle, string LatexUnavailable, string Library, string LibraryCopy, string LibraryImportFailed, string Line, string MarkdownUnavailable, string NextScene, string OutroLine, string OutroTitle, string Present, string PresenterNotes, string PreviousScene, string ReplayScene, string Reset, string ResetLine, string Scene, DemoStep[] Steps, DemoTab[] Tabs, string Title, string TourDone, string TourProgress, string TourTitle, string WordUnavailable);
 internal enum DemoEvent { Cite, Add, Locator, Format, Peek, Bibliography, Commands }
 internal enum DemoRole { Person, Tool, Assistant }
 internal sealed record DemoStep(string Hint, DemoEvent Id, PickerKeyChord? Keys, string Title);
-internal sealed record DemoTab(string? Action, string? App, string Cue, string? Format, DemoTabId Id, string? Manuscript, WritingPlace? Place, string? Text, string Title);
+internal sealed record DemoTab(string? Action, string? App, string Cue, string? Format, DemoTabId Id, string? Manuscript, WritingPlace? Place, string SlideLine, string SlideTitle, string? Text, string Title);
 internal enum DemoTabId { Latex, Markdown, Word, Check, Share, Ai }
 internal sealed record DemoTurn(DemoRole Role, string Text, string? Tool);
 internal sealed record Onboarding(string Change, string Create, Demo Demo, string Done, OnboardingFeature[] Features, string FeaturesExample, string FeaturesLine, string FeaturesTitle, string File, OnboardingFeature[] Intro, string IntroNote, string Job, SettingsRow Library, string Login, string LoginLine, string Office, string OfficeButton, string OfficeLine, string Open, OnboardingAction[] Optional, string OptionalTitle, string Practice, string Sample, SettingsRow Shortcut, string Title, OnboardingWriting[] Writing, string WritingFooter, string WritingLine, string WritingTitle, string Zotero);
@@ -1921,6 +1921,8 @@ internal static partial class SettingsDeclaration {
             "demo-example-continue",
             "demo-example-line",
             "demo-external-failed",
+            "demo-intro-line",
+            "demo-intro-title",
             "demo-latex-unavailable",
             "setup-sample-title",
             "demo-library-copy",
@@ -1928,6 +1930,8 @@ internal static partial class SettingsDeclaration {
             "demo-line",
             "demo-markdown-unavailable",
             "demo-next-scene",
+            "demo-outro-line",
+            "demo-outro-title",
             "demo-present",
             "demo-presenter-notes",
             "demo-previous-scene",
@@ -1983,6 +1987,8 @@ internal static partial class SettingsDeclaration {
                     DemoTabId.Latex,
                     null,
                     WritingPlace.Latex,
+                    "demo-slide-latex-line",
+                    "demo-slide-latex",
                     "demo-text-latex",
                     "demo-tab-latex"
                 ),
@@ -1994,6 +2000,8 @@ internal static partial class SettingsDeclaration {
                     DemoTabId.Markdown,
                     null,
                     WritingPlace.Markdown,
+                    "demo-slide-markdown-line",
+                    "demo-slide-markdown",
                     "demo-text-markdown",
                     "demo-tab-markdown"
                 ),
@@ -2005,6 +2013,8 @@ internal static partial class SettingsDeclaration {
                     DemoTabId.Word,
                     null,
                     WritingPlace.Word,
+                    "demo-slide-word-line",
+                    "demo-slide-word",
                     "demo-text-word",
                     "demo-tab-word"
                 ),
@@ -2016,6 +2026,8 @@ internal static partial class SettingsDeclaration {
                     DemoTabId.Check,
                     "Demo Draft.md",
                     null,
+                    "demo-slide-check-line",
+                    "demo-slide-check",
                     null,
                     "demo-tab-check"
                 ),
@@ -2027,6 +2039,8 @@ internal static partial class SettingsDeclaration {
                     DemoTabId.Share,
                     "Demo Reading List.md",
                     null,
+                    "demo-slide-share-line",
+                    "demo-slide-share",
                     null,
                     "demo-tab-share"
                 ),
@@ -2038,6 +2052,8 @@ internal static partial class SettingsDeclaration {
                     DemoTabId.Ai,
                     null,
                     null,
+                    "demo-slide-ai-line",
+                    "demo-slide-ai",
                     null,
                     "demo-tab-ai"
                 )
@@ -2350,6 +2366,8 @@ internal static partial class SettingsDeclaration {
             ["demo-example-continue"] = "Run Next Step",
             ["demo-example-line"] = "An invented conversation: an AI app asks Ibis for references through its MCP tools.",
             ["demo-external-failed"] = "Ibis couldn’t open the demo output. Check the selected tool and try again.",
+            ["demo-intro-line"] = "Ibis searches your reference library and puts the citation where you are writing. It is free, works offline and needs no account.",
+            ["demo-intro-title"] = "Your next citation, a shortcut away",
             ["demo-latex-unavailable"] = "Install latexmk and pdfLaTeX to compile the demo chapter.",
             ["demo-library-copy"] = "Demo Library Copy",
             ["demo-library-import-failed"] = "Ibis couldn’t make a demo copy of that library. Choose a BibTeX or CSL-JSON export with references in it.",
@@ -2357,6 +2375,8 @@ internal static partial class SettingsDeclaration {
             ["demo-markdown-unavailable"] = "Install Pandoc to preview the demo Markdown.",
             ["demo-next-scene"] = "Next Scene",
             ["demo-open-word"] = "Open in Word…",
+            ["demo-outro-line"] = "Free, with Zotero or a BibTeX library. Get it at ibiscite.org.",
+            ["demo-outro-title"] = "Try Ibis",
             ["demo-present"] = "Present",
             ["demo-presenter-notes"] = "Presenter Notes",
             ["demo-previous-scene"] = "Previous Scene",
@@ -2366,6 +2386,18 @@ internal static partial class SettingsDeclaration {
             ["demo-reset-line"] = "Clears the document and the tour.",
             ["demo-scene"] = "Scene",
             ["demo-share-action"] = "Preview Reading Pack",
+            ["demo-slide-ai"] = "Your AI app asks your library",
+            ["demo-slide-ai-line"] = "Through Ibis’s MCP tools an AI app searches, cites and verifies, so the reference is a real one.",
+            ["demo-slide-check"] = "Catch a missing source before you send",
+            ["demo-slide-check-line"] = "Ibis checks every citation in a draft against your library, on your Mac.",
+            ["demo-slide-latex"] = "One shortcut in every editor",
+            ["demo-slide-latex-line"] = "Find a reference by author, title or year, add a page, and Ibis writes LaTeX’s own citation command.",
+            ["demo-slide-markdown"] = "Any format, remembered for each app",
+            ["demo-slide-markdown-line"] = "The same reference as a Pandoc key or a formatted citation, then rendered by Pandoc with its bibliography.",
+            ["demo-slide-share"] = "Share what you cite",
+            ["demo-slide-share-line"] = "A reading list and the library files a collaborator can open in their own tools.",
+            ["demo-slide-word"] = "Editable citations in Word",
+            ["demo-slide-word-line"] = "Ibis inserts a citation field Word can update, and the bibliography entry to go with it.",
             ["demo-step-add"] = "Cite two at once",
             ["demo-step-add-hint"] = "Add one with this key, then choose another and press Return.",
             ["demo-step-bibliography"] = "Paste a bibliography entry",
