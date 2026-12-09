@@ -90,10 +90,14 @@ final class DemoTests: XCTestCase {
         document.slide = .intro
         XCTAssertFalse(document.canGoBack)
         var visited: [String] = []
+        var dots = [document.progress.index]
         while document.canGoForward {
             document.forward()
             visited.append(document.slide.map { "\($0)" } ?? "live \(document.selected)")
+            dots.append(document.progress.index)
         }
+        // The dots move one step at a time, from the first to the last.
+        XCTAssertEqual(dots, Array(0..<document.progress.count))
         XCTAssertEqual(visited.count, ids.count * 2 + 1)
         XCTAssertEqual(document.slide, .outro)
         while document.canGoBack { document.back() }

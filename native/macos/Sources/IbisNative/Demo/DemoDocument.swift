@@ -27,6 +27,19 @@ final class DemoDocument: ObservableObject {
     /// Present mode's order: the opening slide, then each scene's slide and
     /// the scene live, then the closing slide.
     var canGoBack: Bool { slide != .intro }
+
+    /// Where the talk is: the opening slide, a slide and a live scene for each
+    /// tab, then the closing slide.
+    var progress: (index: Int, count: Int) {
+        let ids = tabs.map(\.id)
+        let count = ids.count * 2 + 2
+        switch slide {
+        case .intro: return (0, count)
+        case .outro: return (count - 1, count)
+        case let .scene(id): return ((ids.firstIndex(of: id) ?? 0) * 2 + 1, count)
+        case nil: return ((ids.firstIndex(of: selected) ?? 0) * 2 + 2, count)
+        }
+    }
     var canGoForward: Bool { slide != .outro }
 
     func forward() {

@@ -32,7 +32,13 @@ final class DemoWindow: NSWindowController, NSWindowDelegate {
             dismissNotes: { [weak self] in self?.notes?.orderOut(nil) },
             chooseLibrary: { [weak self] in self?.chooseLibrary() },
             useSamples: { [weak self] in if let self { self.replace(self, nil) } },
-            end: { [weak window] in window?.performClose(nil) }
+            end: { [weak window] in window?.performClose(nil) },
+            fullScreen: { [weak window] on in
+                // Presenting fills the screen, so the Dock and menu bar step aside
+                // until it ends.
+                guard let window, on != window.styleMask.contains(.fullScreen) else { return }
+                window.toggleFullScreen(nil)
+            }
         ))
         content.sizingOptions = []
         // SwiftUI owns the title, subtitle and toolbar.
@@ -157,6 +163,7 @@ private struct DemoRoot: View {
     let chooseLibrary: () -> Void
     let useSamples: () -> Void
     let end: () -> Void
+    let fullScreen: (Bool) -> Void
     private var declaration: Demo { SettingsDeclaration.onboarding.demo }
     private var text: (String) -> String { SettingsDeclaration.text }
 
@@ -169,7 +176,12 @@ private struct DemoRoot: View {
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
                     if document.presenting, let slide = document.slide {
-                        DemoSlideView(slide: slide, declaration: declaration, scale: scale, shortcut: shortcut())
+                        DemoSlideView(slide: slide, declaration: declaration, scale: scale, shortcut: shortcut(),
+                                      forward: document.forward, back: document.back,
+                                      end: {
+                                          document.presenting = false
+                                          fullScreen(false)
+                                      })
                             .id(slide)
                             .transition(reduceMotion ? .opacity : AnyTransition(BlurReplaceTransition(configuration: .downUp)))
                     } else if let tab = document.selectedTab {
@@ -184,6 +196,9 @@ private struct DemoRoot: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .animation(reduceMotion ? nil : .smooth, value: document.slide)
+                .overlay(alignment: .bottom) {
+                    if document.presenting { presentingFooter }
+                }
                 .overlay {
                     if let file = session.preview {
                         DemoOutputPreview(file: file, scale: scale, stageTop: stageTop) { session.preview = nil }
@@ -262,6 +277,7 @@ private struct DemoRoot: View {
                 Button(text(document.presenting ? declaration.endPresentation : declaration.present)) {
                     document.presenting.toggle()
                     document.slide = document.presenting ? .intro : nil
+                    fullScreen(document.presenting)
                     if document.presenting, document.scale.rawValue < DemoScale.presentation.rawValue {
                         document.scale = .presentation
                     }
@@ -282,6 +298,34 @@ private struct DemoRoot: View {
         .labelsHidden()
         .accessibilityLabel(text(declaration.scene))
         .help(text(declaration.scene))
+    }
+
+    /// Under the stage while presenting: on a live editor scene, the key that
+    /// cites; always, dots for where the talk is.
+    private var presentingFooter: some View {
+        VStack(spacing: MacLayout.spacing * scale) {
+            if document.slide == nil, let tab = document.selectedTab, tab.app != nil, let keys = shortcut() {
+                HStack(spacing: MacLayout.spacing) {
+                    Text(text(declaration.cite)).fontWeight(.semibold)
+                    PickerKeycap(glyph: keys)
+                }
+                .padding(.horizontal, MacLayout.columnGap * scale)
+                .padding(.vertical, MacLayout.tightSpacing * scale)
+                .glassEffect(.regular, in: Capsule())
+                .accessibilityElement(children: .combine)
+            }
+            let progress = document.progress
+            HStack(spacing: MacLayout.spacing) {
+                ForEach(0..<progress.count, id: \.self) { index in
+                    Circle()
+                        .fill(index == progress.index ? AnyShapeStyle(.primary) : AnyShapeStyle(.quaternary))
+                        .frame(width: MacLayout.tightSpacing * 1.5 * scale, height: MacLayout.tightSpacing * 1.5 * scale)
+                }
+            }
+            .accessibilityHidden(true)
+        }
+        .padding(.bottom, MacLayout.formInset * scale)
+        .allowsHitTesting(false)
     }
 
     private var sceneNavigation: some View {
@@ -467,6 +511,9 @@ private struct DemoSlideView: View {
     let declaration: Demo
     let scale: CGFloat
     let shortcut: String?
+    let forward: () -> Void
+    let back: () -> Void
+    let end: () -> Void
     private var text: (String) -> String { SettingsDeclaration.text }
 
     private var tab: DemoTab? {
@@ -495,6 +542,18 @@ private struct DemoSlideView: View {
         .padding(MacLayout.formInset)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(DemoBackdrop())
+        // On a slide, as in Keynote: arrows and Space step, Escape ends. Live
+        // scenes keep these keys for their text.
+        .background {
+            Group {
+                Button("", action: forward).keyboardShortcut(.rightArrow, modifiers: [])
+                Button("", action: forward).keyboardShortcut(.space, modifiers: [])
+                Button("", action: back).keyboardShortcut(.leftArrow, modifiers: [])
+                Button("", action: end).keyboardShortcut(.cancelAction)
+            }
+            .opacity(0)
+            .accessibilityHidden(true)
+        }
     }
 
     private var title: String {
