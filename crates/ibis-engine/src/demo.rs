@@ -66,6 +66,12 @@ pub struct Demo {
     pub tabs: Vec<DemoTab>,
     /// Present mode's drawn slides, for what a live scene cannot show.
     pub explainers: Vec<DemoExplainer>,
+    /// Present mode's scenes in the talk's order: first a sentence finished
+    /// live, then how it worked, the same reference elsewhere and a check;
+    /// the closing slide follows.
+    pub talk: Vec<DemoTabId>,
+    /// Scenes after the closing slide, for questions.
+    pub extras: Vec<DemoTabId>,
     pub tour_title: &'static str,
     /// "{IBIS_VALUE} of {IBIS_COUNT} done".
     pub tour_progress: &'static str,
@@ -313,6 +319,8 @@ pub fn demo(system: System) -> Demo {
             tab(DemoTabId::Share, "demo-tab-share", "demo-cue-share", None, None),
             tab(DemoTabId::Ai, "demo-tab-ai", "demo-cue-ai", None, None),
         ],
+        talk: vec![DemoTabId::Markdown, DemoTabId::Latex, DemoTabId::Word, DemoTabId::Check],
+        extras: vec![DemoTabId::Share, DemoTabId::Ai],
         explainers: vec![
             DemoExplainer {
                 title: "demo-explain-how",
@@ -675,6 +683,19 @@ mod tests {
                 crate::catalogue::text(word, None, &[("value", "1"), ("count", "7")]).is_some(),
                 "{word}"
             );
+        }
+    }
+
+    #[test]
+    fn the_talk_shows_each_scene_once() {
+        for system in [System::Macos, System::Windows, System::Linux] {
+            let demo = demo(system);
+            let mut shown: Vec<_> = demo.talk.iter().chain(&demo.extras).copied().collect();
+            let mut tabs: Vec<_> = demo.tabs.iter().map(|tab| tab.id).collect();
+            assert_eq!(shown.len(), tabs.len());
+            shown.sort_by_key(|id| *id as u8);
+            tabs.sort_by_key(|id| *id as u8);
+            assert!(shown == tabs);
         }
     }
 

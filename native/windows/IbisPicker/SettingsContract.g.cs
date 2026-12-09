@@ -3,7 +3,7 @@
 
 namespace IbisPicker;
 
-internal sealed record Demo(string ChooseLibraryCopy, string Cite, DemoTurn[] Conversation, string End, string EndPresentation, string Example, string ExampleContinue, string ExampleLine, DemoExplainer[] Explainers, string ExternalFailed, string IntroLine, string IntroTitle, string LatexUnavailable, string Library, string LibraryCopy, string LibraryImportFailed, string Line, string MarkdownUnavailable, string NextScene, string OutroLine, string OutroTitle, string Present, string PresenterNotes, string PreviousScene, string ReplayScene, string Reset, string ResetLine, string Scene, DemoStep[] Steps, DemoTab[] Tabs, string Title, string TourDone, string TourProgress, string TourTitle, string WordUnavailable);
+internal sealed record Demo(string ChooseLibraryCopy, string Cite, DemoTurn[] Conversation, string End, string EndPresentation, string Example, string ExampleContinue, string ExampleLine, DemoExplainer[] Explainers, string ExternalFailed, DemoTabId[] Extras, string IntroLine, string IntroTitle, string LatexUnavailable, string Library, string LibraryCopy, string LibraryImportFailed, string Line, string MarkdownUnavailable, string NextScene, string OutroLine, string OutroTitle, string Present, string PresenterNotes, string PreviousScene, string ReplayScene, string Reset, string ResetLine, string Scene, DemoStep[] Steps, DemoTab[] Tabs, DemoTabId[] Talk, string Title, string TourDone, string TourProgress, string TourTitle, string WordUnavailable);
 internal enum DemoEvent { Cite, Add, Locator, Format, Peek, Bibliography, Commands }
 internal sealed record DemoExplainer(DemoTabId? Before, bool Joined, string Line, DemoExplainerStep[] Steps, string Title);
 internal enum DemoExplainerKind { Library, Ibis, Editors, AiApp, Offline, Online, Shortcut, Pane }
@@ -2010,6 +2010,7 @@ internal static partial class SettingsDeclaration {
                 )
             ],
             "demo-external-failed",
+            [DemoTabId.Share, DemoTabId.Ai],
             "demo-intro-line",
             "demo-intro-title",
             "demo-latex-unavailable",
@@ -2147,6 +2148,7 @@ internal static partial class SettingsDeclaration {
                     "demo-tab-ai"
                 )
             ],
+            [DemoTabId.Markdown, DemoTabId.Latex, DemoTabId.Word, DemoTabId.Check],
             "demo-title",
             "demo-tour-done",
             "demo-tour-progress",
@@ -3136,10 +3138,10 @@ internal static partial class SettingsDeclaration {
             ["demo-slide-ai-line"] = "Through Ibis’s MCP tools an AI app searches, cites and verifies, so the reference is a real one.",
             ["demo-slide-check"] = "Catch a missing source before you send",
             ["demo-slide-check-line"] = "Ibis checks every citation in a draft against your library, on your Mac.",
-            ["demo-slide-latex"] = "One shortcut in every editor",
-            ["demo-slide-latex-line"] = "Find a reference by author, title or year, add a page, and Ibis writes LaTeX’s own citation command.",
-            ["demo-slide-markdown"] = "Any format, remembered for each app",
-            ["demo-slide-markdown-line"] = "The same reference as a Pandoc key or a formatted citation, then rendered by Pandoc with its bibliography.",
+            ["demo-slide-latex"] = "The same reference in LaTeX",
+            ["demo-slide-latex-line"] = "Ibis remembers each app’s format: here, LaTeX’s own citation command.",
+            ["demo-slide-markdown"] = "Cite without leaving the sentence",
+            ["demo-slide-markdown-line"] = "Press the shortcut, type an author and a page, and the citation lands where you were typing. Pandoc renders it with the bibliography.",
             ["demo-slide-share"] = "Share what you cite",
             ["demo-slide-share-line"] = "A reading list and the library files a collaborator can open in their own tools.",
             ["demo-slide-word"] = "Editable citations in Word",
