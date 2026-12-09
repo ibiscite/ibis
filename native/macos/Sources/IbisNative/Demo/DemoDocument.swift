@@ -1,8 +1,14 @@
 import AppKit
 import SwiftUI
 
+/// Present mode's own slides; each scene is shown live, under its heading.
 enum DemoSlide: Hashable {
-    case intro, scene(DemoTabId), outro
+    case intro, explainer(Int), outro
+}
+
+/// One step of the talk, as the arrow keys move through it.
+enum DemoStop: Hashable {
+    case slide(DemoSlide), live(DemoTabId)
 }
 
 /// The Demo's pretend document: one text view per tab, kept while the demo
@@ -24,46 +30,51 @@ final class DemoDocument: ObservableObject {
     var tabs: [DemoTab] { declaration.tabs }
     var selectedTab: DemoTab? { tabs.first { $0.id == selected } }
 
-    /// Present mode's order: the opening slide, then each scene's slide and
-    /// the scene live, then the closing slide.
-    var canGoBack: Bool { slide != .intro }
-    var canGoForward: Bool { slide != .outro }
+    /// The talk, in order: the opening slide, then each scene live, with any
+    /// drawn slide that leads into it, then the drawn slides that close, then
+    /// the closing slide. The engine's list decides it, so a new slide is one entry.
+    var stops: [DemoStop] {
+        let explainers = declaration.explainers.enumerated()
+        var stops: [DemoStop] = [.slide(.intro)]
+        for tab in tabs {
+            stops += explainers.filter { $0.element.before == tab.id }.map { .slide(.explainer($0.offset)) }
+            stops.append(.live(tab.id))
+        }
+        stops += explainers.filter { $0.element.before == nil }.map { .slide(.explainer($0.offset)) }
+        return stops + [.slide(.outro)]
+    }
 
-    func forward() {
-        let ids = tabs.map(\.id)
-        switch slide {
-        case .intro:
-            if let first = ids.first { show(.scene(first), first) }
-        case .scene:
+    var stop: DemoStop { slide.map(DemoStop.slide) ?? .live(selected) }
+    var progress: (index: Int, count: Int) { (stops.firstIndex(of: stop) ?? 0, stops.count) }
+    var canGoBack: Bool { progress.index > 0 }
+    var canGoForward: Bool { progress.index < progress.count - 1 }
+
+    func forward() { if canGoForward { go(stops[progress.index + 1]) } }
+    func back() { if canGoBack { go(stops[progress.index - 1]) } }
+
+    /// The one way the talk moves: a plain cut, as a slide deck's default.
+    /// A fade made the whole window, title bar too, brighten for a moment.
+    func go(_ stop: DemoStop) {
+        switch stop {
+        case let .live(tab):
+            selected = tab
             slide = nil
-        case .outro:
-            break
-        case nil:
-            if let index = ids.firstIndex(of: selected), index + 1 < ids.count {
-                show(.scene(ids[index + 1]), ids[index + 1])
-            } else {
-                slide = .outro
-            }
+        case let .slide(next):
+            slide = next
         }
     }
 
-    func back() {
-        let ids = tabs.map(\.id)
-        switch slide {
-        case .intro:
-            break
-        case .outro:
-            if let last = ids.last { show(nil, last) }
-        case let .scene(id):
-            if let index = ids.firstIndex(of: id), index > 0 { show(nil, ids[index - 1]) } else { slide = .intro }
-        case nil:
-            slide = .scene(selected)
-        }
+    /// The first slide is in place before the stage changes, so no frame
+    /// shows the window between the two.
+    func startPresenting() {
+        go(.slide(.intro))
+        if scale.rawValue < DemoScale.presentation.rawValue { scale = .presentation }
+        presenting = true
     }
 
-    private func show(_ slide: DemoSlide?, _ tab: DemoTabId) {
-        selected = tab
-        self.slide = slide
+    func stopPresenting() {
+        presenting = false
+        slide = nil
     }
 
     func source(for tab: DemoTab) -> String {
@@ -192,3 +203,4 @@ final class DemoDocument: ObservableObject {
         return [.font: font(for: tab), .foregroundColor: NSColor.labelColor, .paragraphStyle: paragraph]
     }
 }
+

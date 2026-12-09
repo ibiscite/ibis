@@ -3,8 +3,11 @@
 
 namespace IbisPicker;
 
-internal sealed record Demo(string ChooseLibraryCopy, string Cite, DemoTurn[] Conversation, string End, string EndPresentation, string Example, string ExampleContinue, string ExampleLine, string ExternalFailed, string IntroLine, string IntroTitle, string LatexUnavailable, string Library, string LibraryCopy, string LibraryImportFailed, string Line, string MarkdownUnavailable, string NextScene, string OutroLine, string OutroTitle, string Present, string PresenterNotes, string PreviousScene, string ReplayScene, string Reset, string ResetLine, string Scene, DemoStep[] Steps, DemoTab[] Tabs, string Title, string TourDone, string TourProgress, string TourTitle, string WordUnavailable);
+internal sealed record Demo(string ChooseLibraryCopy, string Cite, DemoTurn[] Conversation, string End, string EndPresentation, string Example, string ExampleContinue, string ExampleLine, DemoExplainer[] Explainers, string ExternalFailed, string IntroLine, string IntroTitle, string LatexUnavailable, string Library, string LibraryCopy, string LibraryImportFailed, string Line, string MarkdownUnavailable, string NextScene, string OutroLine, string OutroTitle, string Present, string PresenterNotes, string PreviousScene, string ReplayScene, string Reset, string ResetLine, string Scene, DemoStep[] Steps, DemoTab[] Tabs, string Title, string TourDone, string TourProgress, string TourTitle, string WordUnavailable);
 internal enum DemoEvent { Cite, Add, Locator, Format, Peek, Bibliography, Commands }
+internal sealed record DemoExplainer(DemoTabId? Before, bool Joined, string Line, DemoExplainerStep[] Steps, string Title);
+internal enum DemoExplainerKind { Library, Ibis, Editors, AiApp, Offline, Online, Shortcut, Pane }
+internal sealed record DemoExplainerStep(DemoExplainerKind Kind, string Line, string Title);
 internal enum DemoRole { Person, Tool, Assistant }
 internal sealed record DemoStep(string Hint, DemoEvent Id, PickerKeyChord? Keys, string Title);
 internal sealed record DemoTab(string? Action, string? App, string Cue, string? Format, DemoTabId Id, string? Manuscript, WritingPlace? Place, string SlideLine, string SlideTitle, string? Text, string Title);
@@ -1921,6 +1924,91 @@ internal static partial class SettingsDeclaration {
             "demo-example",
             "demo-example-continue",
             "demo-example-line",
+            [
+                new DemoExplainer(
+                    DemoTabId.Latex,
+                    true,
+                    "demo-explain-how-line",
+                    [
+                        new DemoExplainerStep(
+                            DemoExplainerKind.Library,
+                            "demo-explain-library-line",
+                            "demo-explain-library"
+                        ),
+                        new DemoExplainerStep(DemoExplainerKind.Ibis, "demo-explain-ibis-line", "demo-explain-ibis"),
+                        new DemoExplainerStep(
+                            DemoExplainerKind.Editors,
+                            "demo-explain-editors-line",
+                            "demo-explain-editors"
+                        )
+                    ],
+                    "demo-explain-how"
+                ),
+                new DemoExplainer(
+                    DemoTabId.Ai,
+                    true,
+                    "demo-explain-ai-line",
+                    [
+                        new DemoExplainerStep(
+                            DemoExplainerKind.AiApp,
+                            "demo-explain-ai-app-line",
+                            "demo-explain-ai-app"
+                        ),
+                        new DemoExplainerStep(
+                            DemoExplainerKind.Ibis,
+                            "demo-explain-ibis-tools-line",
+                            "demo-explain-ibis-tools"
+                        ),
+                        new DemoExplainerStep(
+                            DemoExplainerKind.Library,
+                            "demo-explain-library-local-line",
+                            "demo-explain-library-local"
+                        )
+                    ],
+                    "demo-explain-ai"
+                ),
+                new DemoExplainer(
+                    DemoTabId.Word,
+                    false,
+                    "demo-explain-word-line",
+                    [
+                        new DemoExplainerStep(
+                            DemoExplainerKind.Shortcut,
+                            "demo-explain-word-shortcut-line",
+                            "demo-explain-word-shortcut"
+                        ),
+                        new DemoExplainerStep(
+                            DemoExplainerKind.Pane,
+                            "demo-explain-word-pane-line",
+                            "demo-explain-word-pane"
+                        )
+                    ],
+                    "demo-explain-word"
+                ),
+                new DemoExplainer(
+                    null,
+                    false,
+                    "demo-explain-fit-line",
+                    [
+                        new DemoExplainerStep(
+                            DemoExplainerKind.Library,
+                            "demo-explain-fit-library-line",
+                            "demo-explain-fit-library"
+                        ),
+                        new DemoExplainerStep(
+                            DemoExplainerKind.Offline,
+                            "demo-explain-fit-offline-line",
+                            "demo-explain-fit-offline"
+                        ),
+                        new DemoExplainerStep(
+                            DemoExplainerKind.Online,
+                            "demo-explain-fit-online-line",
+                            "demo-explain-fit-online"
+                        )
+                    ],
+                    "demo-explain-fit"
+                )
+            ],
             "demo-external-failed",
             "demo-intro-line",
             "demo-intro-title",
@@ -2993,6 +3081,36 @@ internal static partial class SettingsDeclaration {
             ["demo-example"] = "Example",
             ["demo-example-continue"] = "Run Next Step",
             ["demo-example-line"] = "An invented conversation: an AI app asks Ibis for references through its MCP tools.",
+            ["demo-explain-ai"] = "How an AI app asks your library",
+            ["demo-explain-ai-app"] = "Your AI app",
+            ["demo-explain-ai-app-line"] = "Any app that connects to MCP tools",
+            ["demo-explain-ai-line"] = "The AI app asks Ibis, and Ibis answers from your library, so every citation is one you really have.",
+            ["demo-explain-editors"] = "Where you write",
+            ["demo-explain-editors-line"] = "LaTeX, Markdown, Word and more",
+            ["demo-explain-fit"] = "What Ibis is, and is not",
+            ["demo-explain-fit-library"] = "Your library stays yours",
+            ["demo-explain-fit-library-line"] = "Ibis reads Zotero, BibTeX or CSL JSON where it already lives",
+            ["demo-explain-fit-line"] = "Ibis cites from the library you already keep. It is not a new place to store references.",
+            ["demo-explain-fit-offline"] = "Offline, on your Mac",
+            ["demo-explain-fit-offline-line"] = "Search and formatting work offline, with no account or telemetry",
+            ["demo-explain-fit-online"] = "Online only when you ask",
+            ["demo-explain-fit-online-line"] = "A lookup, check or archive sends only the identifier or link you ask about",
+            ["demo-explain-how"] = "How Ibis works",
+            ["demo-explain-how-line"] = "Ibis reads your library where it already lives and writes each citation the way your editor expects.",
+            ["demo-explain-ibis"] = "Ibis",
+            ["demo-explain-ibis-line"] = "Searches and formats, on your Mac",
+            ["demo-explain-ibis-tools"] = "Ibis",
+            ["demo-explain-ibis-tools-line"] = "Searches, cites and verifies",
+            ["demo-explain-library"] = "Your library",
+            ["demo-explain-library-line"] = "Zotero, a BibTeX file or CSL JSON",
+            ["demo-explain-library-local"] = "Your library",
+            ["demo-explain-library-local-line"] = "Read on your Mac; the app gets only the answers",
+            ["demo-explain-word"] = "Two ways to cite in Word",
+            ["demo-explain-word-line"] = "A quick citation from the shortcut, or editable ones from the pane.",
+            ["demo-explain-word-pane"] = "The Ibis pane",
+            ["demo-explain-word-pane-line"] = "Optional, on Word’s Home tab: editable citations Zotero can refresh, and the reference list",
+            ["demo-explain-word-shortcut"] = "The shortcut",
+            ["demo-explain-word-shortcut-line"] = "Press it in Word and choose a reference: a live field on Windows, formatted text on a Mac",
             ["demo-external-failed"] = "Ibis couldn’t open the demo output. Check the selected tool and try again.",
             ["demo-intro-line"] = "Ibis searches your reference library and puts the citation where you are writing. It is free, works offline and needs no account.",
             ["demo-intro-title"] = "Your next citation, a shortcut away",

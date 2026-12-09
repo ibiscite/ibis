@@ -57,7 +57,6 @@ struct DemoSceneView: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .background(DemoBackdrop())
         .task { await session.readCitations(tab) }
         .onChange(of: session.sceneResults[tab.id]) { _, job in
             if case let .report(report)? = job?.result {

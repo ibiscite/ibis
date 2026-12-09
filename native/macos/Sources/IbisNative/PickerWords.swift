@@ -334,6 +334,36 @@ enum PickerWord {
     case demoExample
     case demoExampleContinue
     case demoExampleLine
+    case demoExplainAi
+    case demoExplainAiApp
+    case demoExplainAiAppLine
+    case demoExplainAiLine
+    case demoExplainEditors
+    case demoExplainEditorsLine
+    case demoExplainFit
+    case demoExplainFitLibrary
+    case demoExplainFitLibraryLine
+    case demoExplainFitLine
+    case demoExplainFitOffline
+    case demoExplainFitOfflineLine
+    case demoExplainFitOnline
+    case demoExplainFitOnlineLine
+    case demoExplainHow
+    case demoExplainHowLine
+    case demoExplainIbis
+    case demoExplainIbisLine
+    case demoExplainIbisTools
+    case demoExplainIbisToolsLine
+    case demoExplainLibrary
+    case demoExplainLibraryLine
+    case demoExplainLibraryLocal
+    case demoExplainLibraryLocalLine
+    case demoExplainWord
+    case demoExplainWordLine
+    case demoExplainWordPane
+    case demoExplainWordPaneLine
+    case demoExplainWordShortcut
+    case demoExplainWordShortcutLine
     case demoExternalFailed
     case demoIntroLine
     case demoIntroTitle
@@ -2056,6 +2086,36 @@ enum PickerWords {
             .demoExample: "Example",
             .demoExampleContinue: "Run Next Step",
             .demoExampleLine: "An invented conversation: an AI app asks Ibis for references through its MCP tools.",
+            .demoExplainAi: "How an AI app asks your library",
+            .demoExplainAiApp: "Your AI app",
+            .demoExplainAiAppLine: "Any app that connects to MCP tools",
+            .demoExplainAiLine: "The AI app asks Ibis, and Ibis answers from your library, so every citation is one you really have.",
+            .demoExplainEditors: "Where you write",
+            .demoExplainEditorsLine: "LaTeX, Markdown, Word and more",
+            .demoExplainFit: "What Ibis is, and is not",
+            .demoExplainFitLibrary: "Your library stays yours",
+            .demoExplainFitLibraryLine: "Ibis reads Zotero, BibTeX or CSL JSON where it already lives",
+            .demoExplainFitLine: "Ibis cites from the library you already keep. It is not a new place to store references.",
+            .demoExplainFitOffline: "Offline, on your Mac",
+            .demoExplainFitOfflineLine: "Search and formatting work offline, with no account or telemetry",
+            .demoExplainFitOnline: "Online only when you ask",
+            .demoExplainFitOnlineLine: "A lookup, check or archive sends only the identifier or link you ask about",
+            .demoExplainHow: "How Ibis works",
+            .demoExplainHowLine: "Ibis reads your library where it already lives and writes each citation the way your editor expects.",
+            .demoExplainIbis: "Ibis",
+            .demoExplainIbisLine: "Searches and formats, on your Mac",
+            .demoExplainIbisTools: "Ibis",
+            .demoExplainIbisToolsLine: "Searches, cites and verifies",
+            .demoExplainLibrary: "Your library",
+            .demoExplainLibraryLine: "Zotero, a BibTeX file or CSL JSON",
+            .demoExplainLibraryLocal: "Your library",
+            .demoExplainLibraryLocalLine: "Read on your Mac; the app gets only the answers",
+            .demoExplainWord: "Two ways to cite in Word",
+            .demoExplainWordLine: "A quick citation from the shortcut, or editable ones from the pane.",
+            .demoExplainWordPane: "The Ibis pane",
+            .demoExplainWordPaneLine: "Optional, on Word’s Home tab: editable citations Zotero can refresh, and the reference list",
+            .demoExplainWordShortcut: "The shortcut",
+            .demoExplainWordShortcutLine: "Press it in Word and choose a reference: a live field on Windows, formatted text on a Mac",
             .demoExternalFailed: "Ibis couldn’t open the demo output. Check the selected tool and try again.",
             .demoIntroLine: "Ibis searches your reference library and puts the citation where you are writing. It is free, works offline and needs no account.",
             .demoIntroTitle: "Your next citation, a shortcut away",

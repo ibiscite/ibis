@@ -19,7 +19,7 @@ final class DemoWindow: NSWindowController, NSWindowDelegate {
         self.session = session
         self.ended = ended
         self.replace = replace
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: DemoMetrics.size),
+        let window = DemoStageWindow(contentRect: NSRect(origin: .zero, size: DemoMetrics.size),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         super.init(window: window)
@@ -32,7 +32,8 @@ final class DemoWindow: NSWindowController, NSWindowDelegate {
             dismissNotes: { [weak self] in self?.notes?.orderOut(nil) },
             chooseLibrary: { [weak self] in self?.chooseLibrary() },
             useSamples: { [weak self] in if let self { self.replace(self, nil) } },
-            end: { [weak window] in window?.performClose(nil) }
+            end: { [weak window] in window?.performClose(nil) },
+            present: { [weak self] on in self?.present(on) }
         ))
         content.sizingOptions = []
         // SwiftUI owns the title, subtitle and toolbar.
@@ -46,6 +47,47 @@ final class DemoWindow: NSWindowController, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.center()
+        window.presentingKey = { [weak self] event in self?.presentingKey(event) ?? false }
+    }
+
+    /// Present fills the screen, so the Dock and menu bar step aside; ending
+    /// it, or leaving full screen, ends both.
+    func present(_ on: Bool) {
+        let document = session.document
+        if on { document.startPresenting() } else { document.stopPresenting() }
+        guard let window, on != window.styleMask.contains(.fullScreen) else { return }
+        changingFullScreen = true
+        window.toggleFullScreen(nil)
+    }
+
+    /// While the window animates to or from full screen, it keeps its size:
+    /// growing it then stretched the stage mid-animation.
+    private var changingFullScreen = false
+
+    func windowDidEnterFullScreen(_ notification: Notification) { changingFullScreen = false }
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) { changingFullScreen = false }
+    func windowDidFailToExitFullScreen(_ window: NSWindow) { changingFullScreen = false }
+
+    func windowDidExitFullScreen(_ notification: Notification) {
+        changingFullScreen = false
+        if session.document.presenting { session.document.stopPresenting() }
+    }
+
+    /// While presenting, the keys a talk uses, as in Keynote and from a
+    /// clicker: arrows, Page Up and Down, and Space move; Escape closes a
+    /// preview, then ends. Taken before any text view or preview sees them.
+    func presentingKey(_ event: NSEvent) -> Bool {
+        let document = session.document
+        guard document.presenting, !session.pickerIsOpen,
+              event.modifierFlags.intersection([.command, .option, .control]).isEmpty else { return false }
+        switch event.keyCode {
+        case 124, 121, 49: document.forward()
+        case 123, 116: document.back()
+        case 53:
+            if session.preview != nil { session.preview = nil } else { present(false) }
+        default: return false
+        }
+        return true
     }
 
     required init?(coder: NSCoder) { nil }
@@ -67,6 +109,8 @@ final class DemoWindow: NSWindowController, NSWindowDelegate {
         let panel = NSPanel(contentRect: CGRect(origin: .zero, size: size),
                             styleMask: [.titled, .closable, .resizable, .utilityWindow, .nonactivatingPanel],
                             backing: .buffered, defer: false)
+        // Over the full-screen talk too.
+        panel.collectionBehavior.insert(.fullScreenAuxiliary)
         let declaration = SettingsDeclaration.onboarding.demo
         let content = NSHostingController(rootView: DemoPresenterNotes(document: session.document, session: session))
         content.sizingOptions = []
@@ -87,7 +131,8 @@ final class DemoWindow: NSWindowController, NSWindowDelegate {
     }
 
     private func grow(for scale: DemoScale) {
-        guard let window, let area = window.screen?.visibleFrame, !window.styleMask.contains(.fullScreen) else { return }
+        guard let window, let area = window.screen?.visibleFrame, !changingFullScreen,
+              !window.styleMask.contains(.fullScreen) else { return }
         let frame = window.frame
         let ideal = window.frameRect(forContentRect: CGRect(origin: .zero, size: DemoMetrics.size)).size
         let width = min(max(frame.width, ideal.width * scale.multiplier), area.width)
@@ -138,9 +183,15 @@ enum DemoMetrics {
     static let tourWidth = MacLayout.settingsFieldWidth + MacLayout.appIconWidth * 2
     /// The essay's page: a readable measure of serif text.
     static let pageWidth = MacLayout.settingsFieldWidth * 2 + MacLayout.windowInset * 2
+}
 
-    static func stageInset(height: CGFloat, scale: CGFloat) -> CGFloat {
-        max(MacLayout.formInset * scale * 2, height / 6)
+/// The Demo's window, which hears the talk's keys before its contents do.
+final class DemoStageWindow: NSWindow {
+    var presentingKey: ((NSEvent) -> Bool)?
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, presentingKey?(event) == true { return }
+        super.sendEvent(event)
     }
 }
 
@@ -157,38 +208,44 @@ private struct DemoRoot: View {
     let chooseLibrary: () -> Void
     let useSamples: () -> Void
     let end: () -> Void
+    let present: (Bool) -> Void
     private var declaration: Demo { SettingsDeclaration.onboarding.demo }
     private var text: (String) -> String { SettingsDeclaration.text }
 
     private var scale: CGFloat { document.scale.multiplier }
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geometry in
-            let stageTop = document.presenting ? DemoMetrics.stageInset(height: geometry.size.height, scale: scale) : 0
+            let stageTop = document.presenting ? MacLayout.formInset * scale : 0
             HStack(spacing: 0) {
-                VStack(spacing: 0) {
+                // One stage for the whole talk: the backdrop stays, and only
+                // what stands on it changes from one stop to the next.
+                ZStack {
                     if document.presenting, let slide = document.slide {
-                        DemoSlideView(slide: slide, declaration: declaration, scale: scale, shortcut: shortcut())
-                            .id(slide)
-                            .transition(reduceMotion ? .opacity : AnyTransition(BlurReplaceTransition(configuration: .downUp)))
+                        DemoSlideView(slide: slide, declaration: declaration, scale: scale)
                     } else if let tab = document.selectedTab {
-                        if tab.id == .ai {
-                            DemoConversation(document: document, declaration: declaration, stageTop: stageTop)
-                        } else if tab.manuscript != nil {
-                            DemoSceneView(session: session, tab: tab, scale: scale, stageTop: stageTop).id(tab.id)
-                        } else {
-                            DemoEditor(document: document, tab: tab, stageTop: stageTop)
+                        VStack(spacing: 0) {
+                            if document.presenting {
+                                DemoStageHeading(tab: tab, scale: scale)
+                                    .padding(.top, MacLayout.formInset * scale)
+                            }
+                            live(tab, stageTop: stageTop)
                         }
+                        // Room for the actions and progress under the stage.
+                        .padding(.bottom, document.presenting ? MacLayout.settingsRowHeight * 2 * scale : 0)
                     }
                 }
+                .id(document.stop)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .animation(reduceMotion ? nil : .smooth, value: document.slide)
+                .overlay(alignment: .bottom) {
+                    if document.presenting { presentingFooter }
+                }
                 .overlay {
                     if let file = session.preview {
                         DemoOutputPreview(file: file, scale: scale, stageTop: stageTop) { session.preview = nil }
                     }
                 }
+                .background(DemoBackdrop())
                 if !document.presenting {
                     Divider()
                     DemoTourView(declaration: declaration, tour: tour, shortcut: shortcut(), reset: reset)
@@ -210,7 +267,7 @@ private struct DemoRoot: View {
                 session.preview = nil
             }
         }
-        .onChange(of: document.selected) { session.preview = nil }
+        .onChange(of: document.stop) { session.preview = nil }
         .toolbar {
             // Separate items, so each control keeps its own accessibility label.
             ToolbarItemGroup(placement: .principal) {
@@ -218,11 +275,11 @@ private struct DemoRoot: View {
                 scenes
             }
             ToolbarItemGroup(placement: .primaryAction) {
-                if let tab = document.selectedTab, tab.app != nil {
-                    if !(tab.id == .word && document.presenting && session.wordAvailable) {
-                        Button(text(declaration.cite), action: cite)
-                            .help(shortcut().map { "\(text(declaration.cite))  \($0)" } ?? text(declaration.cite))
-                    }
+                // While presenting the toolbar stays the same at every stop;
+                // a live scene's own actions sit under it, on the stage.
+                if !document.presenting, let tab = document.selectedTab, tab.app != nil {
+                    Button(text(declaration.cite), action: cite)
+                        .help(shortcut().map { "\(text(declaration.cite))  \($0)" } ?? text(declaration.cite))
                     if let action = tab.action {
                         Button {
                             Task { await session.openExternal(tab) }
@@ -260,21 +317,69 @@ private struct DemoRoot: View {
                 .accessibilityLabel(text("look-text-size"))
                 .accessibilityValue(document.scale.label)
                 Button(text(document.presenting ? declaration.endPresentation : declaration.present)) {
-                    document.presenting.toggle()
-                    document.slide = document.presenting ? .intro : nil
-                    if document.presenting, document.scale.rawValue < DemoScale.presentation.rawValue {
-                        document.scale = .presentation
-                    }
+                    present(!document.presenting)
                 }
                 if !document.presenting { Button(text(declaration.end), action: end) }
             }
         }
     }
 
+    @ViewBuilder private func live(_ tab: DemoTab, stageTop: CGFloat) -> some View {
+        if tab.id == .ai {
+            DemoConversation(document: document, declaration: declaration, stageTop: stageTop)
+        } else if tab.manuscript != nil {
+            DemoSceneView(session: session, tab: tab, scale: scale, stageTop: stageTop).id(tab.id)
+        } else {
+            DemoEditor(document: document, tab: tab, stageTop: stageTop)
+        }
+    }
+
+    /// Under the stage while presenting: an editor scene's two actions, Cite
+    /// with its key and its output, then how far the talk has come.
+    private var presentingFooter: some View {
+        VStack(spacing: MacLayout.columnGap * scale) {
+            if document.slide == nil, let tab = document.selectedTab, tab.app != nil {
+                HStack(spacing: MacLayout.columnGap) {
+                    Button(action: cite) {
+                        HStack(spacing: MacLayout.spacing) {
+                            Text(text(declaration.cite))
+                            if let keys = shortcut() { PickerKeycap(glyph: keys) }
+                        }
+                    }
+                    if let action = tab.action {
+                        Button {
+                            Task { await session.openExternal(tab) }
+                        } label: {
+                            Text(text(action))
+                                .opacity(session.externalWorking ? 0 : 1)
+                                .overlay { if session.externalWorking { ProgressView().controlSize(.small) } }
+                        }
+                        .disabled(session.externalWorking)
+                        .accessibilityLabel(text(action))
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.extraLarge)
+                .macTextStyle(.title3).fontWeight(.semibold)
+            }
+            let progress = document.progress
+            let width = DemoMetrics.pageWidth * scale / 3
+            Capsule().fill(.quaternary)
+                .frame(width: width, height: MacLayout.tightSpacing * scale)
+                .overlay(alignment: .leading) {
+                    Capsule().fill(.secondary)
+                        .frame(width: width * CGFloat(progress.index + 1) / CGFloat(progress.count))
+                }
+                .accessibilityHidden(true)
+        }
+        .padding(.bottom, MacLayout.formInset * scale)
+    }
+
     private var scenes: some View {
+        // The menu may write back the scene it shows as the toolbar redraws:
+        // only a different scene moves the talk.
         Picker(text(declaration.scene), selection: Binding(get: { document.selected }, set: { tab in
-            document.selected = tab
-            document.slide = nil
+            if tab != document.selected { document.go(.live(tab)) }
         })) {
             ForEach(declaration.tabs, id: \.id) { tab in Text(text(tab.title)).tag(tab.id) }
         }
@@ -398,7 +503,6 @@ private struct DemoEditor: View {
                     .padding(.top, stageTop)
                     .frame(maxWidth: .infinity)
             }
-            .background(DemoBackdrop())
         } else if tab.id == .word {
             editor
                 .frame(maxWidth: DemoMetrics.pageWidth * scale)
@@ -406,7 +510,6 @@ private struct DemoEditor: View {
                 .modifier(DemoPaper())
                 .padding(MacLayout.formInset)
                 .frame(maxWidth: .infinity)
-                .background(DemoBackdrop())
         } else {
             editor.background(Color(nsColor: .textBackgroundColor))
         }
@@ -437,7 +540,17 @@ private final class DemoTextViewport: NSView {
 
     override func layout() {
         super.layout()
-        scroll.frame = bounds
+        // A height whole both before and after zooming: AppKit aligns the
+        // zoomed page to whole points, and a fraction would show a scroller
+        // on text that fits.
+        var lines = (bounds.height / magnification).rounded(.down)
+        while lines > 0, (lines * magnification).rounded() != lines * magnification { lines -= 1 }
+        let height = lines * magnification
+        // On whole points in the window too: a centred card can sit half a point over.
+        let frame = convert(CGRect(x: 0, y: bounds.height - height, width: bounds.width, height: height), to: nil)
+        scroll.frame = convert(CGRect(origin: CGPoint(x: frame.minX.rounded(.up), y: frame.minY.rounded(.up)),
+                                      size: CGSize(width: frame.width.rounded(.down) - 1, height: frame.height)),
+                               from: nil)
         if scroll.magnification != magnification { scroll.magnification = magnification }
         // The clip's zoomed bounds can change while AppKit keeps the old document size.
         let viewport = scroll.contentView.bounds.size
@@ -462,46 +575,64 @@ private final class DemoTextViewport: NSView {
 
 /// A Present mode slide, laid out as a Welcome page: a mark, the feature in
 /// a few words, one line on what comes next, and the key that does it.
+/// A live scene's heading while presenting: what it shows, in a few words,
+/// and one line on what to watch for.
+private struct DemoStageHeading: View {
+    let tab: DemoTab
+    let scale: CGFloat
+
+    var body: some View {
+        VStack(spacing: MacLayout.tightSpacing * scale) {
+            Text(SettingsDeclaration.text(tab.slideTitle)).macTextStyle(.title).fontWeight(.semibold)
+                .accessibilityAddTraits(.isHeader)
+            Text(SettingsDeclaration.text(tab.slideLine)).macTextStyle(.title3)
+                .foregroundStyle(supportingInk)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: DemoMetrics.pageWidth * scale)
+        .padding(.horizontal, MacLayout.formInset)
+    }
+}
+
+/// A slide, on the same stage as the live scenes: a mark or a few boxes, a
+/// title and one line, laid out as a Welcome page.
 private struct DemoSlideView: View {
     let slide: DemoSlide
     let declaration: Demo
     let scale: CGFloat
-    let shortcut: String?
     private var text: (String) -> String { SettingsDeclaration.text }
 
-    private var tab: DemoTab? {
-        if case let .scene(id) = slide { declaration.tabs.first { $0.id == id } } else { nil }
+    private var explainer: DemoExplainer? {
+        if case let .explainer(index) = slide, declaration.explainers.indices.contains(index) {
+            declaration.explainers[index]
+        } else { nil }
     }
 
     var body: some View {
         VStack(spacing: MacLayout.spacing * scale) {
             Spacer(minLength: 0)
-            mark
-                .frame(height: MacLayout.welcomeHero * scale)
-                .padding(.bottom, MacLayout.spacing * scale)
-                .accessibilityHidden(true)
-            Text(title).macTextStyle(.largeTitle)
+            Text(title).macTextStyle(.largeTitle).fontWeight(.semibold)
                 .accessibilityAddTraits(.isHeader)
-            Text(line).macTextStyle(.title3)
+            Text(line).macTextStyle(.title2)
                 .foregroundStyle(supportingInk)
                 .fixedSize(horizontal: false, vertical: true)
-            if tab?.app != nil, let shortcut {
-                PickerKeycap(glyph: shortcut).padding(.top, MacLayout.spacing * scale)
+            if let explainer {
+                boxes(explainer).padding(.top, MacLayout.formInset * scale)
             }
             Spacer(minLength: 0)
         }
         .multilineTextAlignment(.center)
-        .frame(maxWidth: DemoMetrics.pageWidth * scale)
+        .frame(maxWidth: DemoMetrics.pageWidth * scale * (explainer == nil ? 1 : 1.5))
         .padding(MacLayout.formInset)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(DemoBackdrop())
     }
 
     private var title: String {
         switch slide {
         case .intro: text(declaration.introTitle)
         case .outro: text(declaration.outroTitle)
-        case .scene: tab.map { text($0.slideTitle) } ?? ""
+        case .explainer: explainer.map { text($0.title) } ?? ""
         }
     }
 
@@ -509,18 +640,48 @@ private struct DemoSlideView: View {
         switch slide {
         case .intro: text(declaration.introLine)
         case .outro: text(declaration.outroLine)
-        case .scene: tab.map { text($0.slideLine) } ?? ""
+        case .explainer: explainer.map { text($0.line) } ?? ""
         }
     }
 
-    @ViewBuilder private var mark: some View {
-        if let tab, let place = tab.place {
-            WritingPlaceMark(place: place, width: MacLayout.welcomeHero * scale)
-        } else if let tab {
-            DemoSymbol(name: tab.id == .check ? "checkmark.seal" : tab.id == .share ? "shippingbox" : "sparkles")
-                .foregroundStyle(MacLayout.welcomeInk)
-        } else {
-            MacBrandMark(size: MacLayout.welcomeHero * scale)
+    /// Cards in a row, joined by arrows when they are a flow.
+    private func boxes(_ explainer: DemoExplainer) -> some View {
+        HStack(alignment: .center, spacing: MacLayout.columnGap * scale) {
+            ForEach(Array(explainer.steps.enumerated()), id: \.offset) { index, step in
+                if index > 0, explainer.joined {
+                    DemoSymbol(name: "arrow.forward")
+                        .frame(width: MacLayout.iconWidth * scale, height: MacLayout.iconWidth * scale)
+                        .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
+                }
+                VStack(spacing: MacLayout.spacing * scale) {
+                    symbol(step.kind)
+                        .frame(width: MacLayout.appIconWidth * scale, height: MacLayout.appIconWidth * scale)
+                        .accessibilityHidden(true)
+                    Text(text(step.title)).macTextStyle(.title3).fontWeight(.semibold)
+                    Text(text(step.line)).macTextStyle(.body)
+                        .foregroundStyle(supportingInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(MacLayout.formInset * scale)
+                .modifier(DemoPaper())
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private func symbol(_ kind: DemoExplainerKind) -> some View {
+        switch kind {
+        case .ibis: MacBrandMark(size: MacLayout.appIconWidth * scale)
+        case .library: DemoSymbol(name: "books.vertical").foregroundStyle(MacLayout.welcomeInk)
+        case .editors: DemoSymbol(name: "doc.text").foregroundStyle(MacLayout.welcomeInk)
+        case .aiApp: DemoSymbol(name: "sparkles").foregroundStyle(MacLayout.welcomeInk)
+        case .offline: DemoSymbol(name: "laptopcomputer").foregroundStyle(MacLayout.welcomeInk)
+        case .online: DemoSymbol(name: "network").foregroundStyle(MacLayout.welcomeInk)
+        case .shortcut: DemoSymbol(name: "keyboard").foregroundStyle(MacLayout.welcomeInk)
+        case .pane: DemoSymbol(name: "sidebar.right").foregroundStyle(MacLayout.welcomeInk)
         }
     }
 }
@@ -575,14 +736,25 @@ private struct DemoRendered: NSViewRepresentable {
         let configuration = WKWebViewConfiguration()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = false
         let view = WKWebView(frame: .zero, configuration: configuration)
-        view.pageZoom = scale * 1.25
-        view.loadFileURL(file, allowingReadAccessTo: file.deletingLastPathComponent())
+        view.pageZoom = scale
+        // The page as a reader sees it: the system font in a readable column.
+        let html = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+        view.loadHTMLString(Self.style + html, baseURL: file.deletingLastPathComponent())
         return view
     }
 
     func updateNSView(_ view: NSView, context: Context) {
-        if let web = view as? WKWebView, web.pageZoom != scale * 1.25 { web.pageZoom = scale * 1.25 }
+        if let web = view as? WKWebView, web.pageZoom != scale { web.pageZoom = scale }
     }
+
+    private static let style = """
+        <style>
+        :root { color-scheme: light dark; }
+        body { font: 17px/1.55 -apple-system, sans-serif; max-width: 36em; margin: 2em auto; padding: 0 1.5em; }
+        h1, h2, h3 { line-height: 1.25; }
+        a { color: inherit; }
+        </style>
+        """
 }
 
 /// The tour: what to try, each step ticking when the picker does it.
@@ -727,7 +899,6 @@ private struct DemoConversation: View {
         .padding(.top, document.presenting ? stageTop : MacLayout.formInset)
         .padding(.bottom, MacLayout.formInset)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(DemoBackdrop())
     }
 }
 
