@@ -6,7 +6,7 @@ namespace IbisPicker;
 internal sealed record Demo(string ChooseLibraryCopy, string Cite, DemoTurn[] Conversation, string End, string EndPresentation, string Entry, string Example, string ExampleContinue, string ExampleLine, DemoExplainer[] Explainers, string ExternalFailed, string IntroLine, string IntroTitle, string LatexUnavailable, string Library, string LibraryCopy, string LibraryImportFailed, string Line, string MarkdownUnavailable, string NextScene, string OutroLine, string OutroTitle, string Present, string PresenterNotes, string PreviousScene, string ReplayScene, string Reset, string ResetLine, string Scene, DemoStep[] Steps, DemoTab[] Tabs, string Title, string TourDone, string TourProgress, string TourTitle, string WordUnavailable);
 internal enum DemoEvent { Cite, Add, Locator, Format, Peek, Bibliography, Commands }
 internal sealed record DemoExplainer(DemoTabId? Before, bool Joined, string Line, DemoExplainerStep[] Steps, string Title);
-internal enum DemoExplainerKind { Library, Ibis, Editors, AiApp, Offline, Online }
+internal enum DemoExplainerKind { Library, Ibis, Editors, AiApp, Offline, Online, Shortcut, Pane }
 internal sealed record DemoExplainerStep(DemoExplainerKind Kind, string Line, string Title);
 internal enum DemoRole { Person, Tool, Assistant }
 internal sealed record DemoStep(string Hint, DemoEvent Id, PickerKeyChord? Keys, string Title);
@@ -1967,6 +1967,24 @@ internal static partial class SettingsDeclaration {
                     "demo-explain-ai"
                 ),
                 new DemoExplainer(
+                    DemoTabId.Word,
+                    false,
+                    "demo-explain-word-line",
+                    [
+                        new DemoExplainerStep(
+                            DemoExplainerKind.Shortcut,
+                            "demo-explain-word-shortcut-line",
+                            "demo-explain-word-shortcut"
+                        ),
+                        new DemoExplainerStep(
+                            DemoExplainerKind.Pane,
+                            "demo-explain-word-pane-line",
+                            "demo-explain-word-pane"
+                        )
+                    ],
+                    "demo-explain-word"
+                ),
+                new DemoExplainer(
                     null,
                     false,
                     "demo-explain-fit-line",
@@ -2459,6 +2477,12 @@ internal static partial class SettingsDeclaration {
             ["demo-explain-library-line"] = "Zotero, a BibTeX file or CSL JSON",
             ["demo-explain-library-local"] = "Your library",
             ["demo-explain-library-local-line"] = "Read on your Mac; the app gets only the answers",
+            ["demo-explain-word"] = "Two ways to cite in Word",
+            ["demo-explain-word-line"] = "Both put in citations that Word, and Zotero, can update.",
+            ["demo-explain-word-pane"] = "The Ibis pane",
+            ["demo-explain-word-pane-line"] = "Optional, on Word’s Home tab: lists the document’s citations and adds the reference list",
+            ["demo-explain-word-shortcut"] = "The shortcut",
+            ["demo-explain-word-shortcut-line"] = "Press it in Word and choose a reference; Ibis puts in a live citation field",
             ["demo-external-failed"] = "Ibis couldn’t open the demo output. Check the selected tool and try again.",
             ["demo-intro-line"] = "Ibis searches your reference library and puts the citation where you are writing. It is free, works offline and needs no account.",
             ["demo-intro-title"] = "Your next citation, a shortcut away",

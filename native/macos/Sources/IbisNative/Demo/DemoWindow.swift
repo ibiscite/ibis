@@ -663,6 +663,8 @@ private struct DemoSlideView: View {
         case .aiApp: DemoSymbol(name: "sparkles").foregroundStyle(MacLayout.welcomeInk)
         case .offline: DemoSymbol(name: "laptopcomputer").foregroundStyle(MacLayout.welcomeInk)
         case .online: DemoSymbol(name: "network").foregroundStyle(MacLayout.welcomeInk)
+        case .shortcut: DemoSymbol(name: "keyboard").foregroundStyle(MacLayout.welcomeInk)
+        case .pane: DemoSymbol(name: "sidebar.right").foregroundStyle(MacLayout.welcomeInk)
         }
     }
 }

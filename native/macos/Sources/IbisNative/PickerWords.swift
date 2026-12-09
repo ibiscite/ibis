@@ -354,6 +354,12 @@ enum PickerWord {
     case demoExplainLibraryLine
     case demoExplainLibraryLocal
     case demoExplainLibraryLocalLine
+    case demoExplainWord
+    case demoExplainWordLine
+    case demoExplainWordPane
+    case demoExplainWordPaneLine
+    case demoExplainWordShortcut
+    case demoExplainWordShortcutLine
     case demoExternalFailed
     case demoIntroLine
     case demoIntroTitle
@@ -1257,6 +1263,12 @@ enum PickerWords {
             .demoExplainLibraryLine: "Zotero, a BibTeX file or CSL JSON",
             .demoExplainLibraryLocal: "Your library",
             .demoExplainLibraryLocalLine: "Read on your Mac; the app gets only the answers",
+            .demoExplainWord: "Two ways to cite in Word",
+            .demoExplainWordLine: "Both put in citations that Word, and Zotero, can update.",
+            .demoExplainWordPane: "The Ibis pane",
+            .demoExplainWordPaneLine: "Optional, on Word’s Home tab: lists the document’s citations and adds the reference list",
+            .demoExplainWordShortcut: "The shortcut",
+            .demoExplainWordShortcutLine: "Press it in Word and choose a reference; Ibis puts in a live citation field",
             .demoExternalFailed: "Ibis couldn’t open the demo output. Check the selected tool and try again.",
             .demoIntroLine: "Ibis searches your reference library and puts the citation where you are writing. It is free, works offline and needs no account.",
             .demoIntroTitle: "Your next citation, a shortcut away",

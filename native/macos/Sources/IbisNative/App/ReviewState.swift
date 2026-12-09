@@ -84,6 +84,7 @@ enum ReviewState: String, CaseIterable {
     case demoIntro = "demo-intro"
     case demoSlide = "demo-slide"
     case demoFit = "demo-fit"
+    case demoWordWays = "demo-word-ways"
     case demoNotes = "demo-notes"
     case demoReveal = "demo-reveal"
     case resultsLongTitle = "results-long-title"
@@ -163,7 +164,7 @@ enum ReviewState: String, CaseIterable {
         if settingsPane != nil { return .settings }
         switch self {
         case .home, .homeAdd, .homeShare, .homeBibliography, .homeReviewChanges: return .home
-        case .demoLatex, .demoMarkdown, .demoWord, .demoAi, .demoAiEnd, .demoPicker, .demoTour, .demoPresentation, .demoCheck, .demoShare, .demoOutput, .demoIntro, .demoSlide, .demoFit,
+        case .demoLatex, .demoMarkdown, .demoWord, .demoAi, .demoAiEnd, .demoPicker, .demoTour, .demoPresentation, .demoCheck, .demoShare, .demoOutput, .demoIntro, .demoSlide, .demoFit, .demoWordWays,
              .demoNotes, .demoReveal: return .demo
         case .choose, .practice, .permission, .permissionGuide: return .firstRun
         default: return showsWelcome ? .firstRun : .picker
@@ -184,7 +185,7 @@ enum ReviewState: String, CaseIterable {
         switch self {
         case .choose, .practice, .permission, .permissionGuide,
              .welcome, .welcomeWriting, .welcomeLibrary, .welcomeShortcut, .welcomeRecording, .welcomePaste, .welcomeOffice, .welcomeObsidian, .welcomeFeatures, .welcomeReady,
-             .demoLatex, .demoMarkdown, .demoWord, .demoAi, .demoAiEnd, .demoPicker, .demoTour, .demoPresentation, .demoCheck, .demoShare, .demoOutput, .demoIntro, .demoSlide, .demoFit,
+             .demoLatex, .demoMarkdown, .demoWord, .demoAi, .demoAiEnd, .demoPicker, .demoTour, .demoPresentation, .demoCheck, .demoShare, .demoOutput, .demoIntro, .demoSlide, .demoFit, .demoWordWays,
              .demoNotes, .demoReveal: return .none
         case .missingLibrary: return .missing
         case .unreadableLibrary: return .unreadable
@@ -1454,12 +1455,13 @@ enum ReviewState: String, CaseIterable {
             session.document.presenting = true
             session.document.scale = .presentation
             session.document.exampleTurns = SettingsDeclaration.onboarding.demo.conversation.count
-        case .demoIntro, .demoSlide, .demoFit:
-            // Present mode's opening slide, the first drawn slide, and the last one.
+        case .demoIntro, .demoSlide, .demoFit, .demoWordWays:
+            // Present mode's opening slide, the first drawn slide, Word's two ways, and the last one.
             let stops = session.document.stops
             let stop: DemoStop = switch self {
             case .demoIntro: .slide(.intro)
             case .demoFit: stops[stops.count - 2]
+            case .demoWordWays: stops[(stops.firstIndex(of: .live(.word)) ?? 2) - 1]
             default: stops[1]
             }
             // One change, as the stage looks once there.

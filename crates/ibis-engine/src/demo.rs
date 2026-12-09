@@ -137,6 +137,8 @@ pub enum DemoExplainerKind {
     AiApp,
     Offline,
     Online,
+    Shortcut,
+    Pane,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
@@ -255,6 +257,8 @@ pub fn demo(system: System) -> Demo {
             "demo-explain-editors" => "demo-explain-editors-line",
             "demo-explain-ai-app" => "demo-explain-ai-app-line",
             "demo-explain-ibis-tools" => "demo-explain-ibis-tools-line",
+            "demo-explain-word-shortcut" => "demo-explain-word-shortcut-line",
+            "demo-explain-word-pane" => "demo-explain-word-pane-line",
             "demo-explain-fit-library" => "demo-explain-fit-library-line",
             "demo-explain-fit-offline" => "demo-explain-fit-offline-line",
             "demo-explain-fit-online" => "demo-explain-fit-online-line",
@@ -333,6 +337,16 @@ pub fn demo(system: System) -> Demo {
                     explain(DemoExplainerKind::AiApp, "demo-explain-ai-app"),
                     explain(DemoExplainerKind::Ibis, "demo-explain-ibis-tools"),
                     explain(DemoExplainerKind::Library, "demo-explain-library-local"),
+                ],
+            },
+            DemoExplainer {
+                title: "demo-explain-word",
+                line: "demo-explain-word-line",
+                before: Some(DemoTabId::Word),
+                joined: false,
+                steps: vec![
+                    explain(DemoExplainerKind::Shortcut, "demo-explain-word-shortcut"),
+                    explain(DemoExplainerKind::Pane, "demo-explain-word-pane"),
                 ],
             },
             DemoExplainer {

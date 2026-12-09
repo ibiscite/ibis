@@ -61,6 +61,8 @@ enum DemoExplainerKind: String, Hashable, Sendable {
     case aiApp = "ai-app"
     case offline = "offline"
     case online = "online"
+    case shortcut = "shortcut"
+    case pane = "pane"
 }
 struct DemoExplainerStep: Hashable, Sendable {
     let kind: DemoExplainerKind
@@ -2073,6 +2075,24 @@ enum SettingsDeclaration {
                     title: "demo-explain-ai"
                 ),
                 DemoExplainer(
+                    before: .word,
+                    joined: false,
+                    line: "demo-explain-word-line",
+                    steps: [
+                        DemoExplainerStep(
+                            kind: .shortcut,
+                            line: "demo-explain-word-shortcut-line",
+                            title: "demo-explain-word-shortcut"
+                        ),
+                        DemoExplainerStep(
+                            kind: .pane,
+                            line: "demo-explain-word-pane-line",
+                            title: "demo-explain-word-pane"
+                        )
+                    ],
+                    title: "demo-explain-word"
+                ),
+                DemoExplainer(
                     before: nil,
                     joined: false,
                     line: "demo-explain-fit-line",
@@ -2590,6 +2610,12 @@ enum SettingsDeclaration {
         "demo-explain-library-line": .demoExplainLibraryLine,
         "demo-explain-library-local": .demoExplainLibraryLocal,
         "demo-explain-library-local-line": .demoExplainLibraryLocalLine,
+        "demo-explain-word": .demoExplainWord,
+        "demo-explain-word-line": .demoExplainWordLine,
+        "demo-explain-word-pane": .demoExplainWordPane,
+        "demo-explain-word-pane-line": .demoExplainWordPaneLine,
+        "demo-explain-word-shortcut": .demoExplainWordShortcut,
+        "demo-explain-word-shortcut-line": .demoExplainWordShortcutLine,
         "demo-external-failed": .demoExternalFailed,
         "demo-intro-line": .demoIntroLine,
         "demo-intro-title": .demoIntroTitle,
