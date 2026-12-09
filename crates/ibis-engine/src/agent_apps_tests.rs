@@ -780,3 +780,34 @@ fn a_failed_removal_gives_the_app_its_grants_back() {
     assert!(row(refused).connected);
     assert_eq!(grants(), before);
 }
+
+/// A connection left in another copy of the app, such as an old `Ibis Nightly.app`,
+/// still runs, but Repair points it at the app running now.
+#[test]
+fn a_connection_into_another_app_copy_is_repaired_to_this_one() {
+    let mut home = AgentHome::new().unwrap();
+    let make = |bundle: &str| {
+        let command = home.root.join(bundle).join("Contents/MacOS/ibis");
+        fs::create_dir_all(command.parent().unwrap()).unwrap();
+        fs::write(&command, "invented command").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&command, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        command
+    };
+    let old = make("Ibis Nightly.app");
+    let current = make("Ibis.app");
+    home.ibis = Some(IbisCommand::Installed(current.clone()));
+    let path = absolute_settings(&home, "claude-desktop", old.to_str().unwrap());
+    let app = plan(&home, &["claude-desktop"]).remove(0);
+    assert_eq!(app.state, AgentAppState::Stale);
+    assert_eq!(app.connect(&home, true, false, false).outcome, Outcome::Replaced);
+    let written: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(written["mcpServers"]["ibis"]["command"], current.to_str().unwrap());
+    assert_eq!(
+        plan(&home, &["claude-desktop"]).remove(0).state,
+        AgentAppState::Connected
+    );
+}

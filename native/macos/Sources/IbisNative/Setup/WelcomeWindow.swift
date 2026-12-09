@@ -42,9 +42,7 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
                     }
                 }
             },
-            open: { [weak self, setup, loginItem] in
-                // Open at Login is on unless the person turned it off; review captures never register.
-                if setup.openAtLogin, ReviewState.requested == nil { loginItem.setEnabled(true) }
+            open: { [weak self, setup] in
                 self?.close()
                 if setup.sample { tryPractice() } else { openPicker() }
             },
@@ -137,7 +135,6 @@ enum WelcomeStep: CaseIterable {
 @MainActor
 private final class WelcomeSetup: ObservableObject {
     @Published var sample = false
-    @Published var openAtLogin = true
     @Published var step = WelcomeStep.intro {
         didSet {
             // Leaving the paste step forward answers it, allowed or not: a later
@@ -435,8 +432,8 @@ private struct WelcomeView: View {
             if loginItem.status != .unavailable {
                 LabeledContent {
                     Pill(text: text("settings-welcome-recommended"), tint: MacLayout.welcomeInk)
-                    Toggle(isOn: Binding(get: { setup.openAtLogin || loginItem.status.isOn },
-                                         set: { setup.openAtLogin = $0; if !$0 { loginItem.setEnabled(false) } })) {
+                    // macOS holds the answer: a fresh install registered before Welcome showed.
+                    Toggle(isOn: Binding(get: { loginItem.status.isOn }, set: loginItem.setEnabled)) {
                         Text(text(declaration.login))
                     }
                     .labelsHidden()

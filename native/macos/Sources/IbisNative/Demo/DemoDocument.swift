@@ -1,6 +1,10 @@
 import AppKit
 import SwiftUI
 
+enum DemoSlide: Hashable {
+    case intro, scene(DemoTabId), outro
+}
+
 /// The Demo's pretend document: one text view per tab, kept while the demo
 /// runs, so switching tabs keeps what each holds. Citations go in at the
 /// cursor of the tab the picker opened over, as a paste into that app would.
@@ -11,12 +15,56 @@ final class DemoDocument: ObservableObject {
     @Published var scale: DemoScale = .actual
     @Published var presenting = false
     @Published var exampleTurns = 0
+    /// In Present mode, the slide in front of the scenes; none shows the scene live.
+    @Published var slide: DemoSlide?
     /// The tab the open picker delivers to.
     var target: DemoTabId?
     private var views: [DemoTabId: NSScrollView] = [:]
 
     var tabs: [DemoTab] { declaration.tabs }
     var selectedTab: DemoTab? { tabs.first { $0.id == selected } }
+
+    /// Present mode's order: the opening slide, then each scene's slide and
+    /// the scene live, then the closing slide.
+    var canGoBack: Bool { slide != .intro }
+    var canGoForward: Bool { slide != .outro }
+
+    func forward() {
+        let ids = tabs.map(\.id)
+        switch slide {
+        case .intro:
+            if let first = ids.first { show(.scene(first), first) }
+        case .scene:
+            slide = nil
+        case .outro:
+            break
+        case nil:
+            if let index = ids.firstIndex(of: selected), index + 1 < ids.count {
+                show(.scene(ids[index + 1]), ids[index + 1])
+            } else {
+                slide = .outro
+            }
+        }
+    }
+
+    func back() {
+        let ids = tabs.map(\.id)
+        switch slide {
+        case .intro:
+            break
+        case .outro:
+            if let last = ids.last { show(nil, last) }
+        case let .scene(id):
+            if let index = ids.firstIndex(of: id), index > 0 { show(nil, ids[index - 1]) } else { slide = .intro }
+        case nil:
+            slide = .scene(selected)
+        }
+    }
+
+    private func show(_ slide: DemoSlide?, _ tab: DemoTabId) {
+        selected = tab
+        self.slide = slide
+    }
 
     func source(for tab: DemoTab) -> String {
         (editor(for: tab).documentView as? NSTextView)?.string ?? ""

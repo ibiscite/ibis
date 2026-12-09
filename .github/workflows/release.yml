@@ -219,7 +219,7 @@ jobs:
     needs: [prepare, build]
     if: needs.prepare.outputs.mac == 'true'
     environment: macos-signing
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 20
     env:
       IDENTIFIER: com.ibiscite.ibis.native
@@ -253,7 +253,7 @@ jobs:
     name: Sign the Sparkle feed
     needs: [prepare, sign-mac]
     if: needs.prepare.outputs.channel == 'nightly'
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 30
     environment: nightly
     steps:
@@ -335,7 +335,11 @@ jobs:
   tap:
     name: Update Homebrew tap
     needs: [prepare, publish]
-    if: needs.prepare.outputs.channel != 'nightly'
+    # The skipped feed job of a numbered release would skip this job too
+    # without the explicit status check.
+    if: >-
+      !cancelled() && needs.publish.result == 'success' &&
+      needs.prepare.outputs.channel != 'nightly'
     runs-on: ubuntu-26.04
     environment: release
     permissions:
@@ -369,7 +373,11 @@ jobs:
   registry:
     name: Publish to MCP Registry
     needs: [prepare, publish]
-    if: needs.prepare.outputs.channel != 'nightly'
+    # The skipped feed job of a numbered release would skip this job too
+    # without the explicit status check.
+    if: >-
+      !cancelled() && needs.publish.result == 'success' &&
+      needs.prepare.outputs.channel != 'nightly'
     runs-on: ubuntu-26.04
     permissions:
       contents: read

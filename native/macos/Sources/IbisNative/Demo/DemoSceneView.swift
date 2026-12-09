@@ -1,7 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// A real check or pack preview driven from the Demo's own profile and manuscript.
+/// A real check or pack preview driven from the Demo's own profile and
+/// manuscript: the draft card, an arrow, and the card of what Ibis made of it.
+/// Both cards hold their place before the run, so nothing moves when it ends.
 struct DemoSceneView: View {
     @ObservedObject var session: DemoSession
     let tab: DemoTab
@@ -12,36 +14,51 @@ struct DemoSceneView: View {
     @State private var running = false
     @State private var failure: String?
 
+    private var report: HomeReport? {
+        if case let .report(report)? = session.sceneResults[tab.id]?.result { report } else { nil }
+    }
+
+    /// A check names each citation's works itself; a pack is read beforehand.
+    private var citations: [HomeCitation] {
+        (tab.id == .check ? report?.citations : nil) ?? session.sceneCitations[tab.id] ?? []
+    }
+
+    private var symbol: String { tab.id == .check ? "checkmark.seal" : "shippingbox" }
+
     var body: some View {
         GeometryReader { geometry in
             let margin = MacLayout.formInset
             let gap = MacLayout.windowInset
             let column = DemoMetrics.tourWidth * scale
+            let arrow = MacLayout.iconWidth * scale
             let room = max(0, geometry.size.width - margin * 2)
-            let beside = room >= column * 2 + gap
-            let width = min(room, beside ? column * 2 + gap : DemoMetrics.pageWidth * scale)
+            let beside = room >= column * 2 + gap * 2 + arrow
             ScrollView {
                 Group {
                     if beside {
                         HStack(alignment: .top, spacing: gap) {
                             draft.frame(width: column)
-                            outcome.frame(width: column, alignment: .leading)
+                            flow("arrow.forward", size: arrow)
+                                .padding(.top, (MacLayout.settingsRowHeight + MacLayout.codePreviewHeight / 2) * scale - arrow / 2)
+                            outcome.frame(width: column)
                         }
                     } else {
-                        VStack(alignment: .leading, spacing: gap) {
+                        VStack(spacing: gap) {
                             draft
+                            flow("arrow.down", size: arrow)
                             outcome
                         }
+                        .frame(width: min(room, DemoMetrics.pageWidth * scale))
                     }
                 }
-                .frame(width: width, alignment: .topLeading)
                 .padding(.horizontal, margin)
                 .padding(.top, max(stageTop, margin))
                 .padding(.bottom, margin)
                 .frame(maxWidth: .infinity)
             }
         }
-        .background(.background)
+        .background(DemoBackdrop())
+        .task { await session.readCitations(tab) }
         .onChange(of: session.sceneResults[tab.id]) { _, job in
             if case let .report(report)? = job?.result {
                 NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
@@ -62,52 +79,152 @@ struct DemoSceneView: View {
         }
     }
 
+    private func flow(_ name: String, size: CGFloat) -> some View {
+        Image(systemName: name)
+            .resizable().scaledToFit()
+            .fontWeight(.semibold)
+            .frame(width: size, height: size)
+            .foregroundStyle(.tertiary)
+            .accessibilityHidden(true)
+    }
+
+    /// The draft as its file: the citations marked where they sit, and the
+    /// scene's button under the text.
     private var draft: some View {
-        VStack(alignment: .leading, spacing: MacLayout.windowInset) {
-            if let text = session.manuscript(tab) {
-                Text(text).macTextStyle(.body, monospaced: true).textSelection(.enabled)
-                    .padding(MacLayout.windowInset)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.background.secondary, in: .rect(cornerRadius: MacLayout.columnGap))
+        VStack(spacing: 0) {
+            DemoCardHeader(title: tab.manuscript ?? SettingsDeclaration.text(tab.title), scale: scale) {
+                WritingPlaceMark(place: .markdown)
             }
-            if let action = tab.action {
-                HStack {
+            Divider()
+            VStack(alignment: .leading, spacing: MacLayout.windowInset) {
+                if let text = session.manuscript(tab) {
+                    Text(marked(text)).macTextStyle(.body, monospaced: true)
+                        .lineSpacing(MacLayout.tightSpacing * scale)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let action = tab.action {
                     Button { run += 1 } label: {
-                        Text(SettingsDeclaration.text(action)).macTextStyle(.callout).fontWeight(.semibold)
+                        Label(SettingsDeclaration.text(action), systemImage: tab.id == .check ? "checkmark.seal" : "square.and.arrow.up")
+                            .macTextStyle(.callout).fontWeight(.semibold)
+                            // The button keeps its size while it works.
+                            .opacity(running ? 0 : 1)
+                            .overlay { if running { ProgressView().controlSize(.small) } }
                     }
                     .controlSize(.large)
                     .buttonStyle(.bordered)
                     .disabled(running)
-                    if running { ProgressView().controlSize(.small) }
+                    .accessibilityLabel(SettingsDeclaration.text(action))
+                }
+                if let failure { Text(failure).foregroundStyle(supportingInk) }
+            }
+            .padding(MacLayout.windowInset)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+        .modifier(DemoPaper())
+    }
+
+    /// The draft's text with each citation tinted: the accent until a check,
+    /// then green for one the library has and orange for one it lacks.
+    private func marked(_ text: String) -> AttributedString {
+        var marked = AttributedString(text)
+        for citation in citations {
+            let tint: Color = if tab.id == .check, report != nil {
+                (citation.works ?? []).isEmpty ? .orange : .green
+            } else {
+                .accentColor
+            }
+            for key in Self.keys(citation) {
+                guard let range = marked.range(of: key) else { continue }
+                marked[range].backgroundColor = tint.opacity(MacLayout.tintOpacity)
+            }
+        }
+        return marked
+    }
+
+    /// The keys a citation names, as the engine writes it: “a; b; c”.
+    static func keys(_ citation: HomeCitation) -> [String] {
+        citation.text.components(separatedBy: "; ").filter { !$0.isEmpty }
+    }
+
+    private var outcome: some View {
+        VStack(spacing: 0) {
+            DemoCardHeader(title: SettingsDeclaration.text(tab.title), scale: scale) {
+                DemoSymbol(name: symbol)
+            }
+            Divider()
+            ZStack(alignment: .topLeading) {
+                if let report {
+                    result(report).transition(.opacity)
+                } else if let job = session.sceneResults[tab.id] {
+                    Text(job.status).foregroundStyle(supportingInk)
+                } else {
+                    DemoSymbol(name: symbol)
+                        .frame(width: MacLayout.appIconWidth * scale, height: MacLayout.appIconWidth * scale)
+                        .foregroundStyle(.quaternary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .accessibilityHidden(true)
                 }
             }
-            if let failure { Text(failure).foregroundStyle(supportingInk) }
+            .padding(MacLayout.windowInset)
+            .frame(maxWidth: .infinity, minHeight: MacLayout.codePreviewHeight * scale, alignment: .topLeading)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: report != nil)
+        }
+        .modifier(DemoPaper())
+    }
+
+    private func result(_ report: HomeReport) -> some View {
+        let works = citations.flatMap { $0.works ?? [] }
+        return VStack(alignment: .leading, spacing: MacLayout.columnGap) {
+            Text(report.message)
+                .macTextStyle(.title3).fontWeight(.semibold)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            if tab.id == .check {
+                ForEach(Array(report.findings.enumerated()), id: \.offset) { _, finding in
+                    row(finding.text, symbol: "exclamationmark.triangle.fill", tint: .orange)
+                }
+                ForEach(Array(works.enumerated()), id: \.offset) { _, work in
+                    row(work, symbol: "checkmark.circle.fill", tint: .green)
+                }
+            } else {
+                // What goes out: the works the draft cites, then the files that carry them.
+                ForEach(Array(works.enumerated()), id: \.offset) { _, work in
+                    row(work, symbol: "text.book.closed.fill", tint: MacLayout.welcomeInk)
+                }
+                if !works.isEmpty { Divider() }
+                files(report.files)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var outcome: some View {
-        ZStack(alignment: .topLeading) {
-            if let job = session.sceneResults[tab.id] {
-                VStack(alignment: .leading, spacing: MacLayout.columnGap) {
-                    if case let .report(report) = job.result {
-                        Text(report.message)
-                            .macTextStyle(.title3).fontWeight(.semibold)
-                            .accessibilityAddTraits(.isHeader)
-                        VStack(alignment: .leading, spacing: MacLayout.spacing) {
-                            ForEach(Array(report.findings.enumerated()), id: \.offset) { _, finding in
-                                Label(finding.text, systemImage: "exclamationmark.circle")
-                            }
-                            ForEach(report.files, id: \.self) { file in Label(file, systemImage: "doc") }
-                        }
-                    } else {
-                        Text(job.status).foregroundStyle(supportingInk)
-                    }
+    private func row(_ text: String, symbol: String, tint: Color) -> some View {
+        Label {
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: symbol).symbolRenderingMode(.hierarchical).foregroundStyle(tint)
+        }
+    }
+
+    /// The pack's files, each a document with its name, as a folder shows them.
+    private func files(_ names: [String]) -> some View {
+        let icon = MacLayout.iconWidth * 1.5 * scale
+        return LazyVGrid(columns: [GridItem(.adaptive(minimum: icon * 2.25), alignment: .top)],
+                         spacing: MacLayout.spacing) {
+            ForEach(names, id: \.self) { name in
+                VStack(spacing: MacLayout.tightSpacing) {
+                    DemoSymbol(name: "doc.text.fill")
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: icon, height: icon)
+                        .accessibilityHidden(true)
+                    Text(name).macTextStyle(.callout)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .transition(.opacity)
+                .accessibilityElement(children: .combine)
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: session.sceneResults[tab.id] != nil)
     }
 }

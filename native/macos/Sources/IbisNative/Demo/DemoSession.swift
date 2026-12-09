@@ -11,7 +11,12 @@ import SwiftUI
 @MainActor
 final class DemoSession: ObservableObject {
     @Published private(set) var sceneResults: [DemoTabId: HomeJobState] = [:]
+    /// Each scene draft's citations as the engine reads them, before any run.
+    @Published private(set) var sceneCitations: [DemoTabId: [HomeCitation]] = [:]
     @Published private(set) var externalWorking = false
+    /// A rendered draft shown in the Demo window itself while presenting, so
+    /// a shared window shows it and nothing stays open in other apps.
+    @Published var preview: URL?
     private var sceneRevision = 0
     let document: DemoDocument
     let tour = DemoTour()
@@ -29,6 +34,21 @@ final class DemoSession: ObservableObject {
     private var openedFormat: (generation: UInt64, format: String)?
 
     nonisolated static let folderPrefix = "IbisDemo-"
+    /// Demos started in this run of Ibis, so a later one never shares its
+    /// Word document's name with an earlier one Word may still be closing.
+    private static var started = 0
+
+    /// The essay's name as Word shows it in its title bar: "Ibis Demo Essay",
+    /// then "Ibis Demo Essay 2" for the next demo in the same run.
+    static func wordDocumentName() -> String {
+        started += 1
+        let demo = SettingsDeclaration.onboarding.demo
+        let essay = demo.tabs.first { $0.id == .word }.map { SettingsDeclaration.text($0.title) } ?? ""
+        let name = [SettingsDeclaration.text(demo.title), essay, started > 1 ? "\(started)" : ""]
+            .filter { !$0.isEmpty }.joined(separator: " ")
+        // A file name cannot hold a slash or a colon, whatever the language.
+        return name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-") + ".docx"
+    }
 
     /// Prepares a fresh folder through the engine and opens the demo's picker on it.
     static func start(binary: URL) -> DemoSession? {
@@ -81,7 +101,7 @@ final class DemoSession: ObservableObject {
     private init(binary: URL, folder: URL, usesSamples: Bool) {
         self.folder = folder
         self.usesSamples = usesSamples
-        let name = "Ibis Demo \(UUID().uuidString.prefix(12)).docx"
+        let name = Self.wordDocumentName()
         let wordDocument = folder.appendingPathComponent(name)
         self.wordDocument = wordDocument
         let document = DemoDocument()
@@ -153,7 +173,7 @@ final class DemoSession: ObservableObject {
                 let file = try await Task.detached {
                     try DemoExternal.markdown(source, tool: tool, library: library, folder: folder)
                 }.value
-                if !ending, !NSWorkspace.shared.open(file) { throw CocoaError(.fileReadUnknown) }
+                try show(file)
             case .latex:
                 guard let tool = DemoExternal.executable("latexmk", setting: "IBIS_DEMO_LATEXMK") else {
                     NoticeHUD.shared.show(SettingsDeclaration.text(declaration.latexUnavailable))
@@ -162,12 +182,21 @@ final class DemoSession: ObservableObject {
                 let file = try await Task.detached {
                     try DemoExternal.latex(source, tool: tool, binary: binary, library: library, folder: folder)
                 }.value
-                if !ending, !NSWorkspace.shared.open(file) { throw CocoaError(.fileReadUnknown) }
+                try show(file)
             default:
                 break
             }
         } catch {
             if !ending { NoticeHUD.shared.show(SettingsDeclaration.text(declaration.externalFailed)) }
+        }
+    }
+
+    private func show(_ file: URL) throws {
+        guard !ending else { return }
+        if document.presenting {
+            preview = file
+        } else if !NSWorkspace.shared.open(file) {
+            throw CocoaError(.fileReadUnknown)
         }
     }
 
@@ -206,6 +235,34 @@ final class DemoSession: ObservableObject {
         let path = folder.appendingPathComponent(name).path
         let work: HomeWork = tab.id == .check ? .checkDocumentLocal(path: path) :
             .share(destination: nil, folder: nil, pdfs: false, referenceFiles: true, source: .document(path: path), style: nil)
+        let job = try await runHome(work)
+        if revision == sceneRevision { sceneResults[tab.id] = job }
+        return job
+    }
+
+    /// Reads a scene draft's citations through the engine's local check, so
+    /// the scene can mark them in the draft and name the works they cite.
+    /// The draft never changes, so this runs once a demo.
+    func readCitations(_ tab: DemoTab) async {
+        guard sceneCitations[tab.id] == nil, let name = tab.manuscript else { return }
+        let path = folder.appendingPathComponent(name).path
+        guard let job = try? await runHome(.checkDocumentLocal(path: path)),
+              case let .report(report) = job.result, !ending else { return }
+        sceneCitations[tab.id] = report.citations ?? []
+    }
+
+    /// The engine runs one Home job at a time, so the Demo's jobs take turns.
+    private var homeBusy = false
+    private var homeWaiting: [CheckedContinuation<Void, Never>] = []
+
+    private func runHome(_ work: HomeWork) async throws -> HomeJobState {
+        while homeBusy { await withCheckedContinuation { homeWaiting.append($0) } }
+        homeBusy = true
+        defer {
+            homeBusy = false
+            if !homeWaiting.isEmpty { homeWaiting.removeFirst().resume() }
+        }
+        try Task.checkCancellation()
         var job = try await engine.startHome(HomeStartRequest(language: PickerWords.language, libraryFile: nil, work: work))
         while job.running {
             try Task.checkCancellation()
@@ -213,7 +270,6 @@ final class DemoSession: ObservableObject {
             job = try await engine.homeJob(job.id, cancel: false)
         }
         try Task.checkCancellation()
-        if revision == sceneRevision { sceneResults[tab.id] = job }
         return job
     }
 
@@ -225,6 +281,7 @@ final class DemoSession: ObservableObject {
         if panel.pickerIsOpen { panel.dismiss() }
         sceneRevision += 1
         sceneResults.removeAll()
+        preview = nil
         document.reset()
         tour.reset()
     }
@@ -254,6 +311,7 @@ final class DemoSession: ObservableObject {
         guard !ending else { return }
         sceneRevision += 1
         sceneResults[tab.id] = nil
+        preview = nil
         document.reset(tab)
     }
 

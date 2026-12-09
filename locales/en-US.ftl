@@ -1524,6 +1524,7 @@ demo-present = Present
 demo-end-presentation = End Presentation
 demo-presenter-notes = Presenter Notes
 demo-replay-scene = Replay Scene
+demo-scene = Scene
 demo-previous-scene = Previous Scene
 demo-next-scene = Next Scene
 demo-library-copy = Demo Library Copy
@@ -1554,6 +1555,23 @@ demo-check-manuscript =
     Start with this reference [@{ $known }].
     Another claim still needs its source [@{ $missing }].
 demo-share-manuscript = Reading to share [{ $citations }].
+# Present mode's slides: each scene opens on one, before the live window.
+demo-intro-title = Your next citation, a shortcut away
+demo-intro-line = Ibis searches your reference library and puts the citation where you are writing. It is free, works offline and needs no account.
+demo-outro-title = Try Ibis
+demo-outro-line = Free, with Zotero or a BibTeX library. Get it at ibiscite.org.
+demo-slide-latex = One shortcut in every editor
+demo-slide-latex-line = Find a reference by author, title or year, add a page, and Ibis writes LaTeX’s own citation command.
+demo-slide-markdown = Any format, remembered for each app
+demo-slide-markdown-line = The same reference as a Pandoc key or a formatted citation, then rendered by Pandoc with its bibliography.
+demo-slide-word = Editable citations in Word
+demo-slide-word-line = Ibis inserts a citation field Word can update, and the bibliography entry to go with it.
+demo-slide-check = Catch a missing source before you send
+demo-slide-check-line = Ibis checks every citation in a draft against your library, on your Mac.
+demo-slide-share = Share what you cite
+demo-slide-share-line = A reading list and the library files a collaborator can open in their own tools.
+demo-slide-ai = Your AI app asks your library
+demo-slide-ai-line = Through Ibis’s MCP tools an AI app searches, cites and verifies, so the reference is a real one.
 demo-cue-ai = Walk through how an AI app can find, cite, and verify a reference through Ibis.
 # Each tab's starting text; the citation goes in where the cursor is.
 demo-text-latex =
@@ -3500,7 +3518,7 @@ picker-why-show-preview = Show preview
 picker-why-make-default = Make Default
 picker-why-make-default-for = Make Default for { $app }
 picker-peek-heading = Rendered in { $format }
-picker-sample-sentence = Harbour towns kept their own tide tables long after printed almanacs arrived
+picker-sample-sentence = Harbor towns kept their own tide tables long after printed almanacs arrived
 picker-sample-sentence-end = .
 picker-sample-heading-references = References
 picker-sample-heading-bibliography = Bibliography
@@ -3783,7 +3801,7 @@ obsidian-folder-not-note = Ibis: { $path } is a folder, not a note.
 obsidian-open-note-placeholder = Open the note for a reference: search by author, title, year or key
 obsidian-no-key-to-name = Ibis: this reference has no citation key to name its note.
 obsidian-library-files = Library files
-obsidian-library-files-about = A .bib, CSL-JSON or RIS file to search, one path per line. Leave empty to use the libraries chosen in the Ibis app.
+obsidian-library-files-about = A .bib, CSL-JSON or RIS file to search, one path per line: a full path, one starting with ~/, or one in this vault, such as References/library.bib. Leave empty to use the libraries chosen in the Ibis app.
 obsidian-zotero-about = Also search the local Zotero library, open or closed.
 obsidian-command = ibis command
 obsidian-command-about = Leave empty to use the Ibis app’s own, or find it on PATH or where Ibis and Homebrew install it. Kept on this computer only.
@@ -3833,6 +3851,15 @@ obsidian-look-up = Look up { $id } online
 obsidian-look-up-about = Not in your libraries. Ibis shows the entry before adding it.
 obsidian-online-off = Ibis: looking up references online is off. Turn on Online actions in Ibis › Settings › Permissions, then try again.
 obsidian-service-off = Ibis: the online service this lookup needs is off. Turn it on in Ibis › Settings › Online › Online services, then try again.
+# A citation whose reference Ibis has but cannot write in the chosen style.
+obsidian-unwritten = Ibis cannot write this reference in the style. Its record may be incomplete, such as an author list that ends in “and others”.
+# A library file named in the plugin's settings that is not on this computer.
+obsidian-library-not-found = Ibis: { $path } was not found, so it is left out. Check Library files in this plugin’s settings.
+obsidian-no-library = No library file was found: { $path }. Check Library files in this plugin’s settings.
+obsidian-library-gone = Ibis: a library file was not found. Check Library files in this plugin’s settings.
+# The ibis command the plugin keeps running stopped by itself.
+obsidian-stopped-because = Ibis stopped: { $reason }
+obsidian-stopped-unexpectedly = Ibis stopped unexpectedly. Try again, or update Ibis.
 obsidian-add-where = Ibis: to add a reference, name a .bib file under Library files, or turn on Zotero, in this plugin’s settings.
 obsidian-add-to = Add to { $library }
 obsidian-cancel = Cancel

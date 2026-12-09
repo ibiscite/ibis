@@ -1,4 +1,5 @@
 import Combine
+import Foundation
 import ServiceManagement
 
 enum LoginItemStatus: Equatable {
@@ -58,6 +59,17 @@ final class LoginItem: ObservableObject {
         // The actual state also accounts for races and an outstanding approval.
         status = LoginItemStatus(readStatus())
         refused = enabled ? status != .on && status != .needsApproval : status != .off
+    }
+
+    /// Open at Login is on by default: a fresh install registers once, before Welcome
+    /// shows, so closing Welcome early still leaves it on. macOS holds the choice after
+    /// that; the marker only stops the default from undoing a later "off".
+    static let defaultAppliedKey = "openAtLoginDefaultApplied"
+
+    func applyDefaultOnce(defaults: PreferenceStore = UserDefaults.standard) {
+        guard defaults.integer(forKey: Self.defaultAppliedKey) == 0 else { return }
+        defaults.set(1, forKey: Self.defaultAppliedKey)
+        setEnabled(true)
     }
 
     func openSystemSettings() { SMAppService.openSystemSettingsLoginItems() }

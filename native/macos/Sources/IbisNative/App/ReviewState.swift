@@ -78,6 +78,11 @@ enum ReviewState: String, CaseIterable {
     case demoTour = "demo-tour"
     case demoPresentation = "demo-presentation"
     case demoCheck = "demo-check"
+    case demoShare = "demo-share"
+    case demoAiEnd = "demo-ai-end"
+    case demoOutput = "demo-output"
+    case demoIntro = "demo-intro"
+    case demoSlide = "demo-slide"
     case demoNotes = "demo-notes"
     case demoReveal = "demo-reveal"
     case resultsLongTitle = "results-long-title"
@@ -157,7 +162,7 @@ enum ReviewState: String, CaseIterable {
         if settingsPane != nil { return .settings }
         switch self {
         case .home, .homeAdd, .homeShare, .homeBibliography, .homeReviewChanges: return .home
-        case .demoLatex, .demoMarkdown, .demoWord, .demoAi, .demoPicker, .demoTour, .demoPresentation, .demoCheck,
+        case .demoLatex, .demoMarkdown, .demoWord, .demoAi, .demoAiEnd, .demoPicker, .demoTour, .demoPresentation, .demoCheck, .demoShare, .demoOutput, .demoIntro, .demoSlide,
              .demoNotes, .demoReveal: return .demo
         case .choose, .practice, .permission, .permissionGuide: return .firstRun
         default: return showsWelcome ? .firstRun : .picker
@@ -178,7 +183,7 @@ enum ReviewState: String, CaseIterable {
         switch self {
         case .choose, .practice, .permission, .permissionGuide,
              .welcome, .welcomeWriting, .welcomeLibrary, .welcomeShortcut, .welcomeRecording, .welcomePaste, .welcomeOffice, .welcomeObsidian, .welcomeFeatures, .welcomeReady,
-             .demoLatex, .demoMarkdown, .demoWord, .demoAi, .demoPicker, .demoTour, .demoPresentation, .demoCheck,
+             .demoLatex, .demoMarkdown, .demoWord, .demoAi, .demoAiEnd, .demoPicker, .demoTour, .demoPresentation, .demoCheck, .demoShare, .demoOutput, .demoIntro, .demoSlide,
              .demoNotes, .demoReveal: return .none
         case .missingLibrary: return .missing
         case .unreadableLibrary: return .unreadable
@@ -1442,6 +1447,37 @@ enum ReviewState: String, CaseIterable {
             session.document.presenting = true
             session.document.scale = .double
             session.document.exampleTurns = 4
+        case .demoAiEnd:
+            // The whole conversation, so its button shows it has no step left.
+            session.document.selected = .ai
+            session.document.presenting = true
+            session.document.scale = .presentation
+            session.document.exampleTurns = SettingsDeclaration.onboarding.demo.conversation.count
+        case .demoIntro, .demoSlide:
+            // Present mode's opening slide, and a scene's slide with the key that opens Ibis.
+            session.document.presenting = true
+            session.document.scale = .presentation
+            session.document.selected = .latex
+            session.document.slide = self == .demoIntro ? .intro : .scene(.latex)
+            try? await Task.sleep(for: .milliseconds(600))
+        case .demoOutput:
+            // Presenting, the rendered notes open on the stage, not in a browser.
+            await cite(.markdown, ["shannon, 12"])
+            session.document.presenting = true
+            session.document.scale = .presentation
+            guard let tab = session.document.selectedTab else { exit(1) }
+            await session.openExternal(tab)
+            guard session.preview != nil else {
+                trace("the rendered notes did not open in the Demo window")
+                exit(1)
+            }
+            try? await Task.sleep(for: .seconds(1))
+        case .demoShare:
+            // The pack scene before its run: the draft's citations marked, the pack's card waiting.
+            session.document.presenting = true
+            session.document.scale = .presentation
+            session.document.selected = .share
+            await waitFor("the reading list's citations") { session.sceneCitations[.share] != nil }
         case .demoTour:
             // Every step, each waited for by its tick, so a step that stops ticking fails the run.
             func tick(_ event: DemoEvent) async {
@@ -1475,6 +1511,7 @@ enum ReviewState: String, CaseIterable {
                 trace("the demo scene report did not render")
                 exit(1)
             }
+            await waitFor("the draft's citations") { session.sceneCitations[tab.id] != nil }
         case .demoPicker:
             await cite(.latex, ["turing"])
             session.document.selected = .markdown

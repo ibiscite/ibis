@@ -426,8 +426,10 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             // A toggle while the engine answered has already opened or closed Ibis.
             guard toggles == toggleCount else { return }
             if let saved { store.pickerPlacement = saved.preferences.pickerPlacement }
-            if let saved, WelcomeWindow.isFirstRun(saved), !panel.pickerIsOpen { showWelcome() }
-            else { showPicker(for: request) }
+            if let saved, WelcomeWindow.isFirstRun(saved), !panel.pickerIsOpen {
+                loginItem.applyDefaultOnce()
+                showWelcome()
+            } else { showPicker(for: request) }
         }
     }
 
@@ -674,6 +676,10 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         if let apps = try? await aiSettingsEngine.readAiSettings(), !Task.isCancelled {
             let connected = apps.apps.contains(where: \.connected)
             if connectedAssistant != connected { connectedAssistant = connected; statusMenu.update() }
+        }
+        // A shortcut changed by hand in the settings file applies without a restart.
+        if let saved = try? await aiSettingsEngine.readSettings(), !Task.isCancelled, !shortcuts.recording {
+            shortcuts.restore(saved.shortcut)
         }
     }
 

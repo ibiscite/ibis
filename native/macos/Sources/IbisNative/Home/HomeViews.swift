@@ -136,6 +136,7 @@ struct HomeContent: View {
         }
         .sheet(isPresented: $store.sharing) {
             if let words = store.model?.words { HomeShareSheet(store: store, words: words) }
+            else { ProgressView().padding() }
         }
         .sheet(item: $store.reviewing) { review in
             if let words = store.model?.words {
