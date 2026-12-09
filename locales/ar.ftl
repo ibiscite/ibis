@@ -3500,4 +3500,3 @@ backup-problem-not-saved = تعذّر على Ibis الحفظ. لم يتغيّر 
 
 demo-title = عرض Ibis التوضيحي
 demo-line = جرّب Ibis على مراجع نموذجية. لا يغيّر شيء هنا مكتبتك أو إعداداتك.
-demo-entry = جولة تعريفية

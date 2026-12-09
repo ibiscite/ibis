@@ -3095,4 +3095,3 @@ backup-problem-not-saved = Ibis 无法保存。没有做任何更改。
 
 demo-title = Ibis 演示
 demo-line = 用示例参考文献试用 Ibis。这里的操作不会更改你自己的文献库或设置。
-demo-entry = 快速导览
