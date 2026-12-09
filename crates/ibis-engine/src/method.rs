@@ -681,6 +681,8 @@ rows! {
         }
     }
     shell {
+        /// The shell's interface language, sent first on each new connection.
+        Hello "picker/hello": PickerHelloRequest => PickerHelloResult { turn: Read }
         /// The paste policy for an app, read before the system captures it.
         CapturePolicy "picker/capture-policy": PickerCapturePolicyRequest => PasteChoice { turn: Read }
         /// Open the picker for a destination, or open it again after a reconnect.

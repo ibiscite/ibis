@@ -715,11 +715,14 @@ impl<'a> Connection<'a> {
         params: &Value,
         grant: impl FnOnce(&PickerDeliverResult) -> io::Result<bool>,
     ) -> io::Result<Turned> {
+        // Every word in this turn is in the shell's language, whatever the
+        // process's: Settings, notices and refusals included.
+        let _speaking = crate::catalogue::speak(self.language);
         // Practice holds the session apart from any library until an opening.
         if self.practice.is_some()
             && !matches!(
                 method,
-                ShellMethod::Open | ShellMethod::PracticeOpen | ShellMethod::Practice
+                ShellMethod::Hello | ShellMethod::Open | ShellMethod::PracticeOpen | ShellMethod::Practice
             )
         {
             return Ok(Turned::Reply(Err(self.refusal(ErrorCode::Usage.into()))));
@@ -733,6 +736,10 @@ impl<'a> Connection<'a> {
         // A refusal is kept for diagnostics once, where it is made.
         let mut noted = false;
         let result = match method {
+            ShellMethod::Hello => answer::<shell_methods::Hello>(params, |request| {
+                self.language = request.language;
+                Ok(PickerHelloResult { language: self.language })
+            }),
             ShellMethod::CapturePolicy => answer::<shell_methods::CapturePolicy>(params, |request| {
                 super::capture_policy(&request, &self.settings)
             }),

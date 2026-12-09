@@ -1493,6 +1493,7 @@ fn shell_replies_are_captured_for_the_shells() {
     assert_eq!(reply(&saved)["result"]["preferences"]["preview_panel"], true);
     let key = json!({"operation":"set-key","command":"peek","binding":"F8"});
     transcripts.push(("settings-change.set-key", shell_turn(engine, "settings/change", key)));
+    transcripts.push(("picker-hello", shell_turn(engine, "picker/hello", json!({"language":"en-US"}))));
     transcripts.push(("settings-file", shell_turn(engine, "settings/file", json!({}))));
     // A sorting preview: one change set for the Review Changes view, nothing written.
     let sorting = shell_turn(engine, "bib/run", json!({"action":"fix","path":library,"sort":true}));
@@ -2305,7 +2306,7 @@ fn picker_connections_answer_the_shell_methods_and_refuse_the_rest() {
         for method in ShellMethod::ALL {
             let answered = matches!(
                 method,
-                ShellMethod::Open | ShellMethod::PracticeOpen | ShellMethod::Practice
+                ShellMethod::Hello | ShellMethod::Open | ShellMethod::PracticeOpen | ShellMethod::Practice
             );
             assert_eq!(
                 code(&mut engine, method.as_str()) != UNKNOWN,
@@ -3559,4 +3560,17 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
     assert!(std::fs::read_to_string(&destination).unwrap().is_empty());
     assert_eq!(std::fs::read_to_string(&library).unwrap(), LANTERN);
     shell.close();
+}
+
+#[test]
+fn each_connection_speaks_the_language_its_shell_names() {
+    let home = Home::new();
+    let services = json!({"target":{"kind":"online-services"}});
+    let mut chinese = PrivateEngine::start(&home);
+    assert_eq!(chinese.call("picker/hello", json!({"language":"zh-Hans"}))["language"], "zh-Hans");
+    let page = chinese.call("settings/detail", services.clone());
+    assert_eq!(page["groups"][0]["rows"][0]["label"], "Crossref 和 DataCite");
+    let mut english = PrivateEngine::start(&home);
+    let page = english.call("settings/detail", services);
+    assert_eq!(page["groups"][0]["rows"][0]["label"], "Crossref and DataCite");
 }

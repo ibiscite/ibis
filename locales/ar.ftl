@@ -1627,8 +1627,8 @@ settings-accent-ibis = Ibis
 settings-interface-language = لغة الواجهة
 settings-interface-language-line = اختر لغة قوائم Ibis ورسائله.
 settings-interface-language-system-line = { $review ->
-    [machine] ترجمة آلية. اختر لغة Ibis من «إعدادات النظام»، ضمن «اللغة والمنطقة».
-   *[reviewed] اختر لغة Ibis من «إعدادات النظام»، ضمن «اللغة والمنطقة».
+    [machine] ترجمة آلية. اختر لغة Ibis ضمن «اللغة والمنطقة» › «التطبيقات» في «إعدادات النظام».
+   *[reviewed] اختر لغة Ibis ضمن «اللغة والمنطقة» › «التطبيقات» في «إعدادات النظام».
 }
 settings-interface-language-open = افتح «إعدادات النظام»
 settings-bibliography-format = تنسيق قائمة المراجع
@@ -2809,7 +2809,7 @@ delight-no-library = افتح مكتبة للصق مرجع.
 delight-zoom = { $percent }٪
 delight-citation = { $count ->
     [1] أول استشهاد
-   *[other] الاستشهاد رقم { NUMBER($count) }
+   *[other] الاستشهاد رقم { $count }
     }
 delight-anniversary = عام مع Ibis اليوم.
 delight-about-words = أبو منجل الإصدار حول تحوت ibis version about thoth
@@ -3485,3 +3485,9 @@ backup-problem-settings-unusable = لا يستطيع Ibis استخدام ملف 
 backup-problem-busy = نسخة أخرى من Ibis تحفظ الإعدادات. انتظر حتى تنتهي، ثم حاول مجددًا. لم يتغيّر شيء.
 backup-problem-changed = تغيّرت الإعدادات بعد عرض النسخة الاحتياطية. اخترها مجددًا.
 backup-problem-not-saved = تعذّر على Ibis الحفظ. لم يتغيّر شيء.
+
+## The Demo's way in. Its scenes follow once the Demo settles.
+
+demo-title = عرض Ibis التوضيحي
+demo-line = جرّب Ibis على مراجع نموذجية. لا يغيّر شيء هنا مكتبتك أو إعداداتك.
+demo-entry = جولة تعريفية

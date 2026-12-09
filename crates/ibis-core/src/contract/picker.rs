@@ -1416,6 +1416,22 @@ pub enum NoticeFeedback {
     Dismissed,
 }
 
+/// A shell's first turn on each new connection: the language its interface
+/// speaks, so every reply on the connection, refusals and Settings included,
+/// is in it. One engine serves shells and tools in different languages.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerHelloRequest {
+    pub language: Language,
+}
+
+/// The language the engine speaks on this connection.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerHelloResult {
+    pub language: Language,
+}
+
 /// Open the practice, apart from any library.
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

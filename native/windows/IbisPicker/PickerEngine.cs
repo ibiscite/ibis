@@ -66,6 +66,8 @@ internal sealed class PickerEngine : IDisposable
     private readonly BufferedStream output;
     private int nextId;
     private Language language = Language.EnUS;
+    /// <summary>Whether this connection has named the interface language yet.</summary>
+    private bool greeted;
 
     public PickerEngine(string program, bool useDaemon)
     {
@@ -222,6 +224,16 @@ internal sealed class PickerEngine : IDisposable
         deadline.CancelAfter(TimeSpan.FromSeconds(20));
         // Closing the child also unblocks a redirected pipe read on Windows.
         using var abort = deadline.Token.Register(Stop);
+
+        // One engine serves shells in different languages: name this one's
+        // first, so every reply on the connection is in it.
+        if (!greeted)
+        {
+            greeted = true;
+            int hello = ++nextId;
+            await WriteFrameAsync(Request(EngineMethods.PickerHello, hello, new PickerHelloRequest(SettingsDeclaration.Language)), deadline.Token);
+            Reply(EngineMethods.PickerHello, hello, await ReadFrameAsync(deadline.Token));
+        }
 
         int id = ++nextId;
         await WriteFrameAsync(Request(method, id, parameters), deadline.Token);

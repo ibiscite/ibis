@@ -1205,7 +1205,7 @@ delight-no-library = Open a library to paste a reference.
 delight-zoom = { $percent }%
 delight-citation = { $count ->
     [1] First citation
-   *[other] Citation { NUMBER($count) }
+   *[other] Citation { $count }
     }
 delight-anniversary = One year with Ibis today.
 delight-about-words = ibis version about thoth
@@ -3562,8 +3562,8 @@ settings-interface-language-line = Choose the language of Ibis’s menus and mes
 # The Mac's row, which opens System Settings. $review is "machine" while the
 # language is a machine translation nobody fluent has reviewed yet.
 settings-interface-language-system-line = { $review ->
-    [machine] Translated by machine. Choose Ibis’s language in System Settings, under Language & Region.
-   *[reviewed] Choose Ibis’s language in System Settings, under Language & Region.
+    [machine] Translated by machine. Choose Ibis’s language under Language & Region › Applications in System Settings.
+   *[reviewed] Choose Ibis’s language under Language & Region › Applications in System Settings.
 }
 settings-interface-language-open = Open System Settings
 settings-bibliography-format = Bibliography format

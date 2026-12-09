@@ -9,6 +9,13 @@ protocol PickerRPC {
 /// A method that only reads, or opens again: safe to send again after a reconnect.
 protocol ReconnectableRPC: PickerRPC {}
 
+/// The shell's interface language, sent first on each new connection.
+enum PickerHelloMethod: ReconnectableRPC {
+    static let name = "picker/hello"
+    typealias Parameters = PickerHelloRequest
+    typealias Reply = PickerHelloResult
+}
+
 /// The paste policy for an app, read before the system captures it.
 enum PickerCapturePolicyMethod: ReconnectableRPC {
     static let name = "picker/capture-policy"
@@ -2208,6 +2215,14 @@ struct PickerFormsRequest: Codable, Hashable, Sendable {
         case item = "item"
         case ticket = "ticket"
     }
+}
+
+struct PickerHelloRequest: Codable, Hashable, Sendable {
+    let language: Language
+}
+
+struct PickerHelloResult: Codable, Hashable, Sendable {
+    let language: Language
 }
 
 struct PickerHighlight: Codable, Hashable, Sendable {

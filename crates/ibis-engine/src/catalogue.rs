@@ -55,12 +55,37 @@ pub fn direction_in(language: Language) -> ibis_core::contract::Direction {
     pseudo().map_or_else(|| language.direction(), Pseudo::direction)
 }
 
-/// The language this process speaks.
+thread_local! {
+    /// The language of the request this thread is answering, over the process's.
+    static SPEAKING: std::cell::Cell<Option<Language>> = const { std::cell::Cell::new(None) };
+}
+
+/// The language this thread speaks: the request's it is answering, else the
+/// process's.
 pub fn language() -> Language {
-    Language::ALL
-        .get(usize::from(CURRENT.load(std::sync::atomic::Ordering::Relaxed)))
-        .copied()
-        .unwrap_or_default()
+    SPEAKING.with(std::cell::Cell::get).unwrap_or_else(|| {
+        Language::ALL
+            .get(usize::from(CURRENT.load(std::sync::atomic::Ordering::Relaxed)))
+            .copied()
+            .unwrap_or_default()
+    })
+}
+
+/// Speak `language` on this thread until the guard drops, as one engine
+/// answers shells in different languages. Work sent to another thread takes
+/// its language with it explicitly.
+#[must_use = "the language holds only while the guard lives"]
+pub fn speak(language: Language) -> Speaking {
+    Speaking(SPEAKING.with(|speaking| speaking.replace(Some(language))))
+}
+
+/// Restores the thread's earlier language when it drops.
+pub struct Speaking(Option<Language>);
+
+impl Drop for Speaking {
+    fn drop(&mut self) {
+        SPEAKING.with(|speaking| speaking.set(self.0));
+    }
 }
 
 /// Who reads a message, for the attribute that tells them what to do.

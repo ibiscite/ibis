@@ -453,7 +453,8 @@ if [[ "$mode" == shots ]]; then
         profile=$(mktemp -d "$config/shot.XXXXXX")
         config_dir=$profile
         # Keep OCR fixtures in English, including the mirrored layout.
-        args=(--state "$state" --appearance "$appearance" -AppleLanguages '(en)')
+        # IBIS_SHOT_LANGUAGE (such as zh-Hans or ar) shoots another language to review it.
+        args=(--state "$state" --appearance "$appearance" -AppleLanguages "(${IBIS_SHOT_LANGUAGE:-en})")
         case "$fixture" in
           library) args+=(--file "$library");;
           pdf) args+=(--file "$root/fixtures/native-macos/Tidal Notebook.bib");;

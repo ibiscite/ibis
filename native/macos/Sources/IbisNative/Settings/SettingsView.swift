@@ -230,9 +230,9 @@ private struct SettingsPaneView: View {
     /// Until the engine answers, only rows macOS itself knows can be shown.
     private func rows(_ group: SettingsGroup) -> [SettingsRow] {
         group.rows.filter {
-            // The settings file opens for repair even when Ibis cannot read it.
+            // The settings file opens for repair, and Language & Region for the language, even when Ibis cannot read it.
             model.capabilities.supports($0)
-                && (model.saved != nil || [.native(key: .loginItem), .action(key: .openSettingsFile), .aiApps].contains($0.binding))
+                && (model.saved != nil || [.native(key: .loginItem), .action(key: .openSettingsFile), .action(key: .openLanguageSettings), .aiApps].contains($0.binding))
         }
     }
 
@@ -620,9 +620,9 @@ struct SettingsRowView: View {
             }
         case .openLanguageSettings:
             // Language & Region, where Applications sets Ibis's own language.
-            if let url = URL(string: "x-apple.systempreferences:com.apple.Localization-Settings.extension") {
-                NSWorkspace.shared.open(url)
-            }
+            if let url = URL(string: "x-apple.systempreferences:com.apple.Localization-Settings.extension"),
+               NSWorkspace.shared.open(url) { break }
+            NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/System Settings.app"))
         case .chooseDefaultFormat, .chooseCitationLocale, .chooseZoteroProfile, .managePinnedStyles,
              .manageCustomStyles, .manageProjects, .editAppFormats, .openAboutLinks, .viewLicence, .openSourceLicences,
              .importSettings, .exportSettings, .installCli, .copyDiagnostics, .copyVersion, .pauseAi,
