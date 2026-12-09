@@ -1,15 +1,9 @@
 import SwiftUI
 
-/// What every Demo scene stands on: the page behind documents, under the
-/// soft wash of the bird's colour that Welcome uses, so each scene reads as
-/// one window of one tour.
+/// What every Demo scene stands on: the plain page behind documents.
 struct DemoBackdrop: View {
     var body: some View {
-        Color(nsColor: .underPageBackgroundColor)
-            .overlay(alignment: .top) {
-                LinearGradient(colors: [MacLayout.welcomeWash, .clear], startPoint: .top, endPoint: .center)
-            }
-            .ignoresSafeArea()
+        Color(nsColor: .underPageBackgroundColor).ignoresSafeArea()
     }
 }
 

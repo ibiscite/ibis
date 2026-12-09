@@ -188,6 +188,8 @@ final class DemoTests: XCTestCase {
         let controller = DemoWindow(session: session, shortcut: { nil }, replace: { _, _ in }, ended: {})
         controller.showWindow(nil)
         defer { controller.close() }
+        // Presenting fills the screen.
+        if let window = controller.window, let area = window.screen?.visibleFrame { window.setFrame(area, display: true) }
         session.document.presenting = true
         session.document.scale = .presentation
 
@@ -206,7 +208,8 @@ final class DemoTests: XCTestCase {
         session.document.scale = .double
         try await eventually { editor.magnification == 2 && !scroller.isHidden }
         session.document.reset(tab)
-        try await eventually { scroller.isHidden && editor.contentView.bounds.origin.y == 0 }
+        // Back at the top; the clip may sit a fraction of a point off a pixel edge.
+        try await eventually { scroller.isHidden && abs(editor.contentView.bounds.origin.y) < 0.5 }
     }
 
     @MainActor

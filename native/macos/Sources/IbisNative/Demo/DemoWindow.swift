@@ -56,10 +56,20 @@ final class DemoWindow: NSWindowController, NSWindowDelegate {
         let document = session.document
         if on { document.startPresenting() } else { document.stopPresenting() }
         guard let window, on != window.styleMask.contains(.fullScreen) else { return }
+        changingFullScreen = true
         window.toggleFullScreen(nil)
     }
 
+    /// While the window animates to or from full screen, it keeps its size:
+    /// growing it then stretched the stage mid-animation.
+    private var changingFullScreen = false
+
+    func windowDidEnterFullScreen(_ notification: Notification) { changingFullScreen = false }
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) { changingFullScreen = false }
+    func windowDidFailToExitFullScreen(_ window: NSWindow) { changingFullScreen = false }
+
     func windowDidExitFullScreen(_ notification: Notification) {
+        changingFullScreen = false
         if session.document.presenting { session.document.stopPresenting() }
     }
 
@@ -121,7 +131,8 @@ final class DemoWindow: NSWindowController, NSWindowDelegate {
     }
 
     private func grow(for scale: DemoScale) {
-        guard let window, let area = window.screen?.visibleFrame, !window.styleMask.contains(.fullScreen) else { return }
+        guard let window, let area = window.screen?.visibleFrame, !changingFullScreen,
+              !window.styleMask.contains(.fullScreen) else { return }
         let frame = window.frame
         let ideal = window.frameRect(forContentRect: CGRect(origin: .zero, size: DemoMetrics.size)).size
         let width = min(max(frame.width, ideal.width * scale.multiplier), area.width)
@@ -172,10 +183,6 @@ enum DemoMetrics {
     static let tourWidth = MacLayout.settingsFieldWidth + MacLayout.appIconWidth * 2
     /// The essay's page: a readable measure of serif text.
     static let pageWidth = MacLayout.settingsFieldWidth * 2 + MacLayout.windowInset * 2
-
-    static func stageInset(height: CGFloat, scale: CGFloat) -> CGFloat {
-        max(MacLayout.formInset * scale * 2, height / 6)
-    }
 }
 
 /// The Demo's window, which hears the talk's keys before its contents do.
@@ -533,7 +540,17 @@ private final class DemoTextViewport: NSView {
 
     override func layout() {
         super.layout()
-        scroll.frame = bounds
+        // A height whole both before and after zooming: AppKit aligns the
+        // zoomed page to whole points, and a fraction would show a scroller
+        // on text that fits.
+        var lines = (bounds.height / magnification).rounded(.down)
+        while lines > 0, (lines * magnification).rounded() != lines * magnification { lines -= 1 }
+        let height = lines * magnification
+        // On whole points in the window too: a centred card can sit half a point over.
+        let frame = convert(CGRect(x: 0, y: bounds.height - height, width: bounds.width, height: height), to: nil)
+        scroll.frame = convert(CGRect(origin: CGPoint(x: frame.minX.rounded(.up), y: frame.minY.rounded(.up)),
+                                      size: CGSize(width: frame.width.rounded(.down) - 1, height: frame.height)),
+                               from: nil)
         if scroll.magnification != magnification { scroll.magnification = magnification }
         // The clip's zoomed bounds can change while AppKit keeps the old document size.
         let viewport = scroll.contentView.bounds.size
@@ -719,14 +736,25 @@ private struct DemoRendered: NSViewRepresentable {
         let configuration = WKWebViewConfiguration()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = false
         let view = WKWebView(frame: .zero, configuration: configuration)
-        view.pageZoom = scale * 1.25
-        view.loadFileURL(file, allowingReadAccessTo: file.deletingLastPathComponent())
+        view.pageZoom = scale
+        // The page as a reader sees it: the system font in a readable column.
+        let html = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+        view.loadHTMLString(Self.style + html, baseURL: file.deletingLastPathComponent())
         return view
     }
 
     func updateNSView(_ view: NSView, context: Context) {
-        if let web = view as? WKWebView, web.pageZoom != scale * 1.25 { web.pageZoom = scale * 1.25 }
+        if let web = view as? WKWebView, web.pageZoom != scale { web.pageZoom = scale }
     }
+
+    private static let style = """
+        <style>
+        :root { color-scheme: light dark; }
+        body { font: 17px/1.55 -apple-system, sans-serif; max-width: 36em; margin: 2em auto; padding: 0 1.5em; }
+        h1, h2, h3 { line-height: 1.25; }
+        a { color: inherit; }
+        </style>
+        """
 }
 
 /// The tour: what to try, each step ticking when the picker does it.
