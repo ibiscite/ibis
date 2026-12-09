@@ -1525,7 +1525,6 @@ onboarding-card-close = Close
 # Nothing in it changes the person's own library, settings or apps.
 demo-title = Ibis Demo
 demo-line = Try Ibis on sample references. Nothing here changes your own library or settings.
-demo-entry = Take a Tour
 demo-cite = Cite…
 demo-end = End Demo
 demo-present = Present

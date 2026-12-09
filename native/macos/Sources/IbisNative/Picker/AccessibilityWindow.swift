@@ -23,6 +23,15 @@ enum AccessibilityWindow {
         return url.standardizedFileURL
     }
 
+    /// The focused window's title, for apps that do not report a document.
+    static func title(_ app: NSRunningApplication) -> String? {
+        guard let window = focusedWindow(of: app) else { return nil }
+        AXUIElementSetMessagingTimeout(window, 0.06)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &value) == .success else { return nil }
+        return value as? String
+    }
+
     static func historyDocument(_ url: URL) -> PickerHistoryDocument {
         let identity = SHA256.hash(data: Data(url.path.utf8))
             .map { String(format: "%02x", $0) }.joined()

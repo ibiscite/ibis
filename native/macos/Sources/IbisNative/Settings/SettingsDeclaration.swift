@@ -6,7 +6,6 @@ struct Demo: Hashable, Sendable {
     let conversation: [DemoTurn]
     let end: String
     let endPresentation: String
-    let entry: String
     let example: String
     let exampleContinue: String
     let exampleLine: String
@@ -1998,7 +1997,6 @@ enum SettingsDeclaration {
             ],
             end: "demo-end",
             endPresentation: "demo-end-presentation",
-            entry: "demo-entry",
             example: "demo-example",
             exampleContinue: "demo-example-continue",
             exampleLine: "demo-example-line",
@@ -2468,7 +2466,6 @@ enum SettingsDeclaration {
         "demo-cue-word": .demoCueWord,
         "demo-end": .demoEnd,
         "demo-end-presentation": .demoEndPresentation,
-        "demo-entry": .demoEntry,
         "demo-example": .demoExample,
         "demo-example-continue": .demoExampleContinue,
         "demo-example-line": .demoExampleLine,
