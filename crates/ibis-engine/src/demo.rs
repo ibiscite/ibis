@@ -66,6 +66,8 @@ pub struct Demo {
     pub latex_unavailable: &'static str,
     pub external_failed: &'static str,
     pub tabs: Vec<DemoTab>,
+    /// Present mode's drawn slides, for what a live scene cannot show.
+    pub explainers: Vec<DemoExplainer>,
     pub tour_title: &'static str,
     /// "{IBIS_VALUE} of {IBIS_COUNT} done".
     pub tour_progress: &'static str,
@@ -104,6 +106,37 @@ pub struct DemoTab {
     pub format: Option<String>,
     /// The tab's place to write, shared with Welcome, for its mark.
     pub place: Option<WritingPlace>,
+}
+
+/// A drawn slide: a title, one line, then a few boxes joined by arrows.
+#[derive(Serialize, JsonSchema)]
+pub struct DemoExplainer {
+    pub title: &'static str,
+    pub line: &'static str,
+    /// The talk shows it just before this scene; none, after the last one.
+    pub before: Option<DemoTabId>,
+    /// Arrows between the boxes, for a flow; none for a list.
+    pub joined: bool,
+    pub steps: Vec<DemoExplainerStep>,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct DemoExplainerStep {
+    pub kind: DemoExplainerKind,
+    pub title: &'static str,
+    pub line: &'static str,
+}
+
+/// What a box stands for; each shell draws its own mark for it.
+#[derive(Clone, Copy, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum DemoExplainerKind {
+    Library,
+    Ibis,
+    Editors,
+    AiApp,
+    Offline,
+    Online,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
@@ -213,6 +246,21 @@ pub fn demo(system: System) -> Demo {
         keys: action.and_then(|action| keys::default_chords(action, system).into_iter().next()),
     };
     let turn = |role, tool, text| DemoTurn { role, tool, text };
+    let explain = |kind, title: &'static str| DemoExplainerStep {
+        kind,
+        title,
+        line: match title {
+            "demo-explain-library" => "demo-explain-library-line",
+            "demo-explain-ibis" => "demo-explain-ibis-line",
+            "demo-explain-editors" => "demo-explain-editors-line",
+            "demo-explain-ai-app" => "demo-explain-ai-app-line",
+            "demo-explain-ibis-tools" => "demo-explain-ibis-tools-line",
+            "demo-explain-fit-library" => "demo-explain-fit-library-line",
+            "demo-explain-fit-offline" => "demo-explain-fit-offline-line",
+            "demo-explain-fit-online" => "demo-explain-fit-online-line",
+            _ => "demo-explain-library-local-line",
+        },
+    };
     Demo {
         title: "demo-title",
         line: "demo-line",
@@ -263,6 +311,41 @@ pub fn demo(system: System) -> Demo {
             tab(DemoTabId::Check, "demo-tab-check", "demo-cue-check", None, None),
             tab(DemoTabId::Share, "demo-tab-share", "demo-cue-share", None, None),
             tab(DemoTabId::Ai, "demo-tab-ai", "demo-cue-ai", None, None),
+        ],
+        explainers: vec![
+            DemoExplainer {
+                title: "demo-explain-how",
+                line: "demo-explain-how-line",
+                before: Some(DemoTabId::Latex),
+                joined: true,
+                steps: vec![
+                    explain(DemoExplainerKind::Library, "demo-explain-library"),
+                    explain(DemoExplainerKind::Ibis, "demo-explain-ibis"),
+                    explain(DemoExplainerKind::Editors, "demo-explain-editors"),
+                ],
+            },
+            DemoExplainer {
+                title: "demo-explain-ai",
+                line: "demo-explain-ai-line",
+                before: Some(DemoTabId::Ai),
+                joined: true,
+                steps: vec![
+                    explain(DemoExplainerKind::AiApp, "demo-explain-ai-app"),
+                    explain(DemoExplainerKind::Ibis, "demo-explain-ibis-tools"),
+                    explain(DemoExplainerKind::Library, "demo-explain-library-local"),
+                ],
+            },
+            DemoExplainer {
+                title: "demo-explain-fit",
+                line: "demo-explain-fit-line",
+                before: None,
+                joined: false,
+                steps: vec![
+                    explain(DemoExplainerKind::Library, "demo-explain-fit-library"),
+                    explain(DemoExplainerKind::Offline, "demo-explain-fit-offline"),
+                    explain(DemoExplainerKind::Online, "demo-explain-fit-online"),
+                ],
+            },
         ],
         tour_title: "demo-tour-title",
         tour_progress: "demo-tour-progress",
@@ -400,6 +483,11 @@ impl Demo {
                 })
                 .flatten(),
         )
+        .chain(self.explainers.iter().flat_map(|explainer| {
+            [explainer.title, explainer.line]
+                .into_iter()
+                .chain(explainer.steps.iter().flat_map(|step| [step.title, step.line]))
+        }))
         .chain(self.steps.iter().flat_map(|step| [step.title, step.hint]))
         .chain(self.conversation.iter().map(|turn| turn.text))
     }

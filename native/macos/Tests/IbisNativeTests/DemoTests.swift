@@ -82,23 +82,63 @@ final class DemoTests: XCTestCase {
         }
     }
 
-    /// Present mode runs opening slide, each scene's slide then the scene live, closing slide, and back.
+    /// The talk runs opening slide, each scene live with any drawn slide that leads into it,
+    /// the closing drawn slides, the closing slide, and back, one step at a time.
     @MainActor
     func testPresentModeStepsThroughSlidesAndScenes() {
         let document = DemoDocument()
         let ids = document.tabs.map(\.id)
-        document.slide = .intro
+        document.startPresenting()
+        XCTAssertEqual(document.stop, .slide(.intro))
         XCTAssertFalse(document.canGoBack)
-        var visited: [String] = []
+        var visited = [document.stop]
         while document.canGoForward {
             document.forward()
-            visited.append(document.slide.map { "\($0)" } ?? "live \(document.selected)")
+            visited.append(document.stop)
         }
-        XCTAssertEqual(visited.count, ids.count * 2 + 1)
-        XCTAssertEqual(document.slide, .outro)
+        XCTAssertEqual(visited, document.stops)
+        XCTAssertEqual(visited.filter { if case .live = $0 { true } else { false } }, ids.map(DemoStop.live))
+        XCTAssertEqual(visited[1], .slide(.explainer(0)), "How Ibis works leads the talk")
         while document.canGoBack { document.back() }
-        XCTAssertEqual(document.slide, .intro)
-        XCTAssertEqual(document.selected, ids.first)
+        XCTAssertEqual(document.stop, .slide(.intro))
+    }
+
+    /// While presenting, the window takes the talk's keys before the editor does.
+    @MainActor
+    func testPresentingKeysMoveTheTalkEvenFromTheEditor() throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        let session = try XCTUnwrap(DemoSession.start(binary: fixture.binary))
+        let controller = DemoWindow(session: session, shortcut: { nil }, replace: { _, _ in }, ended: {})
+        defer { controller.close() }
+        let window = try XCTUnwrap(controller.window)
+        controller.showWindow(nil)
+        let document = session.document
+        document.startPresenting()
+        let stops = document.stops
+        let live = try XCTUnwrap(stops.firstIndex(of: .live(.latex)))
+        document.go(stops[live])
+        let tab = try XCTUnwrap(document.selectedTab)
+        window.makeFirstResponder(document.editor(for: tab).documentView)
+        func press(_ code: UInt16, _ characters: String) {
+            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                         windowNumber: window.windowNumber, context: nil, characters: characters,
+                                         charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)
+            window.sendEvent(try! XCTUnwrap(event))
+        }
+        let before = document.source(for: tab)
+        press(124, "\u{F703}")
+        XCTAssertEqual(document.stop, stops[live + 1])
+        press(123, "\u{F702}")
+        XCTAssertEqual(document.stop, .live(.latex))
+        press(49, " ")
+        XCTAssertEqual(document.stop, stops[live + 1])
+        XCTAssertEqual(document.source(for: tab), before, "Space moved the talk instead of typing")
+        press(53, "\u{1B}")
+        XCTAssertFalse(document.presenting)
+        press(124, "\u{F703}")
+        XCTAssertEqual(document.stop, stops[live + 1], "Arrows belong to the text again once the talk ends")
     }
 
     /// Word shows the file name in its title bar, so it reads as the Demo's essay.

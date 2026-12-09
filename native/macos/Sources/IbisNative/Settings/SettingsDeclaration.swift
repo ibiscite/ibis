@@ -10,6 +10,7 @@ struct Demo: Hashable, Sendable {
     let example: String
     let exampleContinue: String
     let exampleLine: String
+    let explainers: [DemoExplainer]
     let externalFailed: String
     let introLine: String
     let introTitle: String
@@ -45,6 +46,26 @@ enum DemoEvent: String, Hashable, Sendable {
     case peek = "peek"
     case bibliography = "bibliography"
     case commands = "commands"
+}
+struct DemoExplainer: Hashable, Sendable {
+    let before: DemoTabId?
+    let joined: Bool
+    let line: String
+    let steps: [DemoExplainerStep]
+    let title: String
+}
+enum DemoExplainerKind: String, Hashable, Sendable {
+    case library = "library"
+    case ibis = "ibis"
+    case editors = "editors"
+    case aiApp = "ai-app"
+    case offline = "offline"
+    case online = "online"
+}
+struct DemoExplainerStep: Hashable, Sendable {
+    let kind: DemoExplainerKind
+    let line: String
+    let title: String
 }
 enum DemoRole: String, Hashable, Sendable {
     case person = "person"
@@ -2008,6 +2029,73 @@ enum SettingsDeclaration {
             example: "demo-example",
             exampleContinue: "demo-example-continue",
             exampleLine: "demo-example-line",
+            explainers: [
+                DemoExplainer(
+                    before: .latex,
+                    joined: true,
+                    line: "demo-explain-how-line",
+                    steps: [
+                        DemoExplainerStep(
+                            kind: .library,
+                            line: "demo-explain-library-line",
+                            title: "demo-explain-library"
+                        ),
+                        DemoExplainerStep(kind: .ibis, line: "demo-explain-ibis-line", title: "demo-explain-ibis"),
+                        DemoExplainerStep(
+                            kind: .editors,
+                            line: "demo-explain-editors-line",
+                            title: "demo-explain-editors"
+                        )
+                    ],
+                    title: "demo-explain-how"
+                ),
+                DemoExplainer(
+                    before: .ai,
+                    joined: true,
+                    line: "demo-explain-ai-line",
+                    steps: [
+                        DemoExplainerStep(
+                            kind: .aiApp,
+                            line: "demo-explain-ai-app-line",
+                            title: "demo-explain-ai-app"
+                        ),
+                        DemoExplainerStep(
+                            kind: .ibis,
+                            line: "demo-explain-ibis-tools-line",
+                            title: "demo-explain-ibis-tools"
+                        ),
+                        DemoExplainerStep(
+                            kind: .library,
+                            line: "demo-explain-library-local-line",
+                            title: "demo-explain-library-local"
+                        )
+                    ],
+                    title: "demo-explain-ai"
+                ),
+                DemoExplainer(
+                    before: nil,
+                    joined: false,
+                    line: "demo-explain-fit-line",
+                    steps: [
+                        DemoExplainerStep(
+                            kind: .library,
+                            line: "demo-explain-fit-library-line",
+                            title: "demo-explain-fit-library"
+                        ),
+                        DemoExplainerStep(
+                            kind: .offline,
+                            line: "demo-explain-fit-offline-line",
+                            title: "demo-explain-fit-offline"
+                        ),
+                        DemoExplainerStep(
+                            kind: .online,
+                            line: "demo-explain-fit-online-line",
+                            title: "demo-explain-fit-online"
+                        )
+                    ],
+                    title: "demo-explain-fit"
+                )
+            ],
             externalFailed: "demo-external-failed",
             introLine: "demo-intro-line",
             introTitle: "demo-intro-title",
@@ -2478,6 +2566,30 @@ enum SettingsDeclaration {
         "demo-example": .demoExample,
         "demo-example-continue": .demoExampleContinue,
         "demo-example-line": .demoExampleLine,
+        "demo-explain-ai": .demoExplainAi,
+        "demo-explain-ai-app": .demoExplainAiApp,
+        "demo-explain-ai-app-line": .demoExplainAiAppLine,
+        "demo-explain-ai-line": .demoExplainAiLine,
+        "demo-explain-editors": .demoExplainEditors,
+        "demo-explain-editors-line": .demoExplainEditorsLine,
+        "demo-explain-fit": .demoExplainFit,
+        "demo-explain-fit-library": .demoExplainFitLibrary,
+        "demo-explain-fit-library-line": .demoExplainFitLibraryLine,
+        "demo-explain-fit-line": .demoExplainFitLine,
+        "demo-explain-fit-offline": .demoExplainFitOffline,
+        "demo-explain-fit-offline-line": .demoExplainFitOfflineLine,
+        "demo-explain-fit-online": .demoExplainFitOnline,
+        "demo-explain-fit-online-line": .demoExplainFitOnlineLine,
+        "demo-explain-how": .demoExplainHow,
+        "demo-explain-how-line": .demoExplainHowLine,
+        "demo-explain-ibis": .demoExplainIbis,
+        "demo-explain-ibis-line": .demoExplainIbisLine,
+        "demo-explain-ibis-tools": .demoExplainIbisTools,
+        "demo-explain-ibis-tools-line": .demoExplainIbisToolsLine,
+        "demo-explain-library": .demoExplainLibrary,
+        "demo-explain-library-line": .demoExplainLibraryLine,
+        "demo-explain-library-local": .demoExplainLibraryLocal,
+        "demo-explain-library-local-line": .demoExplainLibraryLocalLine,
         "demo-external-failed": .demoExternalFailed,
         "demo-intro-line": .demoIntroLine,
         "demo-intro-title": .demoIntroTitle,
