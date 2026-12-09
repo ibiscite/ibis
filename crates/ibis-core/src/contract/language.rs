@@ -83,6 +83,13 @@ impl Language {
         let available: Vec<LanguageIdentifier> = available.iter().filter_map(|tag| tag.parse().ok()).collect();
         preferred.into_iter().find_map(|tag| {
             let tag = tag.split(['.', '@']).next()?.replace('_', "-");
+            // Extensions and private use (`-u-nu-latn`, `-x-…`) say how to
+            // format, not which language: match on what comes before them.
+            let tag = tag
+                .split('-')
+                .take_while(|part| part.len() != 1)
+                .collect::<Vec<_>>()
+                .join("-");
             if tag.is_empty() || tag == "C" || tag == "POSIX" {
                 return None;
             }
@@ -108,6 +115,11 @@ mod tests {
         assert_eq!(Language::negotiate(["fr-FR", "de-AT", "en-GB"]), Language::English);
         assert_eq!(Language::negotiate(["fr", "C", ""]), Language::English);
         assert_eq!(Language::negotiate(["fr-FR", "ar_EG.UTF-8"]), Language::Arabic);
+        assert_eq!(
+            Language::negotiate(["zh-Hans-CN-u-nu-latn", "ar"]),
+            Language::ChineseSimplified
+        );
+        assert_eq!(Language::negotiate(["ar-x-private", "en"]), Language::Arabic);
         assert_eq!(
             Language::negotiate(["zh-Hans-US", "en-US"]),
             Language::ChineseSimplified

@@ -185,6 +185,10 @@ export function swiftWords(languages, directions = {}) {
     if (Object.values(words).some((value) => !value || /^picker-/.test(value))) {
       throw new Error(`missing picker words in ${language}`);
     }
+    // A Fluent variable left in a word means the engine was not given it: Swift fills only
+    // {IBIS_VALUE} and {IBIS_VALUE_2}, so the person would read the variable's name.
+    const unfilled = Object.entries(words).find(([, value]) => /\{\s*\$/.test(value));
+    if (unfilled) throw new Error(`picker word ${unfilled[0]} in ${language} leaves a variable unfilled: ${unfilled[1]}`);
     return [
       `        .${fieldName(language)}: [`,
       ...labels.map((word) => `            .${fieldName(word)}: ${JSON.stringify(words[word])},`),
@@ -201,9 +205,18 @@ export function swiftWords(languages, directions = {}) {
     "}",
     "",
     "enum PickerWords {",
-    "    /// The engine's choice for the system's languages, which include the",
-    "    /// language picked for Ibis in System Settings (decision 0080).",
-    "    static let language = negotiate(Locale.preferredLanguages)",
+    "    /// The localization macOS picked for the app, from the system's languages",
+    "    /// and the one picked for Ibis in System Settings (decision 0080), so",
+    "    /// Ibis's windows match what macOS words from the app's .lproj folders.",
+    "    /// A build without them, such as the tests, asks the engine instead.",
+    "    static let language = language(in: .main) ?? negotiate(Locale.preferredLanguages)",
+    "",
+    "    /// The language of the localization macOS picks from `bundle`, if it has more than one.",
+    "    static func language(in bundle: Bundle) -> Language? {",
+    '        guard bundle.localizations.filter({ $0 != "Base" }).count > 1,',
+    "              let picked = bundle.preferredLocalizations.first else { return nil }",
+    "        return negotiate([picked])",
+    "    }",
     "",
     "    /// Whether the interface language runs right to left.",
     `    static let rightToLeft = ibis_native_pseudo_right_to_left() || ([${Object.keys(languages).filter((tag) => directions[tag] === "right-to-left").map((tag) => `.${fieldName(tag)}`).join(", ")}] as Set<Language>).contains(language)`,

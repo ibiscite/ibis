@@ -3576,6 +3576,17 @@ fn each_connection_speaks_the_language_its_shell_names() {
     );
     let page = chinese.call("settings/detail", services.clone());
     assert_eq!(page["groups"][0]["rows"][0]["label"], "Crossref 和 DataCite");
+    // The greeting holds: a shell that asks for another language is refused,
+    // in the language it greeted with, and its later turns stay Chinese.
+    for (method, params) in [
+        ("picker/hello", json!({"language":"ar"})),
+        ("picker/practice-open", json!({"language":"ar"})),
+    ] {
+        let refused = chinese.reply(method, params);
+        assert!(refused["error"].is_object(), "{method}: {refused}");
+    }
+    let page = chinese.call("settings/detail", services.clone());
+    assert_eq!(page["groups"][0]["rows"][0]["label"], "Crossref 和 DataCite");
     let mut english = PrivateEngine::start(&home);
     let page = english.call("settings/detail", services);
     assert_eq!(page["groups"][0]["rows"][0]["label"], "Crossref and DataCite");

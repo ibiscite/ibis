@@ -65,12 +65,13 @@ fn preferred_languages(variable: impl Fn(&str) -> Option<String>) -> Vec<String>
     let plain = locale
         .as_deref()
         .is_none_or(|locale| matches!(locale.split(['.', '@']).next(), Some("C" | "POSIX")));
-    let mut preferred = Vec::new();
-    if !plain && let Some(list) = set("LANGUAGE") {
-        preferred.extend(list.split(':').filter(|tag| !tag.is_empty()).map(str::to_owned));
-    }
-    preferred.extend(locale);
-    preferred
+    // As gettext: a nonempty LANGUAGE list replaces the locale, unless the
+    // locale is C, where only the source language (English) is used.
+    let listed = set("LANGUAGE")
+        .filter(|_| !plain)
+        .map(|list| list.split(':').filter(|tag| !tag.is_empty()).map(str::to_owned).collect::<Vec<_>>())
+        .filter(|list| !list.is_empty());
+    listed.unwrap_or_else(|| locale.into_iter().collect())
 }
 
 fn main() -> ExitCode {
@@ -4797,6 +4798,8 @@ mod language_tests {
         assert_eq!(pick(&[("LANG", "zh_CN.UTF-8")]), Language::ChineseSimplified);
         assert_eq!(pick(&[("LANGUAGE", "fr:ar"), ("LANG", "fr_FR.UTF-8")]), Language::Arabic);
         assert_eq!(pick(&[("LANGUAGE", "ar"), ("LANG", "C.UTF-8")]), Language::English);
+        assert_eq!(pick(&[("LANGUAGE", "fr"), ("LANG", "zh_CN.UTF-8")]), Language::English);
+        assert_eq!(pick(&[("LANGUAGE", ":"), ("LANG", "zh_CN.UTF-8")]), Language::ChineseSimplified);
         assert_eq!(pick(&[("LC_ALL", "zh_CN.UTF-8"), ("LANG", "en_US.UTF-8")]), Language::ChineseSimplified);
     }
 }

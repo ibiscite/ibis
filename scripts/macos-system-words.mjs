@@ -82,7 +82,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error("usage: node scripts/macos-system-words.mjs path/to/Ibis.app");
     process.exit(2);
   }
-  const english = JSON.parse(readFileSync(join(root, "native/macos/SystemWords.json"), "utf8")).en;
+  const every = JSON.parse(readFileSync(join(root, "native/macos/SystemWords.json"), "utf8"));
+  const english = every.en;
   const metadata = [
     join(app, "Contents/Resources/Metadata.appintents/extract.actionsdata"),
     join(app, "Contents/PlugIns/IbisControls.appex/Contents/Resources/Metadata.appintents/extract.actionsdata"),
@@ -91,6 +92,25 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const ids = sourceIds(swiftFiles(join(root, "native/macos/Sources")).map((path) => readFileSync(path, "utf8")));
   const info = JSON.parse(execFileSync("plutil", ["-convert", "json", "-o", "-", join(app, "Contents/Info.plist")], { encoding: "utf8" }));
   const found = [...problems(english, strings, ids), ...plistProblems(english, info)];
+  // Every localization the app lists carries every table, as macOS reads it.
+  const plist = (path) => JSON.parse(execFileSync("plutil", ["-convert", "json", "-o", "-", path], { encoding: "utf8" }));
+  for (const localization of info.CFBundleLocalizations ?? []) {
+    for (const [table, words] of Object.entries(every[localization] ?? {})) {
+      const path = join(app, "Contents/Resources", `${localization}.lproj`, `${table}.strings`);
+      let packed;
+      try {
+        packed = plist(path);
+      } catch {
+        found.push(`${localization}.lproj/${table}.strings is missing or unreadable`);
+        continue;
+      }
+      const keys = new Set([...Object.keys(packed), ...Object.keys(words)]);
+      if ([...keys].some((key) => packed[key] !== words[key])) {
+        found.push(`${localization}.lproj/${table}.strings differs from SystemWords.json`);
+      }
+    }
+    if (!every[localization]) found.push(`no system words for the listed localization ${localization}`);
+  }
   for (const problem of found) console.error(`system words: ${problem}`);
   process.exit(found.length ? 1 : 0);
 }

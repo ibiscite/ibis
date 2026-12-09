@@ -834,9 +834,18 @@ enum PickerWord {
 }
 
 enum PickerWords {
-    /// The engine's choice for the system's languages, which include the
-    /// language picked for Ibis in System Settings (decision 0080).
-    static let language = negotiate(Locale.preferredLanguages)
+    /// The localization macOS picked for the app, from the system's languages
+    /// and the one picked for Ibis in System Settings (decision 0080), so
+    /// Ibis's windows match what macOS words from the app's .lproj folders.
+    /// A build without them, such as the tests, asks the engine instead.
+    static let language = language(in: .main) ?? negotiate(Locale.preferredLanguages)
+
+    /// The language of the localization macOS picks from `bundle`, if it has more than one.
+    static func language(in bundle: Bundle) -> Language? {
+        guard bundle.localizations.filter({ $0 != "Base" }).count > 1,
+              let picked = bundle.preferredLocalizations.first else { return nil }
+        return negotiate([picked])
+    }
 
     /// Whether the interface language runs right to left.
     static let rightToLeft = ibis_native_pseudo_right_to_left() || ([.ar] as Set<Language>).contains(language)
@@ -989,7 +998,7 @@ enum PickerWords {
             .invalidFrame: "أرسل محرك Ibis استجابة غير صالحة.",
             .keepOrder: "حافظ على ترتيبي",
             .largerPicker: "منتقٍ أكبر",
-            .lastAiRequest: "آخر طلب للذكاء الاصطناعي {$time}",
+            .lastAiRequest: "آخر طلب للذكاء الاصطناعي \u{2068}{IBIS_VALUE}\u{2069}",
             .library: "المكتبة",
             .libraryFileNotPdf: "الملف ليس PDF",
             .libraryMissing: "تعذّر العثور على \u{2068}{IBIS_VALUE}\u{2069}.",
@@ -1070,7 +1079,7 @@ enum PickerWords {
             .readerQuoteTip: "انسخ التحديد مع استشهاده",
             .readerRecentlyCited: "استُشهد به مؤخرًا في",
             .readingScreenText: "تجري القراءة…",
-            .recentBibliographyEntry: "انسخ مدخل قائمة المراجع · {$citation}",
+            .recentBibliographyEntry: "انسخ مدخل قائمة المراجع · \u{2068}{IBIS_VALUE}\u{2069}",
             .recentPickerCitations: "الاستشهادات الأخيرة",
             .recentlyAdded: "أُضيف مؤخرًا",
             .recordShortcut: "اكتب اختصارًا…",
@@ -1131,7 +1140,7 @@ enum PickerWords {
             .sortResults: "رتّب النتائج",
             .spotlightExplanation: "يمكن لـ Spotlight العثور على هذه العناوين خارج Ibis على هذا الـ Mac.",
             .spotlightLibrary: "اعرض المراجع في Spotlight",
-            .spotlightNamedLibrary: "اعرض {$name} في Spotlight",
+            .spotlightNamedLibrary: "اعرض \u{2068}{IBIS_VALUE}\u{2069} في Spotlight",
             .startOver: "ابدأ من جديد",
             .startupChangeFailed: "لم يغيّر Windows ما إذا كان Ibis يبدأ عند تسجيل الدخول.",
             .startupDisabledByPolicy: "تمنع سياسة Windows بدء Ibis عند تسجيل الدخول.",
@@ -1819,7 +1828,7 @@ enum PickerWords {
             .invalidFrame: "The Ibis engine sent an invalid response.",
             .keepOrder: "Keep My Order",
             .largerPicker: "Larger Picker",
-            .lastAiRequest: "Last AI request {$time}",
+            .lastAiRequest: "Last AI request \u{2068}{IBIS_VALUE}\u{2069}",
             .library: "Library",
             .libraryFileNotPdf: "File isn’t a PDF",
             .libraryMissing: "Can’t find \u{2068}{IBIS_VALUE}\u{2069}.",
@@ -1900,7 +1909,7 @@ enum PickerWords {
             .readerQuoteTip: "Copy the selection with its citation",
             .readerRecentlyCited: "Recently cited in",
             .readingScreenText: "Reading…",
-            .recentBibliographyEntry: "Copy Bibliography Entry · {$citation}",
+            .recentBibliographyEntry: "Copy Bibliography Entry · \u{2068}{IBIS_VALUE}\u{2069}",
             .recentPickerCitations: "Recent Citations",
             .recentlyAdded: "Recently added",
             .recordShortcut: "Type a shortcut…",
@@ -1961,7 +1970,7 @@ enum PickerWords {
             .sortResults: "Sort Results",
             .spotlightExplanation: "Spotlight can find these titles outside Ibis on this Mac.",
             .spotlightLibrary: "Show references in Spotlight",
-            .spotlightNamedLibrary: "Show {$name} in Spotlight",
+            .spotlightNamedLibrary: "Show \u{2068}{IBIS_VALUE}\u{2069} in Spotlight",
             .startOver: "Start Over",
             .startupChangeFailed: "Windows did not change whether Ibis starts when you sign in.",
             .startupDisabledByPolicy: "Windows policy prevents Ibis from starting when you sign in.",
@@ -2649,7 +2658,7 @@ enum PickerWords {
             .invalidFrame: "Ibis 引擎发送了无效的响应。",
             .keepOrder: "保持我的顺序",
             .largerPicker: "更大的选取器",
-            .lastAiRequest: "上次 AI 请求 {$time}",
+            .lastAiRequest: "上次 AI 请求 \u{2068}{IBIS_VALUE}\u{2069}",
             .library: "文献库",
             .libraryFileNotPdf: "文件不是 PDF",
             .libraryMissing: "找不到 \u{2068}{IBIS_VALUE}\u{2069}。",
@@ -2730,7 +2739,7 @@ enum PickerWords {
             .readerQuoteTip: "拷贝所选内容及其引用",
             .readerRecentlyCited: "最近引用于",
             .readingScreenText: "正在读取…",
-            .recentBibliographyEntry: "拷贝参考文献条目 · {$citation}",
+            .recentBibliographyEntry: "拷贝参考文献条目 · \u{2068}{IBIS_VALUE}\u{2069}",
             .recentPickerCitations: "最近的引用",
             .recentlyAdded: "最近添加",
             .recordShortcut: "输入快捷键…",
@@ -2791,7 +2800,7 @@ enum PickerWords {
             .sortResults: "结果排序",
             .spotlightExplanation: "聚焦可以在这台 Mac 上于 Ibis 之外找到这些标题。",
             .spotlightLibrary: "在聚焦中显示参考文献",
-            .spotlightNamedLibrary: "在聚焦中显示 {$name}",
+            .spotlightNamedLibrary: "在聚焦中显示 \u{2068}{IBIS_VALUE}\u{2069}",
             .startOver: "重新开始",
             .startupChangeFailed: "Windows 未更改 Ibis 是否在你登录时启动。",
             .startupDisabledByPolicy: "Windows 策略禁止 Ibis 在你登录时启动。",

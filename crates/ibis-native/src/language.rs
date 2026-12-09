@@ -15,10 +15,11 @@ pub fn for_shell<'a>(preferred: impl IntoIterator<Item = &'a str>) -> Language {
 }
 
 /// The language a settings file chose, if it names one Ibis speaks. A file
-/// that is missing, unreadable or says "system" chooses none.
+/// that is missing, unreadable, not a regular file, over the engine's size
+/// limit or says "system" chooses none.
 pub fn saved_in(settings: &Path) -> Option<Language> {
-    let text = std::fs::read_to_string(settings).ok()?;
-    let saved: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let bytes = ibis_os::paths::read_regular_bytes(settings).ok()?;
+    let saved: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
     Language::from_tag(saved.get("interface_language")?.as_str()?)
 }
 
@@ -43,6 +44,7 @@ mod tests {
             assert_eq!(saved_in(&file), expected, "{written}");
         }
         assert_eq!(saved_in(&folder.join("missing.json")), None);
+        assert_eq!(saved_in(&folder), None, "a folder is not a settings file");
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }
