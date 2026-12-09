@@ -643,8 +643,10 @@ final class EngineClientTests: XCTestCase {
         let copied = try await client.deliver(request) { grant in
             XCTAssertEqual(grant.plan.action, .copy)
             XCTAssertEqual(grant.text, current.text)
-            XCTAssertNotNil(grant.html)
-            XCTAssertNotNil(grant.rtf)
+            // An APA narrative citation has no italics or links, so it goes as
+            // plain text and the app keeps the font at its cursor (#2788).
+            XCTAssertNil(grant.html)
+            XCTAssertNil(grant.rtf)
             let fd = open(settingsLock, O_RDONLY)
             XCTAssertGreaterThanOrEqual(fd, 0)
             if fd >= 0 {

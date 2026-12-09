@@ -79,7 +79,9 @@ final class LibraryEvidenceTests: XCTestCase {
         XCTAssertEqual(picker.query, "Invented Atlas")
         XCTAssertEqual(picker.state?.query, picker.query)
         let drag = try XCTUnwrap(picker.citationDrag)
-        XCTAssertTrue(drag.html != nil || drag.rtf != nil)
+        // A plain citation drags as plain text, as Enter pastes it (#2788).
+        XCTAssertNil(drag.html)
+        XCTAssertNil(drag.rtf)
         reader.cite()
         try await eventually { delivery != nil && !picker.isDelivering }
         XCTAssertEqual(delivery?.text, drag.text)
