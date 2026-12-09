@@ -225,9 +225,10 @@ internal sealed class PickerEngine : IDisposable
         // Closing the child also unblocks a redirected pipe read on Windows.
         using var abort = deadline.Token.Register(Stop);
 
-        // One engine serves shells in different languages: name this one's
-        // first, so every reply on the connection is in it.
-        if (!greeted)
+        // One engine serves shells in different languages, and a connection
+        // speaks English until told otherwise: name any other first, so every
+        // reply on the connection is in it.
+        if (!greeted && SettingsDeclaration.Language != Language.EnUS)
         {
             greeted = true;
             int hello = ++nextId;

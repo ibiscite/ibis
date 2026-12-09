@@ -53,11 +53,14 @@ impl Process {
             previous_zotero: false,
             app: None,
         };
-        // One engine serves shells in different languages: name this one's
-        // first, so every reply on the connection is in it.
-        stream.call::<shell_methods::Hello>(&ibis_core::contract::picker::PickerHelloRequest {
-            language: catalogue::language(),
-        })?;
+        // One engine serves shells in different languages, and a connection
+        // speaks English until told otherwise: name any other first, so every
+        // reply on the connection is in it.
+        if catalogue::language() != ibis_core::contract::Language::default() {
+            stream.call::<shell_methods::Hello>(&ibis_core::contract::picker::PickerHelloRequest {
+                language: catalogue::language(),
+            })?;
+        }
         Ok((child, stream))
     }
     pub fn close(mut self) {
