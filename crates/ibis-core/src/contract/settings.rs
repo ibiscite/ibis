@@ -469,6 +469,7 @@ declared_choice! {
     System => ("system", "look-system"),
     English => ("en-US", "language-name-en-US"),
     Arabic => ("ar", "language-name-ar"),
+    ChineseSimplified => ("zh-Hans", "language-name-zh-Hans"),
 }
 
 declared_choice! {

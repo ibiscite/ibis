@@ -4017,3 +4017,4 @@ word-pane-kept-edited = { $count } kept as edited.
 
 language-name-en-US = English
 language-name-ar = العربية
+language-name-zh-Hans = 简体中文

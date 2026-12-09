@@ -16,6 +16,7 @@
     <array>
         <string>en</string>
         <string>ar</string>
+        <string>zh-Hans</string>
     </array>
     <key>CFBundleName</key>
     <string>Ibis</string>

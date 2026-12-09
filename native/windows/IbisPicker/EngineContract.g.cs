@@ -1741,7 +1741,7 @@ public sealed partial record HomeWorkStartReferences(
     [property: JsonPropertyName("destination"), JsonRequired] string Destination) : HomeWork;
 
 [JsonConverter(typeof(InterfaceLanguageConverter))]
-public enum InterfaceLanguage { System, EnUS, Ar }
+public enum InterfaceLanguage { System, EnUS, Ar, ZhHans }
 
 internal sealed class InterfaceLanguageConverter : JsonConverter<InterfaceLanguage>
 {
@@ -1750,6 +1750,7 @@ internal sealed class InterfaceLanguageConverter : JsonConverter<InterfaceLangua
         "system" => InterfaceLanguage.System,
         "en-US" => InterfaceLanguage.EnUS,
         "ar" => InterfaceLanguage.Ar,
+        "zh-Hans" => InterfaceLanguage.ZhHans,
         _ => null,
     };
 
@@ -1758,6 +1759,7 @@ internal sealed class InterfaceLanguageConverter : JsonConverter<InterfaceLangua
         InterfaceLanguage.System => "system",
         InterfaceLanguage.EnUS => "en-US",
         InterfaceLanguage.Ar => "ar",
+        InterfaceLanguage.ZhHans => "zh-Hans",
         _ => throw new JsonException($"Unknown InterfaceLanguage {value}"),
     };
 
@@ -1835,7 +1837,7 @@ internal sealed class KeyPatternConverter : JsonConverter<KeyPattern>
 }
 
 [JsonConverter(typeof(LanguageConverter))]
-public enum Language { EnUS, Ar }
+public enum Language { EnUS, Ar, ZhHans }
 
 internal sealed class LanguageConverter : JsonConverter<Language>
 {
@@ -1843,6 +1845,7 @@ internal sealed class LanguageConverter : JsonConverter<Language>
     {
         "en-US" => Language.EnUS,
         "ar" => Language.Ar,
+        "zh-Hans" => Language.ZhHans,
         _ => null,
     };
 
@@ -1850,6 +1853,7 @@ internal sealed class LanguageConverter : JsonConverter<Language>
     {
         Language.EnUS => "en-US",
         Language.Ar => "ar",
+        Language.ZhHans => "zh-Hans",
         _ => throw new JsonException($"Unknown Language {value}"),
     };
 
