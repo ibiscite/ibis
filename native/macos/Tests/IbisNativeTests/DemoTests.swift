@@ -98,7 +98,9 @@ final class DemoTests: XCTestCase {
         }
         // The dots move one step at a time, from the first to the last.
         XCTAssertEqual(dots, Array(0..<document.progress.count))
-        XCTAssertEqual(visited.count, ids.count * 2 + 1)
+        XCTAssertEqual(visited.count, ids.count * 2 + 1 + SettingsDeclaration.onboarding.demo.explainers.count)
+        // Each drawn slide leads into the scene it names.
+        XCTAssertEqual(visited.first, "explainer(0)")
         XCTAssertEqual(document.slide, .outro)
         while document.canGoBack { document.back() }
         XCTAssertEqual(document.slide, .intro)

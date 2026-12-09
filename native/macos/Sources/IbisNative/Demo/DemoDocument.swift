@@ -2,7 +2,11 @@ import AppKit
 import SwiftUI
 
 enum DemoSlide: Hashable {
-    case intro, scene(DemoTabId), outro
+    case intro, explainer(Int), scene(DemoTabId), outro
+}
+
+enum DemoStop: Hashable {
+    case slide(DemoSlide), live(DemoTabId)
 }
 
 /// The Demo's pretend document: one text view per tab, kept while the demo
@@ -24,59 +28,40 @@ final class DemoDocument: ObservableObject {
     var tabs: [DemoTab] { declaration.tabs }
     var selectedTab: DemoTab? { tabs.first { $0.id == selected } }
 
-    /// Present mode's order: the opening slide, then each scene's slide and
-    /// the scene live, then the closing slide.
-    var canGoBack: Bool { slide != .intro }
-
-    /// Where the talk is: the opening slide, a slide and a live scene for each
-    /// tab, then the closing slide.
-    var progress: (index: Int, count: Int) {
-        let ids = tabs.map(\.id)
-        let count = ids.count * 2 + 2
-        switch slide {
-        case .intro: return (0, count)
-        case .outro: return (count - 1, count)
-        case let .scene(id): return ((ids.firstIndex(of: id) ?? 0) * 2 + 1, count)
-        case nil: return ((ids.firstIndex(of: selected) ?? 0) * 2 + 2, count)
-        }
-    }
-    var canGoForward: Bool { slide != .outro }
-
-    func forward() {
-        let ids = tabs.map(\.id)
-        switch slide {
-        case .intro:
-            if let first = ids.first { show(.scene(first), first) }
-        case .scene:
-            slide = nil
-        case .outro:
-            break
-        case nil:
-            if let index = ids.firstIndex(of: selected), index + 1 < ids.count {
-                show(.scene(ids[index + 1]), ids[index + 1])
-            } else {
-                slide = .outro
+    /// Present mode's order: the opening slide; for each scene, any drawn
+    /// slide that leads into it, its slide, then the scene live; the closing slide.
+    var stops: [DemoStop] {
+        var stops: [DemoStop] = [.slide(.intro)]
+        for tab in tabs {
+            for (index, explainer) in declaration.explainers.enumerated() where explainer.before == tab.id {
+                stops.append(.slide(.explainer(index)))
             }
+            stops += [.slide(.scene(tab.id)), .live(tab.id)]
         }
+        return stops + [.slide(.outro)]
     }
 
-    func back() {
-        let ids = tabs.map(\.id)
-        switch slide {
-        case .intro:
-            break
-        case .outro:
-            if let last = ids.last { show(nil, last) }
-        case let .scene(id):
-            if let index = ids.firstIndex(of: id), index > 0 { show(nil, ids[index - 1]) } else { slide = .intro }
-        case nil:
-            slide = .scene(selected)
-        }
-    }
+    var stop: DemoStop { slide.map(DemoStop.slide) ?? .live(selected) }
+    var progress: (index: Int, count: Int) { (stops.firstIndex(of: stop) ?? 0, stops.count) }
+    var canGoBack: Bool { progress.index > 0 }
+    var canGoForward: Bool { progress.index < progress.count - 1 }
 
-    private func show(_ slide: DemoSlide?, _ tab: DemoTabId) {
-        selected = tab
-        self.slide = slide
+    func forward() { if canGoForward { go(stops[progress.index + 1]) } }
+    func back() { if canGoBack { go(stops[progress.index - 1]) } }
+
+    private func go(_ stop: DemoStop) {
+        switch stop {
+        case let .live(tab):
+            selected = tab
+            slide = nil
+        case let .slide(next):
+            // A slide names the scene it leads into, so the scene menu follows.
+            if case let .scene(tab) = next { selected = tab }
+            if case let .explainer(index) = next, declaration.explainers.indices.contains(index) {
+                selected = declaration.explainers[index].before
+            }
+            slide = next
+        }
     }
 
     func source(for tab: DemoTab) -> String {

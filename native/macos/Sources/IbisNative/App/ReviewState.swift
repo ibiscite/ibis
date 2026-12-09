@@ -83,6 +83,7 @@ enum ReviewState: String, CaseIterable {
     case demoOutput = "demo-output"
     case demoIntro = "demo-intro"
     case demoSlide = "demo-slide"
+    case demoExplainer = "demo-explainer"
     case demoNotes = "demo-notes"
     case demoReveal = "demo-reveal"
     case resultsLongTitle = "results-long-title"
@@ -162,7 +163,7 @@ enum ReviewState: String, CaseIterable {
         if settingsPane != nil { return .settings }
         switch self {
         case .home, .homeAdd, .homeShare, .homeBibliography, .homeReviewChanges: return .home
-        case .demoLatex, .demoMarkdown, .demoWord, .demoAi, .demoAiEnd, .demoPicker, .demoTour, .demoPresentation, .demoCheck, .demoShare, .demoOutput, .demoIntro, .demoSlide,
+        case .demoLatex, .demoMarkdown, .demoWord, .demoAi, .demoAiEnd, .demoPicker, .demoTour, .demoPresentation, .demoCheck, .demoShare, .demoOutput, .demoIntro, .demoSlide, .demoExplainer,
              .demoNotes, .demoReveal: return .demo
         case .choose, .practice, .permission, .permissionGuide: return .firstRun
         default: return showsWelcome ? .firstRun : .picker
@@ -183,7 +184,7 @@ enum ReviewState: String, CaseIterable {
         switch self {
         case .choose, .practice, .permission, .permissionGuide,
              .welcome, .welcomeWriting, .welcomeLibrary, .welcomeShortcut, .welcomeRecording, .welcomePaste, .welcomeOffice, .welcomeObsidian, .welcomeFeatures, .welcomeReady,
-             .demoLatex, .demoMarkdown, .demoWord, .demoAi, .demoAiEnd, .demoPicker, .demoTour, .demoPresentation, .demoCheck, .demoShare, .demoOutput, .demoIntro, .demoSlide,
+             .demoLatex, .demoMarkdown, .demoWord, .demoAi, .demoAiEnd, .demoPicker, .demoTour, .demoPresentation, .demoCheck, .demoShare, .demoOutput, .demoIntro, .demoSlide, .demoExplainer,
              .demoNotes, .demoReveal: return .none
         case .missingLibrary: return .missing
         case .unreadableLibrary: return .unreadable
@@ -1453,12 +1454,16 @@ enum ReviewState: String, CaseIterable {
             session.document.presenting = true
             session.document.scale = .presentation
             session.document.exampleTurns = SettingsDeclaration.onboarding.demo.conversation.count
-        case .demoIntro, .demoSlide:
+        case .demoIntro, .demoSlide, .demoExplainer:
             // Present mode's opening slide, and a scene's slide with the key that opens Ibis.
             session.document.presenting = true
             session.document.scale = .presentation
             session.document.selected = .latex
-            session.document.slide = self == .demoIntro ? .intro : .scene(.latex)
+            session.document.slide = switch self {
+            case .demoIntro: .intro
+            case .demoExplainer: .explainer(0)
+            default: .scene(.latex)
+            }
             try? await Task.sleep(for: .milliseconds(600))
         case .demoOutput:
             // Presenting, the rendered notes open on the stage, not in a browser.

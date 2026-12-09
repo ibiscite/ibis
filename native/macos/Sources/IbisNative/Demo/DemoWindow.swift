@@ -532,25 +532,36 @@ private struct DemoSlideView: View {
         if case let .scene(id) = slide { declaration.tabs.first { $0.id == id } } else { nil }
     }
 
+    private var explainer: DemoExplainer? {
+        if case let .explainer(index) = slide, declaration.explainers.indices.contains(index) {
+            declaration.explainers[index]
+        } else { nil }
+    }
+
     var body: some View {
         VStack(spacing: MacLayout.spacing * scale) {
             Spacer(minLength: 0)
-            mark
-                .frame(height: MacLayout.welcomeHero * scale)
-                .padding(.bottom, MacLayout.spacing * scale)
-                .accessibilityHidden(true)
+            if explainer == nil {
+                mark
+                    .frame(height: MacLayout.welcomeHero * scale)
+                    .padding(.bottom, MacLayout.spacing * scale)
+                    .accessibilityHidden(true)
+            }
             Text(title).macTextStyle(.largeTitle)
                 .accessibilityAddTraits(.isHeader)
             Text(line).macTextStyle(.title3)
                 .foregroundStyle(.white.opacity(0.9))
                 .fixedSize(horizontal: false, vertical: true)
+            if let explainer {
+                diagram(explainer.steps).padding(.top, MacLayout.formInset * scale)
+            }
             if tab?.app != nil, let shortcut {
                 PickerKeycap(glyph: shortcut).padding(.top, MacLayout.spacing * scale)
             }
             Spacer(minLength: 0)
         }
         .multilineTextAlignment(.center)
-        .frame(maxWidth: DemoMetrics.pageWidth * scale)
+        .frame(maxWidth: DemoMetrics.pageWidth * scale * (explainer == nil ? 1 : 1.5))
         .padding(MacLayout.formInset)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(DemoSlideBackdrop())
@@ -574,6 +585,7 @@ private struct DemoSlideView: View {
     private var title: String {
         switch slide {
         case .intro: text(declaration.introTitle)
+        case .explainer: explainer.map { text($0.title) } ?? ""
         case .outro: text(declaration.outroTitle)
         case .scene: tab.map { text($0.slideTitle) } ?? ""
         }
@@ -582,8 +594,48 @@ private struct DemoSlideView: View {
     private var line: String {
         switch slide {
         case .intro: text(declaration.introLine)
+        case .explainer: explainer.map { text($0.line) } ?? ""
         case .outro: text(declaration.outroLine)
         case .scene: tab.map { text($0.slideLine) } ?? ""
+        }
+    }
+
+    /// Boxes joined by arrows, read left to right.
+    private func diagram(_ steps: [DemoExplainerStep]) -> some View {
+        HStack(alignment: .top, spacing: MacLayout.columnGap * scale) {
+            ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                if index > 0 {
+                    DemoSymbol(name: "arrow.forward")
+                        .frame(width: MacLayout.iconWidth * scale, height: MacLayout.welcomeHero * scale)
+                        .foregroundStyle(.white.opacity(0.7))
+                        .accessibilityHidden(true)
+                }
+                VStack(spacing: MacLayout.spacing * scale) {
+                    symbol(step.kind)
+                        .frame(width: MacLayout.appIconWidth * scale, height: MacLayout.welcomeHero * scale)
+                        .accessibilityHidden(true)
+                    Text(text(step.title)).macTextStyle(.title3).fontWeight(.semibold)
+                    Text(text(step.line)).macTextStyle(.body)
+                        .foregroundStyle(.white.opacity(0.9))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(MacLayout.columnGap * scale)
+                .background(.white.opacity(0.12), in: .rect(cornerRadius: MacLayout.columnGap * scale))
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    @ViewBuilder private func symbol(_ kind: DemoExplainerKind) -> some View {
+        switch kind {
+        case .library: DemoSymbol(name: "books.vertical")
+        case .editors: DemoSymbol(name: "doc.text")
+        case .aiApp: DemoSymbol(name: "sparkles")
+        case .ibis:
+            if let bird = DemoSlideBackdrop.bird {
+                Image(nsImage: bird).renderingMode(.template).resizable().scaledToFit()
+            }
         }
     }
 

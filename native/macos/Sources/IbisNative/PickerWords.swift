@@ -330,6 +330,22 @@ enum PickerWord {
     case demoExample
     case demoExampleContinue
     case demoExampleLine
+    case demoExplainAi
+    case demoExplainAiApp
+    case demoExplainAiAppLine
+    case demoExplainAiLine
+    case demoExplainEditors
+    case demoExplainEditorsLine
+    case demoExplainHow
+    case demoExplainHowLine
+    case demoExplainIbis
+    case demoExplainIbisLine
+    case demoExplainIbisTools
+    case demoExplainIbisToolsLine
+    case demoExplainLibrary
+    case demoExplainLibraryLine
+    case demoExplainLibraryLocal
+    case demoExplainLibraryLocalLine
     case demoExternalFailed
     case demoIntroLine
     case demoIntroTitle
@@ -1209,6 +1225,22 @@ enum PickerWords {
             .demoExample: "Example",
             .demoExampleContinue: "Run Next Step",
             .demoExampleLine: "An invented conversation: an AI app asks Ibis for references through its MCP tools.",
+            .demoExplainAi: "How an AI app asks your library",
+            .demoExplainAiApp: "Your AI app",
+            .demoExplainAiAppLine: "Any app that connects to MCP tools",
+            .demoExplainAiLine: "The AI app asks Ibis, and Ibis answers from your library, so every citation is one you really have.",
+            .demoExplainEditors: "Where you write",
+            .demoExplainEditorsLine: "LaTeX, Markdown, Word and more",
+            .demoExplainHow: "How Ibis works",
+            .demoExplainHowLine: "Ibis reads your library where it already lives and writes each citation the way your editor expects.",
+            .demoExplainIbis: "Ibis",
+            .demoExplainIbisLine: "Searches and formats, on your Mac",
+            .demoExplainIbisTools: "Ibis",
+            .demoExplainIbisToolsLine: "Searches, cites and verifies",
+            .demoExplainLibrary: "Your library",
+            .demoExplainLibraryLine: "Zotero, a BibTeX file or CSL JSON",
+            .demoExplainLibraryLocal: "Your library",
+            .demoExplainLibraryLocalLine: "Read on your Mac; the app gets only the answers",
             .demoExternalFailed: "Ibis couldn’t open the demo output. Check the selected tool and try again.",
             .demoIntroLine: "Ibis searches your reference library and puts the citation where you are writing. It is free, works offline and needs no account.",
             .demoIntroTitle: "Your next citation, a shortcut away",
