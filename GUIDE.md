@@ -30,6 +30,7 @@ Regenerate shared bindings with `node scripts/gen.mjs` after a contract change.
 Run the changed path with invented data and rerun the smallest failing case. Quick check runs on Linux. A PR that touches a native folder
 also builds that app on its own system. **Checks** requires all selected jobs
 to pass. Release also runs the longer test suite before publishing.
+When GitHub cancels a job that no runner picked up, **Retry** re-runs it.
 
 Shared engine changes run the three desktop jobs alongside Quick check.
 The Linux job also checks Welcome, citation paste and copy on X11.
