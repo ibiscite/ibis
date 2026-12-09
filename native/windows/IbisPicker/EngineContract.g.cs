@@ -1746,7 +1746,7 @@ public sealed partial record HomeWorkStartReferences(
     [property: JsonPropertyName("destination"), JsonRequired] string Destination) : HomeWork;
 
 [JsonConverter(typeof(InterfaceLanguageConverter))]
-public enum InterfaceLanguage { System, EnUS, Ar, ZhHans }
+public enum InterfaceLanguage { System, EnUS, Ar, ZhHans, Es, Ja }
 
 internal sealed class InterfaceLanguageConverter : JsonConverter<InterfaceLanguage>
 {
@@ -1756,6 +1756,8 @@ internal sealed class InterfaceLanguageConverter : JsonConverter<InterfaceLangua
         "en-US" => InterfaceLanguage.EnUS,
         "ar" => InterfaceLanguage.Ar,
         "zh-Hans" => InterfaceLanguage.ZhHans,
+        "es" => InterfaceLanguage.Es,
+        "ja" => InterfaceLanguage.Ja,
         _ => null,
     };
 
@@ -1765,6 +1767,8 @@ internal sealed class InterfaceLanguageConverter : JsonConverter<InterfaceLangua
         InterfaceLanguage.EnUS => "en-US",
         InterfaceLanguage.Ar => "ar",
         InterfaceLanguage.ZhHans => "zh-Hans",
+        InterfaceLanguage.Es => "es",
+        InterfaceLanguage.Ja => "ja",
         _ => throw new JsonException($"Unknown InterfaceLanguage {value}"),
     };
 
@@ -1842,7 +1846,7 @@ internal sealed class KeyPatternConverter : JsonConverter<KeyPattern>
 }
 
 [JsonConverter(typeof(LanguageConverter))]
-public enum Language { EnUS, Ar, ZhHans }
+public enum Language { EnUS, Ar, ZhHans, Es, Ja }
 
 internal sealed class LanguageConverter : JsonConverter<Language>
 {
@@ -1851,6 +1855,8 @@ internal sealed class LanguageConverter : JsonConverter<Language>
         "en-US" => Language.EnUS,
         "ar" => Language.Ar,
         "zh-Hans" => Language.ZhHans,
+        "es" => Language.Es,
+        "ja" => Language.Ja,
         _ => null,
     };
 
@@ -1859,6 +1865,8 @@ internal sealed class LanguageConverter : JsonConverter<Language>
         Language.EnUS => "en-US",
         Language.Ar => "ar",
         Language.ZhHans => "zh-Hans",
+        Language.Es => "es",
+        Language.Ja => "ja",
         _ => throw new JsonException($"Unknown Language {value}"),
     };
 

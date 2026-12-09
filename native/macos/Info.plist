@@ -17,6 +17,8 @@
         <string>en</string>
         <string>ar</string>
         <string>zh-Hans</string>
+        <string>es</string>
+        <string>ja</string>
     </array>
     <key>CFBundleName</key>
     <string>Ibis</string>
