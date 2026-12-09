@@ -39,8 +39,6 @@ pub struct Demo {
     pub line: &'static str,
     /// The window's subtitle: the library the demo cites from.
     pub library: &'static str,
-    /// Welcome's quiet link into the demo.
-    pub entry: &'static str,
     /// Summons the picker over the document, for those without the shortcut yet.
     pub cite: &'static str,
     pub end: &'static str,
@@ -269,7 +267,6 @@ pub fn demo(system: System) -> Demo {
         title: "demo-title",
         line: "demo-line",
         library: "setup-sample-title",
-        entry: "demo-entry",
         cite: "demo-cite",
         end: "demo-end",
         present: "demo-present",
@@ -451,7 +448,6 @@ impl Demo {
             self.title,
             self.line,
             self.library,
-            self.entry,
             self.cite,
             self.end,
             self.present,

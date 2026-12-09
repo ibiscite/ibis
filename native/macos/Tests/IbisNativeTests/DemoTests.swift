@@ -82,6 +82,19 @@ final class DemoTests: XCTestCase {
         }
     }
 
+    /// After the Demo opens its essay, only the essay is the Demo's: any other Word document keeps the person's library.
+    func testOnlyTheEssayInWordAnswersTheDemo() {
+        let essay = URL(fileURLWithPath: "/tmp/ibis-demo-x/Ibis Demo Essay.docx")
+        XCTAssertTrue(DemoSession.showsEssay(document: essay, title: nil, essay: essay))
+        XCTAssertFalse(DemoSession.showsEssay(document: URL(fileURLWithPath: "/Users/someone/Thesis.docx"),
+                                              title: "Ibis Demo Essay.docx", essay: essay))
+        XCTAssertTrue(DemoSession.showsEssay(document: nil, title: "Ibis Demo Essay", essay: essay))
+        XCTAssertTrue(DemoSession.showsEssay(document: nil, title: "Ibis Demo Essay.docx [Compatibility Mode]", essay: essay))
+        XCTAssertFalse(DemoSession.showsEssay(document: nil, title: "Ibis Demo Essay 2", essay: essay))
+        XCTAssertFalse(DemoSession.showsEssay(document: nil, title: "Thesis", essay: essay))
+        XCTAssertFalse(DemoSession.showsEssay(document: nil, title: nil, essay: essay))
+    }
+
     /// The talk runs opening slide, each scene live with any drawn slide that leads into it,
     /// the closing drawn slides, the closing slide, and back, one step at a time.
     @MainActor

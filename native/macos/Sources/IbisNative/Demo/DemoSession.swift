@@ -133,10 +133,28 @@ final class DemoSession: ObservableObject {
     var wordAvailable: Bool { wordApplication != nil }
     private var wordApplication: URL? { NSWorkspace.shared.urlForApplication(withBundleIdentifier: DemoExternal.word) }
 
+    /// Word in front showing the Demo's own essay. Any other document in Word
+    /// is the person's own, and their Ibis, with their library, answers it.
     var foregroundWord: NSRunningApplication? {
         guard openedWord, let app = NSWorkspace.shared.frontmostApplication,
-              app.bundleIdentifier == DemoExternal.word else { return nil }
+              app.bundleIdentifier == DemoExternal.word,
+              Self.showsEssay(document: AccessibilityWindow.documentURL(app), title: AccessibilityWindow.title(app),
+                              essay: wordDocument) else { return nil }
         return app
+    }
+
+    /// Whether Word's focused window is the essay: by its file when Word reports
+    /// one, else by its title, with or without the extension Finder may hide.
+    nonisolated static func showsEssay(document: URL?, title: String?, essay: URL) -> Bool {
+        if let document {
+            return document.resolvingSymlinksInPath().path == essay.resolvingSymlinksInPath().path
+        }
+        guard let title = title?.trimmingCharacters(in: .whitespaces), !title.isEmpty else { return false }
+        let name = essay.lastPathComponent
+        let base = essay.deletingPathExtension().lastPathComponent
+        // Word may add a state after the name, such as "[Compatibility Mode]",
+        // but "Ibis Demo Essay 2" is another document.
+        return title == name || title == base || title.hasPrefix(name + " ") || title.hasPrefix(base + " [")
     }
 
     func openExternal(_ tab: DemoTab) async {

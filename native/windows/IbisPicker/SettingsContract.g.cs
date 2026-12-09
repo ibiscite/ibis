@@ -3,7 +3,7 @@
 
 namespace IbisPicker;
 
-internal sealed record Demo(string ChooseLibraryCopy, string Cite, DemoTurn[] Conversation, string End, string EndPresentation, string Entry, string Example, string ExampleContinue, string ExampleLine, DemoExplainer[] Explainers, string ExternalFailed, string IntroLine, string IntroTitle, string LatexUnavailable, string Library, string LibraryCopy, string LibraryImportFailed, string Line, string MarkdownUnavailable, string NextScene, string OutroLine, string OutroTitle, string Present, string PresenterNotes, string PreviousScene, string ReplayScene, string Reset, string ResetLine, string Scene, DemoStep[] Steps, DemoTab[] Tabs, string Title, string TourDone, string TourProgress, string TourTitle, string WordUnavailable);
+internal sealed record Demo(string ChooseLibraryCopy, string Cite, DemoTurn[] Conversation, string End, string EndPresentation, string Example, string ExampleContinue, string ExampleLine, DemoExplainer[] Explainers, string ExternalFailed, string IntroLine, string IntroTitle, string LatexUnavailable, string Library, string LibraryCopy, string LibraryImportFailed, string Line, string MarkdownUnavailable, string NextScene, string OutroLine, string OutroTitle, string Present, string PresenterNotes, string PreviousScene, string ReplayScene, string Reset, string ResetLine, string Scene, DemoStep[] Steps, DemoTab[] Tabs, string Title, string TourDone, string TourProgress, string TourTitle, string WordUnavailable);
 internal enum DemoEvent { Cite, Add, Locator, Format, Peek, Bibliography, Commands }
 internal sealed record DemoExplainer(DemoTabId? Before, bool Joined, string Line, DemoExplainerStep[] Steps, string Title);
 internal enum DemoExplainerKind { Library, Ibis, Editors, AiApp, Offline, Online, Shortcut, Pane }
@@ -1919,7 +1919,6 @@ internal static partial class SettingsDeclaration {
             ],
             "demo-end",
             "demo-end-presentation",
-            "demo-entry",
             "demo-example",
             "demo-example-continue",
             "demo-example-line",
@@ -2449,7 +2448,6 @@ internal static partial class SettingsDeclaration {
             ["demo-cue-word"] = "Open the essay in Word, put the cursor after the last word, then use the Ibis shortcut to insert an editable citation.",
             ["demo-end"] = "End Demo",
             ["demo-end-presentation"] = "End Presentation",
-            ["demo-entry"] = "Take a Tour",
             ["demo-example"] = "Example",
             ["demo-example-continue"] = "Run Next Step",
             ["demo-example-line"] = "An invented conversation: an AI app asks Ibis for references through its MCP tools.",

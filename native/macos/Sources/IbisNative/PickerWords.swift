@@ -326,7 +326,6 @@ enum PickerWord {
     case demoCueWord
     case demoEnd
     case demoEndPresentation
-    case demoEntry
     case demoExample
     case demoExampleContinue
     case demoExampleLine
@@ -1235,7 +1234,6 @@ enum PickerWords {
             .demoCueWord: "Open the essay in Word, put the cursor after the last word, then use the Ibis shortcut to insert an editable citation.",
             .demoEnd: "End Demo",
             .demoEndPresentation: "End Presentation",
-            .demoEntry: "Take a Tour",
             .demoExample: "Example",
             .demoExampleContinue: "Run Next Step",
             .demoExampleLine: "An invented conversation: an AI app asks Ibis for references through its MCP tools.",
