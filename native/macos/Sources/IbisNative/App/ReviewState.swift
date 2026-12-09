@@ -1460,9 +1460,9 @@ enum ReviewState: String, CaseIterable {
             let stops = session.document.stops
             let stop: DemoStop = switch self {
             case .demoIntro: .slide(.intro)
-            case .demoFit: stops[stops.count - 2]
+            case .demoFit: stops[(stops.firstIndex(of: .slide(.outro)) ?? 1) - 1]
             case .demoWordWays: stops[(stops.firstIndex(of: .live(.word)) ?? 2) - 1]
-            default: stops[1]
+            default: .slide(.explainer(0))
             }
             // One change, as the stage looks once there.
             session.document.go(stop)

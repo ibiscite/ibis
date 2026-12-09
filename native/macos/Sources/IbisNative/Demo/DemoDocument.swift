@@ -30,18 +30,16 @@ final class DemoDocument: ObservableObject {
     var tabs: [DemoTab] { declaration.tabs }
     var selectedTab: DemoTab? { tabs.first { $0.id == selected } }
 
-    /// The talk, in order: the opening slide, then each scene live, with any
-    /// drawn slide that leads into it, then the drawn slides that close, then
-    /// the closing slide. The engine's list decides it, so a new slide is one entry.
+    /// The talk, in the engine's order: the opening slide, each scene live
+    /// after any drawn slide that leads into it, the drawn slides that close,
+    /// the closing slide, then the extras for questions.
     var stops: [DemoStop] {
         let explainers = declaration.explainers.enumerated()
-        var stops: [DemoStop] = [.slide(.intro)]
-        for tab in tabs {
-            stops += explainers.filter { $0.element.before == tab.id }.map { .slide(.explainer($0.offset)) }
-            stops.append(.live(tab.id))
+        func lead(_ tab: DemoTabId?) -> [DemoStop] {
+            explainers.filter { $0.element.before == tab }.map { .slide(.explainer($0.offset)) }
         }
-        stops += explainers.filter { $0.element.before == nil }.map { .slide(.explainer($0.offset)) }
-        return stops + [.slide(.outro)]
+        let scenes = { (ids: [DemoTabId]) in ids.flatMap { lead($0) + [DemoStop.live($0)] } }
+        return [.slide(.intro)] + scenes(declaration.talk) + lead(nil) + [.slide(.outro)] + scenes(declaration.extras)
     }
 
     var stop: DemoStop { slide.map(DemoStop.slide) ?? .live(selected) }

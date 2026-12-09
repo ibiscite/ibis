@@ -98,9 +98,9 @@ final class DemoTests: XCTestCase {
     /// The talk runs opening slide, each scene live with any drawn slide that leads into it,
     /// the closing drawn slides, the closing slide, and back, one step at a time.
     @MainActor
-    func testPresentModeStepsThroughSlidesAndScenes() {
+    func testPresentModeStepsThroughSlidesAndScenes() throws {
         let document = DemoDocument()
-        let ids = document.tabs.map(\.id)
+        let demo = SettingsDeclaration.onboarding.demo
         document.startPresenting()
         XCTAssertEqual(document.stop, .slide(.intro))
         XCTAssertFalse(document.canGoBack)
@@ -110,8 +110,12 @@ final class DemoTests: XCTestCase {
             visited.append(document.stop)
         }
         XCTAssertEqual(visited, document.stops)
-        XCTAssertEqual(visited.filter { if case .live = $0 { true } else { false } }, ids.map(DemoStop.live))
-        XCTAssertEqual(visited[1], .slide(.explainer(0)), "How Ibis works leads the talk")
+        XCTAssertEqual(visited.filter { if case .live = $0 { true } else { false } },
+                       (demo.talk + demo.extras).map(DemoStop.live))
+        XCTAssertEqual(visited[1], .live(demo.talk[0]), "The talk opens on a sentence finished live")
+        XCTAssertEqual(visited[2], .slide(.explainer(0)), "then how it worked")
+        let outro = try XCTUnwrap(visited.firstIndex(of: .slide(.outro)))
+        XCTAssertEqual(visited.count - outro - 1, demo.extras.count + 1, "the extras, after the close")
         while document.canGoBack { document.back() }
         XCTAssertEqual(document.stop, .slide(.intro))
     }
@@ -150,8 +154,9 @@ final class DemoTests: XCTestCase {
         XCTAssertEqual(document.source(for: tab), before, "Space moved the talk instead of typing")
         press(53, "\u{1B}")
         XCTAssertFalse(document.presenting)
+        let ended = document.stop
         press(124, "\u{F703}")
-        XCTAssertEqual(document.stop, stops[live + 1], "Arrows belong to the text again once the talk ends")
+        XCTAssertEqual(document.stop, ended, "Arrows belong to the text again once the talk ends")
     }
 
     /// Word shows the file name in its title bar, so it reads as the Demo's essay.

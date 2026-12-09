@@ -11,6 +11,7 @@ struct Demo: Hashable, Sendable {
     let exampleLine: String
     let explainers: [DemoExplainer]
     let externalFailed: String
+    let extras: [DemoTabId]
     let introLine: String
     let introTitle: String
     let latexUnavailable: String
@@ -31,6 +32,7 @@ struct Demo: Hashable, Sendable {
     let scene: String
     let steps: [DemoStep]
     let tabs: [DemoTab]
+    let talk: [DemoTabId]
     let title: String
     let tourDone: String
     let tourProgress: String
@@ -2109,6 +2111,7 @@ enum SettingsDeclaration {
                 )
             ],
             externalFailed: "demo-external-failed",
+            extras: [.share, .ai],
             introLine: "demo-intro-line",
             introTitle: "demo-intro-title",
             latexUnavailable: "demo-latex-unavailable",
@@ -2251,6 +2254,7 @@ enum SettingsDeclaration {
                     title: "demo-tab-ai"
                 )
             ],
+            talk: [.markdown, .latex, .word, .check],
             title: "demo-title",
             tourDone: "demo-tour-done",
             tourProgress: "demo-tour-progress",
