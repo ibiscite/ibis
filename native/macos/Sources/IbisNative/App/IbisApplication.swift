@@ -204,7 +204,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 guard let self, !updates.restarting else { return }
                 panel.summonPractice()
             },
-            tour: { [weak self] in self?.showDemo() },
             applied: { [weak self] saved in
                 guard let self else { return }
                 store.applySettings(saved)
