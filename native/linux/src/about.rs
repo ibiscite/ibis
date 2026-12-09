@@ -9,10 +9,7 @@ const COPY_VERSION: &str = "ibis:copy-version";
 pub fn version_line() -> String {
     let version = ibis_core::VERSION;
     match about::BUILD_COMMIT {
-        Some(commit) => format!(
-            "{} ({commit})",
-            version.strip_suffix(&format!("+{commit}")).unwrap_or(version)
-        ),
+        Some(commit) => format!("{} ({commit})", version.strip_suffix(&format!("+{commit}")).unwrap_or(version)),
         None => version.to_owned(),
     }
 }
@@ -48,10 +45,7 @@ pub fn open_source(parent: &impl IsA<gtk::Widget>) {
     for component in components {
         let row = adw::ActionRow::builder()
             .title(glib::markup_escape_text(&component.name))
-            .subtitle(glib::markup_escape_text(&format!(
-                "{} · {}",
-                component.version, component.expression
-            )))
+            .subtitle(glib::markup_escape_text(&format!("{} · {}", component.version, component.expression)))
             .activatable(true)
             .build();
         row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));

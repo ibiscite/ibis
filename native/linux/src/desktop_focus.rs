@@ -107,8 +107,7 @@ impl Focus {
             let pid = target.is_some().then(|| self.wayland_pid.get()).flatten();
             (target, pid)
         };
-        self.app
-            .replace(pid.filter(|pid| *pid != std::process::id()).and_then(app_of));
+        self.app.replace(pid.filter(|pid| *pid != std::process::id()).and_then(app_of));
         self.target.replace(target);
     }
 
@@ -243,21 +242,14 @@ fn names_no_app(program: &str) -> bool {
         "xfdesktop",
         "xfwm4",
     ];
-    HOSTS.contains(&program)
-        || ["python", "electron", "qemu"]
-            .iter()
-            .any(|host| program.starts_with(host))
+    HOSTS.contains(&program) || ["python", "electron", "qemu"].iter().any(|host| program.starts_with(host))
 }
 
 fn app_of(pid: u32) -> Option<App> {
     let process = std::path::PathBuf::from(format!("/proc/{pid}"));
     let flatpak = std::fs::read_to_string(process.join("root/.flatpak-info"))
         .ok()
-        .and_then(|info| {
-            info.lines()
-                .find_map(|line| line.strip_prefix("name="))
-                .map(str::to_owned)
-        });
+        .and_then(|info| info.lines().find_map(|line| line.strip_prefix("name=")).map(str::to_owned));
     let id = match flatpak {
         Some(id) => id,
         None => {
@@ -288,14 +280,9 @@ fn desktop_name(id: &str) -> Option<String> {
     let name = gtk::gio::AppInfo::all()
         .into_iter()
         .find(|app| {
-            app.id().is_some_and(|desktop| {
-                desktop
-                    .strip_suffix(".desktop")
-                    .unwrap_or(&desktop)
-                    .eq_ignore_ascii_case(id)
-            }) || app
-                .executable()
-                .is_some_and(|program| program_is(&program.to_string_lossy()))
+            app.id()
+                .is_some_and(|desktop| desktop.strip_suffix(".desktop").unwrap_or(&desktop).eq_ignore_ascii_case(id))
+                || app.executable().is_some_and(|program| program_is(&program.to_string_lossy()))
                 || app.commandline().is_some_and(|line| {
                     line.to_string_lossy()
                         .split_whitespace()

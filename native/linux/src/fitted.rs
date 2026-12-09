@@ -44,13 +44,7 @@ mod imp {
                 return (minimum, natural, baseline_minimum, baseline_natural);
             }
             // As narrow as the ellipsized shortest form, as wide as the longest.
-            let widest = self
-                .options
-                .borrow()
-                .iter()
-                .map(|option| self.width(option))
-                .max()
-                .unwrap_or(0);
+            let widest = self.options.borrow().iter().map(|option| self.width(option)).max().unwrap_or(0);
             (minimum, natural.max(widest), -1, -1)
         }
 

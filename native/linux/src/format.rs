@@ -147,9 +147,7 @@ impl Selector {
             selector,
             move |_| {
                 if let Some(option) = selector.visible_options().first() {
-                    option
-                        .activate_action("format.choice", option.action_target_value().as_ref())
-                        .ok();
+                    option.activate_action("format.choice", option.action_target_value().as_ref()).ok();
                 }
             }
         ));
@@ -188,7 +186,10 @@ impl Selector {
                         .scrolled
                         .set_max_content_height(room.clamp(3 * selector.line_height, 9 * selector.line_height));
                 }
-                let current = selector.options().into_iter().find(|option| option.is_active());
+                let current = selector
+                    .options()
+                    .into_iter()
+                    .find(|option| option.is_active());
                 match current {
                     Some(option) => option.grab_focus(),
                     None => selector.find.grab_focus(),
@@ -271,10 +272,7 @@ impl Selector {
     }
 
     fn visible_options(&self) -> Vec<gtk::CheckButton> {
-        self.options()
-            .into_iter()
-            .filter(|option| option.is_visible() && option.parent().is_some_and(|parent| parent.is_visible()))
-            .collect()
+        self.options().into_iter().filter(|option| option.is_visible() && option.parent().is_some_and(|parent| parent.is_visible())).collect()
     }
 
     /// Show the formats whose names hold the search; a heading shows while one of its formats does.
@@ -418,6 +416,7 @@ impl Selector {
         comparison.grab_focus();
     }
 
+
     pub fn load(self: &Rc<Self>, formats: &[PickerFormat], preview: impl Fn() + 'static) {
         self.dismiss();
         self.names.replace(
@@ -555,6 +554,7 @@ impl Selector {
         }
     }
 
+
     pub fn confirm(&self, state: &PickerState) {
         let (screen, revision) = (&state.screen, state.revision);
         if self.revision.replace(revision) != revision {
@@ -570,8 +570,7 @@ impl Selector {
             self.why.set_visible(why.enabled);
             self.why.set_sensitive(why.enabled);
         }
-        self.action
-            .set_state(&state.format.clone().unwrap_or_default().to_variant());
+        self.action.set_state(&state.format.clone().unwrap_or_default().to_variant());
         self.scope.replace(state.format_scope.clone());
         self.format.replace(state.format.clone());
         // One Remember choice for an app the picker can name, unless a project chose the format.
@@ -580,10 +579,8 @@ impl Selector {
             .as_deref()
             .filter(|_| state.format_scope.as_ref().is_some_and(|scope| scope.project.is_none()));
         if let Some(owner) = owner {
-            self.remember.set_label(Some(&crate::word_with(
-                "picker-native-remember-format",
-                &[("app", owner)],
-            )));
+            self.remember
+                .set_label(Some(&crate::word_with("picker-native-remember-format", &[("app", owner)])));
         }
         let once_only = state
             .format
@@ -648,11 +645,7 @@ mod tests {
         selector.button.set_sensitive(true);
         window.present();
         selector.button.popup();
-        let choice = selector
-            .quick
-            .first_child()
-            .and_then(|heading| heading.next_sibling())
-            .unwrap();
+        let choice = selector.quick.first_child().and_then(|heading| heading.next_sibling()).unwrap();
         choice.grab_focus();
         let request = selector.preview_request().expect("a focused format");
         assert_eq!(request.id, "pandoc");
