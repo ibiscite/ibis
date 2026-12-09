@@ -156,6 +156,12 @@ struct SettingsDetailContents: View {
                 }
             }
             .padding(.top, MacLayout.tightSpacing)
+            // The Demo, for presenting Ibis: kept here, out of the way, and in the Help menu.
+            Button(SettingsDeclaration.text(SettingsDeclaration.onboarding.demo.title)) {
+                NSApp.sendAction(Selector(("showDemo")), to: nil, from: nil)
+            }
+            .buttonStyle(.link)
+            .macTextStyle(.subheadline)
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)

@@ -12,7 +12,7 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
 
     init(engine: EngineClient, shortcuts: OpeningShortcuts, loginItem: LoginItem, libraries: LibrarySources,
          updates: UpdateStatus?, chooseLibrary: @escaping (NSWindow, URL?) -> Void,
-         openPicker: @escaping () -> Void, tryPractice: @escaping () -> Void, tour: @escaping () -> Void,
+         openPicker: @escaping () -> Void, tryPractice: @escaping () -> Void,
          permissions: PermissionHelper = .shared, applied: @escaping (SettingsResult) -> Void) {
         let setup = WelcomeSetup(permissions: permissions)
         self.setup = setup
@@ -45,8 +45,7 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
             open: { [weak self, setup] in
                 self?.close()
                 if setup.sample { tryPractice() } else { openPicker() }
-            },
-            tour: tour
+            }
         ))
     }
 
@@ -175,7 +174,6 @@ private struct WelcomeView: View {
     let choose: () -> Void
     let create: () -> Void
     let open: () -> Void
-    let tour: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var declaration: Onboarding { SettingsDeclaration.onboarding }
@@ -651,10 +649,6 @@ private struct WelcomeView: View {
             }
             Text(text(declaration.introNote)).macTextStyle(.subheadline).foregroundStyle(supportingInk)
                 .fixedSize(horizontal: false, vertical: true)
-            // A quiet way to look around first, never a step of its own.
-            Button(text(declaration.demo.entry), action: tour)
-                .buttonStyle(.link)
-                .macTextStyle(.subheadline)
         }
         .macTextStyle(.body)
         .multilineTextAlignment(.center)

@@ -41,7 +41,7 @@ final class WelcomeTests: XCTestCase {
         var applied = 0
         let welcome = WelcomeWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(),
                                     libraries: LibrarySources(), updates: nil,
-                                    chooseLibrary: { _, _ in }, openPicker: {}, tryPractice: {}, tour: {}) { _ in applied += 1 }
+                                    chooseLibrary: { _, _ in }, openPicker: {}, tryPractice: {}) { _ in applied += 1 }
         welcome.showWindow(nil)
         defer { welcome.close() }
         try await eventually { welcome.loadForReview() }
@@ -70,7 +70,7 @@ final class WelcomeTests: XCTestCase {
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
         let welcome = WelcomeWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(),
                                     libraries: LibrarySources(), updates: nil,
-                                    chooseLibrary: { _, _ in }, openPicker: {}, tryPractice: {}, tour: {},
+                                    chooseLibrary: { _, _ in }, openPicker: {}, tryPractice: {},
                                     permissions: permissions) { _ in }
         defer { welcome.close() }
 
@@ -95,7 +95,7 @@ final class WelcomeTests: XCTestCase {
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
         let welcome = WelcomeWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(),
                                     libraries: LibrarySources(), updates: nil,
-                                    chooseLibrary: { _, _ in }, openPicker: {}, tryPractice: {}, tour: {}) { _ in }
+                                    chooseLibrary: { _, _ in }, openPicker: {}, tryPractice: {}) { _ in }
         let window = try XCTUnwrap(welcome.window)
 
         shortcuts.beginRecording()
