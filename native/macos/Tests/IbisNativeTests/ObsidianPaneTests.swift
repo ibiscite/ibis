@@ -66,8 +66,9 @@ final class ObsidianPaneTests: XCTestCase {
         XCTAssertEqual(vaults.map(\.state), [.settingsObsidianVaultOn, .settingsObsidianVaultOutdated,
                                              .settingsObsidianVaultDisabled, .settingsObsidianVaultOff])
         XCTAssertNil(ObsidianPane.vaults(from: Data("ibis: not JSON".utf8)))
-        XCTAssertEqual(ObsidianPane.message(Data("warning\nibis: /invented is not an Obsidian vault.\n".utf8)),
-                       "/invented is not an Obsidian vault.")
+        XCTAssertEqual(ObsidianPane.failure(Data("warning\nibis: /invented is not an Obsidian vault.\n".utf8)),
+                       PickerWords.text(.settingsObsidianFailed) + "\n/invented is not an Obsidian vault.")
+        XCTAssertEqual(ObsidianPane.failure(Data()), PickerWords.text(.settingsObsidianFailed))
     }
 
     @MainActor
@@ -117,7 +118,7 @@ final class ObsidianPaneTests: XCTestCase {
         commands.answer("setup", ObsidianPane.Outcome(
             status: 3, output: Data(), errors: Data("ibis: Ibis could not write its plugin into /invented/Thesis.\n".utf8)))
         pane.set(thesis, on: true)
-        try await eventually { pane.notes[thesis.path] == .failed("Ibis could not write its plugin into /invented/Thesis.") }
+        try await eventually { pane.notes[thesis.path] == .failed(PickerWords.text(.settingsObsidianFailed) + "\nIbis could not write its plugin into /invented/Thesis.") }
     }
 
     /// A fresh install reads no vault at launch, so macOS never asks for a vault's folder;

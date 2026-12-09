@@ -330,7 +330,7 @@ enum ReviewState: String, CaseIterable {
             return ([on, off, disabled], [on.path: .reopen])
         case .settingsObsidian:
             return ([on, outdated, disabled, off, failed],
-                    [on.path: .reopen, failed.path: .failed("Ibis could not write its plugin into \(failed.path).")])
+                    [on.path: .reopen, failed.path: .failed(PickerWords.text(.settingsObsidianFailed))])
         default:
             return nil
         }

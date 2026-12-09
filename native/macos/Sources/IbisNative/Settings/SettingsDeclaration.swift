@@ -2725,6 +2725,7 @@ enum SettingsDeclaration {
         "settings-monochrome-menu-bar-words": .settingsMonochromeMenuBarWords,
         "settings-more": .settingsMore,
         "settings-obsidian": .settingsObsidian,
+        "settings-obsidian-failed": .settingsObsidianFailed,
         "settings-obsidian-footer": .settingsObsidianFooter,
         "settings-obsidian-reopen": .settingsObsidianReopen,
         "settings-obsidian-update": .settingsObsidianUpdate,

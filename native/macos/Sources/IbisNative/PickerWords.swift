@@ -36,10 +36,13 @@ enum PickerWord {
     case before
     case beforeExample
     case best
+    case bibliographyCopied
+    case bibliographySaved
     case busy
     case cancel
     case changeFormat
     case changed
+    case checkDocument
     case checkForUpdates
     case choose
     case chooseHint
@@ -57,6 +60,7 @@ enum PickerWord {
     case commands
     case compact
     case copied
+    case copiedPaste
     case copiedScreenshot
     case copyCitation
     case copyDiagnostics
@@ -261,6 +265,7 @@ enum PickerWord {
     case useOnce
     case useOwnLibrary
     case usePreviousZotero
+    case useReferences
     case useZotero
     case verifyAdd
     case verifyAdded
@@ -583,6 +588,7 @@ enum PickerWord {
     case settingsMonochromeMenuBarWords
     case settingsMore
     case settingsObsidian
+    case settingsObsidianFailed
     case settingsObsidianFooter
     case settingsObsidianReopen
     case settingsObsidianUpdate
@@ -915,10 +921,13 @@ enum PickerWords {
             .before: "نص قبله",
             .beforeExample: "انظر",
             .best: "أفضل التطابقات",
+            .bibliographyCopied: "نُسخت قائمة المراجع.",
+            .bibliographySaved: "حُفظت قائمة المراجع.",
             .busy: "يجري تسليم آخر من Ibis.",
             .cancel: "إلغاء",
             .changeFormat: "غيّر التنسيق…",
             .changed: "تغيّر الاستشهاد. راجعه قبل إعادة المحاولة.",
+            .checkDocument: "تحقّق من \u{2068}{IBIS_VALUE}\u{2069}…",
             .checkForUpdates: "ابحث عن تحديثات…",
             .choose: "اختر مكتبة…",
             .chooseHint: "اختر Zotero أو ملف مكتبة للبحث فيه.",
@@ -936,6 +945,7 @@ enum PickerWords {
             .commands: "الأوامر",
             .compact: "مضغوطة",
             .copied: "نُسخ",
+            .copiedPaste: "نُسخ. اضغط ⌘V للصق.",
             .copiedScreenshot: "من لقطة الشاشة التي نسختها.",
             .copyCitation: "انسخ الاستشهاد",
             .copyDiagnostics: "انسخ التشخيصات",
@@ -1140,6 +1150,7 @@ enum PickerWords {
             .useOnce: "استخدمه مرة واحدة",
             .useOwnLibrary: "استخدم مكتبتك…",
             .usePreviousZotero: "استخدم Zotero من الإصدار الليلي السابق",
+            .useReferences: "استخدم المراجع",
             .useZotero: "استخدم Zotero",
             .verifyAdd: "أضف",
             .verifyAdded: "أُضيف",
@@ -1462,6 +1473,7 @@ enum PickerWords {
             .settingsMonochromeMenuBarWords: "شريط القوائم أيقونة لون أحادي أسود أبيض menu bar tray icon monochrome",
             .settingsMore: "خيارات أخرى",
             .settingsObsidian: "Obsidian",
+            .settingsObsidianFailed: "تعذّر على Ibis تغيير مكوّنه الإضافي في هذه الخزنة. تأكّد من أنك تستطيع حفظ الملفات في مجلد الخزنة، ثم أعد المحاولة.",
             .settingsObsidianFooter: "يضع Ibis مكوّنه الإضافي في الخزائن التي تفعّلها ويبقيه محدّثًا.",
             .settingsObsidianReopen: "أعد فتح الخزنة في Obsidian. إن سأل Obsidian، فعّل المكونات الإضافية المجتمعية.",
             .settingsObsidianUpdate: "حدّث",
@@ -1739,10 +1751,13 @@ enum PickerWords {
             .before: "Text before",
             .beforeExample: "see",
             .best: "Best matches",
+            .bibliographyCopied: "Bibliography copied.",
+            .bibliographySaved: "Bibliography saved.",
             .busy: "Another Ibis delivery is in progress.",
             .cancel: "Cancel",
             .changeFormat: "Change Format…",
             .changed: "The citation changed. Review it before trying again.",
+            .checkDocument: "Check \u{2068}{IBIS_VALUE}\u{2069}…",
             .checkForUpdates: "Check for Updates…",
             .choose: "Choose Library…",
             .chooseHint: "Choose Zotero or a library file to search.",
@@ -1760,6 +1775,7 @@ enum PickerWords {
             .commands: "Commands",
             .compact: "Compact",
             .copied: "Copied",
+            .copiedPaste: "Copied. Press ⌘V to paste.",
             .copiedScreenshot: "From your copied screenshot.",
             .copyCitation: "Copy Citation",
             .copyDiagnostics: "Copy Diagnostics",
@@ -1964,6 +1980,7 @@ enum PickerWords {
             .useOnce: "Use Once",
             .useOwnLibrary: "Use Your Own Library…",
             .usePreviousZotero: "Use Zotero from Previous Nightly",
+            .useReferences: "Use References",
             .useZotero: "Use Zotero",
             .verifyAdd: "Add",
             .verifyAdded: "Added",
@@ -2286,6 +2303,7 @@ enum PickerWords {
             .settingsMonochromeMenuBarWords: "menu bar tray icon colour color monochrome black white template",
             .settingsMore: "More options",
             .settingsObsidian: "Obsidian",
+            .settingsObsidianFailed: "Ibis couldn’t change its plugin in this vault. Check that you can save files in the vault’s folder, then try again.",
             .settingsObsidianFooter: "Ibis puts its plugin in the vaults you turn on and keeps it up to date.",
             .settingsObsidianReopen: "Reopen the vault in Obsidian. If Obsidian asks, turn on community plugins.",
             .settingsObsidianUpdate: "Update",
@@ -2563,10 +2581,13 @@ enum PickerWords {
             .before: "前置文本",
             .beforeExample: "参见",
             .best: "最佳匹配",
+            .bibliographyCopied: "已拷贝参考文献表。",
+            .bibliographySaved: "已保存参考文献表。",
             .busy: "另一个 Ibis 送出操作正在进行。",
             .cancel: "取消",
             .changeFormat: "更改格式…",
             .changed: "引用已更改。请检查后重试。",
+            .checkDocument: "检查“\u{2068}{IBIS_VALUE}\u{2069}”…",
             .checkForUpdates: "检查更新…",
             .choose: "选择文献库…",
             .chooseHint: "选择要搜索的 Zotero 或文献库文件。",
@@ -2584,6 +2605,7 @@ enum PickerWords {
             .commands: "命令",
             .compact: "紧凑",
             .copied: "已拷贝",
+            .copiedPaste: "已拷贝。按 ⌘V 粘贴。",
             .copiedScreenshot: "来自你拷贝的屏幕截图。",
             .copyCitation: "拷贝引用",
             .copyDiagnostics: "拷贝诊断信息",
@@ -2788,6 +2810,7 @@ enum PickerWords {
             .useOnce: "使用一次",
             .useOwnLibrary: "使用你自己的文献库…",
             .usePreviousZotero: "使用上一个 Nightly 版本的 Zotero",
+            .useReferences: "使用这些文献",
             .useZotero: "使用 Zotero",
             .verifyAdd: "添加",
             .verifyAdded: "已添加",
@@ -3110,6 +3133,7 @@ enum PickerWords {
             .settingsMonochromeMenuBarWords: "菜单栏 托盘 图标 颜色 单色 黑白 模板 menu bar tray icon colour color monochrome black white template",
             .settingsMore: "更多选项",
             .settingsObsidian: "Obsidian",
+            .settingsObsidianFailed: "Ibis 无法更改此仓库中的插件。请确认你可以在该仓库的文件夹中保存文件，然后重试。",
             .settingsObsidianFooter: "Ibis 会将其插件放入你打开的仓库中，并保持最新。",
             .settingsObsidianReopen: "请在 Obsidian 中重新打开仓库。如果 Obsidian 询问，请打开第三方插件。",
             .settingsObsidianUpdate: "更新",

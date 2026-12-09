@@ -274,6 +274,10 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("unsupportedManuscript", "verify-unsupported-file"),
         ("readerOpenInZotero", "reader-open-in-zotero"),
         ("readerOpenInZoteroTip", "reader-open-in-zotero-tip"),
+        ("useReferences", "picker-native-use-references"),
+        ("copiedPaste", "picker-native-copied-paste"),
+        ("bibliographyCopied", "picker-native-bibliography-copied"),
+        ("bibliographySaved", "picker-native-bibliography-saved"),
     ];
     let with_args = with_args();
     let login_item = [
@@ -490,6 +494,7 @@ fn with_args() -> Vec<(&'static str, &'static str, &'static str, &'static str)> 
     vec![
         ("citedHere", "picker-recent-heading", "state", "cited"),
         ("removeFilter", "picker-remove-filter", "filter", VALUE),
+        ("checkDocument", "picker-native-check-document", "name", VALUE),
         ("rememberedFormat", "picker-format-menu-remembered", "format", VALUE),
         ("recentlyAdded", "picker-recent-heading", "state", "added"),
         ("paste", "picker-bar-paste", "app", VALUE),

@@ -119,7 +119,7 @@ struct PickerView: View {
                     .pickerTextColumn()
             }
             if store.query.isEmpty, !store.inPalette, let document = store.openDocument {
-                Button("Check \(document.lastPathComponent)…") { store.panel?.checkDocument?(document) }
+                Button(PickerWords.text(.checkDocument, document.lastPathComponent)) { store.panel?.checkDocument?(document) }
                     .buttonStyle(.link)
                     .pickerTextColumn()
             }

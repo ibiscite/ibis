@@ -265,7 +265,7 @@ private struct SettingsPaneView: View {
                     if !rows.isEmpty {
                         Section {
                             if group.id == "row-fields" {
-                                DisclosureGroup(String(localized: "Result details"), isExpanded: $showsRowDetails) {
+                                DisclosureGroup(PickerWords.text(.settingsPickerRowFields), isExpanded: $showsRowDetails) {
                                     settingsRows(rows)
                                 }
                             } else {

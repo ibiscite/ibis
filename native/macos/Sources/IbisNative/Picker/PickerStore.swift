@@ -296,7 +296,7 @@ final class PickerStore: ObservableObject {
     var formatScope: PickerFormatScope? { state?.formatScope }
 
     var deliveryTitle: String {
-        if choosingForHome { return String(localized: "Use References") }
+        if choosingForHome { return PickerWords.text(.useReferences) }
         return (optionHeld ? action(.copy)?.label : screen?.deliveryPlan.title) ?? ""
     }
 
@@ -322,7 +322,7 @@ final class PickerStore: ObservableObject {
     func reportFailedAction() { failure = .action }
 
     @discardableResult
-    func copyText(_ text: String, receipt: String = String(localized: "Copied. Press ⌘V to paste.")) -> Bool {
+    func copyText(_ text: String, receipt: String = PickerWords.text(.copiedPaste)) -> Bool {
         guard withUtf8(text, { ibis_native_copy_text($0) }) else { return false }
         didReceiveDelivery?(receipt, .copied(reason: nil), text)
         return true

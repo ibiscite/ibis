@@ -22,6 +22,18 @@ final class PickerLanguageTests: XCTestCase {
         XCTAssertNil(answer("[\"en-GB\"]", capacity: 4))
     }
 
+    /// macOS picks the app's .lproj, which words Shortcuts, permission prompts and the
+    /// Services menu, by its own rules. Ibis's windows must land on the same language.
+    func testTheEngineAgreesWithTheLocalizationMacOSPicks() {
+        let localizations = ["en", "ar", "zh-Hans"]
+        for preferred in [["zh-Hans-CN"], ["zh-Hans-US", "en-US"], ["zh-Hant-TW"], ["zh-Hant-TW", "zh-Hans-CN"],
+                          ["ar-EG"], ["en-GB"], ["fr-FR", "ar-SA"], ["fr-FR"], ["pt-BR", "zh-Hans"]] {
+            let picked = Bundle.preferredLocalizations(from: localizations, forPreferences: preferred).first
+            let engine = PickerWords.negotiate(preferred)
+            XCTAssertEqual(picked, engine == .enUS ? "en" : engine.rawValue, "\(preferred)")
+        }
+    }
+
     func testNumbersAndDatesFollowTheInterfaceLanguageWithLatinDigits() {
         // Arabic for someone in Egypt: Arabic month names, but Latin digits.
         let arabic = PickerWords.interfaceLocale(.ar, region: Locale.Region("EG"))

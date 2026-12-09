@@ -2722,6 +2722,7 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "settings-obsidian-vault-outdated",
         "settings-obsidian-vault-disabled",
         "settings-obsidian-reopen",
+        "settings-obsidian-failed",
         "settings-obsidian-update",
         "settings-welcome-obsidian-step",
         "settings-welcome-obsidian-line",
