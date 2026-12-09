@@ -1605,6 +1605,8 @@ enum InterfaceLanguage: String, Codable, Hashable, Sendable {
     case enUS = "en-US"
     case ar = "ar"
     case zhHans = "zh-Hans"
+    case es = "es"
+    case ja = "ja"
 }
 
 struct ItemRef: Codable, Hashable, Sendable {
@@ -1631,6 +1633,8 @@ enum Language: String, Codable, Hashable, Sendable {
     case enUS = "en-US"
     case ar = "ar"
     case zhHans = "zh-Hans"
+    case es = "es"
+    case ja = "ja"
 }
 
 typealias LibraryId = String

@@ -61,6 +61,8 @@ languages! {
     English => "en-US", "English", LeftToRight, Reviewed;
     Arabic => "ar", "العربية", RightToLeft, Machine;
     ChineseSimplified => "zh-Hans", "简体中文", LeftToRight, Machine;
+    Spanish => "es", "Español", LeftToRight, Machine;
+    Japanese => "ja", "日本語", LeftToRight, Machine;
 }
 
 impl Language {

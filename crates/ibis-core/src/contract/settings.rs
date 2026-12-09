@@ -470,6 +470,8 @@ declared_choice! {
     English => ("en-US", "language-name-en-US"),
     Arabic => ("ar", "language-name-ar"),
     ChineseSimplified => ("zh-Hans", "language-name-zh-Hans"),
+    Spanish => ("es", "language-name-es"),
+    Japanese => ("ja", "language-name-ja"),
 }
 
 declared_choice! {
