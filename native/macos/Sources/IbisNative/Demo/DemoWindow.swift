@@ -1,6 +1,8 @@
 import AppKit
+import PDFKit
 import SwiftUI
 import UniformTypeIdentifiers
+import WebKit
 
 /// The Ibis Demo window: the pretend document with its tabs, and the tour
 /// beside it. The shortcut, or Cite in the toolbar, opens the demo's own
@@ -176,6 +178,11 @@ private struct DemoRoot: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay {
+                    if let file = session.preview {
+                        DemoOutputPreview(file: file, scale: scale, stageTop: stageTop) { session.preview = nil }
+                    }
+                }
                 if !document.presenting {
                     Divider()
                     DemoTourView(declaration: declaration, tour: tour, shortcut: shortcut(), reset: reset)
@@ -192,18 +199,17 @@ private struct DemoRoot: View {
             if new == .actual { session.store.resetSize() } else { session.store.changeSize(2) }
         }
         .onChange(of: document.presenting) { _, presenting in
-            if !presenting { dismissNotes() }
+            if !presenting {
+                dismissNotes()
+                session.preview = nil
+            }
         }
+        .onChange(of: document.selected) { session.preview = nil }
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                if document.presenting {
-                    HStack(spacing: MacLayout.spacing) {
-                        sceneNavigation
-                        scenes
-                    }
-                } else {
-                    scenes
-                }
+            // Separate items, so each control keeps its own accessibility label.
+            ToolbarItemGroup(placement: .principal) {
+                if document.presenting { sceneNavigation }
+                scenes
             }
             ToolbarItemGroup(placement: .primaryAction) {
                 if let tab = document.selectedTab, tab.app != nil {
@@ -259,11 +265,13 @@ private struct DemoRoot: View {
     }
 
     private var scenes: some View {
-        Picker(text(declaration.title), selection: $document.selected) {
+        Picker(text(declaration.scene), selection: $document.selected) {
             ForEach(declaration.tabs, id: \.id) { tab in Text(text(tab.title)).tag(tab.id) }
         }
         .pickerStyle(.menu)
         .labelsHidden()
+        .accessibilityLabel(text(declaration.scene))
+        .help(text(declaration.scene))
     }
 
     private var sceneNavigation: some View {
@@ -342,21 +350,15 @@ private struct DemoDocumentHeader: View {
 
     var body: some View {
         if let writing = SettingsDeclaration.onboarding.writing.first(where: { $0.id == place }) {
-            HStack(spacing: MacLayout.columnGap) {
+            DemoCardHeader(title: text(writing.title), scale: scale) {
                 WritingPlaceMark(place: place)
-                    .frame(width: MacLayout.iconWidth * scale, height: MacLayout.iconWidth * scale)
-                    .foregroundStyle(supportingInk)
-                Text(text(writing.title)).fontWeight(.semibold)
-                Spacer(minLength: MacLayout.spacing)
+            } trailing: {
                 if let example = writing.example {
                     Text(example).monospaced().foregroundStyle(supportingInk).lineLimit(1)
                 } else if !presenting, let line = writing.line {
                     Text(text(line)).foregroundStyle(supportingInk).lineLimit(1)
                 }
             }
-            .padding(.horizontal, MacLayout.windowInset)
-            .frame(minHeight: MacLayout.settingsRowHeight * scale)
-            .background(Color(nsColor: .windowBackgroundColor))
         }
     }
 }
@@ -391,7 +393,7 @@ private struct DemoEditor: View {
                     .padding(.top, stageTop)
                     .frame(maxWidth: .infinity)
             }
-            .background(Color(nsColor: .underPageBackgroundColor))
+            .background(DemoBackdrop())
         } else if tab.id == .word {
             editor
                 .frame(maxWidth: DemoMetrics.pageWidth * scale)
@@ -399,22 +401,10 @@ private struct DemoEditor: View {
                 .modifier(DemoPaper())
                 .padding(MacLayout.formInset)
                 .frame(maxWidth: .infinity)
-                .background(Color(nsColor: .underPageBackgroundColor))
+                .background(DemoBackdrop())
         } else {
             editor.background(Color(nsColor: .textBackgroundColor))
         }
-    }
-}
-
-private struct DemoPaper: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .background(Color(nsColor: .textBackgroundColor))
-            .clipShape(.rect(cornerRadius: MacLayout.columnGap))
-            .overlay {
-                RoundedRectangle(cornerRadius: MacLayout.columnGap).strokeBorder(.separator)
-                    .allowsHitTesting(false)
-            }
     }
 }
 
@@ -462,6 +452,66 @@ private final class DemoTextViewport: NSView {
             text.sizeToFit()
         }
         scroll.reflectScrolledClipView(scroll.contentView)
+    }
+}
+
+/// A rendered draft, the HTML or the compiled PDF, on the stage in a card of
+/// its own. Close, or Escape, returns to the draft.
+private struct DemoOutputPreview: View {
+    let file: URL
+    let scale: CGFloat
+    let stageTop: CGFloat
+    let close: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            DemoCardHeader(title: file.lastPathComponent, scale: scale) {
+                DemoSymbol(name: file.pathExtension == "pdf" ? "doc.richtext" : "safari")
+            } trailing: {
+                Button(action: close) {
+                    Text(PickerWords.text(.shortcutCardClose)).macTextStyle(.callout).fontWeight(.semibold)
+                }
+                .controlSize(.large)
+                .keyboardShortcut(.cancelAction)
+            }
+            Divider()
+            DemoRendered(file: file, scale: scale)
+        }
+        .modifier(DemoPaper())
+        .frame(maxWidth: DemoMetrics.pageWidth * scale)
+        .padding(.horizontal, MacLayout.formInset)
+        .padding(.top, max(stageTop, MacLayout.formInset))
+        .padding(.bottom, MacLayout.formInset)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(DemoBackdrop())
+    }
+}
+
+/// The rendered page at the stage's zoom: the HTML in WebKit with scripts
+/// off, the PDF in PDFKit fitted to the card's width.
+private struct DemoRendered: NSViewRepresentable {
+    let file: URL
+    let scale: CGFloat
+
+    func makeNSView(context: Context) -> NSView {
+        if file.pathExtension.lowercased() == "pdf" {
+            let view = PDFView()
+            view.autoScales = true
+            view.displayMode = .singlePageContinuous
+            view.backgroundColor = .textBackgroundColor
+            view.document = PDFDocument(url: file)
+            return view
+        }
+        let configuration = WKWebViewConfiguration()
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        view.pageZoom = scale * 1.25
+        view.loadFileURL(file, allowingReadAccessTo: file.deletingLastPathComponent())
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        if let web = view as? WKWebView, web.pageZoom != scale * 1.25 { web.pageZoom = scale * 1.25 }
     }
 }
 
@@ -561,25 +611,24 @@ private struct DemoConversation: View {
     private var width: CGFloat { DemoMetrics.pageWidth * document.scale.multiplier }
 
     var body: some View {
+        let scale = document.scale.multiplier
         VStack(spacing: 0) {
-            if document.presenting {
-                HStack(spacing: MacLayout.columnGap) {
-                    Text(text(declaration.example)).macTextStyle(.headline)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: MacLayout.spacing)
+            DemoCardHeader(title: text(declaration.example), scale: scale) {
+                DemoSymbol(name: "sparkles")
+            } trailing: {
+                if document.presenting {
                     Button { document.exampleTurns = shown + 1 } label: {
                         Text(text(declaration.exampleContinue)).macTextStyle(.callout).fontWeight(.semibold)
                     }
                     .controlSize(.large)
                     .buttonStyle(.bordered)
+                    // At the end it steps aside, keeping its place, so nothing is left to press.
                     .disabled(shown >= declaration.conversation.count)
+                    .opacity(shown >= declaration.conversation.count ? 0 : 1)
+                    .accessibilityHidden(shown >= declaration.conversation.count)
                 }
-                .frame(maxWidth: width)
-                .padding(.horizontal, MacLayout.formInset)
-                .padding(.top, stageTop)
-                .padding(.bottom, MacLayout.spacing)
-                .frame(maxWidth: .infinity)
             }
+            Divider()
             ScrollViewReader { transcript in
                 ScrollView {
                     VStack(alignment: .leading, spacing: MacLayout.columnGap) {
@@ -591,11 +640,8 @@ private struct DemoConversation: View {
                             DemoTurnView(turn: turn).id(index)
                         }
                     }
-                    .frame(maxWidth: width, alignment: .leading)
-                    .padding(.horizontal, MacLayout.formInset)
-                    .padding(.top, document.presenting ? MacLayout.spacing : MacLayout.formInset)
-                    .padding(.bottom, MacLayout.formInset)
-                    .frame(maxWidth: .infinity)
+                    .padding(MacLayout.windowInset)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .scrollIndicators(document.presenting ? .never : .automatic)
                 .onChange(of: document.exampleTurns) { _, count in
@@ -603,8 +649,15 @@ private struct DemoConversation: View {
                     withAnimation(reduceMotion ? nil : .snappy) { transcript.scrollTo(count - 1, anchor: .bottom) }
                 }
             }
+            .frame(maxHeight: .infinity)
         }
-        .background(Color(nsColor: .textBackgroundColor))
+        .modifier(DemoPaper())
+        .frame(maxWidth: width)
+        .padding(.horizontal, MacLayout.formInset)
+        .padding(.top, document.presenting ? stageTop : MacLayout.formInset)
+        .padding(.bottom, MacLayout.formInset)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(DemoBackdrop())
     }
 }
 

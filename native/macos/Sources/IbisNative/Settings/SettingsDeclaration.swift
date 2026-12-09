@@ -24,6 +24,7 @@ struct Demo: Hashable, Sendable {
     let replayScene: String
     let reset: String
     let resetLine: String
+    let scene: String
     let steps: [DemoStep]
     let tabs: [DemoTab]
     let title: String
@@ -2015,6 +2016,7 @@ enum SettingsDeclaration {
             replayScene: "demo-replay-scene",
             reset: "demo-reset",
             resetLine: "demo-reset-line",
+            scene: "demo-scene",
             steps: [
                 DemoStep(
                     hint: "demo-step-cite-hint",
@@ -2469,6 +2471,7 @@ enum SettingsDeclaration {
         "demo-replay-scene": .demoReplayScene,
         "demo-reset": .demoReset,
         "demo-reset-line": .demoResetLine,
+        "demo-scene": .demoScene,
         "demo-share-action": .demoShareAction,
         "demo-step-add": .demoStepAdd,
         "demo-step-add-hint": .demoStepAddHint,
