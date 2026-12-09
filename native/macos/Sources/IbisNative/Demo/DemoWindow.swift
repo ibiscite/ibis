@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import PDFKit
 import SwiftUI
 import UniformTypeIdentifiers
@@ -9,6 +10,7 @@ import WebKit
 /// picker over it; closing the window ends the demo.
 @MainActor
 final class DemoWindow: NSWindowController, NSWindowDelegate {
+    private var slideAppearance: AnyCancellable?
     let session: DemoSession
     private let ended: () -> Void
     private let replace: (DemoWindow, URL?) -> Void
@@ -48,6 +50,12 @@ final class DemoWindow: NSWindowController, NSWindowDelegate {
         window.toolbarStyle = .unified
         window.collectionBehavior.insert(.fullScreenPrimary)
         window.contentMinSize = DemoMetrics.minimumSize
+        // A slide's scarlet takes the dark title bar and toolbar, so they stay legible.
+        let document = session.document
+        slideAppearance = document.$slide.combineLatest(document.$presenting)
+            .sink { [weak window] slide, presenting in
+                window?.appearance = presenting && slide != nil ? NSAppearance(named: .darkAqua) : nil
+            }
         window.setContentSize(DemoMetrics.size)
         window.isReleasedWhenClosed = false
         window.delegate = self
@@ -169,6 +177,7 @@ private struct DemoRoot: View {
 
     private var scale: CGFloat { document.scale.multiplier }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         GeometryReader { geometry in
@@ -314,17 +323,20 @@ private struct DemoRoot: View {
                 .glassEffect(.regular, in: Capsule())
                 .accessibilityElement(children: .combine)
             }
+            // A slim bar, as a video's progress: decoration, not text.
             let progress = document.progress
-            HStack(spacing: MacLayout.spacing) {
-                ForEach(0..<progress.count, id: \.self) { index in
-                    Circle()
-                        .fill(index == progress.index ? AnyShapeStyle(.primary) : AnyShapeStyle(.quaternary))
-                        .frame(width: MacLayout.tightSpacing * 1.5 * scale, height: MacLayout.tightSpacing * 1.5 * scale)
+            let width = DemoMetrics.pageWidth * scale / 3
+            Capsule().fill(.quaternary)
+                .frame(width: width, height: MacLayout.tightSpacing * scale)
+                .overlay(alignment: .leading) {
+                    Capsule().fill(.secondary)
+                        .frame(width: width * CGFloat(progress.index + 1) / CGFloat(progress.count))
                 }
-            }
+                .animation(reduceMotion ? nil : .smooth, value: progress.index)
             .accessibilityHidden(true)
         }
         .padding(.bottom, MacLayout.formInset * scale)
+        .environment(\.colorScheme, document.slide == nil ? colorScheme : .dark)
         .allowsHitTesting(false)
     }
 
@@ -530,7 +542,7 @@ private struct DemoSlideView: View {
             Text(title).macTextStyle(.largeTitle)
                 .accessibilityAddTraits(.isHeader)
             Text(line).macTextStyle(.title3)
-                .foregroundStyle(supportingInk)
+                .foregroundStyle(.white.opacity(0.9))
                 .fixedSize(horizontal: false, vertical: true)
             if tab?.app != nil, let shortcut {
                 PickerKeycap(glyph: shortcut).padding(.top, MacLayout.spacing * scale)
@@ -541,7 +553,10 @@ private struct DemoSlideView: View {
         .frame(maxWidth: DemoMetrics.pageWidth * scale)
         .padding(MacLayout.formInset)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(DemoBackdrop())
+        .background(DemoSlideBackdrop())
+        // Slides are the talk, in Ibis's colour; live scenes stay neutral.
+        .environment(\.colorScheme, .dark)
+        .foregroundStyle(.white)
         // On a slide, as in Keynote: arrows and Space step, Escape ends. Live
         // scenes keep these keys for their text.
         .background {
@@ -577,10 +592,22 @@ private struct DemoSlideView: View {
             WritingPlaceMark(place: place, width: MacLayout.welcomeHero * scale)
         } else if let tab {
             DemoSymbol(name: tab.id == .check ? "checkmark.seal" : tab.id == .share ? "shippingbox" : "sparkles")
-                .foregroundStyle(MacLayout.welcomeInk)
-        } else {
-            MacBrandMark(size: MacLayout.welcomeHero * scale)
+        } else if let bird = DemoSlideBackdrop.bird {
+            Image(nsImage: bird).renderingMode(.template).resizable().scaledToFit()
         }
+    }
+}
+
+/// A slide's backdrop: Ibis scarlet deepening toward the lower corner, the
+/// same in light and dark so white text keeps its contrast.
+private struct DemoSlideBackdrop: View {
+    /// The bird as a silhouette, to draw in white on the scarlet.
+    static let bird = Bundle.main.url(forResource: "ibis-mark-512", withExtension: "png").flatMap(NSImage.init(contentsOf:))
+
+    var body: some View {
+        LinearGradient(colors: [Color.ibisScarlet.mix(with: .black, by: 0.2), Color.ibisScarlet.mix(with: .black, by: 0.5)],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
+            .ignoresSafeArea()
     }
 }
 
