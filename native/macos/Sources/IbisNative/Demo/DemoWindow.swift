@@ -206,20 +206,22 @@ private struct DemoRoot: View {
     private var text: (String) -> String { SettingsDeclaration.text }
 
     private var scale: CGFloat { document.scale.multiplier }
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geometry in
             let stageTop = document.presenting ? MacLayout.formInset * scale : 0
             HStack(spacing: 0) {
                 // One stage for the whole talk: the backdrop stays, and only
-                // what stands on it fades from one stop to the next.
+                // what stands on it changes from one stop to the next.
                 ZStack {
                     if document.presenting, let slide = document.slide {
                         DemoSlideView(slide: slide, declaration: declaration, scale: scale)
                     } else if let tab = document.selectedTab {
                         VStack(spacing: 0) {
-                            if document.presenting { DemoStageHeading(tab: tab, scale: scale) }
+                            if document.presenting {
+                                DemoStageHeading(tab: tab, scale: scale)
+                                    .padding(.top, MacLayout.formInset * scale)
+                            }
                             live(tab, stageTop: stageTop)
                         }
                         // Room for the actions and progress under the stage.
@@ -227,7 +229,6 @@ private struct DemoRoot: View {
                     }
                 }
                 .id(document.stop)
-                .transition(.opacity)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay(alignment: .bottom) {
                     if document.presenting { presentingFooter }
@@ -351,8 +352,8 @@ private struct DemoRoot: View {
                     }
                 }
                 .buttonStyle(.bordered)
-                .controlSize(.large)
-                .macTextStyle(.callout).fontWeight(.semibold)
+                .controlSize(.extraLarge)
+                .macTextStyle(.title3).fontWeight(.semibold)
             }
             let progress = document.progress
             let width = DemoMetrics.pageWidth * scale / 3
@@ -573,7 +574,6 @@ private struct DemoStageHeading: View {
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: DemoMetrics.pageWidth * scale)
-        .padding(.top, MacLayout.formInset * scale)
         .padding(.horizontal, MacLayout.formInset)
     }
 }
@@ -597,7 +597,7 @@ private struct DemoSlideView: View {
             Spacer(minLength: 0)
             Text(title).macTextStyle(.largeTitle).fontWeight(.semibold)
                 .accessibilityAddTraits(.isHeader)
-            Text(line).macTextStyle(.title3)
+            Text(line).macTextStyle(.title2)
                 .foregroundStyle(supportingInk)
                 .fixedSize(horizontal: false, vertical: true)
             if let explainer {

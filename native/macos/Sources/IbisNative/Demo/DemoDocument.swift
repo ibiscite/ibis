@@ -52,26 +52,22 @@ final class DemoDocument: ObservableObject {
     func forward() { if canGoForward { go(stops[progress.index + 1]) } }
     func back() { if canGoBack { go(stops[progress.index - 1]) } }
 
-    /// The one way the talk moves: a short fade, none with Reduce Motion or
-    /// when the stage itself is changing, as the talk starts.
-    func go(_ stop: DemoStop, fading: Bool = true) {
-        let fade: Animation? = !fading || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-            ? nil : .easeInOut(duration: 0.2)
-        withAnimation(fade) {
-            switch stop {
-            case let .live(tab):
-                selected = tab
-                slide = nil
-            case let .slide(next):
-                slide = next
-            }
+    /// The one way the talk moves: a plain cut, as a slide deck's default.
+    /// A fade made the whole window, title bar too, brighten for a moment.
+    func go(_ stop: DemoStop) {
+        switch stop {
+        case let .live(tab):
+            selected = tab
+            slide = nil
+        case let .slide(next):
+            slide = next
         }
     }
 
     /// The first slide is in place before the stage changes, so no frame
     /// shows the window between the two.
     func startPresenting() {
-        go(.slide(.intro), fading: false)
+        go(.slide(.intro))
         if scale.rawValue < DemoScale.presentation.rawValue { scale = .presentation }
         presenting = true
     }

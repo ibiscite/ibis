@@ -1463,7 +1463,7 @@ enum ReviewState: String, CaseIterable {
             default: stops[1]
             }
             // One change, as the stage looks once there.
-            session.document.go(stop, fading: false)
+            session.document.go(stop)
             session.document.scale = .presentation
             session.document.presenting = true
             try? await Task.sleep(for: .milliseconds(600))
