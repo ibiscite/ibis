@@ -79,6 +79,16 @@ pub fn speak(language: Language) -> Speaking {
     Speaking(SPEAKING.with(|speaking| speaking.replace(Some(language))))
 }
 
+/// `work` to run on another thread in this thread's language, so a worker a
+/// request starts words its results as the request would.
+pub fn carried<T>(work: impl FnOnce() -> T) -> impl FnOnce() -> T {
+    let language = language();
+    move || {
+        let _speaking = speak(language);
+        work()
+    }
+}
+
 /// Restores the thread's earlier language when it drops.
 pub struct Speaking(Option<Language>);
 
@@ -680,6 +690,15 @@ mod tests {
             .filter(|id| id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
             .map(str::to_owned)
             .collect()
+    }
+
+    #[test]
+    fn a_worker_speaks_the_language_of_the_request_that_started_it() {
+        let _speaking = speak(Language::ChineseSimplified);
+        let carried = std::thread::spawn(carried(language)).join().unwrap();
+        let plain = std::thread::spawn(language).join().unwrap();
+        assert_eq!(carried, Language::ChineseSimplified);
+        assert_eq!(plain, Language::English);
     }
 
     #[test]

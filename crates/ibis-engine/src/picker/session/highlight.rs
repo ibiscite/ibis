@@ -21,7 +21,7 @@ impl HighlightRead {
         let worker = cancel.clone();
         std::thread::Builder::new()
             .name("ibis-picker-highlight".into())
-            .spawn(move || {
+            .spawn(crate::catalogue::carried(move || {
                 let deadline = Instant::now() + Duration::from_secs(3);
                 let found = (|| {
                     let (reading, port) = engine.zotero_reading().ok()?;
@@ -46,7 +46,7 @@ impl HighlightRead {
                     )
                 })();
                 let _ = send.send(found);
-            })
+            }))
             .ok()?;
         Some(Self { received, cancel })
     }

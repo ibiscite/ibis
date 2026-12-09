@@ -577,10 +577,10 @@ impl<'a> Connection<'a> {
         let done = running.clone();
         let spawned = std::thread::Builder::new()
             .name("ibis-picker-check".into())
-            .spawn(move || {
+            .spawn(crate::catalogue::carried(move || {
                 park(&found, &stop, check(&stop));
                 done.store(false, Ordering::Release);
-            });
+            }));
         match spawned {
             Ok(thread) => self.check = Some((cancel, thread)),
             Err(_) => running.store(false, Ordering::Release),
@@ -615,13 +615,13 @@ impl<'a> Connection<'a> {
         let done = running.clone();
         let spawned = std::thread::Builder::new()
             .name("ibis-picker-check".into())
-            .spawn(move || {
+            .spawn(crate::catalogue::carried(move || {
                 let read = spare
                     .prepare_zotero_reload(true, Some(&libraries), None, &stop)
                     .and_then(|read| spare.accept_zotero_reload(read));
                 park(&found, &stop, read.ok().map(|()| Found::Whole(spare)));
                 done.store(false, Ordering::Release);
-            });
+            }));
         match spawned {
             Ok(thread) => {
                 *last = Some(Instant::now());
@@ -1329,7 +1329,7 @@ impl<'a> Connection<'a> {
         let (stop, landed, library) = (cancel.clone(), landing.clone(), source.clone());
         let spawned = std::thread::Builder::new()
             .name("ibis-picker-load".into())
-            .spawn(move || {
+            .spawn(crate::catalogue::carried(move || {
                 let open = || super::open_library(&engine, &library, reload, profile.as_deref(), &stop);
                 // A cancelled check that published first retires this read once.
                 let opened = match open() {
@@ -1337,7 +1337,7 @@ impl<'a> Connection<'a> {
                     opened => opened,
                 };
                 landed.publish(&stop, opened.map(|()| engine));
-            });
+            }));
         if spawned.is_err() {
             landing.publish(&cancel, Err(ErrorCode::SourceUnavailable.into()));
         }

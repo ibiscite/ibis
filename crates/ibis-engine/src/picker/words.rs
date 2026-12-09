@@ -304,10 +304,12 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         .collect()
 }
 
-/// What macOS shows for Ibis outside its windows (Shortcuts, Spotlight, Siri
-/// and the Control Center control), by the strings file macOS reads it from:
-/// the `intent-*` messages, phrases in `AppShortcuts`, the rest in
-/// `Localizable`. A message without variables is keyed by its id, which the
+/// What macOS shows for Ibis outside its windows (Shortcuts, Spotlight, Siri,
+/// the Control Center control, permission prompts and the Services menu), by
+/// the strings file macOS reads it from: the `intent-*` messages, phrases in
+/// `AppShortcuts`, the rest in `Localizable`; the Info.plist's usage
+/// descriptions in `InfoPlist`, keyed by their Info.plist key; its Services
+/// in `ServicesMenu`, keyed by their English title. A message without variables is keyed by its id, which the
 /// Swift source names; one with variables by its English text, with each
 /// variable as macOS writes it, `${name}`, as macOS keys phrases and
 /// parameter summaries.
@@ -340,6 +342,17 @@ pub fn system_words(language: Language) -> BTreeMap<&'static str, BTreeMap<Strin
             key,
             crate::catalogue::text_in(language, &id, None, &args).unwrap_or_else(|| id.clone()),
         );
+    }
+    let words = |id: &str| crate::catalogue::text_in(language, id, None, &[]).unwrap_or_else(|| id.to_owned());
+    for (key, id) in [
+        ("NSAppleEventsUsageDescription", "macos-usage-apple-events"),
+        ("NSScreenCaptureUsageDescription", "macos-usage-screen-capture"),
+    ] {
+        tables.entry("InfoPlist").or_default().insert(key.to_owned(), words(id));
+    }
+    for id in ["macos-service-cite", "macos-service-doi"] {
+        let english = crate::catalogue::text_in(Language::English, id, None, &[]).unwrap_or_else(|| id.to_owned());
+        tables.entry("ServicesMenu").or_default().insert(english, words(id));
     }
     tables
 }

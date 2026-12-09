@@ -479,6 +479,14 @@ app-saved-title = Save References Cited Since Opening
 app-saved-file = Cited since opening
 app-saved-page = References cited since opening
 
+## What macOS shows from the app's Info.plist in each language: why Ibis asks
+## for a permission, and its items in the Services menu. Keep each English
+## text the same as native/macos/Info.plist.
+macos-usage-apple-events = Ibis puts citations into your Word document as fields that update, as Zotero does.
+macos-usage-screen-capture = Ibis reads text in the area you draw to search your library on this device.
+macos-service-cite = Cite with Ibis
+macos-service-doi = Look Up DOI with Ibis
+
 ## What macOS shows for Ibis outside its windows: Shortcuts, Spotlight, Siri
 ## and the Control Center control. macOS reads these from the app's strings
 ## files, which `node scripts/gen.mjs` writes. A message with variables is

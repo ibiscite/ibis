@@ -237,7 +237,7 @@ system_words() {
   for ((index = 0; index < count; index++)); do
     localization=$(plutil -extract "CFBundleLocalizations.$index" raw -o - "$package/Info.plist")
     mkdir -p "$resources/$localization.lproj"
-    for table in Localizable AppShortcuts; do
+    for table in Localizable AppShortcuts InfoPlist ServicesMenu; do
       plutil -extract "$localization.$table" json -o - "$package/SystemWords.json" |
         plutil -convert binary1 -o "$resources/$localization.lproj/$table.strings" -
     done

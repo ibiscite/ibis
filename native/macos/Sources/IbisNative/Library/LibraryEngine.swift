@@ -402,8 +402,9 @@ final class LibraryEngine: @unchecked Sendable {
 
         init(binary: URL, file: URL?, configuration: URL?) throws {
             process.executableURL = binary
-            process.arguments = file.map { ["--file", $0.path, "serve", "--stdio"] }
-                ?? ["serve", "--stdio", "--picker-profile"]
+            // The engine words its notices, such as where a quote was found, in the app's language.
+            process.arguments = (file.map { ["--file", $0.path, "serve", "--stdio"] }
+                ?? ["serve", "--stdio", "--picker-profile"]) + ["--language", PickerWords.language.rawValue]
             process.standardInput = input
             process.standardOutput = output
             process.standardError = FileHandle.nullDevice

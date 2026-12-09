@@ -12,6 +12,10 @@
       "Open the ${applicationName} picker": "افتح منتقي ${applicationName}",
       "Search ${applicationName} references": "ابحث في مراجع ${applicationName}"
     },
+    "InfoPlist": {
+      "NSAppleEventsUsageDescription": "يضع Ibis الاستشهادات في مستند Word كحقول تتحدّث، كما يفعل Zotero.",
+      "NSScreenCaptureUsageDescription": "يقرأ Ibis النص في المنطقة التي ترسمها ليبحث في مكتبتك على هذا الجهاز."
+    },
     "Localizable": {
       "Add ${reference} to the library": "أضف ${reference} إلى المكتبة",
       "Check citations in ${document}": "تحقّق من الاستشهادات في ${document}",
@@ -55,6 +59,10 @@
       "intent-text": "النص",
       "intent-title": "العنوان",
       "intent-year": "السنة"
+    },
+    "ServicesMenu": {
+      "Cite with Ibis": "استشهد باستخدام Ibis",
+      "Look Up DOI with Ibis": "ابحث عن DOI باستخدام Ibis"
     }
   },
   "en": {
@@ -69,6 +77,10 @@
       "Make a document bibliography with ${applicationName}": "Make a document bibliography with ${applicationName}",
       "Open the ${applicationName} picker": "Open the ${applicationName} picker",
       "Search ${applicationName} references": "Search ${applicationName} references"
+    },
+    "InfoPlist": {
+      "NSAppleEventsUsageDescription": "Ibis puts citations into your Word document as fields that update, as Zotero does.",
+      "NSScreenCaptureUsageDescription": "Ibis reads text in the area you draw to search your library on this device."
     },
     "Localizable": {
       "Add ${reference} to the library": "Add ${reference} to the library",
@@ -113,6 +125,10 @@
       "intent-text": "Text",
       "intent-title": "Title",
       "intent-year": "Year"
+    },
+    "ServicesMenu": {
+      "Cite with Ibis": "Cite with Ibis",
+      "Look Up DOI with Ibis": "Look Up DOI with Ibis"
     }
   },
   "zh-Hans": {
@@ -127,6 +143,10 @@
       "Make a document bibliography with ${applicationName}": "用 ${applicationName} 生成文稿的参考文献表",
       "Open the ${applicationName} picker": "打开 ${applicationName} 选取器",
       "Search ${applicationName} references": "搜索 ${applicationName} 参考文献"
+    },
+    "InfoPlist": {
+      "NSAppleEventsUsageDescription": "Ibis 会把引注作为可更新的域插入 Word 文档，与 Zotero 的做法相同。",
+      "NSScreenCaptureUsageDescription": "Ibis 会读取你框选区域中的文字，在本机上搜索你的文献库。"
     },
     "Localizable": {
       "Add ${reference} to the library": "将 ${reference} 添加到文献库",
@@ -171,6 +191,10 @@
       "intent-text": "文本",
       "intent-title": "标题",
       "intent-year": "年份"
+    },
+    "ServicesMenu": {
+      "Cite with Ibis": "用 Ibis 引用",
+      "Look Up DOI with Ibis": "用 Ibis 查找 DOI"
     }
   }
 }

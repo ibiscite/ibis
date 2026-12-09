@@ -13781,6 +13781,38 @@
             "trailingVarArg": false,
             "valueNames": []
           },
+          "language": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Started by the app: word notices in the app's interface language",
+            "hidden": true,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "language",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--language TAG",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "TAG"
+            ]
+          },
           "picker-profile": {
             "action": "SetTrue",
             "allowHyphenValues": false,
