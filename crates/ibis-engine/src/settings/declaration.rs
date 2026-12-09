@@ -223,6 +223,8 @@ pub enum Action {
     OpenIntegrations,
     OpenPage,
     ShowScreenAccess,
+    // Opens Language & Region in System Settings, where the Mac sets Ibis's language.
+    OpenLanguageSettings,
     PauseAi,
     ClearHistory,
     ClearSearchHistory,
@@ -981,7 +983,7 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                         ..shortcut_row(platform)
                     },
                     login_row(),
-                    row(Preference::InterfaceLanguage),
+                    language_row(platform),
                     row(Preference::PickerPlacement),
                 ],
             ),
@@ -1486,6 +1488,21 @@ fn shortcut_groups(platform: Platform) -> Vec<Group> {
         )],
     ));
     groups
+}
+
+/// The Mac takes Ibis's language from System Settings, as it does every app's
+/// (decision 0080), so its row opens that page; elsewhere the row chooses.
+fn language_row(platform: Platform) -> Row {
+    match platform {
+        Platform::MacOS => action(
+            RowId::InterfaceLanguage,
+            "settings-interface-language",
+            "settings-interface-language-system-line",
+            "settings-interface-language-open",
+            Action::OpenLanguageSettings,
+        ),
+        Platform::Windows | Platform::Linux => row(Preference::InterfaceLanguage),
+    }
 }
 
 fn action(id: RowId, label: &'static str, line: &'static str, button: &'static str, key: Action) -> Row {
@@ -2146,9 +2163,22 @@ impl Platform {
             language,
             id,
             None,
-            &[("platform", self.id()), ("value", VALUE), ("count", COUNT)],
+            &[
+                ("platform", self.id()),
+                ("value", VALUE),
+                ("count", COUNT),
+                ("review", review(language)),
+            ],
         )
         .ok_or(DeclarationError::MissingWord(id))
+    }
+}
+
+/// Whether the language is machine-drafted, so its Settings row can say so.
+const fn review(language: Language) -> &'static str {
+    match language.review() {
+        ibis_core::contract::Review::Machine => "machine",
+        ibis_core::contract::Review::Reviewed => "reviewed",
     }
 }
 
@@ -2692,6 +2722,7 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "settings-obsidian-vault-outdated",
         "settings-obsidian-vault-disabled",
         "settings-obsidian-reopen",
+        "settings-obsidian-failed",
         "settings-obsidian-update",
         "settings-welcome-obsidian-step",
         "settings-welcome-obsidian-line",
@@ -2867,10 +2898,13 @@ mod tests {
         let mut expected: Vec<_> = schema.as_object().unwrap()["enum"].as_array().unwrap().clone();
         expected.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
         let word_fields = serde_json::to_value(Preference::WordFields).unwrap();
+        // The Mac takes the interface language from System Settings instead.
+        let language = serde_json::to_value(Preference::InterfaceLanguage).unwrap();
         for platform in Platform::ALL {
             let expected: Vec<_> = expected
                 .iter()
                 .filter(|key| matches!(platform, Platform::Windows) || *key != &word_fields)
+                .filter(|key| !matches!(platform, Platform::MacOS) || *key != &language)
                 .cloned()
                 .collect();
             let mut declared: Vec<_> = PageId::ALL

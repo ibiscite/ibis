@@ -479,6 +479,14 @@ app-saved-title = Save References Cited Since Opening
 app-saved-file = Cited since opening
 app-saved-page = References cited since opening
 
+## What macOS shows from the app's Info.plist in each language: why Ibis asks
+## for a permission, and its items in the Services menu. Keep each English
+## text the same as native/macos/Info.plist.
+macos-usage-apple-events = Ibis puts citations into your Word document as fields that update, as Zotero does.
+macos-usage-screen-capture = Ibis reads text in the area you draw to search your library on this device.
+macos-service-cite = Cite with Ibis
+macos-service-doi = Look Up DOI with Ibis
+
 ## What macOS shows for Ibis outside its windows: Shortcuts, Spotlight, Siri
 ## and the Control Center control. macOS reads these from the app's strings
 ## files, which `node scripts/gen.mjs` writes. A message with variables is
@@ -1205,7 +1213,7 @@ delight-no-library = Open a library to paste a reference.
 delight-zoom = { $percent }%
 delight-citation = { $count ->
     [1] First citation
-   *[other] Citation { NUMBER($count) }
+   *[other] Citation { $count }
     }
 delight-anniversary = One year with Ibis today.
 delight-about-words = ibis version about thoth
@@ -2407,6 +2415,7 @@ settings-obsidian-vault-on = Installed and on
 settings-obsidian-vault-outdated = Installed · An update is pending
 settings-obsidian-vault-disabled = Installed · Turned off in Obsidian’s community plugins
 settings-obsidian-reopen = Reopen the vault in Obsidian. If Obsidian asks, turn on community plugins.
+settings-obsidian-failed = Ibis couldn’t change its plugin in this vault. Check that you can save files in the vault’s folder, then try again.
 settings-obsidian-update = Update
 settings-welcome-obsidian-step = Cite in Obsidian
 settings-welcome-obsidian-line = Turn on Ibis in the vaults you write in.
@@ -3306,6 +3315,11 @@ picker-native-open = Open Ibis
 picker-native-reset-position = Reset Picker Position
 picker-native-quit = Quit Ibis
 picker-native-allow-paste = Allow Paste…
+picker-native-use-references = Use References
+picker-native-copied-paste = Copied. Press ⌘V to paste.
+picker-native-check-document = Check { $name }…
+picker-native-bibliography-copied = Bibliography copied.
+picker-native-bibliography-saved = Bibliography saved.
 picker-native-paste-copy-mode = Ibis copies citations. Press ⌘V to paste.
 picker-native-open-library = Open Library
 picker-native-shortcut-unavailable = The Ibis shortcut is unavailable.
@@ -3558,6 +3572,13 @@ settings-accent-line = Choose the picker’s accent colour.
 settings-accent-ibis = Ibis
 settings-interface-language = Interface language
 settings-interface-language-line = Choose the language of Ibis’s menus and messages.
+# The Mac's row, which opens System Settings. $review is "machine" while the
+# language is a machine translation nobody fluent has reviewed yet.
+settings-interface-language-system-line = { $review ->
+    [machine] Translated by machine. Choose Ibis’s language under Language & Region › Applications in System Settings.
+   *[reviewed] Choose Ibis’s language under Language & Region › Applications in System Settings.
+}
+settings-interface-language-open = Open System Settings
 settings-bibliography-format = Bibliography format
 settings-bibliography-format-line = Choose how Ibis copies bibliography entries from the picker.
 settings-bibliography-rich-text = Rich Text
@@ -4008,3 +4029,5 @@ word-pane-kept-edited = { $count } kept as edited.
 ## Translations leave these out, so every reader finds their own language.
 
 language-name-en-US = English
+language-name-ar = العربية
+language-name-zh-Hans = 简体中文

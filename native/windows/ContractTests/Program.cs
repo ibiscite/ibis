@@ -17,6 +17,7 @@ if (turns.Count == 0)
 
 var decoders = new Dictionary<string, Func<Turn, (object Value, JsonTypeInfo Info)>>
 {
+    [EngineMethods.PickerHello.Name] = turn => Decode(EngineMethods.PickerHello, turn),
     [EngineMethods.PickerCapturePolicy.Name] = turn => Decode(EngineMethods.PickerCapturePolicy, turn),
     [EngineMethods.PickerOpen.Name] = turn => Decode(EngineMethods.PickerOpen, turn),
     [EngineMethods.PickerEditorWait.Name] = turn => Decode(EngineMethods.PickerEditorWait, turn),
@@ -144,6 +145,7 @@ var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
     ["picker-act.refused-in-practice.json turn 0"] = (id, _) => Request(EngineMethods.PickerAct, id, new PickerIntentDismiss()),
     ["picker-act.suggestions.json turn 0"] = (id, _) => Request(EngineMethods.PickerAct, id, new PickerIntentType("a:")),
     ["picker-act.type-more.json turn 0"] = (id, _) => Request(EngineMethods.PickerAct, id, new PickerIntentType("bridge")),
+    ["picker-hello.json turn 0"] = (id, _) => Request(EngineMethods.PickerHello, id, new PickerHelloRequest(Language.EnUS)),
     ["picker-capture-policy.json turn 0"] = (id, _) => Request(EngineMethods.PickerCapturePolicy, id,
         new PickerCapturePolicyRequest(App: "com.example.writer")),
     ["picker-deliver.json turn 0"] = (id, _) => Request(EngineMethods.PickerDeliver, id, new PickerDeliverRequest(

@@ -737,6 +737,11 @@ picker-format-options = خيارات التنسيق
 picker-native-app = Ibis
 picker-native-reset-position = أعد ضبط موضع المنتقي
 picker-native-allow-paste = اسمح باللصق…
+picker-native-use-references = استخدم المراجع
+picker-native-copied-paste = نُسخ. اضغط ⌘V للصق.
+picker-native-check-document = تحقّق من { $name }…
+picker-native-bibliography-copied = نُسخت قائمة المراجع.
+picker-native-bibliography-saved = حُفظت قائمة المراجع.
 picker-native-paste-copy-mode = ينسخ Ibis الاستشهادات. اضغط ⌘V للصق.
 picker-native-open-library = افتح المكتبة
 picker-native-shortcut-unavailable = اختصار Ibis غير متاح.
@@ -1493,6 +1498,7 @@ settings-obsidian-vault-on = مثبّت ومفعّل
 settings-obsidian-vault-outdated = مثبّت · يوجد تحديث معلّق
 settings-obsidian-vault-disabled = مثبّت · معطّل في المكونات الإضافية المجتمعية في Obsidian
 settings-obsidian-reopen = أعد فتح الخزنة في Obsidian. إن سأل Obsidian، فعّل المكونات الإضافية المجتمعية.
+settings-obsidian-failed = تعذّر على Ibis تغيير مكوّنه الإضافي في هذه الخزنة. تأكّد من أنك تستطيع حفظ الملفات في مجلد الخزنة، ثم أعد المحاولة.
 settings-obsidian-update = حدّث
 settings-welcome-obsidian-step = استشهد في Obsidian
 settings-welcome-obsidian-line = فعّل Ibis في الخزائن التي تكتب فيها.
@@ -1626,6 +1632,11 @@ settings-accent-line = اختر لون التمييز في المنتقي.
 settings-accent-ibis = Ibis
 settings-interface-language = لغة الواجهة
 settings-interface-language-line = اختر لغة قوائم Ibis ورسائله.
+settings-interface-language-system-line = { $review ->
+    [machine] ترجمة آلية. اختر لغة Ibis ضمن «اللغة والمنطقة» › «التطبيقات» في «إعدادات النظام».
+   *[reviewed] اختر لغة Ibis ضمن «اللغة والمنطقة» › «التطبيقات» في «إعدادات النظام».
+}
+settings-interface-language-open = افتح «إعدادات النظام»
 settings-bibliography-format = تنسيق قائمة المراجع
 settings-bibliography-format-line = اختر كيف ينسخ Ibis مدخلات قائمة المراجع من المنتقي.
 settings-bibliography-rich-text = نص منسّق
@@ -2167,7 +2178,7 @@ obsidian-folder-not-note = Ibis: { $path } مجلد، وليس ملاحظة.
 obsidian-open-note-placeholder = افتح ملاحظة مرجع: ابحث بالمؤلف أو العنوان أو السنة أو المفتاح
 obsidian-no-key-to-name = Ibis: لا مفتاح استشهاد لهذا المرجع لتسمية ملاحظته.
 obsidian-library-files = ملفات المكتبة
-obsidian-library-files-about = ملف ‎.bib أو CSL-JSON أو RIS للبحث فيه، مسار واحد في كل سطر. اتركه فارغًا لاستخدام المكتبات المختارة في تطبيق Ibis.
+obsidian-library-files-about = ملف ‎.bib أو CSL-JSON أو RIS للبحث فيه، مسار واحد في كل سطر: مسار كامل، أو مسار يبدأ بـ ~/، أو ملف في هذا المخزن مثل References/library.bib. اتركه فارغًا لاستخدام المكتبات المختارة في تطبيق Ibis.
 obsidian-zotero-about = ابحث أيضًا في مكتبة Zotero المحلية، مفتوحة كانت أو مغلقة.
 obsidian-command = أمر ibis
 obsidian-command-about = اتركه فارغًا لاستخدام أمر تطبيق Ibis نفسه، أو للعثور عليه في PATH أو حيث يثبّته Ibis وHomebrew. يُحفظ على هذا الحاسوب فقط.
@@ -2205,6 +2216,12 @@ obsidian-open-note-for = افتح ملاحظة { $key }
 obsidian-look-up = ابحث عن { $id } عبر الإنترنت
 obsidian-look-up-about = ليس في مكتباتك. يعرض Ibis المدخل قبل إضافته.
 obsidian-online-off = Ibis: البحث عن المراجع عبر الإنترنت معطّل. فعّل الإجراءات عبر الإنترنت في Ibis › الإعدادات › الأذونات، ثم حاول مجددًا.
+obsidian-unwritten = لا يستطيع Ibis كتابة هذا المرجع بهذا النمط. قد يكون سجله ناقصًا، كقائمة مؤلفين تنتهي بـ «وآخرون».
+obsidian-library-not-found = Ibis: لم يُعثر على { $path }، لذا استُبعد. راجع «ملفات المكتبة» في إعدادات هذه الإضافة.
+obsidian-no-library = لم يُعثر على أي ملف مكتبة: { $path }. راجع «ملفات المكتبة» في إعدادات هذه الإضافة.
+obsidian-library-gone = Ibis: لم يُعثر على أحد ملفات المكتبة. راجع «ملفات المكتبة» في إعدادات هذه الإضافة.
+obsidian-stopped-because = توقف Ibis: { $reason }
+obsidian-stopped-unexpectedly = توقف Ibis على نحو غير متوقع. حاول مجددًا، أو حدّث Ibis.
 obsidian-service-off = Ibis: الخدمة عبر الإنترنت التي يحتاجها هذا البحث معطّلة. فعّلها في Ibis › الإعدادات › عبر الإنترنت › الخدمات عبر الإنترنت، ثم حاول مجددًا.
 obsidian-add-where = Ibis: لإضافة مرجع، سمِّ ملف ‎.bib تحت «ملفات المكتبة»، أو فعّل Zotero، في إعدادات هذا المكوّن الإضافي.
 obsidian-add-to = أضف إلى { $library }
@@ -2691,6 +2708,10 @@ citations-apps = التنسيقات المحفوظة للتطبيقات
 citations-forget = انسَ
 citations-writings = المشاريع
 citations-unlisted = تنسيق مخصّص
+macos-usage-apple-events = يضع Ibis الاستشهادات في مستند Word كحقول تتحدّث، كما يفعل Zotero.
+macos-usage-screen-capture = يقرأ Ibis النص في المنطقة التي ترسمها ليبحث في مكتبتك على هذا الجهاز.
+macos-service-cite = استشهد باستخدام Ibis
+macos-service-doi = ابحث عن DOI باستخدام Ibis
 intent-open-ibis = افتح Ibis
 intent-open-picker = افتح منتقي Ibis
 intent-open-picker-summary = افتح Ibis باحثًا عن { $query }
@@ -2798,7 +2819,7 @@ delight-no-library = افتح مكتبة للصق مرجع.
 delight-zoom = { $percent }٪
 delight-citation = { $count ->
     [1] أول استشهاد
-   *[other] الاستشهاد رقم { NUMBER($count) }
+   *[other] الاستشهاد رقم { $count }
     }
 delight-anniversary = عام مع Ibis اليوم.
 delight-about-words = أبو منجل الإصدار حول تحوت ibis version about thoth
@@ -3474,3 +3495,8 @@ backup-problem-settings-unusable = لا يستطيع Ibis استخدام ملف 
 backup-problem-busy = نسخة أخرى من Ibis تحفظ الإعدادات. انتظر حتى تنتهي، ثم حاول مجددًا. لم يتغيّر شيء.
 backup-problem-changed = تغيّرت الإعدادات بعد عرض النسخة الاحتياطية. اخترها مجددًا.
 backup-problem-not-saved = تعذّر على Ibis الحفظ. لم يتغيّر شيء.
+
+## The Demo's way in. Its scenes follow once the Demo settles.
+
+demo-title = عرض Ibis التوضيحي
+demo-line = جرّب Ibis على مراجع نموذجية. لا يغيّر شيء هنا مكتبتك أو إعداداتك.

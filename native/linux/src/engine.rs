@@ -44,18 +44,24 @@ impl Process {
         let mut child = Process(command.spawn()?);
         let input = child.0.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
         let output = BufReader::new(child.0.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?);
-        Ok((
-            child,
-            Stream {
-                input,
-                output,
-                id: 0,
-                editor: None,
-                zotero: None,
-                previous_zotero: false,
-                app: None,
-            },
-        ))
+        let mut stream = Stream {
+            input,
+            output,
+            id: 0,
+            editor: None,
+            zotero: None,
+            previous_zotero: false,
+            app: None,
+        };
+        // One engine serves shells in different languages, and a connection
+        // speaks English until told otherwise: name any other first, so every
+        // reply on the connection is in it.
+        if catalogue::language() != ibis_core::contract::Language::default() {
+            stream.call::<shell_methods::Hello>(&ibis_core::contract::picker::PickerHelloRequest {
+                language: catalogue::language(),
+            })?;
+        }
+        Ok((child, stream))
     }
     pub fn close(mut self) {
         self.stop();

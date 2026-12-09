@@ -175,7 +175,7 @@ struct SettingsDetailContents: View {
             Text(verbatim: value).macTextStyle(.subheadline).foregroundStyle(.primary).textSelection(.enabled)
         }
         if let timestamp = row.timestamp {
-            Text(Date(timeIntervalSince1970: TimeInterval(timestamp)), format: .dateTime)
+            Text(Date(timeIntervalSince1970: TimeInterval(timestamp)), format: .dateTime.locale(PickerWords.locale))
                 .macTextStyle(.caption).foregroundStyle(supportingInk)
         }
     }

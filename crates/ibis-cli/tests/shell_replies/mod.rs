@@ -162,6 +162,7 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
             check(result, reply, &format!("{at} result"));
             let method = ShellMethod::parse(&turn.method).unwrap();
             let decoded = match method {
+                ShellMethod::Hello => decode::<PickerHelloRequest, PickerHelloResult>(turn),
                 ShellMethod::CapturePolicy => decode::<PickerCapturePolicyRequest, PasteChoice>(turn),
                 ShellMethod::Open => decode::<PickerOpenRequest, PickerOpenResult>(turn),
                 ShellMethod::EditorWait => decode::<PickerEditorWaitRequest, PickerEditorWaitResult>(turn),

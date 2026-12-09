@@ -63,6 +63,7 @@ final class ContractFixtureTests: XCTestCase {
             try EngineClient.reply(method, id: turn.id, from: turn.frame)
         }
         switch turn.method {
+        case PickerHelloMethod.name: return try reply(PickerHelloMethod.self)
         case PickerCapturePolicyMethod.name: return try reply(PickerCapturePolicyMethod.self)
         case PickerOpenMethod.name: return try reply(PickerOpenMethod.self)
         case PickerEditorWaitMethod.name: return try reply(PickerEditorWaitMethod.self)

@@ -7,7 +7,8 @@ use ibis_core::pseudo::Pseudo;
 use crate::text::{IbisUtf8, give};
 
 /// The interface language for the system's preferred languages, best first,
-/// as a JSON array of tags: the engine's own negotiation. Its tag's length,
+/// as a JSON array of tags: the one saved in Settings on Windows, else the
+/// engine's own negotiation. Its tag's length,
 /// copied into `out`, or 0 when the list does not read or does not fit.
 // SAFETY: This symbol is unique. The caller keeps `preferred` readable and
 // `out` writable for `capacity` bytes for the duration of the call.
@@ -20,7 +21,7 @@ unsafe extern "C" fn ibis_native_language(preferred: IbisUtf8, out: *mut u8, cap
     let Ok(tags) = serde_json::from_str::<Vec<String>>(preferred) else {
         return 0;
     };
-    let tag = Language::negotiate(tags.iter().map(String::as_str)).tag();
+    let tag = ibis_native::language::for_shell(tags.iter().map(String::as_str)).tag();
     // SAFETY: The caller keeps `out` writable for `capacity` bytes.
     unsafe { give(tag, out, capacity) }
 }

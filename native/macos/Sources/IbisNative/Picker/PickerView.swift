@@ -119,7 +119,7 @@ struct PickerView: View {
                     .pickerTextColumn()
             }
             if store.query.isEmpty, !store.inPalette, let document = store.openDocument {
-                Button("Check \(document.lastPathComponent)…") { store.panel?.checkDocument?(document) }
+                Button(PickerWords.text(.checkDocument, document.lastPathComponent)) { store.panel?.checkDocument?(document) }
                     .buttonStyle(.link)
                     .pickerTextColumn()
             }
@@ -438,7 +438,7 @@ struct SectionHeading: View {
         HStack {
             Text(title).measured("heading \(title)").frame(maxWidth: .infinity, alignment: .leading)
             if let overflowCount {
-                Text(overflowCount.formatted()).monospacedDigit().fontWeight(.regular)
+                Text(overflowCount.formatted(.number.locale(PickerWords.locale))).monospacedDigit().fontWeight(.regular)
                     .foregroundStyle(.secondary).accessibilityHidden(true)
             }
         }

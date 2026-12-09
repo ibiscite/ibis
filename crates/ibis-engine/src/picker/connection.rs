@@ -422,8 +422,12 @@ pub struct Connection<'a> {
     home: crate::home::Session,
     spotlight: crate::system_actions::Spotlight,
     practice: Option<PickerPractice>,
-    /// The language the shell last opened in, for the words of a refusal.
+    /// The language the shell speaks: the one it named in `picker/hello`, else
+    /// the one it last opened in, else English. Every word of a turn uses it.
     language: Language,
+    /// Whether the shell named its language in `picker/hello`, after which
+    /// the connection keeps that language and refuses another.
+    greeted: bool,
     drafts: Drafts,
     /// The citation last saved to `picker-draft.json`, and when, so typing
     /// alone writes nothing until the saved copy nears its expiry. None
@@ -476,6 +480,7 @@ impl<'a> Connection<'a> {
             spotlight: crate::system_actions::Spotlight::default(),
             practice: None,
             language: Language::default(),
+            greeted: false,
             saved: None,
             check: None,
             owed: false,
@@ -577,10 +582,10 @@ impl<'a> Connection<'a> {
         let done = running.clone();
         let spawned = std::thread::Builder::new()
             .name("ibis-picker-check".into())
-            .spawn(move || {
+            .spawn(crate::catalogue::carried(move || {
                 park(&found, &stop, check(&stop));
                 done.store(false, Ordering::Release);
-            });
+            }));
         match spawned {
             Ok(thread) => self.check = Some((cancel, thread)),
             Err(_) => running.store(false, Ordering::Release),
@@ -615,13 +620,13 @@ impl<'a> Connection<'a> {
         let done = running.clone();
         let spawned = std::thread::Builder::new()
             .name("ibis-picker-check".into())
-            .spawn(move || {
+            .spawn(crate::catalogue::carried(move || {
                 let read = spare
                     .prepare_zotero_reload(true, Some(&libraries), None, &stop)
                     .and_then(|read| spare.accept_zotero_reload(read));
                 park(&found, &stop, read.ok().map(|()| Found::Whole(spare)));
                 done.store(false, Ordering::Release);
-            });
+            }));
         match spawned {
             Ok(thread) => {
                 *last = Some(Instant::now());
@@ -715,11 +720,14 @@ impl<'a> Connection<'a> {
         params: &Value,
         grant: impl FnOnce(&PickerDeliverResult) -> io::Result<bool>,
     ) -> io::Result<Turned> {
+        // Every word in this turn is in the shell's language, whatever the
+        // process's: Settings, notices and refusals included.
+        let _speaking = crate::catalogue::speak(self.language);
         // Practice holds the session apart from any library until an opening.
         if self.practice.is_some()
             && !matches!(
                 method,
-                ShellMethod::Open | ShellMethod::PracticeOpen | ShellMethod::Practice
+                ShellMethod::Hello | ShellMethod::Open | ShellMethod::PracticeOpen | ShellMethod::Practice
             )
         {
             return Ok(Turned::Reply(Err(self.refusal(ErrorCode::Usage.into()))));
@@ -733,6 +741,13 @@ impl<'a> Connection<'a> {
         // A refusal is kept for diagnostics once, where it is made.
         let mut noted = false;
         let result = match method {
+            ShellMethod::Hello => answer::<shell_methods::Hello>(params, |request| {
+                let _speaking = self.speak_as(request.language)?;
+                self.greeted = true;
+                Ok(PickerHelloResult {
+                    language: self.language,
+                })
+            }),
             ShellMethod::CapturePolicy => answer::<shell_methods::CapturePolicy>(params, |request| {
                 super::capture_policy(&request, &self.settings)
             }),
@@ -1154,7 +1169,7 @@ impl<'a> Connection<'a> {
         }
         self.editor = editor.clone();
         self.session.clear_zotero_highlight();
-        self.language = request.language;
+        let _speaking = self.speak_as(request.language)?;
         self.practice = None;
         self.engine.citations().invalidate(SessionId::PICKER);
         (self.site, self.target, self.target_identity) = if editor.is_some() {
@@ -1320,7 +1335,7 @@ impl<'a> Connection<'a> {
         let (stop, landed, library) = (cancel.clone(), landing.clone(), source.clone());
         let spawned = std::thread::Builder::new()
             .name("ibis-picker-load".into())
-            .spawn(move || {
+            .spawn(crate::catalogue::carried(move || {
                 let open = || super::open_library(&engine, &library, reload, profile.as_deref(), &stop);
                 // A cancelled check that published first retires this read once.
                 let opened = match open() {
@@ -1328,7 +1343,7 @@ impl<'a> Connection<'a> {
                     opened => opened,
                 };
                 landed.publish(&stop, opened.map(|()| engine));
-            });
+            }));
         if spawned.is_err() {
             landing.publish(&cancel, Err(ErrorCode::SourceUnavailable.into()));
         }
@@ -1656,10 +1671,20 @@ impl<'a> Connection<'a> {
         }
     }
 
+    /// Speak `language` from here on. A shell that named its language in
+    /// `picker/hello` keeps it: a request for another is a mistake in the shell.
+    fn speak_as(&mut self, language: Language) -> Result<crate::catalogue::Speaking, EngineError> {
+        if self.greeted && language != self.language {
+            return Err(ErrorCode::Usage.into());
+        }
+        self.language = language;
+        Ok(crate::catalogue::speak(language))
+    }
+
     fn open_practice(&mut self, request: PickerPracticeOpenRequest) -> Result<PickerPracticeResult, EngineError> {
         self.leave_editor();
         self.session.clear_zotero_highlight();
-        self.language = request.language;
+        let _speaking = self.speak_as(request.language)?;
         let choices = settings::load(&self.settings)
             .cites()
             .map(|saved| saved.portable.picker_choices())

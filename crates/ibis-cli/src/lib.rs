@@ -957,6 +957,13 @@ pub fn command() -> Command {
                         .hide(true)
                         .help("Read the library chosen in the native picker")
                         .action(ArgAction::SetTrue),
+                )
+                .arg(
+                    Arg::new("language")
+                        .long("language")
+                        .hide(true)
+                        .value_name("TAG")
+                        .help("Started by the app: word notices in the app's interface language"),
                 ),
         )
         .subcommand(
@@ -1810,6 +1817,11 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
         ));
     }
     if name == "serve" {
+        // A process the app starts speaks the app's language, as the Word
+        // pane does; the command line otherwise stays English (decision 0080).
+        if let Some(tag) = args.get_one::<String>("language") {
+            ibis_engine::catalogue::use_language(ibis_core::contract::Language::negotiate([tag.as_str()]));
+        }
         return Ok(Execution::Stdio(
             match crate::server::serve(engine.clone(), input, output) {
                 Ok(()) => ExitCode::Ok,

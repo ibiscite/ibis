@@ -128,7 +128,7 @@ final class ObsidianPane: ObservableObject {
                 self.notes[vault.path] = on ? .reopen : nil
                 if on { self.defaults.set(1, forKey: Self.setUpKey) }
             } else {
-                self.notes[vault.path] = .failed(Self.message(outcome.errors) ?? PickerWords.text(.requestFailed))
+                self.notes[vault.path] = .failed(Self.failure(outcome.errors))
             }
             self.refresh()
         }
@@ -153,7 +153,7 @@ final class ObsidianPane: ObservableObject {
             } else {
                 // At launch a failure stays quiet and reads nothing more.
                 guard !quietly else { return }
-                let failure = Note.failed(Self.message(outcome.errors) ?? PickerWords.text(.requestFailed))
+                let failure = Note.failed(Self.failure(outcome.errors))
                 for vault in self.vaults where vault.installed && !vault.current { self.notes[vault.path] = failure }
                 self.refresh()
             }
@@ -182,9 +182,12 @@ final class ObsidianPane: ObservableObject {
     }
 
     /// The command's own sentence, without the program's name in front.
-    nonisolated static func message(_ errors: Data) -> String? {
-        let lines = String(decoding: errors, as: UTF8.self).split(whereSeparator: \.isNewline)
-        return lines.last.map { String($0.hasPrefix("ibis: ") ? $0.dropFirst(6) : $0) }
+    /// What went wrong, in the interface language, with the command's own reason beneath it.
+    /// The command line words its reasons in English (decision 0080), so they stay a detail.
+    nonisolated static func failure(_ errors: Data) -> String {
+        let reason = String(decoding: errors, as: UTF8.self).split(whereSeparator: \.isNewline).last
+            .map { String($0.hasPrefix("ibis: ") ? $0.dropFirst(6) : $0) }
+        return ([PickerWords.text(.settingsObsidianFailed)] + (reason.map { [$0] } ?? [])).joined(separator: "\n")
     }
 
     private func run(_ arguments: [String], answer: @escaping @MainActor (Outcome) -> Void) {

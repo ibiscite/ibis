@@ -615,6 +615,12 @@ final class EngineClient: @unchecked Sendable {
 
     private func attach(_ connected: any EngineLink, restoring: Bool) throws -> any EngineLink {
         if let socket { return socket }
+        // One engine serves shells in different languages, and a link speaks
+        // English until told otherwise: name any other first, so every reply
+        // on the link is in it.
+        if PickerWords.language != .enUS {
+            _ = try exchange(PickerHelloMethod.self, PickerHelloRequest(language: PickerWords.language), on: connected)
+        }
         if restoring, let opening = lastOpening, opening.editor == nil {
             // The same opening continues, so the new engine takes back the saved citation.
             let continued = PickerOpenRequest(app: opening.app, appRun: opening.appRun, editor: nil, file: opening.file,

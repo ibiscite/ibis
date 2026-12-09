@@ -39,7 +39,7 @@ struct PickerCitationShelf: View {
                 if store.added.count > 1 {
                     // How many references the citation holds, beside the disclosure that lists them.
                     // A round badge for one digit, a capsule for more, centred on the citation's capitals.
-                    Text(store.added.count.formatted())
+                    Text(store.added.count.formatted(.number.locale(PickerWords.locale)))
                         .macTextStyle(.caption).fontWeight(.semibold).monospacedDigit()
                         .padding(.horizontal, scale.tightSpacing)
                         .frame(minWidth: badge, minHeight: badge)

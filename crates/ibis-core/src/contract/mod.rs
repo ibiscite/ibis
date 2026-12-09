@@ -18,7 +18,7 @@ pub mod picker;
 pub mod settings;
 pub mod system_actions;
 pub mod write;
-pub use language::{Direction, Language};
+pub use language::{Direction, Language, Review};
 
 pub use citation::*;
 pub use envelope::*;

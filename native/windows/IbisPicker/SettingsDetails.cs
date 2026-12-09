@@ -202,7 +202,7 @@ public sealed partial class SettingsWindow
     private static SettingsCard DetailRow(SettingsDetailRow row, Func<SettingsDetailAction, Task> perform)
     {
         var subtitle = new[] { row.Help, row.Value, row.Timestamp is { } time ?
-            DateTimeOffset.FromUnixTimeSeconds((long)time).ToLocalTime().ToString("g") : null };
+            DateTimeOffset.FromUnixTimeSeconds((long)time).ToLocalTime().ToString("g", SettingsDeclaration.Culture) : null };
         var card = new SettingsCard { Header = row.Label, Description = string.Join("\n", subtitle.OfType<string>()) };
         if (row.SettingsKey is { } key)
         {

@@ -4,8 +4,12 @@ namespace IbisPicker;
 
 internal static partial class SettingsDeclaration
 {
-    /// The engine's choice for the user's Windows languages (decision 0080).
+    /// The language chosen in Settings, else the engine's choice for the user's Windows
+    /// languages (decision 0080).
     public static Language Language { get; } = NativeLanguage.Negotiate();
+
+    /// The culture for dates and numbers: the interface language with the person's region.
+    public static System.Globalization.CultureInfo Culture { get; } = NativeLanguage.Culture(Language);
 
     /// Which way the interface runs: the language's direction, or ar-XB's in a review build.
     public static FlowDirection Flow { get; } =

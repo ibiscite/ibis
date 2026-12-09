@@ -28,7 +28,7 @@ pub mod writings;
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
@@ -49,11 +49,7 @@ pub const APP: &str = "Ibis";
 /// Every channel of the app (Nightly and the numbered releases) shares it. The
 /// pickers write it and the command line's `--app-libraries` reads it, so both
 /// always name the same file.
-pub const PROFILE: &str = if cfg!(target_os = "macos") {
-    "com.ibiscite.ibis.native"
-} else {
-    "com.ibiscite.ibis.nightly"
-};
+pub const PROFILE: &str = ibis_os::paths::PROFILE;
 
 /// How many apps keep a format of their own; the least recently chosen goes first.
 pub const MAX_APP_OUTPUTS: usize = 200;
@@ -68,7 +64,7 @@ pub struct AppOutput {
 
 /// Settings are small; bound both primary and backup reads, including growth
 /// after metadata was checked. Recovery uses the same bound for damaged bytes.
-const MAX_SETTINGS_BYTES: u64 = 1024 * 1024;
+const MAX_SETTINGS_BYTES: u64 = ibis_os::paths::MAX_SETTINGS_BYTES;
 
 /// The library Ibis opens at start.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -1563,54 +1559,10 @@ fn transaction_with_backup<T, E: From<SettingsError>>(
 
 // Metadata follows ordinary file symlinks, preserving their existing behavior.
 // This refuses special files before opening them; it is not an external-writer lock.
-fn require_regular(path: &Path) -> io::Result<()> {
-    if !fs::metadata(path)?.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "settings path is not a regular file",
-        ));
-    }
-    Ok(())
-}
+pub(crate) use ibis_os::paths::{read_regular_bytes, require_regular, settings_too_large};
 
 fn read_regular(path: &Path) -> io::Result<String> {
     String::from_utf8(read_regular_bytes(path)?).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
-}
-
-pub(crate) fn read_regular_bytes(path: &Path) -> io::Result<Vec<u8>> {
-    require_regular(path)?;
-    let mut options = fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NONBLOCK);
-    }
-    let file = options.open(path)?;
-    let metadata = file.metadata()?;
-    if !metadata.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "settings path is not a regular file",
-        ));
-    }
-    if metadata.len() > MAX_SETTINGS_BYTES {
-        return Err(settings_too_large());
-    }
-    read_bounded(file)
-}
-
-fn settings_too_large() -> io::Error {
-    io::Error::new(io::ErrorKind::FileTooLarge, "settings file exceeds 1 MiB")
-}
-
-fn read_bounded(reader: impl Read) -> io::Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    reader.take(MAX_SETTINGS_BYTES + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MAX_SETTINGS_BYTES {
-        return Err(settings_too_large());
-    }
-    Ok(bytes)
 }
 
 use ibis_core::contract::{Problem, Recovery, RecoveryInfo};

@@ -335,7 +335,7 @@ final class HomeStore: ObservableObject {
         let token = ibis_native_begin()
         let copied = write(bibliography.text, html: bibliography.html, rtf: bibliography.rtf, token: token)
         if copied {
-            NoticeHUD.shared.show(String(localized: "Bibliography copied."), kind: .copy)
+            NoticeHUD.shared.show(PickerWords.text(.bibliographyCopied), kind: .copy)
         } else { messages[section] = PickerWords.text(.requestFailed) }
     }
 
@@ -421,7 +421,7 @@ final class HomeStore: ObservableObject {
         chooseSaveDestination(name: filename, ext: rich ? "rtf" : "txt") { [weak self] url in
             do {
                 try Data(content.utf8).write(to: url, options: .atomic)
-                NoticeHUD.shared.show(String(localized: "Bibliography saved."))
+                NoticeHUD.shared.show(PickerWords.text(.bibliographySaved))
             } catch { self?.messages[.cited] = pickerError(error) }
         }
     }
@@ -633,7 +633,7 @@ final class HomeStore: ObservableObject {
         case let .bibliography(html, rtf, text):
             if copyBibliographyOnReply {
                 if write(text, html: html, rtf: rtf, token: copyToken) {
-                    NoticeHUD.shared.show(String(localized: "Bibliography copied."), kind: .copy)
+                    NoticeHUD.shared.show(PickerWords.text(.bibliographyCopied), kind: .copy)
                 } else { messages[destination] = PickerWords.text(.requestFailed) }
             } else {
                 bibliographies[destination] = Bibliography(text: text, html: html, rtf: rtf)

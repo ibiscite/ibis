@@ -130,7 +130,7 @@ impl PickerSession {
             let locale = self.choices.citation_locale.clone();
             if std::thread::Builder::new()
                 .name("ibis-picker-peek".into())
-                .spawn(move || {
+                .spawn(crate::catalogue::carried(move || {
                     let mut initial = initial;
                     if include_pdf {
                         initial.pdf = engine.picker_pdf(&row.id, &worker);
@@ -145,7 +145,7 @@ impl PickerSession {
                         &worker,
                     );
                     let _ = send.send(rendered);
-                })
+                }))
                 .is_ok()
             {
                 peeks.work = Some(Work { key, received, cancel });

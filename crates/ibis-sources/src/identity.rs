@@ -27,22 +27,7 @@ static KEY: OnceLock<(Key, bool)> = OnceLock::new();
 
 /// The settings root for the current platform, with an explicit override.
 pub fn config_dir() -> Option<PathBuf> {
-    let var = |name: &str| {
-        std::env::var_os(name)
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-    };
-    if let Some(config) = var("IBIS_CONFIG_DIR").filter(|path| path.is_absolute()) {
-        Some(config)
-    } else if cfg!(target_os = "macos") {
-        var("HOME").map(|home| home.join("Library/Application Support"))
-    } else if cfg!(windows) {
-        var("APPDATA")
-    } else {
-        var("XDG_CONFIG_HOME")
-            .filter(|path| path.is_absolute())
-            .or_else(|| var("HOME").map(|home| home.join(".config")))
-    }
+    ibis_os::paths::config_dir()
 }
 
 /// Per-user cache shared by the desktop and CLI, including closed Zotero reads.

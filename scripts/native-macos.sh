@@ -237,7 +237,7 @@ system_words() {
   for ((index = 0; index < count; index++)); do
     localization=$(plutil -extract "CFBundleLocalizations.$index" raw -o - "$package/Info.plist")
     mkdir -p "$resources/$localization.lproj"
-    for table in Localizable AppShortcuts; do
+    for table in Localizable AppShortcuts InfoPlist ServicesMenu; do
       plutil -extract "$localization.$table" json -o - "$package/SystemWords.json" |
         plutil -convert binary1 -o "$resources/$localization.lproj/$table.strings" -
     done
@@ -453,7 +453,8 @@ if [[ "$mode" == shots ]]; then
         profile=$(mktemp -d "$config/shot.XXXXXX")
         config_dir=$profile
         # Keep OCR fixtures in English, including the mirrored layout.
-        args=(--state "$state" --appearance "$appearance" -AppleLanguages '(en)')
+        # IBIS_SHOT_LANGUAGE (such as zh-Hans or ar) shoots another language to review it.
+        args=(--state "$state" --appearance "$appearance" -AppleLanguages "(${IBIS_SHOT_LANGUAGE:-en})")
         case "$fixture" in
           library) args+=(--file "$library");;
           pdf) args+=(--file "$root/fixtures/native-macos/Tidal Notebook.bib");;

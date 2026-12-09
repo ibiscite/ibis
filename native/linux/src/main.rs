@@ -55,6 +55,25 @@ fn application_id() -> &'static str {
     env!("IBIS_GTK_APPLICATION_ID")
 }
 
+/// The person's languages, best first, as gettext reads them: `LANGUAGE`'s
+/// list, unless the locale is C, then the locale of `LC_ALL`, `LC_MESSAGES` or
+/// `LANG`. Not GLib's expanded list, whose bare `zh` after `zh_TW` would pick
+/// Simplified Chinese for someone who reads Traditional.
+fn preferred_languages(variable: impl Fn(&str) -> Option<String>) -> Vec<String> {
+    let set = |name: &str| variable(name).filter(|value| !value.is_empty());
+    let locale = set("LC_ALL").or_else(|| set("LC_MESSAGES")).or_else(|| set("LANG"));
+    let plain = locale
+        .as_deref()
+        .is_none_or(|locale| matches!(locale.split(['.', '@']).next(), Some("C" | "POSIX")));
+    // As gettext: a nonempty LANGUAGE list replaces the locale, unless the
+    // locale is C, where only the source language (English) is used.
+    let listed = set("LANGUAGE")
+        .filter(|_| !plain)
+        .map(|list| list.split(':').filter(|tag| !tag.is_empty()).map(str::to_owned).collect::<Vec<_>>())
+        .filter(|list| !list.is_empty());
+    listed.unwrap_or_else(|| locale.into_iter().collect())
+}
+
 fn main() -> ExitCode {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     if arguments.len() == 1 && arguments[0] == "--application-id" {
@@ -65,9 +84,9 @@ fn main() -> ExitCode {
         println!("{}", ibis_core::VERSION);
         return ExitCode::SUCCESS;
     }
-    let preferred = glib::language_names();
-    catalogue::use_language(ibis_core::contract::Language::negotiate(
-        preferred.iter().map(|name| name.as_str()),
+    let preferred = preferred_languages(|name| std::env::var(name).ok());
+    catalogue::use_language(ibis_native::language::for_shell(
+        preferred.iter().map(String::as_str),
     ));
     let file = match arguments.as_slice() {
         [] => None,
@@ -4758,5 +4777,29 @@ mod tests {
             assert_eq!(byline.text(), label);
             assert!(gtk::test_accessible_has_property(&row, gtk::AccessibleProperty::Label));
         }
+    }
+}
+
+#[cfg(test)]
+mod language_tests {
+    use super::preferred_languages;
+    use ibis_core::contract::Language;
+
+    fn pick(pairs: &[(&str, &str)]) -> Language {
+        let preferred = preferred_languages(|name| {
+            pairs.iter().find(|(key, _)| *key == name).map(|(_, value)| (*value).to_owned())
+        });
+        Language::negotiate(preferred.iter().map(String::as_str))
+    }
+
+    #[test]
+    fn traditional_chinese_never_gets_simplified() {
+        assert_eq!(pick(&[("LANG", "zh_TW.UTF-8")]), Language::English);
+        assert_eq!(pick(&[("LANG", "zh_CN.UTF-8")]), Language::ChineseSimplified);
+        assert_eq!(pick(&[("LANGUAGE", "fr:ar"), ("LANG", "fr_FR.UTF-8")]), Language::Arabic);
+        assert_eq!(pick(&[("LANGUAGE", "ar"), ("LANG", "C.UTF-8")]), Language::English);
+        assert_eq!(pick(&[("LANGUAGE", "fr"), ("LANG", "zh_CN.UTF-8")]), Language::English);
+        assert_eq!(pick(&[("LANGUAGE", ":"), ("LANG", "zh_CN.UTF-8")]), Language::ChineseSimplified);
+        assert_eq!(pick(&[("LC_ALL", "zh_CN.UTF-8"), ("LANG", "en_US.UTF-8")]), Language::ChineseSimplified);
     }
 }

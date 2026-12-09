@@ -4,6 +4,7 @@
 //! one by one; the host supplies windows, settings and the keyboard layout.
 //! [`site`] reads which website is in front in a browser, as its site name.
 
+pub mod language;
 pub mod paste;
 #[cfg(target_os = "linux")]
 pub mod shortcut_portal;

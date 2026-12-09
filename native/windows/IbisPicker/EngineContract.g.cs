@@ -18,6 +18,9 @@ internal sealed class EngineMethod<TParams, TReply>(string name, bool resend, Js
 
 internal static class EngineMethods
 {
+    /// <summary>The shell's interface language, sent first on each new connection.</summary>
+    internal static EngineMethod<PickerHelloRequest, PickerHelloResult> PickerHello { get; } =
+        new("picker/hello", true, EngineContractJson.Default.PickerHelloRequest, EngineContractJson.Default.PickerHelloResult);
     /// <summary>The paste policy for an app, read before the system captures it.</summary>
     internal static EngineMethod<PickerCapturePolicyRequest, PasteChoice> PickerCapturePolicy { get; } =
         new("picker/capture-policy", true, EngineContractJson.Default.PickerCapturePolicyRequest, EngineContractJson.Default.PasteChoice);
@@ -136,7 +139,7 @@ internal static class EngineMethods
     internal static EngineMethod<HomeJobRequest, HomeJobState> HomeCancel { get; } =
         new("home/cancel", false, EngineContractJson.Default.HomeJobRequest, EngineContractJson.Default.HomeJobState);
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/capture-policy", "picker/open", "picker/editor-wait", "picker/wait-library", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/pdf-place", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "settings/search", "settings/detail", "settings/file", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "home/model", "home/start", "home/poll", "home/cancel"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "picker/capture-policy", "picker/open", "picker/editor-wait", "picker/wait-library", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/pdf-place", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "settings/search", "settings/detail", "settings/file", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "home/model", "home/start", "home/poll", "home/cancel"];
 }
 
 // Computed members that shells add in partial records never reach the wire.
@@ -166,6 +169,8 @@ internal static class EngineMethods
 [JsonSerializable(typeof(PickerFormatPreviewResult))]
 [JsonSerializable(typeof(PickerFormatRequest))]
 [JsonSerializable(typeof(PickerFormsRequest))]
+[JsonSerializable(typeof(PickerHelloRequest))]
+[JsonSerializable(typeof(PickerHelloResult))]
 [JsonSerializable(typeof(PickerIntent))]
 [JsonSerializable(typeof(PickerOpenRequest))]
 [JsonSerializable(typeof(PickerOpenResult))]
@@ -1741,7 +1746,7 @@ public sealed partial record HomeWorkStartReferences(
     [property: JsonPropertyName("destination"), JsonRequired] string Destination) : HomeWork;
 
 [JsonConverter(typeof(InterfaceLanguageConverter))]
-public enum InterfaceLanguage { System, EnUS }
+public enum InterfaceLanguage { System, EnUS, Ar, ZhHans }
 
 internal sealed class InterfaceLanguageConverter : JsonConverter<InterfaceLanguage>
 {
@@ -1749,6 +1754,8 @@ internal sealed class InterfaceLanguageConverter : JsonConverter<InterfaceLangua
     {
         "system" => InterfaceLanguage.System,
         "en-US" => InterfaceLanguage.EnUS,
+        "ar" => InterfaceLanguage.Ar,
+        "zh-Hans" => InterfaceLanguage.ZhHans,
         _ => null,
     };
 
@@ -1756,6 +1763,8 @@ internal sealed class InterfaceLanguageConverter : JsonConverter<InterfaceLangua
     {
         InterfaceLanguage.System => "system",
         InterfaceLanguage.EnUS => "en-US",
+        InterfaceLanguage.Ar => "ar",
+        InterfaceLanguage.ZhHans => "zh-Hans",
         _ => throw new JsonException($"Unknown InterfaceLanguage {value}"),
     };
 
@@ -1833,19 +1842,23 @@ internal sealed class KeyPatternConverter : JsonConverter<KeyPattern>
 }
 
 [JsonConverter(typeof(LanguageConverter))]
-public enum Language { EnUS }
+public enum Language { EnUS, Ar, ZhHans }
 
 internal sealed class LanguageConverter : JsonConverter<Language>
 {
     internal static Language? Parse(string? wire) => wire switch
     {
         "en-US" => Language.EnUS,
+        "ar" => Language.Ar,
+        "zh-Hans" => Language.ZhHans,
         _ => null,
     };
 
     internal static string Wire(Language value) => value switch
     {
         Language.EnUS => "en-US",
+        Language.Ar => "ar",
+        Language.ZhHans => "zh-Hans",
         _ => throw new JsonException($"Unknown Language {value}"),
     };
 
@@ -2627,6 +2640,12 @@ public sealed partial record PickerFormsRequest(
     [property: JsonPropertyName("content_hash"), JsonRequired] string ContentHash,
     [property: JsonPropertyName("item"), JsonRequired] ulong Item,
     [property: JsonPropertyName("ticket"), JsonRequired] string Ticket);
+
+public sealed partial record PickerHelloRequest(
+    [property: JsonPropertyName("language"), JsonRequired] Language Language);
+
+public sealed partial record PickerHelloResult(
+    [property: JsonPropertyName("language"), JsonRequired] Language Language);
 
 public sealed partial record PickerHighlight(
     [property: JsonPropertyName("action_label"), JsonRequired] string ActionLabel,

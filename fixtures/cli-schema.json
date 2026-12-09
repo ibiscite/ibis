@@ -1621,7 +1621,9 @@
           "Language": {
             "description": "A language the interface is written in. The interface language\nonly: a citation's language stays its style's or locale's own.",
             "enum": [
-              "en-US"
+              "en-US",
+              "ar",
+              "zh-Hans"
             ],
             "type": "string"
           },

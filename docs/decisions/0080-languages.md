@@ -16,6 +16,11 @@ the translation tool once reviewers come (point 11). The order stays as
 below: foundations, right to left on every platform, the Arabic pilot, then
 the other languages.
 
+**Amended** 2026-12-09, when the maintainer asked for the Mac first, built
+the standard way so Windows and Linux follow the same pattern. Points 5 and
+8 now say how each part learns its language and formats dates, and point 12
+lists it for every platform.
+
 ## The decision
 
 1. **English is beneath every language.** A language is a chain of Fluent
@@ -97,12 +102,16 @@ the other languages.
    are. `catalogue::say` and app-audience sentences are marked, and shell
    and plugin tables mark their placeholders. Terminals, agents, files and
    anything copied or pasted stay unmarked (`catalogue::text`). The Mac's
-   menus and windows show the marks as nothing. VoiceOver is checked with
-   them before the first right-to-left language ships.
+   menus and windows show the marks as nothing. Checking VoiceOver and the
+   other screen readers with them is deferred: the maintainer asked to ship
+   Arabic first and check screen readers later.
 8. **Digits stay Latin and dates follow the interface language.** Numbers in
    interface text use Latin digits (`-u-nu-latn`), as citations, keys and
-   pages do. Dates and relative times use the platform's formatter with the
-   interface language, not the system's.
+   pages do. Dates and relative times use the platform's formatter with a
+   locale made of the interface language, the person's own region and Latin
+   digits: `zh-Hans` in the United States writes 2026年1月1日 with the
+   region's other conventions. The engine sends dates as ISO 8601 and never
+   formats one for a person itself.
 9. **Pseudo-languages test every screen.**
    - `en-XA` accents every letter and runs about 40% longer.
    - `ar-XB` turns the whole interface right to left.
@@ -116,14 +125,30 @@ the other languages.
    code.
 10. **The command line and agents stay English.** Scripts and agents parse
     this output, and the MCP schema is English for every client (0058). The
-    Word pane is interface, not command line. `ibis word serve` words the
-    pane in the interface language saved in Settings.
+    Word pane is interface, not command line. The app starts the pane's
+    server with its own interface language (point 12).
 11. **Translation tools come later.** The files stay plain Fluent in the
     repository. A hosted tool can come when reviewers do, if it keeps
     Fluent's selectors and plurals intact. That tool is Weblate's Libre
     plan: it is free for public projects under a libre licence, reads
     Fluent with syntax checks, and is open source, so it can be self-hosted
     if the plan ends.
+12. **Every part learns its language the same way.** The engine's
+    `Language` list and negotiation are the only ones; each row below only
+    says where the preferred languages come from.
+
+    | Part | Mac | Windows | Linux |
+    | --- | --- | --- | --- |
+    | Shell, before the engine starts | macOS's languages for Ibis, per app in Language & Region | Settings' choice, else the Windows display languages | Settings' choice, else `LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG` in gettext's order |
+    | Shared picker daemon | `picker/hello` names the shell's language once per connection; one without it speaks English | same | same |
+    | A process the app starts (`serve --stdio`, `word serve`) | `--language TAG` | same | same |
+    | Work a request starts on another thread | `catalogue::carried` keeps the request's language | same | same |
+    | Dates and numbers | interface language, the person's region, Latin digits (point 8) | same | same |
+    | What the system shows outside Ibis's windows | `.lproj` strings files made from the catalogue: `Localizable`, `AppShortcuts`, `InfoPlist` (permission prompts) and `ServicesMenu` | not yet | not yet |
+
+    The settings file and its folder are named once, in `ibis_os::paths`, and
+    `ibis_native::language::for_shell` reads the saved choice for Windows and
+    Linux. The Mac does not read it: macOS's per-app language is the choice.
 
 ## First languages
 
@@ -133,3 +158,6 @@ French (`fr`), German (`de`), Japanese (`ja`), Russian (`ru`) and Bengali
 (`bn`). Arabic comes first, end to end, because it tests right to left and
 six plural forms. Each language first covers the interface people see: the
 picker, Settings, Welcome, the Ibis window, menus, notices and the Word pane.
+Arabic is listed on the Mac, Windows and Linux at once, as the maintainer
+asked. Its Settings row on the Mac opens Language & Region, and says the
+language is a machine translation while it is one.
