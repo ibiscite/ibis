@@ -11,7 +11,9 @@ final class HomeWindowTests: XCTestCase {
         try fixture.identifyDaemon()
         let store = HomeStore(engine: fixture.client(), libraryFile: fixture.library, openPicker: {},
                               useLibrary: { _ in }, dropPDF: { _ in }, lookup: { _ in })
-        let controller = HomeWindow(store: store, additions: nil, closed: {})
+        // Built as the app builds it: the Added by AI page draws its list only with additions.
+        let additions = AiAdditions(engine: fixture.client())
+        let controller = HomeWindow(store: store, additions: additions, closed: {})
         controller.showWindow(nil)
         defer { controller.close() }
         try await eventually { store.model != nil }
