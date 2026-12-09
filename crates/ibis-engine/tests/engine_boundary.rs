@@ -32,7 +32,8 @@ const LAYERS: [(&str, &[&str]); 9] = [
         &["ibis-core", "ibis-engine", "ibis-os", "ibis-sources"],
     ),
     // Native paste for any front end; the host supplies the paste setting.
-    ("crates/ibis-native", &["ibis-core"]),
+    // ibis-os names where settings live, for the language a shell starts in.
+    ("crates/ibis-native", &["ibis-core", "ibis-os"]),
     // The macOS C ABI uses ibis-os for the shared CLI toggle receipt. It
     // links no engine or library code.
     ("crates/ibis-native-ffi", &["ibis-core", "ibis-native", "ibis-os"]),

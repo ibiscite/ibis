@@ -336,7 +336,9 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
                     action: .pauseAi(!state.aiPaused))
             }
             if let lastRequest {
-                let time = RelativeDateTimeFormatter().localizedString(for: lastRequest, relativeTo: Date())
+                let formatter = RelativeDateTimeFormatter()
+                formatter.locale = PickerWords.locale
+                let time = formatter.localizedString(for: lastRequest, relativeTo: Date())
                 summary(PickerWords.text(.lastAiRequest, time))
             }
             if let status = state.pdfIndexStatus {

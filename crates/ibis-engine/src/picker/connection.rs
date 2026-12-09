@@ -738,7 +738,9 @@ impl<'a> Connection<'a> {
         let result = match method {
             ShellMethod::Hello => answer::<shell_methods::Hello>(params, |request| {
                 self.language = request.language;
-                Ok(PickerHelloResult { language: self.language })
+                Ok(PickerHelloResult {
+                    language: self.language,
+                })
             }),
             ShellMethod::CapturePolicy => answer::<shell_methods::CapturePolicy>(params, |request| {
                 super::capture_policy(&request, &self.settings)

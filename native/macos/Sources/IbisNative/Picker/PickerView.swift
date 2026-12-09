@@ -438,7 +438,7 @@ struct SectionHeading: View {
         HStack {
             Text(title).measured("heading \(title)").frame(maxWidth: .infinity, alignment: .leading)
             if let overflowCount {
-                Text(overflowCount.formatted()).monospacedDigit().fontWeight(.regular)
+                Text(overflowCount.formatted(.number.locale(PickerWords.locale))).monospacedDigit().fontWeight(.regular)
                     .foregroundStyle(.secondary).accessibilityHidden(true)
             }
         }

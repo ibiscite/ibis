@@ -269,7 +269,8 @@ final class UpdateStatus: ObservableObject {
 
     var value: String? {
         if case let .idle(date?) = phase {
-            return date.formatted(date: Calendar.current.isDateInToday(date) ? .omitted : .abbreviated, time: .shortened)
+            return date.formatted(Date.FormatStyle(date: Calendar.current.isDateInToday(date) ? .omitted : .abbreviated, time: .shortened)
+                .locale(PickerWords.locale))
         }
         return phase.version
     }

@@ -108,7 +108,10 @@ mod tests {
         assert_eq!(Language::negotiate(["fr-FR", "de-AT", "en-GB"]), Language::English);
         assert_eq!(Language::negotiate(["fr", "C", ""]), Language::English);
         assert_eq!(Language::negotiate(["fr-FR", "ar_EG.UTF-8"]), Language::Arabic);
-        assert_eq!(Language::negotiate(["zh-Hans-US", "en-US"]), Language::ChineseSimplified);
+        assert_eq!(
+            Language::negotiate(["zh-Hans-US", "en-US"]),
+            Language::ChineseSimplified
+        );
         assert_eq!(Language::negotiate(["zh_CN.UTF-8"]), Language::ChineseSimplified);
         assert_eq!(Language::negotiate(["zh-TW"]), Language::English);
     }

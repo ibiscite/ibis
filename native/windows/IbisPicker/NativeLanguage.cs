@@ -34,6 +34,24 @@ internal static class NativeLanguage
         return LanguageConverter.Parse(Encoding.UTF8.GetString(output, 0, (int)length)) ?? Language.EnUS;
     }
 
+    /// <summary>The culture for the dates and numbers Ibis shows: the interface language with the
+    /// person's own region, so the words agree with the rest of Ibis (decision 0080). .NET writes
+    /// Latin digits for every culture.</summary>
+    internal static CultureInfo Culture(Language language)
+    {
+        string tag = LanguageConverter.Wire(language);
+        // A tag that names its own region, such as en-US, takes the person's region in its place.
+        string bare = tag.Split('-') is [var first, var second] && second.Length == 2 ? first : tag;
+        try
+        {
+            return CultureInfo.GetCultureInfo($"{bare}-{RegionInfo.CurrentRegion.TwoLetterISORegionName}");
+        }
+        catch (CultureNotFoundException)
+        {
+            return CultureInfo.GetCultureInfo(tag);
+        }
+    }
+
     /// <summary>Whether the interface runs right to left in this language, or in ar-XB in a review build.</summary>
     internal static bool RightToLeft(Language language)
     {

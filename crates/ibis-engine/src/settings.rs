@@ -49,11 +49,7 @@ pub const APP: &str = "Ibis";
 /// Every channel of the app (Nightly and the numbered releases) shares it. The
 /// pickers write it and the command line's `--app-libraries` reads it, so both
 /// always name the same file.
-pub const PROFILE: &str = if cfg!(target_os = "macos") {
-    "com.ibiscite.ibis.native"
-} else {
-    "com.ibiscite.ibis.nightly"
-};
+pub const PROFILE: &str = ibis_os::paths::PROFILE;
 
 /// How many apps keep a format of their own; the least recently chosen goes first.
 pub const MAX_APP_OUTPUTS: usize = 200;
