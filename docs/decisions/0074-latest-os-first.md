@@ -9,8 +9,8 @@ macOS minimum in [0065](0065-one-warm-engine-thin-shells.md) and
 ## The decision
 
 1. **Supported systems:** macOS 26 and 27; Windows 10 22H2 and the latest
-   Windows 11; Ubuntu 26.04 LTS. Other Linux distributions with that glibc or
-   newer may work but are not tested. The window is deliberately narrow before
+   Windows 11; Ubuntu 24.04 and 26.04 LTS. Other Linux distributions with
+   24.04's glibc or newer may work but are not tested. The window is deliberately narrow before
    the beta and will widen later.
 2. **The latest version of each comes first:** macOS 27, the latest Windows 11
    and Ubuntu 26.04 with GNOME are where Ibis is optimised and stabilised.
@@ -39,3 +39,10 @@ deleted. Numbered releases still build every platform, Linux on point 4's
 Ubuntu 22.04 image; moving that image is a separate change.
 
 The Tauri-specific rules ended with [the removal of the app](https://github.com/ibiscite/ibis/issues/2510).
+
+2026-12-10 (maintainer): Ubuntu 24.04 LTS joins the supported systems, so the
+Linux app can be built, used and checked end to end in cloud sessions, which run
+Ubuntu 24.04. The Linux CI job and the Linux release build run on
+`ubuntu-24.04`, the oldest supported system, so one package runs on both. The
+shell's CSS keeps to what GTK 4.14 reads; sizes, the dark mark and dimming
+follow libadwaita from code. Ubuntu 26.04 with GNOME stays the first target.
