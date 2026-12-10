@@ -1,6 +1,7 @@
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Media;
 using System.Runtime.InteropServices;
 using Windows.ApplicationModel.DataTransfer;
@@ -14,6 +15,11 @@ namespace IbisPicker;
 public sealed partial class IbisWindow : Window
 {
     private readonly CancellationTokenSource closing = new();
+    private readonly CollectionViewSource citedGroups = new()
+    {
+        IsSourceGrouped = true,
+        ItemsPath = new PropertyPath(nameof(HomeCitedGroup.References)),
+    };
     private PickerEngine? engine;
     private HomeModel? model;
     private HomeDocument? document;
@@ -30,6 +36,7 @@ public sealed partial class IbisWindow : Window
         SystemBackdrop = new MicaBackdrop();
         RetryButton.Content = SettingsDeclaration.Text("tryAgain");
         Navigation.Loaded += WindowLoaded;
+        Navigation.SelectionChanged += NavigationSelectionChanged;
         Closed += (_, _) =>
         {
             closing.Cancel();
@@ -52,11 +59,22 @@ public sealed partial class IbisWindow : Window
         model = loaded;
         var words = loaded.Words;
         DocumentsHeader.Content = words.Documents;
+        DocumentItem.Content = loaded.Sections.First(row => row.Section == HomeSection.ThisDocument).Title;
+        DocumentItem.Visibility = Visibility.Visible;
+        Navigation.SelectedItem = DocumentItem;
         ChooseItem.Content = HomeChooseDocument.Content = words.ChooseDocument;
         EmptyHeading.Text = HomeCheckDocument.Label = words.CheckDocument;
         DropHint.Text = words.DropDocument;
         OpenDocumentButton.Label = words.OpenDocument;
         CancelButton.Content = words.Cancel;
+        LibraryHeader.Content = words.Library;
+        CitedItem.Content = CitedTitle.Text = loaded.Sections.First(row => row.Section == HomeSection.Cited).Title;
+        CitedHistory.Header = words.History;
+        CitedAll.Content = words.HistoryAll;
+        CitedSinceOpening.Content = words.HistorySinceOpening;
+        CitedHistory.SelectedItem = CitedAll;
+        CitedRefresh.Content = words.Refresh;
+        CitedBibliographyHeading.Text = words.Bibliography;
     });
 
     private async void RetryClicked(object sender, RoutedEventArgs args) => await LoadModelAsync();
@@ -69,6 +87,42 @@ public sealed partial class IbisWindow : Window
             await ChooseDocumentAsync();
     }
 
+    private async void NavigationSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+    {
+        RefreshControls();
+        if (model is not null && ReferenceEquals(args.SelectedItem, CitedItem))
+            await ReadCitedAsync();
+    }
+
+    private async void CitedHistoryChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (model is not null && ReferenceEquals(Navigation.SelectedItem, CitedItem))
+            await ReadCitedAsync();
+    }
+
+    private async void CitedRefreshClicked(object sender, RoutedEventArgs args) => await ReadCitedAsync();
+
+    private Task ReadCitedAsync() => RunAsync(async client =>
+    {
+        CitedList.ItemsSource = null;
+        CitedMessage.Text = "";
+        CitedBibliography.Visibility = Visibility.Collapsed;
+        CitedBibliographyText.Text = "";
+        HomeWork work = ReferenceEquals(CitedHistory.SelectedItem, CitedSinceOpening)
+            ? new HomeWorkCitedSinceOpening() : new HomeWorkCited();
+        if (await JobAsync(client, work) is not HomeResultCited cited)
+            return;
+        citedGroups.Source = cited.Groups;
+        CitedList.ItemsSource = citedGroups.View;
+        CitedMessage.Text = cited.Groups.Length == 0 ? cited.Message : "";
+        var items = cited.Groups.SelectMany(group => group.References).Select(reference => reference.Item).Distinct().ToArray();
+        if (items.Length > 0 && await JobAsync(client, new HomeWorkReviewBibliography(items)) is HomeResultBibliography bibliography)
+        {
+            CitedBibliographyText.Text = bibliography.Text;
+            CitedBibliography.Visibility = Visibility.Visible;
+        }
+    });
+
     private async Task ChooseDocumentAsync()
     {
         if (model is not { } loaded || busy)
@@ -76,7 +130,7 @@ public sealed partial class IbisWindow : Window
         try
         {
             if (LibraryFilePicker.Pick(this, loaded.DocumentExtensions, null, button: loaded.Words.OpenDocument) is { } file)
-                await ChoosePathAsync(file);
+                await OpenPathAsync(file);
         }
         catch (COMException)
         {
@@ -110,24 +164,22 @@ public sealed partial class IbisWindow : Window
             deferral.Complete();
         }
         if (path is not null)
-            await ChoosePathAsync(path);
+            await OpenPathAsync(path);
     }
 
-    private Task ChoosePathAsync(string path) => RunAsync(async client =>
+    private Task OpenPathAsync(string path) =>
+        RunAsync(async client => DrawReport(await JobAsync(client, new HomeWorkOpenDocument(path))));
+
+    private void ShowOpenedDocument(HomeDocument opened)
     {
-        if (await JobAsync(client, new HomeWorkChooseDocument(path)) is not HomeResultDocument chosen)
-            return;
-        document = chosen.Document;
-        HomeDocumentName.Text = chosen.Document.Name;
-        DocumentItem.Content = chosen.Document.Name;
-        ToolTipService.SetToolTip(DocumentItem, chosen.Document.Name);
-        DocumentItem.Visibility = Visibility.Visible;
-        Navigation.SelectedItem = DocumentItem;
-        Findings.Visibility = Visibility.Collapsed;
+        document = opened;
+        HomeDocumentName.Text = opened.Name;
+        DocumentItem.Content = opened.Name;
+        ToolTipService.SetToolTip(DocumentItem, opened.Name);
         Findings.ItemsSource = null;
+        Navigation.SelectedItem = DocumentItem;
         RefreshControls();
-        DrawReport(await JobAsync(client, new HomeWorkCheckDocumentLocal(chosen.Document.Path)));
-    });
+    }
 
     private async void CheckDocumentClicked(object sender, RoutedEventArgs args)
     {
@@ -187,16 +239,23 @@ public sealed partial class IbisWindow : Window
     {
         var token = closing.Token;
         var job = await client.StartHomeAsync(work, token);
-        while (job.Running)
+        bool showedDocument = false;
+        while (true)
         {
             token.ThrowIfCancellationRequested();
+            if (!showedDocument && job.OpenedDocument is { } opened)
+            {
+                ShowOpenedDocument(opened);
+                showedDocument = true;
+            }
+            if (!job.Running)
+                break;
             JobStatus.Text = job.Status;
             canCancel = job.Cancellable;
             RefreshControls();
             await Task.Delay(220, token);
             job = await client.PollHomeAsync(job.Id, cancelRequested && job.Cancellable, token);
         }
-        token.ThrowIfCancellationRequested();
         canCancel = cancelRequested = false;
         if (job.Result is null)
             ShowProblem(job.Status);
@@ -218,7 +277,6 @@ public sealed partial class IbisWindow : Window
         ReportNote.Text = report.Note ?? "";
         ReportNote.Visibility = report.Note is null ? Visibility.Collapsed : Visibility.Visible;
         Findings.ItemsSource = report.Findings;
-        Findings.Visibility = Visibility.Visible;
     }
 
     private void ShowProblem(string text)
@@ -232,10 +290,15 @@ public sealed partial class IbisWindow : Window
 
     private void RefreshControls()
     {
+        bool cited = ReferenceEquals(Navigation.SelectedItem, CitedItem);
+        DocumentItem.IsEnabled = model is not null && (!busy || !cited);
+        CitedItem.IsEnabled = model is not null && (!busy || cited);
         ChooseItem.IsEnabled = HomeChooseDocument.IsEnabled = model is not null && !busy;
-        EmptyDocument.Visibility = model is not null && document is null ? Visibility.Visible : Visibility.Collapsed;
-        DocumentHeader.Visibility = document is not null ? Visibility.Visible : Visibility.Collapsed;
-        HomeCheckDocument.IsEnabled = OpenDocumentButton.IsEnabled = !busy;
+        EmptyDocument.Visibility = !cited && model is not null && document is null ? Visibility.Visible : Visibility.Collapsed;
+        DocumentHeader.Visibility = !cited && document is not null ? Visibility.Visible : Visibility.Collapsed;
+        Findings.Visibility = !cited && Findings.ItemsSource is not null ? Visibility.Visible : Visibility.Collapsed;
+        CitedHeader.Visibility = CitedContent.Visibility = cited ? Visibility.Visible : Visibility.Collapsed;
+        HomeCheckDocument.IsEnabled = OpenDocumentButton.IsEnabled = CitedHistory.IsEnabled = CitedRefresh.IsEnabled = !busy;
         Activity.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         Progress.IsActive = busy;
         CancelButton.Visibility = canCancel ? Visibility.Visible : Visibility.Collapsed;

@@ -162,6 +162,11 @@ pub enum HomeWork {
     ChooseDocument {
         path: String,
     },
+    /// Select the document, then check its citations offline. The job publishes
+    /// the selection in `opened_document` and returns the usual check report.
+    OpenDocument {
+        path: String,
+    },
     CheckDocument {
         path: String,
     },
@@ -281,6 +286,10 @@ pub struct HomeJobState {
     pub status: String,
     pub running: bool,
     pub cancellable: bool,
+    /// The selection accepted by OpenDocument. Available during the check
+    /// and retained even if the check fails or is cancelled.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opened_document: Option<HomeDocument>,
     pub result: Option<HomeResult>,
 }
 

@@ -127,7 +127,7 @@ var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
     ["home-model.document.json turn 0"] = (id, _) => Request(EngineMethods.HomeModel, id, new HomeReadRequest(Language.EnUS)),
     ["home-model.document.json turn 1"] = (id, sent) => Request(EngineMethods.HomeStart, id,
         new HomeStartRequest(Language: Language.EnUS, LibraryFile: (string)sent["library_file"]!,
-            Work: new HomeWorkCheckDocument((string)sent["work"]!["path"]!))),
+            Work: new HomeWorkOpenDocument((string)sent["work"]!["path"]!))),
     ["home-model.document.json turn 2"] = (id, sent) => Request(EngineMethods.HomePoll, id, new HomeJobRequest((ulong)sent["id"]!)),
     ["home-model.document.json turn 3"] = (id, sent) => Request(EngineMethods.HomeCancel, id, new HomeJobRequest((ulong)sent["id"]!)),
     ["home-model.document.json turn 4"] = (id, _) => Request(EngineMethods.HomePoll, id, new HomeJobRequest(0)),
