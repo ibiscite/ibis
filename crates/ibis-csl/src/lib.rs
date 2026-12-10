@@ -185,7 +185,7 @@ pub fn reference_form(id: &str) -> Result<CitationForm, FormatError> {
 pub struct Formatter {
     service: Arc<service::Service>,
 }
-pub use input::ResolvedOutput;
+pub use input::{DocumentOptions, ResolvedOutput};
 pub use output::DocumentAnswer;
 
 impl Formatter {

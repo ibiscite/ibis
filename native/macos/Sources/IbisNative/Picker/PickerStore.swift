@@ -1817,6 +1817,42 @@ final class PickerStore: ObservableObject {
         return PickerCitationDrag.provider(html: preview?.html != nil, rtf: preview?.rtf != nil) { try await render.value }
     }
 
+    func offersReferenceFile(_ item: ItemRef) -> Bool {
+        opening != nil && !practicing && !inPalette && rowCommands(for: item).contains { $0.id == .revealPdf }
+    }
+
+    /// Use the same engine-resolved local PDF that the reader and Finder action use.
+    func referenceFile(_ item: ItemRef) async throws -> URL {
+        guard offersReferenceFile(item), let state else { throw CocoaError(.fileNoSuchFile) }
+        let request = PickerPeekRequest(includePdf: true, item: item, revision: state.revision)
+        let peek = try await engine.renderedPeek(request)
+        guard let uri = peek.pdf?.uri, let file = URL(string: uri), file.isFileURL,
+              FileManager.default.isReadableFile(atPath: file.path) else { throw CocoaError(.fileNoSuchFile) }
+        return file
+    }
+
+    func referenceFileDrag(_ item: ItemRef) -> NSItemProvider {
+        guard offersReferenceFile(item) else { return NSItemProvider() }
+        let file = Task { try await referenceFile(item) }
+        let provider = NSItemProvider()
+        provider.registerFileRepresentation(forTypeIdentifier: UTType.pdf.identifier, fileOptions: [],
+                                            visibility: .all) { completion in
+            Task {
+                do { completion(try await file.value, false, nil) }
+                catch { completion(nil, false, error) }
+            }
+            return nil
+        }
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier, visibility: .all) { completion in
+            Task {
+                do { completion(try await file.value.dataRepresentation, nil) }
+                catch { completion(nil, error) }
+            }
+            return nil
+        }
+        return provider
+    }
+
     func libraryReader() -> LibraryEngine { engine.libraryReader(file: file) }
 
     /// Where the person is in a previewed PDF; nil when the engine keeps no place.

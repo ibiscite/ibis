@@ -50,3 +50,10 @@ Attachments and sharing, engine done, front ends not started.
 
 - [ ] Mac: a Numbered toggle in Home share, a Share as Link menu over `cloud_folders` that saves the pack and opens the share sheet, Zenodo and Gist tokens kept in the Keychain for `HomeWork::Upload`, and Copy file, Share and drag-out on picker rows. Check with a test Zotero profile: a base-folder linked file, a Better BibTeX `.bib` into storage, MCP `page_image` and `attachment_file`, and the outside-files switch. [#1953](https://github.com/ibiscite/ibis/issues/1953)
 - [ ] Give pack uploads (Zenodo, Gist) an engine method so the CLI and JSON-RPC can send them. Read text from EPUB, HTML and plain-text attachments in `.bib` and folder libraries, and explain cloud-only attachment files.
+
+Mac work left from the December 2026 test pass.
+
+- [ ] Shortcuts: on ad-hoc builds only Open Ibis Picker runs, because it lives in the picker extension; the actions hosted in the app and their lists come back once builds are Developer ID signed. Moving them into the extension is the other route.
+- [ ] Word parity, remaining: caret editing in the picker path, bibliography editor, delayed updates, a Keep or Restore decision for manual edits, refresh against current libraries, note insertion and LibreOffice round trips. Check each in real Word after `ibis word setup`.
+- [ ] Hands-on: Check Library Apply and Undo, Share as Link, Zenodo draft, picker row sharing, attachments outside library folders, the Stable/Nightly switch, Obsidian 0.3.17 in real Obsidian, sleep and wake, and the permission window closing on its own.
+- [ ] A repeatable Mac hands-on suite that runs these checks against the test Zotero profile.

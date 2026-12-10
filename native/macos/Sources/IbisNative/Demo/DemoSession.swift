@@ -397,6 +397,7 @@ private final class DemoReceiver {
 /// The demo picker's remembered place stays in memory, apart from the person's own.
 private final class DemoPreferences: PreferenceStore {
     private var values: [String: Any] = [:]
+    func object(forKey key: String) -> Any? { values[key] }
     func dictionary(forKey key: String) -> [String: Any]? { values[key] as? [String: Any] }
     func integer(forKey key: String) -> Int { values[key] as? Int ?? 0 }
     func set(_ value: Any?, forKey key: String) { values[key] = value }
