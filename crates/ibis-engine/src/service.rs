@@ -884,7 +884,7 @@ impl Engine {
                     crate::recents::learning::affinities(path, context, state.index.snapshot(), cited)
                 });
                 // What Zotero's reader showed lately orders equal results too.
-                if let Ok((reading, _)) = self.zotero_reading() {
+                if let Some(reading) = self.zotero_reading_now() {
                     crate::recents::learning::add_reading(
                         &mut affinities,
                         reading.read_times(),
