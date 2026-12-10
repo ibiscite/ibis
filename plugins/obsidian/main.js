@@ -11,7 +11,6 @@ const { Component, EditorSuggest, HoverPopover, ItemView, Keymap, MarkdownRender
 const DESKTOP = require("obsidian").Platform?.isDesktopApp !== false;
 const { execFile, spawn } = DESKTOP ? require("child_process") : {};
 const { homedir } = DESKTOP ? require("os") : { homedir: () => "" };
-const { existsSync } = DESKTOP ? require("fs") : { existsSync: () => false };
 const { isAbsolute, join } = DESKTOP ? require("path") : { isAbsolute: () => true, join: (...parts) => parts.join("/") };
 const PLATFORM = typeof process === "undefined" ? "mobile" : process.platform;
 
@@ -880,7 +879,7 @@ const PICKS = 200;
 const HOUR = 3_600_000;
 // Obsidian from Flathub runs in a sandbox: the computer's own ibis is reached
 // through flatpak-spawn, which the sandbox allows once Obsidian may talk to Flatpak.
-const FLATPAK = PLATFORM === "linux" && existsSync("/.flatpak-info");
+const FLATPAK = PLATFORM === "linux" && !!process.env.FLATPAK_ID;
 function host(command, args) {
   return FLATPAK ? ["flatpak-spawn", ["--host", command, ...args]] : [command, args];
 }
@@ -934,21 +933,42 @@ function libraryFiles(plugin) {
 }
 
 /**
- * The libraries to search, as `ibis` arguments. A file that is not there is
- * left out, so one moved file does not stop the rest, and a notice names it
- * once. With every file named gone, searching stops with that notice.
+ * The libraries for a one-off `ibis` command, as its arguments: the files
+ * the running server could open, or every file named before it has tried.
  */
 function libraries(plugin) {
+  const files = plugin.opened ?? libraryFiles(plugin);
+  if (libraryFiles(plugin).length && !files.length && !plugin.settings.zotero) throw new Error(word("noLibrary", { path: plugin.missingFiles }));
+  const args = files.flatMap((file) => ["--file", file]);
+  if (plugin.settings.zotero) args.push("--zotero");
+  return args;
+}
+
+/**
+ * Opens each library file in the server Ibis started, so the plugin never
+ * looks at files itself. A file that is not there is left out, so one moved
+ * file does not stop the rest, and a notice names it once. With every file
+ * named gone, searching stops with that notice.
+ */
+async function openFiles(plugin, ask) {
   const files = libraryFiles(plugin);
-  const found = files.filter((file) => existsSync(file));
-  const missing = files.filter((file) => !found.includes(file)).join(", ");
+  const found = [];
+  const gone = [];
+  for (const path of files) {
+    try {
+      await ask("libraries", { action: "open-file", path });
+      found.push(path);
+    } catch (error) {
+      if (error.data?.reason !== "missing-file") throw error;
+      gone.push(path);
+    }
+  }
+  const missing = gone.join(", ");
   const none = files.length && !found.length && !plugin.settings.zotero;
   if (missing && plugin.missingFiles !== missing) new Notice(word(none ? "noLibrary" : "libraryNotFound", { path: missing }));
   plugin.missingFiles = missing;
+  plugin.opened = found;
   if (none) throw new Error(word("noLibrary", { path: missing }));
-  const args = found.flatMap((file) => ["--file", file]);
-  if (plugin.settings.zotero) args.push("--zotero");
-  return args;
 }
 
 /** Words for a server that stopped by itself, from what it said last. */
@@ -975,12 +995,12 @@ class Engine {
 
   /** The running server, started once however many requests ask at the same time. */
   start() {
+    // A server still opening its library files is not ready for requests.
+    if (this.starting) return this.starting;
     if (this.child) return Promise.resolve(this.child);
-    if (!this.starting) {
-      this.starting = this.spawn().finally(() => {
-        this.starting = null;
-      });
-    }
+    this.starting = this.spawn().finally(() => {
+      this.starting = null;
+    });
     return this.starting;
   }
 
@@ -990,8 +1010,10 @@ class Engine {
     // Stopped while the command was being found: start nothing.
     if (generation !== this.generation) throw new Error("ibis serve stopped");
     const command = this.plugin.settings.command || this.plugin.found;
-    const chosen = libraries(this.plugin);
-    const child = spawn(...host(command, ["serve", "--stdio", ...(chosen.length ? chosen : ["--app-libraries"])]), { windowsHide: true });
+    // With no library named, the Ibis app's own; files are opened once it runs.
+    const named = libraryFiles(this.plugin).length || this.plugin.settings.zotero;
+    this.plugin.opened = null;
+    const child = spawn(...host(command, ["serve", "--stdio", ...(named ? (this.plugin.settings.zotero ? ["--zotero"] : []) : ["--app-libraries"])]), { windowsHide: true });
     this.child = child;
     let buffer = Buffer.alloc(0);
     child.stdout.on("data", (data) => {
@@ -1038,12 +1060,21 @@ class Engine {
     };
     child.on("error", gone);
     child.on("exit", () => gone());
+    try {
+      await openFiles(this.plugin, (method, params) => this.send(child, method, params));
+    } catch (error) {
+      if (this.child === child) this.stop();
+      throw error;
+    }
     return child;
   }
 
   /** Sends one request; `ticket.id` names it so a newer search can cancel it. */
   async call(method, params, ticket = {}) {
-    const child = await this.start();
+    return this.send(await this.start(), method, params, ticket);
+  }
+
+  send(child, method, params, ticket = {}) {
     const id = ++this.next;
     ticket.id = id;
     const body = Buffer.from(JSON.stringify({ jsonrpc: "2.0", id, method, params }));

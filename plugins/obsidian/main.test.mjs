@@ -304,15 +304,17 @@ test("searches fired together while the command is still being found start one i
   const file = join(temp, "only-here.bib");
   await copyFile(references, file);
   process.env.PATH = `${temp}:${path}`;
+  // The servers this test process runs; other tests' plugins keep theirs.
+  const running = () => execFileSync("ps", ["-axo", "ppid=,command="], { encoding: "utf8" }).split("\n").filter((line) => line.trim().startsWith(`${process.pid} `) && line.includes("serve --stdio")).length;
+  const before = running();
   const { opened, plugin } = await modal({ command: "", file });
   const [one, two] = await Promise.all([opened.getSuggestions("synthetic"), plugin.engine.call("search", { query: "invented", limit: 1 })]);
   assert.equal(one[0].key, "taylor2026");
   assert.equal(two.hits.length, 1);
-  const running = () => execFileSync("ps", ["-axo", "command"], { encoding: "utf8" }).split("\n").filter((line) => line.includes("serve --stdio") && line.includes(file));
-  assert.equal(running().length, 1);
+  assert.equal(running(), before + 1);
   plugin.onunload();
   await new Promise((resolve) => setTimeout(resolve, 300));
-  assert.equal(running().length, 0);
+  assert.equal(running(), before);
 });
 
 test("a citation is edited in place, after wide characters, keeping its pages", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
