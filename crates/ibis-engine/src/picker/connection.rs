@@ -13,7 +13,7 @@ use ibis_core::contract::diagnostics::AnsweringEngine;
 use ibis_core::contract::picker::*;
 use ibis_core::contract::system_actions::{SystemAction, SystemActionResult, SystemCitation};
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, Language, LibraryObject};
-use ibis_core::destination::{AppId, CopyReason};
+use ibis_core::destination::{AppId, CopyReason, System};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::io;
@@ -918,6 +918,12 @@ impl<'a> Connection<'a> {
                 if let Ok(settings) = self.owner().read().cites() {
                     self.session
                         .set_choices(&self.engine, settings.portable.picker_choices());
+                    // GTK checks focus and consent at delivery. Other shells
+                    // capture their paste policy when opening the picker.
+                    if crate::SYSTEM == System::Linux {
+                        let refusal = self.opening_paste_refusal(settings.portable.paste());
+                        self.session.set_paste_refusal(refusal);
+                    }
                 }
                 saved.recent_picker_citations = history.citations(&self.settings);
                 self.session.has_last_citation = !saved.recent_picker_citations.is_empty();
@@ -1495,6 +1501,19 @@ impl<'a> Connection<'a> {
         Ok(result)
     }
 
+    fn opening_paste_refusal(&self, enabled: bool) -> Option<CopyReason> {
+        if self.editor.is_some() {
+            return None;
+        }
+        delivery::opening_refusal(
+            &self.settings,
+            crate::SYSTEM,
+            self.target.as_ref().map(|app| (app, self.target_identity.as_deref())),
+            enabled,
+            self.access.permits_paste(),
+        )
+    }
+
     /// Answer an opening from what its library read found: the session
     /// opened over it, or over the library still loading. What waits for
     /// the library (a resumed draft, the reference list, a milestone) waits
@@ -1527,17 +1546,7 @@ impl<'a> Connection<'a> {
             .map(|saved| saved.portable.picker_choices())
             .unwrap_or_default();
         self.session.set_choices(&self.engine, choices);
-        let refusal = if editor.is_none() {
-            delivery::opening_refusal(
-                &self.settings,
-                crate::SYSTEM,
-                self.target.as_ref().map(|app| (app, self.target_identity.as_deref())),
-                saved.cites().is_ok_and(|saved| saved.portable.paste()),
-                self.access.permits_paste(),
-            )
-        } else {
-            None
-        };
+        let refusal = self.opening_paste_refusal(saved.cites().is_ok_and(|saved| saved.portable.paste()));
         let language = opening.language;
         let presentation = opening.presentation.clone().unwrap_or_default();
         let history_document = self.history_document.clone();

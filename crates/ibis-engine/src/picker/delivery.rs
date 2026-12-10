@@ -346,7 +346,15 @@ pub(super) fn deliver(
                 shown,
                 shown_reason,
                 refusal,
-            } if shown != DeliveryAction::Paste => (true, shown_reason.or(refusal).or(context.refusal)),
+            } if shown != DeliveryAction::Paste => {
+                // Return honours Copy as shown, but the saved preference decides
+                // whether the old Paste Off reason still describes that choice.
+                let reason = [shown_reason, refusal, context.refusal]
+                    .into_iter()
+                    .flatten()
+                    .find(|reason| !enabled || *reason != CopyReason::PasteOff);
+                (true, reason)
+            }
             DeliveryIntent::Return { refusal, .. } | DeliveryIntent::ReturnBibliography { refusal, .. } => {
                 let reason = refusal
                     .or(context.refusal)
