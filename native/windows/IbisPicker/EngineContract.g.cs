@@ -745,6 +745,40 @@ internal sealed class CitationReviewStatusConverter : JsonConverter<CitationRevi
         writer.WriteStringValue(Wire(value));
 }
 
+[JsonConverter(typeof(CloudServiceConverter))]
+public enum CloudService { IcloudDrive, Dropbox, GoogleDrive, Onedrive, Box, Other }
+
+internal sealed class CloudServiceConverter : JsonConverter<CloudService>
+{
+    internal static CloudService? Parse(string? wire) => wire switch
+    {
+        "icloud-drive" => CloudService.IcloudDrive,
+        "dropbox" => CloudService.Dropbox,
+        "google-drive" => CloudService.GoogleDrive,
+        "onedrive" => CloudService.Onedrive,
+        "box" => CloudService.Box,
+        "other" => CloudService.Other,
+        _ => null,
+    };
+
+    internal static string Wire(CloudService value) => value switch
+    {
+        CloudService.IcloudDrive => "icloud-drive",
+        CloudService.Dropbox => "dropbox",
+        CloudService.GoogleDrive => "google-drive",
+        CloudService.Onedrive => "onedrive",
+        CloudService.Box => "box",
+        CloudService.Other => "other",
+        _ => throw new JsonException($"Unknown CloudService {value}"),
+    };
+
+    public override CloudService Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown CloudService");
+
+    public override void Write(Utf8JsonWriter writer, CloudService value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
 [JsonConverter(typeof(CopyReasonConverter))]
 public enum CopyReason { PasteOff, UnsupportedSystem, NoTarget, CopyOnly, TargetChanged, ClipboardChanged, PasteExpired, SecureField, ElevatedApp, Terminal, RemoteDesktop, VirtualMachine, NonstandardShortcut, NoPermission, SecureInput, PasteUnavailable, AccessibilityRequired, SelectionNotShown, CitationNotSelected, PriorPaste }
 
@@ -1423,6 +1457,11 @@ public sealed partial record HomeCitedGroup(
     [property: JsonPropertyName("title"), JsonRequired] string Title,
     [property: JsonPropertyName("app")] string? App = null);
 
+public sealed partial record HomeCloudFolder(
+    [property: JsonPropertyName("name"), JsonRequired] string Name,
+    [property: JsonPropertyName("path"), JsonRequired] string Path,
+    [property: JsonPropertyName("service"), JsonRequired] CloudService Service);
+
 public sealed partial record HomeDocument(
     [property: JsonPropertyName("name"), JsonRequired] string Name,
     [property: JsonPropertyName("path"), JsonRequired] string Path,
@@ -1517,6 +1556,7 @@ public sealed partial record HomeJobState(
     [property: JsonPropertyName("result")] HomeResult? Result = null);
 
 public sealed partial record HomeModel(
+    [property: JsonPropertyName("cloud_folders"), JsonRequired] HomeCloudFolder[] CloudFolders,
     [property: JsonPropertyName("document_extensions"), JsonRequired] string[] DocumentExtensions,
     [property: JsonPropertyName("sections"), JsonRequired] HomeSectionRow[] Sections,
     [property: JsonPropertyName("words"), JsonRequired] HomeWords Words);
@@ -1683,6 +1723,8 @@ public sealed partial record HomeWords(
     [property: JsonPropertyName("save_pack"), JsonRequired] string SavePack,
     [property: JsonPropertyName("search_styles"), JsonRequired] string SearchStyles,
     [property: JsonPropertyName("share"), JsonRequired] string Share,
+    [property: JsonPropertyName("share_link"), JsonRequired] string ShareLink,
+    [property: JsonPropertyName("share_link_help"), JsonRequired] string ShareLinkHelp,
     [property: JsonPropertyName("share_pack"), JsonRequired] string SharePack,
     [property: JsonPropertyName("show_diff"), JsonRequired] string ShowDiff,
     [property: JsonPropertyName("start_references"), JsonRequired] string StartReferences,

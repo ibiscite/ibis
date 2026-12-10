@@ -677,6 +677,15 @@ enum CitationReviewStatus: String, Codable, Hashable, Sendable {
     case notFound = "not-found"
 }
 
+enum CloudService: String, Codable, Hashable, Sendable {
+    case icloudDrive = "icloud-drive"
+    case dropbox = "dropbox"
+    case googleDrive = "google-drive"
+    case onedrive = "onedrive"
+    case box = "box"
+    case other = "other"
+}
+
 enum CopyReason: String, Codable, Hashable, Sendable {
     case pasteOff = "paste-off"
     case unsupportedSystem = "unsupported-system"
@@ -1110,6 +1119,12 @@ struct HomeCitedGroup: Codable, Hashable, Sendable {
     let title: String
 }
 
+struct HomeCloudFolder: Codable, Hashable, Sendable {
+    let name: String
+    let path: String
+    let service: CloudService
+}
+
 struct HomeDocument: Codable, Hashable, Sendable {
     let finishExtension: String?
     let name: String
@@ -1172,11 +1187,13 @@ struct HomeJobState: Codable, Hashable, Sendable {
 }
 
 struct HomeModel: Codable, Hashable, Sendable {
+    let cloudFolders: [HomeCloudFolder]
     let documentExtensions: [String]
     let sections: [HomeSectionRow]
     let words: HomeWords
 
     enum CodingKeys: String, CodingKey {
+        case cloudFolders = "cloud_folders"
         case documentExtensions = "document_extensions"
         case sections = "sections"
         case words = "words"
@@ -1408,6 +1425,8 @@ struct HomeWords: Codable, Hashable, Sendable {
     let savePack: String
     let searchStyles: String
     let share: String
+    let shareLink: String
+    let shareLinkHelp: String
     let sharePack: String
     let showDiff: String
     let startReferences: String
@@ -1479,6 +1498,8 @@ struct HomeWords: Codable, Hashable, Sendable {
         case savePack = "save_pack"
         case searchStyles = "search_styles"
         case share = "share"
+        case shareLink = "share_link"
+        case shareLinkHelp = "share_link_help"
         case sharePack = "share_pack"
         case showDiff = "show_diff"
         case startReferences = "start_references"

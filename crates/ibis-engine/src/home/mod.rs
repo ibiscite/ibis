@@ -1,6 +1,7 @@
 //! Window jobs run off the ordered shell stream. Only that stream can poll
 //! or cancel its job, and disconnecting signals cancellation.
 
+mod cloud;
 mod document;
 mod references;
 
@@ -28,6 +29,7 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
         })
         .into(),
         document_extensions: document::EXTENSIONS.iter().map(|ext| (*ext).into()).collect(),
+        cloud_folders: cloud::folders(),
         words: HomeWords {
             choose_document: words.get("home-choose-document"),
             drop_document: words.get("home-drop-document"),
@@ -56,6 +58,8 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
             copy_file: words.get("home-copy-file"),
             file_copied: words.get("home-file-copied"),
             copy_pack: words.get("home-copy-pack"),
+            share_link: words.get("home-share-link"),
+            share_link_help: words.get("home-share-link-help"),
             list_copied: words.get("home-list-copied"),
             include_reference_files: words.get("home-include-reference-files"),
             copy_hint_text: words.get("home-copy-hint-text"),

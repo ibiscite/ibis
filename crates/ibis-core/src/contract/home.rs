@@ -25,6 +25,30 @@ pub struct HomeModel {
     pub sections: Vec<HomeSectionRow>,
     pub document_extensions: Vec<String>,
     pub words: HomeWords,
+    /// Synced cloud folders on this computer. A pack saved in one can be
+    /// shared as a link by that service, from the system share menu.
+    pub cloud_folders: Vec<HomeCloudFolder>,
+}
+
+/// A folder a cloud service keeps in sync, found where its app puts it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct HomeCloudFolder {
+    pub service: CloudService,
+    /// The service's name, with the account's folder suffix when one
+    /// service has two.
+    pub name: String,
+    pub path: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum CloudService {
+    IcloudDrive,
+    Dropbox,
+    GoogleDrive,
+    Onedrive,
+    Box,
+    Other,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -62,6 +86,10 @@ pub struct HomeWords {
     pub copy_file: String,
     pub file_copied: String,
     pub copy_pack: String,
+    /// The menu title for saving the pack in a cloud folder to share a link.
+    pub share_link: String,
+    /// What a link from a cloud folder means for privacy.
+    pub share_link_help: String,
     pub list_copied: String,
     pub include_reference_files: String,
     pub copy_hint_text: String,
