@@ -82,7 +82,7 @@ def isolated_env(root):
     env = {name: os.environ[name] for name in ("PATH", "LANG", "LC_ALL") if name in os.environ}
     for name, folder in {
         "HOME": "home", "XDG_CONFIG_HOME": "config", "XDG_CACHE_HOME": "cache",
-        "XDG_DATA_HOME": "data", "XDG_STATE_HOME": "state", "IBIS_CONFIG_DIR": "ibis",
+        "XDG_DATA_HOME": "data", "XDG_STATE_HOME": "state", "IBIS_CONFIG_DIR": "settings",
         "CLAUDE_CONFIG_DIR": "claude", "CODEX_HOME": "codex",
     }.items():
         directory = root / folder
@@ -456,7 +456,8 @@ def main():
         root = Path(tmp)
         env = isolated_env(root)
         library = fixture(root)
-        settings = Path(env["IBIS_CONFIG_DIR"]) / "com.ibiscite.ibis/settings.json"
+        profile = "com.ibiscite.ibis.native" if sys.platform == "darwin" else "com.ibiscite.ibis.nightly"
+        settings = Path(env["IBIS_CONFIG_DIR"]) / profile / "settings.json"
         settings.parent.mkdir()
         server = [ibis, "mcp", "--file", str(library)]
         results = {"Ibis stdio": local_checks(ibis, server, root, env, settings)}
