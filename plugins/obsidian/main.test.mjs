@@ -68,7 +68,10 @@ const obsidian = {
   Notice: class { constructor(text) { notices.push(text); } },
 };
 const load = Module._load;
+// Obsidian on a phone or tablet has none of Node's own modules.
+let phone = false;
 Module._load = function (request, ...rest) {
+  if (phone && ["child_process", "os", "fs", "path"].includes(request)) throw new Error(`no ${request} on a phone`);
   return request === "obsidian" ? obsidian : load.call(this, request, ...rest);
 };
 const IbisPlugin = createRequire(import.meta.url)("./main.js");
@@ -463,6 +466,31 @@ test("a note copies as a finished document: citations in its style, notes as foo
   // A note style's citations become footnotes against the word before; with no live list, the list ends the note.
   const notes = await finished("---\ncsl: chicago-notes-bibliography\n---\nAs shown [@dale2025].");
   assert.match(notes, /^As shown\[\^1\]\.\n\n## References\n\nDale, Morgan\. .+\n\n\[\^1\]: Morgan Dale, .+\n$/s);
+});
+
+test("on a phone, citations show as a computer last read them, found again after edits", { skip: !process.env.IBIS && "IBIS is not set" }, async (t) => {
+  const { plugin } = await modal({ file: references });
+  await IbisPlugin.written(plugin, "# A\n\nAs [@dale2025] says; [@missing2020].", "A.md");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  // The plugin loads again as Obsidian's phone app loads it, from data.json alone.
+  const main = createRequire(import.meta.url).resolve("./main.js");
+  const desktop = Module._cache[main];
+  delete Module._cache[main];
+  phone = true;
+  obsidian.Platform = { isDesktopApp: false };
+  t.after(() => { phone = false; delete obsidian.Platform; Module._cache[main] = desktop; });
+  const Phone = createRequire(import.meta.url)("./main.js");
+  const reader = new Phone();
+  reader.data = JSON.parse(JSON.stringify({ shown: plugin.shown }));
+  await reader.onload();
+  assert.equal(reader.engine, undefined);
+  const read = await Phone.written(reader, "# A\n\n🏮 A line written on the phone.\n\nAs [@dale2025] says; [@missing2020] and [@new2027].", "A.md");
+  assert.deepEqual(
+    read.citations.map((one) => [one.source, one.cited.place.line, one.cited.place.column, one.runs && one.runs.map((run) => run.text).join("")]),
+    [["[@dale2025]", 5, 4, "(Dale, 2025)"], ["[@missing2020]", 5, 22, null]],
+  );
+  assert.equal(read.entries.length, 1);
+  assert.deepEqual((await Phone.written(reader, "Unread [@dale2025].", "B.md")).citations, []);
 });
 
 test("a note's csl and lang properties choose its style, as Pandoc reads them", () => {
