@@ -170,7 +170,7 @@ pub(super) fn full_list() -> Value {
             .chain(ADD_TOOLS.iter())
             .chain(OUTPUT_TOOLS.iter())
             .chain(online::TOOLS.iter())
-            .map(entry)
+            .map(|tool| entry(tool, true))
             .collect(),
     )
 }

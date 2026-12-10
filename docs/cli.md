@@ -421,12 +421,13 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--library` | With --online: check every open library |
 | `--item DOI_OR_URL` | With --online: check this one DOI, or link for links |
 
-**`ibis verify`**: Verify citations or a reference list. Online checks only resolve explicit DOIs
+**`ibis verify`**: Verify citations or a reference list, against the library and, when asked, online services
 
 | Option | Does |
 | --- | --- |
 | `TEXT` | Citations or a reference list. Omit to read stdin. |
-| `--online` | Resolve missing DOIs when Online actions is enabled |
+| `--online` | Resolve DOIs and check retractions when Online actions is enabled; with no library chosen, check online only |
+| `--search` | With --online: also search Crossref, then OpenAlex, by title |
 
 **`ibis import-preview`**: Preview which entries a BibTeX, RIS or EndNote XML file can supply
 

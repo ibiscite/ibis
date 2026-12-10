@@ -675,7 +675,9 @@ pub fn command() -> Command {
                 .about(about_line(method))
                 .arg(Arg::new("text").value_name("TEXT").help("Citations or a reference list. Omit to read stdin."))
                 .arg(Arg::new("online").long("online").action(ArgAction::SetTrue)
-                    .help("Resolve missing DOIs when Online actions is enabled")),
+                    .help("Resolve DOIs and check retractions when Online actions is enabled; with no library chosen, check online only"))
+                .arg(Arg::new("search").long("search").action(ArgAction::SetTrue).requires("online")
+                    .help("With --online: also search Crossref, then OpenAlex, by title")),
             Method::ImportPreflight => subcommand.about(about_line(method))
                 .arg(Arg::new("input").value_name("FILE").value_parser(clap::value_parser!(PathBuf)).required(true)
                     .help("The BibTeX, RIS or EndNote XML file to check")),
@@ -2005,8 +2007,21 @@ fn open_libraries_using(
     let reads_app = name == "word"
         || Method::parse(name).is_ok_and(Method::reads_app)
         || (!transient && called.is_some_and(Method::reads_app));
+    // Checking references online needs no library, so with none chosen only
+    // the online services are asked. Settings that exist but fail still stop it.
+    let online_only = matches
+        .subcommand_matches("verify")
+        .is_some_and(|verify| verify.get_flag("online"));
     let app = if asked || (defaults == Defaults::App && !named && reads_app) {
-        Some(load_app()?)
+        match load_app() {
+            Ok(app) => Some(app),
+            Err(failure)
+                if online_only && !asked && failure.engine_error().reason == Some(ErrorReason::NoLibraryChosen) =>
+            {
+                None
+            }
+            Err(failure) => return Err(failure),
+        }
     } else {
         None
     };
@@ -2647,7 +2662,7 @@ fn run_method<R: BufRead>(
                     text
                 }
             };
-            json!({"text":text,"online":args.get_flag("online")})
+            json!({"text":text,"online":args.get_flag("online"),"search":args.get_flag("search")})
         }
         Method::ImportPreflight => {
             let path = args
