@@ -5,6 +5,7 @@ Run under xvfb-run and dbus-run-session with Openbox, xdotool and ImageMagick's 
 Each state opens in a fresh, invented profile and is saved as OUT_DIR/{light,dark}/ID.png.
 """
 import argparse
+import http.client
 import importlib.util
 import json
 import os
@@ -15,6 +16,8 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from queue import Empty, Queue
+from threading import Thread
 
 spec = importlib.util.spec_from_file_location("check_picker", Path(__file__).with_name("check-picker.py"))
 check = importlib.util.module_from_spec(spec)
@@ -65,15 +68,50 @@ def open_home_document(frame, document):
     check.wait(lambda: check.named(frame, finding), "the check did not report missing citation clouds2052", seconds=30)
 
 
-def seed_cited(desktop):
-    frame = check.wait(lambda: check.named(desktop, "Ibis", pyatspi.ROLE_FRAME), "the picker was absent")
-    check.wait(lambda: (search := check.named(frame, check.say("picker-search-label")))
-               and search.getState().contains(pyatspi.STATE_FOCUSED), "Search did not take focus")
-    check.type_text("lantern gardens")
-    check.wait(lambda: check.selected(frame, CITED_TITLE), "the invented citation was not selected")
-    check.key("Return")
-    check.wait(lambda: b"Lindqvist" in check.clipboard(), "the picker did not copy the invented citation")
-    settle()
+def seed_cited(cli, environment, library):
+    # The virtual desktop has no target editor. Seed a confirmed delivery for
+    # an invented editor on a private connection before GTK reads the profile.
+    with subprocess.Popen([cli, "__picker_stdio"], env=environment, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE) as engine:
+        replies = Queue()
+
+        def read_replies():
+            try:
+                while length := http.client.parse_headers(engine.stdout).get("Content-Length"):
+                    replies.put(json.loads(engine.stdout.read(int(length))))
+            finally:
+                replies.put(None)
+
+        Thread(target=read_replies, daemon=True).start()
+
+        def write(value):
+            body = json.dumps(value).encode("utf-8")
+            engine.stdin.write(f"Content-Length: {len(body)}\r\n\r\n".encode("ascii") + body)
+            engine.stdin.flush()
+
+        def call(turn, method, **params):
+            write(dict(jsonrpc="2.0", id=turn, method=method, params=params))
+            try:
+                reply = replies.get(timeout=10)
+            except Empty:
+                raise AssertionError(f"the cited fixture timed out in {method}") from None
+            assert reply and reply.get("id") == turn and "result" in reply, f"the cited fixture was refused in {method}"
+            return reply["result"]
+
+        try:
+            call(1, "picker/open", app="org.gnome.TextEditor", file=str(library), language="en-US")
+            state = call(2, "picker/act", intent="type", query="lantern gardens")
+            preview = state["screen"].get("preview")
+            assert preview and "Lindqvist" in preview["text"], "the cited fixture did not find Lantern Gardens"
+            call(3, "picker/deliver", ticket=preview["ticket"], content_hash=preview["content_hash"],
+                 intent={"action": "copy"}, delivery="0123456789abcdef0123456789abcdef")
+            write(True)
+            call(4, "settings/read", operation="read")
+            engine.stdin.close()
+            assert engine.wait(timeout=10) == 0, "the cited fixture could not save the delivery"
+        finally:
+            if engine.poll() is None:
+                engine.kill()
 
 
 def save_picture(window, picture, *options):
@@ -99,6 +137,8 @@ def capture(binary, scenario, appearance, out):
             shutil.copyfile(fixtures / document.name, document)
             shutil.copyfile(fixtures / "lanterns.bib", bibliography)
             library = [bibliography]
+        if scenario == HOME_CITED:
+            seed_cited(binary.with_name("ibis"), environment, library[0])
         with subprocess.Popen([binary, *library], env=environment) as app:
             try:
                 window = check.wait(lambda: check.output("xdotool", "search", "--onlyvisible", "--pid", str(app.pid)),
@@ -109,7 +149,6 @@ def capture(binary, scenario, appearance, out):
                     window, frame = open_home(binary, environment, app, window, desktop)
                     open_home_document(frame, document)
                 elif scenario == HOME_CITED:
-                    seed_cited(desktop)
                     window, frame = open_home(binary, environment, app, window, desktop)
                     check.output("xdotool", "windowactivate", "--sync", window)
                     check.key("ctrl+2")
