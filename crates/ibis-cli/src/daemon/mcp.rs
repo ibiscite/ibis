@@ -3,7 +3,7 @@
 //! on both Unix streams and Windows pipes.
 use super::{Framed, HELLO_TIMEOUT, Stream, WRITE_TIMEOUT};
 use crate::headless::{Backend, Intent, Remote};
-use crate::{Failure, McpLibraries, headless, mcp};
+use crate::{Failure, ServedLibraries, headless, mcp};
 use ibis_core::contract::EngineError;
 use ibis_engine::{Engine, protocol};
 use serde_json::{Value, json};
@@ -254,7 +254,7 @@ impl Resume {
         mut session: mcp::Session,
         reader: impl BufRead,
         writer: impl Write + Send,
-        libraries: &mut McpLibraries<'_>,
+        libraries: &mut ServedLibraries<'_>,
     ) -> io::Result<()> {
         if let Some(initialize) = self.initialize
             && let Ok(message) = protocol::parse_json(initialize.trim_ascii())
@@ -284,7 +284,7 @@ pub(crate) fn relay<R: BufRead, W: Write + Send>(
     mut reader: R,
     writer: W,
     mut options: crate::headless::McpOptions,
-    libraries: &mut McpLibraries<'_>,
+    libraries: &mut ServedLibraries<'_>,
 ) -> io::Result<Option<Resume>> {
     let Backend::Remote(remote) = backend else {
         return Ok(Some(Resume::default()));
