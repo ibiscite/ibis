@@ -39,6 +39,10 @@ Work in [GUIDE.md](GUIDE.md). Numbers link to the original scope and evidence.
 
 ## Pending
 
+- [ ] Mac: Check Library button in Home (engine job `check-library`, fixes shown in Review Changes) and Find Free Copy opening its link.
+- [ ] Open any identifier (`ibis open`: free copy, library, its page, libraries nearby) with a library link that is guessed from Zotero or a university email and confirmed once. An engine draft exists and is not merged.
+- [ ] Web citing with an archive snapshot and proof link; law and medicine sources (new services need Settings switches).
+
 Architecture moves from the December 2026 audit, not started.
 
 - [ ] Push picker changes to shells instead of polling: the Zotero highlight is polled every 100 ms on Mac and Windows.

@@ -228,6 +228,10 @@ pub enum BibRequest {
         /// Sort entries by key.
         #[serde(default)]
         sort: bool,
+        /// New field values for entries by key, as an online review suggests
+        /// them: DOIs, ISBNs, links and fuller names.
+        #[serde(default)]
+        set: Vec<EntryFields>,
         #[serde(default)]
         apply: Option<Fingerprint>,
     },
@@ -260,6 +264,8 @@ pub enum BibRequest {
     /// Restore the file as it was before the change `token` names.
     Undo { path: PathBuf, token: Fingerprint },
 }
+
+pub use ibis_core::contract::change::{EntryFields, PersonName};
 
 /// How a key is made from the first author's family name, the year and the
 /// title, for an invented reference by Vale (2024), “Paper lanterns”.

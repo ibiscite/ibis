@@ -38,7 +38,7 @@ pub(crate) use lookup_input::local_pdf_reference;
 pub(crate) use providers::search_works;
 pub use review::{
     IdentifierIssue, IdentifierProblem, OpenAccessCheck, OpenAccessResult, OpenAccessStatus, SuggestedChange,
-    Suggestions,
+    Suggestions, fixes,
 };
 pub(crate) use review::{identifiers, names, open_access};
 

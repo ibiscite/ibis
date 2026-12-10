@@ -300,3 +300,28 @@ fn explicit_key_input_keeps_order_duplicates_and_whole_citation_refusals() -> Re
     assert_eq!((code, output.as_str()), (5, ""));
     Ok(())
 }
+
+#[test]
+fn bib_fix_dois_tidies_a_written_doi_offline_and_changes_nothing_else() -> Result {
+    let home = ibis_engine::test_support::TestHome::new()?;
+    let path = home.path().join("refs.bib");
+    let before = "@article{vale2024,\n  title = {Invented lanterns},\n  author = {Vale, Mira},\n  \
+        doi = {https://doi.org/10.5555/LANTERNS.},\n  year = 2024\n}\n";
+    std::fs::write(&path, before)?;
+    let output = home
+        .command(env!("CARGO_BIN_EXE_ibis"))
+        .args(["bib", "fix"])
+        .arg(&path)
+        .args(["--dois", "--yes"])
+        .stdin(std::process::Stdio::null())
+        .output()?;
+    let printed = String::from_utf8(output.stdout)? + &String::from_utf8(output.stderr)?;
+    assert!(output.status.success(), "{printed}");
+    let written = std::fs::read_to_string(&path)?;
+    assert!(written.contains("  doi = {10.5555/LANTERNS},\n"), "{written}");
+    assert_eq!(
+        written.replace("{10.5555/LANTERNS}", "{https://doi.org/10.5555/LANTERNS.}"),
+        before
+    );
+    Ok(())
+}

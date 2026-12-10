@@ -143,7 +143,8 @@ public sealed partial class PickerWindow
             PickerActionId.SearchFromScreen => Search.IsEnabled && !opening,
             PickerActionId.DismissNotice => notice?.Prompt is not null || notice?.AssistantOutput is not null
                 || notice?.Kind == PickerNoticeKind.OnlineResult,
-            PickerActionId.LookupOnline or PickerActionId.RetractionCheck or PickerActionId.DeadLinkCheck
+            PickerActionId.LookupOnline or PickerActionId.RetractionCheck or PickerActionId.FindFreeCopy
+                or PickerActionId.DeadLinkCheck
                 or PickerActionId.ArchiveLink or PickerActionId.SaveArchiveLink or PickerActionId.AddLookupBibtex
                 or PickerActionId.AddLookupZotero or PickerActionId.UndoLookup or PickerActionId.CopyOnlineResult => !opening,
             PickerActionId.WordBibliography or PickerActionId.WordRefresh or PickerActionId.WordRestyle => !opening,
@@ -240,6 +241,7 @@ public sealed partial class PickerWindow
                 break;
             case PickerActionId.LookupOnline:
             case PickerActionId.RetractionCheck:
+            case PickerActionId.FindFreeCopy:
             case PickerActionId.DeadLinkCheck:
             case PickerActionId.ArchiveLink:
             case PickerActionId.SaveArchiveLink:

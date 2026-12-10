@@ -410,7 +410,7 @@ final class PickerStore: ObservableObject {
             if notice.command == .startOver { startOver() }
             else if notice.command == .settings { panel?.openSettings?() }
             else if let command = notice.command,
-                    [.lookupOnline, .enableOnlineLookup, .retractionCheck, .deadLinkCheck, .archiveLink, .saveArchiveLink,
+                    [.lookupOnline, .enableOnlineLookup, .retractionCheck, .findFreeCopy, .deadLinkCheck, .archiveLink, .saveArchiveLink,
                      .addLookupBibtex, .addLookupZotero, .undoLookup].contains(command) {
                 send(.online(command: command))
             }
