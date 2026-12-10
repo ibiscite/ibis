@@ -436,7 +436,7 @@
         {
           "outcome": "Review, edit, copy or export the references cited since opening as a styled bibliography.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Home/HomeViews.swift"},
-          "windows": {"state": "open"},
+          "windows": {"state": "open", "note": "Cited lists references by app and document and previews the bibliography for All History or Since Opening. Copy and export actions remain open."},
           "linux": {"state": "open"}
         },
         {

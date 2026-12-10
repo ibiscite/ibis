@@ -44,6 +44,36 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             }
         }
 
+        if ($Action -cin @('HomeSelectCited', 'HomeCitedSinceOpening', 'HomeCitedState') -and
+            $root.Current.Name -ceq 'Ibis' -and -not $root.Current.IsOffscreen) {
+            if ($Action -ceq 'HomeCitedState') {
+                $reference = Find-Named 'Lanterns at the Edge of Maps'
+                $empty = Find-Named 'Recent citations will appear here after you cite.'
+                $bibliography = Find-Id 'CitedBibliographyText'
+                return @{ historical = [bool]($reference -and -not $reference.Current.IsOffscreen)
+                          bibliography = [bool]($bibliography -and -not $bibliography.Current.IsOffscreen -and
+                                                $bibliography.Current.Name -match 'Lanterns at the edge of maps')
+                          empty = [bool]($empty -and -not $empty.Current.IsOffscreen) }
+            }
+
+            if ($Action -ceq 'HomeCitedSinceOpening') {
+                $filter = Find-Id 'CitedHistory'
+                if (-not $filter -or $filter.Current.IsOffscreen -or -not $filter.Current.IsEnabled) {
+                    return @{ selected = $false }
+                }
+                $filter.SetFocus()
+                return @{ selected = $filter.Current.HasKeyboardFocus }
+            }
+            $item = Find-Id 'CitedItem'
+            $selection = $null
+            if ($item -and $item.Current.IsEnabled -and -not $item.Current.IsOffscreen -and
+                $item.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selection)) {
+                $selection.Select()
+                return @{ selected = $true }
+            }
+            return @{ selected = $false }
+        }
+
         if ($Action -ceq 'HomeDocumentDialog' -and $root.Current.ClassName -ceq '#32770') {
             # Windows exposes the focused file-name combo or its edit child, depending on the dialog provider.
             $field = $a::FocusedElement

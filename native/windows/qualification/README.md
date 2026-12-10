@@ -76,6 +76,18 @@ the missing citation. It uses a disposable profile and library. Add
 `--shots target/windows-home-shots` to save the empty and checked views in
 light and dark appearance.
 
+## Check Cited History
+
+```powershell
+python -B native/windows/qualification/check-cited.py "$bundle/IbisPicker.exe"
+```
+
+This check records an invented citation in a disposable profile through the
+engine and without using the clipboard. It opens Cited, verifies the saved
+reference and styled bibliography in All History, and selects Since Opening to
+verify the empty state.
+Add `--shots target/windows-cited-shots` for both views in light and dark.
+
 ## Windows 10, Windows 11, and NVDA
 
 Record these in separate acceptance rows. On each desktop, note the source
