@@ -1738,6 +1738,7 @@ public sealed partial record HomeWorkShare(
     [property: JsonPropertyName("source"), JsonRequired] HomePackSource Source,
     [property: JsonPropertyName("destination")] string? Destination = null,
     [property: JsonPropertyName("folder")] bool? Folder = null,
+    [property: JsonPropertyName("numbered")] bool? Numbered = null,
     [property: JsonPropertyName("reference_files")] bool? ReferenceFiles = null,
     [property: JsonPropertyName("style")] string? Style = null) : HomeWork;
 public sealed partial record HomeWorkArchiveLink(
@@ -2512,6 +2513,10 @@ internal sealed class PickerEnterActionConverter : JsonConverter<PickerEnterActi
         writer.WriteStringValue(Wire(value));
 }
 
+public sealed partial record PickerEnterPage(
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("locator"), JsonRequired] Locator Locator);
+
 public sealed partial record PickerEntry(
     [property: JsonPropertyName("added"), JsonRequired] bool Added,
     [property: JsonPropertyName("details"), JsonRequired] PickerDetails Details,
@@ -2677,6 +2682,7 @@ public sealed partial record PickerHistoryDocument(
 [JsonDerivedType(typeof(PickerIntentHighlight), "highlight")]
 [JsonDerivedType(typeof(PickerIntentMove), "move")]
 [JsonDerivedType(typeof(PickerIntentPreview), "preview")]
+[JsonDerivedType(typeof(PickerIntentEnter), "enter")]
 [JsonDerivedType(typeof(PickerIntentAdd), "add")]
 [JsonDerivedType(typeof(PickerIntentReopenLast), "reopen-last")]
 [JsonDerivedType(typeof(PickerIntentRowAction), "row-action")]
@@ -2723,6 +2729,11 @@ public sealed partial record PickerIntentHighlight(
 public sealed partial record PickerIntentMove(
     [property: JsonPropertyName("step"), JsonRequired] long Step) : PickerIntent;
 public sealed partial record PickerIntentPreview : PickerIntent;
+public sealed partial record PickerIntentEnter(
+    [property: JsonPropertyName("run_action"), JsonRequired] bool RunAction,
+    [property: JsonPropertyName("clicked")] ItemRef? Clicked = null,
+    [property: JsonPropertyName("page")] PickerEnterPage? Page = null,
+    [property: JsonPropertyName("seen")] ItemRef? Seen = null) : PickerIntent;
 public sealed partial record PickerIntentAdd : PickerIntent;
 public sealed partial record PickerIntentReopenLast : PickerIntent;
 public sealed partial record PickerIntentRowAction(
@@ -3512,6 +3523,7 @@ public sealed partial record PickerState(
     [property: JsonPropertyName("can_undo"), JsonRequired] bool CanUndo,
     [property: JsonPropertyName("citation"), JsonRequired] PickerEntry[] Citation,
     [property: JsonPropertyName("citation_decided"), JsonRequired] bool CitationDecided,
+    [property: JsonPropertyName("deliver"), JsonRequired] bool Deliver,
     [property: JsonPropertyName("format_held"), JsonRequired] bool FormatHeld,
     [property: JsonPropertyName("forms"), JsonRequired] CitationForm[] Forms,
     [property: JsonPropertyName("keep_order"), JsonRequired] bool KeepOrder,

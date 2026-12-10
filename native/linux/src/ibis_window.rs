@@ -681,6 +681,7 @@ impl Home {
                 destination: Some(destination),
                 style: None,
                 folder: false,
+                numbered: false,
             });
         }
     }

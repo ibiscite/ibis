@@ -7,8 +7,9 @@ if [ "$CHANNEL" != nightly ]; then
   exit
 fi
 
-# Each Nightly is a new immutable prerelease. gh attaches every file to a
-# draft before publishing it, so the release never changes afterwards.
+# Releases are immutable, so a Nightly cannot replace its files in place.
+# Each run publishes a new prerelease, moves the feed to it, then deletes the
+# Nightly it replaced: the releases page always shows one Nightly.
 previous=$(gh release list --limit 100 --json tagName \
   --jq '[.[].tagName | select(test("^nightly-[0-9]{14}$"))] | sort | last // empty')
 notes=(--generate-notes --notes "Ibis Nightly $VERSION from \`$GITHUB_SHA\`.")
@@ -50,3 +51,10 @@ if [ -n "$head" ]; then
 else
   gh api "repos/$GH_REPO/git/refs" -f ref="refs/heads/$branch" -f sha="$commit" > /dev/null
 fi
+
+# Only now does nothing point at the older Nightlies.
+gh release list --limit 100 --json tagName \
+  --jq '.[].tagName | select(test("^nightly(-[0-9]{14})?$"))' |
+  while read -r old; do
+    if [ "$old" != "$TAG" ]; then gh release delete "$old" --cleanup-tag --yes; fi
+  done

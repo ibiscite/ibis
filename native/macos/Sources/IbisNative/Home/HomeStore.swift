@@ -477,10 +477,10 @@ final class HomeStore: ObservableObject {
         if writing {
             guard let filename = model?.words.referencesFilename else { return }
             save(name: filename, ext: folder ? nil : "zip", in: .share) {
-                .share(destination: $0, folder: folder, pdfs: pdfs, referenceFiles: files, source: source, style: style)
+                .share(destination: $0, folder: folder, numbered: nil, pdfs: pdfs, referenceFiles: files, source: source, style: style)
             }
         } else {
-            run(.share(destination: nil, folder: folder, pdfs: pdfs, referenceFiles: files, source: source, style: style),
+            run(.share(destination: nil, folder: folder, numbered: nil, pdfs: pdfs, referenceFiles: files, source: source, style: style),
                 in: .share)
         }
     }
@@ -501,7 +501,7 @@ final class HomeStore: ObservableObject {
         stagedPack = base
         let url = base.appendingPathComponent(folder ? filename : filename + ".zip")
         pendingCopy = (url, text, NSPasteboard.general.changeCount)
-        run(.share(destination: url.path, folder: folder, pdfs: includePDFs, referenceFiles: includeReferenceFiles,
+        run(.share(destination: url.path, folder: folder, numbered: nil, pdfs: includePDFs, referenceFiles: includeReferenceFiles,
                    source: source, style: packStyle?.id), in: .share)
     }
 
@@ -607,7 +607,7 @@ final class HomeStore: ObservableObject {
             clearShareReport()
         case let .report(report):
             if let append = report.projectAppend { didAppendProject?(append) }
-            if case let .share(nil, folder, pdfs, files, source, style) = work,
+            if case let .share(nil, folder, _, pdfs, files, source, style) = work,
                       source != packSource || pdfs != includePDFs || files != includeReferenceFiles
                         || folder != packFolder || style != packStyle?.id {
                 break

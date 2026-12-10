@@ -1006,6 +1006,82 @@ fn a_typed_reference_is_decided_only_by_a_best_or_chosen_row() {
     assert!(decided(&state), "an added citation cites no guessed row");
 }
 
+/// Return is decided once, in the engine, for every shell: a citation the
+/// engine only guessed is delivered only when it cites the row on screen.
+#[test]
+fn enter_delivers_only_a_decided_citation_or_the_row_on_screen() {
+    let (_dir, engine) = library(vec![
+        json!({"id":"vale", "citation-key":"vale2024", "title":"Imaginary lanterns", "type":"book",
+            "author":[{"family":"Vale"}], "issued":{"date-parts":[[2024]]}}),
+        json!({"id":"fen", "citation-key":"fen2024", "title":"Imaginary bridges", "type":"book",
+            "author":[{"family":"Fen"}], "issued":{"date-parts":[[2024]]}}),
+    ]);
+    let mut picker = session(&engine, "apa");
+    let best = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    assert!(!best.deliver, "only enter answers with a delivery");
+    let state = act(&mut picker, &engine, json!({"intent":"enter","run_action":false}));
+    assert!(
+        state.deliver && state.screen.preview.is_some(),
+        "a best match delivers unseen"
+    );
+
+    let tie = act(&mut picker, &engine, json!({"intent":"type","query":"imaginary"}));
+    let shown = tie.highlight.clone().unwrap();
+    let rows = tie.screen.sections.iter().flat_map(|section| &section.rows);
+    let other = rows.map(|row| row.id.clone()).find(|id| *id != shown).unwrap();
+    let state = act(&mut picker, &engine, json!({"intent":"enter","run_action":false}));
+    assert!(!state.deliver, "a guessed row nobody saw stays up to choose");
+    let state = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"enter","seen":other,"run_action":false}),
+    );
+    assert!(!state.deliver, "a different row was on screen");
+    let state = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"enter","seen":shown,"run_action":false}),
+    );
+    assert!(state.deliver, "the row on screen delivers");
+    let state = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"enter","seen":other,"clicked":other,"run_action":false}),
+    );
+    assert!(!state.deliver, "a clicked row delivers only once it is the highlight");
+    act(&mut picker, &engine, json!({"intent":"highlight","item":other}));
+    let state = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"enter","seen":other,"clicked":other,"run_action":false}),
+    );
+    assert!(state.deliver);
+
+    act(
+        &mut picker,
+        &engine,
+        json!({"intent":"details","item":other,"details":{"locator":{"term":"page","value":"12"}}}),
+    );
+    let page = |value| json!({"item":other,"locator":{"term":"page","value":value}});
+    let state = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"enter","page":page("9"),"run_action":false}),
+    );
+    assert!(!state.deliver, "the citation no longer carries the Peek page");
+    let state = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"enter","page":page("12"),"run_action":false}),
+    );
+    assert!(state.deliver);
+
+    act(&mut picker, &engine, json!({"intent":"type","query":">settings"}));
+    let state = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
+    assert!(!state.deliver, "Return runs the highlighted command instead");
+    assert!(state.palette.is_none() && state.palette_effect.is_some());
+}
+
 #[test]
 fn removing_the_highlight_clears_the_choice_kept_for_resume() {
     let (_dir, engine) = two_books();

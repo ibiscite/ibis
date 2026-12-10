@@ -778,16 +778,17 @@ pub fn command() -> Command {
                     .value_parser(clap::value_parser!(u32))
                     .help("The image's width, from 200 to 1600 (default: 800)")),
             Method::Share => subcommand
-                .about("Make a pack of references to send: a reading list, BibTeX, RIS, CSV and optional PDFs")
+                .about("Make a pack of references to send: a reading list, BibTeX, RIS, CSV and optional attached files")
                 .after_help(
                     "The pack includes reading lists in plain text, Markdown and HTML.\n\
                      Use References.bib in Pandoc or Quarto, or import it into a reference manager.\n\
                      Upload References.ris or References.csv to a course reading list or library reserves system.\n\
-                     Add --pdfs to include a PDFs folder.\n\
+                     Add --pdfs to include an Attachments folder with each reference's files, and --numbered\n\
+                     to number the reading list and start each file's name with its number.\n\
                      The metadata omits library notes, annotations and private links. Without --to, preview the pack.\n\n\
                      Examples:\n  \
                      ibis pack vale2024lanterns fen2023clouds --pdfs\n  \
-                     ibis pack vale2024lanterns fen2023clouds --pdfs --to \"Reading pack.zip\"\n  \
+                     ibis pack vale2024lanterns fen2023clouds --pdfs --numbered --to \"Reading pack.zip\"\n  \
                      ibis pack --keys-from keys.txt --style ieee --folder --to pack\n  \
                      ibis pack --document paper.qmd --file library.bib --folder --to pack",
                 )
@@ -822,8 +823,15 @@ pub fn command() -> Command {
                 .arg(
                     Arg::new("pdfs")
                         .long("pdfs")
+                        .visible_alias("attachments")
                         .action(ArgAction::SetTrue)
-                        .help("Add PDFs from the library folder or Zotero storage. Attached PDFs are copied as they are, including anything inside them."),
+                        .help("Add attached files, PDFs and any other type, from the library folder or Zotero's folders. They are copied as they are, including anything inside them."),
+                )
+                .arg(
+                    Arg::new("numbered")
+                        .long("numbered")
+                        .action(ArgAction::SetTrue)
+                        .help("Number the reading list and start each attached file's name with its number"),
                 )
                 .arg(
                     Arg::new("folder")
@@ -2704,6 +2712,7 @@ fn run_method<R: BufRead>(
                 "style": args.get_one::<String>("style"),
                 "output_locale": args.get_one::<String>("locale"),
                 "pdfs": args.get_flag("pdfs"),
+                "numbered": args.get_flag("numbered"),
                 "folder": args.get_flag("folder"),
                 "sources": args.get_flag("sources"),
                 "destination": destination,
