@@ -35,3 +35,12 @@ Work in [GUIDE.md](GUIDE.md). Numbers link to the original scope and evidence.
 - [ ] Complete reference exports, evidence briefs, quotations and portable packs. Reassess the remote library workflow separately from development. [#667](https://github.com/ibiscite/ibis/issues/667) [#1517](https://github.com/ibiscite/ibis/issues/1517) [#1385](https://github.com/ibiscite/ibis/issues/1385) [#1953](https://github.com/ibiscite/ibis/issues/1953) [#1542](https://github.com/ibiscite/ibis/issues/1542)
 - [ ] Qualify VoiceOver, NVDA, Orca and text input across all lanes. Consolidate design tokens, review fixtures and generated branding. [#49](https://github.com/ibiscite/ibis/issues/49) [#1367](https://github.com/ibiscite/ibis/issues/1367) [#1593](https://github.com/ibiscite/ibis/issues/1593) [#2359](https://github.com/ibiscite/ibis/issues/2359) [#2399](https://github.com/ibiscite/ibis/issues/2399) [#2395](https://github.com/ibiscite/ibis/issues/2395)
 - [ ] Keep the setup and troubleshooting site current and update official CSL styles and locales by hand. [#51](https://github.com/ibiscite/ibis/issues/51) [#19](https://github.com/ibiscite/ibis/issues/19)
+
+## Pending
+
+Architecture moves from the December 2026 audit, not started.
+
+- [ ] Push picker changes to shells instead of polling: the Zotero highlight is polled every 100 ms on Mac and Windows.
+- [ ] One write result for project and Zotero writes, like the picker's delivery receipt. Word's part goes with the Word work.
+- [ ] One page anchor type for the two page vocabularies (`page_label`/`page_index` in annotations, `pdf_page`/`cite_page` in reading), an Obsidian source adapter and a whole-library read ([0056](docs/decisions/0056-open-layer-for-research-material.md)).
+- [ ] Strip symbols from release binaries (`strip = "symbols"` in both workspaces): the Linux command-line program drops from 63 to 51 MB at no build cost.
