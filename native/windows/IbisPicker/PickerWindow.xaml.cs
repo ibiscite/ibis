@@ -146,7 +146,8 @@ public sealed partial class PickerWindow : Window
 
         try
         {
-            engine = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true);
+            engine = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
+                interfaceLanguage: SettingsDeclaration.Language);
             return true;
         }
         catch (Exception error) when (IsEngineError(error))

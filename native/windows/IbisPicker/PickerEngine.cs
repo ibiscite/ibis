@@ -64,13 +64,15 @@ internal sealed class PickerEngine : IDisposable
     }
     private readonly Stream input;
     private readonly BufferedStream output;
+    private readonly Language interfaceLanguage;
     private int nextId;
     private Language language = Language.EnUS;
     /// <summary>Whether this connection has named the interface language yet.</summary>
     private bool greeted;
 
-    public PickerEngine(string program, bool useDaemon)
+    public PickerEngine(string program, bool useDaemon, Language interfaceLanguage = Language.EnUS)
     {
+        this.interfaceLanguage = interfaceLanguage;
         var start = new ProcessStartInfo(program)
         {
             RedirectStandardInput = true,
@@ -228,11 +230,11 @@ internal sealed class PickerEngine : IDisposable
         // One engine serves shells in different languages, and a connection
         // speaks English until told otherwise: name any other first, so every
         // reply on the connection is in it.
-        if (!greeted && SettingsDeclaration.Language != Language.EnUS)
+        if (!greeted && interfaceLanguage != Language.EnUS)
         {
             greeted = true;
             int hello = ++nextId;
-            await WriteFrameAsync(Request(EngineMethods.PickerHello, hello, new PickerHelloRequest(SettingsDeclaration.Language)), deadline.Token);
+            await WriteFrameAsync(Request(EngineMethods.PickerHello, hello, new PickerHelloRequest(interfaceLanguage)), deadline.Token);
             Reply(EngineMethods.PickerHello, hello, await ReadFrameAsync(deadline.Token));
         }
 

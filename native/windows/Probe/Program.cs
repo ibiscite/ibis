@@ -1,6 +1,7 @@
 using IbisPicker;
 
-if (args.Length != 2 || string.IsNullOrEmpty(Environment.GetEnvironmentVariable("IBIS_CONFIG_DIR")))
+string? profile = Environment.GetEnvironmentVariable("IBIS_CONFIG_DIR");
+if (args.Length != 2 || string.IsNullOrEmpty(profile))
 {
     Console.Error.WriteLine("Set IBIS_CONFIG_DIR to a fresh temporary directory and pass the Ibis CLI and sample library paths.");
     return 2;
@@ -8,16 +9,29 @@ if (args.Length != 2 || string.IsNullOrEmpty(Environment.GetEnvironmentVariable(
 
 string cli = Path.GetFullPath(args[0]);
 string library = Path.GetFullPath(args[1]);
+// The first transport records a recent citation, which can change the order.
+Environment.SetEnvironmentVariable("IBIS_CONFIG_DIR", Path.Combine(profile, "daemon"));
 var daemon = await ReadPicker(useDaemon: true);
+Environment.SetEnvironmentVariable("IBIS_CONFIG_DIR", Path.Combine(profile, "stdio"));
 var stdio = await ReadPicker(useDaemon: false);
 if (daemon != stdio)
-    throw new InvalidOperationException("The daemon and private engine displayed different results.");
+    throw new InvalidOperationException($"The daemon and private engine displayed different results: {daemon} / {stdio}.");
+await CheckInterfaceLanguage();
 await CheckLibraryWarning();
 
 Console.WriteLine($"Both transports displayed: {daemon}");
 Console.WriteLine("Both transports refused a stale ticket and renewed the preview after a refused write.");
+Console.WriteLine("The first Settings reply used the requested interface language.");
 Console.WriteLine("A citation problem blocks Copy and Return. In the copy-only picker, a library warning takes priority and the preview stays copyable.");
 return 0;
+
+async Task CheckInterfaceLanguage()
+{
+    using var engine = new PickerEngine(cli, useDaemon: false, interfaceLanguage: Language.Es);
+    var settings = await engine.SearchSettingsAsync("atajos", CancellationToken.None);
+    if (settings.Hits.Length == 0)
+        throw new InvalidOperationException("The first Settings search did not use Spanish.");
+}
 
 async Task CheckLibraryWarning()
 {
@@ -42,7 +56,7 @@ async Task CheckLibraryWarning()
         if (opened.Libraries.FirstOrDefault()?.Condition != PickerLibraryCondition.Ready)
             throw new InvalidOperationException("The library with a damaged entry did not open.");
 
-        var state = await engine.ActAsync(new PickerIntentType("lantern"), CancellationToken.None);
+        var state = await ReadPreviewAfter(engine, new PickerIntentType("lantern"));
         if (state.Rows.Length != 1 || state.Screen.Preview is null || !state.Screen.Action(PickerActionId.Copy).Enabled ||
             state.Screen.Notice is not { Kind: PickerNoticeKind.Problem, Text: "1 entry to check" })
             throw new InvalidOperationException("Expected the library warning to take priority with a copyable match.");
@@ -70,8 +84,8 @@ async Task<(string First, string FirstCitation, string Second, string SecondCita
         // The next query uses the same connection after the rejected turn.
     }
 
-    var found = await engine.ActAsync(new PickerIntentType("vale"), CancellationToken.None);
-    var moved = await engine.ActAsync(new PickerIntentMove(1), CancellationToken.None);
+    var found = await ReadPreviewAfter(engine, new PickerIntentType("vale"));
+    var moved = await ReadPreviewAfter(engine, new PickerIntentMove(1));
     var first = found.Rows.Single(row => row.Id == found.Highlight);
     var second = moved.Rows.Single(row => row.Id == moved.Highlight);
     var visible = new[] { (first.Title, found.Screen.Preview?.Text), (second.Title, moved.Screen.Preview?.Text) };
@@ -103,7 +117,7 @@ async Task<(string First, string FirstCitation, string Second, string SecondCita
         if (!writerCalled || refused)
             throw new InvalidOperationException("The client did not acknowledge the refused write.");
 
-        var refreshed = await engine.ActAsync(new PickerIntentMove(0), CancellationToken.None);
+        var refreshed = await engine.ReadPickerAsync(CancellationToken.None);
         bool copied = await engine.CopyAsync(refreshed.Screen.Preview!, text => text == moved.Screen.Preview!.Text, CancellationToken.None);
         if (!copied)
             throw new InvalidOperationException("The search could not copy after a refused write.");
@@ -114,6 +128,13 @@ async Task<(string First, string FirstCitation, string Second, string SecondCita
         throw new InvalidOperationException("The picker kept a result or citation after a search with no matches.");
 
     return (visible[0].Title!, visible[0].Text!, visible[1].Title!, visible[1].Text!);
+}
+
+// Typing and moving return rows first. Read the citation on the next turn, as the picker does.
+static async Task<PickerState> ReadPreviewAfter(PickerEngine engine, PickerIntent intent)
+{
+    await engine.ActAsync(intent, CancellationToken.None);
+    return await engine.ReadPickerAsync(CancellationToken.None);
 }
 
 // A library still loading after the opening's grace arrives through wait-library.

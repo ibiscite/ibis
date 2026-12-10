@@ -287,7 +287,8 @@ public sealed partial class SettingsWindow
     private static extern nint SendMessageTimeout(nint window, uint message, nint wParam, string lParam,
         uint flags, uint timeout, out nint result);
 
-    private static PickerEngine DetailEngine() => new(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true);
+    private static PickerEngine DetailEngine() => new(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
+        interfaceLanguage: SettingsDeclaration.Language);
     private static bool IsDetailError(Exception error) =>
         error is IOException or Win32Exception or OperationCanceledException or JsonException or COMException or UnauthorizedAccessException;
     private static string DetailError(Exception error) =>
