@@ -118,9 +118,14 @@ struct Job {
     id: u64,
     words: Words,
     cancel: Cancellation,
-    progress: Arc<Mutex<&'static str>>,
+    progress: Arc<Mutex<Progress>>,
     result: mpsc::Receiver<Result<HomeResult, String>>,
     finished: Option<HomeJobState>,
+}
+
+struct Progress {
+    phase: &'static str,
+    opened_document: Option<HomeDocument>,
 }
 
 impl Drop for Job {
@@ -139,15 +144,15 @@ impl Job {
             Err(mpsc::TryRecvError::Disconnected) => Err(self.words.error(ErrorCode::Internal.into())),
             Err(mpsc::TryRecvError::Empty) => {
                 let cancelling = self.cancel.is_cancelled();
+                let progress = self.progress.recover_lock();
                 return HomeJobState {
                     id: self.id,
-                    status: self.words.get(if cancelling {
-                        "home-cancelling"
-                    } else {
-                        *self.progress.recover_lock()
-                    }),
+                    status: self
+                        .words
+                        .get(if cancelling { "home-cancelling" } else { progress.phase }),
                     running: true,
                     cancellable: !cancelling,
+                    opened_document: progress.opened_document.clone(),
                     result: None,
                 };
             }
@@ -161,6 +166,7 @@ impl Job {
             status,
             running: false,
             cancellable: false,
+            opened_document: self.progress.recover_lock().opened_document.clone(),
             result,
         };
         self.finished = Some(state.clone());
@@ -181,7 +187,10 @@ impl Session {
         }
         self.next = self.next.checked_add(1).ok_or(ErrorCode::ResourceLimit)?;
         let cancel = Cancellation::default();
-        let progress = Arc::new(Mutex::new("home-opening"));
+        let progress = Arc::new(Mutex::new(Progress {
+            phase: "home-opening",
+            opened_document: None,
+        }));
         let (send, result) = mpsc::sync_channel(1);
         let words = Words(request.language);
         let work = Work {
@@ -196,7 +205,8 @@ impl Session {
             .name("ibis-home-job".into())
             .spawn(move || {
                 let result = work.run(request).and_then(|result| {
-                    crate::wire::serialized_size(&result, crate::protocol::MAX_RESULT_BYTES - 8192)
+                    let document = work.progress.recover_lock().opened_document.clone();
+                    crate::wire::serialized_size(&(&result, document), crate::protocol::MAX_RESULT_BYTES - 8192)
                         .map_err(|_| words.error(ErrorCode::ResourceLimit.into()))?;
                     Ok(result)
                 });
@@ -233,18 +243,23 @@ struct Work {
     opening: Option<Vec<crate::recents::RecentGroup>>,
     words: Words,
     cancel: Cancellation,
-    progress: Arc<Mutex<&'static str>>,
+    progress: Arc<Mutex<Progress>>,
 }
 
 impl Work {
     fn phase(&self, id: &'static str) -> Result<(), String> {
         self.cancel.check().map_err(|error| self.words.error(error))?;
-        *self.progress.recover_lock() = id;
+        self.progress.recover_lock().phase = id;
         Ok(())
     }
 
     fn run(&self, request: HomeStartRequest) -> Result<HomeResult, String> {
         use HomeWork::*;
+        if let OpenDocument { path } = &request.work {
+            self.phase("home-opening")?;
+            let document = self.document(path.clone())?;
+            self.progress.recover_lock().opened_document = Some(document);
+        }
         let loaded = settings::load(&self.settings);
         if matches!(request.work, Cited {} | CitedSinceOpening {})
             && !loaded.cites().is_ok_and(|saved| saved.portable.recent_citations())
@@ -284,7 +299,7 @@ impl Work {
                 document: self.document(path)?,
             }),
             CheckDocument { path } => self.check(path, true),
-            CheckDocumentLocal { path } => self.check(path, false),
+            CheckDocumentLocal { path } | OpenDocument { path } => self.check(path, false),
             ExportDocument {
                 path,
                 format,

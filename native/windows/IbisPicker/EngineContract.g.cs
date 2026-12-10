@@ -1571,6 +1571,7 @@ public sealed partial record HomeJobState(
     [property: JsonPropertyName("id"), JsonRequired] ulong Id,
     [property: JsonPropertyName("running"), JsonRequired] bool Running,
     [property: JsonPropertyName("status"), JsonRequired] string Status,
+    [property: JsonPropertyName("opened_document")] HomeDocument? OpenedDocument = null,
     [property: JsonPropertyName("result")] HomeResult? Result = null);
 
 public sealed partial record HomeModel(
@@ -1765,6 +1766,7 @@ public sealed partial record HomeWords(
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "action", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(HomeWorkChooseDocument), "choose-document")]
+[JsonDerivedType(typeof(HomeWorkOpenDocument), "open-document")]
 [JsonDerivedType(typeof(HomeWorkCheckDocument), "check-document")]
 [JsonDerivedType(typeof(HomeWorkCheckDocumentLocal), "check-document-local")]
 [JsonDerivedType(typeof(HomeWorkExportDocument), "export-document")]
@@ -1782,6 +1784,8 @@ public sealed partial record HomeWords(
 [JsonDerivedType(typeof(HomeWorkCheckLibrary), "check-library")]
 public abstract partial record HomeWork;
 public sealed partial record HomeWorkChooseDocument(
+    [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeWork;
+public sealed partial record HomeWorkOpenDocument(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeWork;
 public sealed partial record HomeWorkCheckDocument(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeWork;

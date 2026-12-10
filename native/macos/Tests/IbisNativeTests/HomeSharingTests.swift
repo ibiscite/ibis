@@ -94,7 +94,7 @@ final class HomeSharingTests: XCTestCase {
             if case .upload = request.work {
                 let report = HomeReport(citations: nil, files: ["Reading list.html"], findings: [], fixes: nil, fixesFile: nil, link: draft,
                                         message: "Made an invented draft.", note: nil, projectAppend: nil, saved: nil)
-                return HomeJobState(cancellable: false, id: 42, result: .report(report: report), running: false, status: "")
+                return HomeJobState(cancellable: false, id: 42, openedDocument: nil, result: .report(report: report), running: false, status: "")
             }
             return try await engine.startHome(request)
         }
