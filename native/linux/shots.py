@@ -54,18 +54,55 @@ def open_home(binary, environment, app, picker, desktop):
     return window, frame
 
 
-def open_home_document(frame, document):
+def choose_home_document(frame, document):
     choose = check.say("home-choose-document")
+    title = choose.rstrip("…")
     check.click(frame, choose)
-    check.wait(lambda: check.output("xdotool", "getactivewindow", "getwindowname") == choose.rstrip("…"),
-               "the GTK file dialog did not open")
+    window = check.wait(lambda: check.output("xdotool", "search", "--onlyvisible", "--name", f"^{title}$"),
+                        f"the GTK file dialog did not open for {document.name}").splitlines()[-1]
+    check.output("xdotool", "windowactivate", "--sync", window)
+    desktop = pyatspi.Registry.getDesktop(0)
+    dialog = check.wait(lambda: check.named(desktop, title), "the GTK file dialog was absent from AT-SPI")
     check.key("ctrl+l")
+    check.wait(lambda: any(node.getState().contains(pyatspi.STATE_EDITABLE)
+                           and node.getState().contains(pyatspi.STATE_FOCUSED) for node in check.walk(dialog)),
+               "the document location field did not receive focus")
+    check.key("ctrl+a")
     check.type_text(str(document))
-    check.key("Return")
-    check.wait(lambda: check.named(frame, document.name), "the invented manuscript did not open")
-    check.click(frame, check.say("home-check-document"))
+    check.click(dialog, title)
+    check.wait(lambda: check.output("xdotool", "getactivewindow") != window,
+               f"the file dialog did not close for {document.name}")
+    check.wait(lambda: check.named(frame, document.name), f"{document.name} did not appear in This Document")
+
+
+def picture(window, out, appearance, state):
+    settle()
+    path = out / appearance / f"{state}.png"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    check.output("import", "-window", window, str(path))
+    print(f"{appearance}/{state}.png")
+
+
+def check_home_document(window, frame, document, out, appearance):
+    choose_home_document(frame, document)
     finding = check.say("home-check-missing", key="clouds2052")
-    check.wait(lambda: check.named(frame, finding), "the check did not report missing citation clouds2052", seconds=30)
+    offline = check.say("home-local-check")
+    check.wait(lambda: check.named(frame, finding) and check.named(frame, offline),
+               "choosing the manuscript did not report the missing citation offline", seconds=30)
+    picture(window, out, appearance, "home")
+
+    check.click(frame, check.say("home-check-document"))
+    check.wait(lambda: check.named(frame, finding) and not check.named(frame, offline),
+               "the explicit check did not use the online-enabled settings")
+
+    unreadable = document.with_name("Unreadable.docx")
+    unreadable.write_bytes(b"PK\x03\x04")  # A truncated Office archive.
+    choose_home_document(frame, unreadable)
+    check.wait(lambda: check.named(frame, check.say("home-unreadable-document")),
+               "the unreadable document did not show its check error")
+    assert check.named(frame, unreadable.name), "the failed check lost the selected document"
+    assert not check.named(frame, finding) and not check.named(frame, offline), "the prior report is still visible"
+    picture(window, out, appearance, "home-error")
 
 
 def seed_cited(cli, environment, library, app="org.gnome.TextEditor"):
@@ -164,6 +201,10 @@ def capture(binary, scenario, appearance, out):
             "none": [],
         }[scenario.get("library", "ready")]
         if scenario == HOME:
+            # Keep online actions enabled to distinguish normal open from an explicit check.
+            for key, value in [("online_actions", "true"), ("online_services", "[]")]:
+                subprocess.run([binary.with_name("ibis"), "settings", "set", key, value],
+                               env=environment, check=True, stdout=subprocess.DEVNULL)
             fixtures = check.ROOT / "fixtures/manuscripts"
             document = Path(profile) / "lanterns.qmd"
             bibliography = document.with_name("References.bib")
@@ -180,7 +221,8 @@ def capture(binary, scenario, appearance, out):
                 desktop = pyatspi.Registry.getDesktop(0)
                 if scenario == HOME:
                     window, frame = open_home(binary, environment, app, window, desktop)
-                    open_home_document(frame, document)
+                    check_home_document(window, frame, document, out, appearance)
+                    return
                 elif scenario == HOME_CITED:
                     window, frame = open_home(binary, environment, app, window, desktop)
                     check.output("xdotool", "windowactivate", "--sync", window)
@@ -221,11 +263,7 @@ def capture(binary, scenario, appearance, out):
                     window = check.wait(lambda: [found for found in check.output(
                         "xdotool", "search", "--onlyvisible", "--pid", str(app.pid), "--name", f"^{title}$").split()
                         if found != picker], "Settings did not open")[-1]
-                settle()
-                picture = out / appearance / f"{scenario['id']}.png"
-                picture.parent.mkdir(parents=True, exist_ok=True)
-                check.output("import", "-window", window, str(picture))
-                print(f"{appearance}/{scenario['id']}.png")
+                picture(window, out, appearance, scenario["id"])
                 if scenario == HOME_CITED:
                     check_cited_actions(frame, binary, environment, library[0])
             finally:
