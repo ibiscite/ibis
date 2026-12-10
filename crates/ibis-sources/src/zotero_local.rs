@@ -87,6 +87,102 @@ impl Highlight {
     }
 }
 
+/// Annotations one item lists at most; the rest are left out.
+pub const MAX_ANNOTATIONS: usize = 2000;
+/// Longest annotation text or comment kept, in bytes; a longer one is skipped.
+const MAX_ANNOTATION_BYTES: usize = 16 * 1024;
+
+/// What a reader annotation is. Images and ink drawings hold no words and are
+/// left out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AnnotationKind {
+    Highlight,
+    Underline,
+    /// A sticky note: only a comment.
+    Note,
+    /// Text typed on the page: only a comment.
+    Text,
+}
+
+impl AnnotationKind {
+    /// Zotero's name in the local API.
+    fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "highlight" => Self::Highlight,
+            "underline" => Self::Underline,
+            "note" => Self::Note,
+            "text" => Self::Text,
+            _ => return None,
+        })
+    }
+
+    /// Zotero's number in its database.
+    fn from_number(number: i64) -> Option<Self> {
+        Some(match number {
+            1 => Self::Highlight,
+            2 => Self::Note,
+            5 => Self::Underline,
+            6 => Self::Text,
+            _ => return None,
+        })
+    }
+}
+
+/// One Zotero reader annotation on an item's attachment, in reading order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemAnnotation {
+    pub key: String,
+    /// The attachment it is on.
+    pub attachment: String,
+    pub kind: AnnotationKind,
+    /// The marked words; empty for a note or typed text.
+    pub text: String,
+    /// The reader's own comment.
+    pub comment: String,
+    /// The printed page label Zotero shows, when it knows one.
+    pub page_label: Option<String>,
+    /// The colour, as `#rrggbb`.
+    pub color: Option<String>,
+}
+
+impl ItemAnnotation {
+    fn new(
+        key: &str,
+        attachment: &str,
+        kind: AnnotationKind,
+        text: Option<&str>,
+        comment: Option<&str>,
+        page_label: Option<&str>,
+        color: Option<&str>,
+    ) -> Option<Self> {
+        let (text, comment) = (text.unwrap_or_default().trim(), comment.unwrap_or_default().trim());
+        if !valid_key(key)
+            || !valid_key(attachment)
+            || text.len() > MAX_ANNOTATION_BYTES
+            || comment.len() > MAX_ANNOTATION_BYTES
+            || text.is_empty() && comment.is_empty()
+        {
+            return None;
+        }
+        Some(Self {
+            key: key.to_owned(),
+            attachment: attachment.to_owned(),
+            kind,
+            text: text.to_owned(),
+            comment: comment.to_owned(),
+            page_label: page_label
+                .map(str::trim)
+                .filter(|label| !label.is_empty() && label.len() <= 255 && !label.chars().any(char::is_control))
+                .map(str::to_owned),
+            color: color
+                .filter(|color| {
+                    color.len() == 7 && color.starts_with('#') && color[1..].bytes().all(|b| b.is_ascii_hexdigit())
+                })
+                .map(str::to_ascii_lowercase),
+        })
+    }
+}
+
 /// Zotero's local API on this computer.
 #[derive(Debug, Clone, Copy)]
 pub struct LocalZotero {

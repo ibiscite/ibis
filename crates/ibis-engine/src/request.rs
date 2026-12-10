@@ -228,6 +228,10 @@ pub enum BibRequest {
         /// Sort entries by key.
         #[serde(default)]
         sort: bool,
+        /// New field values for entries by key, as an online review suggests
+        /// them: DOIs, ISBNs, links and fuller names.
+        #[serde(default)]
+        set: Vec<EntryFields>,
         #[serde(default)]
         apply: Option<Fingerprint>,
     },
@@ -261,6 +265,8 @@ pub enum BibRequest {
     Undo { path: PathBuf, token: Fingerprint },
 }
 
+pub use ibis_core::contract::change::{EntryFields, PersonName};
+
 /// How a key is made from the first author's family name, the year and the
 /// title, for an invented reference by Vale (2024), “Paper lanterns”.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -291,6 +297,20 @@ pub struct EntryRequest {
 #[serde(deny_unknown_fields)]
 pub struct OutlineRequest {
     pub item: ItemSelector,
+}
+
+/// The highlights, underlines and notes the person made on a Zotero
+/// reference's attachments in Zotero's reader, read only when asked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HighlightsRequest {
+    pub item: ItemSelector,
+    /// The CSL style for each highlight's citation. Omitted uses APA.
+    #[serde(default)]
+    pub style: Option<String>,
+    /// Where to start, as `next` in an earlier answer gave it. Omitted, the first.
+    #[serde(default)]
+    pub from: Option<u32>,
 }
 
 /// The text of an attachment `attachments` listed: at most five pages or 32 KiB,

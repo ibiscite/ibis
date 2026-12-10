@@ -10,8 +10,9 @@ use crate::service::verification::{self, Verification, VerifyRequest};
 use crate::service::{
     Cancellation, CheckRequest, CheckResult, CluesRequest, CluesResult, DispatchResult, Engine, EntryResult,
     ExportBibRequest, ExportBibResult, FieldsRequest, FieldsResult, FindInResult, FormatRequest, FormatResult,
-    LibrariesResult, OutlineResult, PageImageResult, ProjectResult, QuoteResult, ReadResult, ReferenceSetRequest,
-    ReferenceSetResult, Reply, SearchResult, ShareResult, StylesResult, ZoteroLinkResult, answers, parameters,
+    HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, ProjectResult, QuoteResult, ReadResult,
+    ReferenceSetRequest, ReferenceSetResult, Reply, SearchResult, ShareResult, StylesResult, ZoteroLinkResult, answers,
+    parameters,
 };
 use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
 use ibis_core::contract::home::*;
@@ -442,7 +443,7 @@ rows! {
             reply: Reply::OpenAccess,
             needs: Nothing,
             network: OptIn,
-            palette: [],
+            palette: [Query, Reference],
             facts: [],
         }
         /// Check every DOI and ISBN of a library or .bib file and suggest fixes, without writing them.
@@ -596,6 +597,15 @@ rows! {
             needs: AttachmentText,
             network: Offline,
             palette: [Attachment],
+            facts: [ReadsApp, Repeatable, AttachmentText, WordPane],
+        }
+        /// The person's highlights, underlines and notes on a Zotero reference's attachments, each with its page and a citation ready to paste.
+        Highlights "highlights": HighlightsRequest => Checked<HighlightsResult> {
+            answer: answers::highlights,
+            reply: Reply::Highlights,
+            needs: AttachmentText,
+            network: Offline,
+            palette: [Reference],
             facts: [ReadsApp, Repeatable, AttachmentText, WordPane],
         }
         /// One page of a PDF attachment `attachments` listed, drawn as a PNG in base64.
@@ -863,6 +873,7 @@ mod tests {
         check::<methods::Libraries>();
         check::<methods::FindIn>();
         check::<methods::Quote>();
+        check::<methods::Highlights>();
         check::<methods::Call>();
     }
 

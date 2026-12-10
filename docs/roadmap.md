@@ -126,8 +126,8 @@ troubleshooting and update recovery. From 1.0, updates keep user settings.
 
 - Trial coauthor citation edits in [Google Docs](https://github.com/ibiscite/ibis/issues/2196)
   and check transfer from Word separately.
-- Zotero-authorized writes, retraction metadata, local semantic search, other
-  reference managers' annotations, EPUB and web snapshots stay deferred.
+- Local semantic search, other reference managers' annotations, EPUB and web
+  snapshots stay deferred.
 - Defer launcher and command plugins, client SDKs, WebAssembly and extra remote
   tooling until a workflow needs them. Add languages as translators offer them.
 - A web reader comes [after 1.0](decisions/0067-whatever-people-have.md).

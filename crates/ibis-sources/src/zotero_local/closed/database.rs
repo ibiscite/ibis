@@ -327,6 +327,7 @@ pub(super) fn read(
     }
     let attachments = attachments(&db, &budget)?;
     let notes = notes(&db, &budget)?;
+    let retracted = retracted(&db, &budget)?;
     control.check()?;
     Ok((
         ClosedSnapshot {
@@ -344,10 +345,35 @@ pub(super) fn read(
             owner,
             attachments,
             notes,
+            retracted,
         },
         zotero,
     ))
 }
+
+/// Items Zotero's retraction check (Retraction Watch data) marked. Optional
+/// like attachments: a layout Ibis cannot read gives none, never a failure.
+fn retracted(db: &Connection, budget: &Budget) -> Result<Vec<(i64, String)>, ClosedError> {
+    if validate_table(db, "retractedItems", &["itemID"]).is_err() {
+        return Ok(Vec::new());
+    }
+    let mut found = Vec::new();
+    let read = each(db, RETRACTED_SQL, budget, |r| {
+        if found.len() >= MAX_ITEMS {
+            return budget.limit();
+        }
+        budget.charge(160)?;
+        found.push((r.get(0)?, r.get(1)?));
+        Ok(())
+    });
+    match read {
+        Ok(()) => Ok(found),
+        Err(error @ (ClosedError::TimedOut | ClosedError::Cancelled)) => Err(error),
+        Err(_) => Ok(Vec::new()),
+    }
+}
+
+const RETRACTED_SQL: &str = "SELECT I.libraryID,I.key FROM retractedItems R JOIN items I USING(itemID) JOIN libraries L ON L.libraryID=I.libraryID WHERE L.type IN ('user','group') AND typeof(I.key)='text' AND octet_length(I.key)<=128 AND NOT EXISTS(SELECT 1 FROM deletedItems X WHERE X.itemID=I.itemID)";
 
 /// Keep note text in the private read's memory with the attachment inventory.
 fn notes(db: &Connection, budget: &Budget) -> Result<Vec<super::ClosedNote>, ClosedError> {
@@ -421,6 +447,92 @@ fn database(copy: &super::private_copy::Copy, control: &Control) -> Result<(Conn
         return Err(ClosedError::TooOld);
     }
     Ok((db, version))
+}
+
+/// The reader annotations on the attachments of item `parent` in `library`,
+/// in each attachment's reading order.
+pub(super) fn annotations(
+    copy: &super::private_copy::Copy,
+    library: Library,
+    parent: &str,
+    control: &Control,
+) -> Result<Vec<crate::zotero_local::ItemAnnotation>, ClosedError> {
+    use crate::zotero_local::{AnnotationKind, ItemAnnotation, MAX_ANNOTATIONS};
+    let group = match library {
+        Library::User => 0,
+        Library::Group(id) => i64::try_from(id)
+            .ok()
+            .filter(|id| *id > 0)
+            .ok_or(ClosedError::NotFound)?,
+    };
+    let (db, _) = database(copy, control)?;
+    for (table, columns) in [
+        (
+            "itemAnnotations",
+            &[
+                "itemID",
+                "parentItemID",
+                "type",
+                "text",
+                "comment",
+                "color",
+                "pageLabel",
+                "sortIndex",
+            ][..],
+        ),
+        ("itemAttachments", &["itemID", "parentItemID"][..]),
+        ("items", &["itemID", "libraryID", "key"][..]),
+        ("libraries", &["libraryID", "type"][..]),
+        ("groups", &["libraryID", "groupID"][..]),
+        ("deletedItems", &["itemID"][..]),
+    ] {
+        validate_table(&db, table, columns)?;
+    }
+    let mut statement = db
+        .prepare(&format!(
+            "SELECT I.key,F.key,N.type,
+                CASE WHEN octet_length(N.text)<=16384 THEN N.text END,
+                CASE WHEN octet_length(N.comment)<=16384 THEN N.comment END,
+                CASE WHEN octet_length(N.pageLabel)<=255 THEN N.pageLabel END,
+                CASE WHEN octet_length(N.color)<=16 THEN N.color END
+         FROM itemAnnotations N
+         JOIN items I ON I.itemID=N.itemID
+         JOIN itemAttachments A ON A.itemID=N.parentItemID
+         JOIN items F ON F.itemID=A.itemID AND F.libraryID=I.libraryID
+         JOIN items P ON P.itemID=A.parentItemID AND P.libraryID=I.libraryID
+         JOIN libraries L ON L.libraryID=I.libraryID
+         LEFT JOIN groups G ON G.libraryID=L.libraryID
+         WHERE P.key=?1 AND typeof(N.type)='integer' AND N.type IN (1,2,5,6)
+           AND (CASE WHEN L.type='user' AND G.groupID IS NULL THEN 0
+                     WHEN L.type='group' AND G.groupID>0 THEN G.groupID END)=?2
+           AND typeof(I.key)='text' AND typeof(F.key)='text'
+           AND NOT EXISTS(SELECT 1 FROM deletedItems D WHERE D.itemID IN (I.itemID,A.itemID,P.itemID))
+         ORDER BY F.key,N.sortIndex,I.key LIMIT {}",
+            MAX_ANNOTATIONS
+        ))
+        .map_err(failure)?;
+    let rows = statement
+        .query_map(rusqlite::params![parent, group], |row| {
+            let text = |column: usize| row.get::<_, Option<String>>(column);
+            Ok(AnnotationKind::from_number(row.get(2)?).and_then(|kind| {
+                ItemAnnotation::new(
+                    &text(0).ok()??,
+                    &text(1).ok()??,
+                    kind,
+                    text(3).ok()?.as_deref(),
+                    text(4).ok()?.as_deref(),
+                    text(5).ok()?.as_deref(),
+                    text(6).ok()?.as_deref(),
+                )
+            }))
+        })
+        .map_err(failure)?;
+    let mut found = Vec::new();
+    for row in rows {
+        control.check()?;
+        found.extend(row.map_err(failure)?);
+    }
+    Ok(found)
 }
 
 pub(super) fn newest_highlight(
@@ -797,7 +909,8 @@ fn column_shape(table: &str, column: &str, declared: &str) -> bool {
         "valueID" if table == "itemData" => matches!(affinity, "integer" | "blob"),
         "dateAdded" | "dateModified" => matches!(affinity, "text" | "numeric"),
         "schema" | "type" | "name" | "key" | "typeName" | "fieldName" | "firstName" | "lastName" | "creatorType"
-        | "setting" | "contentType" | "path" | "collectionName" | "text" | "pageLabel" | "note" => affinity == "text",
+        | "setting" | "contentType" | "path" | "collectionName" | "text" | "pageLabel" | "note" | "comment"
+        | "color" | "sortIndex" => affinity == "text",
         _ => affinity == "integer",
     }
 }

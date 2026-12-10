@@ -439,6 +439,7 @@ public sealed partial record BibRequestFix(
     [property: JsonPropertyName("documents")] string[]? Documents = null,
     [property: JsonPropertyName("journals")] bool? Journals = null,
     [property: JsonPropertyName("keys")] KeyPattern? Keys = null,
+    [property: JsonPropertyName("set")] EntryFields[]? Set = null,
     [property: JsonPropertyName("sort")] bool? Sort = null) : BibRequest;
 public sealed partial record BibRequestReplace(
     [property: JsonPropertyName("fields"), JsonRequired] string[] Fields,
@@ -1105,6 +1106,14 @@ internal sealed class EntryChangeKindConverter : JsonConverter<EntryChangeKind>
         writer.WriteStringValue(Wire(value));
 }
 
+public sealed partial record EntryFields(
+    [property: JsonPropertyName("key"), JsonRequired] string Key,
+    [property: JsonPropertyName("DOI")] string? DOI = null,
+    [property: JsonPropertyName("ISBN")] string? ISBN = null,
+    [property: JsonPropertyName("URL")] string? URL = null,
+    [property: JsonPropertyName("author")] PersonName[]? Author = null,
+    [property: JsonPropertyName("editor")] PersonName[]? Editor = null);
+
 [JsonConverter(typeof(ErrorCodeConverter))]
 public enum ErrorCode { Usage, BadInput, NotFound, SourceUnavailable, ResourceLimit, NewerFormat, Internal, Cancelled }
 
@@ -1512,11 +1521,12 @@ public sealed partial record HomeFinding(
     [property: JsonPropertyName("kind"), JsonRequired] HomeFindingKind Kind,
     [property: JsonPropertyName("text"), JsonRequired] string Text,
     [property: JsonPropertyName("archive_url")] string? ArchiveUrl = null,
+    [property: JsonPropertyName("link")] string? Link = null,
     [property: JsonPropertyName("location")] string? Location = null,
     [property: JsonPropertyName("place")] Place? Place = null);
 
 [JsonConverter(typeof(HomeFindingKindConverter))]
-public enum HomeFindingKind { Citation, Document, Quote, Link, Retraction }
+public enum HomeFindingKind { Citation, Document, Quote, Link, Retraction, Identifier, Name, FreeCopy }
 
 internal sealed class HomeFindingKindConverter : JsonConverter<HomeFindingKind>
 {
@@ -1527,6 +1537,9 @@ internal sealed class HomeFindingKindConverter : JsonConverter<HomeFindingKind>
         "quote" => HomeFindingKind.Quote,
         "link" => HomeFindingKind.Link,
         "retraction" => HomeFindingKind.Retraction,
+        "identifier" => HomeFindingKind.Identifier,
+        "name" => HomeFindingKind.Name,
+        "free-copy" => HomeFindingKind.FreeCopy,
         _ => null,
     };
 
@@ -1537,6 +1550,9 @@ internal sealed class HomeFindingKindConverter : JsonConverter<HomeFindingKind>
         HomeFindingKind.Quote => "quote",
         HomeFindingKind.Link => "link",
         HomeFindingKind.Retraction => "retraction",
+        HomeFindingKind.Identifier => "identifier",
+        HomeFindingKind.Name => "name",
+        HomeFindingKind.FreeCopy => "free-copy",
         _ => throw new JsonException($"Unknown HomeFindingKind {value}"),
     };
 
@@ -1586,6 +1602,8 @@ public sealed partial record HomeReport(
     [property: JsonPropertyName("findings"), JsonRequired] HomeFinding[] Findings,
     [property: JsonPropertyName("message"), JsonRequired] string Message,
     [property: JsonPropertyName("citations")] HomeCitation[]? Citations = null,
+    [property: JsonPropertyName("fixes")] EntryFields[]? Fixes = null,
+    [property: JsonPropertyName("fixes_file")] string? FixesFile = null,
     [property: JsonPropertyName("link")] string? Link = null,
     [property: JsonPropertyName("note")] string? Note = null,
     [property: JsonPropertyName("project_append")] ProjectAppendUndo? ProjectAppend = null,
@@ -1679,6 +1697,7 @@ public sealed partial record HomeWords(
     [property: JsonPropertyName("change_moved"), JsonRequired] string ChangeMoved,
     [property: JsonPropertyName("change_removed"), JsonRequired] string ChangeRemoved,
     [property: JsonPropertyName("check_document"), JsonRequired] string CheckDocument,
+    [property: JsonPropertyName("check_library"), JsonRequired] string CheckLibrary,
     [property: JsonPropertyName("choose_document"), JsonRequired] string ChooseDocument,
     [property: JsonPropertyName("choose_references"), JsonRequired] string ChooseReferences,
     [property: JsonPropertyName("chosen_references"), JsonRequired] string ChosenReferences,
@@ -1757,6 +1776,7 @@ public sealed partial record HomeWords(
 [JsonDerivedType(typeof(HomeWorkUpload), "upload")]
 [JsonDerivedType(typeof(HomeWorkArchiveLink), "archive-link")]
 [JsonDerivedType(typeof(HomeWorkStartReferences), "start-references")]
+[JsonDerivedType(typeof(HomeWorkCheckLibrary), "check-library")]
 public abstract partial record HomeWork;
 public sealed partial record HomeWorkChooseDocument(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeWork;
@@ -1806,6 +1826,7 @@ public sealed partial record HomeWorkArchiveLink(
     [property: JsonPropertyName("url"), JsonRequired] string Url) : HomeWork;
 public sealed partial record HomeWorkStartReferences(
     [property: JsonPropertyName("destination"), JsonRequired] string Destination) : HomeWork;
+public sealed partial record HomeWorkCheckLibrary : HomeWork;
 
 [JsonConverter(typeof(InterfaceLanguageConverter))]
 public enum InterfaceLanguage { System, EnUS, Ar, ZhHans, Es, Ja }
@@ -2245,6 +2266,14 @@ internal sealed class PasteUncertaintyConverter : JsonConverter<PasteUncertainty
         writer.WriteStringValue(Wire(value));
 }
 
+public sealed partial record PersonName(
+    [property: JsonPropertyName("dropping-particle")] string? DroppingParticle = null,
+    [property: JsonPropertyName("family")] string? Family = null,
+    [property: JsonPropertyName("given")] string? Given = null,
+    [property: JsonPropertyName("literal")] string? Literal = null,
+    [property: JsonPropertyName("non-dropping-particle")] string? NonDroppingParticle = null,
+    [property: JsonPropertyName("suffix")] string? Suffix = null);
+
 public sealed partial record PickerAction(
     [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled,
     [property: JsonPropertyName("id"), JsonRequired] PickerActionId Id,
@@ -2254,7 +2283,7 @@ public sealed partial record PickerAction(
     [property: JsonPropertyName("refusal")] PickerStatus? Refusal = null);
 
 [JsonConverter(typeof(PickerActionIdConverter))]
-public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, QuickLookPdf, Format, WhyFormat, KeepOrder, Undo, Redo, StartOver, ReopenLast, RowMenu, Library, OpenIbisWindow, ShareReferences, VerifyCitations, OpenSource, OpenReference, OpenAtPage, RevealInZotero, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, ResetTextSize, Settings, Actions, KeyboardHelp, LargerPicker, Copy, DeliverBibliography, Deliver, ReferenceList, ClearSearch, SearchFromScreen, Practice, FocusFooter, AllowPaste, AllowFileAccess, LookupOnline, EnableOnlineLookup, RetractionCheck, DeadLinkCheck, ArchiveLink, SaveArchiveLink, AddLookupBibtex, AddLookupZotero, UndoLookup, CopyOnlineResult, WordBibliography, WordRefresh, WordRestyle, CitationDetails, SortRelevance, SortYear, SortDateAdded, AddReference, CitedSinceOpening, KeepOpen, ResetPosition }
+public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, QuickLookPdf, Format, WhyFormat, KeepOrder, Undo, Redo, StartOver, ReopenLast, RowMenu, Library, OpenIbisWindow, ShareReferences, VerifyCitations, OpenSource, OpenReference, OpenAtPage, RevealInZotero, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, ResetTextSize, Settings, Actions, KeyboardHelp, LargerPicker, Copy, DeliverBibliography, Deliver, ReferenceList, ClearSearch, SearchFromScreen, Practice, FocusFooter, AllowPaste, AllowFileAccess, LookupOnline, EnableOnlineLookup, RetractionCheck, FindFreeCopy, DeadLinkCheck, ArchiveLink, SaveArchiveLink, AddLookupBibtex, AddLookupZotero, UndoLookup, CopyOnlineResult, WordBibliography, WordRefresh, WordRestyle, CitationDetails, SortRelevance, SortYear, SortDateAdded, AddReference, CitedSinceOpening, KeepOpen, ResetPosition }
 
 internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
 {
@@ -2305,6 +2334,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         "lookup-online" => PickerActionId.LookupOnline,
         "enable-online-lookup" => PickerActionId.EnableOnlineLookup,
         "retraction-check" => PickerActionId.RetractionCheck,
+        "find-free-copy" => PickerActionId.FindFreeCopy,
         "dead-link-check" => PickerActionId.DeadLinkCheck,
         "archive-link" => PickerActionId.ArchiveLink,
         "save-archive-link" => PickerActionId.SaveArchiveLink,
@@ -2373,6 +2403,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         PickerActionId.LookupOnline => "lookup-online",
         PickerActionId.EnableOnlineLookup => "enable-online-lookup",
         PickerActionId.RetractionCheck => "retraction-check",
+        PickerActionId.FindFreeCopy => "find-free-copy",
         PickerActionId.DeadLinkCheck => "dead-link-check",
         PickerActionId.ArchiveLink => "archive-link",
         PickerActionId.SaveArchiveLink => "save-archive-link",

@@ -144,3 +144,28 @@ fn an_older_or_damaged_store_is_refused() -> Result {
     assert_eq!(read_store(&damaged), Err(BbtError::Malformed));
     Ok(())
 }
+
+#[test]
+fn an_export_names_the_translator_and_library_and_takes_either_answer_shape() -> Result {
+    let entry = "@book{Synthetic2026,\n  title = {Invented},\n}\n";
+    let (port, seen) = zotero(vec![
+        result(json!(entry)),
+        result(json!([200, "text/plain", entry])),
+        (
+            200,
+            json!({"jsonrpc": "2.0", "id": 1, "error": {"code": -32603, "message": "unknown key"}}).to_string(),
+        ),
+    ])?;
+    let live = LiveBbt::on_port(port);
+    assert_eq!(live.export(None, &["Synthetic2026"], true)?, entry);
+    let body: Value = serde_json::from_str(seen.recv()?.split("\r\n\r\n").nth(1).ok_or("body")?)?;
+    assert_eq!(body["method"], "item.export");
+    assert_eq!(body["params"], json!([["Synthetic2026"], "Better BibLaTeX"]));
+    assert_eq!(live.export(Some(3), &["Synthetic2026"], false)?, entry);
+    let body: Value = serde_json::from_str(seen.recv()?.split("\r\n\r\n").nth(1).ok_or("body")?)?;
+    assert_eq!(body["params"], json!([["Synthetic2026"], "Better BibTeX", 3]));
+    assert_eq!(live.export(None, &["Missing2026"], false), Err(BbtError::Malformed));
+    // A key that could not be a citation key is never sent.
+    assert_eq!(live.export(None, &["bad\nkey"], false), Err(BbtError::Malformed));
+    Ok(())
+}

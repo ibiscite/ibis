@@ -3,6 +3,8 @@
 final class TestDefaults: PreferenceStore {
     private var values: [String: Any] = [:]
 
+    func object(forKey key: String) -> Any? { values[key] }
+
     func dictionary(forKey key: String) -> [String: Any]? {
         values[key] as? [String: Any]
     }

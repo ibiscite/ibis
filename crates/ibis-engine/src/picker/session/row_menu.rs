@@ -276,8 +276,13 @@ impl PickerSession {
         };
         // The flag's page is offered on its card, not in the row's menu.
         let flagged = if action == OpenFlagged {
-            let status = engine.online_status().filter(|_| row.flag.is_some());
-            let page = status.and_then(|status| super::super::flag(&status, record, self.language)?.1);
+            let page = row.flag.as_ref().and_then(|_| {
+                let status = engine.online_status();
+                let retracted = engine
+                    .zotero_reading_now()
+                    .is_some_and(|zotero| zotero.retracted(&record.id));
+                super::super::flag(status.as_deref(), record, retracted, self.language)?.1
+            });
             Some(page.ok_or(ErrorCode::NotFound)?)
         } else if !commands(row, record, offers).any(|(id, _)| id == action) {
             return Err(ErrorCode::BadInput.into());

@@ -521,6 +521,7 @@ pub fn command() -> Command {
                          ibis bib check refs.bib\n  \
                          ibis bib fix refs.bib --protect-capitals --sort\n  \
                          ibis bib fix refs.bib --key-style author-year-word --document thesis.tex\n  \
+                         ibis bib fix refs.bib --dois --names\n  \
                          ibis bib replace refs.bib --field journal --find '^J\\. ' --replace 'Journal of '\n  \
                          ibis bib merge refs.bib colleague.bib --yes\n  \
                          ibis bib export --document thesis.tex --file library.bib --to references.bib\n  \
@@ -546,6 +547,10 @@ pub fn command() -> Command {
                             .arg(Arg::new("protect-capitals").long("protect-capitals").action(ArgAction::SetTrue)
                                 .help("Put capitals a style would lowercase in braces, such as {DNA}"))
                             .arg(Arg::new("sort").long("sort").action(ArgAction::SetTrue).help("Sort entries by key"))
+                            .arg(Arg::new("dois").long("dois").action(ArgAction::SetTrue)
+                                .help("Tidy DOIs, and add ones Crossref finds by exact title and year (online)"))
+                            .arg(Arg::new("names").long("names").action(ArgAction::SetTrue)
+                                .help("Write authors' full given names where ORCID has them (online)"))
                             .arg(yes()),
                     )
                     .subcommand(
@@ -576,6 +581,8 @@ pub fn command() -> Command {
                                  nothing, a changed file is replaced all at once, and only a file Ibis wrote is replaced.\n\
                                  The file keeps its dialect, or follows the manuscript and selected libraries. Choose\n\
                                  classic BibTeX with --bibtex or biblatex with --biblatex. Without --to, the entries are printed.\n\
+                                 While Zotero runs with Better BibTeX, Zotero references' entries come from Better BibTeX,\n\
+                                 with your Better BibTeX settings; --ibis-entries writes Ibis's own instead.\n\
                                  From a file, the change is shown as a diff first and written with --yes, with one exact undo.\n\n\
                                  Examples:\n  \
                                  ibis bib export --document paper.tex --file library.bib --to ~/Overleaf/paper/refs.bib\n  \
@@ -614,6 +621,13 @@ pub fn command() -> Command {
                                     .help("Keep this .bib file, such as one in an Overleaf Git or Dropbox folder"),
                             )
                             .args(bib_dialect_args().map(|arg| arg.conflicts_with("from")))
+                            .arg(
+                                Arg::new("ibis-entries")
+                                    .long("ibis-entries")
+                                    .action(ArgAction::SetTrue)
+                                    .conflicts_with("from")
+                                    .help("Write Ibis's own entries even when Better BibTeX could write them"),
+                            )
                             .arg(yes().requires("from")),
                     )
                     .subcommand(
@@ -726,6 +740,30 @@ pub fn command() -> Command {
                         .help("The reference's id, as the JSON that ibis search --json prints"),
                 ),
             Method::IndexStatus => subcommand.about(about_line(method)),
+            Method::Highlights => subcommand
+                .about("Print the highlights and notes made on a reference in Zotero's reader")
+                .after_help(
+                    "Each marked passage comes with its page and a citation ready to paste, 100 at a time.\n\n\
+                     Examples:\n  ibis highlights vale2024lanterns\n  ibis highlights vale2024lanterns --style chicago-author-date --from 100",
+                )
+                .arg(
+                    Arg::new("key")
+                        .value_name("KEY")
+                        .required_unless_present("id")
+                        .conflicts_with("id")
+                        .help("The citation key of the reference"),
+                )
+                .arg(
+                    Arg::new("id")
+                        .long("id")
+                        .value_name("ID_JSON")
+                        .help("The reference's id, as the JSON that ibis search --json prints"),
+                )
+                .arg(Arg::new("style").long("style").value_name("STYLE")
+                    .help("The CSL citation style (default: APA)"))
+                .arg(Arg::new("from").long("from").value_name("N")
+                    .value_parser(clap::value_parser!(u32))
+                    .help("Start at the Nth, as the last answer's next gave it")),
             Method::Read => subcommand
                 .about("Print up to five pages of an attachment's text")
                 .after_help(
@@ -1683,6 +1721,27 @@ fn explain<T>(result: Result<T, EngineError>, message: impl FnOnce(EngineError) 
     })
 }
 
+/// What the online reviews `bib fix --dois --names` asks for suggest for
+/// `path`, ready for the fix to show and write.
+fn suggested_fixes(
+    engine: &Backend<'_>,
+    path: &Path,
+    args: &ArgMatches,
+    cancel: &Cancellation,
+) -> Result<Vec<EntryFields>, Failure> {
+    let mut suggested = Vec::new();
+    for (flag, method) in [("dois", Method::CheckIdentifiers), ("names", Method::SuggestNames)] {
+        if !args.get_flag(flag) {
+            continue;
+        }
+        let params = json!({"target": {"scope": "bib", "path": path}});
+        if let Response::Engine(Reply::Changes(review)) = dispatch(engine, method, &params, cancel)?.data {
+            suggested.extend(review.changes);
+        }
+    }
+    Ok(ibis_engine::online::fixes(&suggested))
+}
+
 fn execute<R: BufRead, W: Write + Send, E: Write>(
     engine: &Engine,
     matches: &ArgMatches,
@@ -2557,6 +2616,7 @@ fn run_method<R: BufRead>(
                     params["journals"] = json!(args.get_flag("journals"));
                     params["capitals"] = json!(args.get_flag("protect-capitals"));
                     params["sort"] = json!(args.get_flag("sort"));
+                    params["set"] = json!(suggested_fixes(engine, &path, args, &cancel)?);
                 }
                 "replace" => {
                     params["find"] = json!(args.get_one::<String>("find").ok_or_else(|| needs("--find"))?);
@@ -2718,8 +2778,8 @@ fn run_method<R: BufRead>(
                 None,
             ));
         }
-        Method::Outline | Method::IndexPdfs => {
-            let (params, key) = match args.get_one::<String>("id") {
+        Method::Outline | Method::IndexPdfs | Method::Highlights => {
+            let (mut params, key) = match args.get_one::<String>("id") {
                 Some(id) => (
                     json!({"item":{"by":"id","value":explain(parse_json(id.as_bytes()), |_| cli("cli-id-help", &[]))?}}),
                     None,
@@ -2729,6 +2789,10 @@ fn run_method<R: BufRead>(
                     (json!({"item":{"by":"key","value":key}}), Some(key))
                 }
             };
+            if method == Method::Highlights {
+                params["style"] = json!(args.get_one::<String>("style"));
+                params["from"] = json!(args.get_one::<u32>("from"));
+            }
             let result = dispatch(engine, method, &params, &cancel).map_err(|error| match &key {
                 Some(key) => key_failure(engine, matches, key, error, libraries_open()),
                 None if error.code == ErrorCode::NotFound => Failure::explained(error, cli("cli-id-not-found", &[])),
@@ -2841,6 +2905,9 @@ fn run_method<R: BufRead>(
                 .transpose()
                 .map_err(|_| EngineError::because(ErrorCode::BadInput, ErrorReason::DocumentCitations))?;
             let mut params = json!({"destination": destination, "dialect": bib_dialect(args)});
+            if args.try_get_one::<bool>("ibis-entries").ok().flatten() == Some(&true) {
+                params["exporter"] = json!("ibis");
+            }
             if let Some(document) = document {
                 params["document"] = json!(document);
             } else {

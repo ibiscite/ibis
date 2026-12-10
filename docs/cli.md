@@ -370,6 +370,8 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--journals` | Give each journal the spelling the file uses most |
 | `--protect-capitals` | Put capitals a style would lowercase in braces, such as {DNA} |
 | `--sort` | Sort entries by key |
+| `--dois` | Tidy DOIs, and add ones Crossref finds by exact title and year (online) |
+| `--names` | Write authors' full given names where ORCID has them (online) |
 | `--yes` | Write the change without asking |
 
 **`ibis bib replace`**: Find and replace text in chosen fields
@@ -401,6 +403,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--to PATH` | Keep this .bib file, such as one in an Overleaf Git or Dropbox folder |
 | `--bibtex` | Write classic BibTeX for natbib and pdfLaTeX, whatever the project uses |
 | `--biblatex` | Write biblatex fields and Unicode for Biber, whatever the project uses |
+| `--ibis-entries` | Write Ibis's own entries even when Better BibTeX could write them |
 | `--yes` | Write the change without asking |
 
 **`ibis bib undo`**: Undo a write if the file is unchanged since
@@ -500,6 +503,15 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--pdf-page N` | Choose a physical PDF page when the words appear on several pages |
 | `--page LABEL` | The printed page to cite when the PDF does not give one |
 | `--style STYLE` | The CSL citation style (default: APA) |
+
+**`ibis highlights`**: Print the highlights and notes made on a reference in Zotero's reader
+
+| Option | Does |
+| --- | --- |
+| `KEY` | The citation key of the reference |
+| `--id ID_JSON` | The reference's id, as the JSON that ibis search --json prints |
+| `--style STYLE` | The CSL citation style (default: APA) |
+| `--from N` | Start at the Nth, as the last answer's next gave it |
 
 **`ibis page-image`**: One page of a PDF attachment `attachments` listed, drawn as a PNG in base64
 
@@ -990,6 +1002,11 @@ makes a source pack: `Sources.csv` lists each reference's Crossref result,
 link status, Wayback snapshot and their dates, and a missing access date is
 filled from the last check that found the link working.
 
+Zotero runs its own retraction check. Items it marks as retracted carry a
+`retracted` update in search results and a Retracted flag in the picker, with
+no online check, once Ibis has read Zotero while it was closed; a recent
+Crossref answer, which names the notice, takes its place.
+
 `check --online open-access` asks Unpaywall where a free copy is and says which version it
 is; check that its full text is the version you cite. `check --online identifiers`
 checks DOI format and ISBN check digits on this computer, and with Crossref
@@ -1167,6 +1184,16 @@ XeLaTeX or LuaLaTeX. `--bibtex` or `--biblatex` chooses. `ibis share` writes
 its `References.bib` by the same rule and takes the same two options. One export takes up to 100,000 references, within the 16 MiB
 bound on one result; past it, export a document’s keys or a smaller list.
 
+If you use Better BibTeX, entries of Zotero references come from Better
+BibTeX itself while Zotero runs, so they follow your Better BibTeX settings
+(fields to skip, journal abbreviations, postscripts and the rest), and the
+file's second line says so. Ibis asks Better BibTeX once per library and
+still sorts, keeps and writes the file. Without Better BibTeX, or if its
+answer lacks any key asked for, Ibis writes those entries itself. A kept
+file Better BibTeX wrote is not rewritten in Ibis's style while Zotero is
+closed: open Zotero, or pass `--ibis-entries` to write Ibis's own
+entries instead.
+
 ### Tidying a .bib file
 
 ```sh
@@ -1294,6 +1321,24 @@ Choosing one profile's personal library or group never opens another profile's.
 This choice stays on this computer and out of settings backups. The direct
 commands and `ibis call attachments|read|find|quote` use the app's libraries when none
 is named and do not need this choice.
+
+### Zotero highlights
+
+```sh
+ibis highlights vale2024lanterns --zotero
+ibis highlights vale2024lanterns --style chicago-author-date --from 100 --zotero
+```
+
+`highlights` prints the highlights, underlines, sticky notes and typed text
+you made on a Zotero reference's attachments in Zotero's reader, in reading
+order, 100 at a time. Each line has the page Zotero shows, the marked words
+with a citation at that page ready to paste (APA unless `--style` names
+another), and your comment. Images and drawings are left out. While Zotero
+runs, Ibis asks Zotero; while it is closed, it reads its private copy of
+Zotero's database. Highlights are read only when asked, never during search.
+In `--json`, `zotero_uri` opens the attachment in Zotero at the highlight, and
+`next` gives `--from` for the rest. AI apps get the same list from the
+`highlights` tool under the same per-library permission as attachment text.
 
 ### A pack of references
 

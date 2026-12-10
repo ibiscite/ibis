@@ -452,7 +452,8 @@ private struct HomeCitedView: View {
 
     var body: some View {
         Form {
-            HomeStatusRows(store: store, words: words, showsMessage: searching || !store.groups.isEmpty)
+            HomeStatusRows(store: store, words: words,
+                           showsMessage: searching || !store.groups.isEmpty || store.bibFile != nil)
             Section {
                 HStack {
                     NativeTextField(text: query, placeholder: PickerWords.text(.search), style: .search,
@@ -470,9 +471,29 @@ private struct HomeCitedView: View {
                 }
                 if let file = store.bibFile {
                     LabeledContent {
-                        Button(words.tidyFile, action: store.tidyLibrary).disabled(store.busy)
+                        HStack {
+                            Button(words.tidyFile, action: store.tidyLibrary)
+                            Button(words.checkLibrary, action: store.checkLibrary)
+                                .onAppear { store.didShowCheckLibrary?() }
+                        }
+                        .disabled(store.busy)
                     } label: {
                         Label(file.lastPathComponent, systemImage: "books.vertical")
+                    }
+                }
+            }
+            if let report = store.reports[.cited] {
+                Section {
+                    Text(report.message).textSelection(.enabled)
+                    ForEach(report.findings, id: \.self) { finding in
+                        if let url = finding.freeCopyURL {
+                            Link(finding.text, destination: url)
+                        } else {
+                            Text(finding.text).textSelection(.enabled)
+                        }
+                    }
+                    if let note = report.note {
+                        Text(note).macTextStyle(.caption).foregroundStyle(supportingInk)
                     }
                 }
             }
@@ -511,7 +532,8 @@ private struct HomeCitedView: View {
         }
         .formStyle(.grouped)
         .overlay {
-            if !searching, store.groups.isEmpty, !store.busy, let message = store.messages[.cited] {
+            if store.bibFile == nil, !searching, store.groups.isEmpty, !store.busy,
+               let message = store.messages[.cited] {
                 ContentUnavailableView(message, systemImage: "clock")
             }
         }
@@ -560,6 +582,14 @@ private struct HomeCitedView: View {
     }
 }
 
+extension HomeFinding {
+    var freeCopyURL: URL? {
+        guard kind == .freeCopy, let link, let url = URL(string: link),
+              ["https", "http"].contains(url.scheme?.lowercased()), url.host() != nil else { return nil }
+        return url
+    }
+}
+
 /// Share, from the toolbar: a pack of references or of the document.
 private struct HomeShareSheet: View {
     @ObservedObject var store: HomeStore
@@ -579,6 +609,10 @@ private struct HomeShareSheet: View {
                                 HomeShareButton(label: words.sharePack, url: URL(fileURLWithPath: path))
                                 Button(words.copyFile) { store.copyFile(path) }
                                 Button(words.revealFile) { store.reveal(path) }
+                            }
+                            if let link = report.link, let url = URL(string: link),
+                               url.scheme == "https", url.host == "zenodo.org" {
+                                Link(PickerWords.text(.zenodoOpenDraft), destination: url)
                             }
                         }
                         ForEach(report.files.indices, id: \.self) { Text(report.files[$0]).textSelection(.enabled) }
@@ -635,10 +669,11 @@ private struct HomeShareView: View {
                                  search: store.citationStyles)
         }
         .disabled(store.busy)
-        // What goes in: the reading list always, PDFs unless turned off, and
+        // What goes in: the reading list always, attachments unless turned off, and
         // the files a reference manager imports when asked for.
         Section {
-            Toggle(words.includePdfs, isOn: $store.includePDFs)
+            Toggle(PickerWords.text(.packNumbered), isOn: $store.numbered)
+            Toggle(words.includePdfs, isOn: $store.includeAttachments)
             Toggle(words.includeReferenceFiles, isOn: $store.includeReferenceFiles)
             if !store.packIsText {
                 Picker(words.packFormat, selection: $store.packFolder) {
@@ -649,6 +684,30 @@ private struct HomeShareView: View {
         } footer: {
             Text(store.packIsText ? words.copyHintText : words.copyHintFiles)
                 .foregroundStyle(.secondary)
+        }
+        .disabled(store.busy)
+        if let folders = store.model?.cloudFolders, !folders.isEmpty {
+            Section {
+                Menu(words.shareLink) {
+                    ForEach(folders, id: \.path) { folder in
+                        Button(folder.name) { store.shareLink(in: folder) }
+                    }
+                }
+                .disabled(store.packSource == nil || store.busy)
+            } footer: {
+                Text(words.shareLinkHelp).foregroundStyle(.secondary)
+            }
+        }
+        Section {
+            Toggle(words.includePdfs, isOn: $store.includeZenodoAttachments)
+                .accessibilityHint(PickerWords.text(.zenodoAttachmentHelp))
+            HStack {
+                Button(PickerWords.text(.uploadToZenodo)) { store.uploadToZenodo() }
+                    .disabled(store.packSource == nil)
+                Button(PickerWords.text(.settings)) { store.openZenodoSettings() }
+            }
+        } footer: {
+            Text(PickerWords.text(.zenodoAttachmentHelp)).foregroundStyle(.secondary)
         }
         .disabled(store.busy)
     }
@@ -780,13 +839,11 @@ private struct HomeShareButton: NSViewRepresentable {
 
     @MainActor final class Coordinator: NSObject {
         var url: URL?
-        private var picker: NSSharingServicePicker?
+        private let picker = FileSharingPicker()
 
         @objc func show(_ sender: NSButton) {
             guard let url else { return }
-            let picker = NSSharingServicePicker(items: [url])
-            self.picker = picker
-            picker.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+            picker.show(url, relativeTo: sender.bounds, of: sender)
         }
     }
 }

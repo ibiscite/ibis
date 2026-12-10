@@ -39,12 +39,24 @@ Work in [GUIDE.md](GUIDE.md). Numbers link to the original scope and evidence.
 
 ## Pending
 
+- [ ] Mac: Check Library button in Home (engine job `check-library`, fixes shown in Review Changes) and Find Free Copy opening its link.
+- [ ] Open any identifier (`ibis open`: free copy, library, its page, libraries nearby) with a library link that is guessed from Zotero or a university email and confirmed once. An engine draft exists and is not merged.
+- [ ] Web citing with an archive snapshot and proof link; law and medicine sources (new services need Settings switches).
+
 Architecture moves from the December 2026 audit, not started.
 
 - [ ] Push picker changes to shells instead of polling: the Zotero highlight is polled every 100 ms on Mac and Windows.
 - [ ] One write result for project and Zotero writes, like the picker's delivery receipt. Word's part goes with the Word work.
 - [ ] One page anchor type for the two page vocabularies (`page_label`/`page_index` in annotations, `pdf_page`/`cite_page` in reading), an Obsidian source adapter and a whole-library read ([0056](docs/decisions/0056-open-layer-for-research-material.md)).
 - [ ] Strip symbols from release binaries (`strip = "symbols"` in both workspaces): the Linux command-line program drops from 63 to 51 MB at no build cost.
+
+Zotero integrations, not started.
+
+- [ ] Zotero: a Highlights list in each reference's menu in the Mac picker, using the engine's `highlights` method.
+- [ ] Zotero: cite what is selected in Zotero's window, through Better BibTeX's `item.citationkey("selected")`, as an engine method, CLI command and AI-app tool.
+- [ ] Zotero: make a Zotero collection from a manuscript's citations with Zotero 10's write API, additive only, with a before and after diff and Undo.
+- [ ] Zotero: a Wikipedia `{{cite Q}}` citation from a Wikidata QID in a reference's Extra field.
+- [ ] Zotero 10, on a real library: closed reads with the separate full-text database, the PDF chosen when an item has several, EPUB and snapshot open links, base-folder links while Zotero is closed, and recently read ranking after opening a PDF.
 
 Mac work left from the December 2026 test pass.
 
