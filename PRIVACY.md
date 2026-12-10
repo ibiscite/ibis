@@ -210,7 +210,10 @@ here or by agreeing to lookups in the picker, also switches on the lookup
 services (Crossref, PubMed, arXiv, Open Library and OpenAlex); Wayback, link
 checks, Unpaywall and ORCID stay off until you switch each on. A
 library or manuscript check extracts the identifiers or links locally and
-sends them individually. Services see your IP address, the request URL, and a
+sends them individually. If your system names an HTTPS proxy (the
+`HTTPS_PROXY` environment, Windows Internet Options or macOS System
+Settings), requests go through it, and it sees the host of each. Ibis checks
+certificates against the system's own. Services see your IP address, the request URL, and a
 generic Ibis User-Agent. The requests carry no cookies, referrer, file path,
 document text, or library file, and no email address except to Unpaywall,
 which needs one and is off until you enter it. An explicitly submitted title
