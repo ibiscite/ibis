@@ -73,6 +73,13 @@ struct PickerView: View {
         .onChange(of: store.showsFooter) { _, shown in
             if !shown { store.closeFormatMenu() }
         }
+        .onChange(of: store.citationDetailsOpen) { _, open in
+            guard !open else { return }
+            // The departing SwiftUI shelf can clear the AppKit responder set during Escape.
+            DispatchQueue.main.async {
+                if !store.citationDetailsOpen, focusedControl == nil { store.restoreSearchFocus() }
+            }
+        }
         .onAppear { store.panel?.keyboardFocus = $focusedControl }
         .onDisappear { store.panel?.keyboardFocus = nil }
         .task(id: store.waitsForHighlight) { @MainActor in
