@@ -10,6 +10,8 @@
             <NavigationViewItemHeader x:Name="DocumentsHeader" />
             <NavigationViewItem x:Name="DocumentItem" Icon="Document" Visibility="Collapsed" />
             <NavigationViewItem x:Name="ChooseItem" Icon="Add" SelectsOnInvoked="False" IsEnabled="False" />
+            <NavigationViewItemHeader x:Name="LibraryHeader" />
+            <NavigationViewItem x:Name="CitedItem" Icon="Clock" IsEnabled="False" />
         </NavigationView.MenuItems>
         <Grid Padding="24,16,24,24" RowSpacing="12">
             <Grid.RowDefinitions>
@@ -24,6 +26,17 @@
                     <AppBarButton x:Name="HomeCheckDocument" Icon="Find" Click="CheckDocumentClicked" />
                     <AppBarButton x:Name="OpenDocumentButton" Icon="OpenFile" Click="OpenDocumentClicked" />
                 </CommandBar>
+            </StackPanel>
+            <StackPanel x:Name="CitedHeader" Spacing="8" Visibility="Collapsed">
+                <TextBlock x:Name="CitedTitle" Style="{ThemeResource TitleTextBlockStyle}" TextWrapping="Wrap"
+                           AutomationProperties.HeadingLevel="Level1" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <ComboBox x:Name="CitedHistory" SelectionChanged="CitedHistoryChanged">
+                        <ComboBoxItem x:Name="CitedAll" />
+                        <ComboBoxItem x:Name="CitedSinceOpening" />
+                    </ComboBox>
+                    <Button x:Name="CitedRefresh" VerticalAlignment="Bottom" Click="CitedRefreshClicked" />
+                </StackPanel>
             </StackPanel>
             <StackPanel Grid.Row="1" Spacing="8">
                 <InfoBar x:Name="Problem" Severity="Error" AutomationProperties.LiveSetting="Polite">
@@ -80,6 +93,28 @@
                     </DataTemplate>
                 </ListView.ItemTemplate>
             </ListView>
+            <Grid x:Name="CitedContent" Grid.Row="2" Visibility="Collapsed">
+                <ListView x:Name="CitedList" SelectionMode="None">
+                    <ListView.GroupStyle>
+                        <GroupStyle>
+                            <GroupStyle.HeaderTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Title}" Style="{ThemeResource BodyStrongTextBlockStyle}"
+                                               TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" />
+                                </DataTemplate>
+                            </GroupStyle.HeaderTemplate>
+                        </GroupStyle>
+                    </ListView.GroupStyle>
+                    <ListView.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding Title}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+                <TextBlock x:Name="CitedMessage" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           TextAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </Grid>
         </Grid>
     </NavigationView>
 </Window>
