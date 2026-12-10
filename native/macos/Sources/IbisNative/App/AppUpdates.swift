@@ -164,6 +164,23 @@ final class StagedUpdate {
     }
 }
 
+/// Stable or Nightly. A build's feed address names its own channel, which is the
+/// default until the person picks the other in Settings.
+enum UpdateChannel {
+    static let key = "updateChannel"
+    static let all = ["stable", "nightly"]
+
+    static func built(_ feed: String) -> String { feed.contains("/stable/") ? "stable" : "nightly" }
+
+    static func chosen(stored: String?, feed: String) -> String {
+        stored.flatMap { all.contains($0) ? $0 : nil } ?? built(feed)
+    }
+
+    static func feed(_ feed: String, for channel: String) -> String {
+        feed.replacingOccurrences(of: "/\(built(feed))/", with: "/\(channel)/")
+    }
+}
+
 /// What the updater is doing, told in the engine's Updates status words, with the
 /// one thing a person can do about it. Sparkle feeds it; it holds no Sparkle type,
 /// so every build tests it.
@@ -191,6 +208,10 @@ final class UpdateStatus: ObservableObject {
     @Published var automatic: Bool {
         didSet { if automatic != oldValue { setAutomatic(automatic) } }
     }
+    /// The release channel the updater follows: `stable` or `nightly`.
+    @Published var channel: String {
+        didSet { if channel != oldValue { setChannel(channel) } }
+    }
     /// Menus that show the updater rebuild when it changes.
     var changed: () -> Void = {}
 
@@ -199,13 +220,17 @@ final class UpdateStatus: ObservableObject {
     private let restart: () -> Bool
     private let canRestart: () -> Bool
     private let setAutomatic: (Bool) -> Void
+    private let setChannel: (String) -> Void
 
     /// `check` starts a check and says whether one started; `install` accepts a found
     /// update; `restart` applies a staged one when no citation is in progress.
     init(phase: Phase, automatic: Bool, check: @escaping () -> Bool, install: @escaping () -> Void,
-         restart: @escaping () -> Bool, canRestart: @escaping () -> Bool, setAutomatic: @escaping (Bool) -> Void) {
+         restart: @escaping () -> Bool, canRestart: @escaping () -> Bool, setAutomatic: @escaping (Bool) -> Void,
+         channel: String = "stable", setChannel: @escaping (String) -> Void = { _ in }) {
         self.phase = phase
         self.automatic = automatic
+        self.channel = channel
+        self.setChannel = setChannel
         self.check = check
         self.install = install
         self.restart = restart

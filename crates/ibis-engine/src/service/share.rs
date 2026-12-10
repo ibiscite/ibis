@@ -33,14 +33,14 @@ const SET_FILE: &str = "References.json";
 const CSV_FILE: &str = "References.csv";
 const SOURCES_FILE: &str = "Sources.csv";
 const RIS_OMISSION: &str = "Not included in RIS.";
-/// The folder the PDFs go in.
-pub const PDF_FOLDER: &str = "PDFs";
+/// The folder the attached files go in.
+pub const PDF_FOLDER: &str = "Attachments";
 /// The most bytes one pack holds, well within what any zip reader opens
 /// without the 64-bit extensions.
 pub const MAX_PACK_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 /// The most files one pack holds.
 pub const MAX_PACK_FILES: usize = 10_000;
-/// A PDF's name before `.pdf`, in bytes: short enough for every system.
+/// A file's name before its extension, in bytes: short enough for every system.
 const MAX_NAME_BYTES: usize = 120;
 
 /// What a pack holds, or would hold.
@@ -105,6 +105,10 @@ pub(super) struct PackPdf {
     pub(super) path: PathBuf,
     pub(super) key: String,
     stamp: PdfStamp,
+    /// The file's own extension, cleaned.
+    extension: String,
+    /// The library calls it a PDF, so it must open as one.
+    pdf: bool,
 }
 
 impl Engine {
@@ -134,7 +138,7 @@ impl Engine {
             &ItemSelector::Id(item.clone()),
         )?;
         Ok(self
-            .pdfs(&state, &[(0, pick.clone())], cancel)?
+            .pdfs(&state, &[(0, pick.clone())], false, cancel)?
             .into_iter()
             .flatten()
             .collect())
@@ -310,22 +314,17 @@ impl Engine {
                 None => not_in_csv.push(picks[at].0),
             }
         }
-        let mut pdf_files = Vec::new();
-        let mut without_pdf = Vec::new();
-        if request.pdfs {
-            let found = self.pdfs(&state, &picks, cancel)?;
-            let mut taken = HashSet::new();
-            for ((index, _), (pdfs, fields)) in picks.iter().zip(found.into_iter().zip(&fields)) {
-                if pdfs.is_empty() {
-                    without_pdf.push(*index);
-                }
-                let stem = pdf_stem(fields);
-                for pdf in pdfs {
-                    let name = unique(&stem, &mut taken);
-                    pdf_files.push((format!("{PDF_FOLDER}/{name}"), Content::Pdf(pdf)));
-                }
-            }
-        }
+        let found = if request.pdfs {
+            self.pdfs(&state, &picks, true, cancel)?
+        } else {
+            Vec::new()
+        };
+        let without_pdf: Vec<usize> = found
+            .iter()
+            .zip(&picks)
+            .filter(|(files, _)| files.is_empty())
+            .map(|(_, (index, _))| *index)
+            .collect();
         let data = request.reference_files;
         let (bibtex, not_in_ris, not_in_csv) = if data {
             (bibtex, not_in_ris, not_in_csv)
@@ -335,9 +334,10 @@ impl Engine {
         let has = Holds {
             bibtex: bibtex.is_some(),
             ris: data && !ris.is_empty(),
-            pdfs: !pdf_files.is_empty(),
+            pdfs: found.iter().any(|files| !files.is_empty()),
         };
-        let list = reading_list(&listed, &fields, has, &not_in_ris)?;
+        let list = reading_list(&listed, &fields, has, &not_in_ris, request.numbered)?;
+        let pdf_files = attachment_names(found, &fields, request.numbered.then_some(list.items.as_slice()));
         let mut files = vec![
             (READING_LIST.to_owned(), Content::Bytes(list.html.into_bytes())),
             (MARKDOWN_LIST.to_owned(), Content::Bytes(list.markdown.into_bytes())),
@@ -411,11 +411,13 @@ impl Engine {
 
     /// For each pick, where its PDFs are and their sizes: only files its
     /// library keeps inside its folder or Zotero's storage, that open as
-    /// local PDFs. A library file is read once for all its picks.
+    /// local PDFs. With `any`, its attached files of every type. A library
+    /// file is read once for all its picks.
     fn pdfs(
         &self,
         state: &State,
         picks: &[(usize, SnapshotObject)],
+        any: bool,
         cancel: &Cancellation,
     ) -> Result<Vec<Vec<PackPdf>>, EngineError> {
         let cancelled: Arc<dyn Fn() -> bool + Send + Sync> = {
@@ -423,7 +425,7 @@ impl Engine {
             Arc::new(move || cancel.is_cancelled())
         };
         let outside = self.outside_library();
-        let mut found: Vec<Vec<(String, PathBuf)>> = vec![Vec::new(); picks.len()];
+        let mut found: Vec<Vec<(String, PathBuf, bool)>> = vec![Vec::new(); picks.len()];
         let mut by_file: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
         for (at, (_, pick)) in picks.iter().enumerate() {
             cancel.check()?;
@@ -435,11 +437,12 @@ impl Engine {
                     let mut zotero = ibis_sources::zotero_source::LocalZotero::on_port(*port);
                     for attachment in self.listed(state, &owner, pick).unwrap_or_default() {
                         cancel.check()?;
-                        if attachment.is_pdf()
+                        if (any || attachment.is_pdf())
                             && !attachment.link_only
                             && let Ok(Some(path)) = reading.file(&mut zotero, pick.object.id(), &attachment, outside)
                         {
-                            found[at].push((attachment.key, path));
+                            let pdf = attachment.is_pdf();
+                            found[at].push((attachment.key, path, pdf));
                         }
                     }
                 }
@@ -459,17 +462,20 @@ impl Engine {
                     failure => sources::source_error(failure),
                 })?;
             for (&at, attachments) in members.iter().zip(located) {
-                let pdf_keys: Vec<String> = self
+                let kept: Vec<(String, bool)> = self
                     .listed(state, &Owner::Snapshot, &picks[at].1)?
                     .into_iter()
-                    .filter(|attachment| attachment.is_pdf() && !attachment.link_only)
-                    .map(|attachment| attachment.key)
+                    .filter(|attachment| (any || attachment.is_pdf()) && !attachment.link_only)
+                    .map(|attachment| {
+                        let pdf = attachment.is_pdf();
+                        (attachment.key, pdf)
+                    })
                     .collect();
                 for (key, file) in attachments {
-                    if pdf_keys.contains(&key)
+                    if let Some(&(_, pdf)) = kept.iter().find(|(kept, _)| *kept == key)
                         && let Ok(Some(path)) = file
                     {
-                        found[at].push((key, path));
+                        found[at].push((key, path, pdf));
                     }
                 }
             }
@@ -477,16 +483,24 @@ impl Engine {
         let mut sized = Vec::with_capacity(found.len());
         for paths in found {
             let mut pdfs: Vec<PackPdf> = Vec::new();
-            for (key, path) in paths {
+            for (key, path, pdf) in paths {
                 cancel.check()?;
                 if pdfs.iter().any(|pdf| pdf.path == path) {
                     continue;
                 }
-                if let Ok(pdf) = LocalPdf::open(&path, cancelled.clone()) {
+                let opened = if pdf {
+                    LocalPdf::open(&path, cancelled.clone())
+                } else {
+                    LocalPdf::open_any(&path, cancelled.clone())
+                };
+                if let Ok(file) = opened {
+                    let extension = extension(&path);
                     pdfs.push(PackPdf {
                         path,
                         key,
-                        stamp: pdf.stamp(),
+                        stamp: file.stamp(),
+                        extension,
+                        pdf,
                     });
                 }
             }
@@ -659,6 +673,7 @@ fn reading_list(
     fields: &[CitableFields],
     has: Holds,
     not_in_ris: &[usize],
+    numbered: bool,
 ) -> Result<ReadingList, EngineError> {
     let mut order: Vec<usize> = Vec::new();
     let mut entries: BTreeMap<usize, Vec<&DisplayRun>> = BTreeMap::new();
@@ -699,7 +714,8 @@ fn reading_list(
     markdown_text(&mut markdown, &title);
     markdown.push_str("\n\n");
     let mut plain = String::new();
-    for (item, runs) in order.iter().map(|item| (item, &entries[item])) {
+    let width = order.len().to_string().len().max(2);
+    for (place, (item, runs)) in order.iter().map(|item| (item, &entries[item])).enumerate() {
         let mut entry = String::new();
         let mut text = String::new();
         for run in runs {
@@ -728,8 +744,19 @@ fn reading_list(
         if !plain.is_empty() {
             plain.push('\n');
         }
+        let number = numbered.then(|| format!("{:0width$}", place + 1));
+        if let Some(number) = &number {
+            plain.push_str(number);
+            plain.push(' ');
+        }
         plain.push_str(body);
-        markdown.push_str("- ");
+        match &number {
+            Some(number) => {
+                markdown.push_str(number);
+                markdown.push_str(". ");
+            }
+            None => markdown.push_str("- "),
+        }
         markdown_text(&mut markdown, body);
         if let (Some(link), Some(address)) = (link, address.as_deref()) {
             if !body.is_empty() {
@@ -961,15 +988,57 @@ fn windows_device(name: &str) -> bool {
         })
 }
 
-/// `stem.pdf`, or `stem (2).pdf` and on when a name already in the pack is
+/// Each pick's files under [`PDF_FOLDER`], named for their reference. With
+/// `numbered`, the reading list's order, each name starts with its
+/// reference's number there, and references the list leaves out follow.
+fn attachment_names(
+    found: Vec<Vec<PackPdf>>,
+    fields: &[CitableFields],
+    numbered: Option<&[usize]>,
+) -> Vec<(String, Content)> {
+    let mut order: Vec<usize> = numbered.map(<[usize]>::to_vec).unwrap_or_default();
+    let rest: Vec<usize> = (0..found.len()).filter(|at| !order.contains(at)).collect();
+    order.extend(rest);
+    let width = order.len().to_string().len().max(2);
+    let mut found: Vec<Option<Vec<PackPdf>>> = found.into_iter().map(Some).collect();
+    let mut taken = HashSet::new();
+    let mut named = Vec::new();
+    for (place, &at) in order.iter().enumerate() {
+        let Some(files) = found.get_mut(at).and_then(Option::take) else {
+            continue;
+        };
+        let stem = pdf_stem(&fields[at]);
+        let stem = match numbered {
+            Some(_) => format!("{:0width$} {stem}", place + 1),
+            None => stem,
+        };
+        for file in files {
+            let name = unique(&stem, &file.extension, &mut taken);
+            named.push((format!("{PDF_FOLDER}/{name}"), Content::Pdf(file)));
+        }
+    }
+    named
+}
+
+/// The file's extension, lowercase, if it is a short plain one; else none.
+fn extension(path: &Path) -> String {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .filter(|extension| (1..=8).contains(&extension.len()) && extension.chars().all(|c| c.is_ascii_alphanumeric()))
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default()
+}
+
+/// `stem.ext`, or `stem (2).ext` and on when a name already in the pack is
 /// the same to a system that ignores case or composition.
-fn unique(stem: &str, taken: &mut HashSet<String>) -> String {
+fn unique(stem: &str, extension: &str, taken: &mut HashSet<String>) -> String {
+    let dot = if extension.is_empty() { "" } else { "." };
     let mut number = 1;
     loop {
         let name = if number == 1 {
-            format!("{stem}.pdf")
+            format!("{stem}{dot}{extension}")
         } else {
-            format!("{stem} ({number}).pdf")
+            format!("{stem} ({number}){dot}{extension}")
         };
         if taken.insert(name.chars().flat_map(char::to_uppercase).nfc().collect()) {
             return name;
@@ -1046,12 +1115,20 @@ fn destination_error(destination: &Path, failure: &std::io::Error) -> EngineErro
     written(failure)
 }
 
-/// Copy a planned PDF, refused if it is no longer the file the plan opened.
-fn copy_pdf(path: &Path, stamp: PdfStamp, out: &mut impl Write, cancel: &Cancellation) -> Result<(), EngineError> {
+/// Copy a planned file, refused if it is no longer the file the plan opened.
+fn copy_pdf(planned: &PackPdf, out: &mut impl Write, cancel: &Cancellation) -> Result<(), EngineError> {
     let changed = || error(ErrorCode::SourceUnavailable);
-    let cancelled = cancel.clone();
-    let pdf = LocalPdf::open(path, Arc::new(move || cancelled.is_cancelled())).map_err(|_| changed())?;
-    if pdf.stamp() != stamp {
+    let cancelled: Arc<dyn Fn() -> bool + Send + Sync> = {
+        let cancel = cancel.clone();
+        Arc::new(move || cancel.is_cancelled())
+    };
+    let pdf = if planned.pdf {
+        LocalPdf::open(&planned.path, cancelled)
+    } else {
+        LocalPdf::open_any(&planned.path, cancelled)
+    }
+    .map_err(|_| changed())?;
+    if pdf.stamp() != planned.stamp {
         return Err(changed());
     }
     pdf.copy_to(out).map_err(|_| changed())?;
@@ -1113,7 +1190,7 @@ fn write_folder(destination: &Path, files: &[(String, Content)], cancel: &Cancel
 fn write_content(content: &Content, out: &mut impl Write, cancel: &Cancellation) -> Result<(), EngineError> {
     match content {
         Content::Bytes(bytes) => out.write_all(bytes).map_err(|failure| written(&failure)),
-        Content::Pdf(pdf) => copy_pdf(&pdf.path, pdf.stamp, out, cancel),
+        Content::Pdf(pdf) => copy_pdf(pdf, out, cancel),
     }
 }
 
@@ -1165,10 +1242,23 @@ mod tests {
         assert!(long.len() <= MAX_NAME_BYTES && long.chars().all(|c| c == 'é'));
         let mut taken = HashSet::new();
         // Composed and decomposed, upper and lower case are one name on macOS and Windows.
-        assert_eq!(unique("Café", &mut taken), "Café.pdf");
-        assert_eq!(unique("cafe\u{301}", &mut taken), "cafe\u{301} (2).pdf");
-        assert_eq!(unique("CAFÉ", &mut taken), "CAFÉ (3).pdf");
-        assert_eq!(unique("Σ", &mut taken), "Σ.pdf");
-        assert_eq!(unique("ς", &mut taken), "ς (2).pdf");
+        assert_eq!(unique("Café", "pdf", &mut taken), "Café.pdf");
+        assert_eq!(unique("cafe\u{301}", "pdf", &mut taken), "cafe\u{301} (2).pdf");
+        assert_eq!(unique("CAFÉ", "pdf", &mut taken), "CAFÉ (3).pdf");
+        assert_eq!(unique("Σ", "pdf", &mut taken), "Σ.pdf");
+        assert_eq!(unique("ς", "pdf", &mut taken), "ς (2).pdf");
+        // Another type keeps its own extension, and one without stays bare.
+        assert_eq!(unique("Café", "epub", &mut taken), "Café.epub");
+        assert_eq!(unique("Café", "", &mut taken), "Café");
+        assert_eq!(unique("Café", "", &mut taken), "Café (2)");
+    }
+
+    #[test]
+    fn an_attached_files_extension_is_kept_only_when_plain() {
+        assert_eq!(extension(Path::new("/invented/Notes.DOCX")), "docx");
+        assert_eq!(extension(Path::new("/invented/data.tar.gz")), "gz");
+        assert_eq!(extension(Path::new("/invented/README")), "");
+        assert_eq!(extension(Path::new("/invented/x.\u{202e}fdp")), "");
+        assert_eq!(extension(Path::new("/invented/x.averyverylongone")), "");
     }
 }

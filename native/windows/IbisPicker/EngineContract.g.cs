@@ -1738,6 +1738,7 @@ public sealed partial record HomeWorkShare(
     [property: JsonPropertyName("source"), JsonRequired] HomePackSource Source,
     [property: JsonPropertyName("destination")] string? Destination = null,
     [property: JsonPropertyName("folder")] bool? Folder = null,
+    [property: JsonPropertyName("numbered")] bool? Numbered = null,
     [property: JsonPropertyName("reference_files")] bool? ReferenceFiles = null,
     [property: JsonPropertyName("style")] string? Style = null) : HomeWork;
 public sealed partial record HomeWorkArchiveLink(
@@ -2512,6 +2513,10 @@ internal sealed class PickerEnterActionConverter : JsonConverter<PickerEnterActi
         writer.WriteStringValue(Wire(value));
 }
 
+public sealed partial record PickerEnterPage(
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("locator"), JsonRequired] Locator Locator);
+
 public sealed partial record PickerEntry(
     [property: JsonPropertyName("added"), JsonRequired] bool Added,
     [property: JsonPropertyName("details"), JsonRequired] PickerDetails Details,
@@ -2677,6 +2682,7 @@ public sealed partial record PickerHistoryDocument(
 [JsonDerivedType(typeof(PickerIntentHighlight), "highlight")]
 [JsonDerivedType(typeof(PickerIntentMove), "move")]
 [JsonDerivedType(typeof(PickerIntentPreview), "preview")]
+[JsonDerivedType(typeof(PickerIntentEnter), "enter")]
 [JsonDerivedType(typeof(PickerIntentAdd), "add")]
 [JsonDerivedType(typeof(PickerIntentReopenLast), "reopen-last")]
 [JsonDerivedType(typeof(PickerIntentRowAction), "row-action")]
@@ -2723,6 +2729,11 @@ public sealed partial record PickerIntentHighlight(
 public sealed partial record PickerIntentMove(
     [property: JsonPropertyName("step"), JsonRequired] long Step) : PickerIntent;
 public sealed partial record PickerIntentPreview : PickerIntent;
+public sealed partial record PickerIntentEnter(
+    [property: JsonPropertyName("run_action"), JsonRequired] bool RunAction,
+    [property: JsonPropertyName("clicked")] ItemRef? Clicked = null,
+    [property: JsonPropertyName("page")] PickerEnterPage? Page = null,
+    [property: JsonPropertyName("seen")] ItemRef? Seen = null) : PickerIntent;
 public sealed partial record PickerIntentAdd : PickerIntent;
 public sealed partial record PickerIntentReopenLast : PickerIntent;
 public sealed partial record PickerIntentRowAction(
@@ -3512,6 +3523,7 @@ public sealed partial record PickerState(
     [property: JsonPropertyName("can_undo"), JsonRequired] bool CanUndo,
     [property: JsonPropertyName("citation"), JsonRequired] PickerEntry[] Citation,
     [property: JsonPropertyName("citation_decided"), JsonRequired] bool CitationDecided,
+    [property: JsonPropertyName("deliver"), JsonRequired] bool Deliver,
     [property: JsonPropertyName("format_held"), JsonRequired] bool FormatHeld,
     [property: JsonPropertyName("forms"), JsonRequired] CitationForm[] Forms,
     [property: JsonPropertyName("keep_order"), JsonRequired] bool KeepOrder,
@@ -4521,7 +4533,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("zotero_selection")] SettingsZoteroSelection? ZoteroSelection = null);
 
 [JsonConverter(typeof(SettingsRowIdConverter))]
-public enum SettingsRowId { Shortcut, GeneralShortcut, ShortcutSettings, AboutUpdates, AboutDiagnostics, ReloadLibrary, LibraryDetails, ImportPreflight, ZoteroProfile, DefaultFormat, AppFormats, CitationLocale, DoubleClickSends, CommandsInSearch, ShowItemType, PickerSize, RememberSearch, SearchIcon, PickerPlacement, ShortcutPortal, AiPermission, OnlinePermission, EditorPermission, ResetPickerKeys, ImportSettings, ExportSettings, CopyDiagnostics, AboutVersion, AboutLicence, OpenSourceLicences, AboutLinks, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, SearchLibrary, Accent, InterfaceLanguage, BibliographyFormat, PinnedStyles, CustomStyles, Projects, RecentCitations, LearnSearch, ClearHistory, ClearSearchHistory, ScreenAccess, PauseAi, InstallCli, ConnectionWord, ConnectionLibreOffice, ConnectionEditors, ConnectionAi, ConnectionOnline, ConnectionDoi, ConnectionRetractions, ConnectionLinks, OnlineServices, UnpaywallEmail, PreviewPanel, SmallSurprises, MonochromeMenuBar, ShowTips, ShowCopyReceipt, ShowCopiedText, SettingsFile, ResetSettings, OpenPicker, WordPane, TryPractice, EditorEndpoint, ShowShortcutCard, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
+public enum SettingsRowId { Shortcut, GeneralShortcut, ShortcutSettings, AboutUpdates, AboutDiagnostics, ReloadLibrary, LibraryDetails, ImportPreflight, ZoteroProfile, DefaultFormat, AppFormats, CitationLocale, DoubleClickSends, CommandsInSearch, ShowItemType, PickerSize, RememberSearch, SearchIcon, PickerPlacement, ShortcutPortal, AiPermission, OnlinePermission, EditorPermission, ResetPickerKeys, ImportSettings, ExportSettings, CopyDiagnostics, AboutVersion, AboutLicence, OpenSourceLicences, AboutLinks, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, UpdateChannel, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, SearchLibrary, Accent, InterfaceLanguage, BibliographyFormat, PinnedStyles, CustomStyles, Projects, RecentCitations, LearnSearch, ClearHistory, ClearSearchHistory, ScreenAccess, PauseAi, InstallCli, ConnectionWord, ConnectionLibreOffice, ConnectionEditors, ConnectionAi, ConnectionOnline, ConnectionDoi, ConnectionRetractions, ConnectionLinks, OnlineServices, UnpaywallEmail, PreviewPanel, SmallSurprises, MonochromeMenuBar, ShowTips, ShowCopyReceipt, ShowCopiedText, SettingsFile, ResetSettings, OpenPicker, WordPane, TryPractice, EditorEndpoint, ShowShortcutCard, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
 
 internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
 {
@@ -4568,6 +4580,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         "ai-apps" => SettingsRowId.AiApps,
         "updates" => SettingsRowId.Updates,
         "automatic-updates" => SettingsRowId.AutomaticUpdates,
+        "update-channel" => SettingsRowId.UpdateChannel,
         "appearance" => SettingsRowId.Appearance,
         "density" => SettingsRowId.Density,
         "text-size" => SettingsRowId.TextSize,
@@ -4681,6 +4694,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         SettingsRowId.AiApps => "ai-apps",
         SettingsRowId.Updates => "updates",
         SettingsRowId.AutomaticUpdates => "automatic-updates",
+        SettingsRowId.UpdateChannel => "update-channel",
         SettingsRowId.Appearance => "appearance",
         SettingsRowId.Density => "density",
         SettingsRowId.TextSize => "text-size",

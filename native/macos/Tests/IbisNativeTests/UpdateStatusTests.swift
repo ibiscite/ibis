@@ -182,10 +182,33 @@ final class UpdateStatusTests: XCTestCase {
         XCTAssertEqual(installs, 1, "a requested restart applies within a second of the citation ending")
     }
 
+    func testEachBuildFollowsItsOwnChannelUntilThePersonPicksTheOther() {
+        let nightly = "https://ibiscite.org/updates/nightly/appcast-arm64.xml"
+        let stable = "https://ibiscite.org/updates/stable/appcast-arm64.xml"
+        XCTAssertEqual(UpdateChannel.chosen(stored: nil, feed: nightly), "nightly")
+        XCTAssertEqual(UpdateChannel.chosen(stored: nil, feed: stable), "stable")
+        XCTAssertEqual(UpdateChannel.chosen(stored: "beta", feed: stable), "stable")
+        XCTAssertEqual(UpdateChannel.chosen(stored: "nightly", feed: stable), "nightly")
+        XCTAssertEqual(UpdateChannel.feed(nightly, for: "stable"), stable)
+        XCTAssertEqual(UpdateChannel.feed(stable, for: "nightly"), nightly)
+        XCTAssertEqual(UpdateChannel.feed(stable, for: "stable"), stable)
+    }
+
+    @MainActor
+    func testChoosingAChannelTellsTheUpdaterOnce() {
+        var chosen: [String] = []
+        let status = UpdateStatus(phase: .idle(lastChecked: nil), automatic: true, check: { true }, install: {},
+                                  restart: { true }, canRestart: { true }, setAutomatic: { _ in },
+                                  channel: "stable", setChannel: { chosen.append($0) })
+        status.channel = "stable"
+        status.channel = "nightly"
+        XCTAssertEqual(chosen, ["nightly"])
+    }
+
     @MainActor
     func testUpdatesRowsShowOnlyInBuildsWithAnUpdater() {
         let rows = SettingsDeclaration.pages.flatMap(\.groups).flatMap(\.rows).filter { $0.capability.rawValue == "updates" }
-        XCTAssertEqual(Set(rows.map(\.id)), [.updates, .automaticUpdates])
+        XCTAssertEqual(Set(rows.map(\.id)), [.updates, .automaticUpdates, .updateChannel])
         let check = SettingsHit(page: .general, row: .updates)
         XCTAssertEqual(SettingsMatch(check, capabilities: SettingsCapabilities(updates: true))?.row.id, .updates)
         XCTAssertFalse(rows.contains(where: SettingsCapabilities().supports))

@@ -943,7 +943,8 @@ struct Picker {
     online_result: RefCell<Option<String>>,
     reviewing_addition: Cell<bool>,
     accept_row_input: Cell<bool>,
-    citation_decided: Cell<bool>,
+    /// The last reply's answer to Return: deliver its citation now.
+    deliver: Cell<bool>,
     closed: Cell<bool>,
     /// The row the engine last highlighted.
     highlighted: RefCell<Option<ItemRef>>,
@@ -1292,7 +1293,7 @@ impl Picker {
             online_result: RefCell::new(None),
             reviewing_addition: Cell::new(false),
             accept_row_input: Cell::new(false),
-            citation_decided: Cell::new(false),
+            deliver: Cell::new(false),
             closed: Cell::new(false),
             highlighted: RefCell::default(),
             row_actions: RefCell::default(),
@@ -2244,12 +2245,15 @@ impl Picker {
                         }
                         continue;
                     }
-                    if !seen_now && !self.citation_decided.get() {
-                        self.announce_status();
-                        continue;
-                    }
-                    // Return delivers the highlighted row once its citation is formatted.
-                    if self.preview_pending.get() && !previewed {
+                    // The engine formats the citation and decides whether Return delivers it:
+                    // a decided citation, or one that cites the highlight shown at Return.
+                    if !previewed {
+                        let enter = PickerIntent::Enter {
+                            seen: seen.clone(),
+                            clicked: seen.clone().filter(|_| activated_row),
+                            page: None,
+                            run_action: false,
+                        };
                         self.pending.borrow_mut().push_front(Input::Submit {
                             seen,
                             activated_row,
@@ -2257,8 +2261,12 @@ impl Picker {
                             shown,
                             previewed: true,
                         });
-                        self.request(Turn::Edit(PickerIntent::Preview), stream);
+                        self.request(Turn::Edit(enter), stream);
                         return;
+                    }
+                    if !self.deliver.get() {
+                        self.announce_status();
+                        continue;
                     }
                     let Some(ticket) = self.ticket.take() else {
                         self.announce_status();
@@ -2868,7 +2876,7 @@ impl Picker {
         }
         self.start_over
             .set_enabled(action(&state.screen, PickerActionId::StartOver).is_some_and(|action| action.enabled));
-        self.citation_decided.set(state.citation_decided);
+        self.deliver.set(state.deliver);
         self.row_actions.replace(state.screen.actions.clone());
         self.row_menus.replace(std::mem::take(&mut state.screen.row_menus));
         if let Some(effect) = state.row_effect.take() {

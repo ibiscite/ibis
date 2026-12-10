@@ -1134,6 +1134,23 @@ pub enum PickerIntent {
     },
     /// Format the highlighted citation that a reply left `preview_pending`.
     Preview,
+    /// Return, or a click or Peek page that delivers. The reply formats the
+    /// citation and sets `deliver` when Return may deliver it now; otherwise
+    /// the settled results stay up for the person to choose. Shells send it in
+    /// order with their other intents, so it acts on the query it was pressed on.
+    Enter {
+        /// The highlight on screen when Return was pressed, if the rows shown
+        /// were for the current query. Return delivers a citation the engine
+        /// only guessed only when it cites this row.
+        seen: Option<ItemRef>,
+        /// A clicked row delivers only while it is still the highlight.
+        clicked: Option<ItemRef>,
+        /// A Peek page delivers only while its reference carries this locator.
+        page: Option<PickerEnterPage>,
+        /// Return does what the footer offers: run the highlighted command or
+        /// fix the library (`palette_effect`) instead of delivering.
+        run_action: bool,
+    },
     /// Tab: what is typed and highlighted joins the citation, and the field clears.
     Add,
     ReopenLast,
@@ -1236,6 +1253,13 @@ pub enum PickerIntent {
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerEnterPage {
+    pub item: ItemRef,
+    pub locator: Locator,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerHighlight {
     pub item: ItemRef,
     pub title: String,
@@ -1272,6 +1296,8 @@ pub struct PickerState {
     /// cites no highlighted row the engine only guessed (a closest or typo
     /// match, or one tied with the next) that the person did not choose.
     pub citation_decided: bool,
+    /// The answer to `enter`: deliver this reply's citation now.
+    pub deliver: bool,
     pub keep_order: bool,
     pub can_keep_order: bool,
     pub can_undo: bool,
