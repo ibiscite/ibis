@@ -62,6 +62,18 @@ On Windows 10 Education 22H2 x64, build `19045.6456`, the development app
 from `e45cb59a` passed the repeatable picker check and rendered all six review
 states in light and dark appearance.
 
+## Clear citation history
+
+With a fresh test profile and the invented library, copy a citation. Open the
+picker's Actions and check that **Change Last Citation** is available. Open
+**Settings → Privacy and Permissions**, leave **Citation history** on, and
+activate **Clear** on the **Clear citation history** card with the keyboard.
+Close Settings and check that **Change Last Citation** is unavailable. Copy
+another citation and verify that the command becomes available again.
+
+Capture the card in light and dark for comparison with Mac and GTK, and check
+the Clear button's focus and spoken label with NVDA.
+
 ## Windows 10, Windows 11, and NVDA
 
 Record these in separate acceptance rows. On each desktop, note the source

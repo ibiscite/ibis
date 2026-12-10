@@ -221,7 +221,7 @@
         {
           "outcome": "Clear recent citation history.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Settings/SettingsDetails.swift"},
-          "windows": {"state": "open"},
+          "windows": {"state": "kept", "path": "native/windows/IbisPicker/SettingsDetails.cs"},
           "linux": {"state": "open"}
         },
         {
