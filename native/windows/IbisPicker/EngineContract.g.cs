@@ -1738,6 +1738,7 @@ public sealed partial record HomeWorkShare(
     [property: JsonPropertyName("source"), JsonRequired] HomePackSource Source,
     [property: JsonPropertyName("destination")] string? Destination = null,
     [property: JsonPropertyName("folder")] bool? Folder = null,
+    [property: JsonPropertyName("numbered")] bool? Numbered = null,
     [property: JsonPropertyName("reference_files")] bool? ReferenceFiles = null,
     [property: JsonPropertyName("style")] string? Style = null) : HomeWork;
 public sealed partial record HomeWorkArchiveLink(
