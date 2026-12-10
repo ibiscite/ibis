@@ -56,6 +56,8 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             }
             $file = Find-Id 'CitedLibraryName'
             $history = Find-Id 'CitedMessage'
+            $refresh = Find-Id 'CitedRefresh'
+            $problem = Find-Id 'Problem'
             $summary = Find-Id 'LibraryReportMessage'
             $note = Find-Id 'LibraryReportNote'
             $finding = Find-Named "lantern2026 $([char]0x2014) The DOI not-a-doi is not valid."
@@ -66,6 +68,8 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                       enabled = [bool]($visible -and $button.Current.IsEnabled)
                       file = $(if ($file -and -not $file.Current.IsOffscreen) { $file.Current.Name })
                       history = [bool]($history -and -not $history.Current.IsOffscreen)
+                      ready = [bool]($refresh -and $refresh.Current.IsEnabled -and -not $refresh.Current.IsOffscreen)
+                      problem = [bool]($problem -and -not $problem.Current.IsOffscreen)
                       summary = [bool]($summary -and -not $summary.Current.IsOffscreen -and
                                        $summary.Current.Name -ceq '1 change to review, 1 other finding.')
                       offline = [bool]($note -and -not $note.Current.IsOffscreen -and $note.Current.Name -match 'Online actions')

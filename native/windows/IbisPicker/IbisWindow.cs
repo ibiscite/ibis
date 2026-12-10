@@ -113,24 +113,25 @@ public sealed partial class IbisWindow : Window
         CitedMessage.Visibility = Visibility.Collapsed;
         CitedBibliography.Visibility = Visibility.Collapsed;
         CitedBibliographyText.Text = "";
-        await ReadCitedLibraryAsync(client);
         HomeWork work = ReferenceEquals(CitedHistory.SelectedItem, CitedSinceOpening)
             ? new HomeWorkCitedSinceOpening() : new HomeWorkCited();
-        if (await JobAsync(client, work) is not HomeResultCited cited || model is null)
-            return;
-        string copyLabel = model.Words.Recopy;
-        citedGroups.Source = cited.Groups.Select(group => new CitedGroup(group.Title, group.References
-            .Select(reference => new CitedReference(reference.Title, reference.Item, group.App, copyLabel))
-            .ToArray())).ToArray();
-        CitedList.ItemsSource = citedGroups.View;
-        CitedMessage.Text = cited.Message;
-        CitedMessage.Visibility = cited.Groups.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        var items = cited.Groups.SelectMany(group => group.References).Select(reference => reference.Item).Distinct().ToArray();
-        if (items.Length > 0 && await JobAsync(client, new HomeWorkReviewBibliography(items)) is HomeResultBibliography bibliography)
+        if (await JobAsync(client, work) is HomeResultCited cited && model is not null)
         {
-            CitedBibliographyText.Text = bibliography.Text;
-            CitedBibliography.Visibility = Visibility.Visible;
+            string copyLabel = model.Words.Recopy;
+            citedGroups.Source = cited.Groups.Select(group => new CitedGroup(group.Title, group.References
+                .Select(reference => new CitedReference(reference.Title, reference.Item, group.App, copyLabel))
+                .ToArray())).ToArray();
+            CitedList.ItemsSource = citedGroups.View;
+            CitedMessage.Text = cited.Message;
+            CitedMessage.Visibility = cited.Groups.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            var items = cited.Groups.SelectMany(group => group.References).Select(reference => reference.Item).Distinct().ToArray();
+            if (items.Length > 0 && await JobAsync(client, new HomeWorkReviewBibliography(items)) is HomeResultBibliography bibliography)
+            {
+                CitedBibliographyText.Text = bibliography.Text;
+                CitedBibliography.Visibility = Visibility.Visible;
+            }
         }
+        await ReadCitedLibraryAsync(client);
     });
 
     private async Task ReadCitedLibraryAsync(PickerEngine client)
@@ -151,10 +152,10 @@ public sealed partial class IbisWindow : Window
         await RunAsync(async client =>
         {
             await ReadCitedLibraryAsync(client);
-            if (citedBibFile is null)
+            if (citedBibFile is not { } libraryFile)
                 return;
             ClearLibraryReport();
-            if (await JobAsync(client, new HomeWorkCheckLibrary()) is not HomeResultReport result)
+            if (await JobAsync(client, new HomeWorkCheckLibrary(), libraryFile) is not HomeResultReport result)
                 return;
 
             var report = result.Report;
@@ -171,6 +172,8 @@ public sealed partial class IbisWindow : Window
                     : label);
             }
             LibraryReport.Visibility = Visibility.Visible;
+            FrameworkElementAutomationPeer.CreatePeerForElement(LibraryReportMessage)
+                ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
             if (report.FixesFile is { } path && report.Fixes is { Length: > 0 } fixes)
             {
                 if (await client.PreviewLibraryFixesAsync(path, fixes, closing.Token) is BibResultPreview preview)
@@ -355,10 +358,10 @@ public sealed partial class IbisWindow : Window
         }
     }
 
-    private async Task<HomeResult?> JobAsync(PickerEngine client, HomeWork work)
+    private async Task<HomeResult?> JobAsync(PickerEngine client, HomeWork work, string? libraryFile = null)
     {
         var token = closing.Token;
-        var job = await client.StartHomeAsync(work, token);
+        var job = await client.StartHomeAsync(work, token, libraryFile);
         bool showedDocument = false;
         while (true)
         {

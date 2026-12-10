@@ -38,16 +38,18 @@ def exercise(app, environment, library, module, driver, pictures):
             def state():
                 return read(home, action="HomeLibraryState")
 
-            wait(process, lambda: state().get("history"), "the Cited history response")
-            if library.suffix.lower() != ".bib":
+            def loaded():
                 current = state()
+                return current.get("history") and current.get("ready") and current
+
+            current = wait(process, loaded, "the Cited history and library source")
+            assert not current.get("problem"), current
+            if library.suffix.lower() != ".bib":
                 assert not current.get("eligible") and not current.get("file"), current
                 print("The CSL-JSON source does not offer Check Library.", flush=True)
                 return
 
-            ready = wait(process, lambda: (current := state()).get("enabled") and current,
-                         "Check Library for an eligible BibTeX source")
-            assert ready["file"] == library.name, ready
+            assert current["enabled"] and current["file"] == library.name, current
             wait(process, lambda: act("HomeLibraryCheckFocus").get("focused"), "keyboard focus on Check Library")
             press(home, check.ENTER)
 
