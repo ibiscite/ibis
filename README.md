@@ -89,7 +89,9 @@ For a running Zotero, enable Settings › Advanced › Allow other applications
 on this computer to communicate with Zotero to get current references.
 
 Papers you read lately in Zotero's reader (Zotero 9 and later) come first
-among equally good matches, fading over a month.
+among equally good matches, fading over a month. `ibis highlights` and the
+AI apps' `highlights` tool list what you highlighted and noted in Zotero's
+reader, each passage with a citation at its page, loaded only when asked.
 
 Keys come from Zotero's Citation Key field, Extra or Better BibTeX. Conflicts
 block key output until resolved in Zotero. You can also choose a `.bib` export;

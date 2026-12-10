@@ -177,6 +177,7 @@ fn summary_reply(
         Reply::Outline(data) => Some(outline_summary(&data.value)),
         Reply::Read(data) => Some(read_summary(&data.value)),
         Reply::FindIn(data) => Some(find_in_summary(&data.value)),
+        Reply::Highlights(data) => Some(highlights_summary(&data.value)),
         Reply::Styles(data) => {
             let styles = &data.styles;
             let total = data.total;
@@ -285,6 +286,38 @@ fn size(bytes: u64) -> String {
         1_000_000..1_000_000_000 => format!("{:.1} MB", value / 1e6),
         _ => format!("{:.1} GB", value / 1e9),
     }
+}
+
+/// One line per highlight: its page, the citation ready to paste (or the
+/// marked words) and the person's comment.
+fn highlights_summary(data: &ibis_engine::HighlightsResult) -> String {
+    if data.total == 0 {
+        return cli("cli-highlights-none", &[]);
+    }
+    let mut lines: Vec<String> = data
+        .highlights
+        .iter()
+        .map(|found| {
+            let words = found.citation.as_deref().or(found.text.as_deref()).unwrap_or_default();
+            format!(
+                "{}\t{}\t{}",
+                field(found.page.as_deref().unwrap_or_default()),
+                field(words),
+                field(found.comment.as_deref().unwrap_or_default()),
+            )
+        })
+        .collect();
+    if let Some(next) = data.next {
+        lines.push(cli(
+            "cli-highlights-more",
+            &[
+                ("shown", &(next as usize).to_string()),
+                ("total", &data.total.to_string()),
+                ("next", &next.to_string()),
+            ],
+        ));
+    }
+    lines.join("\n")
 }
 
 /// One line per attachment: its id, title, type and whether its text can be read.

@@ -724,6 +724,30 @@ pub fn command() -> Command {
                         .help("The reference's id, as the JSON that ibis search --json prints"),
                 ),
             Method::IndexStatus => subcommand.about(about_line(method)),
+            Method::Highlights => subcommand
+                .about("Print the highlights and notes made on a reference in Zotero's reader")
+                .after_help(
+                    "Each marked passage comes with its page and a citation ready to paste, 100 at a time.\n\n\
+                     Examples:\n  ibis highlights vale2024lanterns\n  ibis highlights vale2024lanterns --style chicago-author-date --from 100",
+                )
+                .arg(
+                    Arg::new("key")
+                        .value_name("KEY")
+                        .required_unless_present("id")
+                        .conflicts_with("id")
+                        .help("The citation key of the reference"),
+                )
+                .arg(
+                    Arg::new("id")
+                        .long("id")
+                        .value_name("ID_JSON")
+                        .help("The reference's id, as the JSON that ibis search --json prints"),
+                )
+                .arg(Arg::new("style").long("style").value_name("STYLE")
+                    .help("The CSL citation style (default: APA)"))
+                .arg(Arg::new("from").long("from").value_name("N")
+                    .value_parser(clap::value_parser!(u32))
+                    .help("Start at the Nth, as the last answer's next gave it")),
             Method::Read => subcommand
                 .about("Print up to five pages of an attachment's text")
                 .after_help(
@@ -2665,8 +2689,8 @@ fn run_method<R: BufRead>(
                 None,
             ));
         }
-        Method::Outline | Method::IndexPdfs => {
-            let (params, key) = match args.get_one::<String>("id") {
+        Method::Outline | Method::IndexPdfs | Method::Highlights => {
+            let (mut params, key) = match args.get_one::<String>("id") {
                 Some(id) => (
                     json!({"item":{"by":"id","value":explain(parse_json(id.as_bytes()), |_| cli("cli-id-help", &[]))?}}),
                     None,
@@ -2676,6 +2700,10 @@ fn run_method<R: BufRead>(
                     (json!({"item":{"by":"key","value":key}}), Some(key))
                 }
             };
+            if method == Method::Highlights {
+                params["style"] = json!(args.get_one::<String>("style"));
+                params["from"] = json!(args.get_one::<u32>("from"));
+            }
             let result = dispatch(engine, method, &params, &cancel).map_err(|error| match &key {
                 Some(key) => key_failure(engine, matches, key, error, libraries_open()),
                 None if error.code == ErrorCode::NotFound => Failure::explained(error, cli("cli-id-not-found", &[])),

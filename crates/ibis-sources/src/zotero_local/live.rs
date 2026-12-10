@@ -76,6 +76,73 @@ pub(crate) fn newest_highlight(
     Err(LiveError::Limit)
 }
 
+/// The reader annotations on `attachments`, in each one's reading order:
+/// one request per attachment, made only when asked.
+pub(crate) fn annotations(
+    transport: &mut impl Transport,
+    library: Library,
+    attachments: &[String],
+    cancelled: &impl Fn() -> bool,
+) -> Result<Vec<super::ItemAnnotation>, LiveError> {
+    use super::{AnnotationKind, ItemAnnotation, MAX_ANNOTATIONS};
+    let prefix = LiveReader::new(library).prefix();
+    let mut budget = Budget {
+        limits: Limits {
+            requests: 64,
+            bytes: 32 * 1024 * 1024,
+            ..Limits::default()
+        },
+        started: Instant::now(),
+        cancelled,
+    };
+    const PAGE: usize = 100;
+    let mut found = Vec::new();
+    for attachment in attachments.iter().filter(|key| valid_key(key)) {
+        // The API cannot sort by reading order, so one attachment's pages are
+        // gathered whole and then sorted.
+        let mut sorted: Vec<(String, ItemAnnotation)> = Vec::new();
+        for start in (0..).step_by(PAGE) {
+            let response = budget.get(
+                transport,
+                &format!("{prefix}/items/{attachment}/children?itemType=annotation&limit={PAGE}&start={start}"),
+            )?;
+            let rows = rows(&response)?;
+            sorted.extend(rows.iter().filter_map(|row| {
+                let data = &row["data"];
+                if data["itemType"] != "annotation"
+                    || data["deleted"] == true
+                    || data["parentItem"] != attachment.as_str()
+                {
+                    return None;
+                }
+                let annotation = ItemAnnotation::new(
+                    data["key"].as_str()?,
+                    attachment,
+                    AnnotationKind::from_name(data["annotationType"].as_str()?)?,
+                    data["annotationText"].as_str(),
+                    data["annotationComment"].as_str(),
+                    data["annotationPageLabel"].as_str(),
+                    data["annotationColor"].as_str(),
+                )?;
+                Some((
+                    data["annotationSortIndex"].as_str().unwrap_or_default().to_owned(),
+                    annotation,
+                ))
+            }));
+            if rows.len() < PAGE || found.len() + sorted.len() >= MAX_ANNOTATIONS {
+                break;
+            }
+        }
+        sorted.sort_by(|(a, _), (b, _)| a.cmp(b));
+        found.extend(sorted.into_iter().map(|(_, annotation)| annotation));
+        if found.len() >= MAX_ANNOTATIONS {
+            found.truncate(MAX_ANNOTATIONS);
+            break;
+        }
+    }
+    Ok(found)
+}
+
 /// Raw bibliographic data. Locations, versions and modification watermarks are
 /// provider state, never fields passed to the shared source mapper.
 #[derive(Clone, PartialEq, Eq)]
@@ -945,5 +1012,58 @@ fn newest_highlight_reads_one_item_per_page_and_trims_at_a_word_boundary() {
     assert_eq!(highlight.page_label.as_deref(), Some("xxiv"));
     assert_eq!(highlight.excerpt, whole_words.trim_end());
     assert_eq!(highlight.excerpt.chars().count(), 272);
+    assert!(zotero.0.is_empty());
+}
+
+#[cfg(test)]
+#[test]
+fn annotations_page_through_each_attachment_and_keep_reading_order() {
+    use serde_json::json;
+    use std::collections::VecDeque;
+    struct Fake(VecDeque<(String, Value)>);
+    impl Transport for Fake {
+        fn get(&mut self, path: &str) -> Result<Response, TransportError> {
+            let (expected, body) = self.0.pop_front().unwrap();
+            assert_eq!(path, expected);
+            Ok(Response {
+                status: 200,
+                headers: vec![("Zotero-API-Version".into(), "3".into())],
+                body: serde_json::to_vec(&body).unwrap(),
+            })
+        }
+    }
+    let row = |key: &str, kind: &str, text: Value, order: &str| {
+        json!({"data":{
+            "key":key,"itemType":"annotation","parentItem":"FILE0001","annotationType":kind,
+            "annotationText":text,"annotationComment":"","annotationPageLabel":"7",
+            "annotationColor":"#FFD400","annotationSortIndex":order
+        }})
+    };
+    // A full first page: one hundred image annotations, which hold no words.
+    let full: Vec<Value> = (0..100)
+        .map(|n| row(&format!("IMAG{n:04}"), "image", Value::Null, "00009|000000|00000"))
+        .collect();
+    let mut zotero = Fake(VecDeque::from([
+        (
+            "groups/7/items/FILE0001/children?itemType=annotation&limit=100&start=0".to_owned(),
+            Value::Array(full),
+        ),
+        (
+            "groups/7/items/FILE0001/children?itemType=annotation&limit=100&start=100".to_owned(),
+            json!([
+                row("LATE0001", "highlight", json!("Later words."), "00001|000200|00000"),
+                row("EARL0001", "underline", json!("Earlier words."), "00001|000100|00000"),
+                {"data":{"key":"GONE0001","itemType":"annotation","parentItem":"FILE0001","deleted":true,
+                    "annotationType":"highlight","annotationText":"Trashed.","annotationSortIndex":"00000|000000|00000"}}
+            ]),
+        ),
+    ]));
+    let found = annotations(&mut zotero, Library::Group(7), &["FILE0001".to_owned()], &|| false).unwrap();
+    let keys: Vec<_> = found
+        .iter()
+        .map(|found| (found.key.as_str(), found.text.as_str()))
+        .collect();
+    assert_eq!(keys, [("EARL0001", "Earlier words."), ("LATE0001", "Later words.")]);
+    assert_eq!(found[0].color.as_deref(), Some("#ffd400"));
     assert!(zotero.0.is_empty());
 }

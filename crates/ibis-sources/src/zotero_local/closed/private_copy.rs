@@ -148,6 +148,27 @@ impl Store {
         database::newest_highlight(&copy, libraries, control)
     }
 
+    pub(super) fn annotations(
+        cache: &Path,
+        data: &Path,
+        library: ibis_core::zotero::Library,
+        parent: &str,
+        control: &Control,
+    ) -> Result<Vec<crate::zotero_local::ItemAnnotation>, ClosedError> {
+        platform::closed(control)?;
+        let (store, stamp) = Self::committed(cache, control)?;
+        if !store.matches_profile(data, &stamp.capture, control)? || !store.matches_copy(&stamp.capture, control)? {
+            return Err(ClosedError::NotFound);
+        }
+        let source = Sources::open(data)?.capture(data)?;
+        if source.files[..BBT] != stamp.capture.files[..BBT] {
+            return Err(ClosedError::Changing);
+        }
+        platform::closed(control)?;
+        let copy = store.prepare_query(&stamp.capture, control, &[(0, 1)])?;
+        database::annotations(&copy, library, parent, control)
+    }
+
     pub(super) fn committed_profiles(
         cache: &Path,
         directories: &[crate::zotero_local::discovery::DataDirectory],

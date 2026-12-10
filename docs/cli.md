@@ -500,6 +500,15 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--page LABEL` | The printed page to cite when the PDF does not give one |
 | `--style STYLE` | The CSL citation style (default: APA) |
 
+**`ibis highlights`**: Print the highlights and notes made on a reference in Zotero's reader
+
+| Option | Does |
+| --- | --- |
+| `KEY` | The citation key of the reference |
+| `--id ID_JSON` | The reference's id, as the JSON that ibis search --json prints |
+| `--style STYLE` | The CSL citation style (default: APA) |
+| `--from N` | Start at the Nth, as the last answer's next gave it |
+
 **`ibis page-image`**: One page of a PDF attachment `attachments` listed, drawn as a PNG in base64
 
 | Option | Does |
@@ -1298,6 +1307,24 @@ Choosing one profile's personal library or group never opens another profile's.
 This choice stays on this computer and out of settings backups. The direct
 commands and `ibis call attachments|read|find|quote` use the app's libraries when none
 is named and do not need this choice.
+
+### Zotero highlights
+
+```sh
+ibis highlights vale2024lanterns --zotero
+ibis highlights vale2024lanterns --style chicago-author-date --from 100 --zotero
+```
+
+`highlights` prints the highlights, underlines, sticky notes and typed text
+you made on a Zotero reference's attachments in Zotero's reader, in reading
+order, 100 at a time. Each line has the page Zotero shows, the marked words
+with a citation at that page ready to paste (APA unless `--style` names
+another), and your comment. Images and drawings are left out. While Zotero
+runs, Ibis asks Zotero; while it is closed, it reads its private copy of
+Zotero's database. Highlights are read only when asked, never during search.
+In `--json`, `zotero_uri` opens the attachment in Zotero at the highlight, and
+`next` gives `--from` for the rest. AI apps get the same list from the
+`highlights` tool under the same per-library permission as attachment text.
 
 ### A pack of references
 

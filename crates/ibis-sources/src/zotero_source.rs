@@ -1096,6 +1096,54 @@ impl ZoteroReading {
         })
     }
 
+    /// The reader annotations (highlights, underlines, notes and typed text)
+    /// on `parent`'s attachments, in reading order, read only when asked: the
+    /// local API while Zotero runs, the last committed copy while it is closed.
+    pub fn annotations(
+        &self,
+        transport: &mut impl Transport,
+        parent: &ItemRef,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<Vec<crate::zotero_local::ItemAnnotation>, ZoteroError> {
+        let library = self.library(&parent.library)?;
+        if self.mode == Some(ZoteroMode::Live) {
+            let attachments: Vec<String> = match fulltext::attachments(transport, library, &parent.key) {
+                Ok(found) => found
+                    .into_iter()
+                    .filter(|found| !found.link_only)
+                    .map(|found| found.key)
+                    .collect(),
+                Err(fulltext::TextError::Transport(TransportError::Unreachable)) => {
+                    return self.closed_annotations(library, parent, cancelled);
+                }
+                Err(error) => return Err(text_error(error)),
+            };
+            return match crate::zotero_local::live::annotations(transport, library, &attachments, &|| cancelled()) {
+                Err(LiveError::Transport(TransportError::Unreachable)) => {
+                    self.closed_annotations(library, parent, cancelled)
+                }
+                found => Ok(found?),
+            };
+        }
+        match self.mode {
+            Some(ZoteroMode::Closed) => self.closed_annotations(library, parent, cancelled),
+            Some(ZoteroMode::Cached { .. }) => Err(LiveError::NotAllowed.into()),
+            _ => Err(ZoteroError::LibraryNotFound),
+        }
+    }
+
+    fn closed_annotations(
+        &self,
+        library: Library,
+        parent: &ItemRef,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<Vec<crate::zotero_local::ItemAnnotation>, ZoteroError> {
+        let (Some(data), Some(cache)) = (&self.data, crate::identity::cache_dir()) else {
+            return Ok(Vec::new());
+        };
+        Ok(closed::ClosedReader::new(&cache).annotations(data, library, &parent.key, cancelled)?)
+    }
+
     /// The text of `attachment`, one of `parent`'s attachments; `pdf` reads
     /// a PDF whose index is missing or partial, and its page labels.
     pub fn text(

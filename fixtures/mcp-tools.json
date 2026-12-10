@@ -3974,6 +3974,113 @@
     },
     "annotations": {
       "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List the highlights, underlines and notes the user made on a Zotero reference's PDFs in Zotero's reader, in reading order, 100 at a time. Each marked passage comes with its page and a citation ready to paste. Use next as from to go on.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "description": "From next, to go on.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ref": {
+          "description": "A ref from search.",
+          "type": "string"
+        },
+        "style": {
+          "description": "The CSL citation style, APA by default.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ref"
+      ],
+      "type": "object"
+    },
+    "name": "highlights",
+    "outputSchema": {
+      "oneOf": [
+        {
+          "properties": {
+            "highlights": {
+              "items": {
+                "required": [
+                  "kind",
+                  "text",
+                  "comment",
+                  "page",
+                  "citation"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "library_notes": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "next": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "provenance": {
+              "type": "string"
+            },
+            "ref": {
+              "type": "string"
+            },
+            "source_health": {
+              "type": "object"
+            },
+            "total": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "ref",
+            "highlights",
+            "total",
+            "next",
+            "provenance",
+            "source_health"
+          ]
+        },
+        {
+          "properties": {
+            "error": {
+              "required": [
+                "code",
+                "message",
+                "recovery",
+                "focus"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "error"
+          ]
+        }
+      ],
+      "type": "object"
+    },
+    "title": "List the user's highlights"
+  },
+  {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
+    "annotations": {
+      "destructiveHint": false,
       "idempotentHint": false,
       "openWorldHint": true,
       "readOnlyHint": false

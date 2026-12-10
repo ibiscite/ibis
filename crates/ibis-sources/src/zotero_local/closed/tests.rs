@@ -91,6 +91,78 @@ fn newest_highlight_uses_the_closed_copy_and_stays_in_the_selected_libraries() {
 }
 
 #[test]
+fn an_items_annotations_come_in_reading_order_from_its_own_library_only() {
+    let source = fixture(10);
+    edit(
+        source.path(),
+        "
+        CREATE TABLE itemAnnotations(itemID INTEGER PRIMARY KEY,parentItemID INT NOT NULL,type INTEGER NOT NULL,
+          authorName TEXT,text TEXT,comment TEXT,color TEXT,pageLabel TEXT,sortIndex TEXT NOT NULL,
+          position TEXT NOT NULL,isExternal INT NOT NULL);
+        INSERT INTO itemAttachments VALUES(14,10,0,'application/pdf','storage:invented.pdf');
+        INSERT INTO itemAttachments VALUES(21,11,0,'application/pdf','storage:group.pdf');
+        INSERT INTO items VALUES
+          (19,1,'ANNO0002',1,5,'2020-01-01 00:00:00','2020-02-01 00:00:00'),
+          (20,1,'ANNO0003',1,5,'2020-01-01 00:00:00','2020-03-01 00:00:00'),
+          (21,2,'FILE0002',1,4,'2020-01-01 00:00:00','2020-04-01 00:00:00'),
+          (22,2,'ANNO0004',1,5,'2020-01-01 00:00:00','2020-04-01 00:00:00'),
+          (24,1,'ANNO0005',1,5,'2020-01-01 00:00:00','2020-05-01 00:00:00'),
+          (25,1,'ANNO0006',1,5,'2020-01-01 00:00:00','2020-05-01 00:00:00');
+        INSERT INTO itemAnnotations VALUES
+          (15,14,1,NULL,'Second on the page.',NULL,'#FFD400','42','00001|000200|00100','{}',0),
+          (19,14,5,NULL,'First on the page.','Key claim','#2ea8e5','42','00001|000100|00100','{}',0),
+          (20,14,2,NULL,NULL,'Check the method',NULL,'43','00002|000100|00100','{}',0),
+          (22,21,1,NULL,'A group highlight.',NULL,NULL,'44','00001|000100|00100','{}',0),
+          (24,14,3,NULL,NULL,NULL,NULL,'45','00003|000100|00100','{}',0),
+          (25,14,1,NULL,'A trashed highlight.',NULL,NULL,'46','00004|000100|00100','{}',0);
+        INSERT INTO deletedItems VALUES(25);
+    ",
+    );
+    let cache = tempfile::tempdir().unwrap();
+    let control = control();
+    private_copy::Store::open(cache.path(), &control)
+        .unwrap()
+        .read_with(source.path(), &control, &mut || Ok(()), &mut || Ok(()))
+        .unwrap();
+    use crate::zotero_local::AnnotationKind;
+    use ibis_core::zotero::Library;
+    let reader = ClosedReader::new(cache.path());
+    let found = reader
+        .annotations(source.path(), Library::User, "SYNTH001", Arc::new(|| false))
+        .unwrap();
+    let shown: Vec<_> = found
+        .iter()
+        .map(|found| {
+            (
+                found.kind,
+                found.text.as_str(),
+                found.comment.as_str(),
+                found.page_label.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            (AnnotationKind::Underline, "First on the page.", "Key claim", Some("42")),
+            (AnnotationKind::Highlight, "Second on the page.", "", Some("42")),
+            (AnnotationKind::Note, "", "Check the method", Some("43")),
+        ]
+    );
+    assert_eq!(found[0].attachment, "FILE0001");
+    assert_eq!(found[1].color.as_deref(), Some("#ffd400"));
+    // The same key in a group library names the group's own item.
+    let group = reader
+        .annotations(source.path(), Library::Group(4321), "SYNTH001", Arc::new(|| false))
+        .unwrap();
+    assert_eq!(group.len(), 1);
+    assert_eq!(
+        (group[0].text.as_str(), group[0].attachment.as_str()),
+        ("A group highlight.", "FILE0002")
+    );
+}
+
+#[test]
 fn all_four_versions_return_neutral_fields_groups_and_ordered_creators() {
     for version in 7..=10 {
         let dir = fixture(version);

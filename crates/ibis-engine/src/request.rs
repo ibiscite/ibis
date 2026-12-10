@@ -293,6 +293,20 @@ pub struct OutlineRequest {
     pub item: ItemSelector,
 }
 
+/// The highlights, underlines and notes the person made on a Zotero
+/// reference's attachments in Zotero's reader, read only when asked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HighlightsRequest {
+    pub item: ItemSelector,
+    /// The CSL style for each highlight's citation. Omitted uses APA.
+    #[serde(default)]
+    pub style: Option<String>,
+    /// Where to start, as `next` in an earlier answer gave it. Omitted, the first.
+    #[serde(default)]
+    pub from: Option<u32>,
+}
+
 /// The text of an attachment `attachments` listed: at most five pages or 32 KiB,
 /// each page marked. `next` in the answer gives the arguments that go on.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
