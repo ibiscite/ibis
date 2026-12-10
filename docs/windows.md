@@ -32,8 +32,8 @@ its own small PR, then call it from both shells.
   `PickerWindow.*.cs` files, `Settings/` to `SettingsWindow` and `SettingsRows`,
   `Setup/` to `WelcomeWindow`, `App/StatusItemMenu.swift` to `NotificationArea.cs`,
   `App/WordPane.swift` to `WordPane.cs`. `Home/` (the Ibis window: Check
-  Library, Tidy File, share packs, cited since opening) has no Windows
-  counterpart yet beyond `IbisWindow.cs`.
+  Library, Tidy File, share packs, cited since opening) maps to `IbisWindow`.
+  Its first Windows workflow is opening a document and checking its citations.
 - Build to compare against: the current Nightly on the
   [releases page](https://github.com/ibiscite/ibis/releases) (Apple silicon).
 - Screens: on a Mac, `bash scripts/native-macos.sh shots` writes a light and
@@ -65,10 +65,8 @@ yourself and paste its output in the PR.
 As of 2026-12-10 the ledger has 24 Windows outcomes kept, 68 open and 4
 dropped, against 77 kept on the Mac. The open work, in a sensible order:
 
-1. **A screenshot command.** The Mac has `native-macos.sh shots` and Linux has
-   `native/linux/shots.py`; Windows has none. Build it on UI Automation
-   (`qualification/win32.py` has the input helpers) with the same state codes,
-   so every PR can show Mac and Windows side by side.
+1. **Extend the shared screenshot coverage.** The Mac has `native-macos.sh shots`,
+   Linux has `native/linux/shots.py`, and Windows has `native/windows/qualification/shots.py`.
 2. **Picker parity.** Several references in one citation, locators, forms,
    affixes, undo, redo and resume; recent citations when search is empty;
    peek, open and reveal; format previews; drag a library onto the picker.

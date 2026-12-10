@@ -62,6 +62,20 @@ On Windows 10 Education 22H2 x64, build `19045.6456`, the development app
 from `e45cb59a` passed the repeatable picker check and rendered all six review
 states in light and dark appearance.
 
+## Check This Document
+
+With the staged app and engine on an unlocked desktop, run:
+
+```powershell
+python -B native/windows/qualification/check-home.py "$bundle/IbisPicker.exe"
+```
+
+The check opens the Ibis window with Ctrl+Shift+L, chooses an invented Markdown
+file in the Windows file dialog, and verifies that the offline check reports
+the missing citation. It uses a disposable profile and library. Add
+`--shots target/windows-home-shots` to save the empty and checked views in
+light and dark appearance.
+
 ## Windows 10, Windows 11, and NVDA
 
 Record these in separate acceptance rows. On each desktop, note the source
