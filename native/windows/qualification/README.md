@@ -40,8 +40,9 @@ the check could not start, or refused to type, in the given environment. The
 check closes the picker and its engine when it finishes.
 
 Add `--bibliography` to check **Deliver Bibliography Entry** from the Commands
-menu and the Ctrl+K palette with paste turned off. Both must copy the exact APA
-bibliography entry for the highlighted invented reference.
+menu and the Ctrl+K palette with paste turned off. The check selects APA again
+if the picker returns to another format after delivery. Both commands must copy
+the exact APA bibliography entry for the highlighted invented reference.
 
 | Evidence | System and source | Covered |
 | --- | --- | --- |

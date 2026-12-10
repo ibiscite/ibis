@@ -309,6 +309,15 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
     first, second = "(Müller & Nuñez, 2019)", "(Vale & Øster, 2024)"
     both = "(Müller & Nuñez, 2019; Vale & Øster, 2024, p. 417)"
     year_only = "(Müller & Nuñez, 2019; 2024, p. 417)"
+
+    def expect_first_in_apa(heading=None):
+        wait(lambda: focused(snapshot(), "invented") and last.get("selected") == [TITLES[0]] and
+             last.get("preview") not in (None, "", "unavailable"), "the first fixture result and its preview")
+        if last.get("preview") != first:
+            print(f"The picker showed preview {last['preview']!r}. Choosing APA in the Format menu", flush=True)
+            wait(lambda: foreground() and snapshot(action="ChooseApa").get("chosen"), "APA in the Format menu")
+        expect_selection(TITLES[0], first, heading=heading)
+
     try:
         window = wait(lambda: next((candidate for candidate in driver.windows()
                                     if driver.owner(candidate) == process.pid and
@@ -323,19 +332,14 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         print("UIA verified the picker opened ready to type", flush=True)
 
         send_checked(lambda: driver.text("invented"), "")
-        wait(lambda: focused(snapshot(), "invented") and last.get("selected") == [TITLES[0]] and
-             last.get("preview") not in (None, "", "unavailable"), "the first fixture result and its preview")
-        if last.get("preview") != first:
-            print(f"The picker opened with preview {last['preview']!r}. Choosing APA in the Format menu", flush=True)
-            wait(lambda: foreground() and snapshot(action="ChooseApa").get("chosen"), "APA in the Format menu")
-        expect_selection(TITLES[0], first, heading="Best matches")
+        expect_first_in_apa(heading="Best matches")
         if bibliography:
             expect_bibliography_copy(
                 lambda: wait(lambda: snapshot(action=BIBLIOGRAPHY_ACTION).get("chosen"), "the Commands menu item"),
                 "the Commands menu",
             )
             send_checked(lambda: driver.text("invented"), "")
-            expect_selection(TITLES[0], first)
+            expect_first_in_apa()
             send_checked(lambda: press(CTRL, 0x4B), "invented")
             wait(lambda: focused(snapshot(), ""), "the keyboard command palette")
             send(lambda: driver.text("deliver bibliography entry"))
