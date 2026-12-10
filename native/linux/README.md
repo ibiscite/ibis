@@ -76,6 +76,18 @@ GDK_BACKEND=x11 LC_ALL=C.UTF-8 xvfb-run -a dbus-run-session -- cargo test --lock
 xvfb-run -a dbus-run-session -- /usr/bin/python3 native/linux/check-picker.py target/debug/ibis-gtk
 ```
 
+Capture the shared review states (`fixtures/review-scenarios.json`) in light
+and dark for screenshot review. This also needs ImageMagick's `import`:
+
+```sh
+xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- /usr/bin/python3 native/linux/shots.py target/debug/ibis-gtk target/linux-shots
+```
+
+Cloud sessions run Ubuntu 24.04, where `/usr/bin/python3` may be newer than
+`python3-pyatspi`; use `python3.12` there. To check Ubuntu 26.04, run the same
+build in an `ubuntu:26.04` container started with `--init`, so exited relays
+are reaped.
+
 Check the Wayland portal prompts, focus handoff, restored permission and tray
 integration in a GNOME Wayland session with an invented library and a
 disposable Ibis profile. Confirm the result headings with Orca and check
