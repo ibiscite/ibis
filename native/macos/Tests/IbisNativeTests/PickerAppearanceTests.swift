@@ -185,6 +185,14 @@ final class PickerAppearanceTests: XCTestCase {
         let textStart = try XCTUnwrap(store.anchors[.citationText]).minX
         let top = panel.frame.maxY
         let height = panel.frame.height
+        let trail = FocusTrail.record(panel)
+        defer { trail.stop(panel) }
+
+        func shelfState() -> String {
+            "\(panel.keyboardSnapshot), shelf=\(store.citationDetailsOpen), locatorFocus=\(store.locatorField?.hasFocus == true), "
+                + "formatAnchor=\(store.anchors[.format] != nil), height=\(panel.frame.height) vs \(height)"
+                + FocusTrail.report(for: panel)
+        }
 
         func check(_ interaction: String) throws {
             XCTAssertEqual(panel.frame.maxY, top, accuracy: 0.5, interaction)
@@ -218,9 +226,11 @@ final class PickerAppearanceTests: XCTestCase {
         }
         // The references take the results' place, so only the top edge holds.
         XCTAssertEqual(panel.frame.maxY, top, accuracy: 0.5, "Opening the citation's references")
+        FocusTrail.note("before shelf Escape: \(panel.keyboardState)", for: panel)
         try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
+        FocusTrail.note("after shelf Escape: \(panel.keyboardState)", for: panel)
         try await eventually(details: "Escape closes the citation shelf and restores search",
-                             observed: "\(panel.keyboardSnapshot), shelf \(store.citationDetailsOpen), format \(store.anchors[.format] != nil), height \(panel.frame.height) vs \(height)") {
+                             observed: shelfState()) {
             !store.citationDetailsOpen && panel.searchField?.hasFocus == true && store.anchors[.format] != nil
                 && abs(panel.frame.height - height) <= 0.5
         }
@@ -228,16 +238,15 @@ final class PickerAppearanceTests: XCTestCase {
 
         store.edit(other)
         try await eventually(details: "Opening a locator in the citation shelf",
-                             observed: "shelf \(store.citationDetailsOpen), editing \(String(describing: store.editing)), field window \(store.locatorField?.window?.className ?? "none")") {
-            store.locatorField?.window?.isVisible == true
+                             observed: shelfState()) {
+            store.locatorField?.window === panel && store.locatorField?.hasFocus == true
         }
         // The locator opens under its reference in the citation's references.
         XCTAssertEqual(panel.frame.maxY, top, accuracy: 0.5, "Opening locator details")
-        while store.escape() {
-            try await eventually { store.editing == nil }
-            if !store.citationDetailsOpen { break }
-        }
-        try await eventually {
+        FocusTrail.note("before locator Escape: \(panel.keyboardState)", for: panel)
+        try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
+        FocusTrail.note("after locator Escape: \(panel.keyboardState)", for: panel)
+        try await eventually(details: "Closing locator details restores search and the picker frame", observed: shelfState()) {
             store.editing == nil && !store.citationDetailsOpen && panel.searchField?.hasFocus == true
                 && store.anchors[.format] != nil && abs(panel.frame.height - height) <= 0.5
         }
