@@ -226,8 +226,12 @@ final class DemoTests: XCTestCase {
         session.document.scale = .double
         try await eventually { editor.magnification == 2 && !scroller.isHidden }
         session.document.reset(tab)
-        // Back at the top; the clip may sit a fraction of a point off a pixel edge.
-        try await eventually { scroller.isHidden && abs(editor.contentView.bounds.origin.y) < 0.5 }
+        // Back at the top; the clip may sit a fraction of a point off a pixel edge. At double
+        // size the manuscript alone may overflow a small screen, so the scroller follows overflow.
+        let overflows = { editor.contentView.documentRect.height > editor.contentView.bounds.height + 0.5 }
+        try await eventually(observed: "hidden \(scroller.isHidden), overflows \(overflows())") {
+            scroller.isHidden != overflows() && abs(editor.contentView.bounds.origin.y) < 0.5
+        }
     }
 
     @MainActor
