@@ -428,6 +428,12 @@
           "linux": {"state": "open"}
         },
         {
+          "outcome": "Open a document in Ibis and check its citations against the current library.",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Home/HomeStore.swift"},
+          "windows": {"state": "kept", "path": "native/windows/IbisPicker/IbisWindow.cs"},
+          "linux": {"state": "open", "note": "The GTK window checks an open document on request. It does not yet run the offline check on opening."}
+        },
+        {
           "outcome": "Review, edit, copy or export the references cited since opening as a styled bibliography.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Home/HomeViews.swift"},
           "windows": {"state": "open"},

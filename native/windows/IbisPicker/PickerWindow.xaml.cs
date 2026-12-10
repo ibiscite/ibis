@@ -958,7 +958,7 @@ public sealed partial class PickerWindow : Window
                 title is null ? message : $"{title}, {message}", "InfoBarOpenedActivityId");
     }
 
-    private static bool IsEngineError(Exception error) =>
+    internal static bool IsEngineError(Exception error) =>
         error is IOException or Win32Exception or JsonException or OperationCanceledException or ObjectDisposedException;
 
     private void ResetPickerState()

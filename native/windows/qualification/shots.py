@@ -42,6 +42,14 @@ def show_window(driver, process, title):
     return window
 
 
+def capture_window(window, owner, picture):
+    picture.parent.mkdir(parents=True, exist_ok=True)
+    helper = Path(__file__).with_name("capture-window.ps1")
+    subprocess.run([str(check.windows_powershell()), "-NoProfile", "-NonInteractive", "-File", str(helper),
+                    "-Handle", str(window), "-Owner", str(owner), "-Output", str(picture)],
+                   check=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
+
+
 @contextmanager
 def review_document():
     # Give the picker a known foreground app with no selected text or browser site.
@@ -133,11 +141,7 @@ def capture(executable, scenario, theme, output, module, driver, document):
                     wait(process, lambda: read(window, settingsPage="General").get("settings"), "General settings")
 
             picture = output / theme / f"{identifier}.png"
-            picture.parent.mkdir(parents=True, exist_ok=True)
-            helper = Path(__file__).with_name("capture-window.ps1")
-            subprocess.run([str(check.windows_powershell()), "-NoProfile", "-NonInteractive", "-File", str(helper),
-                            "-Handle", str(window), "-Owner", str(process.pid), "-Output", str(picture)],
-                           check=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
+            capture_window(window, process.pid, picture)
             print(f"{theme}/{identifier}.png", flush=True)
 
 
@@ -152,10 +156,7 @@ def main():
     executable = args.app.resolve()
     if executable.name != "IbisPicker.exe" or not executable.is_file() or not executable.with_name("ibis.exe").is_file():
         parser.error("pass the staged IbisPicker.exe with its engine beside it")
-    subprocess.run([str(check.windows_powershell()), "-NoProfile", "-NonInteractive", "-Command",
-                    "if (Get-Process IbisPicker -ErrorAction SilentlyContinue | Where-Object SessionId -eq "
-                    "(Get-Process -Id $PID).SessionId) { throw 'Quit Ibis from its tray icon first.' }"],
-                   check=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW)
+    check.require_picker_closed()
     module = check.load_driver()
     driver = module.Windows()
     with review_document() as document:

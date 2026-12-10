@@ -74,6 +74,20 @@ another citation and verify that the command becomes available again.
 Capture the card in light and dark for comparison with Mac and GTK, and check
 the Clear button's focus and spoken label with NVDA.
 
+## Check This Document
+
+With the staged app and engine on an unlocked desktop, run:
+
+```powershell
+python -B native/windows/qualification/check-home.py "$bundle/IbisPicker.exe"
+```
+
+The check opens the Ibis window with Ctrl+Shift+L, chooses an invented Markdown
+file in the Windows file dialog, and verifies that the offline check reports
+the missing citation. It uses a disposable profile and library. Add
+`--shots target/windows-home-shots` to save the empty and checked views in
+light and dark appearance.
+
 ## Windows 10, Windows 11, and NVDA
 
 Record these in separate acceptance rows. On each desktop, note the source

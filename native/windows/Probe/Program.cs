@@ -1,14 +1,21 @@
 using IbisPicker;
 
 string? profile = Environment.GetEnvironmentVariable("IBIS_CONFIG_DIR");
-if (args.Length != 2 || string.IsNullOrEmpty(profile))
+bool firstCitation = args.Length == 3 && args[0] == "--first-citation";
+if ((!firstCitation && args.Length != 2) || string.IsNullOrEmpty(profile))
 {
-    Console.Error.WriteLine("Set IBIS_CONFIG_DIR to a fresh temporary directory and pass the Ibis CLI and sample library paths.");
+    Console.Error.WriteLine("Set IBIS_CONFIG_DIR to a fresh temporary directory and pass [--first-citation] <ibis.exe> <sample.bib>.");
     return 2;
 }
 
-string cli = Path.GetFullPath(args[0]);
-string library = Path.GetFullPath(args[1]);
+string cli = Path.GetFullPath(args[^2]);
+string library = Path.GetFullPath(args[^1]);
+if (firstCitation)
+{
+    await CheckFirstCitation();
+    return 0;
+}
+
 // The first transport records a recent citation, which can change the order.
 Environment.SetEnvironmentVariable("IBIS_CONFIG_DIR", Path.Combine(profile, "daemon"));
 var daemon = await ReadPicker(useDaemon: true);
@@ -25,6 +32,38 @@ Console.WriteLine("The Settings Clear action removed the last citation from the 
 Console.WriteLine("The first Settings reply used the requested interface language.");
 Console.WriteLine("A citation problem blocks Copy and Return. In the copy-only picker, a library warning takes priority and the preview stays copyable.");
 return 0;
+
+async Task CheckFirstCitation()
+{
+    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    var cancellation = deadline.Token;
+
+    // Use the private transport so the package check leaves no daemon running.
+    using (var welcome = new PickerEngine(cli, useDaemon: false))
+    {
+        var saved = await welcome.ChangeSettingsAsync(new SettingsChangeRequestChooseFile(library), cancellation);
+        if (!saved.Libraries.Any(item => !item.Missing && string.Equals(item.File, library, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("The picker could not save the bundled sample library.");
+    }
+
+    using var picker = new PickerEngine(cli, useDaemon: false);
+    var opened = await WhenRead(picker, await picker.OpenAsync(null, cancellation,
+        presentation: new PickerPresentation(Copy: CopyReason.CopyOnly, PasteReady: false)), cancellation);
+    if (!opened.Libraries.Any(item => item.Condition == PickerLibraryCondition.Ready &&
+        string.Equals(item.File, library, StringComparison.OrdinalIgnoreCase)))
+        throw new InvalidOperationException("The picker did not reopen the saved sample library.");
+
+    await picker.ActAsync(new PickerIntentUseFormat("apa"), cancellation);
+    await picker.ActAsync(new PickerIntentType("vale2024lanterns"), cancellation);
+    var preview = (await picker.ReadPickerAsync(cancellation)).Screen.Preview;
+    const string expected = "(Vale, 2024)";
+    if (preview?.Text != expected)
+        throw new InvalidOperationException($"Expected the first citation {expected}, got '{preview?.Text}'.");
+    if (!await picker.CopyAsync(preview, text => text == expected, cancellation))
+        throw new InvalidOperationException($"The picker did not prepare and acknowledge {expected} for copy.");
+
+    Console.WriteLine($"The Windows picker client reopened the saved library and verified {expected} for copy.");
+}
 
 async Task CheckInterfaceLanguage()
 {
@@ -164,9 +203,9 @@ static async Task<PickerState> ReadPreviewAfter(PickerEngine engine, PickerInten
 }
 
 // A library still loading after the opening's grace arrives through wait-library.
-async Task<PickerOpenResult> WhenRead(PickerEngine engine, PickerOpenResult opened)
+static async Task<PickerOpenResult> WhenRead(PickerEngine engine, PickerOpenResult opened, CancellationToken cancellation = default)
 {
     while (opened.Libraries.FirstOrDefault()?.Condition == PickerLibraryCondition.Loading)
-        opened = await engine.WaitLibraryAsync(opened.State.Revision, CancellationToken.None);
+        opened = await engine.WaitLibraryAsync(opened.State.Revision, cancellation);
     return opened;
 }

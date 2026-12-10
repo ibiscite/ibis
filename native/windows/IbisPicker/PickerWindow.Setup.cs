@@ -183,6 +183,7 @@ public sealed partial class PickerWindow
         settingsPoll?.Stop();
         welcomeWindow?.Close();
         settingsWindow?.Close();
+        ibisWindow?.Close();
     }
 
     private void ReadSettings(bool discover)

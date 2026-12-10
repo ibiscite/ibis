@@ -15,6 +15,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[3]
 PROJECT = ROOT / "native/windows/IbisPicker"
+PROBE = ROOT / "native/windows/Probe/Probe.csproj"
 NOTICE_FILES = ("LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICES.txt")
 NATIVE_FILES = ("IbisPicker.exe", "ibis.exe", "IbisOCR.exe", "ibis_native_ffi.dll", "coreclr.dll", "hostfxr.dll", "hostpolicy.dll", "Microsoft.UI.Xaml.dll")
 
@@ -49,7 +50,7 @@ def check(folder):
 
 
 def verify(archive, folder, version):
-    """Extract the zip into a fresh directory and check its bundled CLI."""
+    """Extract the zip and check its CLI and the Windows picker client."""
     folder = folder.resolve()
     folder.mkdir(parents=True)
     with zipfile.ZipFile(archive) as bundle:
@@ -69,6 +70,10 @@ def verify(archive, folder, version):
         citation = run("cite", "vale2024lanterns", "--file", "sample.bib", "--style", "apa")
         if citation != "(Vale, 2024)":
             raise ValueError(f"The packaged ibis.exe cited {citation!r} from the invented sample")
+        subprocess.run(["dotnet", "run", "--project", PROBE, "--configuration", "Release", "--",
+                        "--first-citation", engine, folder / "sample.bib"],
+                       cwd=folder, env=dict(environment, IBIS_CONFIG_DIR=str(Path(profile) / "picker")),
+                       check=True, timeout=180)
     print(f"Verified {archive.name}: picker, CLI {version}, runtimes, notices and sample library.")
 
 
@@ -159,7 +164,7 @@ def main():
     pack.add_argument("notices", type=Path, help="notices generated for this checkout")
     pack.add_argument("output", type=Path, help="destination zip file")
     commands.add_parser("check", help="check an extracted package").add_argument("folder", type=Path)
-    unpack = commands.add_parser("verify", help="extract the zip, check it and run the bundled ibis.exe")
+    unpack = commands.add_parser("verify", help="extract the zip and check its CLI and picker engine connection")
     unpack.add_argument("archive", type=Path)
     unpack.add_argument("folder", type=Path, help="new directory for the extracted package")
     unpack.add_argument("version", help="expected ibis.exe version, including the Nightly commit")

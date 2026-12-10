@@ -164,6 +164,15 @@ internal sealed class PickerEngine : IDisposable
     public Task<DiagnosticsReport> DiagnosticsAsync(ShellFacts facts, CancellationToken cancellation) =>
         CallAsync(EngineMethods.DiagnosticsReport, new DiagnosticsRequest(facts), cancellation);
 
+    public Task<HomeModel> ReadHomeAsync(CancellationToken cancellation) =>
+        CallAsync(EngineMethods.HomeModel, new HomeReadRequest(interfaceLanguage), cancellation);
+
+    public Task<HomeJobState> StartHomeAsync(HomeWork work, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.HomeStart, new HomeStartRequest(interfaceLanguage, work), cancellation);
+
+    public Task<HomeJobState> PollHomeAsync(ulong id, bool cancel, CancellationToken cancellation) =>
+        CallAsync(cancel ? EngineMethods.HomeCancel : EngineMethods.HomePoll, new HomeJobRequest(id), cancellation);
+
     public async Task<bool> CopyAsync(PickerPreviewResult preview, Func<string, bool> write, CancellationToken cancellation) =>
         (await DeliverAsync(preview, new DeliveryIntentCopy(), grant => write(grant.Text) ? 1u : 0u,
             _ => throw new InvalidOperationException("A copy cannot run a paste."), cancellation))?.Effect is DeliveryEffectCopied;
@@ -264,37 +273,37 @@ internal sealed class PickerEngine : IDisposable
     {
         using var response = JsonDocument.Parse(frame);
         var result = ReplyResult(response.RootElement, id);
-        bool isBibResult = typeof(TReply) == typeof(BibResult);
-        return (isBibResult || typeof(TReply) == typeof(SettingsDetailResult)
-            ? ReadDiscriminated(result, method.Reply, isBibResult)
+        bool usesOutcome = typeof(TReply) == typeof(BibResult) || typeof(TReply) == typeof(HomeJobState);
+        return (usesOutcome || typeof(TReply) == typeof(SettingsDetailResult)
+            ? ReadDiscriminated(result, method.Reply, usesOutcome)
             : result.Deserialize(method.Reply))
             ?? throw new IOException("Ibis engine returned an empty picker result.");
     }
 
     // .NET 8 requires a polymorphic discriminator first. The engine orders JSON object
-    // keys alphabetically. Bibliography replies use outcome, and detail rows contain
-    // controls tagged with kind and nested Settings edits tagged with operation.
-    private static T? ReadDiscriminated<T>(JsonElement result, JsonTypeInfo<T> type, bool isBibResult)
+    // keys alphabetically. Bibliography replies and the result inside a Home job use outcome.
+    // Detail rows contain controls tagged with kind and nested Settings edits tagged with operation.
+    private static T? ReadDiscriminated<T>(JsonElement result, JsonTypeInfo<T> type, bool usesOutcome)
     {
         var bytes = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(bytes))
-            WriteDiscriminated(writer, result, isBibResult);
+            WriteDiscriminated(writer, result, usesOutcome);
         return JsonSerializer.Deserialize(bytes.WrittenSpan, type);
     }
 
-    private static void WriteDiscriminated(Utf8JsonWriter writer, JsonElement value, bool isBibResult)
+    private static void WriteDiscriminated(Utf8JsonWriter writer, JsonElement value, bool usesOutcome)
     {
         if (value.ValueKind == JsonValueKind.Array)
         {
             writer.WriteStartArray();
             foreach (var item in value.EnumerateArray())
-                WriteDiscriminated(writer, item, isBibResult);
+                WriteDiscriminated(writer, item, usesOutcome);
             writer.WriteEndArray();
         }
         else if (value.ValueKind == JsonValueKind.Object)
         {
             writer.WriteStartObject();
-            string tag = isBibResult ? "outcome" : value.TryGetProperty("kind", out _) ? "kind" : "operation";
+            string tag = usesOutcome ? "outcome" : value.TryGetProperty("kind", out _) ? "kind" : "operation";
             if (value.TryGetProperty(tag, out var discriminator))
             {
                 writer.WritePropertyName(tag);
@@ -305,7 +314,7 @@ internal sealed class PickerEngine : IDisposable
                 if (property.NameEquals(tag))
                     continue;
                 writer.WritePropertyName(property.Name);
-                WriteDiscriminated(writer, property.Value, isBibResult);
+                WriteDiscriminated(writer, property.Value, usesOutcome);
             }
             writer.WriteEndObject();
         }

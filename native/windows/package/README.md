@@ -22,10 +22,14 @@ python native/windows/package/package.py verify target/Ibis-Windows-x64.zip $des
 python -B native/windows/qualification/check-picker.py (Join-Path $destination IbisPicker.exe)
 ```
 
-The verifier checks the packaged version and renders a citation from the
-invented sample library with the bundled CLI. Run the picker check in an
-interactive desktop session. Record the tested commit, archive digest and
-qualification output with the result.
+The Windows release job runs the same verifier. It checks the bundled CLI's
+version and citation, then uses WinUI's engine client to save the sample library
+in a temporary profile, reopen it in a fresh engine process, and verify
+`(Vale, 2024)` through the picker client's checked copy path. The verifier uses
+the .NET SDK and leaves the desktop and clipboard alone.
+
+Run the picker check separately in an interactive desktop session. Record the
+tested commit, archive digest and qualification output with the result.
 
 ## Build a Store package
 
