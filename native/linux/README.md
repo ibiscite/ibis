@@ -27,7 +27,7 @@ the draft.
 
 Enter delivers the preview. Copy keeps the picker open, and an automatic paste
 attempt hides it. Alt+Enter copies even when automatic paste is on. You can
-enable automatic paste in **Settings → General** or in Welcome’s optional
+enable automatic paste in **Settings → Citing** or in Welcome’s optional
 setup. X11 uses XTest and waits for the window that had focus to regain it.
 Wayland requests keyboard-only Remote Desktop
 access and uses accessibility window-activation events to check focus. If
