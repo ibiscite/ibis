@@ -186,8 +186,12 @@ def capture(binary, scenario, appearance, out):
                 if scenario == HOME_CITED:
                     export = check.wait(lambda: check.named(frame, check.say("home-export-references")),
                                         "the Cited export menu was absent")
-                    check.open_format_control(export)
-                    check.wait(lambda: check.named(desktop, check.say("home-export-bibtex")),
+                    box = export.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+                    check.output("xdotool", "mousemove", str(box.x + box.width // 2), str(box.y + box.height // 2),
+                                 "click", "1")
+                    bibtex = check.say("home-export-bibtex").rstrip("…")
+                    check.wait(lambda: any(check.plain(node.name).startswith(bibtex)
+                                           for node in check.walk(desktop)),
                                "the Cited export menu did not show BibTeX")
                     settle()
                     save_picture(window, picture.with_name("home-cited-export.png"), "-screen")
