@@ -12,7 +12,8 @@ public sealed partial class PickerWindow
             try
             {
                 // An independent ordered stream keeps the long poll out of the picker queue.
-                using var waiting = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true);
+                using var waiting = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
+                    interfaceLanguage: SettingsDeclaration.Language);
                 ulong generation = 0;
                 ulong? shown = null;
                 while (!closing.IsCancellationRequested)

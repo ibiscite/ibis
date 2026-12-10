@@ -119,6 +119,8 @@ jobs:
           shared-key: windows
           save-if: false
       - run: dotnet build native/windows/IbisPicker/IbisPicker.csproj -p:Platform=x64
+      - run: dotnet build native/windows/ContractTests/ContractTests.csproj
+      - run: dotnet build native/windows/Probe/Probe.csproj
       - run: cargo fetch --locked
       - run: cargo check --locked -p ibis -p ibis-native-ffi --target x86_64-pc-windows-msvc
 
