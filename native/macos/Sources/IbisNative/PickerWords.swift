@@ -65,6 +65,7 @@ enum PickerWord {
     case copyCitation
     case copyDiagnostics
     case copyEntry
+    case copyFile
     case copyInstead
     case copyKey
     case copyMode
@@ -79,6 +80,7 @@ enum PickerWord {
     case diagnosticsCopied
     case disconnected
     case dismissNotice
+    case dragFile
     case editCopy
     case editCut
     case editMenu
@@ -144,6 +146,7 @@ enum PickerWord {
     case openSource
     case openSystemSettings
     case ownLibrary
+    case packNumbered
     case page
     case panel
     case paste
@@ -261,6 +264,7 @@ enum PickerWord {
     case undo
     case unpinFormat
     case unsupportedManuscript
+    case uploadToZenodo
     case useCopiedScreenshot
     case useOnce
     case useOwnLibrary
@@ -292,6 +296,12 @@ enum PickerWord {
     case wordPasteUncertain
     case wordPastedText
     case wrongPeer
+    case zenodoAttachmentHelp
+    case zenodoOpenDraft
+    case zenodoSaveToken
+    case zenodoToken
+    case zenodoTokenHelp
+    case zenodoTokenSaved
     case zoteroLibraryHint
     case zoteroPresenceUnknown
     case aboutFactBill
@@ -993,6 +1003,7 @@ enum PickerWords {
             .copyCitation: "انسخ الاستشهاد",
             .copyDiagnostics: "انسخ التشخيصات",
             .copyEntry: "انسخ مدخل قائمة المراجع",
+            .copyFile: "انسخ الملف",
             .copyInstead: "انسخ بدلًا من ذلك",
             .copyKey: "انسخ مفتاح الاستشهاد",
             .copyMode: "ينسخ Ibis الاستشهادات. اضغط ⌘V للصق.",
@@ -1007,6 +1018,7 @@ enum PickerWords {
             .diagnosticsCopied: "نُسخت التشخيصات. لا تحوي عناوين ولا مفاتيح ولا مسارات ملفات.",
             .disconnected: "توقف محرك Ibis. حاول مجددًا.",
             .dismissNotice: "تجاهل الإشعار",
+            .dragFile: "Drag File",
             .editCopy: "نسخ",
             .editCut: "قص",
             .editMenu: "تحرير",
@@ -1072,6 +1084,7 @@ enum PickerWords {
             .openSource: "افتح المصدر",
             .openSystemSettings: "افتح إعدادات النظام",
             .ownLibrary: "استخدم مكتبتك",
+            .packNumbered: "Numbered",
             .page: "صفحة",
             .panel: "Ibis، منتقي الاستشهادات",
             .paste: "الصق في \u{2068}{IBIS_VALUE}\u{2069}",
@@ -1189,6 +1202,7 @@ enum PickerWords {
             .undo: "تراجع",
             .unpinFormat: "ألغِ تثبيت التنسيق",
             .unsupportedManuscript: "اختر ملف مخطوطة مدعومًا.",
+            .uploadToZenodo: "Upload to Zenodo",
             .useCopiedScreenshot: "استخدم لقطة الشاشة المنسوخة",
             .useOnce: "استخدمه مرة واحدة",
             .useOwnLibrary: "استخدم مكتبتك…",
@@ -1220,6 +1234,12 @@ enum PickerWords {
             .wordPasteUncertain: "تعذّر على Word إدراج استشهاد قابل للتعديل. ابحث في المستند عن لصق نصي عادي قبل إعادة المحاولة.",
             .wordPastedText: "لُصق كنص عادي لأن Word تعذّر عليه إدراج استشهاد قابل للتعديل. تراجع في Word قبل إعادة المحاولة.",
             .wrongPeer: "تعذّر على Ibis التحقق من محركه المحلي.",
+            .zenodoAttachmentHelp: "Leave out any PDFs you don’t have permission to publish.",
+            .zenodoOpenDraft: "Open Draft",
+            .zenodoSaveToken: "Save Token",
+            .zenodoToken: "Zenodo Token",
+            .zenodoTokenHelp: "Create a Zenodo token with only the deposit:write scope",
+            .zenodoTokenSaved: "Token saved in Keychain",
             .zoteroLibraryHint: "مكتبتك في Zotero، مفتوحًا كان أو مغلقًا",
             .zoteroPresenceUnknown: "تعذّر التحقق من Zotero.",
             .aboutFactBill: "يجد أبو منجل طعامه باللمس، إذ يسبر الطين بمنقاره الطويل المعقوف.",
@@ -1857,6 +1877,7 @@ enum PickerWords {
             .copyCitation: "Copy Citation",
             .copyDiagnostics: "Copy Diagnostics",
             .copyEntry: "Copy Bibliography Entry",
+            .copyFile: "Copy File",
             .copyInstead: "Copy instead",
             .copyKey: "Copy Citation Key",
             .copyMode: "Ibis copies citations. Press ⌘V to paste.",
@@ -1871,6 +1892,7 @@ enum PickerWords {
             .diagnosticsCopied: "Diagnostics copied. They hold no titles, keys or file paths.",
             .disconnected: "The Ibis engine stopped. Try again.",
             .dismissNotice: "Dismiss Notice",
+            .dragFile: "Drag File",
             .editCopy: "Copy",
             .editCut: "Cut",
             .editMenu: "Edit",
@@ -1936,6 +1958,7 @@ enum PickerWords {
             .openSource: "Open Source",
             .openSystemSettings: "Open System Settings",
             .ownLibrary: "Use Your Own Library",
+            .packNumbered: "Numbered",
             .page: "Page",
             .panel: "Ibis, citation picker",
             .paste: "Paste into \u{2068}{IBIS_VALUE}\u{2069}",
@@ -2053,6 +2076,7 @@ enum PickerWords {
             .undo: "Undo",
             .unpinFormat: "Unpin Format",
             .unsupportedManuscript: "Choose a supported manuscript file.",
+            .uploadToZenodo: "Upload to Zenodo",
             .useCopiedScreenshot: "Use Copied Screenshot",
             .useOnce: "Use Once",
             .useOwnLibrary: "Use Your Own Library…",
@@ -2084,6 +2108,12 @@ enum PickerWords {
             .wordPasteUncertain: "Word couldn’t insert an editable citation. Check the document for a plain-text paste before retrying.",
             .wordPastedText: "Pasted as plain text because Word couldn’t insert an editable citation. Undo in Word before retrying.",
             .wrongPeer: "Ibis could not verify its local engine.",
+            .zenodoAttachmentHelp: "Leave out any PDFs you don’t have permission to publish.",
+            .zenodoOpenDraft: "Open Draft",
+            .zenodoSaveToken: "Save Token",
+            .zenodoToken: "Zenodo Token",
+            .zenodoTokenHelp: "Create a Zenodo token with only the deposit:write scope",
+            .zenodoTokenSaved: "Token saved in Keychain",
             .zoteroLibraryHint: "Your Zotero library, open or closed",
             .zoteroPresenceUnknown: "Zotero could not be checked.",
             .aboutFactBill: "An ibis finds food by touch, probing mud with its long curved bill.",
@@ -2721,6 +2751,7 @@ enum PickerWords {
             .copyCitation: "Copiar cita",
             .copyDiagnostics: "Copiar diagnóstico",
             .copyEntry: "Copiar entrada bibliográfica",
+            .copyFile: "Copiar archivo",
             .copyInstead: "Copiar en vez de pegar",
             .copyKey: "Copiar clave de cita",
             .copyMode: "Ibis copia las citas. Pulsa ⌘V para pegarlas.",
@@ -2735,6 +2766,7 @@ enum PickerWords {
             .diagnosticsCopied: "Se ha copiado el diagnóstico. No contiene títulos, claves ni rutas de archivos.",
             .disconnected: "El motor de Ibis se ha detenido. Inténtalo de nuevo.",
             .dismissNotice: "Descartar aviso",
+            .dragFile: "Drag File",
             .editCopy: "Copiar",
             .editCut: "Cortar",
             .editMenu: "Edición",
@@ -2800,6 +2832,7 @@ enum PickerWords {
             .openSource: "Abrir la fuente",
             .openSystemSettings: "Abrir Ajustes del Sistema",
             .ownLibrary: "Usar tu propia biblioteca",
+            .packNumbered: "Numbered",
             .page: "Página",
             .panel: "Ibis, selector de citas",
             .paste: "Pegar en \u{2068}{IBIS_VALUE}\u{2069}",
@@ -2917,6 +2950,7 @@ enum PickerWords {
             .undo: "Deshacer",
             .unpinFormat: "Dejar de fijar el formato",
             .unsupportedManuscript: "Elige un archivo de manuscrito compatible.",
+            .uploadToZenodo: "Upload to Zenodo",
             .useCopiedScreenshot: "Usar captura de pantalla copiada",
             .useOnce: "Usar una vez",
             .useOwnLibrary: "Usar tu propia biblioteca…",
@@ -2948,6 +2982,12 @@ enum PickerWords {
             .wordPasteUncertain: "Word no pudo insertar una cita editable. Antes de volver a intentarlo, comprueba si la cita se ha pegado como texto sin formato.",
             .wordPastedText: "La cita se ha pegado como texto sin formato porque Word no pudo insertarla como cita editable. Elige «Deshacer» en Word antes de volver a intentarlo.",
             .wrongPeer: "Ibis no pudo verificar su motor local.",
+            .zenodoAttachmentHelp: "Leave out any PDFs you don’t have permission to publish.",
+            .zenodoOpenDraft: "Open Draft",
+            .zenodoSaveToken: "Save Token",
+            .zenodoToken: "Zenodo Token",
+            .zenodoTokenHelp: "Create a Zenodo token with only the deposit:write scope",
+            .zenodoTokenSaved: "Token saved in Keychain",
             .zoteroLibraryHint: "Tu biblioteca de Zotero, tanto si Zotero está abierto como si está cerrado",
             .zoteroPresenceUnknown: "No se pudo consultar el estado de Zotero.",
             .aboutFactBill: "El ibis busca alimento al tacto: tantea el barro con su pico largo y curvo.",
@@ -3585,6 +3625,7 @@ enum PickerWords {
             .copyCitation: "引用をコピー",
             .copyDiagnostics: "診断情報をコピー",
             .copyEntry: "文献リストの項目をコピー",
+            .copyFile: "ファイルをコピー",
             .copyInstead: "代わりにコピー",
             .copyKey: "引用キーをコピー",
             .copyMode: "Ibisが引用をコピーします。⌘Vでペーストしてください。",
@@ -3599,6 +3640,7 @@ enum PickerWords {
             .diagnosticsCopied: "診断情報をコピーしました。タイトル、キー、ファイルパスは含まれていません。",
             .disconnected: "Ibisエンジンが停止しました。もう一度お試しください。",
             .dismissNotice: "通知を閉じる",
+            .dragFile: "Drag File",
             .editCopy: "コピー",
             .editCut: "カット",
             .editMenu: "編集",
@@ -3664,6 +3706,7 @@ enum PickerWords {
             .openSource: "出典を開く",
             .openSystemSettings: "システム設定を開く",
             .ownLibrary: "自分のライブラリを使う",
+            .packNumbered: "Numbered",
             .page: "ページ",
             .panel: "Ibisの引用ピッカー",
             .paste: "\u{2068}{IBIS_VALUE}\u{2069}にペースト",
@@ -3781,6 +3824,7 @@ enum PickerWords {
             .undo: "取り消す",
             .unpinFormat: "形式の固定を解除",
             .unsupportedManuscript: "対応する形式の原稿ファイルを選択してください。",
+            .uploadToZenodo: "Upload to Zenodo",
             .useCopiedScreenshot: "コピーしたスクリーンショットを使用",
             .useOnce: "今回のみ使用",
             .useOwnLibrary: "自分のライブラリを使う…",
@@ -3812,6 +3856,12 @@ enum PickerWords {
             .wordPasteUncertain: "Wordで編集可能な引用を挿入できませんでした。再試行する前に、書類にプレーンテキストがペーストされていないか確認してください。",
             .wordPastedText: "Wordで編集可能な引用を挿入できなかったため、プレーンテキストをペーストしました。再試行する前に、Wordでペーストを取り消してください。",
             .wrongPeer: "このコンピュータのIbisエンジンを確認できませんでした。",
+            .zenodoAttachmentHelp: "Leave out any PDFs you don’t have permission to publish.",
+            .zenodoOpenDraft: "Open Draft",
+            .zenodoSaveToken: "Save Token",
+            .zenodoToken: "Zenodo Token",
+            .zenodoTokenHelp: "Create a Zenodo token with only the deposit:write scope",
+            .zenodoTokenSaved: "Token saved in Keychain",
             .zoteroLibraryHint: "Zoteroを開いていても、閉じていてもライブラリを利用できます",
             .zoteroPresenceUnknown: "Zoteroを確認できませんでした。",
             .aboutFactBill: "トキは長く曲がったくちばしを泥に差し込み、手触りで餌を探します。",
@@ -4449,6 +4499,7 @@ enum PickerWords {
             .copyCitation: "拷贝引用",
             .copyDiagnostics: "拷贝诊断信息",
             .copyEntry: "拷贝参考文献条目",
+            .copyFile: "拷贝文件",
             .copyInstead: "改为拷贝",
             .copyKey: "拷贝引用键",
             .copyMode: "Ibis 会拷贝引用。按 ⌘V 粘贴。",
@@ -4463,6 +4514,7 @@ enum PickerWords {
             .diagnosticsCopied: "已拷贝诊断信息。其中不含标题、键或文件路径。",
             .disconnected: "Ibis 引擎已停止。请重试。",
             .dismissNotice: "关闭通知",
+            .dragFile: "Drag File",
             .editCopy: "拷贝",
             .editCut: "剪切",
             .editMenu: "编辑",
@@ -4528,6 +4580,7 @@ enum PickerWords {
             .openSource: "打开来源",
             .openSystemSettings: "打开“系统设置”",
             .ownLibrary: "使用你自己的文献库",
+            .packNumbered: "Numbered",
             .page: "页",
             .panel: "Ibis，引用选取器",
             .paste: "粘贴到 \u{2068}{IBIS_VALUE}\u{2069}",
@@ -4645,6 +4698,7 @@ enum PickerWords {
             .undo: "撤销",
             .unpinFormat: "取消固定格式",
             .unsupportedManuscript: "请选择受支持的稿件文件。",
+            .uploadToZenodo: "Upload to Zenodo",
             .useCopiedScreenshot: "使用已拷贝的屏幕截图",
             .useOnce: "使用一次",
             .useOwnLibrary: "使用你自己的文献库…",
@@ -4676,6 +4730,12 @@ enum PickerWords {
             .wordPasteUncertain: "Word 无法插入可编辑引用。重试前请检查文稿中是否已有纯文本粘贴。",
             .wordPastedText: "由于 Word 无法插入可编辑引用，已以纯文本粘贴。重试前请先在 Word 中撤销。",
             .wrongPeer: "Ibis 无法验证其本地引擎。",
+            .zenodoAttachmentHelp: "Leave out any PDFs you don’t have permission to publish.",
+            .zenodoOpenDraft: "Open Draft",
+            .zenodoSaveToken: "Save Token",
+            .zenodoToken: "Zenodo Token",
+            .zenodoTokenHelp: "Create a Zenodo token with only the deposit:write scope",
+            .zenodoTokenSaved: "Token saved in Keychain",
             .zoteroLibraryHint: "你的 Zotero 文献库，无论 Zotero 是否打开",
             .zoteroPresenceUnknown: "无法检查 Zotero。",
             .aboutFactBill: "朱鹭靠触觉觅食，用长而弯的喙探入泥中。",

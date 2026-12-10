@@ -288,6 +288,7 @@ private struct SettingsPaneView: View {
                     }
                     // Obsidian sits under the writing apps, once Obsidian lists a vault.
                     if group.id == "writing" { ObsidianSettings(pane: .shared) }
+                    if group.id == "online" { ZenodoSettings(tokens: ZenodoKeychain()) }
                 }
                 if pageChanged {
                     Section {

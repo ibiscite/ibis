@@ -13,6 +13,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     private let host: NSHostingView<PickerView>
     private let peek: PeekPanel
     private let quickLook = QuickLookPDF()
+    private let fileSharing = FileSharingPicker()
     private weak var quickLookPanel: QLPreviewPanel?
     private var fittedFrame: CGRect?
     private let surface: FloatingSurface
@@ -436,6 +437,13 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         let top = host.isFlipped ? rect.minY : host.bounds.height - rect.minY
         menu.autoenablesItems = false
         menu.popUp(positioning: menu.items.last, at: NSPoint(x: rect.minX, y: top - 4), in: host)
+    }
+
+    func shareFile(_ file: URL, for item: ItemRef) {
+        guard shown else { return }
+        var rect = store.anchors[.referenceRow(item)] ?? host.bounds
+        if !host.isFlipped { rect.origin.y = host.bounds.height - rect.maxY }
+        fileSharing.show(file, relativeTo: rect, of: host)
     }
 
     private func placementDisplay(_ screen: NSScreen) -> PickerPlacement.Display {
