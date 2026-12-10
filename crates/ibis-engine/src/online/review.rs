@@ -161,6 +161,44 @@ fn suggest(record: &Record, fields: Map<String, Value>, reason: String) -> Optio
     })
 }
 
+/// One fix per entry, its suggestions' fields together, in the shape a
+/// `bib/run` fix's `set` takes. Names keep only their CSL parts.
+pub fn fixes(suggested: &[SuggestedChange]) -> Vec<ibis_core::contract::change::EntryFields> {
+    let mut merged: std::collections::BTreeMap<&str, Map<String, Value>> = std::collections::BTreeMap::new();
+    for change in suggested {
+        let fields = merged.entry(&change.entry.key).or_default();
+        for (name, value) in &change.fields {
+            fields.insert(name.clone(), value.clone());
+        }
+    }
+    merged
+        .into_iter()
+        .filter_map(|(key, mut fields)| {
+            fields.insert("key".into(), json!(key));
+            for names in ["author", "editor"] {
+                if let Some(Value::Array(people)) = fields.get_mut(names) {
+                    for person in people {
+                        if let Value::Object(parts) = person {
+                            parts.retain(|part, _| {
+                                matches!(
+                                    part.as_str(),
+                                    "family"
+                                        | "given"
+                                        | "dropping-particle"
+                                        | "non-dropping-particle"
+                                        | "suffix"
+                                        | "literal"
+                                )
+                            });
+                        }
+                    }
+                }
+            }
+            serde_json::from_value(Value::Object(fields)).ok()
+        })
+        .collect()
+}
+
 /// A field as a person reads it: text as it is, and a list of names as
 /// "Family, Given; Family, Given" rather than its JSON.
 fn shown_value(value: &Value) -> String {

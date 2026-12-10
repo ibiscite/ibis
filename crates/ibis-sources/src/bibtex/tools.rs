@@ -392,6 +392,36 @@ fn literal_changes<'a>(
     (!changes.is_empty()).then(|| entry.edited_text(&changes))
 }
 
+/// Each name in a BibTeX name list, split on `and` outside braces, as written.
+pub fn name_parts(value: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let (mut depth, mut start) = (0usize, 0);
+    let bytes = value.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'{' => depth += 1,
+            b'}' => depth = depth.saturating_sub(1),
+            // Byte comparison: " and " is ASCII, so this never splits a character.
+            byte if depth == 0
+                && byte.is_ascii_whitespace()
+                && bytes.len() > i + 4
+                && bytes[i + 1..i + 4].eq_ignore_ascii_case(b"and")
+                && bytes[i + 4].is_ascii_whitespace() =>
+            {
+                parts.push(value[start..i].trim());
+                start = i + 5;
+                i = start;
+                continue;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    parts.push(value[start..].trim());
+    parts
+}
+
 /// Each title's capitals that need it put in braces: `{DNA}`.
 pub fn protect_capitals(file: &BibFile<'_>) -> String {
     let replaced: Vec<_> = file

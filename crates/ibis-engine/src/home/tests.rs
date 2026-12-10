@@ -220,3 +220,28 @@ fn starts_an_empty_bibliography() {
     );
     assert!(fs::read_to_string(destination).unwrap().is_empty());
 }
+
+#[test]
+fn check_library_offline_reports_bad_identifiers_and_hands_back_the_fixes_for_review() {
+    let mut fixture = Fixture::new();
+    fs::write(
+        &fixture.library,
+        format!("{LIBRARY}\n@article{{fen2025, author={{Fen, Rui}}, title={{Invented Bridges}}, year={{2025}}, doi={{https://doi.org/10.5555/Bridges}}}}\n"),
+    )
+    .unwrap();
+    let report = fixture.report(HomeWork::CheckLibrary {});
+    assert_eq!(report.message, "1 change to review, 1 other finding.");
+    assert!(matches!(report.findings[0].kind, HomeFindingKind::Identifier));
+    assert!(
+        report.findings[0].text.contains("not-a-doi"),
+        "{}",
+        report.findings[0].text
+    );
+    assert_eq!(report.fixes_file.as_deref(), fixture.library.to_str());
+    assert_eq!(report.fixes.len(), 1);
+    assert_eq!(report.fixes[0].key, "fen2025");
+    assert_eq!(report.fixes[0].doi.as_deref(), Some("10.5555/Bridges"));
+    // Offline, nothing was asked of Crossref, ORCID or Unpaywall, and the note says so.
+    let note = report.note.unwrap_or_default();
+    assert!(note.contains("Online actions"), "{note}");
+}
