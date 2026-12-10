@@ -264,7 +264,9 @@ impl EngineError {
                 | ErrorReason::OnlinePdf
                 | ErrorReason::ImportFormat => R::EditInput,
                 ErrorReason::OnlineZotero => R::OpenZotero,
-                ErrorReason::AiAddingDisabled | ErrorReason::ZoteroAddAuthorization => R::ReviewSettings,
+                ErrorReason::AiAddingDisabled | ErrorReason::ZoteroAddAuthorization | ErrorReason::UploadSignIn => {
+                    R::ReviewSettings
+                }
                 ErrorReason::AdditionDuplicate => R::SearchReferences,
                 ErrorReason::AdditionChanged => R::ReviewLibrary,
                 ErrorReason::NoLibraryChosen => R::ChooseLibrary,

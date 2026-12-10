@@ -1336,6 +1336,11 @@
           "const": "online-limited"
         },
         {
+          "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
+          "type": "string",
+          "const": "upload-sign-in"
+        },
+        {
           "description": "No library was named, and the Ibis app here has none chosen.",
           "type": "string",
           "const": "no-library-chosen"
