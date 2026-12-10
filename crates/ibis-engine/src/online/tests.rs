@@ -1,5 +1,6 @@
 use super::*;
 use crate::Method;
+use ibis_core::contract::home::HomeUploadService;
 use serde_json::json;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -151,6 +152,12 @@ fn serve(mut socket: TcpStream) -> Request {
             r#"{"id":77,"links":{"html":"https://zenodo.org/deposit/77","bucket":"https://zenodo.org/api/files/bucket-77"}}"#,
         ),
         "/api/deposit/depositions" => ("403 Forbidden", "", r#"{"status":403}"#),
+        "/gists" if headers.contains("authorization: bearer invented-gist-token") => (
+            "201 Created",
+            "",
+            r#"{"id":"abc","html_url":"https://gist.github.com/invented/abc","public":false}"#,
+        ),
+        "/gists" => ("401 Unauthorized", "", r#"{"message":"Bad credentials"}"#),
         upload if upload.starts_with("/api/files/bucket-77/") => ("201 Created", "", r#"{"size":1}"#),
         "/10.5555/lanterns" => (
             "200 OK",
@@ -1363,6 +1370,10 @@ fn a_search_word_the_top_work_leaves_out_is_asked_for_again_as_an_author() {
 
 #[test]
 fn a_pack_becomes_a_zenodo_draft_only_with_online_actions_and_a_working_token() {
+    let zenodo = |token: &str| HomeUploadService::Zenodo {
+        token: token.into(),
+        sandbox: false,
+    };
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
     std::fs::create_dir(folder.path().join("papers")).unwrap();
@@ -1390,7 +1401,7 @@ fn a_pack_becomes_a_zenodo_draft_only_with_online_actions_and_a_working_token() 
     let off = server.engine(folder.path(), false);
     open(&off);
     let refused = off
-        .share_to_zenodo(&request, None, "invented-token", false, &cancel)
+        .share_upload(&request, None, &zenodo("invented-token"), &cancel)
         .unwrap_err();
     assert_eq!(refused.reason, Some(ErrorReason::OnlineActionsOff));
     assert!(server.requests.lock().unwrap().is_empty());
@@ -1398,12 +1409,12 @@ fn a_pack_becomes_a_zenodo_draft_only_with_online_actions_and_a_working_token() 
     let engine = server.engine(folder.path(), true);
     open(&engine);
     let wrong = engine
-        .share_to_zenodo(&request, None, "stale-token", false, &cancel)
+        .share_upload(&request, None, &zenodo("stale-token"), &cancel)
         .unwrap_err();
     assert_eq!(wrong.reason, Some(ErrorReason::UploadSignIn));
 
     let draft = engine
-        .share_to_zenodo(&request, Some("Lantern reading"), "invented-token", false, &cancel)
+        .share_upload(&request, Some("Lantern reading"), &zenodo("invented-token"), &cancel)
         .unwrap();
     assert_eq!(draft.link, "https://zenodo.org/deposit/77");
     assert!(
@@ -1444,4 +1455,59 @@ fn a_pack_becomes_a_zenodo_draft_only_with_online_actions_and_a_working_token() 
     assert_eq!(pdf.body, b"%PDF-1.7\ninvented\n");
     // Nothing asks Zenodo to publish.
     assert!(!requests.iter().any(|request| request.line.contains("publish")));
+}
+
+#[test]
+fn a_secret_gist_holds_only_the_packs_text() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::create_dir(folder.path().join("papers")).unwrap();
+    std::fs::write(folder.path().join("papers/fen.pdf"), b"%PDF-1.7\ninvented\n").unwrap();
+    let library = folder.path().join("refs.bib");
+    std::fs::write(
+        &library,
+        "@article{fen2026lanterns, author={Fen, Rui}, title={Invented lanterns}, year={2026}, file={papers/fen.pdf}}",
+    )
+    .unwrap();
+    let engine = server.engine(folder.path(), true);
+    dispatch(
+        &engine,
+        Method::Libraries,
+        json!({"action": "open-file", "path": library}),
+    );
+    let request: crate::request::ShareRequest = serde_json::from_value(json!({
+        "items": [{"by": "key", "value": "fen2026lanterns"}],
+        "pdfs": true,
+    }))
+    .unwrap();
+    let gist = |token: &str| HomeUploadService::Gist { token: token.into() };
+    let cancel = Cancellation::default();
+    let wrong = engine
+        .share_upload(&request, None, &gist("stale"), &cancel)
+        .unwrap_err();
+    assert_eq!(wrong.reason, Some(ErrorReason::UploadSignIn));
+    let made = engine
+        .share_upload(&request, Some("Lantern reading"), &gist("invented-gist-token"), &cancel)
+        .unwrap();
+    assert_eq!(made.link, "https://gist.github.com/invented/abc");
+    assert!(
+        made.files.iter().all(|name| !name.ends_with(".pdf")),
+        "{:?}",
+        made.files
+    );
+    let requests = server.requests.lock().unwrap();
+    let sent: Value = serde_json::from_slice(&requests.last().unwrap().body).unwrap();
+    assert_eq!(sent["public"], false);
+    assert_eq!(sent["description"], "Lantern reading");
+    let files = sent["files"].as_object().unwrap();
+    assert!(
+        files.contains_key("Reading list.md") && files.contains_key("References.bib"),
+        "{files:?}"
+    );
+    assert!(
+        files["References.bib"]["content"]
+            .as_str()
+            .unwrap()
+            .contains("fen2026lanterns")
+    );
 }

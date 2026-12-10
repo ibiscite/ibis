@@ -352,14 +352,15 @@ impl Work {
             dialect: None,
             sources: false,
         };
-        let HomeUploadService::Zenodo { token, sandbox } = to;
         let upload = self
             .engine
-            .share_to_zenodo(&request, title.as_deref(), &token, sandbox, &self.cancel)
+            .share_upload(&request, title.as_deref(), &to, &self.cancel)
             .map_err(|error| self.words.error(error))?;
-        let mut message = self
-            .words
-            .with("home-uploaded-zenodo", &[("files", &upload.files.len().to_string())]);
+        let done = match to {
+            HomeUploadService::Zenodo { .. } => "home-uploaded-zenodo",
+            HomeUploadService::Gist { .. } => "home-uploaded-gist",
+        };
+        let mut message = self.words.with(done, &[("files", &upload.files.len().to_string())]);
         if !upload.pack.complete() {
             message.push(' ');
             message.push_str(&self.words.get("home-pack-omissions"));

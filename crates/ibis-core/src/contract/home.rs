@@ -260,6 +260,10 @@ pub enum HomeUploadService {
         #[serde(default)]
         sandbox: bool,
     },
+    /// A secret GitHub Gist of the reading lists and reference files, never
+    /// attached files. Anyone with its link can read it. The token needs
+    /// only the `gist` scope.
+    Gist { token: String },
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
