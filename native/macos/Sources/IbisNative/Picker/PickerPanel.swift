@@ -545,8 +545,6 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
 
     /// Return delivers what the footer shows; with no library yet, it finds one.
     func submit() {
-        if store.inPalette { store.deliver(runAction: true); return }
-        if store.resolveLibraryIfNeeded() { return }
         store.deliver(runAction: true)
     }
 
@@ -688,7 +686,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             return true
         }
         if !store.inPalette, modifiers == [.command], let character, let number = Int(character), (1...9).contains(number) {
-            if !event.isARepeat, store.selectNumber(number) { submit() }
+            if !event.isARepeat { _ = store.selectNumber(number, deliverNow: true) }
             return true
         }
         return false
