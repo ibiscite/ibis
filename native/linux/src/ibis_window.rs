@@ -13,6 +13,7 @@ use ibis_core::contract::home::{
 };
 use ibis_core::contract::system_actions::{AiAdditionDecision, AiAdditionState, SystemReferenceChange};
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::io;
 use std::rc::Rc;
 use std::time::Duration;
@@ -66,6 +67,8 @@ struct Home {
     section: Cell<HomeSection>,
     document: RefCell<Option<HomeDocument>>,
     groups: RefCell<Vec<HomeCitedGroup>>,
+    cited_bibliography: RefCell<Option<String>>,
+    cited_refresh_pending: Cell<bool>,
     ai_additions: RefCell<Option<AiAdditionState>>,
     ai_offset: Cell<usize>,
     reports: RefCell<[Option<HomeReport>; 4]>,
@@ -204,6 +207,8 @@ impl IbisWindow {
             section: Cell::new(HomeSection::ThisDocument),
             document: RefCell::default(),
             groups: RefCell::default(),
+            cited_bibliography: RefCell::default(),
+            cited_refresh_pending: Cell::new(false),
             ai_additions: RefCell::default(),
             ai_offset: Cell::new(0),
             reports: RefCell::default(),
@@ -264,8 +269,12 @@ impl IbisWindow {
     /// A citation was delivered: Cited reads its history again when it shows.
     pub fn cited_changed(&self) {
         let home = &self.0;
-        if home.window.is_visible() && home.section.get() == HomeSection::Cited && !home.busy.get() {
-            home.refresh();
+        if home.window.is_visible() && home.section.get() == HomeSection::Cited {
+            if home.busy.get() {
+                home.cited_refresh_pending.set(true);
+            } else {
+                home.refresh();
+            }
         }
     }
 }
@@ -363,6 +372,7 @@ impl Home {
                 home.busy.set(false);
                 home.job.replace(None);
                 home.pending_document.take();
+                home.cited_refresh_pending.set(false);
             }
             glib::Propagation::Proceed
         });
@@ -708,9 +718,17 @@ impl Home {
         self.cancel_requested.set(false);
         self.job.replace(None);
         self.messages.borrow_mut()[slot(destination)] = None;
+        if matches!(work, HomeWork::Cited {}) {
+            self.cited_bibliography.take();
+            self.cited_refresh_pending.set(false);
+        }
         self.render();
         let home = self.clone();
+        let generation = self.generation.get();
         glib::spawn_future_local(async move {
+            if generation != home.generation.get() {
+                return;
+            }
             let library = home.library_file.borrow().clone();
             let start = work.clone();
             let mut answer = home.call(move |stream| stream.home_start(library, start)).await;
@@ -720,6 +738,10 @@ impl Home {
                 home.job.replace(Some(state.clone()));
                 home.show_busy();
                 glib::timeout_future(Duration::from_millis(220)).await;
+                // The window may have closed while the poll was waiting.
+                if generation != home.generation.get() {
+                    return;
+                }
                 let (id, cancel) = (state.id, home.cancel_requested.get() && state.cancellable);
                 answer = home.call(move |stream| stream.home_job(id, cancel)).await;
             }
@@ -765,6 +787,17 @@ impl Home {
                     say(message);
                 }
                 self.groups.replace(groups);
+                let items = self.cited_items();
+                if !items.is_empty()
+                    && self.section.get() == destination
+                    && self.pending_document.borrow().is_none()
+                    && !self.cited_refresh_pending.get()
+                    && !self.cancel_requested.get()
+                {
+                    self.busy.set(false);
+                    self.run(HomeWork::ReviewBibliography { items, style: None });
+                    return;
+                }
             }
             HomeResult::Copied { text, html, rtf, message } => {
                 // GNOME lets only the focused app set the clipboard; this window is in front.
@@ -773,7 +806,15 @@ impl Home {
                     .set_content(Some(&crate::citation_content(&text, html.as_deref(), rtf.as_deref())))
                     .map_or_else(|_| say(word("picker-native-request-failed")), |()| say(message));
             }
-            HomeResult::Bibliography { .. } => {}
+            HomeResult::Bibliography { text, .. } => {
+                if destination == HomeSection::Cited
+                    && self.section.get() == destination
+                    && !self.cited_refresh_pending.get()
+                    && !text.trim().is_empty()
+                {
+                    self.cited_bibliography.replace(Some(text));
+                }
+            }
             HomeResult::Open { uri } => {
                 let home = self.clone();
                 gtk::UriLauncher::new(&uri).launch(Some(&self.window), gio::Cancellable::NONE, move |opened| {
@@ -797,7 +838,9 @@ impl Home {
         self.job.replace(None);
         if let Some(path) = self.pending_document.take() {
             self.open(path);
-        } else if self.section.get() != destination {
+        } else if self.section.get() != destination
+            || (destination == HomeSection::Cited && self.cited_refresh_pending.get())
+        {
             self.refresh();
         }
         self.render();
@@ -987,6 +1030,18 @@ impl Home {
         }
     }
 
+    fn cited_items(&self) -> Vec<ItemRef> {
+        let groups = self.groups.borrow();
+        let mut seen = HashSet::new();
+        groups
+            .iter()
+            .flat_map(|group| &group.references)
+            .map(|reference| &reference.item)
+            .filter(|&item| seen.insert(item))
+            .cloned()
+            .collect()
+    }
+
     fn cited_section(self: &Rc<Self>, model: &HomeModel, actions: &gio::SimpleActionGroup) {
         let words = &model.words;
         for (group_index, group) in self.groups.borrow().iter().enumerate() {
@@ -1033,6 +1088,12 @@ impl Home {
                 });
                 shown.add(&row);
             }
+            self.page.append(&shown);
+        }
+        if let Some(text) = self.cited_bibliography.borrow().as_deref() {
+            let shown = adw::PreferencesGroup::builder().title(&words.bibliography).build();
+            let row = adw::ActionRow::builder().title(text).title_selectable(true).use_markup(false).build();
+            shown.add(&row);
             self.page.append(&shown);
         }
     }

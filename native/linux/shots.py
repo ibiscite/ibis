@@ -68,7 +68,7 @@ def open_home_document(frame, document):
     check.wait(lambda: check.named(frame, finding), "the check did not report missing citation clouds2052", seconds=30)
 
 
-def seed_cited(cli, environment, library):
+def seed_cited(cli, environment, library, app="org.gnome.TextEditor"):
     # The virtual desktop has no target editor. Seed a confirmed delivery for
     # an invented editor on a private connection before GTK reads the profile.
     with subprocess.Popen([cli, "__picker_stdio"], env=environment, stdin=subprocess.PIPE,
@@ -99,7 +99,7 @@ def seed_cited(cli, environment, library):
             return reply["result"]
 
         try:
-            call(1, "picker/open", app="org.gnome.TextEditor", file=str(library), language="en-US")
+            call(1, "picker/open", app=app, file=str(library), language="en-US")
             state = call(2, "picker/act", intent="type", query="lantern gardens")
             preview = state["screen"].get("preview")
             assert preview and "Lindqvist" in preview["text"], "the cited fixture did not find Lantern Gardens"
@@ -112,6 +112,45 @@ def seed_cited(cli, environment, library):
         finally:
             if engine.poll() is None:
                 engine.kill()
+
+
+def cited_preview(frame, author):
+    return next((text for node in check.walk(frame)
+                 if author in (text := check.plain(node.name)) and CITED_TITLE in text), None)
+
+
+def check_cited_actions(frame, binary, environment, library):
+    cli = binary.with_name("ibis")
+    check.click(frame, check.say("home-recopy"))
+    check.wait(lambda: check.named(frame, check.say("home-copied")), "Cited did not copy the citation")
+
+    # The same reference now appears in another editor's history group.
+    seed_cited(cli, environment, library, app="gedit")
+    check.output(cli, "settings", "set", "output", "ieee", env=environment)
+    refresh = check.say("home-refresh")
+    check.click(frame, refresh)
+    text = check.wait(lambda: cited_preview(frame, "S. Lindqvist"), "Cited did not refresh in IEEE style")
+    labels = [check.plain(node.name) for node in check.walk(frame)]
+    assert labels.count(CITED_TITLE) >= 2 and text.count(CITED_TITLE) == 1, "Cited did not deduplicate the preview"
+
+    (history,) = Path(environment["IBIS_CONFIG_DIR"]).rglob("recents.json")
+    daemon = check.daemon_pid(environment["XDG_RUNTIME_DIR"])
+    assert daemon is not None, "Cited did not connect to the fixture's engine"
+    # Hold a Cited job in flight while the profile's history changes.
+    os.kill(daemon, signal.SIGSTOP)
+    try:
+        check.click(frame, check.say("home-recopy"))
+        check.wait(lambda: (cancel := check.named(frame, check.say("home-cancel")))
+                   and cancel.getState().contains(pyatspi.STATE_SHOWING), "Cited did not start the copy job")
+        history.unlink()
+        app_id = check.output(binary, "--application-id")
+        check.output("gapplication", "action", app_id, "cited-changed", env=environment)
+    finally:
+        os.kill(daemon, signal.SIGCONT)
+    check.wait(lambda: check.named(frame, check.say("home-no-citations"))
+               and not check.named(frame, check.say("settings-project-bibliography"))
+               and not check.named(frame, CITED_TITLE), "Cited kept a preview after history was cleared")
+    print("Cited copied the citation, refreshed the deduplicated preview in IEEE, and cleared when history was empty.")
 
 
 def capture(binary, scenario, appearance, out):
@@ -149,6 +188,12 @@ def capture(binary, scenario, appearance, out):
                     check.wait(lambda: check.named(frame, CITED_TITLE), "Cited did not show the saved reference")
                     check.wait(lambda: check.named(frame, check.say("home-export-references")),
                                "the Cited Export References control was absent")
+                    text = check.wait(lambda: cited_preview(frame, "Lindqvist, S. (2018)"),
+                                      "Cited did not show the formatted APA bibliography")
+                    labels = [check.plain(node.name) for node in check.walk(frame)]
+                    heading = check.say("settings-project-bibliography")
+                    assert labels.index(CITED_TITLE) < labels.index(heading) < labels.index(text), \
+                        "the bibliography did not follow the reference groups"
                 elif scenario.get("library") == "ready":
                     frame = check.wait(lambda: check.named(desktop, "Ibis", pyatspi.ROLE_FRAME), "the picker was absent")
                     check.wait(lambda: (search := check.named(frame, check.say("picker-search-label")))
@@ -181,6 +226,8 @@ def capture(binary, scenario, appearance, out):
                 picture.parent.mkdir(parents=True, exist_ok=True)
                 check.output("import", "-window", window, str(picture))
                 print(f"{appearance}/{scenario['id']}.png")
+                if scenario == HOME_CITED:
+                    check_cited_actions(frame, binary, environment, library[0])
             finally:
                 if daemon := check.daemon_pid(environment["XDG_RUNTIME_DIR"]):
                     os.kill(daemon, signal.SIGTERM)
