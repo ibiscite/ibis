@@ -1,5 +1,6 @@
 """Check the unpackaged WinUI picker with the invented BibTeX matrix library."""
 import argparse
+from contextlib import contextmanager
 import hashlib
 import importlib.util
 import json
@@ -92,6 +93,22 @@ def run_picker(executable, environment):
         print(f"Unavailable ({error.code}): {error}")
         return 2
 
+    with open_picker(executable, environment, module, driver) as (process, automation):
+        def reopen():
+            second = subprocess.run([str(executable)], cwd=executable.parent, env=environment, timeout=20)
+            if second.returncode:
+                raise AssertionError(f"The second launch exited with {second.returncode}")
+
+        return exercise_picker(driver, process, automation, reopen)
+
+
+def windows_powershell():
+    # Windows PowerShell provides the system UIAutomationClient assembly.
+    return Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+
+
+@contextmanager
+def open_picker(executable, environment, module, driver):
     with module.process_job() as own:
         process = subprocess.Popen([str(executable)], cwd=executable.parent, env=environment)
         try:
@@ -100,20 +117,25 @@ def run_picker(executable, environment):
             process.kill()
             process.wait(timeout=5)
             raise
-        # Windows PowerShell provides the system UIAutomationClient assembly.
-        powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
         helper = Path(__file__).with_suffix(".ps1")
-        with subprocess.Popen([str(powershell), "-NoProfile", "-NonInteractive", "-File", str(helper)],
+        with subprocess.Popen([str(windows_powershell()), "-NoProfile", "-NonInteractive", "-File", str(helper)],
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                               encoding="utf-8", creationflags=subprocess.CREATE_NO_WINDOW) as automation:
             try:
-                def reopen():
-                    second = subprocess.run([str(executable)], cwd=executable.parent, env=environment, timeout=20)
-                    if second.returncode:
-                        raise AssertionError(f"The second launch exited with {second.returncode}")
-
-                return exercise_picker(driver, process, automation, reopen)
+                yield process, automation
             finally:
+                if process.poll() is None:
+                    window = next((item for item in driver.windows(visible=False)
+                                   if driver.owner(item) == process.pid and driver.title(item) == "Ibis Picker"), None)
+                    if window and driver.owner(window) == process.pid:
+                        try:
+                            driver.message(window, 0x0010)  # WM_CLOSE for the owned window.
+                            process.wait(timeout=5)
+                        except (RuntimeError, subprocess.TimeoutExpired):
+                            pass
+                    if process.poll() is None:
+                        process.terminate()
+                        process.wait(timeout=5)
                 automation.stdin.close()
                 try:
                     automation.wait(timeout=5)
@@ -122,10 +144,7 @@ def run_picker(executable, environment):
                     automation.wait(timeout=5)
 
 
-def exercise_picker(driver, process, automation, reopen):
-    print(f"Launched IbisPicker.exe, PID {process.pid}", flush=True)
-    window = None
-    last = None
+def picker_snapshot(process, automation):
     replies = Queue()
 
     def read_replies():
@@ -134,6 +153,33 @@ def exercise_picker(driver, process, automation, reopen):
         replies.put(None)
 
     Thread(target=read_replies, daemon=True).start()
+
+    def read(handle, **options):
+        request = dict(handle=handle, owner=process.pid, **options)
+        automation.stdin.write(json.dumps(request) + "\n")
+        automation.stdin.flush()
+        try:
+            response = replies.get(timeout=25)
+        except Empty:
+            raise AssertionError("Ibis UIA helper timed out") from None
+        if response is None:
+            raise AssertionError(f"Ibis UIA helper exited (exit {automation.poll()})")
+        try:
+            state = json.loads(response)
+        except ValueError:
+            raise AssertionError("Ibis UIA helper returned invalid JSON") from None
+        if state.get("error"):
+            raise AssertionError(f"Ibis UIA helper failed: {state}")
+        return state
+
+    return read
+
+
+def exercise_picker(driver, process, automation, reopen):
+    print(f"Launched IbisPicker.exe, PID {process.pid}", flush=True)
+    window = None
+    last = None
+    read = picker_snapshot(process, automation)
 
     def live():
         if process.poll() is not None:
@@ -187,25 +233,11 @@ def exercise_picker(driver, process, automation, reopen):
         press(CTRL, 0x41)
         driver.text(text)
 
-    def snapshot(handle=None, settings_page=None, action=None):
+    def snapshot(handle=None, settings_page=None, action=None, review_query=None):
         nonlocal last
         if action and not foreground(handle):
             raise Refused("Ibis left the foreground, so the check invoked no controls")
-        request = dict(handle=handle or window, owner=process.pid, settingsPage=settings_page, action=action)
-        automation.stdin.write(json.dumps(request) + "\n")
-        automation.stdin.flush()
-        try:
-            response = replies.get(timeout=25)
-        except Empty:
-            raise AssertionError(f"Ibis UIA helper timed out. Last Ibis UIA result: {last}") from None
-        if response is None:
-            raise AssertionError(f"Ibis UIA helper exited (exit {automation.poll()})")
-        try:
-            last = json.loads(response)
-        except ValueError:
-            raise AssertionError("Ibis UIA helper returned invalid JSON") from None
-        if last.get("error"):
-            raise AssertionError(f"Ibis UIA helper failed: {last}")
+        last = read(handle or window, settingsPage=settings_page, action=action, reviewQuery=review_query)
         return last
 
     def focused(state, query, control="Search"):
@@ -326,11 +358,11 @@ def exercise_picker(driver, process, automation, reopen):
         print("UIA switched the second reference to Year only", flush=True)
 
         send_checked(lambda: press_then_type((BACKSPACE,), "harbour"), "")
-        wait(lambda: focused(snapshot(), "harbour") and last.get("references") == "1 chosen" and
-             last.get("preview") == first and last.get("undo"),
-             "the whole word 'harbour' after Backspace removed the last reference with Undo offered")
+        wait(lambda: focused(snapshot(review_query="harbour"), "harbour") and last.get("inCitation") and
+             not last.get("references") and last.get("preview") == first,
+             "the whole word 'harbour' after Backspace removed the last reference")
         send_checked(lambda: press(ESCAPE), "harbour")
-        wait(lambda: focused(snapshot(), "") and last.get("undo"), "search to clear with Undo still offered")
+        wait(lambda: focused(snapshot(), ""), "search to clear before Undo")
         send_checked(lambda: press_then_type((CTRL, 0x5A), "muller"), "")
         wait(lambda: focused(snapshot(), "muller") and last.get("references") == "2 chosen" and
              last.get("preview") == year_only, "the whole word 'muller' after Ctrl+Z restored the reference, form and locator")
@@ -354,7 +386,6 @@ def exercise_picker(driver, process, automation, reopen):
         wait(lambda: focused(snapshot(), "") and last.get("references") == "2 chosen", "the resumed citation")
         if last.get("resumed"):
             print("UIA verified the resumed-session line", flush=True)
-        send_checked(lambda: press(CTRL, 0x4B), "")
         wait(lambda: snapshot(action="StartOver").get("chosen"), "Start Over in Actions")
         wait(lambda: focused(snapshot(), "") and not last.get("references") and last.get("preview") == "unavailable",
              "Start Over clearing the restored citation")

@@ -100,11 +100,11 @@ class Windows:
             raise Unavailable("Run the check in a signed-in, unlocked Windows session", "native-session")
         user32.CloseDesktop(desktop)
 
-    def windows(self):
+    def windows(self, *, visible=True):
         found = []
         visit = self.Visitor(lambda window, _data: found.append(window) or True)
         self.user32.EnumWindows(visit, 0)
-        return [window for window in found if window and self.user32.IsWindowVisible(window)]
+        return [window for window in found if window and (not visible or self.user32.IsWindowVisible(window))]
 
     def owner(self, window):
         pid = wintypes.DWORD()
