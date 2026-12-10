@@ -50,6 +50,14 @@ Architecture moves from the December 2026 audit, not started.
 - [ ] One page anchor type for the two page vocabularies (`page_label`/`page_index` in annotations, `pdf_page`/`cite_page` in reading), an Obsidian source adapter and a whole-library read ([0056](docs/decisions/0056-open-layer-for-research-material.md)).
 - [ ] Strip symbols from release binaries (`strip = "symbols"` in both workspaces): the Linux command-line program drops from 63 to 51 MB at no build cost.
 
+Zotero integrations, not started.
+
+- [ ] Zotero: a Highlights list in each reference's menu in the Mac picker, using the engine's `highlights` method.
+- [ ] Zotero: cite what is selected in Zotero's window, through Better BibTeX's `item.citationkey("selected")`, as an engine method, CLI command and AI-app tool.
+- [ ] Zotero: make a Zotero collection from a manuscript's citations with Zotero 10's write API, additive only, with a before and after diff and Undo.
+- [ ] Zotero: a Wikipedia `{{cite Q}}` citation from a Wikidata QID in a reference's Extra field.
+- [ ] Zotero 10, on a real library: closed reads with the separate full-text database, the PDF chosen when an item has several, EPUB and snapshot open links, base-folder links while Zotero is closed, and recently read ranking after opening a PDF.
+
 Mac work left from the December 2026 test pass.
 
 - [ ] Shortcuts: on ad-hoc builds only Open Ibis Picker runs, because it lives in the picker extension; the actions hosted in the app and their lists come back once builds are Developer ID signed. Moving them into the extension is the other route.

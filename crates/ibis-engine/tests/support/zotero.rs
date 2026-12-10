@@ -48,6 +48,10 @@ pub struct Server {
     pub group_highlight: Arc<Mutex<Option<serde_json::Value>>>,
     #[allow(dead_code)]
     pub fulltext: Arc<Mutex<serde_json::Value>>,
+    /// Better BibTeX's answer to `item.export`; `None` is Zotero without
+    /// Better BibTeX, which answers 404.
+    #[allow(dead_code)]
+    pub better_bibtex_export: Arc<Mutex<Option<String>>>,
     stop: Arc<AtomicBool>,
     worker: Option<thread::JoinHandle<()>>,
 }
@@ -86,6 +90,8 @@ impl Server {
         let newest_highlight = highlight.clone();
         let group_highlight = Arc::new(Mutex::new(None::<serde_json::Value>));
         let newest_group_highlight = group_highlight.clone();
+        let better_bibtex_export = Arc::new(Mutex::new(None::<String>));
+        let bbt_export = better_bibtex_export.clone();
         let fulltext = Arc::new(Mutex::new(
             json!({"content":"Invented page one about maps.\u{c}Invented page two holds a brass lantern.\u{c}Invented page three.","indexedPages":3,"totalPages":3}),
         ));
@@ -114,6 +120,33 @@ impl Server {
                     .push(request.lines().next().unwrap_or_default().to_owned());
                 if malformed.load(Ordering::Relaxed) {
                     let _ = stream.write_all(b"Invented malformed response\r\n");
+                    continue;
+                }
+                if request.starts_with("POST /better-bibtex/json-rpc ") {
+                    let length = request
+                        .lines()
+                        .find_map(|line| {
+                            line.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|n| n.trim().parse::<usize>().unwrap_or(0))
+                        })
+                        .unwrap_or(0);
+                    let mut sent = vec![0; length];
+                    let _ = stream.read_exact(&mut sent);
+                    let call: serde_json::Value = serde_json::from_slice(&sent).unwrap_or_default();
+                    requested
+                        .lock()
+                        .unwrap()
+                        .push(format!("better-bibtex {}", call["method"].as_str().unwrap_or_default()));
+                    let (status, body) = match &*bbt_export.lock().unwrap() {
+                        Some(text) => ("200 OK", json!({"jsonrpc":"2.0","id":1,"result":text}).to_string()),
+                        None => ("404 Not Found", "No endpoint found".to_owned()),
+                    };
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
                     continue;
                 }
                 let inventory = request.contains("format=versions");
@@ -252,6 +285,7 @@ impl Server {
             highlight,
             group_highlight,
             fulltext,
+            better_bibtex_export,
             stop,
             worker: Some(worker),
         }

@@ -749,22 +749,27 @@ fn row(item: &SnapshotObject, language: Language, details: RowDetails) -> Option
 fn search_row(
     hit: &crate::service::SearchHit,
     status: Option<&crate::online::status::Status>,
+    zotero: Option<&ibis_sources::zotero_source::ZoteroReading>,
     language: Language,
     details: RowDetails,
 ) -> Option<PickerRow> {
     let mut row = row(&hit.item, language, details)?;
     row.match_reasons = match_reasons(&hit.matched, hit.typo, hit.partial, language);
-    if let (LibraryObject::Record(record), Some(status)) = (&hit.item.object, status) {
-        row.flag = flag(status, record, language).map(|(flag, _)| flag);
+    if let LibraryObject::Record(record) = &hit.item.object {
+        let retracted = zotero.is_some_and(|zotero| zotero.retracted(&record.id));
+        row.flag = flag(status, record, retracted, language).map(|(flag, _)| flag);
     }
     Some(row)
 }
 
 /// The flag the last recent online check puts on `record`, and the page its
 /// action opens: a retraction or correction notice before a dead link.
+/// `zotero_retracted` is Zotero's own retraction mark, shown when Crossref
+/// has said nothing recent, so the flag works offline too.
 pub(crate) fn flag(
-    status: &crate::online::status::Status,
+    status: Option<&crate::online::status::Status>,
     record: &ibis_core::contract::Record,
+    zotero_retracted: bool,
     language: Language,
 ) -> Option<(PickerRowFlag, Option<String>)> {
     use crate::online::UpdateKind::*;
@@ -778,7 +783,8 @@ pub(crate) fn flag(
     let doi = ibis_core::identifier::record_doi(record);
     let update = doi
         .as_deref()
-        .and_then(|doi| crate::online::status::updates(status, doi))
+        .zip(status)
+        .and_then(|(doi, status)| crate::online::status::updates(status, doi))
         .unwrap_or_default()
         .into_iter()
         .filter(|update| !update.is_notice && update.kind != Reinstated)
@@ -808,11 +814,24 @@ pub(crate) fn flag(
         };
         return Some((flag, url));
     }
+    if zotero_retracted {
+        let (action, url) = match &doi {
+            Some(doi) => open("picker-flag-open-doi", format!("https://doi.org/{doi}")),
+            None => (None, None),
+        };
+        let flag = PickerRowFlag {
+            kind: PickerRowFlagKind::Retraction,
+            title: crate::catalogue::say(language, "picker-flag-retracted", &[]),
+            line: crate::catalogue::say(language, "picker-flag-zotero-line", &[]),
+            action,
+        };
+        return Some((flag, url));
+    }
     let link = record
         .csl
         .get("URL")
         .and_then(serde_json::Value::as_str)
-        .and_then(|url| crate::online::status::dead_link(status, url))?;
+        .and_then(|url| crate::online::status::dead_link(status?, url))?;
     let (action, url) = link
         .snapshot_url
         .clone()
@@ -1106,10 +1125,11 @@ pub(crate) fn search(
             PickerSectionKind::Best
         };
         let flags = engine.online_status();
+        let zotero = engine.zotero_reading_now();
         let rows = result
             .hits
             .iter()
-            .filter_map(|hit| search_row(hit, flags.as_deref(), language, details))
+            .filter_map(|hit| search_row(hit, flags.as_deref(), zotero.as_ref(), language, details))
             .collect();
         (vec![PickerSection { kind, rows }], Some(total), result.source_health)
     };

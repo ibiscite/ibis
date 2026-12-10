@@ -155,6 +155,9 @@ pub struct ClosedSnapshot {
     /// attachment or full-text tables could not be read. Never fails a read.
     pub attachments: Option<Vec<ClosedAttachment>>,
     pub notes: Vec<ClosedNote>,
+    /// Items Zotero's own retraction check marked retracted, as (library ID,
+    /// key). Empty when the table is missing or unreadable.
+    pub retracted: Vec<(i64, String)>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -285,6 +288,22 @@ impl ClosedReader {
         let cache = self.cache.clone();
         let data = data.to_owned();
         control.io(move |control| private_copy::Store::newest_highlight(&cache, &data, &libraries, control))
+    }
+
+    /// The reader annotations on item `parent`'s attachments, from the last
+    /// committed copy, while Zotero is closed.
+    pub(crate) fn annotations(
+        &self,
+        data: &Path,
+        library: ibis_core::zotero::Library,
+        parent: &str,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<Vec<super::ItemAnnotation>, ClosedError> {
+        let control = Control::within(cancelled, LOCAL_FILE_BUDGET);
+        let cache = self.cache.clone();
+        let data = data.to_owned();
+        let parent = parent.to_owned();
+        control.io(move |control| private_copy::Store::annotations(&cache, &data, library, &parent, control))
     }
 
     pub(crate) fn committed_profiles(
