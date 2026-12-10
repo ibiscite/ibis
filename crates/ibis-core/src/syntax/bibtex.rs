@@ -188,16 +188,18 @@ pub(super) fn write_entry(out: &mut impl Write, key: &str, fields: &CitableField
                             out.write_all(b"}")?;
                         }
                     } else {
+                        // Biber needs each part braced when the suffix contains a comma.
+                        let protect_parts = suffix.contains(',');
                         let particle = family
                             .split_whitespace()
                             .any(|word| word.starts_with(char::is_lowercase));
-                        plain_name_part(out, &family, particle || family == "others", classic)?;
+                        plain_name_part(out, &family, protect_parts || particle || family == "others", classic)?;
                         out.write_all(b", ")?;
                         if !suffix.is_empty() {
                             plain_name_part(out, suffix, false, classic)?;
                             out.write_all(b", ")?;
                         }
-                        plain_name_part(out, given, false, classic)?;
+                        plain_name_part(out, given, protect_parts, classic)?;
                     }
                 }
             }

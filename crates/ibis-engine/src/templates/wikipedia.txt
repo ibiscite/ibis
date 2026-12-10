@@ -1,5 +1,0 @@
-name: Wikipedia citation
-escape: wikitext
-require: title
-
-{{cite ${?type=article-journal}journal${:}${?type=book}book${:}web${/}${/} |title=${title}${?author} |author=${author}${/}${?issued} |date=${issued}${/}${?URL} |url=${URL}${/}${?DOI} |doi=${DOI}${/}${?type=article-journal}${?container-title} |journal=${container-title}${/}${?volume} |volume=${volume}${/}${?issue} |issue=${issue}${/}${?page} |pages=${page}${/}${/}${?type=book}${?publisher} |publisher=${publisher}${/}${?ISBN} |isbn=${ISBN}${/}${/}${?type=webpage}${?container-title} |website=${container-title}${/}${?accessed} |access-date=${accessed}${/}${/}}}

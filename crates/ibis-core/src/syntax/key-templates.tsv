@@ -1,6 +1,0 @@
-pandoc	[${keys}]	; 	@${key}
-pandoc-bare	${keys}	; 	@${key}
-cite	\cite{${keys}}	,	${key}
-typst	${keys}	 	@${key}
-keys	${keys}	, 	${key}
-jupyter	${keys}		<cite data-cite="${key}">${key}</cite>

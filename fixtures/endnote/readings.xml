@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<xml><records>
-<record><ref-type name="Book">6</ref-type><contributors><authors><author>나무, 하나</author></authors></contributors><titles><title>Invented northern tide</title></titles><dates><year>2026</year></dates></record>
-<record><ref-type name="Book">6</ref-type><contributors><authors><author>さくら, みのり</author></authors></contributors><titles><title>Invented southern tide</title></titles><dates><year>2026</year></dates></record>
-<record><ref-type name="Book">6</ref-type><contributors><authors><author>林, 明</author></authors></contributors><titles><title>Invented western tide</title></titles><dates><year>2026</year></dates></record>
-</records></xml>

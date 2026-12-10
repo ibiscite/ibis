@@ -1,8 +1,0 @@
----
-title: Lanterns on a Cloudy Shore
-bibliography: References.bib
----
-
-The atlas gives a repeatable way to place the lanterns [@atlas2026, p. 12].
-The cloud survey records the same shore on overcast nights [@clouds2025, p. 12].
-Its final map marks the inlet as sheltered [@clouds2052, p. 14].

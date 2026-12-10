@@ -1,5 +1,0 @@
-{
-  "mcpServers": {
-    "ibis": { "command": "ibis", "args": ["mcp", "--app-libraries", "--settings-client", "claude-code"] }
-  }
-}

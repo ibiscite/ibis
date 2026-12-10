@@ -1,5 +1,0 @@
-module CIbisNative [system] {
-    header "ibis_native.h"
-    header "ibis_toggle.h"
-    export *
-}
