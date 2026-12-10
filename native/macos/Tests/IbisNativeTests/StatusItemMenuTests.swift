@@ -26,6 +26,21 @@ final class StatusItemMenuTests: XCTestCase {
     }
 
     @MainActor
+    func testEveryTitleEndsWithAtMostOneEllipsis() {
+        _ = NSApplication.shared
+        let presenter = StatusItemMenu(snapshot: {
+            .init(shortcut: nil, shortcutIssue: nil, secureInput: false, library: .none,
+                  pasteEnabled: true, pasteGranted: true)
+        }, perform: { _ in })
+        presenter.menuWillOpen(presenter.menu)
+        let settings = presenter.menu.items.first { ($0.representedObject as? StatusItemMenu.Action) == .settings }
+        XCTAssertEqual(settings?.title, "Settings…")
+        for item in presenter.menu.items {
+            XCTAssertFalse(item.title.contains("……") || item.title.contains("…..."), item.title)
+        }
+    }
+
+    @MainActor
     func testPastingPausesAndResumesFromTheMenu() {
         _ = NSApplication.shared
         func actions(pasteEnabled: Bool) -> [StatusItemMenu.Action] {
