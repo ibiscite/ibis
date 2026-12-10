@@ -1,4 +1,4 @@
-"""Capture the shared review states or This Document in GTK under X11.
+"""Capture the shared review states or the Ibis window in GTK under X11.
 
 Run under xvfb-run and dbus-run-session with Openbox, xdotool and ImageMagick's import:
     python3 native/linux/shots.py target/debug/ibis-gtk OUT_DIR
@@ -24,6 +24,8 @@ REVIEW = json.loads((check.ROOT / "fixtures/review-scenarios.json").read_text())
 # Quick Look has no GTK counterpart.
 MAC_ONLY = {"peek"}
 HOME = {"id": "home"}
+HOME_CITED = {"id": "home-cited"}
+CITED_TITLE = "Lantern gardens and the rhythm of imaginary cities"
 
 
 def settle():
@@ -36,16 +38,21 @@ def replace_query(text):
     check.type_text(text) if text else check.key("BackSpace")
 
 
-def open_home_document(binary, environment, app, picker, desktop, document):
+def open_home(binary, environment, app, picker, desktop):
     check.output("gapplication", "action", check.output(binary, "--application-id"), "ibis-window",
                  env=environment)
     window = check.wait(lambda: next((found for found in check.output(
         "xdotool", "search", "--onlyvisible", "--pid", str(app.pid)).split() if found != picker), None),
         "the Ibis Home window did not open")
-    choose = check.say("home-choose-document")
+    cited = check.say("home-cited")
     frame = check.wait(lambda: next((node for node in check.walk(desktop)
-                                    if node.getRole() == pyatspi.ROLE_FRAME and check.named(node, choose)), None),
-                       "the Home document chooser was absent")
+                                    if node.getRole() == pyatspi.ROLE_FRAME and check.named(node, cited)), None),
+                       "the Ibis Home sidebar was absent")
+    return window, frame
+
+
+def open_home_document(frame, document):
+    choose = check.say("home-choose-document")
     check.click(frame, choose)
     check.wait(lambda: check.output("xdotool", "getactivewindow", "getwindowname") == choose.rstrip("…"),
                "the GTK file dialog did not open")
@@ -56,7 +63,23 @@ def open_home_document(binary, environment, app, picker, desktop, document):
     check.click(frame, check.say("home-check-document"))
     finding = check.say("home-check-missing", key="clouds2052")
     check.wait(lambda: check.named(frame, finding), "the check did not report missing citation clouds2052", seconds=30)
-    return window
+
+
+def seed_cited(desktop):
+    frame = check.wait(lambda: check.named(desktop, "Ibis", pyatspi.ROLE_FRAME), "the picker was absent")
+    check.wait(lambda: (search := check.named(frame, check.say("picker-search-label")))
+               and search.getState().contains(pyatspi.STATE_FOCUSED), "Search did not take focus")
+    check.type_text("lantern gardens")
+    check.wait(lambda: check.selected(frame, CITED_TITLE), "the invented citation was not selected")
+    check.key("Return")
+    check.wait(lambda: b"Lindqvist" in check.clipboard(), "the picker did not copy the invented citation")
+    settle()
+
+
+def save_picture(window, picture, *options):
+    picture.parent.mkdir(parents=True, exist_ok=True)
+    check.output("import", *options, "-window", window, str(picture))
+    print(f"{picture.parent.name}/{picture.name}")
 
 
 def capture(binary, scenario, appearance, out):
@@ -83,7 +106,14 @@ def capture(binary, scenario, appearance, out):
                 check.output("xdotool", "windowactivate", "--sync", window)
                 desktop = pyatspi.Registry.getDesktop(0)
                 if scenario == HOME:
-                    window = open_home_document(binary, environment, app, window, desktop, document)
+                    window, frame = open_home(binary, environment, app, window, desktop)
+                    open_home_document(frame, document)
+                elif scenario == HOME_CITED:
+                    seed_cited(desktop)
+                    window, frame = open_home(binary, environment, app, window, desktop)
+                    check.output("xdotool", "windowactivate", "--sync", window)
+                    check.key("ctrl+2")
+                    check.wait(lambda: check.named(frame, CITED_TITLE), "Cited did not show the saved reference")
                 elif scenario.get("library") == "ready":
                     frame = check.wait(lambda: check.named(desktop, "Ibis", pyatspi.ROLE_FRAME), "the picker was absent")
                     check.wait(lambda: (search := check.named(frame, check.say("picker-search-label")))
@@ -113,9 +143,15 @@ def capture(binary, scenario, appearance, out):
                         if found != picker], "Settings did not open")[-1]
                 settle()
                 picture = out / appearance / f"{scenario['id']}.png"
-                picture.parent.mkdir(parents=True, exist_ok=True)
-                check.output("import", "-window", window, str(picture))
-                print(f"{appearance}/{scenario['id']}.png")
+                save_picture(window, picture)
+                if scenario == HOME_CITED:
+                    export = check.wait(lambda: check.named(frame, check.say("home-export-references")),
+                                        "the Cited export menu was absent")
+                    check.open_format_control(export)
+                    check.wait(lambda: check.named(desktop, check.say("home-export-bibtex")),
+                               "the Cited export menu did not show BibTeX")
+                    settle()
+                    save_picture(window, picture.with_name("home-cited-export.png"), "-screen")
             finally:
                 if daemon := check.daemon_pid(environment["XDG_RUNTIME_DIR"]):
                     os.kill(daemon, signal.SIGTERM)
@@ -134,7 +170,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     scenarios = [scenario for scenario in REVIEW["scenarios"] if scenario["id"] not in MAC_ONLY]
     if args.only:
-        scenarios.append(HOME)
+        scenarios.extend([HOME, HOME_CITED])
         unknown = set(args.only) - {scenario["id"] for scenario in scenarios}
         if unknown:
             parser.error("unknown GTK review states: " + ", ".join(sorted(unknown)))

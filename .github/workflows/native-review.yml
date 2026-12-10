@@ -65,7 +65,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libglib2.0-bin dbus-daemon \
-            xvfb xauth openbox xdotool x11-utils at-spi2-core python3-pyatspi imagemagick
+            xvfb xauth openbox xdotool xclip x11-utils at-spi2-core python3-pyatspi imagemagick
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: linux
