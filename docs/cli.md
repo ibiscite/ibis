@@ -1255,8 +1255,11 @@ Ibis reads only a regular file on this computer of at most 256 MiB and 10,000
 pages that starts as a PDF: never a link, a file on a network or FUSE mount,
 or an online-only file not yet downloaded. A Zotero file is looked for in its
 storage folder, or at a linked file's full path; while Zotero runs, only in
-the data directory Ibis finds on this computer. A linked file relative to
-Zotero's base folder is not read. `attachments` says why a file's text is
+the data directory Ibis finds on this computer. A file linked relative to
+Zotero's base folder (as ZotFile and Attanger keep them) is read while Zotero
+runs, from the folder Zotero reports, and counts as inside the library. A
+`.bib` file's full path into a Zotero data directory's storage on this
+computer, as Better BibTeX exports write, counts as inside the library too. `attachments` says why a file's text is
 not read: `missing`, `not-local`, `not-pdf`, `damaged`, `too-large` or
 `timed-out`. `no-text` means the PDF has no searchable text and may be a scan
 that needs OCR. Text without known pages is read by `--offset` and has no page
@@ -1337,7 +1340,7 @@ The reading lists, BibTeX and RIS metadata, and filenames omit library notes, an
 private links and file locations, including paths into named home directories.
 BibTeX preserves valid citation keys exactly as stored. Attached PDFs are copied
 as they are, including anything inside them. PDFs come only from inside the
-`.bib` library's folder or Zotero's storage, opened as `read`
+`.bib` library's folder, Zotero's storage or Zotero's base folder, opened as `read`
 opens them (a regular local file, never a link) and at most 256 MiB each,
 whatever **Allow attachment text outside the library’s folder** says. A
 reference the style cannot write, one without a usable citation key for
