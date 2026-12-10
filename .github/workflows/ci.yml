@@ -18,6 +18,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       mac: ${{ steps.native.outputs.mac }}
+      mac_script: ${{ steps.native.outputs.mac_script }}
       windows: ${{ steps.native.outputs.windows }}
       linux: ${{ steps.native.outputs.linux }}
     steps:
@@ -38,6 +39,9 @@ jobs:
             if [ -n "$paths" ]; then changed=true; fi
             echo "${entry%:*}=$changed" >> "$GITHUB_OUTPUT"
           done
+          script=false
+          if [ -n "$(git diff --name-only HEAD^1 HEAD -- scripts/native-macos.sh)" ]; then script=true; fi
+          echo "mac_script=$script" >> "$GITHUB_OUTPUT"
 
   # Two halves in parallel: Rust checks and tests, then generated files and
   # script tests. Each starts from the dependencies warm-cache.yml built on main.
@@ -93,7 +97,12 @@ jobs:
         with:
           shared-key: mac
           save-if: false
-      - run: bash scripts/native-macos.sh build
+      # Compiles the app's sources with its tests and runs them, with the
+      # FFI and shell-reply contract tests they decode.
+      - run: bash scripts/native-macos.sh test
+      # The packaging steps run only when the build script changes.
+      - if: needs.changes.outputs.mac_script == 'true'
+        run: bash scripts/native-macos.sh build
 
   windows:
     name: Build Windows
