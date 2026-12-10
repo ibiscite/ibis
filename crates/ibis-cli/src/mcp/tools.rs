@@ -27,6 +27,9 @@ pub const MAX_LIST: usize = 20;
 /// envelope, metadata and newline. Search reduces its hits to fit the answer;
 /// an oversized final reply is refused.
 pub const MAX_ANSWER: usize = 256 * 1024;
+/// The most an `attachment_file` answer holds: its summary, structured
+/// content and the file in base64.
+const MAX_MEDIA_ANSWER: usize = MAX_ANSWER + (reading::MAX_FILE_BYTES as usize).div_ceil(3) * 4;
 /// The longest prefix or suffix, in characters.
 const MAX_AFFIX: usize = 1_000;
 /// Said with every answer that holds library text, because anyone can write a
@@ -191,7 +194,11 @@ fn entry(tool: &Tool) -> Value {
         "outputSchema": output_schema((tool.output)()),
         "annotations": annotations,
         // Claude Code keeps every whole answer in the conversation rather than in a file.
-        "_meta": {"anthropic/maxResultSizeChars": MAX_ANSWER},
+        "_meta": {"anthropic/maxResultSizeChars": match tool.name {
+            "attachment_file" => MAX_MEDIA_ANSWER,
+            "page_image" => MAX_ANSWER + ibis_sources::pdf::MAX_PAGE_IMAGE_BYTES.div_ceil(3) * 4,
+            _ => MAX_ANSWER,
+        }},
     });
     // Hosts with MCP Apps show these answers in a card; the text stays for the rest.
     if matches!(tool.name, "search" | "cite") {
@@ -300,6 +307,31 @@ pub(super) fn search_tool(name: Option<&str>) -> bool {
     name != Some("index_status") && TOOLS.iter().any(|tool| Some(tool.name) == name)
 }
 
+/// A page image or file moved out of the structured answer into its own
+/// content block, as MCP clients show or attach them.
+fn media(data: &mut Value) -> Option<Value> {
+    let fields = data.as_object_mut()?;
+    if let Some(Value::String(png)) = fields.remove("png_base64") {
+        return Some(json!({"type": "image", "data": png, "mimeType": "image/png"}));
+    }
+    let Some(Value::String(blob)) = fields.remove("data_base64") else {
+        return None;
+    };
+    // Attachment ids are opaque ASCII; anything else stays out of the URI.
+    let attachment: String = fields
+        .get("attachment")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || ":._-".contains(*c))
+        .collect();
+    Some(json!({"type": "resource", "resource": {
+        "uri": format!("ibis://attachment/{attachment}"),
+        "mimeType": fields.get("media_type").cloned().unwrap_or(Value::Null),
+        "blob": blob
+    }}))
+}
+
 pub(super) fn call(
     engine: &Engine,
     session: &super::Session,
@@ -320,15 +352,22 @@ pub(super) fn call(
             (data, text)
         }),
     };
-    let answered = answered.and_then(|(data, text)| {
-        // The bound is on what is sent: the summary and the structured content.
-        let result = json!({
+    let answered = answered.and_then(|(mut data, text)| {
+        let media = media(&mut data);
+        // The bound is on what is sent: the summary and the structured
+        // content. A page image or file is bounded where it is made.
+        let mut result = json!({
             "content": [{"type": "text", "text": text}],
             "structuredContent": data,
             "isError": false
         });
         if ibis_engine::wire::serialized_size(&result, MAX_ANSWER).is_err() {
             return Err(EngineError::new(ErrorCode::ResourceLimit).into());
+        }
+        if let Some(media) = media
+            && let Some(content) = result["content"].as_array_mut()
+        {
+            content.push(media);
         }
         Ok(result)
     });

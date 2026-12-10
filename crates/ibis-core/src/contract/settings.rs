@@ -752,6 +752,11 @@ pub enum SettingsChangeRequest {
     SetZoteroBetterBibtex {
         enabled: bool,
     },
+    /// Let attachment files a library names outside its own folder and
+    /// Zotero's folders be opened, read and packed, on this computer.
+    SetOutsideFiles {
+        enabled: bool,
+    },
     UndoReset {
         token: u64,
     },
@@ -912,6 +917,8 @@ pub struct SettingsResult {
     pub zotero_profile: Option<String>,
     pub zotero_selection: Option<SettingsZoteroSelection>,
     pub zotero_better_bibtex: bool,
+    /// Attachment files outside library folders may be opened, read and packed.
+    pub outside_files: bool,
     pub app_deliveries: Vec<AppDelivery>,
     pub shortcut: Option<String>,
     /// Each picker command's keys on this system, primary first: a custom

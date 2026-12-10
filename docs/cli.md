@@ -1232,9 +1232,11 @@ contains the quotation alone. Check the printed page and pass it with
 quote and citation when ready, and `cite_page` reports the PDF's own
 verified printed label, if it gave one.
 
-CLI and MCP attachment text tools read files inside the `.bib` library’s
-folder or Zotero’s storage folder by default. To allow outside files on this
-device, set `"attachment_text_outside_library": true` in the Ibis settings file.
+Ibis opens, reads and packs attachment files inside the `.bib` library’s
+folder, Zotero’s storage folder or Zotero’s base folder by default. To allow
+files anywhere on this computer, turn on **Use attachment files outside library
+folders** in Settings › Libraries (`attachment_text_outside_library` in the
+settings file). The app, the CLI and AI apps follow it at once.
 
 Text comes from two places. For a Zotero attachment Zotero indexed, it is the
 text Zotero keeps: while Zotero runs, Ibis asks Zotero for it; while Zotero is
@@ -1341,9 +1343,10 @@ The reading lists, BibTeX and RIS metadata, and filenames omit library notes, an
 private links and file locations, including paths into named home directories.
 BibTeX preserves valid citation keys exactly as stored. Attached PDFs are copied
 as they are, including anything inside them. PDFs come only from inside the
-`.bib` library's folder, Zotero's storage or Zotero's base folder, opened as `read`
-opens them (a regular local file, never a link) and at most 256 MiB each,
-whatever **Allow attachment text outside the library’s folder** says. A
+`.bib` library's folder, Zotero's storage or Zotero's base folder, or from
+anywhere while **Use attachment files outside library folders** is on in
+Settings › Libraries. They are opened as `read` opens them (a regular local
+file, never a link) and at most 256 MiB each. A
 reference the style cannot write, one without a usable citation key for
 BibTeX, one that could not be safely exported to RIS, or one whose PDFs cannot be added
 is named on stderr with exit status 1. The `--json` result gives their
@@ -1547,10 +1550,13 @@ as its command is: `bib_check` is `ibis bib check`, `attachments` is
 | `find` | `attachment` and `query`; up to 10 passages, each with `pdf_page`, `cite_page` and the matched words in `quote`. `complete` says whether there are more. |
 | `index_pdfs` | `ref`; queues the reference's local PDFs for background text indexing, read through `index_status`. |
 | `quote` | `attachment` and `quote`, with optional `pdf_page`, `page` and `style`. Returns the quote, its pages, a notice and paste-ready `text` when the printed page is known or the person supplied it in `page`. |
+| `page_image` | `attachment`, `pdf_page` and optional `width` (200 to 1600 pixels, 800 by default); the page as a PNG image, for figures, tables, equations and scans. Listed only where the system draws pages (macOS and Windows). |
+| `attachment_file` | `attachment`; the attachment's whole file, of any type and at most 16 MiB, as an embedded resource with its media type and a name made from its title. |
 
-`attachments`, `read`, `find` and `quote` are listed only when the person lets AI apps
-read attachment text from an open library, and they answer only for such a
-library. The choice is per library, off by default, and kept in the app's
+`attachments`, `read`, `find`, `quote`, `page_image` and `attachment_file` are listed only when the person lets AI apps
+read attachments from an open library, and they answer only for such a
+library. The same choice covers text, page images and whole files, and no
+answer holds a path or file location. The choice is per library, off by default, and kept in the app's
 settings as `"attachment_text": ["lib_example_library"]`, using complete
 library ids from `ibis libraries --json`, including the Zotero profile;
 it stays on this computer and is not part of a settings backup. The modern

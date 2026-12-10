@@ -3933,6 +3933,7 @@ public sealed partial record SettingsCatalogueResult(
 [JsonDerivedType(typeof(SettingsChangeRequestSetZoteroProfile), "set-zotero-profile")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetZoteroLibrary), "set-zotero-library")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetZoteroBetterBibtex), "set-zotero-better-bibtex")]
+[JsonDerivedType(typeof(SettingsChangeRequestSetOutsideFiles), "set-outside-files")]
 [JsonDerivedType(typeof(SettingsChangeRequestUndoReset), "undo-reset")]
 public abstract partial record SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSaveProject(
@@ -4022,6 +4023,8 @@ public sealed partial record SettingsChangeRequestSetZoteroLibrary(
     [property: JsonPropertyName("include"), JsonRequired] bool Include,
     [property: JsonPropertyName("group")] ulong? Group = null) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSetZoteroBetterBibtex(
+    [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled) : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestSetOutsideFiles(
     [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestUndoReset(
     [property: JsonPropertyName("token"), JsonRequired] ulong Token) : SettingsChangeRequest;
@@ -4494,6 +4497,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("library_extensions"), JsonRequired] string[] LibraryExtensions,
     [property: JsonPropertyName("licence"), JsonRequired] string Licence,
     [property: JsonPropertyName("online_services"), JsonRequired] OnlineService[] OnlineServices,
+    [property: JsonPropertyName("outside_files"), JsonRequired] bool OutsideFiles,
     [property: JsonPropertyName("pause_ai"), JsonRequired] bool PauseAi,
     [property: JsonPropertyName("pinned_styles"), JsonRequired] SettingsCatalogueOption[] PinnedStyles,
     [property: JsonPropertyName("preferences"), JsonRequired] SettingsPreferences Preferences,

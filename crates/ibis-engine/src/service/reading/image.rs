@@ -34,12 +34,12 @@ impl Engine {
         if !found.listed.is_pdf() {
             return Err(error(ErrorCode::BadInput));
         }
-        let pages = match found.text {
+        let pages = match &found.text {
             TextState::Text(text) if found.current => text.total_pages,
             // A scan is drawn as any other PDF.
             TextState::Refused(Refusal::NoText | Refusal::Indexing) if found.current => None,
             TextState::Text(_) => return Err(error(ErrorCode::NotFound)),
-            text => return Err(unreadable(text)),
+            text => return Err(unreadable(text.clone())),
         };
         if pages.is_some_and(|pages| request.pdf_page > pages) {
             return Err(error(ErrorCode::BadInput));
@@ -49,25 +49,9 @@ impl Engine {
             .as_ref()
             .filter(|reader| reader.renders_pages())
             .ok_or_else(|| EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::PageImagesUnavailable))?;
-        let path = match &found.owner {
-            Owner::File(library) => file_attachment(
-                library,
-                &found.parent,
-                &found.listed,
-                self.attachment_text_outside_library,
-                cancel,
-            )?,
-            Owner::Zotero(reading, port) => reading
-                .file(
-                    &mut ibis_sources::zotero_source::LocalZotero::on_port(*port),
-                    found.parent.object.id(),
-                    &found.listed,
-                    self.attachment_text_outside_library,
-                )
-                .map_err(sources::zotero_error)?,
-            Owner::Snapshot => None,
-        }
-        .ok_or_else(|| EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::NoAttachmentText))?;
+        let path = self
+            .found_file(&found, cancel)?
+            .ok_or_else(|| EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::NoAttachmentText))?;
         let cancelled = cancel.clone();
         let image = reader
             .page_image(
@@ -99,7 +83,7 @@ impl Engine {
     }
 }
 
-fn base64(bytes: &[u8]) -> String {
+pub(super) fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
