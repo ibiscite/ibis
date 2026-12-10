@@ -3918,6 +3918,16 @@ obsidian-quote-page = p. { $page }
 obsidian-quote-pdf-page = PDF page { $page }
 obsidian-quoted = “{ $quote }”
 obsidian-quote-page-unknown = Ibis: this PDF does not say which printed page the quotation is on, so the citation names none. Add the page by hand.
+obsidian-choose-style = Choose citation style for this note
+obsidian-browse-styles = Browse all
+obsidian-style-placeholder = Search citation styles by name, field or journal
+obsidian-style-default = Use the default style ({ $style })
+obsidian-in-use = in use
+obsidian-style-set = Ibis: this note now cites in { $style }.
+obsidian-copy-note = Copy note with formatted citations
+obsidian-note-copied = Ibis: note copied with its citations and references in { $style }.
+obsidian-references-heading = References
+obsidian-flatpak-no-host = Ibis: Obsidian from Flathub cannot reach the ibis command. In Flatseal, let Obsidian talk to org.freedesktop.Flatpak, or run `flatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian`. Then restart Obsidian.
 
 ## The Word pane. `ibis word serve` hands the pane these in the app's
 ## interface language, each by its name after `word-pane-` in camel case,
