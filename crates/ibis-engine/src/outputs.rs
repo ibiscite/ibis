@@ -233,6 +233,27 @@ pub fn outputs() -> &'static [OutputInfo] {
     &OUTPUTS
 }
 
+/// Each output's id and name, in the order of [`outputs`], without reading
+/// any style's rules. Listing the forms of the common styles unpacks most of
+/// the catalogue, so a command line that only checks `--format` uses this.
+pub fn choices() -> Vec<(String, String)> {
+    let keys = CAPABILITIES
+        .iter()
+        .map(|caps| (caps.id.to_owned(), caps.name.to_owned()));
+    let templates = TEMPLATES
+        .iter()
+        .map(|(id, template)| (id.clone(), template.name.clone()));
+    let curated = ibis_csl::curated().unwrap_or_default();
+    let styles = curated
+        .iter()
+        .map(|style| (style.id().to_owned(), style.name().to_owned()));
+    let reading_list = (
+        READING_LIST.to_owned(),
+        crate::catalogue::text("app-share-page-title", None, &[]).unwrap_or_else(|| READING_LIST.into()),
+    );
+    keys.chain(templates).chain(styles).chain([reading_list]).collect()
+}
+
 /// Bundled entries and the person's installed CSL styles.
 pub fn offered() -> impl Iterator<Item = Cow<'static, OutputInfo>> {
     outputs()

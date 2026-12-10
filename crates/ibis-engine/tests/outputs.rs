@@ -85,6 +85,12 @@ fn every_output_has_one_id_and_one_name() {
     let names: BTreeSet<_> = list.iter().map(|output| output.name.as_str()).collect();
     assert_eq!(ids.len(), list.len(), "ids are unique");
     assert_eq!(names.len(), list.len(), "names are unique");
+    // `--format` checks the same list without reading every style.
+    let listed: Vec<_> = list
+        .iter()
+        .map(|output| (output.id.clone(), output.name.clone()))
+        .collect();
+    assert_eq!(outputs::choices(), listed);
     // Every key output the engine writes is listed, and every common style.
     assert_eq!(
         list.iter()
