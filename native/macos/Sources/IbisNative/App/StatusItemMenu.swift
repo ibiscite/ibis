@@ -346,7 +346,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
             }
         }
         menu.addItem(.separator())
-        add(PickerWords.text(.settings) + "…", action: .settings, key: ",", modifiers: .command)
+        add(PickerWords.text(.appTraySettings), action: .settings, key: ",", modifiers: .command)
         if let entry = updateEntry(), entry.action == .restartToUpdate {
             add(entry.title, action: .update(entry.action)).isEnabled = entry.isEnabled
         }

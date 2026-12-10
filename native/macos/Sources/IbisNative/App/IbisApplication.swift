@@ -541,7 +541,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         menu.addItem(item(PickerWords.text(.openIbisWindow), action: #selector(openHomeWindow)))
         if updates.status != nil { menu.addItem(item(PickerWords.text(.checkForUpdates), action: #selector(checkForUpdates(_:)))) }
         menu.addItem(.separator())
-        menu.addItem(item(PickerWords.text(.settings) + "…", action: #selector(showSettings), key: ","))
+        menu.addItem(item(PickerWords.text(.appTraySettings), action: #selector(showSettings), key: ","))
         menu.addItem(.separator())
         menu.addItem(item(PickerWords.text(.quit), action: #selector(quit), key: "q"))
         let root = NSMenu()
