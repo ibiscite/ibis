@@ -77,12 +77,14 @@ impl Focus {
 
     pub fn capture(&self, window: &impl IsA<gtk::Window>) {
         let window = window.upcast_ref::<gtk::Window>();
-        if window.is_active() {
+        // GTK 4.14 (Ubuntu 24.04) can leave a hidden window marked active, so only a shown one counts.
+        let focused = |window: &gtk::Window| window.is_visible() && window.is_active();
+        if focused(window) {
             return;
         }
         if window
             .application()
-            .is_some_and(|app| app.windows().iter().any(|window| window.is_active()))
+            .is_some_and(|app| app.windows().iter().any(focused))
         {
             self.target.take();
             self.app.take();

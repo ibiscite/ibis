@@ -47,7 +47,7 @@ jobs:
           LATEST_TAG=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
           node --input-type=module <<'JS'
           import { appendFileSync } from 'node:fs';
-          const runners = { mac: 'xcode-27', windows: 'windows-2025', linux: 'ubuntu-26.04' };
+          const runners = { mac: 'xcode-27', windows: 'windows-2025', linux: 'ubuntu-24.04' };
           const platforms = process.env.PLATFORMS.split(',').map(value => value.trim());
           if (new Set(platforms).size !== platforms.length ||
               platforms.some(platform => !Object.hasOwn(runners, platform)))

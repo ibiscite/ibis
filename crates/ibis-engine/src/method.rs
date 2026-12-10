@@ -499,7 +499,7 @@ rows! {
             palette: [],
             facts: [],
         }
-        /// Verify citations or a reference list. Online checks only resolve explicit DOIs.
+        /// Verify citations or a reference list, against the library and, when asked, online services.
         Verify "verify": VerifyRequest => Checked<Verification> {
             answer: verification::answer,
             reply: Reply::Verify,

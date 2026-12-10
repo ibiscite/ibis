@@ -122,7 +122,7 @@ pub(in crate::mcp) fn offered_list(engine: &Engine, session: &Session, search: b
                 .iter()
                 .filter(|tool| session.access_path().is_some() && (tool.name == "additions" || session.can_add())),
         );
-    Value::Array(tools.map(entry).collect())
+    Value::Array(tools.map(|tool| entry(tool, enabled)).collect())
 }
 
 /// Give a stale attachment-tool call the permission error the user can act on.

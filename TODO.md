@@ -22,6 +22,7 @@ Work in [GUIDE.md](GUIDE.md). Numbers link to the original scope and evidence.
 - [ ] Qualify the GTK package, desktop launch, citation, update and version ordering. Label the software-center edition clearly. [#2514](https://github.com/ibiscite/ibis/issues/2514) [#2266](https://github.com/ibiscite/ibis/issues/2266) [#47](https://github.com/ibiscite/ibis/issues/47)
 - [ ] Finish native settings, tray/background behavior and recovery after an engine restart. [#2220](https://github.com/ibiscite/ibis/issues/2220) [#2279](https://github.com/ibiscite/ibis/issues/2279) [#2368](https://github.com/ibiscite/ibis/issues/2368)
 - [ ] Verify supported paste paths, desktop permission prompts and explicit copy fallback on Wayland and X11. [#2284](https://github.com/ibiscite/ibis/issues/2284) [#2247](https://github.com/ibiscite/ibis/issues/2247)
+- [ ] One command for the cloud Linux check: build, `check-picker.py` and `shots.py` on the Ubuntu 24.04 host and in an `ubuntu:26.04` container (`--init`, apt over the session proxy with the host CA). Consider baking the container into the cloud environment's setup.
 
 ## Engine
 
@@ -31,6 +32,7 @@ Work in [GUIDE.md](GUIDE.md). Numbers link to the original scope and evidence.
 - [ ] Complete shared document sessions and editor invocation, manuscript validation, citation forms and CSL capabilities. Qualify LibreOffice and scannable editor placeholders. [#2375](https://github.com/ibiscite/ibis/issues/2375) [#1386](https://github.com/ibiscite/ibis/issues/1386) [#1315](https://github.com/ibiscite/ibis/issues/1315) [#2381](https://github.com/ibiscite/ibis/issues/2381) [#2114](https://github.com/ibiscite/ibis/issues/2114) [#2175](https://github.com/ibiscite/ibis/issues/2175) [#2107](https://github.com/ibiscite/ibis/issues/2107)
 - [ ] Check editor and Obsidian insertion on Windows and Linux, and RStudio, as on macOS ([0079](docs/decisions/0079-established-tools.md)).
 - [ ] Verify MCP setup in real clients. Finish agent review and CLI follow-ups, optional DOI lookup and Google Docs after its sign-in and network decision. [#2117](https://github.com/ibiscite/ibis/issues/2117) [#1660](https://github.com/ibiscite/ibis/issues/1660) [#2109](https://github.com/ibiscite/ibis/issues/2109) [#2196](https://github.com/ibiscite/ibis/issues/2196)
+- [ ] Grow `verify`: US case citations through CourtListener (token in Settings), one budget per service shared across calls, report reference lines it can't read, match journal and coauthors, and show it in the Mac app and Word pane.
 - [ ] Complete reference exports, evidence briefs, quotations and portable packs. Reassess the remote library workflow separately from development. [#667](https://github.com/ibiscite/ibis/issues/667) [#1517](https://github.com/ibiscite/ibis/issues/1517) [#1385](https://github.com/ibiscite/ibis/issues/1385) [#1953](https://github.com/ibiscite/ibis/issues/1953) [#1542](https://github.com/ibiscite/ibis/issues/1542)
 - [ ] Qualify VoiceOver, NVDA, Orca and text input across all lanes. Consolidate design tokens, review fixtures and generated branding. [#49](https://github.com/ibiscite/ibis/issues/49) [#1367](https://github.com/ibiscite/ibis/issues/1367) [#1593](https://github.com/ibiscite/ibis/issues/1593) [#2359](https://github.com/ibiscite/ibis/issues/2359) [#2399](https://github.com/ibiscite/ibis/issues/2399) [#2395](https://github.com/ibiscite/ibis/issues/2395)
 - [ ] Keep the setup and troubleshooting site current and update official CSL styles and locales by hand. [#51](https://github.com/ibiscite/ibis/issues/51) [#19](https://github.com/ibiscite/ibis/issues/19)
@@ -40,3 +42,10 @@ Work in [GUIDE.md](GUIDE.md). Numbers link to the original scope and evidence.
 - [ ] Mac: Check Library button in Home (engine job `check-library`, fixes shown in Review Changes) and Find Free Copy opening its link.
 - [ ] Open any identifier (`ibis open`: free copy, library, its page, libraries nearby) with a library link that is guessed from Zotero or a university email and confirmed once. An engine draft exists and is not merged.
 - [ ] Web citing with an archive snapshot and proof link; law and medicine sources (new services need Settings switches).
+
+Architecture moves from the December 2026 audit, not started.
+
+- [ ] Push picker changes to shells instead of polling: the Zotero highlight is polled every 100 ms on Mac and Windows.
+- [ ] One write result for project and Zotero writes, like the picker's delivery receipt. Word's part goes with the Word work.
+- [ ] One page anchor type for the two page vocabularies (`page_label`/`page_index` in annotations, `pdf_page`/`cite_page` in reading), an Obsidian source adapter and a whole-library read ([0056](docs/decisions/0056-open-layer-for-research-material.md)).
+- [ ] Strip symbols from release binaries (`strip = "symbols"` in both workspaces): the Linux command-line program drops from 63 to 51 MB at no build cost.

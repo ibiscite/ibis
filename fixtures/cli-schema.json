@@ -345,6 +345,11 @@
                 "type": "string"
               },
               {
+                "const": "upload-sign-in",
+                "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
+                "type": "string"
+              },
+              {
                 "const": "no-library-chosen",
                 "description": "No library was named, and the Ibis app here has none chosen.",
                 "type": "string"
@@ -2072,6 +2077,11 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "upload-sign-in",
+                "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
               },
               {
@@ -3956,6 +3966,11 @@
                 "type": "string"
               },
               {
+                "const": "upload-sign-in",
+                "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
+                "type": "string"
+              },
+              {
                 "const": "no-library-chosen",
                 "description": "No library was named, and the Ibis app here has none chosen.",
                 "type": "string"
@@ -5324,6 +5339,11 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "upload-sign-in",
+                "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
               },
               {
@@ -7210,6 +7230,11 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "upload-sign-in",
+                "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
               },
               {
@@ -11412,6 +11437,11 @@
                 "type": "string"
               },
               {
+                "const": "upload-sign-in",
+                "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
+                "type": "string"
+              },
+              {
                 "const": "no-library-chosen",
                 "description": "No library was named, and the Ibis app here has none chosen.",
                 "type": "string"
@@ -12856,6 +12886,11 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "upload-sign-in",
+                "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
               },
               {
@@ -15154,6 +15189,11 @@
                 "type": "string"
               },
               {
+                "const": "upload-sign-in",
+                "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
+                "type": "string"
+              },
+              {
                 "const": "no-library-chosen",
                 "description": "No library was named, and the Ibis app here has none chosen.",
                 "type": "string"
@@ -16439,7 +16479,12 @@
         "properties": {
           "online": {
             "default": false,
-            "description": "Resolve cited DOIs that are missing locally, if Online actions are enabled.",
+            "description": "Resolve cited DOIs that are missing locally, and check every matched\nDOI for retractions, if Online actions are enabled.",
+            "type": "boolean"
+          },
+          "search": {
+            "default": false,
+            "description": "With `online`: also search Crossref, then OpenAlex, by title for\nreferences that have no identifier or whose DOI no registry knows.",
             "type": "boolean"
           },
           "text": {
@@ -16609,6 +16654,11 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "upload-sign-in",
+                "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
               },
               {
@@ -17262,6 +17312,16 @@
               }
             ]
           },
+          "RetractionStatus": {
+            "enum": [
+              "updates-listed",
+              "no-updates-listed",
+              "no-crossref-record",
+              "could-not-check",
+              "invalid-doi"
+            ],
+            "type": "string"
+          },
           "SourceFinding": {
             "description": "A problem with one library a result consulted. Codes only: no source text.",
             "oneOf": [
@@ -17359,30 +17419,128 @@
             ],
             "type": "object"
           },
-          "VerificationProblem": {
+          "UpdateKind": {
             "enum": [
-              "ambiguous",
-              "year-mismatch",
-              "doi-mismatch",
-              "title-mismatch",
-              "page-out-of-range",
-              "missing-reference-number",
-              "online-unavailable"
+              "retracted",
+              "partially-retracted",
+              "withdrawn",
+              "corrected",
+              "concern",
+              "reinstated"
             ],
             "type": "string"
           },
+          "VerificationProblem": {
+            "oneOf": [
+              {
+                "enum": [
+                  "ambiguous",
+                  "year-mismatch",
+                  "doi-mismatch",
+                  "title-mismatch",
+                  "page-out-of-range",
+                  "missing-reference-number",
+                  "online-unavailable"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "author-mismatch",
+                "description": "The first author's family name differs.",
+                "type": "string"
+              },
+              {
+                "const": "limit-reached",
+                "description": "This request's limit of online checks was reached first.",
+                "type": "string"
+              },
+              {
+                "const": "retracted",
+                "description": "The work is retracted, partly retracted or withdrawn.",
+                "type": "string"
+              },
+              {
+                "const": "expression-of-concern",
+                "description": "The work has an expression of concern.",
+                "type": "string"
+              }
+            ]
+          },
+          "VerificationSource": {
+            "oneOf": [
+              {
+                "const": "library",
+                "description": "An open library.",
+                "type": "string"
+              },
+              {
+                "const": "doi",
+                "description": "The registry that issued the DOI (doi.org, Crossref or DataCite).",
+                "type": "string"
+              },
+              {
+                "const": "crossref",
+                "description": "Crossref's bibliographic search.",
+                "type": "string"
+              },
+              {
+                "const": "openalex",
+                "description": "OpenAlex's search.",
+                "type": "string"
+              }
+            ]
+          },
           "VerificationStatus": {
-            "enum": [
-              "found-in-library",
-              "found-online",
-              "not-found"
-            ],
-            "type": "string"
+            "oneOf": [
+              {
+                "enum": [
+                  "found-in-library",
+                  "found-online"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "ambiguous",
+                "description": "Several works fit; `candidates` lists those found online.",
+                "type": "string"
+              },
+              {
+                "const": "not-checked",
+                "description": "A source that could answer was off, unreachable or over this\nrequest's limit, so the reference may still exist.",
+                "type": "string"
+              },
+              {
+                "const": "not-found",
+                "description": "Every source in `checked` answered, and none holds it.",
+                "type": "string"
+              }
+            ]
           },
           "VerifiedCitation": {
             "properties": {
+              "candidates": {
+                "description": "For an ambiguous title: the DOIs of the works that fit.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "checked": {
+                "description": "Every source asked about this reference, whatever it answered.",
+                "items": {
+                  "$ref": "#/$defs/VerificationSource"
+                },
+                "type": "array"
+              },
               "citation": {
                 "type": "string"
+              },
+              "doi": {
+                "description": "The matching work's DOI.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "key": {
                 "type": [
@@ -17407,8 +17565,46 @@
                 },
                 "type": "array"
               },
+              "retraction": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/RetractionStatus"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "What Crossref lists for `doi`, now or from a recent check. Absent when\nit was not checked."
+              },
+              "retraction_checked": {
+                "description": "Seconds since 1970 when Crossref was asked about `doi`.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "source": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/VerificationSource"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Where the matching work was found."
+              },
               "status": {
                 "$ref": "#/$defs/VerificationStatus"
+              },
+              "updates": {
+                "description": "Retractions, corrections and expressions of concern Crossref lists.",
+                "items": {
+                  "$ref": "#/$defs/WorkUpdate"
+                },
+                "type": "array"
               }
             },
             "required": [
@@ -17416,7 +17612,32 @@
               "citation",
               "status",
               "key_sources",
-              "problems"
+              "problems",
+              "updates",
+              "checked",
+              "candidates"
+            ],
+            "type": "object"
+          },
+          "WorkUpdate": {
+            "properties": {
+              "is_notice": {
+                "description": "True when the DOI checked is itself a notice about another work.",
+                "type": "boolean"
+              },
+              "kind": {
+                "$ref": "#/$defs/UpdateKind"
+              },
+              "related_doi": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "is_notice"
             ],
             "type": "object"
           }
@@ -18890,6 +19111,11 @@
                 "type": "string"
               },
               {
+                "const": "upload-sign-in",
+                "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
+                "type": "string"
+              },
+              {
                 "const": "no-library-chosen",
                 "description": "No library was named, and the Ibis app here has none chosen.",
                 "type": "string"
@@ -19987,6 +20213,11 @@
                 "type": "string"
               },
               {
+                "const": "upload-sign-in",
+                "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
+                "type": "string"
+              },
+              {
                 "const": "no-library-chosen",
                 "description": "No library was named, and the Ibis app here has none chosen.",
                 "type": "string"
@@ -21024,6 +21255,11 @@
                 "type": "string"
               },
               {
+                "const": "upload-sign-in",
+                "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
+                "type": "string"
+              },
+              {
                 "const": "no-library-chosen",
                 "description": "No library was named, and the Ibis app here has none chosen.",
                 "type": "string"
@@ -22040,6 +22276,11 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "upload-sign-in",
+                "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
               },
               {
@@ -23329,6 +23570,11 @@
                 "type": "string"
               },
               {
+                "const": "upload-sign-in",
+                "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
+                "type": "string"
+              },
+              {
                 "const": "no-library-chosen",
                 "description": "No library was named, and the Ibis app here has none chosen.",
                 "type": "string"
@@ -24307,6 +24553,11 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "upload-sign-in",
+                "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
               },
               {
@@ -25422,6 +25673,11 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "upload-sign-in",
+                "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
               },
               {
@@ -26576,6 +26832,11 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "upload-sign-in",
+                "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
                 "type": "string"
               },
               {
@@ -31593,6 +31854,11 @@
                 "type": "string"
               },
               {
+                "const": "upload-sign-in",
+                "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
+                "type": "string"
+              },
+              {
                 "const": "no-library-chosen",
                 "description": "No library was named, and the Ibis app here has none chosen.",
                 "type": "string"
@@ -36144,29 +36410,116 @@
             "type": "object"
           },
           "VerificationProblem": {
-            "enum": [
-              "ambiguous",
-              "year-mismatch",
-              "doi-mismatch",
-              "title-mismatch",
-              "page-out-of-range",
-              "missing-reference-number",
-              "online-unavailable"
-            ],
-            "type": "string"
+            "oneOf": [
+              {
+                "enum": [
+                  "ambiguous",
+                  "year-mismatch",
+                  "doi-mismatch",
+                  "title-mismatch",
+                  "page-out-of-range",
+                  "missing-reference-number",
+                  "online-unavailable"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "author-mismatch",
+                "description": "The first author's family name differs.",
+                "type": "string"
+              },
+              {
+                "const": "limit-reached",
+                "description": "This request's limit of online checks was reached first.",
+                "type": "string"
+              },
+              {
+                "const": "retracted",
+                "description": "The work is retracted, partly retracted or withdrawn.",
+                "type": "string"
+              },
+              {
+                "const": "expression-of-concern",
+                "description": "The work has an expression of concern.",
+                "type": "string"
+              }
+            ]
+          },
+          "VerificationSource": {
+            "oneOf": [
+              {
+                "const": "library",
+                "description": "An open library.",
+                "type": "string"
+              },
+              {
+                "const": "doi",
+                "description": "The registry that issued the DOI (doi.org, Crossref or DataCite).",
+                "type": "string"
+              },
+              {
+                "const": "crossref",
+                "description": "Crossref's bibliographic search.",
+                "type": "string"
+              },
+              {
+                "const": "openalex",
+                "description": "OpenAlex's search.",
+                "type": "string"
+              }
+            ]
           },
           "VerificationStatus": {
-            "enum": [
-              "found-in-library",
-              "found-online",
-              "not-found"
-            ],
-            "type": "string"
+            "oneOf": [
+              {
+                "enum": [
+                  "found-in-library",
+                  "found-online"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "ambiguous",
+                "description": "Several works fit; `candidates` lists those found online.",
+                "type": "string"
+              },
+              {
+                "const": "not-checked",
+                "description": "A source that could answer was off, unreachable or over this\nrequest's limit, so the reference may still exist.",
+                "type": "string"
+              },
+              {
+                "const": "not-found",
+                "description": "Every source in `checked` answered, and none holds it.",
+                "type": "string"
+              }
+            ]
           },
           "VerifiedCitation": {
             "properties": {
+              "candidates": {
+                "description": "For an ambiguous title: the DOIs of the works that fit.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "checked": {
+                "description": "Every source asked about this reference, whatever it answered.",
+                "items": {
+                  "$ref": "#/$defs/VerificationSource"
+                },
+                "type": "array"
+              },
               "citation": {
                 "type": "string"
+              },
+              "doi": {
+                "description": "The matching work's DOI.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "key": {
                 "type": [
@@ -36191,8 +36544,46 @@
                 },
                 "type": "array"
               },
+              "retraction": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/RetractionStatus"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "What Crossref lists for `doi`, now or from a recent check. Absent when\nit was not checked."
+              },
+              "retraction_checked": {
+                "description": "Seconds since 1970 when Crossref was asked about `doi`.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "source": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/VerificationSource"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Where the matching work was found."
+              },
               "status": {
                 "$ref": "#/$defs/VerificationStatus"
+              },
+              "updates": {
+                "description": "Retractions, corrections and expressions of concern Crossref lists.",
+                "items": {
+                  "$ref": "#/$defs/WorkUpdate"
+                },
+                "type": "array"
               }
             },
             "required": [
@@ -36200,7 +36591,10 @@
               "citation",
               "status",
               "key_sources",
-              "problems"
+              "problems",
+              "updates",
+              "checked",
+              "candidates"
             ],
             "type": "object"
           },

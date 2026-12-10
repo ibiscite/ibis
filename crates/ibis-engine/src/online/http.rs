@@ -147,6 +147,42 @@ impl Http {
         Ok(url)
     }
 
+    /// Send `body` with a bearer `token`, for an upload the person asked
+    /// for. Only to `url`'s own host, never following a redirect, and with
+    /// up to ten minutes for a large file.
+    pub(super) fn send(
+        &self,
+        method: &str,
+        url: &Url,
+        token: &str,
+        content_type: &str,
+        body: impl ureq::AsSendBody,
+    ) -> Result<Response<Body>, EngineError> {
+        #[cfg(test)]
+        let local = self.local.as_ref().map(|local| {
+            let mut local = local.clone();
+            local.set_path(url.path());
+            local
+        });
+        #[cfg(test)]
+        let url = local.as_ref().unwrap_or(url);
+        let authorization = format!("Bearer {token}");
+        let request = match method {
+            "POST" => self.agent.post(url.as_str()),
+            "PUT" => self.agent.put(url.as_str()),
+            _ => return Err(service()),
+        };
+        request
+            .header("Authorization", authorization.as_str())
+            .header("Content-Type", content_type)
+            .header("Accept", "application/json")
+            .config()
+            .timeout_global(Some(Duration::from_secs(600)))
+            .build()
+            .send(body)
+            .map_err(unreached)
+    }
+
     pub(super) fn get(&self, url: &Url, accept: &str) -> Result<Response<Body>, EngineError> {
         #[cfg(test)]
         let local = self.local.as_ref().map(|local| {

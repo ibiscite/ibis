@@ -133,7 +133,7 @@ pub(super) const TOOLS: [Tool; 9] = [
     Tool {
         name: "verify",
         title: "Check citations",
-        description: "Check citations or a reference list against the user's library. With online enabled, resolve explicit DOIs. A match with problems needs review. Never adds a reference.",
+        description: "Check citations, a reference list or your own answer's references before relying on them: each is matched against the user's library, then with online against DOI registries (and with search, by title on Crossref and OpenAlex), and every matched DOI is checked for retractions. Not found means no source Ibis may ask knows it, not that it is fake. A row with problems needs review. Never adds a reference.",
         input: || ibis_engine::Method::Verify.params_schema(),
         output: || ibis_engine::Method::Verify.result_schema(),
         reads_library: |_| false,
@@ -167,8 +167,9 @@ mod reading;
 pub(super) use reading::{offered_list, resolve_tool};
 mod writing;
 
-/// One tool as tools/list describes it.
-fn entry(tool: &Tool) -> Value {
+/// One tool as tools/list describes it. `online`: Online actions is on, so
+/// `verify` may ask services outside the machine.
+fn entry(tool: &Tool, online: bool) -> Value {
     let annotations = match tool.answer {
         Answer::Adds(_) => {
             json!({"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true})
@@ -181,6 +182,9 @@ fn entry(tool: &Tool) -> Value {
         }
         Answer::SessionRead(_) if tool.name == "index_pdfs" => {
             json!({"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false})
+        }
+        Answer::Reads(_) if tool.name == "verify" && online => {
+            json!({"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true})
         }
         Answer::Reads(_) | Answer::SessionRead(_) | Answer::Lists(_) => {
             json!({"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false})

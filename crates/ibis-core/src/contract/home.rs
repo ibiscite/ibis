@@ -26,6 +26,30 @@ pub struct HomeModel {
     pub sections: Vec<HomeSectionRow>,
     pub document_extensions: Vec<String>,
     pub words: HomeWords,
+    /// Synced cloud folders on this computer. A pack saved in one can be
+    /// shared as a link by that service, from the system share menu.
+    pub cloud_folders: Vec<HomeCloudFolder>,
+}
+
+/// A folder a cloud service keeps in sync, found where its app puts it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct HomeCloudFolder {
+    pub service: CloudService,
+    /// The service's name, with the account's folder suffix when one
+    /// service has two.
+    pub name: String,
+    pub path: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum CloudService {
+    IcloudDrive,
+    Dropbox,
+    GoogleDrive,
+    Onedrive,
+    Box,
+    Other,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -65,6 +89,10 @@ pub struct HomeWords {
     pub copy_file: String,
     pub file_copied: String,
     pub copy_pack: String,
+    /// The menu title for saving the pack in a cloud folder to share a link.
+    pub share_link: String,
+    /// What a link from a cloud folder means for privacy.
+    pub share_link_help: String,
     pub list_copied: String,
     pub include_reference_files: String,
     pub copy_hint_text: String,
@@ -182,6 +210,20 @@ pub enum HomeWork {
         #[serde(default)]
         numbered: bool,
     },
+    /// Upload the pack to a service the person signed in to, as a draft
+    /// only they see until they publish it there. Needs Online actions on.
+    Upload {
+        source: HomePackSource,
+        pdfs: bool,
+        #[serde(default)]
+        reference_files: bool,
+        style: Option<String>,
+        #[serde(default)]
+        numbered: bool,
+        /// The draft's title; omitted, the reading list's.
+        title: Option<String>,
+        to: HomeUploadService,
+    },
     ArchiveLink {
         url: String,
     },
@@ -204,6 +246,20 @@ pub enum HomeExportFormat {
     ReadingListHtml,
     ReadingListMarkdown,
     ReadingListText,
+}
+
+/// Where an upload goes, with the sign-in the native shell keeps in the
+/// system's own secret store. Ibis uses it for one upload and keeps nothing.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "service", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum HomeUploadService {
+    /// A Zenodo draft. The personal access token needs only the
+    /// `deposit:write` scope; Ibis never publishes.
+    Zenodo {
+        token: String,
+        #[serde(default)]
+        sandbox: bool,
+    },
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -284,6 +340,9 @@ pub struct HomeReport {
     pub fixes: Vec<EntryFields>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fixes_file: Option<String>,
+    /// A page the work made online, such as an upload's draft, to open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
 }
 
 /// One citation as the document writes it, where it is, and the references

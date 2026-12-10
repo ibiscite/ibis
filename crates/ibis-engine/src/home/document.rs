@@ -340,6 +340,7 @@ pub(super) fn report(message: String, findings: Vec<HomeFinding>, saved: Option<
             note: None,
             fixes: Vec::new(),
             fixes_file: None,
+            link: None,
         },
     }
 }

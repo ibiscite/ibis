@@ -145,6 +145,13 @@ fn serve(mut socket: TcpStream) -> Request {
         return request;
     }
     let (status, extra, reply) = match path {
+        "/api/deposit/depositions" if headers.contains("authorization: bearer invented-token") => (
+            "201 Created",
+            "",
+            r#"{"id":77,"links":{"html":"https://zenodo.org/deposit/77","bucket":"https://zenodo.org/api/files/bucket-77"}}"#,
+        ),
+        "/api/deposit/depositions" => ("403 Forbidden", "", r#"{"status":403}"#),
+        upload if upload.starts_with("/api/files/bucket-77/") => ("201 Created", "", r#"{"size":1}"#),
         "/10.5555/lanterns" => (
             "200 OK",
             "",
@@ -1246,6 +1253,78 @@ fn a_failed_picker_lookup_offers_to_try_again_or_the_setting_that_is_off() {
 }
 
 #[test]
+fn verify_searches_titles_only_when_asked_and_flags_retractions() {
+    use crate::service::verification::{VerificationProblem as Problem, VerificationSource as Source};
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let cancel = Cancellation::default();
+    let text = "Fen, R. (2025). The invented lantern trial. doi:10.5555/lanterns\n\
+                Vale, B. (2026). Invented open lanterns.\n\
+                Fen, R. (2025). Invented beacon study.\n\
+                Moss, T. (2024). An invented lamp that never was.";
+    let verify = |search| {
+        let request = crate::VerifyRequest {
+            text: text.into(),
+            online: true,
+            search,
+        };
+        engine.verify(&request, &cancel).unwrap().value.citations
+    };
+
+    let rows = verify(false);
+    assert_eq!(
+        rows[0].status,
+        crate::service::verification::VerificationStatus::FoundOnline
+    );
+    assert_eq!(rows[0].source, Some(Source::Doi));
+    assert_eq!(rows[0].retraction, Some(RetractionStatus::UpdatesListed));
+    assert!(rows[0].problems.contains(&Problem::Retracted));
+    assert!(rows[0].problems.contains(&Problem::ExpressionOfConcern));
+    // No library is open and titles are not searched, so nothing could hold these.
+    assert!(
+        rows[1..]
+            .iter()
+            .all(|row| row.status == crate::service::verification::VerificationStatus::NotChecked)
+    );
+    assert!(rows[0].retraction_checked.is_some());
+    assert_eq!(rows[0].checked, [Source::Doi]);
+    assert!(rows[1].checked.is_empty());
+    let sent = |needle: &str| {
+        server
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|request| request.line.contains(needle))
+            .count()
+    };
+    assert_eq!(sent("query.bibliographic="), 0);
+    assert_eq!(sent("search="), 0);
+
+    let rows = verify(true);
+    // Crossref has no work with this title, so OpenAlex is asked.
+    assert_eq!(rows[1].source, Some(Source::Openalex));
+    assert_eq!(rows[1].doi.as_deref(), Some("10.5555/open-lanterns"));
+    assert_eq!(rows[1].retraction, Some(RetractionStatus::NoCrossrefRecord));
+    assert!(rows[1].problems.is_empty());
+    // Two works share the title; the cited year picks one.
+    assert_eq!(rows[2].source, Some(Source::Crossref));
+    assert_eq!(rows[2].doi.as_deref(), Some("10.5555/beacon"));
+    // A title neither service holds stays not found, never guessed.
+    assert_eq!(
+        rows[3].status,
+        crate::service::verification::VerificationStatus::NotFound
+    );
+    assert_eq!(rows[3].doi, None);
+    assert!(rows[3].problems.is_empty());
+    assert_eq!(rows[3].checked, [Source::Crossref, Source::Openalex]);
+    assert_eq!(sent("query.bibliographic="), 3);
+    // The retraction found earlier is kept, so it is not asked again.
+    assert_eq!(sent("/works/10.5555/lanterns "), 1);
+}
+
+#[test]
 fn a_proxy_on_this_computer_is_reached_and_left_to_look_up_the_target() {
     let server = Server::new();
     let proxy = ureq::Proxy::new(&format!("http://{}", server.url.authority())).unwrap();
@@ -1280,4 +1359,89 @@ fn a_search_word_the_top_work_leaves_out_is_asked_for_again_as_an_author() {
         "{}",
         requests[1].line
     );
+}
+
+#[test]
+fn a_pack_becomes_a_zenodo_draft_only_with_online_actions_and_a_working_token() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::create_dir(folder.path().join("papers")).unwrap();
+    std::fs::write(folder.path().join("papers/fen.pdf"), b"%PDF-1.7\ninvented\n").unwrap();
+    let library = folder.path().join("refs.bib");
+    std::fs::write(
+        &library,
+        "@article{fen2026lanterns, author={Fen, Rui}, title={Invented lanterns}, year={2026}, file={papers/fen.pdf}}",
+    )
+    .unwrap();
+    let request: crate::request::ShareRequest = serde_json::from_value(json!({
+        "items": [{"by": "key", "value": "fen2026lanterns"}],
+        "pdfs": true,
+    }))
+    .unwrap();
+    let cancel = Cancellation::default();
+    let open = |engine: &Engine| {
+        dispatch(
+            engine,
+            Method::Libraries,
+            json!({"action": "open-file", "path": library}),
+        );
+    };
+
+    let off = server.engine(folder.path(), false);
+    open(&off);
+    let refused = off
+        .share_to_zenodo(&request, None, "invented-token", false, &cancel)
+        .unwrap_err();
+    assert_eq!(refused.reason, Some(ErrorReason::OnlineActionsOff));
+    assert!(server.requests.lock().unwrap().is_empty());
+
+    let engine = server.engine(folder.path(), true);
+    open(&engine);
+    let wrong = engine
+        .share_to_zenodo(&request, None, "stale-token", false, &cancel)
+        .unwrap_err();
+    assert_eq!(wrong.reason, Some(ErrorReason::UploadSignIn));
+
+    let draft = engine
+        .share_to_zenodo(&request, Some("Lantern reading"), "invented-token", false, &cancel)
+        .unwrap();
+    assert_eq!(draft.link, "https://zenodo.org/deposit/77");
+    assert!(
+        draft
+            .files
+            .iter()
+            .any(|name| name == "Fen 2026 - Invented lanterns.pdf"),
+        "{:?}",
+        draft.files
+    );
+    let requests = server.requests.lock().unwrap();
+    let created = requests
+        .iter()
+        .rfind(|request| request.line.starts_with("POST /api/deposit/depositions"))
+        .unwrap();
+    let metadata: Value = serde_json::from_slice(&created.body).unwrap();
+    assert_eq!(metadata["metadata"]["title"], "Lantern reading");
+    assert!(
+        metadata["metadata"]["description"]
+            .as_str()
+            .unwrap()
+            .starts_with("<ol>")
+    );
+    let uploads: Vec<&Request> = requests
+        .iter()
+        .filter(|request| request.line.starts_with("PUT /api/files/bucket-77/"))
+        .collect();
+    assert_eq!(uploads.len(), draft.files.len());
+    assert!(
+        uploads
+            .iter()
+            .all(|upload| upload.headers.contains("authorization: bearer invented-token"))
+    );
+    let pdf = uploads
+        .iter()
+        .find(|upload| upload.line.contains("Fen%202026%20-%20Invented%20lanterns.pdf"))
+        .unwrap();
+    assert_eq!(pdf.body, b"%PDF-1.7\ninvented\n");
+    // Nothing asks Zenodo to publish.
+    assert!(!requests.iter().any(|request| request.line.contains("publish")));
 }

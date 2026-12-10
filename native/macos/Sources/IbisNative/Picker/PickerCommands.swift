@@ -221,12 +221,6 @@ extension PickerStore {
         }
     }
 
-    /// Return follows the engine's primary action for library and practice screens.
-    func resolveLibraryIfNeeded() -> Bool {
-        guard screen?.enterAction == .recovery, let primary = screen?.empty?.primary else { return false }
-        return run(primary.id)
-    }
-
     func returnFromPopover() {
         DispatchQueue.main.async { [weak self] in
             guard let self, let panel, panel.pickerIsOpen, editing == nil, explainingFormat == nil,

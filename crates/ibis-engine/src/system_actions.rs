@@ -121,6 +121,8 @@ pub(crate) fn perform(
                 &crate::VerifyRequest {
                     text,
                     online: engine.online_actions_enabled(),
+                    // A person asked to check this text, so titles are searched too.
+                    search: engine.online_actions_enabled(),
                 },
                 &cancel,
             )?;

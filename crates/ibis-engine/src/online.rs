@@ -9,6 +9,7 @@ mod review;
 mod software;
 pub(crate) mod status;
 mod web;
+pub(crate) mod zenodo;
 
 use crate::request::RecordsRequest;
 use crate::{Cancellation, DispatchResult, Engine};
@@ -34,6 +35,7 @@ pub(crate) use integrate::{add, undo, zotero_item};
 pub(crate) use legal::identity as legal_identity;
 pub(crate) use lookup_input::accepts_text;
 pub(crate) use lookup_input::local_pdf_reference;
+pub(crate) use providers::search_works;
 pub use review::{
     IdentifierIssue, IdentifierProblem, OpenAccessCheck, OpenAccessResult, OpenAccessStatus, SuggestedChange,
     Suggestions, fixes,
@@ -165,6 +167,17 @@ pub enum RetractionStatus {
     NoCrossrefRecord,
     CouldNotCheck,
     InvalidDoi,
+}
+
+impl RetractionStatus {
+    /// The status a kept check's updates stand for.
+    pub(crate) fn listed(updates: &[WorkUpdate]) -> Self {
+        if updates.is_empty() {
+            Self::NoUpdatesListed
+        } else {
+            Self::UpdatesListed
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
@@ -469,7 +482,12 @@ fn doi_record(http: &Http, doi: &str, cancel: &Cancellation) -> Result<Value, En
         metadata_response(response)?
     };
     if record.is_object() {
-        record["DOI"] = value!(doi);
+        // The registry's DOI wins only when it names another work, as an
+        // alias does; otherwise the DOI keeps the case it was asked in.
+        let returned = record["DOI"].as_str().and_then(public_doi);
+        if returned.is_none_or(|returned| Some(returned) == public_doi(doi)) {
+            record["DOI"] = value!(doi);
+        }
     }
     normalize_record(record, doi)
 }
@@ -576,7 +594,7 @@ pub(crate) fn retraction(
     )
 }
 
-fn retraction_checks(
+pub(crate) fn retraction_checks(
     http: &Http,
     inputs: Vec<String>,
     cancel: &Cancellation,

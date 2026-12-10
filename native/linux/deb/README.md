@@ -4,7 +4,7 @@ This development package can be built and qualified locally.
 
 ## Local Nightly candidate
 
-Build on Ubuntu 26.04 LTS; it needs GTK 4.14 and libadwaita 1.5 or newer. Use
+Build on Ubuntu 24.04 LTS, so the package also runs on 26.04; it needs GTK 4.14 and libadwaita 1.5 or newer. Use
 the same Nightly version and commit for the shell and the adjacent CLI. Build
 from the repository root after generating the notices above.
 

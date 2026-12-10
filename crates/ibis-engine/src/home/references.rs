@@ -251,26 +251,7 @@ impl Work {
             numbered,
         } = choice;
         self.phase("home-packing")?;
-        let (items, document) = match source {
-            HomePackSource::Draft {} => {
-                let (draft, _) = saved
-                    .portable
-                    .recent_citations()
-                    .then(|| crate::picker::Drafts::beside(&self.settings).load())
-                    .flatten()
-                    .ok_or_else(|| self.words.get("home-no-draft"))?;
-                (
-                    draft
-                        .items
-                        .into_iter()
-                        .map(|(item, _)| ItemSelector::Id(item))
-                        .collect(),
-                    None,
-                )
-            }
-            HomePackSource::Document { path } => (Vec::new(), Some(self.document(path)?.path.into())),
-            HomePackSource::Selection { items } => (items.into_iter().map(ItemSelector::Id).collect(), None),
-        };
+        let (items, document) = self.pack_items(source, saved)?;
         let pack = self
             .engine
             .share(
@@ -314,6 +295,87 @@ impl Work {
                 note: None,
                 fixes: Vec::new(),
                 fixes_file: None,
+                link: None,
+            },
+        })
+    }
+
+    /// The references a pack holds: the draft's, a manuscript's or a selection.
+    fn pack_items(
+        &self,
+        source: HomePackSource,
+        saved: &settings::Settings,
+    ) -> Result<(Vec<ItemSelector>, Option<PathBuf>), String> {
+        Ok(match source {
+            HomePackSource::Draft {} => {
+                let (draft, _) = saved
+                    .portable
+                    .recent_citations()
+                    .then(|| crate::picker::Drafts::beside(&self.settings).load())
+                    .flatten()
+                    .ok_or_else(|| self.words.get("home-no-draft"))?;
+                (
+                    draft
+                        .items
+                        .into_iter()
+                        .map(|(item, _)| ItemSelector::Id(item))
+                        .collect(),
+                    None,
+                )
+            }
+            HomePackSource::Document { path } => (Vec::new(), Some(self.document(path)?.path.into())),
+            HomePackSource::Selection { items } => (items.into_iter().map(ItemSelector::Id).collect(), None),
+        })
+    }
+
+    /// Upload a pack as a draft on the service, and name the draft's page.
+    pub(super) fn upload(
+        &self,
+        source: HomePackSource,
+        choice: ShareChoice,
+        title: Option<String>,
+        to: HomeUploadService,
+        saved: &settings::Settings,
+    ) -> Result<HomeResult, String> {
+        let (items, document) = self.pack_items(source, saved)?;
+        self.phase("home-uploading")?;
+        let request = ShareRequest {
+            items,
+            document,
+            pdfs: choice.pdfs,
+            reference_files: choice.reference_files,
+            style: Some(choice.style.unwrap_or_else(|| style(saved))),
+            output_locale: saved.portable.citation_locale.clone(),
+            folder: true,
+            numbered: choice.numbered,
+            destination: None,
+            dialect: None,
+            sources: false,
+        };
+        let HomeUploadService::Zenodo { token, sandbox } = to;
+        let upload = self
+            .engine
+            .share_to_zenodo(&request, title.as_deref(), &token, sandbox, &self.cancel)
+            .map_err(|error| self.words.error(error))?;
+        let mut message = self
+            .words
+            .with("home-uploaded-zenodo", &[("files", &upload.files.len().to_string())]);
+        if !upload.pack.complete() {
+            message.push(' ');
+            message.push_str(&self.words.get("home-pack-omissions"));
+        }
+        Ok(HomeResult::Report {
+            report: HomeReport {
+                message,
+                findings: Vec::new(),
+                files: upload.files,
+                saved: None,
+                project_append: None,
+                citations: Vec::new(),
+                note: None,
+                fixes: Vec::new(),
+                fixes_file: None,
+                link: Some(upload.link),
             },
         })
     }

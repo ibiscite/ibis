@@ -680,7 +680,9 @@ pub fn command() -> Command {
                 .about(about_line(method))
                 .arg(Arg::new("text").value_name("TEXT").help("Citations or a reference list. Omit to read stdin."))
                 .arg(Arg::new("online").long("online").action(ArgAction::SetTrue)
-                    .help("Resolve missing DOIs when Online actions is enabled")),
+                    .help("Resolve DOIs and check retractions when Online actions is enabled; with no library chosen, check online only"))
+                .arg(Arg::new("search").long("search").action(ArgAction::SetTrue).requires("online")
+                    .help("With --online: also search Crossref, then OpenAlex, by title")),
             Method::ImportPreflight => subcommand.about(about_line(method))
                 .arg(Arg::new("input").value_name("FILE").value_parser(clap::value_parser!(PathBuf)).required(true)
                     .help("The BibTeX, RIS or EndNote XML file to check")),
@@ -1225,23 +1227,7 @@ fn run_engine<R: BufRead, W: Write + Send, E: Write>(
             );
         }
     }
-    let engine = if matches!(matches.subcommand_name(), Some("serve" | "mcp")) {
-        engine
-    } else {
-        engine.without_file_watches()
-    };
-    let engine = if defaults == Defaults::App && reads_attachment_text(&matches) {
-        headless::for_reading(engine)
-    } else {
-        engine
-    };
-    let needs_adapters = matches!(matches.subcommand_name(), Some("serve" | "call"))
-        || !source_values::<String>(&matches, "source").is_empty();
-    let engine = if defaults == Defaults::App && needs_adapters && matches.subcommand_name() != Some("doctor") {
-        engine.with_external_sources(sources::configuration().unwrap_or_default())
-    } else {
-        engine
-    };
+    let engine = set_up(engine, &matches, defaults);
     if let Some(("help", args)) = matches.subcommand() {
         let help = command_help(&program, args.get_one::<String>("command"));
         return emit(
@@ -1310,6 +1296,27 @@ fn run_engine<R: BufRead, W: Write + Send, E: Write>(
             &mut errors,
             mode,
         ),
+    }
+}
+
+/// Fits a fresh engine to the command: what it watches, reads and adapts.
+fn set_up(engine: Engine, matches: &ArgMatches, defaults: Defaults) -> Engine {
+    let engine = if matches!(matches.subcommand_name(), Some("serve" | "mcp")) {
+        engine
+    } else {
+        engine.without_file_watches()
+    };
+    let engine = if defaults == Defaults::App && reads_attachment_text(matches) {
+        headless::for_reading(engine)
+    } else {
+        engine
+    };
+    let needs_adapters = matches!(matches.subcommand_name(), Some("serve" | "call"))
+        || !source_values::<String>(matches, "source").is_empty();
+    if defaults == Defaults::App && needs_adapters && matches.subcommand_name() != Some("doctor") {
+        engine.with_external_sources(sources::configuration().unwrap_or_default())
+    } else {
+        engine
     }
 }
 
@@ -1807,7 +1814,7 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
             // A lost relay falls back with a fresh selection in Resume.
             remote.lock().unwrap_or_else(std::sync::PoisonError::into_inner).here = None;
         }
-        let mut libraries = McpLibraries::new(matches, defaults);
+        let mut libraries = ServedLibraries::new(matches, "mcp", defaults);
         let startup = libraries.open(&backend);
         if let Some(failure) = &startup {
             write_stream(
@@ -1846,25 +1853,14 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
             Err(_) => ExitCode::Internal,
         }));
     }
+    if name == "serve" {
+        return serve(engine, matches, args, defaults, input, output);
+    }
     let OpenedLibraries { names, tokens } = open_libraries(&backend, matches, name, defaults)?;
     if name == "sources" {
         return Ok(Execution::Result(
             local(sources::run(engine, matches, args, &names, &tokens)?),
             None,
-        ));
-    }
-    if name == "serve" {
-        // A process the app starts speaks the app's language, as the Word
-        // pane does; the command line otherwise stays English (decision 0080).
-        if let Some(tag) = args.get_one::<String>("language") {
-            ibis_engine::catalogue::use_language(ibis_core::contract::Language::negotiate([tag.as_str()]));
-        }
-        return Ok(Execution::Stdio(
-            match crate::server::serve(engine.clone(), input, output) {
-                Ok(()) => ExitCode::Ok,
-                Err(protocol::FrameError::Io) => ExitCode::Internal,
-                Err(_) => ExitCode::BadInput,
-            },
         ));
     }
     if name == "cite"
@@ -1896,17 +1892,61 @@ fn mcp_session(settings_client: Option<&str>, startup: Option<crate::mcp::Refusa
     }
 }
 
-struct McpLibraries<'a> {
+/// `ibis serve`. With `--app-libraries` it follows the app: when the
+/// choice changes, the next request runs on a fresh engine with the new
+/// libraries, since an engine has no way to close one.
+fn serve<R: BufRead, W: Write + Send>(
+    engine: &Engine,
+    matches: &ArgMatches,
+    args: &ArgMatches,
+    defaults: Defaults,
+    input: R,
+    output: W,
+) -> Result<Execution, Failure> {
+    let mut libraries = ServedLibraries::new(matches, "serve", defaults);
+    if let Some(failure) = libraries.open(&Backend::Local(engine)) {
+        return Err(failure);
+    }
+    // A process the app starts speaks the app's language, as the Word
+    // pane does; the command line otherwise stays English (decision 0080).
+    if let Some(tag) = args.get_one::<String>("language") {
+        ibis_engine::catalogue::use_language(ibis_core::contract::Language::negotiate([tag.as_str()]));
+    }
+    let refresh = || {
+        if !libraries.refresh() {
+            return None;
+        }
+        let engine = set_up(headless::engine().ok()?, matches, defaults);
+        // A failed open still swaps: requests then say why, and the next one retries.
+        let problem = libraries
+            .open(&Backend::Local(&engine))
+            .as_ref()
+            .map(Failure::engine_error);
+        Some((engine, problem))
+    };
+    Ok(Execution::Stdio(
+        match crate::server::serve_refreshing(engine.clone(), input, output, refresh) {
+            Ok(()) => ExitCode::Ok,
+            Err(protocol::FrameError::Io) => ExitCode::Internal,
+            Err(_) => ExitCode::BadInput,
+        },
+    ))
+}
+
+/// The libraries a long-running server opened, and the app choice it follows.
+struct ServedLibraries<'a> {
     matches: &'a ArgMatches,
+    name: &'static str,
     defaults: Defaults,
     app: Option<app_libraries::Watch>,
     retry_open: bool,
 }
 
-impl<'a> McpLibraries<'a> {
-    fn new(matches: &'a ArgMatches, defaults: Defaults) -> Self {
+impl<'a> ServedLibraries<'a> {
+    fn new(matches: &'a ArgMatches, name: &'static str, defaults: Defaults) -> Self {
         Self {
             matches,
+            name,
             defaults,
             app: (defaults == Defaults::App && matches.get_flag("app-libraries")).then(app_libraries::Watch::new),
             retry_open: false,
@@ -1914,7 +1954,7 @@ impl<'a> McpLibraries<'a> {
     }
 
     fn open(&mut self, backend: &Backend<'_>) -> Option<Failure> {
-        let failure = open_libraries_using(backend, self.matches, "mcp", self.defaults, || {
+        let failure = open_libraries_using(backend, self.matches, self.name, self.defaults, || {
             self.app
                 .as_ref()
                 .map_or_else(app_libraries::load, |app| app.choice.clone())
@@ -1993,8 +2033,21 @@ fn open_libraries_using(
     let reads_app = name == "word"
         || Method::parse(name).is_ok_and(Method::reads_app)
         || (!transient && called.is_some_and(Method::reads_app));
+    // Checking references online needs no library, so with none chosen only
+    // the online services are asked. Settings that exist but fail still stop it.
+    let online_only = matches
+        .subcommand_matches("verify")
+        .is_some_and(|verify| verify.get_flag("online"));
     let app = if asked || (defaults == Defaults::App && !named && reads_app) {
-        Some(load_app()?)
+        match load_app() {
+            Ok(app) => Some(app),
+            Err(failure)
+                if online_only && !asked && failure.engine_error().reason == Some(ErrorReason::NoLibraryChosen) =>
+            {
+                None
+            }
+            Err(failure) => return Err(failure),
+        }
     } else {
         None
     };
@@ -2636,7 +2689,7 @@ fn run_method<R: BufRead>(
                     text
                 }
             };
-            json!({"text":text,"online":args.get_flag("online")})
+            json!({"text":text,"online":args.get_flag("online"),"search":args.get_flag("search")})
         }
         Method::ImportPreflight => {
             let path = args

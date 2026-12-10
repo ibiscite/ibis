@@ -195,22 +195,14 @@ final class PickerStore: ObservableObject {
     private var pendingDismissals = 0
     private var pendingLookup: PickerIntent?
     private var hiddenDraft = HiddenDraft.empty
-    private var outbox: [PickerIntent] = []
-    private var pump: Task<Void, Never>?
-    private var highlighting: ItemRef?
-    /// Return pressed before the engine caught up, bound to the query it was
-    /// pressed on and the highlight on screen for that query, if any. It runs
-    /// once, when that query settles; any new input drops it.
-    private struct PendingReturn {
+    private struct ReturnDelivery {
         let copyOnly: Bool
-        let query: String
         let shown: DeliveryPlan?
-        let seen: ItemRef?
-        let runAction: Bool
-        var clicked: ItemRef?
-        var page: (item: ItemRef, locator: Locator)?
     }
-    private var pendingReturn: PendingReturn?
+    private var outbox: [(intent: PickerIntent, delivery: ReturnDelivery?)] = []
+    private var pump: Task<Void, Never>?
+    private var inFlight: PickerIntent?
+    private var pendingReturn: (query: String, delivery: ReturnDelivery, runAction: Bool)?
     /// Each reference's details as last sent, until that intent's own reply
     /// arrives, so an older reply never overwrites what is being typed.
     private var sentDetails: [ItemRef: PickerDetails] = [:]
@@ -259,8 +251,9 @@ final class PickerStore: ObservableObject {
     var rows: [PickerRow] { sections.flatMap(\.rows) }
     var highlight: ItemRef? { state?.highlight }
     private var requestedHighlight: ItemRef? {
-        for case let .highlight(item) in outbox.reversed() { return item }
-        return highlighting ?? highlight
+        for case let (.highlight(item), _) in outbox.reversed() { return item }
+        if case let .highlight(item)? = inFlight { return item }
+        return highlight
     }
     var peekRow: PickerRow? {
         guard let peek else { return nil }
@@ -272,12 +265,16 @@ final class PickerStore: ObservableObject {
     var citation: [PickerEntry] { practicing ? [] : state?.citation ?? [] }
     var added: [PickerEntry] { citation.filter(\.added) }
     var libraryReady: Bool { catalog?.libraries.first?.condition == .ready }
-    /// Nothing is in flight for the query on screen, and its citation is formatted:
-    /// an early Return waits for this and then delivers.
+    /// Nothing is in flight for the query on screen, and its citation is formatted.
     var settled: Bool {
         pump == nil && outbox.isEmpty && state?.query == query && !isOpening && screen?.previewPending != true
     }
-    var returnPending: Bool { pendingReturn != nil }
+    var returnPending: Bool {
+        guard opening != nil else { return false }
+        if pendingReturn != nil || outbox.last?.delivery != nil { return true }
+        if case .enter? = inFlight { return outbox.isEmpty && !isOpening }
+        return false
+    }
 
     // A hidden picker may still hold work that exists only in the warm engine.
     var canRestartForUpdate: Bool {
@@ -626,6 +623,7 @@ final class PickerStore: ObservableObject {
     private func open(_ request: PickerOpenRequest) {
         closeWhyFormat(refocus: false)
         setPeek(nil)
+        pendingReturn = nil
         opening = request
         openedOnlyForPractice = false
         openingTask?.cancel()
@@ -644,7 +642,7 @@ final class PickerStore: ObservableObject {
                 pump?.cancel()
                 pump = nil
                 outbox.removeAll()
-                highlighting = nil
+                inFlight = nil
                 sentDetails = [:]
                 chosenKind = [:]
                 var opened = try await openPicker(request)
@@ -696,14 +694,13 @@ final class PickerStore: ObservableObject {
                 shownPrompt = nil
                 updateNoticeContext()
                 if resumed { revealHighlight() }
+                let pending = pendingReturn.take()
                 if let intent = pendingLookup.take() {
                     send(intent)
-                } else if let text = typed {
-                    searchInput(text)
-                } else if let selection, !resumed, libraryReady {
-                    type(selection, selectionSeed: true)
                 } else {
-                    consumePendingReturn()
+                    if let typed { searchInput(typed) }
+                    else if let selection, !resumed, libraryReady { type(selection, selectionSeed: true) }
+                    if let pending, pending.query == query { queueEnter(pending.delivery, runAction: pending.runAction) }
                 }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -905,9 +902,8 @@ final class PickerStore: ObservableObject {
                     let submitted = pendingReturn
                     send(.type(query: query))
                     pendingReturn = submitted
-                } else {
-                    consumePendingReturn()
                 }
+                consumePracticeReturn()
             } catch {
                 guard !Task.isCancelled else { return }
                 endPractice()
@@ -926,6 +922,7 @@ final class PickerStore: ObservableObject {
         turns?.cancel()
         pump = nil
         outbox.removeAll()
+        inFlight = nil
         pendingReturn = nil
         practicing = false
         practiceResult = nil
@@ -1125,27 +1122,27 @@ final class PickerStore: ObservableObject {
 
     /// Intents go to the engine one at a time, in order. Typing coalesces:
     /// only the newest text waits behind the request in flight.
-    func send(_ intent: PickerIntent) {
+    func send(_ intent: PickerIntent) { enqueue(intent) }
+
+    private func enqueue(_ intent: PickerIntent, returning delivery: ReturnDelivery? = nil) {
         guard opening != nil, !isOpening, !isDelivering else { return }
         guard practicing ? intent.practiceRequest != nil
-            : libraryReady || inPalette || intent.opensPalette || intent.isNoticeFeedback || intent.isAddition else { return }
+            : delivery != nil || libraryReady || inPalette || intent.opensPalette || intent.isNoticeFeedback || intent.isAddition else { return }
         // Passive notice changes carry no new search or delivery intent.
         if !intent.isNoticeFeedback { pendingReturn = nil }
         if case let .details(details, item, _) = intent { sentDetails[item] = details }
-        if let last = outbox.last, intent.replaces(last) {
-            outbox[outbox.count - 1] = intent
+        if let last = outbox.last, intent.replaces(last.intent) {
+            outbox[outbox.count - 1] = (intent, delivery)
         } else {
-            outbox.append(intent)
+            outbox.append((intent, delivery))
         }
         guard pump == nil else { return }
         pump = Task { [weak self] in await self?.drain() }
     }
 
     private func drain() async {
-        // Rows come first; the citation they leave pending is asked for once
-        // nothing else is waiting, and asked again once if that request fails.
+        // Rows come first; ask for their preview when no input is waiting.
         var askedForPreview = false
-        var retriedPreview = false
         var paletteEffect: (effect: PickerPaletteEffect, query: String, highlight: ItemRef?)?
         var referenceListDelivery: (copyOnly: Bool, plan: DeliveryPlan)?
         while !Task.isCancelled {
@@ -1153,12 +1150,14 @@ final class PickerStore: ObservableObject {
                 guard !askedForPreview, opening != nil, !isOpening, !practicing,
                       state?.screen.previewPending == true else { break }
                 askedForPreview = true
-                outbox.append(.preview)
+                outbox.append((.preview, nil))
             }
-            let intent = outbox.removeFirst()
+            let (intent, delivery) = outbox.removeFirst()
+            // A later turn supersedes Return, including while its reply is in flight.
+            if delivery != nil, !outbox.isEmpty || opening == nil || isOpening || isSearchingScreen { continue }
             if case .preview = intent {} else { askedForPreview = false }
-            if case let .highlight(item) = intent { highlighting = item }
-            defer { if !Task.isCancelled { highlighting = nil } }
+            inFlight = intent
+            defer { if !Task.isCancelled { inFlight = nil } }
             do {
                 let next: PickerState
                 if practicing, let request = intent.practiceRequest {
@@ -1173,7 +1172,7 @@ final class PickerStore: ObservableObject {
                 }
                 guard !Task.isCancelled else { return }
                 // A reply to the newest details sent for a reference ends its wait.
-                if case let .details(_, item, _) = intent, !outbox.contains(where: { $0.changesDetails(of: item) }) {
+                if case let .details(_, item, _) = intent, !outbox.contains(where: { $0.intent.changesDetails(of: item) }) {
                     sentDetails[item] = nil
                 }
                 // An accepted action belongs to the click even if the picker has since hidden.
@@ -1193,29 +1192,33 @@ final class PickerStore: ObservableObject {
                     case .presentation, .noticeContext, .noticeFeedback, .inputUsed, .preview: break
                     default: referenceListDelivery = nil
                     }
-                    apply(next, after: intent)
+                    // A command that closes the palette restores its search and announces the result.
+                    let appliedIntent: PickerIntent = if delivery != nil, inPalette, next.palette == nil {
+                        .runPalette(item: nil)
+                    } else { intent }
+                    apply(next, after: appliedIntent)
                     if let effect = next.rowEffect { performRowEffect(effect) }
-                    if case .runPalette = intent, currentQuery, let effect = next.paletteEffect {
+                    if let effect = next.paletteEffect, currentQuery, delivery == nil || outbox.isEmpty {
                         paletteEffect = (effect, next.query, next.highlight)
                     }
                     if next.screen.notice?.kind == .removal {
-                        switch intent {
+                        switch appliedIntent {
                         case .add, .remove, .toggle, .redo, .runPalette: expireRemovalNotice()
                         default: break
                         }
                     }
                     if case .move = intent { revealHighlight() }
+                    if let delivery, next.deliver, outbox.isEmpty {
+                        pump = nil
+                        refreshPeek()
+                        deliverCitation(copyOnly: delivery.copyOnly, shown: delivery.shown)
+                        return
+                    }
                 }
             } catch {
                 guard !Task.isCancelled else { return }
                 guard opening != nil, !isOpening else { continue }
                 if case .noticeFeedback = intent { continue }
-                // A failed preview would leave the shelf dimmed and Return waiting: ask once more.
-                if case .preview = intent, !retriedPreview, error as? DaemonError != .changed {
-                    retriedPreview = true
-                    askedForPreview = false
-                    continue
-                }
                 referenceListDelivery = nil
                 if error as? DaemonError == .changed, practicing {
                     endPractice()
@@ -1224,8 +1227,8 @@ final class PickerStore: ObservableObject {
                 }
                 failure = .operation(error)
                 pendingReturn = nil
-                // An add waiting behind a refused search or move would take the wrong row.
-                outbox.removeAll { if case .add = $0 { true } else { false } }
+                // A refused search or move can leave a different row highlighted.
+                outbox.removeAll { $0.intent == .add || ($0.delivery != nil && intent != .preview) }
                 if case let .details(_, item, _) = intent { sentDetails[item] = nil }
                 // The engine started a new session: show the citation it took back
                 // rather than one it no longer holds.
@@ -1245,36 +1248,18 @@ final class PickerStore: ObservableObject {
         refreshPeek()
         if let list = referenceListDelivery, !Task.isCancelled, settled {
             pendingReturn = nil
-            deliver(copyOnly: list.copyOnly, shown: list.plan)
+            deliverCitation(copyOnly: list.copyOnly, shown: list.plan)
             return
         }
         if let paletteEffect, settled, query == paletteEffect.query, highlight == paletteEffect.highlight {
             performPaletteEffect(paletteEffect.effect)
         }
-        consumePendingReturn()
+        consumePracticeReturn()
     }
 
-    /// An early Return delivers once, and only the query it was pressed on. It
-    /// never delivers a row the person has not seen: the citation must be the
-    /// engine's decided one or cite the highlight already on screen. Otherwise
-    /// the settled results stay up for the person to choose.
-    private func consumePendingReturn() {
-        guard let pending = pendingReturn, settled else { return }
-        pendingReturn = nil
-        guard pending.query == query else { return }
-        if let item = pending.clicked, highlight != item { return }
-        if let page = pending.page {
-            guard entry(page.item)?.details.locator == page.locator else { return }
-            deliver(copyOnly: pending.copyOnly, shown: pending.shown)
-            return
-        }
-        if pending.runAction {
-            if screen?.enterAction == .runPalette { _ = runPalette(); return }
-            if resolveLibraryIfNeeded() { return }
-        }
-        if state?.citationDecided == true || (pending.seen != nil && pending.seen == highlight) {
-            deliver(copyOnly: pending.copyOnly, shown: pending.shown)
-        }
+    private func consumePracticeReturn() {
+        guard practicing, settled, pendingReturn.take()?.query == query else { return }
+        completePractice()
     }
 
     private func apply(_ next: PickerState, after intent: PickerIntent? = nil) {
@@ -1409,12 +1394,12 @@ final class PickerStore: ObservableObject {
 
     func copyBibliography() {
         guard settled, screen?.preview?.entry != nil else { return }
-        deliver(copyOnly: true, shown: screen?.deliveryPlan, bibliography: true)
+        deliverCitation(copyOnly: true, shown: screen?.deliveryPlan, bibliography: true)
     }
 
     func deliverBibliography() {
         guard settled, screen?.preview?.entry != nil else { return }
-        deliver(copyOnly: false, shown: screen?.deliveryPlan, bibliography: true)
+        deliverCitation(copyOnly: false, shown: screen?.deliveryPlan, bibliography: true)
     }
     func keepOrder(_ on: Bool) { send(.keepOrder(on: on)) }
 
@@ -1523,10 +1508,24 @@ final class PickerStore: ObservableObject {
     /// Return delivers what the footer shows, once the engine has caught up.
     /// ⌥Return copies it instead of pasting.
     func deliver(copyOnly: Bool = false, runAction: Bool = false) {
-        deliver(copyOnly: copyOnly || optionHeld, shown: screen?.deliveryPlan, runAction: runAction)
+        guard opening != nil, !isDelivering, !isSearchingScreen else { return }
+        let delivery = ReturnDelivery(copyOnly: copyOnly || optionHeld, shown: screen?.deliveryPlan)
+        if choosingForHome || (settled && !practicing && !runAction) {
+            deliverCitation(copyOnly: delivery.copyOnly, shown: delivery.shown)
+        } else if isOpening || practicing {
+            pendingReturn = (query, delivery, runAction)
+            consumePracticeReturn()
+        } else {
+            queueEnter(delivery, runAction: runAction, seen: state?.query == query ? highlight : nil)
+        }
     }
 
-    private func deliver(copyOnly: Bool, shown: DeliveryPlan?, runAction: Bool = false, bibliography: Bool = false) {
+    private func queueEnter(_ delivery: ReturnDelivery, runAction: Bool = false, seen: ItemRef? = nil,
+                            clicked: ItemRef? = nil, page: PickerEnterPage? = nil) {
+        enqueue(.enter(clicked: clicked, page: page, runAction: runAction, seen: seen), returning: delivery)
+    }
+
+    private func deliverCitation(copyOnly: Bool, shown: DeliveryPlan?, bibliography: Bool = false) {
         guard opening != nil, !isDelivering, !isSearchingScreen else { return }
         if choosingForHome {
             guard settled, !citation.isEmpty, let panel, let open = panel.openHome else { return }
@@ -1535,25 +1534,7 @@ final class PickerStore: ObservableObject {
             open(references)
             return
         }
-        if !settled {
-            // Only the citation is missing: ask for it rather than search again.
-            if pump == nil, !isOpening {
-                send(state?.query == query && screen?.previewPending == true ? .preview : .type(query: query))
-            }
-            pendingReturn = PendingReturn(copyOnly: copyOnly, query: query, shown: shown,
-                                          seen: state?.query == query && !isOpening ? highlight : nil, runAction: runAction)
-            return
-        }
-        if runAction {
-            switch screen?.enterAction {
-            case .runPalette: _ = runPalette(); return
-            case .recovery: _ = resolveLibraryIfNeeded(); return
-            case .deliver: break
-            case nil: return
-            }
-        }
-        if practicing { completePractice(); return }
-        guard canRun(copyOnly ? .copy : .deliver), let preview = state?.screen.preview else { return }
+        guard !practicing, canRun(copyOnly ? .copy : .deliver), let preview = state?.screen.preview else { return }
         let toEditor = editorRequest != nil
         let footer = pasteDecision
         if !toEditor { refreshPasteDecision(updateNotice: false) }
@@ -1780,22 +1761,19 @@ final class PickerStore: ObservableObject {
         revealRequest = target
     }
 
-    func selectNumber(_ number: Int) -> Bool {
+    func selectNumber(_ number: Int, deliverNow: Bool = false) -> Bool {
         guard !inPalette else { return false }
         let numbered = navigationLayout.numberedRows
         guard numbered.indices.contains(number - 1) else { return false }
-        highlight(numbered[number - 1])
+        let item = numbered[number - 1]
+        if deliverNow { deliverRow(item) } else { highlight(item) }
         return true
     }
 
     func deliverRow(_ item: ItemRef) {
-        if settled, highlight == item {
-            deliver()
-        } else {
-            highlight(item)
-            pendingReturn = PendingReturn(copyOnly: optionHeld, query: query, shown: screen?.deliveryPlan,
-                                          seen: item, runAction: false, clicked: item)
-        }
+        highlight(item)
+        if practicing { deliver() }
+        else { queueEnter(ReturnDelivery(copyOnly: optionHeld, shown: screen?.deliveryPlan), seen: item, clicked: item) }
     }
 
     func openCitationDetails() {
@@ -1856,12 +1834,7 @@ final class PickerStore: ObservableObject {
             changeDetails(item, to: details.with(locator: locator), keepSearch: true)
         }
         guard deliverNow, let locator else { return }
-        if settled {
-            if entry(item)?.details.locator == locator { deliver() }
-        } else {
-            pendingReturn = PendingReturn(copyOnly: optionHeld, query: query, shown: screen?.deliveryPlan,
-                                          seen: item, runAction: false, page: (item, locator))
-        }
+        queueEnter(ReturnDelivery(copyOnly: optionHeld, shown: screen?.deliveryPlan), page: PickerEnterPage(item: item, locator: locator))
     }
 
     /// A library file opens as in the chooser. The engine reads a dropped PDF.

@@ -423,12 +423,13 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--library` | With --online: check every open library |
 | `--item DOI_OR_URL` | With --online: check this one DOI, or link for links |
 
-**`ibis verify`**: Verify citations or a reference list. Online checks only resolve explicit DOIs
+**`ibis verify`**: Verify citations or a reference list, against the library and, when asked, online services
 
 | Option | Does |
 | --- | --- |
 | `TEXT` | Citations or a reference list. Omit to read stdin. |
-| `--online` | Resolve missing DOIs when Online actions is enabled |
+| `--online` | Resolve DOIs and check retractions when Online actions is enabled; with no library chosen, check online only |
+| `--search` | With --online: also search Crossref, then OpenAlex, by title |
 
 **`ibis import-preview`**: Preview which entries a BibTeX, RIS or EndNote XML file can supply
 
@@ -1365,6 +1366,22 @@ refer to `document_keys`. The result lists files inside the pack.
 `destination` and, if used, `document`. MCP has no pack tool: `propose_export`
 sends chosen references to the picker, where the person confirms the file.
 `propose_insert` likewise sends a citation to the picker to insert.
+
+#### Sharing a pack as a link
+
+Ibis runs no upload service of its own. In the app, **Share as Link** lists
+the synced folders on this computer (iCloud Drive, Dropbox, Google Drive,
+OneDrive, Box and other File Provider folders), saves the pack there and opens
+the system share menu, where that service makes the link. Anyone with such a
+link can open the pack, PDFs included.
+
+**Upload to Zenodo** makes a Zenodo draft from the pack with your own personal
+access token, which needs only the `deposit:write` scope. The app keeps the
+token in the system's secret store and passes it for one upload. Ibis uploads
+the files one by one (at most 100), puts the reading list in the description,
+and opens the draft: only you see it until you add the authors and press
+Publish on Zenodo, which gives it a DOI. It needs Online actions on. Leave
+PDFs out unless you may publish them.
 
 ### Projects
 

@@ -3,7 +3,7 @@
   "name": "Ibis",
   "version": "0.3.17",
   "minAppVersion": "1.8.7",
-  "description": "Cite from Zotero, BibTeX, CSL-JSON or RIS with Ibis, see each citation in your style, and keep a live reference list.",
+  "description": "Cite from Zotero or BibTeX as you write. See citations in over 10,000 styles, keep a live reference list, and copy notes ready to share. Uses the free Ibis app.",
   "author": "Ibis contributors",
   "authorUrl": "https://ibiscite.org",
   "isDesktopOnly": false

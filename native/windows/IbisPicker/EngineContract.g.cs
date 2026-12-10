@@ -746,6 +746,40 @@ internal sealed class CitationReviewStatusConverter : JsonConverter<CitationRevi
         writer.WriteStringValue(Wire(value));
 }
 
+[JsonConverter(typeof(CloudServiceConverter))]
+public enum CloudService { IcloudDrive, Dropbox, GoogleDrive, Onedrive, Box, Other }
+
+internal sealed class CloudServiceConverter : JsonConverter<CloudService>
+{
+    internal static CloudService? Parse(string? wire) => wire switch
+    {
+        "icloud-drive" => CloudService.IcloudDrive,
+        "dropbox" => CloudService.Dropbox,
+        "google-drive" => CloudService.GoogleDrive,
+        "onedrive" => CloudService.Onedrive,
+        "box" => CloudService.Box,
+        "other" => CloudService.Other,
+        _ => null,
+    };
+
+    internal static string Wire(CloudService value) => value switch
+    {
+        CloudService.IcloudDrive => "icloud-drive",
+        CloudService.Dropbox => "dropbox",
+        CloudService.GoogleDrive => "google-drive",
+        CloudService.Onedrive => "onedrive",
+        CloudService.Box => "box",
+        CloudService.Other => "other",
+        _ => throw new JsonException($"Unknown CloudService {value}"),
+    };
+
+    public override CloudService Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown CloudService");
+
+    public override void Write(Utf8JsonWriter writer, CloudService value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
 [JsonConverter(typeof(CopyReasonConverter))]
 public enum CopyReason { PasteOff, UnsupportedSystem, NoTarget, CopyOnly, TargetChanged, ClipboardChanged, PasteExpired, SecureField, ElevatedApp, Terminal, RemoteDesktop, VirtualMachine, NonstandardShortcut, NoPermission, SecureInput, PasteUnavailable, AccessibilityRequired, SelectionNotShown, CitationNotSelected, PriorPaste }
 
@@ -1119,7 +1153,7 @@ internal sealed class ErrorCodeConverter : JsonConverter<ErrorCode>
 }
 
 [JsonConverter(typeof(ErrorReasonConverter))]
-public enum ErrorReason { OnlineActionsOff, OnlineService, OnlineNotFound, OnlineInput, OnlinePdf, OnlineZotero, OnlineBib, AiAddingDisabled, AdditionDuplicate, AdditionChanged, ZoteroAddAuthorization, PdfIndexing, ImportFormat, StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, FilePermission, AppMissing, NotIbis, NoAnswer, SettingsReadTimeout, OnlineServiceOff, UnpaywallEmailMissing, OnlineOffline, OnlineLimited, NoLibraryChosen, ZoteroSharingOff, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, ZoteroReferenceNeeded, ZoteroPdfMissing, ZoteroPdfChoiceNeeded, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, NoPdfText, AttachmentOutsideLibrary, NoSuchPages, QuoteNotFound, QuoteNeedsPdf, QuoteMultiplePages, PageImagesUnavailable, DestinationExists, DestinationUnwritable, DocumentCitations, NoDocumentCitations, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed }
+public enum ErrorReason { OnlineActionsOff, OnlineService, OnlineNotFound, OnlineInput, OnlinePdf, OnlineZotero, OnlineBib, AiAddingDisabled, AdditionDuplicate, AdditionChanged, ZoteroAddAuthorization, PdfIndexing, ImportFormat, StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, FilePermission, AppMissing, NotIbis, NoAnswer, SettingsReadTimeout, OnlineServiceOff, UnpaywallEmailMissing, OnlineOffline, OnlineLimited, UploadSignIn, NoLibraryChosen, ZoteroSharingOff, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, ZoteroReferenceNeeded, ZoteroPdfMissing, ZoteroPdfChoiceNeeded, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, NoPdfText, AttachmentOutsideLibrary, NoSuchPages, QuoteNotFound, QuoteNeedsPdf, QuoteMultiplePages, PageImagesUnavailable, DestinationExists, DestinationUnwritable, DocumentCitations, NoDocumentCitations, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed }
 
 internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
 {
@@ -1159,6 +1193,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         "unpaywall-email-missing" => ErrorReason.UnpaywallEmailMissing,
         "online-offline" => ErrorReason.OnlineOffline,
         "online-limited" => ErrorReason.OnlineLimited,
+        "upload-sign-in" => ErrorReason.UploadSignIn,
         "no-library-chosen" => ErrorReason.NoLibraryChosen,
         "zotero-sharing-off" => ErrorReason.ZoteroSharingOff,
         "zotero-profile-needed" => ErrorReason.ZoteroProfileNeeded,
@@ -1230,6 +1265,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         ErrorReason.UnpaywallEmailMissing => "unpaywall-email-missing",
         ErrorReason.OnlineOffline => "online-offline",
         ErrorReason.OnlineLimited => "online-limited",
+        ErrorReason.UploadSignIn => "upload-sign-in",
         ErrorReason.NoLibraryChosen => "no-library-chosen",
         ErrorReason.ZoteroSharingOff => "zotero-sharing-off",
         ErrorReason.ZoteroProfileNeeded => "zotero-profile-needed",
@@ -1432,6 +1468,11 @@ public sealed partial record HomeCitedGroup(
     [property: JsonPropertyName("title"), JsonRequired] string Title,
     [property: JsonPropertyName("app")] string? App = null);
 
+public sealed partial record HomeCloudFolder(
+    [property: JsonPropertyName("name"), JsonRequired] string Name,
+    [property: JsonPropertyName("path"), JsonRequired] string Path,
+    [property: JsonPropertyName("service"), JsonRequired] CloudService Service);
+
 public sealed partial record HomeDocument(
     [property: JsonPropertyName("name"), JsonRequired] string Name,
     [property: JsonPropertyName("path"), JsonRequired] string Path,
@@ -1533,6 +1574,7 @@ public sealed partial record HomeJobState(
     [property: JsonPropertyName("result")] HomeResult? Result = null);
 
 public sealed partial record HomeModel(
+    [property: JsonPropertyName("cloud_folders"), JsonRequired] HomeCloudFolder[] CloudFolders,
     [property: JsonPropertyName("document_extensions"), JsonRequired] string[] DocumentExtensions,
     [property: JsonPropertyName("sections"), JsonRequired] HomeSectionRow[] Sections,
     [property: JsonPropertyName("words"), JsonRequired] HomeWords Words);
@@ -1562,6 +1604,7 @@ public sealed partial record HomeReport(
     [property: JsonPropertyName("citations")] HomeCitation[]? Citations = null,
     [property: JsonPropertyName("fixes")] EntryFields[]? Fixes = null,
     [property: JsonPropertyName("fixes_file")] string? FixesFile = null,
+    [property: JsonPropertyName("link")] string? Link = null,
     [property: JsonPropertyName("note")] string? Note = null,
     [property: JsonPropertyName("project_append")] ProjectAppendUndo? ProjectAppend = null,
     [property: JsonPropertyName("saved")] string? Saved = null);
@@ -1636,6 +1679,13 @@ public sealed partial record HomeStartRequest(
     [property: JsonPropertyName("work"), JsonRequired] HomeWork Work,
     [property: JsonPropertyName("library_file")] string? LibraryFile = null);
 
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "service", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(HomeUploadServiceZenodo), "zenodo")]
+public abstract partial record HomeUploadService;
+public sealed partial record HomeUploadServiceZenodo(
+    [property: JsonPropertyName("token"), JsonRequired] string Token,
+    [property: JsonPropertyName("sandbox")] bool? Sandbox = null) : HomeUploadService;
+
 public sealed partial record HomeWords(
     [property: JsonPropertyName("add_reference"), JsonRequired] string AddReference,
     [property: JsonPropertyName("applied"), JsonRequired] string Applied,
@@ -1702,6 +1752,8 @@ public sealed partial record HomeWords(
     [property: JsonPropertyName("save_pack"), JsonRequired] string SavePack,
     [property: JsonPropertyName("search_styles"), JsonRequired] string SearchStyles,
     [property: JsonPropertyName("share"), JsonRequired] string Share,
+    [property: JsonPropertyName("share_link"), JsonRequired] string ShareLink,
+    [property: JsonPropertyName("share_link_help"), JsonRequired] string ShareLinkHelp,
     [property: JsonPropertyName("share_pack"), JsonRequired] string SharePack,
     [property: JsonPropertyName("show_diff"), JsonRequired] string ShowDiff,
     [property: JsonPropertyName("start_references"), JsonRequired] string StartReferences,
@@ -1721,6 +1773,7 @@ public sealed partial record HomeWords(
 [JsonDerivedType(typeof(HomeWorkOpenReference), "open-reference")]
 [JsonDerivedType(typeof(HomeWorkExportReferences), "export-references")]
 [JsonDerivedType(typeof(HomeWorkShare), "share")]
+[JsonDerivedType(typeof(HomeWorkUpload), "upload")]
 [JsonDerivedType(typeof(HomeWorkArchiveLink), "archive-link")]
 [JsonDerivedType(typeof(HomeWorkStartReferences), "start-references")]
 [JsonDerivedType(typeof(HomeWorkCheckLibrary), "check-library")]
@@ -1761,6 +1814,14 @@ public sealed partial record HomeWorkShare(
     [property: JsonPropertyName("numbered")] bool? Numbered = null,
     [property: JsonPropertyName("reference_files")] bool? ReferenceFiles = null,
     [property: JsonPropertyName("style")] string? Style = null) : HomeWork;
+public sealed partial record HomeWorkUpload(
+    [property: JsonPropertyName("pdfs"), JsonRequired] bool Pdfs,
+    [property: JsonPropertyName("source"), JsonRequired] HomePackSource Source,
+    [property: JsonPropertyName("to"), JsonRequired] HomeUploadService To,
+    [property: JsonPropertyName("numbered")] bool? Numbered = null,
+    [property: JsonPropertyName("reference_files")] bool? ReferenceFiles = null,
+    [property: JsonPropertyName("style")] string? Style = null,
+    [property: JsonPropertyName("title")] string? Title = null) : HomeWork;
 public sealed partial record HomeWorkArchiveLink(
     [property: JsonPropertyName("url"), JsonRequired] string Url) : HomeWork;
 public sealed partial record HomeWorkStartReferences(
