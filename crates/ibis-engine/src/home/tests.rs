@@ -69,6 +69,51 @@ impl Fixture {
 }
 
 #[test]
+fn opening_keeps_the_selection_when_the_local_check_fails() {
+    let mut fixture = Fixture::new();
+    let path = fixture.path("invented.md");
+    fs::write(&path, "Read [@lantern2026].\n").unwrap();
+    fs::remove_file(&fixture.library).unwrap();
+
+    let failed = fixture.run(HomeWork::OpenDocument { path: path.clone() });
+    assert_eq!(failed.opened_document.unwrap().path, path);
+    assert!(failed.result.is_none());
+    assert_eq!(
+        failed.status,
+        fixture.run(HomeWork::CheckDocumentLocal { path: path.clone() }).status
+    );
+
+    let chosen = fixture.run(HomeWork::ChooseDocument { path });
+    assert!(matches!(chosen.result, Some(HomeResult::Document { .. })));
+    assert!(chosen.opened_document.is_none());
+
+    let rejected = fixture.run(HomeWork::OpenDocument {
+        path: fixture.path("invented.pdf"),
+    });
+    assert_eq!(
+        rejected.status,
+        Words(Language::default()).get("home-unsupported-document")
+    );
+    assert!(rejected.opened_document.is_none() && rejected.result.is_none());
+}
+
+#[test]
+fn opening_checks_offline_even_when_online_actions_are_enabled() {
+    let mut fixture = Fixture::new();
+    fs::write(&fixture.settings, r#"{"online_actions":true}"#).unwrap();
+    let path = fixture.path("invented.qmd");
+    fs::write(&path, "Read [@lantern2026].\n").unwrap();
+
+    let opened = fixture.run(HomeWork::OpenDocument { path: path.clone() });
+    assert_eq!(opened.opened_document.unwrap().path, path);
+    let Some(HomeResult::Report { report }) = opened.result else {
+        panic!("{}", opened.status)
+    };
+    assert_eq!(report.note, Some(Words(Language::default()).get("home-local-check")));
+    assert_eq!(report.citations[0].works, ["An Invented Lantern"]);
+}
+
+#[test]
 fn check_exports_and_packs_the_references_a_document_cites() {
     let mut fixture = Fixture::new();
     let path = fixture.path("invented.qmd");
@@ -167,7 +212,7 @@ fn check_exports_and_packs_the_references_a_document_cites() {
 
 #[cfg(unix)]
 #[test]
-fn a_running_document_check_can_be_cancelled() {
+fn a_running_open_document_check_can_be_cancelled_without_losing_the_selection() {
     use std::os::unix::fs::PermissionsExt;
 
     let mut fixture = Fixture::new();
@@ -182,7 +227,7 @@ fn a_running_document_check_can_be_cancelled() {
             HomeStartRequest {
                 language: Language::default(),
                 library_file: None,
-                work: HomeWork::CheckDocument { path },
+                work: HomeWork::OpenDocument { path: path.clone() },
             },
             || Ok(Engine::new()?.with_document_reader(program)),
             fixture.settings.clone(),
@@ -196,6 +241,7 @@ fn a_running_document_check_can_be_cancelled() {
         job = fixture.jobs.job(job.id, false).unwrap();
     }
     assert!(job.running && job.cancellable);
+    assert_eq!(job.opened_document.as_ref().unwrap().path, path);
     job = fixture.jobs.job(job.id, true).unwrap();
     while job.running {
         assert!(Instant::now() < deadline, "The check did not cancel");
@@ -204,6 +250,7 @@ fn a_running_document_check_can_be_cancelled() {
     }
     assert!(job.result.is_none());
     assert_eq!(job.status, "Cancelled.");
+    assert_eq!(job.opened_document.unwrap().path, path);
 }
 
 #[test]

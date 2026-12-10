@@ -1974,7 +1974,7 @@ fn shell_replies_are_captured_for_the_shells() {
         engine,
         "home/start",
         json!({
-            "language":"en-US", "library_file":library, "work":{"action":"check-document","path":manuscript}
+            "language":"en-US", "library_file":library, "work":{"action":"open-document","path":manuscript}
         }),
     );
     let job = json!({"id":reply(&started)["result"]["id"]});
@@ -1988,6 +1988,8 @@ fn shell_replies_are_captured_for_the_shells() {
     })
     .unwrap();
     let finished = reply(&checked)["result"].clone();
+    assert_eq!(finished["opened_document"]["path"], json!(manuscript));
+    assert_eq!(finished["opened_document"]["name"], "invented.md");
     assert_eq!(finished["result"]["report"]["findings"][0]["place"]["line"], 1);
     window.extend(checked);
     let cancelled = shell_turn(engine, "home/cancel", job);
