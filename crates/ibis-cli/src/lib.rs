@@ -521,6 +521,7 @@ pub fn command() -> Command {
                          ibis bib check refs.bib\n  \
                          ibis bib fix refs.bib --protect-capitals --sort\n  \
                          ibis bib fix refs.bib --key-style author-year-word --document thesis.tex\n  \
+                         ibis bib fix refs.bib --dois --names\n  \
                          ibis bib replace refs.bib --field journal --find '^J\\. ' --replace 'Journal of '\n  \
                          ibis bib merge refs.bib colleague.bib --yes\n  \
                          ibis bib export --document thesis.tex --file library.bib --to references.bib\n  \
@@ -546,6 +547,10 @@ pub fn command() -> Command {
                             .arg(Arg::new("protect-capitals").long("protect-capitals").action(ArgAction::SetTrue)
                                 .help("Put capitals a style would lowercase in braces, such as {DNA}"))
                             .arg(Arg::new("sort").long("sort").action(ArgAction::SetTrue).help("Sort entries by key"))
+                            .arg(Arg::new("dois").long("dois").action(ArgAction::SetTrue)
+                                .help("Tidy DOIs, and add ones Crossref finds by exact title and year (online)"))
+                            .arg(Arg::new("names").long("names").action(ArgAction::SetTrue)
+                                .help("Write authors' full given names where ORCID has them (online)"))
                             .arg(yes()),
                     )
                     .subcommand(
@@ -1668,6 +1673,55 @@ fn explain<T>(result: Result<T, EngineError>, message: impl FnOnce(EngineError) 
     })
 }
 
+/// What the online reviews `bib fix --dois --names` asks for suggest for
+/// `path`, one entry each, ready for the fix to show and write.
+fn suggested_fixes(
+    engine: &Backend<'_>,
+    path: &Path,
+    args: &ArgMatches,
+    cancel: &Cancellation,
+) -> Result<Vec<Value>, Failure> {
+    let mut fixes: Vec<Value> = Vec::new();
+    for (flag, method) in [("dois", Method::CheckIdentifiers), ("names", Method::SuggestNames)] {
+        if !args.get_flag(flag) {
+            continue;
+        }
+        let params = json!({"target": {"scope": "bib", "path": path}});
+        let result = dispatch(engine, method, &params, cancel)?;
+        let Response::Engine(Reply::Changes(review)) = &result.data else {
+            continue;
+        };
+        // The engine merges fixes to one entry; names keep only their CSL parts.
+        fixes.extend(review.changes.iter().map(|change| {
+            let mut fix = json!({"key": change.entry.key});
+            for (field, value) in &change.fields {
+                fix[field] = match value {
+                    Value::Array(names) => json!(names.iter().map(name_parts).collect::<Vec<_>>()),
+                    value => value.clone(),
+                };
+            }
+            fix
+        }));
+    }
+    Ok(fixes)
+}
+
+fn name_parts(name: &Value) -> Value {
+    const PARTS: [&str; 6] = [
+        "family",
+        "given",
+        "dropping-particle",
+        "non-dropping-particle",
+        "suffix",
+        "literal",
+    ];
+    PARTS
+        .iter()
+        .filter_map(|part| Some((part.to_string(), name.get(part)?.clone())))
+        .collect::<serde_json::Map<_, _>>()
+        .into()
+}
+
 fn execute<R: BufRead, W: Write + Send, E: Write>(
     engine: &Engine,
     matches: &ArgMatches,
@@ -2496,6 +2550,7 @@ fn run_method<R: BufRead>(
                     params["journals"] = json!(args.get_flag("journals"));
                     params["capitals"] = json!(args.get_flag("protect-capitals"));
                     params["sort"] = json!(args.get_flag("sort"));
+                    params["set"] = json!(suggested_fixes(engine, &path, args, &cancel)?);
                 }
                 "replace" => {
                     params["find"] = json!(args.get_one::<String>("find").ok_or_else(|| needs("--find"))?);

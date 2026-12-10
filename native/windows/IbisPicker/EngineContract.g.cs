@@ -439,6 +439,7 @@ public sealed partial record BibRequestFix(
     [property: JsonPropertyName("documents")] string[]? Documents = null,
     [property: JsonPropertyName("journals")] bool? Journals = null,
     [property: JsonPropertyName("keys")] KeyPattern? Keys = null,
+    [property: JsonPropertyName("set")] EntryFields[]? Set = null,
     [property: JsonPropertyName("sort")] bool? Sort = null) : BibRequest;
 public sealed partial record BibRequestReplace(
     [property: JsonPropertyName("fields"), JsonRequired] string[] Fields,
@@ -1070,6 +1071,14 @@ internal sealed class EntryChangeKindConverter : JsonConverter<EntryChangeKind>
     public override void Write(Utf8JsonWriter writer, EntryChangeKind value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
+
+public sealed partial record EntryFields(
+    [property: JsonPropertyName("key"), JsonRequired] string Key,
+    [property: JsonPropertyName("DOI")] string? DOI = null,
+    [property: JsonPropertyName("ISBN")] string? ISBN = null,
+    [property: JsonPropertyName("URL")] string? URL = null,
+    [property: JsonPropertyName("author")] PersonName[]? Author = null,
+    [property: JsonPropertyName("editor")] PersonName[]? Editor = null);
 
 [JsonConverter(typeof(ErrorCodeConverter))]
 public enum ErrorCode { Usage, BadInput, NotFound, SourceUnavailable, ResourceLimit, NewerFormat, Internal, Cancelled }
@@ -2182,6 +2191,14 @@ internal sealed class PasteUncertaintyConverter : JsonConverter<PasteUncertainty
     public override void Write(Utf8JsonWriter writer, PasteUncertainty value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
+
+public sealed partial record PersonName(
+    [property: JsonPropertyName("dropping-particle")] string? DroppingParticle = null,
+    [property: JsonPropertyName("family")] string? Family = null,
+    [property: JsonPropertyName("given")] string? Given = null,
+    [property: JsonPropertyName("literal")] string? Literal = null,
+    [property: JsonPropertyName("non-dropping-particle")] string? NonDroppingParticle = null,
+    [property: JsonPropertyName("suffix")] string? Suffix = null);
 
 public sealed partial record PickerAction(
     [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled,

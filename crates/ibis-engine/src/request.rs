@@ -228,6 +228,10 @@ pub enum BibRequest {
         /// Sort entries by key.
         #[serde(default)]
         sort: bool,
+        /// New field values for entries by key, as an online review suggests
+        /// them: DOIs, ISBNs, links and fuller names.
+        #[serde(default)]
+        set: Vec<EntryFields>,
         #[serde(default)]
         apply: Option<Fingerprint>,
     },
@@ -259,6 +263,43 @@ pub enum BibRequest {
     },
     /// Restore the file as it was before the change `token` names.
     Undo { path: PathBuf, token: Fingerprint },
+}
+
+/// One entry's new values, named as in CSL-JSON. A list of names replaces
+/// the whole list, yet each name that is unchanged keeps how the file
+/// writes it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EntryFields {
+    pub key: String,
+    #[serde(default, rename = "DOI", skip_serializing_if = "Option::is_none")]
+    pub doi: Option<String>,
+    #[serde(default, rename = "ISBN", skip_serializing_if = "Option::is_none")]
+    pub isbn: Option<String>,
+    #[serde(default, rename = "URL", skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<Vec<PersonName>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editor: Option<Vec<PersonName>>,
+}
+
+/// A CSL-JSON name: its parts, or `literal` for an organisation.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub struct PersonName {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub family: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub given: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dropping_particle: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub non_dropping_particle: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suffix: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub literal: Option<String>,
 }
 
 /// How a key is made from the first author's family name, the year and the

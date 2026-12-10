@@ -444,7 +444,7 @@ struct BibChange: Codable, Hashable, Sendable {
 
 enum BibRequest: Encodable, Hashable, Sendable {
     case check(path: String)
-    case fix(apply: Fingerprint?, capitals: Bool?, documents: [String]?, journals: Bool?, keys: KeyPattern?, path: String, sort: Bool?)
+    case fix(apply: Fingerprint?, capitals: Bool?, documents: [String]?, journals: Bool?, keys: KeyPattern?, path: String, set: [EntryFields]?, sort: Bool?)
     case replace(apply: Fingerprint?, fields: [String], find: String, path: String, replace: String)
     case merge(apply: Fingerprint?, other: String, path: String)
     case extract(apply: Fingerprint?, document: String, path: String, to: String)
@@ -458,6 +458,7 @@ enum BibRequest: Encodable, Hashable, Sendable {
         case documents = "documents"
         case journals = "journals"
         case keys = "keys"
+        case set = "set"
         case sort = "sort"
         case fields = "fields"
         case find = "find"
@@ -474,7 +475,7 @@ enum BibRequest: Encodable, Hashable, Sendable {
         case let .check(path):
             try container.encode("check", forKey: .action)
             try container.encode(path, forKey: .path)
-        case let .fix(apply, capitals, documents, journals, keys, path, sort):
+        case let .fix(apply, capitals, documents, journals, keys, path, set, sort):
             try container.encode("fix", forKey: .action)
             try container.encodeIfPresent(apply, forKey: .apply)
             try container.encodeIfPresent(capitals, forKey: .capitals)
@@ -482,6 +483,7 @@ enum BibRequest: Encodable, Hashable, Sendable {
             try container.encodeIfPresent(journals, forKey: .journals)
             try container.encodeIfPresent(keys, forKey: .keys)
             try container.encode(path, forKey: .path)
+            try container.encodeIfPresent(set, forKey: .set)
             try container.encodeIfPresent(sort, forKey: .sort)
         case let .replace(apply, fields, find, path, replace):
             try container.encode("replace", forKey: .action)
@@ -951,6 +953,15 @@ enum EntryChangeKind: String, Codable, Hashable, Sendable {
     case removed = "removed"
     case changed = "changed"
     case moved = "moved"
+}
+
+struct EntryFields: Codable, Hashable, Sendable {
+    let DOI: String?
+    let ISBN: String?
+    let URL: String?
+    let author: [PersonName]?
+    let editor: [PersonName]?
+    let key: String
 }
 
 enum ErrorCode: String, Codable, Hashable, Sendable {
@@ -1740,6 +1751,24 @@ enum PasteUncertainty: String, Codable, Hashable, Sendable {
     case vHeld = "v-held"
     case ctrlAndVHeld = "ctrl-and-v-held"
     case wordField = "word-field"
+}
+
+struct PersonName: Codable, Hashable, Sendable {
+    let droppingParticle: String?
+    let family: String?
+    let given: String?
+    let literal: String?
+    let nonDroppingParticle: String?
+    let suffix: String?
+
+    enum CodingKeys: String, CodingKey {
+        case droppingParticle = "dropping-particle"
+        case family = "family"
+        case given = "given"
+        case literal = "literal"
+        case nonDroppingParticle = "non-dropping-particle"
+        case suffix = "suffix"
+    }
 }
 
 struct PickerAction: Codable, Hashable, Sendable {

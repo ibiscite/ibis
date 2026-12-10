@@ -370,6 +370,8 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--journals` | Give each journal the spelling the file uses most |
 | `--protect-capitals` | Put capitals a style would lowercase in braces, such as {DNA} |
 | `--sort` | Sort entries by key |
+| `--dois` | Tidy DOIs, and add ones Crossref finds by exact title and year (online) |
+| `--names` | Write authors' full given names where ORCID has them (online) |
 | `--yes` | Write the change without asking |
 
 **`ibis bib replace`**: Find and replace text in chosen fields

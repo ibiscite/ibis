@@ -13895,6 +13895,55 @@
       "palette": [],
       "params": {
         "$defs": {
+          "EntryFields": {
+            "additionalProperties": false,
+            "description": "One entry's new values, named as in CSL-JSON. A list of names replaces\nthe whole list, yet each name that is unchanged keeps how the file\nwrites it.",
+            "properties": {
+              "DOI": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "ISBN": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "URL": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "author": {
+                "items": {
+                  "$ref": "#/$defs/PersonName"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "editor": {
+                "items": {
+                  "$ref": "#/$defs/PersonName"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key"
+            ],
+            "type": "object"
+          },
           "Fingerprint": {
             "pattern": "^[0-9a-f]{64}$",
             "type": "string"
@@ -13928,6 +13977,48 @@
                 "type": "string"
               }
             ]
+          },
+          "PersonName": {
+            "description": "A CSL-JSON name: its parts, or `literal` for an organisation.",
+            "properties": {
+              "dropping-particle": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "family": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "given": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "literal": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "non-dropping-particle": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "suffix": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -14002,6 +14093,14 @@
               },
               "path": {
                 "type": "string"
+              },
+              "set": {
+                "default": [],
+                "description": "New field values for entries by key, as an online review suggests\nthem: DOIs, ISBNs, links and fuller names.",
+                "items": {
+                  "$ref": "#/$defs/EntryFields"
+                },
+                "type": "array"
               },
               "sort": {
                 "default": false,
