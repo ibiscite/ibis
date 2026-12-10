@@ -3035,9 +3035,9 @@ fn output_name(output: &OutputSpec) -> String {
 /// `--format` takes exactly the engine's output ids, each shown by its name.
 fn output_ids() -> clap::builder::PossibleValuesParser {
     clap::builder::PossibleValuesParser::new(
-        ibis_engine::outputs::outputs()
-            .iter()
-            .map(|output| clap::builder::PossibleValue::new(output.id.as_str()).help(output.name.as_str())),
+        ibis_engine::outputs::choices()
+            .into_iter()
+            .map(|(id, name)| clap::builder::PossibleValue::new(id).help(name)),
     )
 }
 /// Keys with the options that follow each one, the way the picker attaches them.
