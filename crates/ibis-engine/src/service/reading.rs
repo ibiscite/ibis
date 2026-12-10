@@ -81,6 +81,8 @@ mod quote;
 pub use quote::QuoteResult;
 mod image;
 pub use image::PageImageResult;
+mod file;
+pub use file::AttachmentFile;
 mod index;
 pub(crate) use index::{IndexReceipt, index_answer, index_progress_text, index_status_answer};
 
@@ -668,6 +670,42 @@ impl Engine {
             text,
             current,
         })
+    }
+}
+
+impl Engine {
+    /// Where the attachment `found` names is, under the same rules as its text.
+    pub(super) fn found_file(
+        &self,
+        found: &FoundAttachment,
+        cancel: &Cancellation,
+    ) -> Result<Option<std::path::PathBuf>, EngineError> {
+        if found.listed.link_only {
+            return Ok(None);
+        }
+        match &found.owner {
+            Owner::File(library) => file_attachment(
+                library,
+                &found.parent,
+                &found.listed,
+                self.attachment_text_outside_library,
+                cancel,
+            ),
+            Owner::Zotero(reading, port) => reading
+                .file(
+                    &mut ibis_sources::zotero_source::LocalZotero::on_port(*port),
+                    found.parent.object.id(),
+                    &found.listed,
+                    self.attachment_text_outside_library,
+                )
+                .map_err(sources::zotero_error),
+            Owner::Snapshot => Ok(None),
+        }
+    }
+
+    /// Whether this engine can draw PDF pages as images.
+    pub fn renders_pages(&self) -> bool {
+        self.pdf.as_ref().is_some_and(PdfReader::renders_pages)
     }
 }
 

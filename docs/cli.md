@@ -1547,10 +1547,13 @@ as its command is: `bib_check` is `ibis bib check`, `attachments` is
 | `find` | `attachment` and `query`; up to 10 passages, each with `pdf_page`, `cite_page` and the matched words in `quote`. `complete` says whether there are more. |
 | `index_pdfs` | `ref`; queues the reference's local PDFs for background text indexing, read through `index_status`. |
 | `quote` | `attachment` and `quote`, with optional `pdf_page`, `page` and `style`. Returns the quote, its pages, a notice and paste-ready `text` when the printed page is known or the person supplied it in `page`. |
+| `page_image` | `attachment`, `pdf_page` and optional `width` (200 to 1600 pixels, 800 by default); the page as a PNG image, for figures, tables, equations and scans. Listed only where the system draws pages (macOS and Windows). |
+| `attachment_file` | `attachment`; the attachment's whole file, of any type and at most 16 MiB, as an embedded resource with its media type and a name made from its title. |
 
-`attachments`, `read`, `find` and `quote` are listed only when the person lets AI apps
-read attachment text from an open library, and they answer only for such a
-library. The choice is per library, off by default, and kept in the app's
+`attachments`, `read`, `find`, `quote`, `page_image` and `attachment_file` are listed only when the person lets AI apps
+read attachments from an open library, and they answer only for such a
+library. The same choice covers text, page images and whole files, and no
+answer holds a path or file location. The choice is per library, off by default, and kept in the app's
 settings as `"attachment_text": ["lib_example_library"]`, using complete
 library ids from `ibis libraries --json`, including the Zotero profile;
 it stays on this computer and is not part of a settings backup. The modern

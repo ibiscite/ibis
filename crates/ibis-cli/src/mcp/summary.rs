@@ -48,6 +48,18 @@ pub(super) fn text(tool: &str, data: &Value) -> String {
         .into_iter()
         .filter_map(|key| data.get(key).and_then(Value::as_str).map(line))
         .collect(),
+        "page_image" => vec![format!(
+            "PDF page {} as a {} by {} pixel image.",
+            data.get("pdf_page").and_then(Value::as_u64).unwrap_or_default(),
+            data.get("width").and_then(Value::as_u64).unwrap_or_default(),
+            data.get("height").and_then(Value::as_u64).unwrap_or_default(),
+        )],
+        "attachment_file" => vec![format!(
+            "{} ({}, {} bytes) is attached.",
+            line(data.get("name").and_then(Value::as_str).unwrap_or_default()),
+            line(data.get("media_type").and_then(Value::as_str).unwrap_or_default()),
+            data.get("bytes").and_then(Value::as_u64).unwrap_or_default(),
+        )],
         "add_reference" | "project_append" => added(data),
         "additions" => additions(data),
         "propose_insert" | "propose_export" => vec![
