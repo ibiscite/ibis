@@ -2040,6 +2040,11 @@ enum PickerEnterAction: String, Codable, Hashable, Sendable {
     case runPalette = "run-palette"
 }
 
+struct PickerEnterPage: Codable, Hashable, Sendable {
+    let item: ItemRef
+    let locator: Locator
+}
+
 struct PickerEntry: Codable, Hashable, Sendable {
     let added: Bool
     let details: PickerDetails
@@ -2264,6 +2269,7 @@ enum PickerIntent: Encodable, Hashable, Sendable {
     case highlight(item: ItemRef)
     case move(step: Int64)
     case preview
+    case enter(clicked: ItemRef?, page: PickerEnterPage?, runAction: Bool, seen: ItemRef?)
     case add
     case reopenLast
     case rowAction(action: PickerRowAction, item: ItemRef)
@@ -2302,6 +2308,10 @@ enum PickerIntent: Encodable, Hashable, Sendable {
         case lines = "lines"
         case item = "item"
         case step = "step"
+        case clicked = "clicked"
+        case page = "page"
+        case runAction = "run_action"
+        case seen = "seen"
         case action = "action"
         case details = "details"
         case keepSearch = "keep_search"
@@ -2351,6 +2361,12 @@ enum PickerIntent: Encodable, Hashable, Sendable {
             try container.encode(step, forKey: .step)
         case .preview:
             try container.encode("preview", forKey: .intent)
+        case let .enter(clicked, page, runAction, seen):
+            try container.encode("enter", forKey: .intent)
+            try container.encodeIfPresent(clicked, forKey: .clicked)
+            try container.encodeIfPresent(page, forKey: .page)
+            try container.encode(runAction, forKey: .runAction)
+            try container.encodeIfPresent(seen, forKey: .seen)
         case .add:
             try container.encode("add", forKey: .intent)
         case .reopenLast:
@@ -3067,6 +3083,7 @@ struct PickerState: Codable, Hashable, Sendable {
     let citation: [PickerEntry]
     let citationDecided: Bool
     let countLabel: String?
+    let deliver: Bool
     let format: String?
     let formatChoices: PickerFormatChoices?
     let formatHeld: Bool
@@ -3094,6 +3111,7 @@ struct PickerState: Codable, Hashable, Sendable {
         case citation = "citation"
         case citationDecided = "citation_decided"
         case countLabel = "count_label"
+        case deliver = "deliver"
         case format = "format"
         case formatChoices = "format_choices"
         case formatHeld = "format_held"

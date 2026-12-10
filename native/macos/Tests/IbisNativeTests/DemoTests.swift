@@ -226,10 +226,13 @@ final class DemoTests: XCTestCase {
 
         session.document.scale = .double
         try await eventually { editor.magnification == 2 && !scroller.isHidden }
+        // Reset at the scale the draft was shown to fit at: whether it fits at
+        // double size depends on the screen.
+        session.document.scale = .presentation
         session.document.reset(tab)
         // Back at the top; the clip may sit a fraction of a point off a pixel edge.
         try await eventually(observed: "hidden \(scroller.isHidden), top \(editor.contentView.bounds.origin.y)") {
-            scroller.isHidden && abs(editor.contentView.bounds.origin.y) < 0.5
+            editor.magnification == 1.5 && scroller.isHidden && abs(editor.contentView.bounds.origin.y) < 0.5
         }
     }
 

@@ -560,21 +560,21 @@ public sealed partial class PickerWindow : Window
         pendingSearch = null;
         long input = inputRevision;
         long source = libraryRevision;
-        bool waiting = InputPending;
-        var seen = shownState?.Highlight;
+        // The highlight counts as seen only when the rows shown are for the typed text.
+        var seen = InputPending ? null : shownState?.Highlight;
         var shownPlan = shownState?.Screen.DeliveryPlan;
-        Enqueue(engine => Copy(engine, source, input, copyOnly, waiting, seen, shownPlan));
+        Enqueue(engine => Copy(engine, source, input, copyOnly, seen, shownPlan));
     }
 
-    private async Task Copy(PickerEngine engine, long source, long input, bool copyOnly, bool waiting, ItemRef? seen, DeliveryPlan? shownPlan)
+    private async Task Copy(PickerEngine engine, long source, long input, bool copyOnly, ItemRef? seen, DeliveryPlan? shownPlan, ItemRef? clicked = null)
     {
-        // The rows came first: format the highlighted row's citation before delivering it.
-        if (IsCurrent(source, input) && PreviewPending)
-            ApplyReply(await engine.ActAsync(new PickerIntentPreview(), closing.Token), source, input);
-        if (!IsCurrent(source, input) || preview is not { } selected || shownState is not { } state)
+        if (!IsCurrent(source, input))
             return;
-        // An early Enter may deliver a decided citation or the highlight already shown when it was pressed.
-        if (waiting && !state.CitationDecided && (seen is null || seen != state.Highlight))
+        // The engine formats the citation and decides whether Enter delivers it: a decided
+        // citation, or one that cites the highlight already shown when Enter was pressed.
+        var answer = await engine.ActAsync(new PickerIntentEnter(RunAction: false, Clicked: clicked, Seen: seen), closing.Token);
+        ApplyReply(answer, source, input);
+        if (!IsCurrent(source, input) || !answer.Deliver || preview is not { } selected)
             return;
 
         InvalidatePreview();

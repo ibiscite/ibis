@@ -469,14 +469,13 @@ public sealed partial class PickerWindow
         pendingSearch = null;
         long input = inputRevision;
         long source = libraryRevision;
-        bool waiting = InputPending;
-        var seen = shownState?.Highlight;
+        var seen = InputPending ? null : shownState?.Highlight;
         // What the footer said Enter does when it was pressed, not what a later reply says.
         var shownPlan = shownState?.Screen.DeliveryPlan;
         // Resolve the highlighted command after queued input and navigation reach the engine.
         Enqueue(engine => palette is not null && IsCurrent(source, input)
             ? RunPalette(engine, source, input, origin, shownPlan)
-            : Copy(engine, source, input, copyOnly: false, waiting, seen, shownPlan));
+            : Copy(engine, source, input, copyOnly: false, seen, shownPlan));
     }
 
     private async Task RunPalette(PickerEngine engine, long source, long input, Control? origin, DeliveryPlan? shownPlan)
@@ -495,7 +494,7 @@ public sealed partial class PickerWindow
         }
 
         if (effect.Action is PickerActionId.Copy or PickerActionId.Deliver)
-            await Copy(engine, source, input, effect.Action == PickerActionId.Copy, waiting: false, state.Highlight, shownPlan);
+            await Copy(engine, source, input, effect.Action == PickerActionId.Copy, state.Highlight, shownPlan);
         else if (CanRun(effect.Action))
             // As on the Mac, the palette runs native commands as their keys would.
             Run(effect.Action, origin);
