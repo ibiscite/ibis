@@ -1,4 +1,4 @@
-// Runs after verification of the exact Nightly packages that will be published.
+// Signs the Mac update feed for the exact packages that will be published.
 import { execFileSync } from "node:child_process";
 import { createPrivateKey, createPublicKey, verify } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -11,11 +11,14 @@ delete process.env.SPARKLE_EDDSA_PRIVATE_KEY;
 if (!signer || !explicitVersion || !secret || !/^[A-Za-z0-9+/]{43}=$/.test(secret)) {
   throw new Error("Expected the pinned Sparkle signer and a base64 Ed25519 seed");
 }
-// The archive stays in this Nightly's own immutable release; the feed lives elsewhere.
+// The archive stays in this build's own immutable release; the feed lives elsewhere.
 const release = process.env.RELEASE ?? "";
-if (!/^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/download\/nightly-[0-9]{14}\/$/.test(release)) {
-  throw new Error("Expected RELEASE, the download URL of this Nightly's release");
+if (!/^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/download\/(nightly-[0-9]{14}|v[0-9]+\.[0-9]+\.[0-9]+)\/$/.test(release)) {
+  throw new Error("Expected RELEASE, the download URL of this build's release");
 }
+// The app's CFBundleVersion: the release time, rising across both channels.
+const build = process.env.BUILD ?? "";
+if (!/^[1-9][0-9]{13}$/.test(build)) throw new Error("Expected BUILD, the release time as 14 digits");
 
 const plist = (key) => execFileSync("plutil", ["-extract", key, "raw", "-o", "-", config], { encoding: "utf8" }).trim();
 const seed = Buffer.from(secret, "base64");
@@ -26,7 +29,6 @@ if (publicKey.export({ format: "jwk" }).x !== Buffer.from(plist("SUPublicEDKey")
 }
 
 const version = explicitVersion;
-const build = version.split(".").at(-1);
 const feedURL = plist("SUFeedURL");
 const runSigner = (args, failure) => {
   try {

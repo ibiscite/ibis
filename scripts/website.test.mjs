@@ -58,12 +58,13 @@ test("public build has four canonical routes, local assets, safe headers and no 
       assert.match(headers, new RegExp(`^/${path.replaceAll(".", "\\.")}\\n  Content-Type: text/markdown; charset=utf-8$`, "m"));
     }
     assert.match(headers, /^\/llms\.txt\n  Content-Type: text\/plain; charset=utf-8$/m);
-    // The Mac Nightly reads its update feed through this site.
+    // The Mac app reads each channel's update feed through this site.
     const plist = await readFile(new URL("../native/macos/NightlyUpdate.plist", import.meta.url), "utf8");
     const feed = new URL(/<key>SUFeedURL<\/key>\s*<string>([^<]+)<\/string>/.exec(plist)[1]);
     assert.equal(feed.origin, "https://ibiscite.org");
+    assert.equal(feed.pathname, "/updates/nightly/appcast-arm64.xml");
     assert.equal(await readFile(join(dir, "_redirects"), "utf8"),
-      `${feed.pathname} https://raw.githubusercontent.com/ibiscite/ibis/updates/nightly/appcast-arm64.xml 302\n`);
+      "/updates/* https://raw.githubusercontent.com/ibiscite/ibis/updates/:splat 302\n");
     const original = "# Set up Ibis for your assistant\n\n" +
       (await readFile(new URL("../GUIDE.md", import.meta.url), "utf8")).split("\n## Connect assistants\n")[1].trimStart();
     const guide = await readFile(join(dir, "setup"), "utf8");

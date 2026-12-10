@@ -87,10 +87,11 @@ blank for Nightly or enter a new version such as `0.3.14`. **Platforms**
 defaults to `mac`. Enter `mac,windows,linux` to ship all three.
 Mac means Apple silicon. The workflow signs the Mac app and must start the
 installed copy before publication. Releases are immutable, so each Nightly is
-a new prerelease tagged `nightly-` and its time. Its signed Sparkle feed then
-moves on the `updates` branch, which ibiscite.org serves to the Mac app, and the
-run deletes the Nightly it replaced. The releases page always shows one Nightly
-beside the numbered releases.
+a new prerelease tagged `nightly-` and its time, and the run deletes the
+Nightly it replaced: the releases page shows one Nightly beside the numbered
+releases. Every Mac release then moves its channel's signed Sparkle feed
+(`stable/` or `nightly/`) on the `updates` branch, which ibiscite.org serves to
+the Mac app. Its build number is the release time, so it rises across channels.
 Numbered releases also publish the MCP bundles and register them.
 Numbered releases update the Homebrew formula. Nightly has none.
 
