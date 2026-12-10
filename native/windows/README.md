@@ -1,5 +1,7 @@
 # Windows picker development build
 
+New to the Windows lane? Start with [docs/windows.md](../../docs/windows.md).
+
 In a fresh development profile, choose the bundled `sample.bib` in Welcome.
 Type `vale` in the WinUI 3 picker and
 use Down and Up to move between the two matches. The preview follows the
