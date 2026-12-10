@@ -1,6 +1,7 @@
 //! The Ibis window's local shell contract. A job belongs to the connection
 //! that starts it. A later poll carries its progress or its final result.
 
+use super::change::EntryFields;
 use super::{ItemRef, Language, Place};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -38,6 +39,8 @@ pub struct HomeWords {
     pub choose_document: String,
     pub drop_document: String,
     pub check_document: String,
+    /// Check the open library: identifiers, fuller names and free copies.
+    pub check_library: String,
     pub finish_document: String,
     pub export_references: String,
     pub export_bibtex: String,
@@ -182,6 +185,9 @@ pub enum HomeWork {
     StartReferences {
         destination: String,
     },
+    /// Check every DOI and ISBN of the open library, ask ORCID for fuller
+    /// names and Unpaywall for free copies, as far as each is switched on.
+    CheckLibrary {},
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
@@ -269,6 +275,12 @@ pub struct HomeReport {
     /// What a check left out, such as the online lookups when they are off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// A library check's changes to `fixes_file`, a `.bib`: send them as a
+    /// `bib/run` fix's `set` to show them in Review Changes and make them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fixes: Vec<EntryFields>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixes_file: Option<String>,
 }
 
 /// One citation as the document writes it, where it is, and the references
@@ -295,6 +307,9 @@ pub struct HomeFinding {
     /// The selected manuscript, opened by the person to act on the finding.
     pub document: String,
     pub archive_url: Option<String>,
+    /// A page to open for the finding, such as a free copy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
@@ -305,6 +320,9 @@ pub enum HomeFindingKind {
     Quote,
     Link,
     Retraction,
+    Identifier,
+    Name,
+    FreeCopy,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]

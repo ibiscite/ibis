@@ -2,6 +2,7 @@
 //! or cancel its job, and disconnecting signals cancellation.
 
 mod document;
+mod library;
 mod references;
 
 use crate::catalogue::{self, Audience};
@@ -32,6 +33,7 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
             choose_document: words.get("home-choose-document"),
             drop_document: words.get("home-drop-document"),
             check_document: words.get("home-check-document"),
+            check_library: words.get("home-check-library"),
             finish_document: words.get("home-finish-document"),
             export_references: words.get("home-export-references"),
             export_bibtex: words.get("home-export-bibtex"),
@@ -318,6 +320,10 @@ impl Work {
             ),
             ArchiveLink { url } => self.archive(url),
             StartReferences { destination } => self.start_references(destination),
+            CheckLibrary {} => self.check_library(match &source {
+                Some(settings::LibrarySetting::Bibtex(path)) => Some(path.as_path()),
+                _ => None,
+            }),
         }
     }
 }

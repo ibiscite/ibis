@@ -1674,52 +1674,24 @@ fn explain<T>(result: Result<T, EngineError>, message: impl FnOnce(EngineError) 
 }
 
 /// What the online reviews `bib fix --dois --names` asks for suggest for
-/// `path`, one entry each, ready for the fix to show and write.
+/// `path`, ready for the fix to show and write.
 fn suggested_fixes(
     engine: &Backend<'_>,
     path: &Path,
     args: &ArgMatches,
     cancel: &Cancellation,
-) -> Result<Vec<Value>, Failure> {
-    let mut fixes: Vec<Value> = Vec::new();
+) -> Result<Vec<EntryFields>, Failure> {
+    let mut suggested = Vec::new();
     for (flag, method) in [("dois", Method::CheckIdentifiers), ("names", Method::SuggestNames)] {
         if !args.get_flag(flag) {
             continue;
         }
         let params = json!({"target": {"scope": "bib", "path": path}});
-        let result = dispatch(engine, method, &params, cancel)?;
-        let Response::Engine(Reply::Changes(review)) = &result.data else {
-            continue;
-        };
-        // The engine merges fixes to one entry; names keep only their CSL parts.
-        fixes.extend(review.changes.iter().map(|change| {
-            let mut fix = json!({"key": change.entry.key});
-            for (field, value) in &change.fields {
-                fix[field] = match value {
-                    Value::Array(names) => json!(names.iter().map(name_parts).collect::<Vec<_>>()),
-                    value => value.clone(),
-                };
-            }
-            fix
-        }));
+        if let Response::Engine(Reply::Changes(review)) = dispatch(engine, method, &params, cancel)?.data {
+            suggested.extend(review.changes);
+        }
     }
-    Ok(fixes)
-}
-
-fn name_parts(name: &Value) -> Value {
-    const PARTS: [&str; 6] = [
-        "family",
-        "given",
-        "dropping-particle",
-        "non-dropping-particle",
-        "suffix",
-        "literal",
-    ];
-    PARTS
-        .iter()
-        .filter_map(|part| Some((part.to_string(), name.get(part)?.clone())))
-        .collect::<serde_json::Map<_, _>>()
-        .into()
+    Ok(ibis_engine::online::fixes(&suggested))
 }
 
 fn execute<R: BufRead, W: Write + Send, E: Write>(

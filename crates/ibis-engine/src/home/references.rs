@@ -310,6 +310,8 @@ impl Work {
                 project_append: None,
                 citations: Vec::new(),
                 note: None,
+                fixes: Vec::new(),
+                fixes_file: None,
             },
         })
     }

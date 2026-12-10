@@ -299,6 +299,7 @@ impl Work {
             location: place.as_ref().map(|place| self.place(paragraphs, place)),
             place,
             archive_url: None,
+            link: None,
         }
     }
 
@@ -337,6 +338,8 @@ pub(super) fn report(message: String, findings: Vec<HomeFinding>, saved: Option<
             project_append: None,
             citations: Vec::new(),
             note: None,
+            fixes: Vec::new(),
+            fixes_file: None,
         },
     }
 }

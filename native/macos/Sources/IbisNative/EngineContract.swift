@@ -1148,6 +1148,7 @@ struct HomeFinding: Codable, Hashable, Sendable {
     let archiveUrl: String?
     let document: String
     let kind: HomeFindingKind
+    let link: String?
     let location: String?
     let place: Place?
     let text: String
@@ -1156,6 +1157,7 @@ struct HomeFinding: Codable, Hashable, Sendable {
         case archiveUrl = "archive_url"
         case document = "document"
         case kind = "kind"
+        case link = "link"
         case location = "location"
         case place = "place"
         case text = "text"
@@ -1168,6 +1170,9 @@ enum HomeFindingKind: String, Codable, Hashable, Sendable {
     case quote = "quote"
     case link = "link"
     case retraction = "retraction"
+    case identifier = "identifier"
+    case name = "name"
+    case freeCopy = "free-copy"
 }
 
 struct HomeJobRequest: Codable, Hashable, Sendable {
@@ -1243,6 +1248,8 @@ struct HomeReport: Codable, Hashable, Sendable {
     let citations: [HomeCitation]?
     let files: [String]
     let findings: [HomeFinding]
+    let fixes: [EntryFields]?
+    let fixesFile: String?
     let message: String
     let note: String?
     let projectAppend: ProjectAppendUndo?
@@ -1252,6 +1259,8 @@ struct HomeReport: Codable, Hashable, Sendable {
         case citations = "citations"
         case files = "files"
         case findings = "findings"
+        case fixes = "fixes"
+        case fixesFile = "fixes_file"
         case message = "message"
         case note = "note"
         case projectAppend = "project_append"
@@ -1365,6 +1374,7 @@ struct HomeWords: Codable, Hashable, Sendable {
     let changeMoved: String
     let changeRemoved: String
     let checkDocument: String
+    let checkLibrary: String
     let chooseDocument: String
     let chooseReferences: String
     let chosenReferences: String
@@ -1436,6 +1446,7 @@ struct HomeWords: Codable, Hashable, Sendable {
         case changeMoved = "change_moved"
         case changeRemoved = "change_removed"
         case checkDocument = "check_document"
+        case checkLibrary = "check_library"
         case chooseDocument = "choose_document"
         case chooseReferences = "choose_references"
         case chosenReferences = "chosen_references"
@@ -1513,6 +1524,7 @@ enum HomeWork: Codable, Hashable, Sendable {
     case share(destination: String?, folder: Bool?, pdfs: Bool, referenceFiles: Bool?, source: HomePackSource, style: String?)
     case archiveLink(url: String)
     case startReferences(destination: String)
+    case checkLibrary
 
     private enum CodingKeys: String, CodingKey {
         case action = "action"
@@ -1547,6 +1559,7 @@ enum HomeWork: Codable, Hashable, Sendable {
         case "share": self = .share(destination: try container.decodeIfPresent(String.self, forKey: .destination), folder: try container.decodeIfPresent(Bool.self, forKey: .folder), pdfs: try container.decode(Bool.self, forKey: .pdfs), referenceFiles: try container.decodeIfPresent(Bool.self, forKey: .referenceFiles), source: try container.decode(HomePackSource.self, forKey: .source), style: try container.decodeIfPresent(String.self, forKey: .style))
         case "archive-link": self = .archiveLink(url: try container.decode(String.self, forKey: .url))
         case "start-references": self = .startReferences(destination: try container.decode(String.self, forKey: .destination))
+        case "check-library": self = .checkLibrary
         default: throw DecodingError.dataCorruptedError(forKey: .action, in: container, debugDescription: "Unknown HomeWork")
         }
     }
@@ -1607,6 +1620,8 @@ enum HomeWork: Codable, Hashable, Sendable {
         case let .startReferences(destination):
             try container.encode("start-references", forKey: .action)
             try container.encode(destination, forKey: .destination)
+        case .checkLibrary:
+            try container.encode("check-library", forKey: .action)
         }
     }
 }

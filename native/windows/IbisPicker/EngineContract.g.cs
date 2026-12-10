@@ -1480,11 +1480,12 @@ public sealed partial record HomeFinding(
     [property: JsonPropertyName("kind"), JsonRequired] HomeFindingKind Kind,
     [property: JsonPropertyName("text"), JsonRequired] string Text,
     [property: JsonPropertyName("archive_url")] string? ArchiveUrl = null,
+    [property: JsonPropertyName("link")] string? Link = null,
     [property: JsonPropertyName("location")] string? Location = null,
     [property: JsonPropertyName("place")] Place? Place = null);
 
 [JsonConverter(typeof(HomeFindingKindConverter))]
-public enum HomeFindingKind { Citation, Document, Quote, Link, Retraction }
+public enum HomeFindingKind { Citation, Document, Quote, Link, Retraction, Identifier, Name, FreeCopy }
 
 internal sealed class HomeFindingKindConverter : JsonConverter<HomeFindingKind>
 {
@@ -1495,6 +1496,9 @@ internal sealed class HomeFindingKindConverter : JsonConverter<HomeFindingKind>
         "quote" => HomeFindingKind.Quote,
         "link" => HomeFindingKind.Link,
         "retraction" => HomeFindingKind.Retraction,
+        "identifier" => HomeFindingKind.Identifier,
+        "name" => HomeFindingKind.Name,
+        "free-copy" => HomeFindingKind.FreeCopy,
         _ => null,
     };
 
@@ -1505,6 +1509,9 @@ internal sealed class HomeFindingKindConverter : JsonConverter<HomeFindingKind>
         HomeFindingKind.Quote => "quote",
         HomeFindingKind.Link => "link",
         HomeFindingKind.Retraction => "retraction",
+        HomeFindingKind.Identifier => "identifier",
+        HomeFindingKind.Name => "name",
+        HomeFindingKind.FreeCopy => "free-copy",
         _ => throw new JsonException($"Unknown HomeFindingKind {value}"),
     };
 
@@ -1553,6 +1560,8 @@ public sealed partial record HomeReport(
     [property: JsonPropertyName("findings"), JsonRequired] HomeFinding[] Findings,
     [property: JsonPropertyName("message"), JsonRequired] string Message,
     [property: JsonPropertyName("citations")] HomeCitation[]? Citations = null,
+    [property: JsonPropertyName("fixes")] EntryFields[]? Fixes = null,
+    [property: JsonPropertyName("fixes_file")] string? FixesFile = null,
     [property: JsonPropertyName("note")] string? Note = null,
     [property: JsonPropertyName("project_append")] ProjectAppendUndo? ProjectAppend = null,
     [property: JsonPropertyName("saved")] string? Saved = null);
@@ -1638,6 +1647,7 @@ public sealed partial record HomeWords(
     [property: JsonPropertyName("change_moved"), JsonRequired] string ChangeMoved,
     [property: JsonPropertyName("change_removed"), JsonRequired] string ChangeRemoved,
     [property: JsonPropertyName("check_document"), JsonRequired] string CheckDocument,
+    [property: JsonPropertyName("check_library"), JsonRequired] string CheckLibrary,
     [property: JsonPropertyName("choose_document"), JsonRequired] string ChooseDocument,
     [property: JsonPropertyName("choose_references"), JsonRequired] string ChooseReferences,
     [property: JsonPropertyName("chosen_references"), JsonRequired] string ChosenReferences,
@@ -1713,6 +1723,7 @@ public sealed partial record HomeWords(
 [JsonDerivedType(typeof(HomeWorkShare), "share")]
 [JsonDerivedType(typeof(HomeWorkArchiveLink), "archive-link")]
 [JsonDerivedType(typeof(HomeWorkStartReferences), "start-references")]
+[JsonDerivedType(typeof(HomeWorkCheckLibrary), "check-library")]
 public abstract partial record HomeWork;
 public sealed partial record HomeWorkChooseDocument(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeWork;
@@ -1753,6 +1764,7 @@ public sealed partial record HomeWorkArchiveLink(
     [property: JsonPropertyName("url"), JsonRequired] string Url) : HomeWork;
 public sealed partial record HomeWorkStartReferences(
     [property: JsonPropertyName("destination"), JsonRequired] string Destination) : HomeWork;
+public sealed partial record HomeWorkCheckLibrary : HomeWork;
 
 [JsonConverter(typeof(InterfaceLanguageConverter))]
 public enum InterfaceLanguage { System, EnUS, Ar, ZhHans, Es, Ja }
