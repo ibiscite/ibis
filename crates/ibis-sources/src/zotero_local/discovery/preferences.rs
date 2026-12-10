@@ -17,6 +17,21 @@ pub(super) fn data_directory(text: &str) -> Result<Option<String>, ()> {
     directory.filter(|value| !value.is_empty()).map(Some).ok_or(())
 }
 
+/// Zotero's linked attachment base folder (Settings › Advanced › Files and
+/// Folders), against which `attachments:` links resolve. `None` when unset
+/// or unreadable.
+pub(super) fn base_folder(text: &str) -> Option<String> {
+    let mut folder = None;
+    each(text, |key, value| {
+        if let ("extensions.zotero.baseAttachmentPath", Value::String(value)) = (key, value) {
+            folder = Some(value);
+        }
+        Ok(())
+    })
+    .ok()?;
+    folder.filter(|folder| !folder.is_empty())
+}
+
 /// Better BibTeX keeps each automatic export as one preference under this
 /// prefix, holding the job as JSON with the file's `path`.
 const AUTO_EXPORT: &str = "extensions.zotero.translators.better-bibtex.autoExport.";
@@ -213,7 +228,7 @@ impl<'a> Parser<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{AutoExport, auto_exports, data_directory};
+    use super::{AutoExport, auto_exports, base_folder, data_directory};
 
     fn export(path: &str, recursive: bool) -> AutoExport {
         AutoExport {
@@ -283,6 +298,22 @@ mod tests {
         assert_eq!(below(r#""\\""#), Ok(vec![true, false]));
         // A value Ibis cannot read may make folders.
         assert_eq!(below("1"), Ok(vec![true, false]));
+    }
+
+    #[test]
+    fn the_base_folder_is_the_last_nonempty_value() {
+        let prefs = r#"
+            user_pref("extensions.zotero.baseAttachmentPath", "/obsolete");
+            user_pref("extensions.zotero.saveRelativeAttachmentPath", true);
+            user_pref("extensions.zotero.baseAttachmentPath", "/synthetic/論文");
+        "#;
+        assert_eq!(base_folder(prefs), Some("/synthetic/論文".into()));
+        assert_eq!(base_folder(""), None);
+        assert_eq!(
+            base_folder(r#"user_pref("extensions.zotero.baseAttachmentPath", "");"#),
+            None
+        );
+        assert_eq!(base_folder("user_pref(broken"), None);
     }
 
     #[test]

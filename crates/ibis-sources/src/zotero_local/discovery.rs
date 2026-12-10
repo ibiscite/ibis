@@ -106,11 +106,18 @@ impl fmt::Debug for DiscoveryRoots {
 pub struct DataDirectory {
     path: PathBuf,
     name: String,
+    base_folder: Option<PathBuf>,
 }
 
 impl DataDirectory {
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// The profile's linked attachment base folder, where `attachments:`
+    /// links resolve, when its preferences name an absolute one.
+    pub fn base_folder(&self) -> Option<&Path> {
+        self.base_folder.as_deref()
     }
 
     /// The profile's name, safe to show: unique among the directories found
@@ -166,7 +173,7 @@ pub struct Discovery {
 }
 
 impl Discovery {
-    fn add(&mut self, path: PathBuf, name: Option<&str>, platform: Platform) {
+    fn add(&mut self, path: PathBuf, name: Option<&str>, base_folder: Option<PathBuf>, platform: Platform) {
         let identity = path_identity(&path, platform);
         if self
             .directories
@@ -176,7 +183,11 @@ impl Discovery {
             return;
         }
         let name = self.unique_name(name.map(clean_name).filter(|name| !name.is_empty()));
-        self.directories.push(DataDirectory { path, name });
+        self.directories.push(DataDirectory {
+            path,
+            name,
+            base_folder,
+        });
     }
 
     /// Profile names are the file's to choose, so two can look alike.
@@ -208,7 +219,7 @@ pub fn discover(roots: &DiscoveryRoots) -> Discovery {
     let profiles = match registry.and_then(|text| text.map(|text| profile_paths(&text, roots)).transpose()) {
         Ok(Some(profiles)) => profiles,
         Ok(None) => {
-            result.add(roots.home.join("Zotero"), None, roots.platform);
+            result.add(roots.home.join("Zotero"), None, None, roots.platform);
             return result;
         }
         Err(warning) => {
@@ -217,15 +228,22 @@ pub fn discover(roots: &DiscoveryRoots) -> Discovery {
         }
     };
     for (profile, name) in profiles {
-        match read_text(&profile.join("prefs.js"), MAX_PREFERENCES_BYTES).and_then(|text| {
+        let text = read_text(&profile.join("prefs.js"), MAX_PREFERENCES_BYTES);
+        let base_folder = text
+            .as_ref()
+            .ok()
+            .and_then(|text| preferences::base_folder(text.as_deref()?))
+            .map(PathBuf::from)
+            .filter(|folder| absolute(folder, roots.platform));
+        match text.and_then(|text| {
             preferences::data_directory(text.as_deref().unwrap_or_default())
                 .map_err(|()| Warning::UnsupportedPreferences)
         }) {
             Ok(Some(path)) if absolute(Path::new(&path), roots.platform) => {
-                result.add(PathBuf::from(path), name.as_deref(), roots.platform)
+                result.add(PathBuf::from(path), name.as_deref(), base_folder, roots.platform)
             }
             Ok(Some(_)) => result.warn(Warning::InvalidPath),
-            Ok(None) => result.add(roots.home.join("Zotero"), name.as_deref(), roots.platform),
+            Ok(None) => result.add(roots.home.join("Zotero"), name.as_deref(), base_folder, roots.platform),
             Err(warning) => result.warn(warning),
         }
     }

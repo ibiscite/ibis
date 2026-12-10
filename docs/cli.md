@@ -1256,8 +1256,9 @@ pages that starts as a PDF: never a link, a file on a network or FUSE mount,
 or an online-only file not yet downloaded. A Zotero file is looked for in its
 storage folder, or at a linked file's full path; while Zotero runs, only in
 the data directory Ibis finds on this computer. A file linked relative to
-Zotero's base folder (as ZotFile and Attanger keep them) is read while Zotero
-runs, from the folder Zotero reports, and counts as inside the library. A
+Zotero's base folder (as ZotFile, Attanger and ZotMoov keep them) is read
+from the folder Zotero reports while it runs, or from the folder its profile's
+settings name while it is closed, and counts as inside the library. A
 `.bib` file's full path into a Zotero data directory's storage on this
 computer, as Better BibTeX exports write, counts as inside the library too. `attachments` says why a file's text is
 not read: `missing`, `not-local`, `not-pdf`, `damaged`, `too-large` or

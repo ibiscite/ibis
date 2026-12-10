@@ -283,3 +283,25 @@ fn a_recursive_export_keeps_every_file_of_its_kind_in_its_folder() {
     assert!(found.keeps(&nested));
     assert!(!found.keeps(&notes.join("Reading/plain.bib")));
 }
+
+#[test]
+fn a_profiles_linked_attachment_base_folder_is_found_when_absolute() {
+    for (pref, expected) in [
+        ("/Synthetic/論文 \"A\"", Some("/Synthetic/論文 \"A\"")),
+        ("relative/papers", None),
+        ("", None),
+    ] {
+        let sandbox = Sandbox::new();
+        let appdata = sandbox.0.join("roaming");
+        let root = profile_root(Platform::Linux, &sandbox.0, &appdata);
+        sandbox.write(&root.join("profiles.ini"), "[General]\nStartWithLastProfile=1\n[Profile0]\nName=synthetic\nIsRelative=1\nPath=Profiles/test.default\nDefault=1\n");
+        let pref = pref.replace('\\', "\\\\").replace('"', "\\\"");
+        sandbox.write(
+            &root.join("Profiles/test.default/prefs.js"),
+            &format!("user_pref(\"extensions.zotero.baseAttachmentPath\", \"{pref}\");\nuser_pref(\"extensions.zotero.saveRelativeAttachmentPath\", true);\n"),
+        );
+        let result = discover(&DiscoveryRoots::new(Platform::Linux, sandbox.0.clone(), Some(appdata)));
+        assert_eq!(result.directories[0].path(), sandbox.0.join("Zotero"));
+        assert_eq!(result.directories[0].base_folder(), expected.map(Path::new), "{pref}");
+    }
+}
