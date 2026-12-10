@@ -52,9 +52,10 @@ def open_home_document(binary, environment, app, picker, desktop, document):
     check.key("ctrl+l")
     check.type_text(str(document))
     check.key("Return")
-    check.wait(lambda: check.named(frame, document.name)
-               and any("clouds2052" in node.name for node in check.walk(frame)),
-               "This Document did not show the invented manuscript and its missing citation", seconds=30)
+    check.wait(lambda: check.named(frame, document.name), "the invented manuscript did not open")
+    check.click(frame, check.say("home-check-document"))
+    finding = check.say("home-check-missing", key="clouds2052")
+    check.wait(lambda: check.named(frame, finding), "the check did not report missing citation clouds2052", seconds=30)
     return window
 
 
