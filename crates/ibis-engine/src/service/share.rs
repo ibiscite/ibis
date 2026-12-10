@@ -22,6 +22,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use unicode_normalization::UnicodeNormalization;
 
+mod upload;
+pub use upload::UploadResult;
+
 /// The HTML reading list's place in the pack.
 pub const READING_LIST: &str = "Reading list.html";
 const MARKDOWN_LIST: &str = "Reading list.md";

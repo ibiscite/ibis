@@ -666,6 +666,10 @@
                   "type": "string"
                 },
                 {
+                  "const": "upload-sign-in",
+                  "type": "string"
+                },
+                {
                   "const": "no-library-chosen",
                   "type": "string"
                 },
@@ -2356,6 +2360,10 @@
                 },
                 {
                   "const": "online-limited",
+                  "type": "string"
+                },
+                {
+                  "const": "upload-sign-in",
                   "type": "string"
                 },
                 {

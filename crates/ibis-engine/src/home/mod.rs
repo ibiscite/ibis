@@ -322,6 +322,28 @@ impl Work {
                 },
                 saved,
             ),
+            Upload {
+                source,
+                pdfs,
+                reference_files,
+                style,
+                numbered,
+                title,
+                to,
+            } => self.upload(
+                source,
+                references::ShareChoice {
+                    pdfs,
+                    reference_files,
+                    destination: None,
+                    style,
+                    folder: true,
+                    numbered,
+                },
+                title,
+                to,
+                saved,
+            ),
             ArchiveLink { url } => self.archive(url),
             StartReferences { destination } => self.start_references(destination),
         }

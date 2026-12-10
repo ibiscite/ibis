@@ -207,6 +207,20 @@ pub enum HomeWork {
         #[serde(default)]
         numbered: bool,
     },
+    /// Upload the pack to a service the person signed in to, as a draft
+    /// only they see until they publish it there. Needs Online actions on.
+    Upload {
+        source: HomePackSource,
+        pdfs: bool,
+        #[serde(default)]
+        reference_files: bool,
+        style: Option<String>,
+        #[serde(default)]
+        numbered: bool,
+        /// The draft's title; omitted, the reading list's.
+        title: Option<String>,
+        to: HomeUploadService,
+    },
     ArchiveLink {
         url: String,
     },
@@ -226,6 +240,20 @@ pub enum HomeExportFormat {
     ReadingListHtml,
     ReadingListMarkdown,
     ReadingListText,
+}
+
+/// Where an upload goes, with the sign-in the native shell keeps in the
+/// system's own secret store. Ibis uses it for one upload and keeps nothing.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "service", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum HomeUploadService {
+    /// A Zenodo draft. The personal access token needs only the
+    /// `deposit:write` scope; Ibis never publishes.
+    Zenodo {
+        token: String,
+        #[serde(default)]
+        sandbox: bool,
+    },
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -300,6 +328,9 @@ pub struct HomeReport {
     /// What a check left out, such as the online lookups when they are off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// A page the work made online, such as an upload's draft, to open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
 }
 
 /// One citation as the document writes it, where it is, and the references

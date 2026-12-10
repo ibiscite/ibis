@@ -145,6 +145,13 @@ fn serve(mut socket: TcpStream) -> Request {
         return request;
     }
     let (status, extra, reply) = match path {
+        "/api/deposit/depositions" if headers.contains("authorization: bearer invented-token") => (
+            "201 Created",
+            "",
+            r#"{"id":77,"links":{"html":"https://zenodo.org/deposit/77","bucket":"https://zenodo.org/api/files/bucket-77"}}"#,
+        ),
+        "/api/deposit/depositions" => ("403 Forbidden", "", r#"{"status":403}"#),
+        upload if upload.starts_with("/api/files/bucket-77/") => ("201 Created", "", r#"{"size":1}"#),
         "/10.5555/lanterns" => (
             "200 OK",
             "",
@@ -1280,4 +1287,89 @@ fn a_search_word_the_top_work_leaves_out_is_asked_for_again_as_an_author() {
         "{}",
         requests[1].line
     );
+}
+
+#[test]
+fn a_pack_becomes_a_zenodo_draft_only_with_online_actions_and_a_working_token() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::create_dir(folder.path().join("papers")).unwrap();
+    std::fs::write(folder.path().join("papers/fen.pdf"), b"%PDF-1.7\ninvented\n").unwrap();
+    let library = folder.path().join("refs.bib");
+    std::fs::write(
+        &library,
+        "@article{fen2026lanterns, author={Fen, Rui}, title={Invented lanterns}, year={2026}, file={papers/fen.pdf}}",
+    )
+    .unwrap();
+    let request: crate::request::ShareRequest = serde_json::from_value(json!({
+        "items": [{"by": "key", "value": "fen2026lanterns"}],
+        "pdfs": true,
+    }))
+    .unwrap();
+    let cancel = Cancellation::default();
+    let open = |engine: &Engine| {
+        dispatch(
+            engine,
+            Method::Libraries,
+            json!({"action": "open-file", "path": library}),
+        );
+    };
+
+    let off = server.engine(folder.path(), false);
+    open(&off);
+    let refused = off
+        .share_to_zenodo(&request, None, "invented-token", false, &cancel)
+        .unwrap_err();
+    assert_eq!(refused.reason, Some(ErrorReason::OnlineActionsOff));
+    assert!(server.requests.lock().unwrap().is_empty());
+
+    let engine = server.engine(folder.path(), true);
+    open(&engine);
+    let wrong = engine
+        .share_to_zenodo(&request, None, "stale-token", false, &cancel)
+        .unwrap_err();
+    assert_eq!(wrong.reason, Some(ErrorReason::UploadSignIn));
+
+    let draft = engine
+        .share_to_zenodo(&request, Some("Lantern reading"), "invented-token", false, &cancel)
+        .unwrap();
+    assert_eq!(draft.link, "https://zenodo.org/deposit/77");
+    assert!(
+        draft
+            .files
+            .iter()
+            .any(|name| name == "Fen 2026 - Invented lanterns.pdf"),
+        "{:?}",
+        draft.files
+    );
+    let requests = server.requests.lock().unwrap();
+    let created = requests
+        .iter()
+        .rfind(|request| request.line.starts_with("POST /api/deposit/depositions"))
+        .unwrap();
+    let metadata: Value = serde_json::from_slice(&created.body).unwrap();
+    assert_eq!(metadata["metadata"]["title"], "Lantern reading");
+    assert!(
+        metadata["metadata"]["description"]
+            .as_str()
+            .unwrap()
+            .starts_with("<ol>")
+    );
+    let uploads: Vec<&Request> = requests
+        .iter()
+        .filter(|request| request.line.starts_with("PUT /api/files/bucket-77/"))
+        .collect();
+    assert_eq!(uploads.len(), draft.files.len());
+    assert!(
+        uploads
+            .iter()
+            .all(|upload| upload.headers.contains("authorization: bearer invented-token"))
+    );
+    let pdf = uploads
+        .iter()
+        .find(|upload| upload.line.contains("Fen%202026%20-%20Invented%20lanterns.pdf"))
+        .unwrap();
+    assert_eq!(pdf.body, b"%PDF-1.7\ninvented\n");
+    // Nothing asks Zenodo to publish.
+    assert!(!requests.iter().any(|request| request.line.contains("publish")));
 }
