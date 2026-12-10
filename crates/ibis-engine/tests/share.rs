@@ -146,9 +146,9 @@ fn the_preview_is_the_pack_and_nothing_private_leaves() {
             "References.ris",
             "References.json",
             "References.csv",
-            "PDFs/Aster 2026 - Brass lanterns at dusk.pdf",
+            "Attachments/Aster 2026 - Brass lanterns at dusk.pdf",
             // The same name to a system that ignores case, numbered in order.
-            "PDFs/Aster 2026 - Brass lanterns at dusk (2).pdf",
+            "Attachments/Aster 2026 - Brass lanterns at dusk (2).pdf",
         ]
     );
     assert!(written.not_in_ris.is_empty());
@@ -275,7 +275,7 @@ fn pack_keeps_path_shaped_keys_and_filters_home_paths_in_metadata() {
             "References.bib",
             "References.ris",
             "References.json",
-            "PDFs/Aster 2026.pdf",
+            "Attachments/Aster 2026.pdf",
         ]
     );
     let list = std::fs::read_to_string(destination.join("Reading list.html")).unwrap();
@@ -314,7 +314,7 @@ fn pdfs_stay_out_until_asked_and_a_folder_holds_the_same_files() {
         let bytes = std::fs::read(destination.join(&file.path)).unwrap();
         assert_eq!(bytes.len() as u64, file.bytes, "{}", file.path);
     }
-    assert_eq!(std::fs::read_dir(destination.join("PDFs")).unwrap().count(), 2);
+    assert_eq!(std::fs::read_dir(destination.join("Attachments")).unwrap().count(), 2);
 }
 
 #[test]
@@ -350,7 +350,7 @@ fn a_live_zotero_pack_includes_the_exact_stored_pdf() {
     assert!(
         unzip(&destination)
             .into_iter()
-            .any(|(name, bytes)| name.starts_with("PDFs/") && bytes == ORIGINAL_PDF)
+            .any(|(name, bytes)| name.starts_with("Attachments/") && bytes == ORIGINAL_PDF)
     );
 }
 
@@ -396,7 +396,7 @@ fn a_file_in_zoteros_base_folder_reads_and_packs() {
     assert!(
         unzip(&destination)
             .into_iter()
-            .any(|(name, bytes)| name.starts_with("PDFs/") && bytes == ORIGINAL_PDF)
+            .any(|(name, bytes)| name.starts_with("Attachments/") && bytes == ORIGINAL_PDF)
     );
 }
 
@@ -484,7 +484,7 @@ fn a_linked_pdf_is_not_packed() {
     )
     .unwrap();
     assert_eq!(result.without_pdf, [0]);
-    assert!(result.files.iter().all(|file| !file.path.starts_with("PDFs/")));
+    assert!(result.files.iter().all(|file| !file.path.starts_with("Attachments/")));
 }
 
 #[test]
@@ -498,7 +498,7 @@ fn a_hard_link_to_a_pdf_is_left_out() {
     )
     .unwrap();
     assert_eq!(result.without_pdf, [0]);
-    assert!(result.files.iter().all(|file| !file.path.starts_with("PDFs/")));
+    assert!(result.files.iter().all(|file| !file.path.starts_with("Attachments/")));
 }
 
 #[test]
@@ -701,7 +701,64 @@ fn a_pdf_elsewhere_is_packed_only_while_the_setting_allows_it() {
     allow(true);
     let packed = share(&engine, fen.clone()).unwrap();
     assert!(packed.without_pdf.is_empty());
-    assert!(packed.files.iter().any(|file| file.path.starts_with("PDFs/")));
+    assert!(packed.files.iter().any(|file| file.path.starts_with("Attachments/")));
     allow(false);
     assert_eq!(share(&engine, fen).unwrap().without_pdf, [0]);
+}
+
+#[test]
+fn a_numbered_pack_holds_every_attached_file_type_in_reading_list_order() {
+    let library = LIBRARY.replace("file = {../outside.pdf}", "file = {papers/clouds.docx}");
+    let fixture = fixture_with_library(&library);
+    std::fs::write(fixture.root.join("library/papers/clouds.docx"), b"PK invented notes").unwrap();
+    let destination = fixture.root.join("numbered.zip");
+    let packed = share(
+        &fixture.engine,
+        json!({"pdfs": true, "numbered": true, "reference_files": false, "destination": destination}),
+    )
+    .unwrap();
+    assert!(packed.without_pdf.is_empty(), "{:?}", packed.without_pdf);
+    let files = unzip(&destination);
+    let list = files
+        .iter()
+        .find(|(name, _)| name == "Reading list.txt")
+        .map(|(_, bytes)| String::from_utf8(bytes.clone()).unwrap())
+        .unwrap();
+    let attached: Vec<&(String, Vec<u8>)> = files
+        .iter()
+        .filter(|(name, _)| name.starts_with("Attachments/"))
+        .collect();
+    assert_eq!(attached.len(), 3, "{files:?}");
+    // Each file's number is its reference's number in the reading list.
+    let line = |bytes: &[u8]| {
+        let (name, _) = attached.iter().find(|(_, held)| held == bytes).unwrap();
+        let number = &name["Attachments/".len()..][..2];
+        list.lines()
+            .find(|line| line.starts_with(&format!("{number} ")))
+            .unwrap_or_else(|| panic!("{number} in {list}"))
+            .to_owned()
+    };
+    assert!(line(b"PK invented notes").contains("Counting clouds"), "{list}");
+    assert!(line(ORIGINAL_PDF).contains("Journal of Invented Light"), "{list}");
+    assert!(
+        attached
+            .iter()
+            .any(|(name, _)| name.ends_with(" Fen 2025 - Counting clouds.docx")),
+        "{attached:?}"
+    );
+    let markdown = files
+        .iter()
+        .find(|(name, _)| name == "Reading list.md")
+        .map(|(_, bytes)| String::from_utf8(bytes.clone()).unwrap())
+        .unwrap();
+    assert!(markdown.contains("\n01. "), "{markdown}");
+
+    // Unnumbered, the names and the list are as before.
+    let plain = share(&fixture.engine, json!({"pdfs": true, "reference_files": false})).unwrap();
+    assert!(
+        plain
+            .files
+            .iter()
+            .any(|file| file.path == "Attachments/Fen 2025 - Counting clouds.docx")
+    );
 }

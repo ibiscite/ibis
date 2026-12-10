@@ -248,6 +248,7 @@ impl Work {
             destination,
             style: selected_style,
             folder,
+            numbered,
         } = choice;
         self.phase("home-packing")?;
         let (items, document) = match source {
@@ -281,6 +282,7 @@ impl Work {
                     style: Some(selected_style.unwrap_or_else(|| style(saved))),
                     output_locale: saved.portable.citation_locale.clone(),
                     folder,
+                    numbered,
                     destination: destination.as_ref().map(PathBuf::from),
                     dialect: None,
                     sources: false,
@@ -361,4 +363,5 @@ pub(super) struct ShareChoice {
     pub destination: Option<String>,
     pub style: Option<String>,
     pub folder: bool,
+    pub numbered: bool,
 }

@@ -25237,6 +25237,11 @@
             "minItems": 1,
             "type": "array"
           },
+          "numbered": {
+            "default": false,
+            "description": "Number the reading list and start each attached file's name with\nits reference's number there, so `03 Lee 2026 - Atlas.pdf` is the\nthird reading.",
+            "type": "boolean"
+          },
           "output_locale": {
             "default": null,
             "type": [
@@ -25246,7 +25251,7 @@
           },
           "pdfs": {
             "default": false,
-            "description": "Add each reference's PDFs: those inside its library's folder or\nZotero's folders, and elsewhere only when the person allows it.",
+            "description": "Add each reference's attached files, PDFs and any other type: those\ninside its library's folder or Zotero's folders, and elsewhere only\nwhen the person allows it. Links to files are never followed.",
             "type": "boolean"
           },
           "reference_files": {

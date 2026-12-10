@@ -27,6 +27,7 @@ jobs:
       matrix: ${{ steps.release.outputs.matrix }}
       version: ${{ steps.release.outputs.version }}
       build: ${{ steps.release.outputs.build }}
+      stamp: ${{ steps.release.outputs.stamp }}
       tag: ${{ steps.release.outputs.tag }}
       channel: ${{ steps.release.outputs.channel }}
       mac: ${{ steps.release.outputs.mac }}
@@ -65,6 +66,8 @@ jobs:
             build: requested ? version : version + '+' + process.env.GITHUB_SHA.slice(0, 7),
             // Each Nightly is its own immutable prerelease; the feed names the newest.
             tag: requested ? 'v' + version : 'nightly-' + stamp,
+            // Sparkle compares this build number, so it rises across both channels.
+            stamp,
             channel: requested ? 'stable' : 'nightly',
             mac: platforms.includes('mac'),
           };
@@ -118,6 +121,7 @@ jobs:
       IBIS_RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
       IBIS_RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
       IBIS_VERSION: ${{ needs.prepare.outputs.build }}
+      IBIS_BUNDLE_VERSION: ${{ needs.prepare.outputs.stamp }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -155,16 +159,11 @@ jobs:
         env:
           TARGET: aarch64-apple-darwin
         run: |
-          args=("$TARGET" notices)
-          bundle="target/$TARGET/release/bundle"
-          if [ "$IBIS_RELEASE_CHANNEL" = nightly ]; then
-            export IBIS_PUBLISHABLE_NIGHTLY=1
-            bash scripts/sparkle.sh download "$RUNNER_TEMP/Sparkle.tar.xz"
-            args+=("$RUNNER_TEMP/Sparkle.tar.xz")
-            bundle+=-sparkle
-          fi
-          bash scripts/native-macos.sh package "${args[@]}"
-          NOTICES=notices bash scripts/collect-packages.sh "$bundle"
+          # Both channels update in the app; the channel picks the feed.
+          export IBIS_PUBLISHABLE_UPDATES=1
+          bash scripts/sparkle.sh download "$RUNNER_TEMP/Sparkle.tar.xz"
+          bash scripts/native-macos.sh package "$TARGET" notices "$RUNNER_TEMP/Sparkle.tar.xz"
+          NOTICES=notices bash scripts/collect-packages.sh "target/$TARGET/release/bundle-sparkle"
           if [ "$IBIS_RELEASE_CHANNEL" = stable ]; then
             node scripts/mcpb.mjs bundle dist/ibis-mcp-macOS.mcpb "$IBIS_RELEASE_VERSION" dist/ibis-macOS-Apple-silicon.tar.gz
           fi
@@ -276,7 +275,6 @@ jobs:
   feed:
     name: Sign the Sparkle feed
     needs: [prepare, sign-mac]
-    if: needs.prepare.outputs.channel == 'nightly'
     runs-on: xcode-27
     timeout-minutes: 30
     environment: nightly
@@ -298,9 +296,10 @@ jobs:
       - name: Sign and verify the update
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
+          BUILD: ${{ needs.prepare.outputs.stamp }}
           RELEASE: https://github.com/${{ github.repository }}/releases/download/${{ needs.prepare.outputs.tag }}/
           SPARKLE_EDDSA_PRIVATE_KEY: ${{ secrets.SPARKLE_EDDSA_PRIVATE_KEY }}
-        run: node scripts/sign-sparkle-nightly.mjs "$RUNNER_TEMP/bin/sign_update" native/macos/NightlyUpdate.plist "$VERSION" Apple-silicon
+        run: node scripts/sign-sparkle-feed.mjs "$RUNNER_TEMP/bin/sign_update" native/macos/NightlyUpdate.plist "$VERSION" Apple-silicon
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sparkle-feed
@@ -314,7 +313,7 @@ jobs:
     if: >-
       !cancelled() && needs.build.result == 'success' && needs.tests.result == 'success' &&
       (needs.prepare.outputs.mac == 'false' || needs.sign-mac.result == 'success') &&
-      (needs.prepare.outputs.mac == 'false' || needs.prepare.outputs.channel != 'nightly' || needs.feed.result == 'success')
+      (needs.prepare.outputs.mac == 'false' || needs.feed.result == 'success')
     runs-on: ubuntu-26.04
     environment: release
     permissions:
@@ -360,7 +359,7 @@ jobs:
   tap:
     name: Update Homebrew tap
     needs: [prepare, publish]
-    # The skipped feed job of a numbered release would skip this job too
+    # The feed job, skipped without a Mac build, would skip this job too
     # without the explicit status check.
     if: >-
       !cancelled() && needs.publish.result == 'success' &&
@@ -398,7 +397,7 @@ jobs:
   registry:
     name: Publish to MCP Registry
     needs: [prepare, publish]
-    # The skipped feed job of a numbered release would skip this job too
+    # The feed job, skipped without a Mac build, would skip this job too
     # without the explicit status check.
     if: >-
       !cancelled() && needs.publish.result == 'success' &&

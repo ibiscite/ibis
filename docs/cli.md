@@ -510,7 +510,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `PAGE` | The file's own page number, from 1 |
 | `--width PIXELS` | The image's width, from 200 to 1600 (default: 800) |
 
-**`ibis pack`**: Make a pack of references to send: a reading list, BibTeX, RIS, CSV and optional PDFs
+**`ibis pack`**: Make a pack of references to send: a reading list, BibTeX, RIS, CSV and optional attached files
 
 | Option | Does |
 | --- | --- |
@@ -518,7 +518,8 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--keys-from FILE` | Read one citation key per line from FILE, or - for stdin; ignore blanks and # comments |
 | `--document MANUSCRIPT` | Share the references cited in this manuscript |
 | `--to PATH` | Write the pack here, a new zip file or with --folder a new folder; nothing there is replaced |
-| `--pdfs` | Add PDFs from the library folder or Zotero storage. Attached PDFs are copied as they are, including anything inside them. |
+| `--pdfs` | Add attached files, PDFs and any other type, from the library folder or Zotero's folders. They are copied as they are, including anything inside them. |
+| `--numbered` | Number the reading list and start each attached file's name with its number |
 | `--folder` | Write a plain folder instead of a zip file |
 | `--sources` | Make a source pack: add Sources.csv with the last online checks, Wayback snapshots and access dates kept on this computer |
 | `--bibtex` | Write classic BibTeX for natbib and pdfLaTeX, whatever the project uses |
@@ -1299,7 +1300,7 @@ is named and do not need this choice.
 
 ```sh
 ibis pack vale2024lanterns fen2023clouds --pdfs
-ibis pack vale2024lanterns fen2023clouds --pdfs --to "Reading pack.zip"
+ibis pack vale2024lanterns fen2023clouds --pdfs --numbered --to "Reading pack.zip"
 ibis pack --keys-from keys.txt --style ieee --folder --to pack
 ibis check paper.qmd --file library.bib
 ibis pack --document paper.qmd --file library.bib --folder --to pack
@@ -1327,10 +1328,15 @@ or library reserves system, upload `References.ris`, or `References.csv` in
 the same command. RIS includes supported
 references without citation keys and uses the generic `GEN` type for preprints.
 HTML and Markdown flag entries omitted from RIS. Ibis omits unsupported
-reference types and entries whose contributor names RIS would split. Add `--pdfs` to include a
-folder of PDFs with names like `Aster 2026 - Title.pdf`. Names suit macOS, Windows and Linux; two
-names one of them would take for the same get ` (2)`, ` (3)` in order. A
-reference picked twice is packed once.
+reference types and entries whose contributor names RIS would split. Add `--pdfs` (or `--attachments`)
+to include an `Attachments` folder with each reference's files, PDFs and any
+other type (EPUB, Word, images, web snapshots), named like
+`Aster 2026 - Title.pdf` with the file's own extension. Names suit macOS,
+Windows and Linux; two names one of them would take for the same get ` (2)`,
+` (3)` in order. A reference picked twice is packed once. Add `--numbered` to
+number the reading lists and start each file's name with its reference's
+number there, such as `03 Aster 2026 - Title.pdf`, for a course or a reading
+order.
 
 A pack accepts up to 1,000 references. Large lists can reach the formatter’s
 time limit.
@@ -1343,8 +1349,8 @@ are, since PDFs are already compressed, and a pack holds at most 2 GiB.
 
 The reading lists, BibTeX and RIS metadata, and filenames omit library notes, annotations,
 private links and file locations, including paths into named home directories.
-BibTeX preserves valid citation keys exactly as stored. Attached PDFs are copied
-as they are, including anything inside them. PDFs come only from inside the
+BibTeX preserves valid citation keys exactly as stored. Attached files are copied
+as they are, including anything inside them. They come only from inside the
 `.bib` library's folder, Zotero's storage or Zotero's base folder, or from
 anywhere while **Use attachment files outside library folders** is on in
 Settings › Libraries. They are opened as `read` opens them (a regular local

@@ -17,7 +17,8 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
         install: { [weak self] in self?.installFound() },
         restart: { [weak self] in self?.restartNow() ?? false },
         canRestart: { [weak self] in self.map { !$0.staged.restarting && $0.staged.canRestart } ?? false },
-        setAutomatic: { [weak self] in self?.setAutomatic($0) })
+        setAutomatic: { [weak self] in self?.setAutomatic($0) },
+        channel: channel, setChannel: { [weak self] in self?.setChannel($0) })
     /// Sparkle's question about an update found while updates are not automatic, until Install answers it.
     private var foundReply: ((SPUUserUpdateChoice) -> Void)?
     /// The person chose Install and Relaunch: the update applies once ready, without waiting for idle.
@@ -112,7 +113,18 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
         status.ready(version: version ?? foundVersion ?? "")
     }
 
-    func feedURLString(for updater: SPUUpdater) -> String? { feed }
+    private var channel: String {
+        UpdateChannel.chosen(stored: UserDefaults.standard.string(forKey: UpdateChannel.key), feed: feed)
+    }
+
+    /// Sparkle never installs an older build, so switching to Stable keeps this version until Stable passes it.
+    private func setChannel(_ channel: String) {
+        guard UpdateChannel.all.contains(channel) else { return }
+        UserDefaults.standard.set(channel, forKey: UpdateChannel.key)
+        _ = checkNow()
+    }
+
+    func feedURLString(for updater: SPUUpdater) -> String? { UpdateChannel.feed(feed, for: channel) }
 
     func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
         UpdateRelaunch.mark()

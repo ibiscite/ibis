@@ -178,6 +178,9 @@ pub enum HomeWork {
         style: Option<String>,
         #[serde(default)]
         folder: bool,
+        /// Number the reading list and the attached files in its order.
+        #[serde(default)]
+        numbered: bool,
     },
     ArchiveLink {
         url: String,

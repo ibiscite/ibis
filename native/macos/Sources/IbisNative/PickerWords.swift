@@ -735,6 +735,11 @@ enum PickerWord {
     case settingsUpdatesAutomaticDescription
     case settingsUpdatesAutomaticLine
     case settingsUpdatesAvailable
+    case settingsUpdatesChannel
+    case settingsUpdatesChannelDescription
+    case settingsUpdatesChannelLine
+    case settingsUpdatesChannelNightly
+    case settingsUpdatesChannelStable
     case settingsUpdatesCheck
     case settingsUpdatesCheckDescription
     case settingsUpdatesCheckNow
@@ -1659,6 +1664,11 @@ enum PickerWords {
             .settingsUpdatesAutomaticDescription: "يثبّت إصدارًا جديدًا حين لا تستخدم Ibis. حين يكون هذا معطّلًا، ينتظر الإصدار الجديد حتى تختار «أعد التشغيل للتحديث».",
             .settingsUpdatesAutomaticLine: "يثبّت إصدارًا جديدًا حين لا تستخدم Ibis.",
             .settingsUpdatesAvailable: "Ibis {IBIS_VALUE} متاح",
+            .settingsUpdatesChannel: "Updates from",
+            .settingsUpdatesChannelDescription: "Stable gets tested releases; Nightly gets the newest changes. Switching to Stable keeps your version until a newer Stable release comes out.",
+            .settingsUpdatesChannelLine: "Stable gets tested releases; Nightly gets the newest changes.",
+            .settingsUpdatesChannelNightly: "Nightly",
+            .settingsUpdatesChannelStable: "Stable",
             .settingsUpdatesCheck: "ابحث عن تحديثات",
             .settingsUpdatesCheckDescription: "يبحث Ibis عن إصدار أحدث على GitHub بضع مرات يوميًا.",
             .settingsUpdatesCheckNow: "افحص الآن",
@@ -2519,6 +2529,11 @@ enum PickerWords {
             .settingsUpdatesAutomaticDescription: "Installs a new version while you are not using Ibis. When this is off, a new version waits until you choose Restart to Update.",
             .settingsUpdatesAutomaticLine: "Installs a new version while you are not using Ibis.",
             .settingsUpdatesAvailable: "Ibis {IBIS_VALUE} is available",
+            .settingsUpdatesChannel: "Updates from",
+            .settingsUpdatesChannelDescription: "Stable gets tested releases; Nightly gets the newest changes. Switching to Stable keeps your version until a newer Stable release comes out.",
+            .settingsUpdatesChannelLine: "Stable gets tested releases; Nightly gets the newest changes.",
+            .settingsUpdatesChannelNightly: "Nightly",
+            .settingsUpdatesChannelStable: "Stable",
             .settingsUpdatesCheck: "Check for updates",
             .settingsUpdatesCheckDescription: "Ibis looks for a newer version on GitHub a few times a day.",
             .settingsUpdatesCheckNow: "Check Now",
@@ -3379,6 +3394,11 @@ enum PickerWords {
             .settingsUpdatesAutomaticDescription: "Instala las versiones nuevas mientras no usas Ibis. Si desactivas esta opción, la versión quedará pendiente hasta que elijas «Reiniciar para actualizar».",
             .settingsUpdatesAutomaticLine: "Instala una nueva versión mientras no estás usando Ibis.",
             .settingsUpdatesAvailable: "Ibis {IBIS_VALUE} está disponible",
+            .settingsUpdatesChannel: "Updates from",
+            .settingsUpdatesChannelDescription: "Stable gets tested releases; Nightly gets the newest changes. Switching to Stable keeps your version until a newer Stable release comes out.",
+            .settingsUpdatesChannelLine: "Stable gets tested releases; Nightly gets the newest changes.",
+            .settingsUpdatesChannelNightly: "Nightly",
+            .settingsUpdatesChannelStable: "Stable",
             .settingsUpdatesCheck: "Buscar actualizaciones",
             .settingsUpdatesCheckDescription: "Ibis busca una versión más nueva en GitHub varias veces al día.",
             .settingsUpdatesCheckNow: "Buscar ahora",
@@ -4239,6 +4259,11 @@ enum PickerWords {
             .settingsUpdatesAutomaticDescription: "Ibisを使っていないときに新しいバージョンをインストールします。オフの場合は、「再起動してアップデート」を選ぶまでインストールしません。",
             .settingsUpdatesAutomaticLine: "Ibisを使っていないときに新しいバージョンをインストールします。",
             .settingsUpdatesAvailable: "Ibis {IBIS_VALUE} を利用できます",
+            .settingsUpdatesChannel: "Updates from",
+            .settingsUpdatesChannelDescription: "Stable gets tested releases; Nightly gets the newest changes. Switching to Stable keeps your version until a newer Stable release comes out.",
+            .settingsUpdatesChannelLine: "Stable gets tested releases; Nightly gets the newest changes.",
+            .settingsUpdatesChannelNightly: "Nightly",
+            .settingsUpdatesChannelStable: "Stable",
             .settingsUpdatesCheck: "アップデートを確認",
             .settingsUpdatesCheckDescription: "Ibisは1日に数回GitHubで新しいバージョンを探します。",
             .settingsUpdatesCheckNow: "今すぐ確認",
@@ -5099,6 +5124,11 @@ enum PickerWords {
             .settingsUpdatesAutomaticDescription: "在你不使用 Ibis 时安装新版本。关闭此选项后，新版本会等到你选择“重新启动以更新”时再安装。",
             .settingsUpdatesAutomaticLine: "在你不使用 Ibis 时安装新版本。",
             .settingsUpdatesAvailable: "Ibis {IBIS_VALUE} 现已推出",
+            .settingsUpdatesChannel: "Updates from",
+            .settingsUpdatesChannelDescription: "Stable gets tested releases; Nightly gets the newest changes. Switching to Stable keeps your version until a newer Stable release comes out.",
+            .settingsUpdatesChannelLine: "Stable gets tested releases; Nightly gets the newest changes.",
+            .settingsUpdatesChannelNightly: "Nightly",
+            .settingsUpdatesChannelStable: "Stable",
             .settingsUpdatesCheck: "检查更新",
             .settingsUpdatesCheckDescription: "Ibis 每天会在 GitHub 上查找几次新版本。",
             .settingsUpdatesCheckNow: "立即检查",

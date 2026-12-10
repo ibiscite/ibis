@@ -2,11 +2,11 @@
 // visitor to the newest Mac disk image named by the Mac update feed.
 const FEED = "https://raw.githubusercontent.com/ibiscite/ibis/updates/nightly/appcast-arm64.xml";
 const RELEASES = "https://github.com/ibiscite/ibis/releases/download/";
-const FALLBACK = `${RELEASES}nightly/Ibis-macOS-Apple-silicon.dmg`;
+const FALLBACK = "https://github.com/ibiscite/ibis/releases?q=nightly-&expanded=true";
 const DMG = "Ibis-macOS-Apple-silicon.dmg";
 
 export function dmgFromFeed(xml) {
-  const tag = /<enclosure\b[^>]*\burl="https:\/\/github\.com\/ibiscite\/ibis\/releases\/download\/(nightly(?:-\d{14})?)\//.exec(xml)?.[1];
+  const tag = /<enclosure\b[^>]*\burl="https:\/\/github\.com\/ibiscite\/ibis\/releases\/download\/(nightly-\d{14})\//.exec(xml)?.[1];
   return tag ? `${RELEASES}${tag}/${DMG}` : FALLBACK;
 }
 

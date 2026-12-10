@@ -177,7 +177,7 @@ reason-source-failed = The source adapter did not read the library: it could not
 app-share-page-title = Reading list
 app-share-page-import = References.bib loads these references into Zotero, EndNote or any other reference manager.
 app-share-page-ris = References.ris loads them into a reference manager that reads RIS.
-app-share-page-pdfs = The PDFs folder holds the PDFs that came with them.
+app-share-page-pdfs = The Attachments folder holds the files that came with them.
 
 ## What a citation could not say in full.
 
@@ -710,6 +710,11 @@ settings-updates-install = Install and Relaunch
 settings-updates-automatic = Keep Ibis up to date
 settings-updates-automatic-line = Installs a new version while you are not using Ibis.
 settings-updates-automatic-description = Installs a new version while you are not using Ibis. When this is off, a new version waits until you choose Restart to Update.
+settings-updates-channel = Updates from
+settings-updates-channel-line = Stable gets tested releases; Nightly gets the newest changes.
+settings-updates-channel-description = Stable gets tested releases; Nightly gets the newest changes. Switching to Stable keeps your version until a newer Stable release comes out.
+settings-updates-channel-stable = Stable
+settings-updates-channel-nightly = Nightly
 settings-paste-access-line =
     { $platform ->
         [macos] Lets Ibis press ⌘V in the app you came from.
@@ -2364,7 +2369,7 @@ home-refresh = Refresh
 home-current-draft = Current Draft
 home-chosen-references = Chosen References
 home-choose-references = Choose in Picker
-home-include-pdfs = Include PDFs
+home-include-pdfs = Include attached files
 home-save-pack = Save Pack…
 home-start-references = Start a References File…
 home-paste-to-add = Paste to Add…
@@ -2596,7 +2601,7 @@ home-copied = Citation copied.
 home-no-draft = Start a citation in the picker, then choose Share these references.
 home-pack-preview = This pack will contain { $files } files.
 home-pack-saved = Saved a share pack with { $files } files.
-home-pack-omissions = Some references have no local PDF or could not be written in every format.
+home-pack-omissions = Some references have no local attached file or could not be written in every format.
 home-library-created = Created a references file.
 home-reference-library = Choose a .bib filename for your references.
 

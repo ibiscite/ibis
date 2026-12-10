@@ -629,10 +629,12 @@ impl PdfReader {
 
 /// A PDF opened under the reader's rules, to be copied whole: a regular,
 /// resident local file reached without following a link, at most 256 MiB,
-/// starting as a PDF does.
+/// starting as a PDF does. [`LocalPdf::open_any`] takes a file of any type
+/// under the same rules.
 pub struct LocalPdf {
     file: std::fs::File,
     stamp: PdfStamp,
+    pdf: bool,
 }
 impl std::fmt::Debug for LocalPdf {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -643,10 +645,20 @@ impl std::fmt::Debug for LocalPdf {
 impl LocalPdf {
     /// Open the PDF at `path` as [`PdfReader::read`] opens it.
     pub fn open(path: &Path, cancelled: Arc<dyn Fn() -> bool + Send + Sync>) -> Result<Self, Refusal> {
+        Self::opened(path, cancelled, true)
+    }
+
+    /// Open the attachment file at `path`, of any type, as [`Self::open`]
+    /// opens a PDF.
+    pub fn open_any(path: &Path, cancelled: Arc<dyn Fn() -> bool + Send + Sync>) -> Result<Self, Refusal> {
+        Self::opened(path, cancelled, false)
+    }
+
+    fn opened(path: &Path, cancelled: Arc<dyn Fn() -> bool + Send + Sync>, pdf: bool) -> Result<Self, Refusal> {
         use crate::zotero_local::closed::{ClosedError, with_local_file};
-        with_local_file(path, cancelled, DEADLINE, |mut file| {
-            let stamp = share_stamp(&mut file)?;
-            Ok(Self { file, stamp })
+        with_local_file(path, cancelled, DEADLINE, move |mut file| {
+            let stamp = stamp_of(&mut file, pdf)?;
+            Ok(Self { file, stamp, pdf })
         })
         .map_err(|error| match error {
             ClosedError::NotFound => Refusal::Missing,
@@ -666,7 +678,7 @@ impl LocalPdf {
     pub fn copy_to(mut self, out: &mut impl std::io::Write) -> Result<u64, Refusal> {
         self.file.rewind().map_err(|_| Refusal::NotLocal)?;
         let copied = std::io::copy(&mut (&mut self.file).take(self.stamp.bytes), out).map_err(|_| Refusal::NotLocal)?;
-        if copied != self.stamp.bytes || share_stamp(&mut self.file)? != self.stamp {
+        if copied != self.stamp.bytes || stamp_of(&mut self.file, self.pdf)? != self.stamp {
             return Err(Refusal::NotLocal);
         }
         Ok(copied)
@@ -720,7 +732,15 @@ fn stamp(file: &mut std::fs::File) -> Result<(u64, Option<std::time::SystemTime>
 }
 
 fn share_stamp(file: &mut std::fs::File) -> Result<PdfStamp, Refusal> {
-    let metadata = checked_metadata(file)?;
+    stamp_of(file, true)
+}
+
+fn stamp_of(file: &mut std::fs::File, pdf: bool) -> Result<PdfStamp, Refusal> {
+    let metadata = if pdf {
+        checked_metadata(file)?
+    } else {
+        sized_metadata(file)?
+    };
     let identity = crate::zotero_local::closed::unlinked_file_identity(file, &metadata).ok_or(Refusal::NotLocal)?;
     let modified = metadata.modified().map_err(|_| Refusal::NotLocal)?;
     Ok(PdfStamp {
@@ -728,6 +748,19 @@ fn share_stamp(file: &mut std::fs::File) -> Result<PdfStamp, Refusal> {
         bytes: metadata.len(),
         modified,
     })
+}
+
+/// The open file's metadata, within the size bound.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Opened-handle checks run inside the bounded local-file I/O owner."
+)]
+fn sized_metadata(file: &mut std::fs::File) -> Result<std::fs::Metadata, Refusal> {
+    let metadata = file.metadata().map_err(|_| Refusal::NotLocal)?;
+    if metadata.len() > MAX_FILE_BYTES {
+        return Err(Refusal::TooLarge);
+    }
+    Ok(metadata)
 }
 
 /// Verify the open file as a PDF within the size bound.
