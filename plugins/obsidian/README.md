@@ -42,7 +42,8 @@ every note that cites it.
 
 | Feature | What it does |
 | --- | --- |
-| **Cite** | Search by author, title, year, key or DOI. One work or several, with a page, chapter or "see". |
+| **Cite** | Search by author, title, year, key or DOI. One work or several, with a page, chapter or "see". Pandoc keys by default, or another format you pick in Ibis. |
+| **Your library** | Zotero 7 to 10, open or closed, with or without Better BibTeX. BibTeX, BibLaTeX, CSL-JSON or RIS files. Or whatever the Ibis app reads, such as EndNote XML, CSV or a folder of PDFs. |
 | **See** | Citations show as your style prints them, `(Vale, 2024, p. 12)` or `[3]`, in Live Preview and reading view. Hover for the full reference. |
 | **Edit** | Right-click a citation to change its works, pages or wording. |
 | **Style** | Over 10,000 styles in 63 languages, per note or for the whole vault. |
@@ -54,6 +55,36 @@ every note that cites it.
 | **Add** | Paste a DOI, arXiv ID or ISBN your library lacks, and Ibis looks it up and adds it. |
 | **Phone** | Citations and reference lists show on phones and tablets too. |
 | **Scripts** | Templater, QuickAdd and Dataview can search and cite through a small API. |
+
+## Ibis does more than this plugin
+
+The plugin is one doorway into Ibis. The same free app, on the same library,
+also:
+
+- **Cites in any app.** A shortcut opens the Ibis search over whatever you are
+  writing in, and Enter puts the citation there: Google Docs, Pages, Notion,
+  Ulysses, email.
+- **Keeps Word documents live.** Citations and a bibliography that update and
+  restyle, in Zotero's own field format, so Zotero and Ibis can both edit the
+  same document.
+- **Speaks LaTeX, Typst and Quarto.** BibLaTeX and natbib keys for Overleaf,
+  Typst citations, and a Pandoc filter that builds the bibliography.
+- **Reads PDFs with real page numbers.** Find words in a reference's PDF and
+  cite the printed page, or quote the passage with its pages.
+- **Checks your sources.** Flags retracted works and dead links, finds
+  archived copies, and checks every citation in a pasted draft against your
+  library.
+- **Shares what you cite.** Export a document's sources as BibTeX, RIS,
+  CSL-JSON or a reading list, or send a reading pack with the PDFs.
+- **Works with AI apps, on your terms.** Claude, ChatGPT, Codex, Cursor and
+  VS Code can search and cite from your library. They can add a reference,
+  marked as added by AI with Undo, but never change or delete one.
+- **Feels at home on a Mac.** Shortcuts, Spotlight, the Services menu, a menu
+  bar icon and Control Center.
+
+Most of this is in the Mac app today. Native Windows and Linux apps are
+coming, and the `ibis` command already runs on all three. See
+[all features](https://ibiscite.org/features/).
 
 ## What you need
 
