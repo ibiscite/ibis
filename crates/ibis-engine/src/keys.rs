@@ -249,11 +249,11 @@ pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static s
         KeyboardHelp => &["Control+/"],
         WhyFormat | RespondToNotice | DismissNotice | AllowPaste | AllowFileAccess | LocateLibrary | KeepOrder
         | StartOver | Library | Practice | OpenReference | OpenAtPage | RevealInZotero | LookupOnline
-        | EnableOnlineLookup | RetractionCheck | DeadLinkCheck | ArchiveLink | SaveArchiveLink | AddLookupBibtex
-        | AddLookupZotero | UndoLookup | CopyOnlineResult | WordBibliography | WordRefresh | WordRestyle
-        | OpenIbisWindow | ShareReferences | LargerPicker | QuickLookPdf | DeliverBibliography | CitationDetails
-        | SortRelevance | SortYear | SortDateAdded | AddReference | CitedSinceOpening | KeepOpen | ResetPosition
-        | VerifyCitations | ReferenceList => &[],
+        | EnableOnlineLookup | RetractionCheck | FindFreeCopy | DeadLinkCheck | ArchiveLink | SaveArchiveLink
+        | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult | WordBibliography | WordRefresh
+        | WordRestyle | OpenIbisWindow | ShareReferences | LargerPicker | QuickLookPdf | DeliverBibliography
+        | CitationDetails | SortRelevance | SortYear | SortDateAdded | AddReference | CitedSinceOpening | KeepOpen
+        | ResetPosition | VerifyCitations | ReferenceList => &[],
     }
 }
 
@@ -324,6 +324,7 @@ pub const fn label_id(command: PickerActionId) -> &'static str {
         LookupOnline => "picker-online-lookup",
         EnableOnlineLookup => "picker-online-enable-lookup",
         RetractionCheck => "picker-online-retraction",
+        FindFreeCopy => "picker-online-free-copy",
         DeadLinkCheck => "picker-online-dead-link",
         ArchiveLink => "picker-online-archive",
         SaveArchiveLink => "picker-online-save",

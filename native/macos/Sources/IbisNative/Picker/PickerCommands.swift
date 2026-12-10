@@ -32,7 +32,7 @@ extension PickerStore {
         case .referenceList: settled && !isChangingFormat && !choosingForHome
         case .addReference: settled && !inPalette
         case .chooseLibrary, .locateLibrary: !choosingLibrary
-        case .lookupOnline, .enableOnlineLookup, .retractionCheck, .deadLinkCheck, .archiveLink, .saveArchiveLink,
+        case .lookupOnline, .enableOnlineLookup, .retractionCheck, .findFreeCopy, .deadLinkCheck, .archiveLink, .saveArchiveLink,
              .addLookupBibtex, .addLookupZotero, .undoLookup, .copyOnlineResult: settled
         default: true
         }
@@ -121,7 +121,7 @@ extension PickerStore {
         case .keyboardHelp: keyboardHelpOpen.toggle()
         case .largerPicker: panel?.toggleLargerPicker()
         case .practice: startPractice()
-        case .lookupOnline, .enableOnlineLookup, .retractionCheck, .deadLinkCheck, .archiveLink, .saveArchiveLink,
+        case .lookupOnline, .enableOnlineLookup, .retractionCheck, .findFreeCopy, .deadLinkCheck, .archiveLink, .saveArchiveLink,
              .addLookupBibtex, .addLookupZotero, .undoLookup:
             send(.online(command: command))
         case .copyOnlineResult:

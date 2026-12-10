@@ -640,7 +640,8 @@ settings-online-actions-help = Send an identifier, link, or search phrase when y
 settings-online-actions-words = privacy internet network PubMed Crossref OpenAlex Wayback retraction lookup check links archive
 settings-online-services = Online services
 settings-online-services-line = Nothing is sent to a service until you switch it on.
-settings-online-services-words = privacy internet network services Crossref DataCite PubMed arXiv Open Library OpenAlex Wayback archive Unpaywall ORCID email open access
+settings-online-services-help = Nothing is sent to a service until you switch it on. With Online actions on, a link to software or media is looked up where it lives: PyPI, npm, CRAN, GitHub, Zenodo, YouTube, Vimeo, Spotify or Apple Podcasts.
+settings-online-services-words = privacy internet network services Crossref DataCite PubMed arXiv Open Library OpenAlex Wayback archive Unpaywall ORCID email open access software PyPI npm CRAN GitHub Zenodo YouTube Vimeo Spotify podcast
 settings-online-service-crossref = Crossref and DataCite
 settings-online-service-crossref-line = Sends a DOI or a title and year to doi.org, Crossref and DataCite to look up, check, or check for retractions.
 settings-online-service-pubmed = PubMed
@@ -2334,6 +2335,7 @@ home-share = Share
 home-choose-document = Choose Document…
 home-drop-document = Drop a Word, OpenDocument, Markdown, LaTeX or Quarto file here.
 home-check-document = Check Document
+home-check-library = Check Library
 home-finish-document = Finish Document…
 home-export-references = Export References
 home-export-bibtex = Export BibTeX…
@@ -2390,6 +2392,19 @@ home-loading-library = Reading the library…
 home-reading-history = Reading recent citations…
 home-checking = Checking citations…
 home-checking-online = Checking links and DOIs online…
+home-checking-identifiers = Checking DOIs and ISBNs…
+home-checking-names = Asking ORCID for fuller names…
+home-checking-free-copies = Looking for free copies…
+home-free-copy = A free copy of “{ $title }”
+home-library-checked = { $changes ->
+    [0] No changes to suggest
+    [one] 1 change to review
+   *[other] { $changes } changes to review
+}, { $findings ->
+    [0] nothing else found.
+    [one] 1 other finding.
+   *[other] { $findings } other findings.
+}
 home-exporting = Exporting references…
 home-finishing = Making a static copy…
 home-copying = Preparing the citation…
@@ -2637,6 +2652,7 @@ picker-flag-open-notice = Open Notice
 picker-flag-open-doi = Open DOI
 picker-flag-open-archive = Open Archived Copy
 picker-online-retraction = Check for Retraction or Correction
+picker-online-free-copy = Find Free Copy
 picker-online-dead-link = Check Link
 picker-online-archive = Find Wayback Snapshot
 picker-online-save = Request a Public Wayback Snapshot

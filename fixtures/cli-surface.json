@@ -2838,6 +2838,38 @@
                   "MANUSCRIPT"
                 ]
               },
+              "dois": {
+                "action": "SetTrue",
+                "allowHyphenValues": false,
+                "allowNegativeNumbers": false,
+                "arity": {
+                  "max": 0,
+                  "min": 0
+                },
+                "conflicts": [],
+                "default": [
+                  "false"
+                ],
+                "delimiter": null,
+                "exclusive": false,
+                "global": false,
+                "help": "Tidy DOIs, and add ones Crossref finds by exact title and year (online)",
+                "hidden": false,
+                "ignoreCase": false,
+                "index": null,
+                "last": false,
+                "long": "dois",
+                "longAliases": [],
+                "possibleValues": {},
+                "requireEquals": false,
+                "required": false,
+                "short": null,
+                "shortAliases": [],
+                "spelling": "--dois",
+                "terminator": null,
+                "trailingVarArg": false,
+                "valueNames": []
+              },
               "file": {
                 "action": "Append",
                 "allowHyphenValues": false,
@@ -2989,6 +3021,38 @@
                 "valueNames": [
                   "PATTERN"
                 ]
+              },
+              "names": {
+                "action": "SetTrue",
+                "allowHyphenValues": false,
+                "allowNegativeNumbers": false,
+                "arity": {
+                  "max": 0,
+                  "min": 0
+                },
+                "conflicts": [],
+                "default": [
+                  "false"
+                ],
+                "delimiter": null,
+                "exclusive": false,
+                "global": false,
+                "help": "Write authors' full given names where ORCID has them (online)",
+                "hidden": false,
+                "ignoreCase": false,
+                "index": null,
+                "last": false,
+                "long": "names",
+                "longAliases": [],
+                "possibleValues": {},
+                "requireEquals": false,
+                "required": false,
+                "short": null,
+                "shortAliases": [],
+                "spelling": "--names",
+                "terminator": null,
+                "trailingVarArg": false,
+                "valueNames": []
               },
               "protect-capitals": {
                 "action": "SetTrue",

@@ -367,7 +367,7 @@ final class HomeStore: ObservableObject {
     /// Tidies the `.bib` library: journal names and protected capitals, shown first.
     func tidyLibrary() {
         guard let path = bibFile?.path else { return }
-        preview { .fix(apply: $0, capitals: true, documents: nil, journals: true, keys: nil, path: path, sort: nil) }
+        preview { .fix(apply: $0, capitals: true, documents: nil, journals: true, keys: nil, path: path, set: nil, sort: nil) }
     }
 
     /// Asks the engine what `request` would change, and opens Review Changes.
@@ -806,7 +806,7 @@ extension BibRequest {
     var path: String {
         switch self {
         case let .check(path), let .undo(path, _): path
-        case let .fix(_, _, _, _, _, path, _): path
+        case let .fix(_, _, _, _, _, path, _, _): path
         case let .replace(_, _, _, path, _): path
         case let .merge(_, _, path): path
         case let .extract(_, _, path, _): path

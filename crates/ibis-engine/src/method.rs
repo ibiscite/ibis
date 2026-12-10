@@ -442,7 +442,7 @@ rows! {
             reply: Reply::OpenAccess,
             needs: Nothing,
             network: OptIn,
-            palette: [],
+            palette: [Query, Reference],
             facts: [],
         }
         /// Check every DOI and ISBN of a library or .bib file and suggest fixes, without writing them.
