@@ -442,7 +442,7 @@
         {
           "outcome": "Review, edit, copy or export the references cited since opening as a styled bibliography.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Home/HomeViews.swift"},
-          "windows": {"state": "open", "note": "Cited lists references by app and document, copies individual citations in the originating app's format, and previews the bibliography for All History or Since Opening. Bibliography editing, copying and export remain open."},
+          "windows": {"state": "open", "note": "Cited lists references by app and document, copies individual citations in the originating app's format, previews the bibliography for All History or Since Opening, and exports each Cited group's references as BibTeX or CSL-JSON. Styled bibliography editing, copying and export remain open."},
           "linux": {"state": "open"}
         },
         {

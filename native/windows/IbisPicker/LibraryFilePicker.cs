@@ -6,20 +6,40 @@ namespace IbisPicker;
 internal static class LibraryFilePicker
 {
     private const int Cancelled = unchecked((int)0x800704C7);
-    private const uint ForceFileSystem = 0x40, DontAddToRecent = 0x02000000;
+    private const uint OverwritePrompt = 0x2, ForceFileSystem = 0x40, NoTestFileCreate = 0x10000,
+        DontAddToRecent = 0x02000000;
     private const uint FileSystemPath = 0x80058000;
 
+    private sealed record NewFile(string Title, string Name, string Format);
+
+    internal static string? SaveNew(Window owner, string extension, string title, string filename, string format) =>
+        Pick(owner, [extension], null, true, null, new NewFile(title, filename, format));
+
+    internal static string? Pick(Window owner, string[] extensions, string? missing, bool save = false, string? button = null) =>
+        Pick(owner, extensions, missing, save, button, null);
+
     // The Common Item Dialog lets recovery start at an arbitrary folder on Windows App SDK 1.8.
-    internal static string? Pick(Window owner, string[] extensions, string? missing, bool save = false, string? button = null)
+    private static string? Pick(Window owner, string[] extensions, string? missing, bool save, string? button, NewFile? newFile)
     {
         var dialog = save ? (IFileDialog)new FileSaveDialog() : (IFileDialog)new FileOpenDialog();
         try
         {
             dialog.GetOptions(out uint options);
-            dialog.SetOptions(options | ForceFileSystem | DontAddToRecent);
-            dialog.SetOkButtonLabel(button ?? SettingsDeclaration.Text("openLibrary"));
+            options |= ForceFileSystem | DontAddToRecent;
+            if (newFile is not null)
+            {
+                // The engine creates the file and reports an existing destination.
+                options = (options | NoTestFileCreate) & ~OverwritePrompt;
+                dialog.SetTitle(newFile.Title);
+                dialog.SetFileName(newFile.Name);
+            }
+            else
+                dialog.SetOkButtonLabel(button ?? SettingsDeclaration.Text("openLibrary"));
+            dialog.SetOptions(options);
             string[] patterns = extensions.Select(extension => $"*.{extension}").ToArray();
-            dialog.SetFileTypes(1, [new FileType(string.Join(", ", patterns), string.Join(";", patterns))]);
+            string patternLabel = string.Join(", ", patterns);
+            dialog.SetFileTypes(1, [new FileType(newFile is null ? patternLabel : $"{newFile.Format} ({patternLabel})",
+                string.Join(";", patterns))]);
             if (save)
                 dialog.SetDefaultExtension(extensions[0]);
 
