@@ -34,3 +34,11 @@ Work in [GUIDE.md](GUIDE.md). Numbers link to the original scope and evidence.
 - [ ] Complete reference exports, evidence briefs, quotations and portable packs. Reassess the remote library workflow separately from development. [#667](https://github.com/ibiscite/ibis/issues/667) [#1517](https://github.com/ibiscite/ibis/issues/1517) [#1385](https://github.com/ibiscite/ibis/issues/1385) [#1953](https://github.com/ibiscite/ibis/issues/1953) [#1542](https://github.com/ibiscite/ibis/issues/1542)
 - [ ] Qualify VoiceOver, NVDA, Orca and text input across all lanes. Consolidate design tokens, review fixtures and generated branding. [#49](https://github.com/ibiscite/ibis/issues/49) [#1367](https://github.com/ibiscite/ibis/issues/1367) [#1593](https://github.com/ibiscite/ibis/issues/1593) [#2359](https://github.com/ibiscite/ibis/issues/2359) [#2399](https://github.com/ibiscite/ibis/issues/2399) [#2395](https://github.com/ibiscite/ibis/issues/2395)
 - [ ] Keep the setup and troubleshooting site current and update official CSL styles and locales by hand. [#51](https://github.com/ibiscite/ibis/issues/51) [#19](https://github.com/ibiscite/ibis/issues/19)
+
+## Pending
+
+- [ ] Zotero: a Highlights list in each reference's menu in the Mac picker, using the engine's `highlights` method.
+- [ ] Zotero: cite what is selected in Zotero's window, through Better BibTeX's `item.citationkey("selected")`, as an engine method, CLI command and AI-app tool.
+- [ ] Zotero: make a Zotero collection from a manuscript's citations with Zotero 10's write API, additive only, with a before and after diff and Undo.
+- [ ] Zotero: a Wikipedia `{{cite Q}}` citation from a Wikidata QID in a reference's Extra field.
+- [ ] Zotero 10, on a real library: closed reads with the separate full-text database, the PDF chosen when an item has several, EPUB and snapshot open links, base-folder links while Zotero is closed, and recently read ranking after opening a PDF.
