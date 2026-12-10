@@ -219,7 +219,7 @@ fn describe(
                 provider.is_some_and(|provider| provider.kind == *kind),
                 own,
                 *kind != Kind::Page,
-                json_title(node).is_some(),
+                json_title(node, None).is_some(),
             )
         });
     let (node, schema_kind) = described.unwrap_or((&Value::Null, Kind::Page));
@@ -237,8 +237,9 @@ fn describe(
     } else {
         meta_kind(meta(&["og:type", "dc.type", "dcterms.type"]), html)
     };
+    let page_title = meta(&["og:title", "twitter:title"]).or_else(|| clean(&html.title));
     let title = meta(&["citation_title"])
-        .or_else(|| json_title(node))
+        .or_else(|| json_title(node, page_title))
         .or_else(|| meta(&["dc.title", "dcterms.title"]))
         .or_else(|| text_field(&embed["title"]))
         .or_else(|| meta(&["og:title", "twitter:title"]))
@@ -263,6 +264,8 @@ fn describe(
         .or_else(|| meta(&["og:site_name", "application-name"]))
         .or_else(|| text_field(&embed["provider_name"]))
         .or(publisher);
+    // A site named only by its publisher shows that name once.
+    let publisher = publisher.filter(|publisher| site != Some(*publisher));
     for (field, value) in [
         ("container-title", site),
         ("publisher", publisher),
@@ -406,8 +409,16 @@ fn items(value: &Value) -> impl Iterator<Item = &Value> {
         .iter()
 }
 
-fn json_title(value: &Value) -> Option<&str> {
-    text_field(&value["headline"]).or_else(|| text_field(&value["name"]))
+/// A schema.org headline, else its name. Some sites, Wikipedia among them, put
+/// a description in `headline`; then the name the page's own title holds wins.
+fn json_title<'a>(value: &'a Value, page_title: Option<&str>) -> Option<&'a str> {
+    let headline = text_field(&value["headline"]);
+    let name = text_field(&value["name"]);
+    let in_page = |text: &str| page_title.is_some_and(|page| page.contains(text));
+    match (headline, name) {
+        (Some(headline), Some(name)) if !in_page(headline) && in_page(name) => Some(name),
+        _ => headline.or(name),
+    }
 }
 
 fn schema_name(value: &Value) -> Option<Value> {

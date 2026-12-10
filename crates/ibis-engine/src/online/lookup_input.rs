@@ -83,6 +83,9 @@ pub(super) fn record(
     if let Some(source) = software::parse(text) {
         return software::record(engine, source, cancel).map(|record| (record, None));
     }
+    if let Some(digits) = providers::openalex_id(text) {
+        return providers::openalex_by_id(&engine.online_http(cancel)?, digits);
+    }
     if let Some(identifier) = parse_lookup(text) {
         return identified(engine, identifier, cancel).map(|record| (record, None));
     }

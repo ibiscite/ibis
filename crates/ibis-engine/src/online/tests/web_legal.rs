@@ -28,6 +28,13 @@ pub(super) fn reply(path: &str, target: &str) -> Option<(&'static str, &'static 
             <template><meta name=citation_title content=Template></template>
             <title>Hills &amp; valleys &#x3b4;</title><meta name=DC.Creator content='Atlas and Map Council'>"#,
         ),
+        // Shaped like a Wikipedia article: `headline` holds a description.
+        "/wiki/Lantern" => html(
+            r#"<title>Lantern - Invented Wiki</title><meta property=og:title content='Lantern - Invented Wiki'>
+            <script type=application/ld+json>{"@type":"Article","name":"Lantern",
+            "headline":"enclosed lighting device","author":{"@type":"Organization","name":"Invented wiki editors"},
+            "publisher":{"@type":"Organization","name":"Invented Wiki Foundation"}}</script>"#,
+        ),
         "/blog" => html(
             r#"<meta name=DC.Title content='An invented field note'>
             <meta name=DC.Type content=BlogPost><meta property=og:site_name content='Mapmakers at Work'>"#,
@@ -120,6 +127,14 @@ fn a_web_lookup_reads_metadata_and_contacts_only_the_pasted_page() {
             .unwrap()
             .contains("Atlas and Map Council. (n.d.).")
     );
+    let wiki = dispatch(
+        &engine,
+        Method::Lookup,
+        json!({"identifier":"https://atlas.example/wiki/Lantern"}),
+    );
+    assert_eq!(wiki["record"]["title"], "Lantern");
+    assert_eq!(wiki["record"]["container-title"], "Invented Wiki Foundation");
+    assert!(wiki["record"].get("publisher").is_none(), "{wiki}");
     for (path, kind, container) in [
         ("blog", "post-weblog", "Mapmakers at Work"),
         ("forum", "post", "Invented Mapping Forum"),
@@ -149,7 +164,15 @@ fn a_web_lookup_reads_metadata_and_contacts_only_the_pasted_page() {
             .iter()
             .map(|req| req.line.split_whitespace().nth(1).unwrap())
             .collect::<Vec<_>>(),
-        ["/news", "/news", "/web", "/blog", "/forum", "/redirect"]
+        [
+            "/news",
+            "/news",
+            "/web",
+            "/wiki/Lantern",
+            "/blog",
+            "/forum",
+            "/redirect"
+        ]
     );
     assert!(requests.iter().all(|req| {
         ["cookie:", "referer:"]

@@ -2835,6 +2835,8 @@ fn run_method<R: BufRead>(
             let target = if let Some(value) = args.get_one::<String>("item") {
                 json!({"scope":"one", "value":value})
             } else if let Some(document) = args.get_one::<PathBuf>("document") {
+                // The engine reads only absolute paths; this one is the shell's.
+                let document = std::path::absolute(document).map_err(|_| EngineError::new(ErrorCode::BadInput))?;
                 json!({"scope":"manuscript", "document":document})
             } else {
                 json!({"scope":"library"})

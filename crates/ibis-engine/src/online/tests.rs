@@ -165,6 +165,11 @@ fn serve(mut socket: TcpStream) -> Request {
             "",
             r#"{"ISBN:9780000000422":{"title":"Invented Lantern Atlas","authors":[{"name":"Rui Fen"}],"publishers":[{"name":"Invented Press"}],"publish_date":"2025"}}"#,
         ),
+        "/works/W42" => (
+            "200 OK",
+            "",
+            r#"{"id":"https://openalex.org/W42","title":"Invented open lanterns","type":"article","publication_date":"2026-04-02","primary_location":{"source":{"display_name":"Invented Lights","type":"journal"}},"authorships":[{"author":{"display_name":"Bo Vale"}}]}"#,
+        ),
         "/works" if target.contains("search=") => (
             "200 OK",
             "",
@@ -176,7 +181,8 @@ fn serve(mut socket: TcpStream) -> Request {
             r#"{"message":{"items":[{"type":"book-chapter","title":["Invented first chapter"],"ISBN":["9780000000422"]},{"type":"monograph","title":["Invented Lantern Atlas"],"ISBN":["9780000000422"],"author":[{"family":"Fen"}],"issued":{"date-parts":[[2025]]}}]}}"#,
         ),
         "/lit/ctxp/v1/pubmed/" if target.contains("id=7654321") => ("503 Unavailable", "", ""),
-        "/lit/ctxp/v1/pubmed/" if headers.contains("accept: application/json") => (
+        // Like NCBI: a bare `application/json` is refused, a wildcard is served.
+        "/lit/ctxp/v1/pubmed/" if headers.contains("accept: application/json, */*") => (
             "200 OK",
             "",
             r#"{"type":"article-journal","title":"Invented lantern use","PMID":"1234567"}"#,
@@ -185,7 +191,7 @@ fn serve(mut socket: TcpStream) -> Request {
         "/entrez/eutils/esummary.fcgi" => (
             "200 OK",
             "",
-            r#"{"result":{"uids":["7654321"],"7654321":{"uid":"7654321","title":"Invented beacon study","pubdate":"2025 Jan 2","fulljournalname":"Invented Signals","authors":[{"name":"Vale A","authtype":"Author"}]}}}"#,
+            r#"{"result":{"uids":["7654321"],"7654321":{"uid":"7654321","title":"Invented beacon study","pubdate":"2025 Jan 2","fulljournalname":"Invented Signals","authors":[{"name":"Vale A","authtype":"Author"},{"name":"de Fen WF Jr","authtype":"Author"}]}}}"#,
         ),
         "/works/10.5555/lanterns" => (
             "200 OK",
@@ -669,6 +675,25 @@ fn a_publisher_link_and_title_send_only_the_doi_or_submitted_text() {
 }
 
 #[test]
+fn an_openalex_work_id_or_link_looks_up_that_work_not_a_search() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    for identifier in ["W42", "https://openalex.org/W42"] {
+        let found = dispatch(&engine, Method::Lookup, json!({ "identifier": identifier }));
+        assert_eq!(found["record"]["title"], "Invented open lanterns");
+        assert_eq!(found["record"]["id"], "https://openalex.org/W42");
+    }
+    let requests = server.requests.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert!(
+        requests
+            .iter()
+            .all(|request| request.line.starts_with("GET /works/W42?select="))
+    );
+}
+
+#[test]
 fn a_changed_bibtex_preview_requires_confirmation_again_and_undo_checks_its_bytes() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
@@ -979,6 +1004,10 @@ fn a_pubmed_exporter_failure_can_use_the_same_pmid_with_ncbi_summary() {
     let found = dispatch(&engine, Method::Lookup, json!({"identifier":"pmid:7654321"}));
     assert!(found["citation"].as_str().unwrap().contains("Invented beacon study"));
     assert_eq!(found["record"]["issued"]["date-parts"], json!([[2025, 1, 2]]));
+    assert_eq!(
+        found["record"]["author"],
+        json!([{"family":"Vale","given":"A"},{"family":"de Fen","given":"WF","suffix":"Jr"}])
+    );
     let requests = server.requests.lock().unwrap();
     assert_eq!(requests.len(), 2);
     assert_eq!(
@@ -1063,7 +1092,9 @@ fn identifier_and_name_reviews_suggest_changes_without_writing_them() {
     let path = folder.path().join("invented.bib");
     let bib = "@article{fen2025, title={The invented lantern trial}, author={Fen, R.}, year={2025}, doi={doi:10.5555/lanterns}, isbn={9780000000423}}\n\
         @article{vale2025, title={Invented beacon study}, author={Vale, Ada}, year={2025}}\n\
-        @article{gone2024, title={Gone}, year={2024}, doi={10.5555/gone}}\n";
+        @article{gone2024, title={Gone}, year={2024}, doi={10.5555/gone}}\n\
+        @article{caps2025, title={Capitals}, year={2025}, doi={10.5555/LANTERNS}}\n\
+        @article{link2025, title={Linked}, year={2025}, doi={https://doi.org/10.5555/LANTERNS.}}\n";
     std::fs::write(&path, bib).unwrap();
     let target = json!({"target":{"scope":"bib","path":path}});
 
@@ -1094,6 +1125,20 @@ fn identifier_and_name_reviews_suggest_changes_without_writing_them() {
         tidied["entry"]["fields"][0],
         json!({"field":"DOI","before":"doi:10.5555/lanterns","after":"10.5555/lanterns"})
     );
+    // Capitals alone are no change; a tidied DOI keeps the publisher's capitals.
+    let suggested: Vec<_> = review["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|change| {
+            (
+                change["entry"]["key"].as_str().unwrap(),
+                change["fields"]["DOI"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert!(!suggested.iter().any(|(key, _)| *key == "caps2025"), "{suggested:?}");
+    assert!(suggested.contains(&("link2025", "10.5555/LANTERNS")), "{suggested:?}");
     assert_eq!(review["not_checked"], 0);
     assert!(
         review["diff"]
@@ -1104,6 +1149,9 @@ fn identifier_and_name_reviews_suggest_changes_without_writing_them() {
 
     let names = dispatch(&engine, Method::SuggestNames, target);
     assert_eq!(names["changes"][0]["fields"]["author"][0]["given"], "Rui Lan");
+    // The review shows names as a person reads them, not as JSON.
+    assert_eq!(names["changes"][0]["entry"]["fields"][0]["after"], "Fen, Rui Lan");
+    assert!(names["diff"].as_str().unwrap().contains("+  author: Fen, Rui Lan\n"));
     assert_eq!(std::fs::read_to_string(&path).unwrap(), bib);
 
     let free = dispatch(
