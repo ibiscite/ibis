@@ -1198,9 +1198,19 @@ struct HomeJobRequest: Codable, Hashable, Sendable {
 struct HomeJobState: Codable, Hashable, Sendable {
     let cancellable: Bool
     let id: UInt64
+    let openedDocument: HomeDocument?
     let result: HomeResult?
     let running: Bool
     let status: String
+
+    enum CodingKeys: String, CodingKey {
+        case cancellable = "cancellable"
+        case id = "id"
+        case openedDocument = "opened_document"
+        case result = "result"
+        case running = "running"
+        case status = "status"
+    }
 }
 
 struct HomeModel: Codable, Hashable, Sendable {
@@ -1568,6 +1578,7 @@ struct HomeWords: Codable, Hashable, Sendable {
 
 enum HomeWork: Codable, Hashable, Sendable {
     case chooseDocument(path: String)
+    case openDocument(path: String)
     case checkDocument(path: String)
     case checkDocumentLocal(path: String)
     case exportDocument(destination: String, format: HomeExportFormat, path: String)
@@ -1607,6 +1618,7 @@ enum HomeWork: Codable, Hashable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .action) {
         case "choose-document": self = .chooseDocument(path: try container.decode(String.self, forKey: .path))
+        case "open-document": self = .openDocument(path: try container.decode(String.self, forKey: .path))
         case "check-document": self = .checkDocument(path: try container.decode(String.self, forKey: .path))
         case "check-document-local": self = .checkDocumentLocal(path: try container.decode(String.self, forKey: .path))
         case "export-document": self = .exportDocument(destination: try container.decode(String.self, forKey: .destination), format: try container.decode(HomeExportFormat.self, forKey: .format), path: try container.decode(String.self, forKey: .path))
@@ -1631,6 +1643,9 @@ enum HomeWork: Codable, Hashable, Sendable {
         switch self {
         case let .chooseDocument(path):
             try container.encode("choose-document", forKey: .action)
+            try container.encode(path, forKey: .path)
+        case let .openDocument(path):
+            try container.encode("open-document", forKey: .action)
             try container.encode(path, forKey: .path)
         case let .checkDocument(path):
             try container.encode("check-document", forKey: .action)

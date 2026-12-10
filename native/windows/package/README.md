@@ -41,3 +41,23 @@ run the packager with the version you intend to submit.
 ```
 
 The package is written to `store/Ibis-Windows.msix`.
+
+## Check an MSIX upgrade candidate
+
+Compare the previous and candidate packages before the Windows 11 install
+test. This reads the manifests from the finished packages and requires the
+same identity and an increasing package version. Use `-Output` to build into
+scratch paths. For successive Nightlies with the same base release version:
+
+```powershell
+./scripts/build-msix.ps1 -Package target/previous.zip -Version 0.4.1-nightly.20261231235959 -Product 'Ibis Nightly' -Output target/previous.msix
+./scripts/build-msix.ps1 -Package target/candidate.zip -Version 0.4.1-nightly.20270101000000 -Product 'Ibis Nightly' -Output target/candidate.msix
+python native/windows/package/package.py verify-msix-upgrade target/previous.msix target/candidate.msix
+```
+
+The Nightly MSIX has its own identity. Its manifest version orders releases by
+UTC timestamp. The app still reports the version of its bundled engine.
+Finish qualification on a disposable Windows 11 account with two signed
+candidates. Choose the sample library in the first install, upgrade in place,
+then launch the candidate from Start and confirm it kept the library and can
+deliver the same citation.
