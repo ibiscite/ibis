@@ -3,7 +3,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Media;
 using System.Runtime.InteropServices;
 using Windows.ApplicationModel.DataTransfer;
@@ -17,11 +16,6 @@ namespace IbisPicker;
 public sealed partial class IbisWindow : Window
 {
     private readonly CancellationTokenSource closing = new();
-    private readonly CollectionViewSource citedGroups = new()
-    {
-        IsSourceGrouped = true,
-        ItemsPath = new PropertyPath(nameof(CitedGroup.References)),
-    };
     private PickerEngine? engine;
     private HomeModel? model;
     private HomeDocument? document;
@@ -117,11 +111,10 @@ public sealed partial class IbisWindow : Window
             ? new HomeWorkCitedSinceOpening() : new HomeWorkCited();
         if (await JobAsync(client, work) is HomeResultCited cited && model is not null)
         {
-            string copyLabel = model.Words.Recopy;
-            citedGroups.Source = cited.Groups.Select(group => new CitedGroup(group.Title, group.References
-                .Select(reference => new CitedReference(reference.Title, reference.Item, group.App, copyLabel))
-                .ToArray())).ToArray();
-            CitedList.ItemsSource = citedGroups.View;
+            var words = model.Words;
+            CitedList.ItemsSource = cited.Groups.Select(group => new CitedGroup(group.Title, group.References
+                .Select(reference => new CitedReference(reference.Title, reference.Item, group.App, words.Recopy))
+                .ToArray(), words)).ToArray();
             CitedMessage.Text = cited.Message;
             CitedMessage.Visibility = cited.Groups.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             var items = cited.Groups.SelectMany(group => group.References).Select(reference => reference.Item).Distinct().ToArray();
@@ -236,13 +229,46 @@ public sealed partial class IbisWindow : Window
                     data.SetRtf(rtf);
                 Clipboard.SetContent(data);
                 Clipboard.Flush();
-                CitedCopyStatus.Text = copied.Message;
+                CitedStatus.Text = copied.Message;
             }
             catch (COMException)
             {
                 ShowProblem(SettingsDeclaration.Text("requestFailed"));
             }
         });
+    }
+
+    private void CitedExportBibtexClicked(object sender, RoutedEventArgs args) =>
+        QueueCitedExport(sender, HomeExportFormat.Bibtex, "bib");
+
+    private void CitedExportCslJsonClicked(object sender, RoutedEventArgs args) =>
+        QueueCitedExport(sender, HomeExportFormat.CslJson, "json");
+
+    private void QueueCitedExport(object sender, HomeExportFormat format, string extension)
+    {
+        if (sender is MenuFlyoutItem { CommandParameter: ItemRef[] { Length: > 0 } items, Text: var label })
+            DispatcherQueue.TryEnqueue(async () => await ExportCitedAsync(items, format, extension, label));
+    }
+
+    private async Task ExportCitedAsync(ItemRef[] items, HomeExportFormat format, string extension, string label)
+    {
+        if (model is not { Words: var words } || busy || closing.IsCancellationRequested)
+            return;
+        try
+        {
+            if (LibraryFilePicker.SaveNew(this, extension, words.ExportReferences, words.ReferencesFilename, label) is { } path)
+            {
+                await RunAsync(async client =>
+                {
+                    if (await JobAsync(client, new HomeWorkExportReferences(path, format, items)) is HomeResultReport exported)
+                        CitedStatus.Text = exported.Report.Message;
+                });
+            }
+        }
+        catch (COMException)
+        {
+            ShowProblem(SettingsDeclaration.Text("requestFailed"));
+        }
     }
 
     private async Task ChooseDocumentAsync()
@@ -331,7 +357,7 @@ public sealed partial class IbisWindow : Window
             return;
         busy = true;
         JobStatus.Text = "";
-        CitedCopyStatus.Text = "";
+        CitedStatus.Text = "";
         Problem.IsOpen = false;
         RefreshControls();
         try
@@ -447,6 +473,9 @@ public sealed partial class IbisWindow : Window
     }
 }
 
-public sealed record CitedGroup(string Title, CitedReference[] References);
+public sealed record CitedGroup(string Title, CitedReference[] References, HomeWords Words)
+{
+    public ItemRef[] Items { get; } = References.Select(reference => reference.Item).ToArray();
+}
 
 public sealed record CitedReference(string Title, ItemRef Item, string? App, string CopyLabel);

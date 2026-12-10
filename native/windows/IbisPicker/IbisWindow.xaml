@@ -42,7 +42,7 @@
                         <ComboBoxItem x:Name="CitedSinceOpening" />
                     </ComboBox>
                     <Button x:Name="CitedRefresh" Grid.Column="1" VerticalAlignment="Bottom" Click="CitedRefreshClicked" />
-                    <TextBlock x:Name="CitedCopyStatus" Grid.Column="2" VerticalAlignment="Bottom" Margin="4,0,0,6"
+                    <TextBlock x:Name="CitedStatus" Grid.Column="2" VerticalAlignment="Bottom" Margin="4,0,0,6"
                                TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </Grid>
@@ -112,62 +112,74 @@
                 </ListView.ItemTemplate>
             </ListView>
             <Grid x:Name="CitedContent" Grid.Row="2" Visibility="Collapsed">
-                <ListView x:Name="CitedList" SelectionMode="None" VerticalAlignment="Top">
-                    <ListView.Header>
-                        <StackPanel Margin="0,0,0,8" Spacing="8">
-                            <StackPanel x:Name="LibraryReport" Spacing="8" Visibility="Collapsed">
-                                <TextBlock x:Name="LibraryReportMessage" Style="{ThemeResource BodyStrongTextBlockStyle}"
-                                           TextWrapping="Wrap" IsTextSelectionEnabled="True"
-                                           AutomationProperties.LiveSetting="Polite" />
-                                <StackPanel x:Name="LibraryFindings" Spacing="4" />
-                                <TextBlock x:Name="LibraryReportNote" TextWrapping="Wrap" IsTextSelectionEnabled="True"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <Expander x:Name="LibraryChanges" HorizontalAlignment="Stretch"
-                                          HorizontalContentAlignment="Stretch" Visibility="Collapsed">
-                                    <StackPanel x:Name="LibraryChangeRows" Spacing="4" />
-                                </Expander>
-                            </StackPanel>
-                            <TextBlock x:Name="CitedMessage" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled" TabFocusNavigation="Local">
+                    <StackPanel Spacing="8">
+                        <StackPanel x:Name="LibraryReport" Spacing="8" Visibility="Collapsed">
+                            <TextBlock x:Name="LibraryReportMessage" Style="{ThemeResource BodyStrongTextBlockStyle}"
+                                       TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                                       AutomationProperties.LiveSetting="Polite" />
+                            <StackPanel x:Name="LibraryFindings" Spacing="4" />
+                            <TextBlock x:Name="LibraryReportNote" TextWrapping="Wrap" IsTextSelectionEnabled="True"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <Expander x:Name="LibraryChanges" HorizontalAlignment="Stretch"
+                                      HorizontalContentAlignment="Stretch" Visibility="Collapsed">
+                                <StackPanel x:Name="LibraryChangeRows" Spacing="4" />
+                            </Expander>
                         </StackPanel>
-                    </ListView.Header>
-                    <ListView.GroupStyle>
-                        <GroupStyle>
-                            <GroupStyle.HeaderTemplate>
+                        <TextBlock x:Name="CitedMessage" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <ItemsRepeater x:Name="CitedList" Margin="12,0" TabFocusNavigation="Local">
+                            <ItemsRepeater.ItemTemplate>
                                 <DataTemplate x:DataType="local:CitedGroup">
-                                    <TextBlock Text="{x:Bind Title}" Style="{ThemeResource BodyStrongTextBlockStyle}"
-                                               TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" />
+                                    <StackPanel Margin="0,0,0,8">
+                                        <Grid ColumnSpacing="12" Padding="0,4,0,8"
+                                              BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{x:Bind Title}" Style="{ThemeResource BodyStrongTextBlockStyle}"
+                                                       TextWrapping="Wrap" VerticalAlignment="Center"
+                                                       AutomationProperties.HeadingLevel="Level2" />
+                                            <DropDownButton Grid.Column="1" Content="{x:Bind Words.ExportReferences}"
+                                                            AutomationProperties.HelpText="{x:Bind Title}">
+                                                <DropDownButton.Flyout>
+                                                    <MenuFlyout>
+                                                        <MenuFlyoutItem Text="{x:Bind Words.ExportBibtex}" CommandParameter="{x:Bind Items}"
+                                                                        Click="CitedExportBibtexClicked" />
+                                                        <MenuFlyoutItem Text="{x:Bind Words.ExportCslJson}" CommandParameter="{x:Bind Items}"
+                                                                        Click="CitedExportCslJsonClicked" />
+                                                    </MenuFlyout>
+                                                </DropDownButton.Flyout>
+                                            </DropDownButton>
+                                        </Grid>
+                                        <ItemsControl ItemsSource="{x:Bind References}" TabFocusNavigation="Local">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="local:CitedReference">
+                                                    <Grid ColumnSpacing="12" Padding="0,4">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Text="{x:Bind Title}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                                                                   VerticalAlignment="Center" />
+                                                        <Button Grid.Column="1" Content="{x:Bind CopyLabel}" VerticalAlignment="Center"
+                                                                AutomationProperties.HelpText="{x:Bind Title}" Click="CitedCopyClicked" />
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
                                 </DataTemplate>
-                            </GroupStyle.HeaderTemplate>
-                        </GroupStyle>
-                    </ListView.GroupStyle>
-                    <ListView.ItemContainerStyle>
-                        <Style TargetType="ListViewItem">
-                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                        </Style>
-                    </ListView.ItemContainerStyle>
-                    <ListView.ItemTemplate>
-                        <DataTemplate x:DataType="local:CitedReference">
-                            <Grid ColumnSpacing="12" Padding="0,4">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="{x:Bind Title}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
-                                           VerticalAlignment="Center" />
-                                <Button Grid.Column="1" Content="{x:Bind CopyLabel}" VerticalAlignment="Center"
-                                        AutomationProperties.HelpText="{x:Bind Title}" Click="CitedCopyClicked" />
-                            </Grid>
-                        </DataTemplate>
-                    </ListView.ItemTemplate>
-                    <ListView.Footer>
+                            </ItemsRepeater.ItemTemplate>
+                        </ItemsRepeater>
                         <StackPanel x:Name="CitedBibliography" Margin="12,16,12,0" Spacing="8" Visibility="Collapsed">
                             <TextBlock x:Name="CitedBibliographyHeading" Style="{ThemeResource SubtitleTextBlockStyle}"
                                        TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" />
                             <TextBlock x:Name="CitedBibliographyText" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
                         </StackPanel>
-                    </ListView.Footer>
-                </ListView>
+                    </StackPanel>
+                </ScrollViewer>
             </Grid>
         </Grid>
     </NavigationView>

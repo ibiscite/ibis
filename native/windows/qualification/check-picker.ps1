@@ -80,8 +80,17 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         }
 
         if ($Action -cin @('HomeSelectCited', 'HomeCitedSinceOpening', 'HomeCitedState',
-                          'HomeCitedFocusRefresh', 'HomeCitedClipboard') -and
+                          'HomeCitedFocusRefresh', 'HomeCitedClipboard', 'HomeCitedExportMenu') -and
             $root.Current.Name -ceq 'Ibis' -and -not $root.Current.IsOffscreen) {
+            if ($Action -ceq 'HomeCitedExportMenu') {
+                $type = [System.Windows.Automation.ControlType]::MenuItem
+                $ellipsis = [char]0x2026
+                $bib = Find-PopupItem "Export BibTeX$ellipsis" $type
+                $json = Find-PopupItem "Export CSL-JSON$ellipsis" $type
+                return @{ ready = [bool]($bib -and $json)
+                          bibFocused = [bool]($bib -and $bib.Current.HasKeyboardFocus)
+                          jsonFocused = [bool]($json -and $json.Current.HasKeyboardFocus) }
+            }
             if ($Action -ceq 'HomeCitedClipboard') {
                 Add-Type -AssemblyName System.Windows.Forms
                 $clipboard = [System.Windows.Forms.Clipboard]::GetDataObject()
@@ -115,7 +124,10 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                 $bibliography = Find-Id 'CitedBibliographyText'
                 $copy = Find-Named 'Copy Citation' ([System.Windows.Automation.ControlType]::Button)
                 $copyVisible = $copy -and -not $copy.Current.IsOffscreen
-                $status = Find-Id 'CitedCopyStatus'
+                $status = Find-Id 'CitedStatus'
+                $focused = $a::FocusedElement
+                $export = Find-Named 'Export References' ([System.Windows.Automation.ControlType]::Button)
+                $existing = Find-Named 'Something is already there with that name. Choose another name or place; Ibis never replaces it.'
                 return @{ historical = [bool]($reference -and -not $reference.Current.IsOffscreen)
                           bibliography = [bool]($bibliography -and -not $bibliography.Current.IsOffscreen -and
                                                 $bibliography.Current.Name -match 'An Anonymous Almanac')
@@ -123,6 +135,14 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                           copyFocused = [bool]($copyVisible -and $copy.Current.HasKeyboardFocus -and
                                                $copy.Current.HelpText -ceq 'An Anonymous Almanac')
                           copied = [bool]($status -and $status.Current.Name -ceq 'Citation copied.')
+                          export = [bool]($export -and -not $export.Current.IsOffscreen)
+                          focusName = $focused.Current.Name
+                          focusHelp = $focused.Current.HelpText
+                          exportFocused = [bool]($focused -and $focused.Current.ProcessId -eq $Owner -and
+                                                  $focused.Current.Name -ceq 'Export References' -and
+                                                  $focused.Current.HelpText -ceq 'Notepad')
+                          exported = [bool]($status -and $status.Current.Name -ceq 'Saved the cited references.')
+                          existing = [bool]($existing -and -not $existing.Current.IsOffscreen)
                           empty = [bool]($empty -and -not $empty.Current.IsOffscreen) }
             }
 
