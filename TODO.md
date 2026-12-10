@@ -12,6 +12,10 @@ Work in [GUIDE.md](GUIDE.md). Numbers link to the original scope and evidence.
 
 ## Windows
 
+Start at [docs/windows.md](docs/windows.md). The [parity ledger](docs/native-parity.md) lists every open outcome.
+
+- [ ] A screenshot command with the Mac's review state codes, so each PR shows Mac and Windows side by side.
+- [ ] The Ibis window (Check Library, Tidy File, share packs) and the Word pane's preferences, matching the Mac.
 - [ ] Test the current runtime on Windows 10 22H2 build 19045, compare release budgets on Predator and keep the direct installer if the installed journey passes. [#1677](https://github.com/ibiscite/ibis/issues/1677) [#2573](https://github.com/ibiscite/ibis/issues/2573)
 - [ ] Finish native search, settings cards, one notice at a time, shared action keys and shortcut conflicts. [#2544](https://github.com/ibiscite/ibis/issues/2544) [#2543](https://github.com/ibiscite/ibis/issues/2543) [#2542](https://github.com/ibiscite/ibis/issues/2542) [#2541](https://github.com/ibiscite/ibis/issues/2541) [#2540](https://github.com/ibiscite/ibis/issues/2540)
 - [ ] Handle missing libraries and literal paths and keep tray status current. Qualify Narrator, Japanese IME and the clipboard fallback. [#2549](https://github.com/ibiscite/ibis/issues/2549) [#2530](https://github.com/ibiscite/ibis/issues/2530) [#2526](https://github.com/ibiscite/ibis/issues/2526) [#2560](https://github.com/ibiscite/ibis/issues/2560) [#2232](https://github.com/ibiscite/ibis/issues/2232) [#2280](https://github.com/ibiscite/ibis/issues/2280)
@@ -39,33 +43,35 @@ Work in [GUIDE.md](GUIDE.md). Numbers link to the original scope and evidence.
 
 ## Pending
 
-- [ ] Mac: Check Library button in Home (engine job `check-library`, fixes shown in Review Changes) and Find Free Copy opening its link.
-- [ ] Open any identifier (`ibis open`: free copy, library, its page, libraries nearby) with a library link that is guessed from Zotero or a university email and confirmed once. An engine draft exists and is not merged.
-- [ ] Web citing with an archive snapshot and proof link; law and medicine sources (new services need Settings switches).
+Paused work, grouped by where it lands. Windows and Linux parity comes first; pick these up when a lane needs them.
 
-Architecture moves from the December 2026 audit, not started.
-
-- [ ] Push picker changes to shells instead of polling: the Zotero highlight is polled every 100 ms on Mac and Windows.
-- [ ] One write result for project and Zotero writes, like the picker's delivery receipt. Word's part goes with the Word work.
-- [ ] One page anchor type for the two page vocabularies (`page_label`/`page_index` in annotations, `pdf_page`/`cite_page` in reading), an Obsidian source adapter and a whole-library read ([0056](docs/decisions/0056-open-layer-for-research-material.md)).
-- [ ] Strip symbols from release binaries (`strip = "symbols"` in both workspaces): the Linux command-line program drops from 63 to 51 MB at no build cost.
-
-Attachments and sharing, left after #2840.
-
-- [ ] Mac: offer Secret Gist beside Upload to Zenodo, with its token (scope `gist`) in the Keychain and a note that anyone with the link can read it. Windows and Linux: the same sharing screens. [#1953](https://github.com/ibiscite/ibis/issues/1953)
-- [ ] Give pack uploads (Zenodo, Gist) an engine method so the CLI and JSON-RPC can send them. Read text from EPUB, HTML and plain-text attachments in `.bib` and folder libraries, and explain cloud-only attachment files.
-
-Zotero integrations, not started.
-
-- [ ] Zotero: a Highlights list in each reference's menu in the Mac picker, using the engine's `highlights` method.
-- [ ] Zotero: cite what is selected in Zotero's window, through Better BibTeX's `item.citationkey("selected")`, as an engine method, CLI command and AI-app tool.
-- [ ] Zotero: make a Zotero collection from a manuscript's citations with Zotero 10's write API, additive only, with a before and after diff and Undo.
-- [ ] Zotero: a Wikipedia `{{cite Q}}` citation from a Wikidata QID in a reference's Extra field.
-- [ ] Zotero 10, on a real library: closed reads with the separate full-text database, the PDF chosen when an item has several, EPUB and snapshot open links, base-folder links while Zotero is closed, and recently read ranking after opening a PDF.
-
-Mac work left from the December 2026 test pass.
+### Mac
 
 - [ ] Shortcuts: on ad-hoc builds only Open Ibis Picker runs, because it lives in the picker extension; the actions hosted in the app and their lists come back once builds are Developer ID signed. Moving them into the extension is the other route.
 - [ ] Word parity, remaining: caret editing in the picker path, bibliography editor, delayed updates, a Keep or Restore decision for manual edits, refresh against current libraries, note insertion and LibreOffice round trips. Check each in real Word after `ibis word setup`.
 - [ ] Hands-on: Check Library Apply and Undo, Share as Link, Zenodo draft, picker row sharing, attachments outside library folders, the Stable/Nightly switch, Obsidian 0.3.17 in real Obsidian, sleep and wake, and the permission window closing on its own.
 - [ ] A repeatable Mac hands-on suite that runs these checks against the test Zotero profile.
+- [ ] Offer Secret Gist beside Upload to Zenodo, with its token (scope `gist`) in the Keychain and a note that anyone with the link can read it. [#1953](https://github.com/ibiscite/ibis/issues/1953)
+- [ ] A Highlights list in each reference's menu in the picker, using the engine's `highlights` method.
+
+### Engine and command line
+
+- [ ] Open any identifier (`ibis open`: free copy, library, its page, libraries nearby) with a library link that is guessed from Zotero or a university email and confirmed once, plus its Settings row. An engine draft exists and is not merged.
+- [ ] Web citing with an archive snapshot and proof link; law and medicine sources (new services need Settings switches).
+- [ ] Give pack uploads (Zenodo, Gist) an engine method so the CLI and JSON-RPC can send them. Read text from EPUB, HTML and plain-text attachments in `.bib` and folder libraries, and explain cloud-only attachment files.
+
+### Zotero
+
+- [ ] Cite what is selected in Zotero's window, through Better BibTeX's `item.citationkey("selected")`, as an engine method, CLI command and AI-app tool.
+- [ ] Make a Zotero collection from a manuscript's citations with Zotero 10's write API, additive only, with a before and after diff and Undo.
+- [ ] A Wikipedia `{{cite Q}}` citation from a Wikidata QID in a reference's Extra field.
+- [ ] Check on a real Zotero 10 library: closed reads with the separate full-text database, the PDF chosen when an item has several, EPUB and snapshot open links, base-folder links while Zotero is closed, and recently read ranking after opening a PDF.
+
+### Architecture
+
+Moves from the December 2026 audit, not started.
+
+- [ ] Push picker changes to shells instead of polling: the Zotero highlight is polled every 100 ms on Mac and Windows.
+- [ ] One write result for project and Zotero writes, like the picker's delivery receipt. Word's part goes with the Word work.
+- [ ] One page anchor type for the two page vocabularies (`page_label`/`page_index` in annotations, `pdf_page`/`cite_page` in reading), an Obsidian source adapter and a whole-library read ([0056](docs/decisions/0056-open-layer-for-research-material.md)).
+- [ ] Strip symbols from release binaries (`strip = "symbols"` in both workspaces): the Linux command-line program drops from 63 to 51 MB at no build cost.

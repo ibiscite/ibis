@@ -43,6 +43,7 @@ One agent on the Mac owns `native/macos`, one on the Predator owns
 own branch and checkout, tests locally, and lands small PRs. Any lane can
 change the shared engine or contract in its own small PR. Land it first and
 have the lanes pull main. GitHub is the only handoff.
+The Windows lane starts at [docs/windows.md](docs/windows.md).
 
 ### Sharing one machine
 
