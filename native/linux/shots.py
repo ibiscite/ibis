@@ -114,12 +114,6 @@ def seed_cited(cli, environment, library):
                 engine.kill()
 
 
-def save_picture(window, picture, *options):
-    picture.parent.mkdir(parents=True, exist_ok=True)
-    check.output("import", *options, "-window", window, str(picture))
-    print(f"{picture.parent.name}/{picture.name}")
-
-
 def capture(binary, scenario, appearance, out):
     with tempfile.TemporaryDirectory(prefix="ibis-gtk-shots-") as profile:
         environment = check.isolated_environment(profile)
@@ -153,6 +147,8 @@ def capture(binary, scenario, appearance, out):
                     check.output("xdotool", "windowactivate", "--sync", window)
                     check.key("ctrl+2")
                     check.wait(lambda: check.named(frame, CITED_TITLE), "Cited did not show the saved reference")
+                    check.wait(lambda: check.named(frame, check.say("home-export-references")),
+                               "the Cited Export References control was absent")
                 elif scenario.get("library") == "ready":
                     frame = check.wait(lambda: check.named(desktop, "Ibis", pyatspi.ROLE_FRAME), "the picker was absent")
                     check.wait(lambda: (search := check.named(frame, check.say("picker-search-label")))
@@ -182,19 +178,9 @@ def capture(binary, scenario, appearance, out):
                         if found != picker], "Settings did not open")[-1]
                 settle()
                 picture = out / appearance / f"{scenario['id']}.png"
-                save_picture(window, picture)
-                if scenario == HOME_CITED:
-                    export = check.wait(lambda: check.named(frame, check.say("home-export-references")),
-                                        "the Cited export menu was absent")
-                    box = export.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
-                    check.output("xdotool", "mousemove", str(box.x + box.width // 2), str(box.y + box.height // 2),
-                                 "click", "1")
-                    bibtex = check.say("home-export-bibtex").rstrip("…")
-                    check.wait(lambda: any(check.plain(node.name).startswith(bibtex)
-                                           for node in check.walk(desktop)),
-                               "the Cited export menu did not show BibTeX")
-                    settle()
-                    save_picture(window, picture.with_name("home-cited-export.png"), "-screen")
+                picture.parent.mkdir(parents=True, exist_ok=True)
+                check.output("import", "-window", window, str(picture))
+                print(f"{appearance}/{scenario['id']}.png")
             finally:
                 if daemon := check.daemon_pid(environment["XDG_RUNTIME_DIR"]):
                     os.kill(daemon, signal.SIGTERM)
