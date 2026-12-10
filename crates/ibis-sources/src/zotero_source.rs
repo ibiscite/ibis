@@ -842,6 +842,7 @@ impl ZoteroSource {
             closed: self.closed_attachments.clone(),
             search_children: self.search_children.clone(),
             data: self.data.clone(),
+            base_folder: Arc::default(),
         }
     }
 }
@@ -857,6 +858,8 @@ pub struct ZoteroReading {
     closed: Option<Arc<ClosedAttachments>>,
     search_children: Arc<SearchChildren>,
     data: Option<PathBuf>,
+    /// The closed profile's base folder, read from its preferences once.
+    base_folder: Arc<std::sync::OnceLock<Option<PathBuf>>>,
 }
 impl ZoteroReading {
     pub fn same_search_content(&self, other: &Self) -> bool {
@@ -1055,10 +1058,12 @@ impl ZoteroReading {
         if attachment.link_only {
             return Ok(TextState::NoFile);
         }
-        // Only a running Zotero names its base folder, so a base-folder link
-        // is contained only then. An empty location still permits
-        // indexed-only imported attachments.
-        let base_folder = attachment.location.starts_with(BASE_FOLDER) && self.mode == Some(ZoteroMode::Live);
+        // A base-folder link is contained when Zotero names its base folder:
+        // the running Zotero, or the profile's preferences while it is
+        // closed. An empty location still permits indexed-only imported
+        // attachments.
+        let base_folder = attachment.location.starts_with(BASE_FOLDER)
+            && matches!(self.mode, Some(ZoteroMode::Live | ZoteroMode::Closed));
         if !outside_library
             && !base_folder
             && !attachment.location.is_empty()
@@ -1115,9 +1120,10 @@ impl ZoteroReading {
 
     /// The attachment's stored file or an absolute linked file, inside Zotero's
     /// storage unless `outside_library`. A file linked relative to Zotero's
-    /// base folder (Settings › Advanced › Files and Folders, used by ZotFile
-    /// and Attanger) is found only while Zotero runs, since only Zotero knows
-    /// that folder; it counts as inside the library, as storage does.
+    /// base folder (Settings › Advanced › Files and Folders, used by ZotFile,
+    /// Attanger and ZotMoov) is found where the running Zotero says, or, while
+    /// it is closed, in the base folder its profile's preferences name; it
+    /// counts as inside the library, as storage does.
     pub fn file(
         &self,
         transport: &mut impl Transport,
@@ -1150,8 +1156,7 @@ impl ZoteroReading {
             // Zotero writes these with `/` on every system.
             let relative = Path::new(relative);
             let depth = relative.components().count();
-            if self.mode != Some(ZoteroMode::Live)
-                || !valid_key(&attachment.key)
+            if !valid_key(&attachment.key)
                 || depth == 0
                 || !relative
                     .components()
@@ -1159,17 +1164,29 @@ impl ZoteroReading {
             {
                 return Ok(None);
             }
-            // Zotero joins its base folder and the link; the folder is the
-            // rest of the path it reports, which must end with the link.
-            let Some(path) = fulltext::attachment_file(transport, self.library(&parent.library)?, &attachment.key)
-                .filter(|path| path.ends_with(relative))
-            else {
-                return Ok(None);
+            let base = match self.mode {
+                // Zotero joins its base folder and the link; the folder is the
+                // rest of the path it reports, which must end with the link.
+                Some(ZoteroMode::Live) => {
+                    let Some(path) =
+                        fulltext::attachment_file(transport, self.library(&parent.library)?, &attachment.key)
+                            .filter(|path| path.ends_with(relative))
+                    else {
+                        return Ok(None);
+                    };
+                    path.ancestors().nth(depth).map(closed::trusted_folder)
+                }
+                Some(ZoteroMode::Closed) => self
+                    .base_folder
+                    .get_or_init(|| self.data.as_deref().and_then(base_folder_of))
+                    .clone(),
+                _ => return Ok(None),
             };
-            let Some(base) = path.ancestors().nth(depth).map(closed::trusted_folder) else {
-                return Ok(None);
-            };
-            (base.join(relative), Some(base))
+            match base {
+                Some(base) => (base.join(relative), Some(base)),
+                None if outside_library => return Ok(None),
+                None => return Err(ZoteroError::AttachmentOutsideLibrary),
+            }
         } else {
             let path = Path::new(&attachment.location);
             if !path.is_absolute() {
@@ -1408,6 +1425,18 @@ fn running_owner(transport: &mut impl Transport) -> Result<Vec<u8>, ZoteroError>
 /// read finds it and a closed read records it.
 fn owner_identity(owner: u64) -> Vec<u8> {
     format!("owner:{owner}").into_bytes()
+}
+
+/// The linked attachment base folder of the profile whose data directory is
+/// `data`, a trusted folder, from that profile's preferences.
+fn base_folder_of(data: &Path) -> Option<PathBuf> {
+    here()
+        .ok()?
+        .directories
+        .iter()
+        .find(|found| closed::trusted_folder(found.path()) == data)?
+        .base_folder()
+        .map(closed::trusted_folder)
 }
 
 /// The storage folders of the Zotero data directories on this computer,
@@ -2273,7 +2302,9 @@ mod tests {
             library: loaded[0].library.clone(),
             key: "SYNTH001".into(),
         };
-        let reading = source.reading();
+        let mut reading = source.reading();
+        // No profile on this computer names a base folder.
+        reading.base_folder = Arc::new(std::sync::OnceLock::from(None));
         let unused = &mut LocalZotero::on_port(0);
         let found = reading.attachments(unused, &parent).unwrap();
         // Only the chosen library's own attachments, never the group's.
@@ -2307,6 +2338,29 @@ mod tests {
                 reading.text(unused, &parent, &elsewhere, None, true, Arc::new(|| false)),
                 Ok(TextState::Text(_))
             ));
+        }
+        // While Zotero is closed, its profile's base folder holds
+        // `attachments:` links (ZotFile, Attanger, ZotMoov), inside the library.
+        let base = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(base.path().join("papers")).unwrap();
+        std::fs::write(base.path().join("papers/x.pdf"), b"%PDF-1.7\n").unwrap();
+        let mut with_base = reading.clone();
+        with_base.base_folder = Arc::new(std::sync::OnceLock::from(Some(closed::trusted_folder(base.path()))));
+        elsewhere.location = "attachments:papers/x.pdf".into();
+        assert_eq!(
+            with_base.file(unused, &parent, &elsewhere, false).unwrap(),
+            Some(closed::trusted_folder(base.path()).join("papers/x.pdf"))
+        );
+        assert!(matches!(
+            with_base.text(unused, &parent, &elsewhere, None, false, Arc::new(|| false)),
+            Ok(TextState::Text(_))
+        ));
+        for location in ["attachments:../x.pdf", "attachments:", "attachments:papers/missing.pdf"] {
+            elsewhere.location = location.into();
+            assert!(
+                !matches!(with_base.file(unused, &parent, &elsewhere, false), Ok(Some(_))),
+                "{location}"
+            );
         }
         // Absolute linked files obey the same boundary, before indexed text
         // is consulted; enabling this device's permission makes it readable.
