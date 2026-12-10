@@ -278,6 +278,7 @@ fn check_library_offline_reports_bad_identifiers_and_hands_back_the_fixes_for_re
     .unwrap();
     let report = fixture.report(HomeWork::CheckLibrary {});
     assert_eq!(report.message, "1 change to review, 1 other finding.");
+    assert_eq!(report.findings.len(), 1);
     assert!(matches!(report.findings[0].kind, HomeFindingKind::Identifier));
     assert!(
         report.findings[0].text.contains("not-a-doi"),
@@ -288,7 +289,13 @@ fn check_library_offline_reports_bad_identifiers_and_hands_back_the_fixes_for_re
     assert_eq!(report.fixes.len(), 1);
     assert_eq!(report.fixes[0].key, "fen2025");
     assert_eq!(report.fixes[0].doi.as_deref(), Some("10.5555/Bridges"));
-    // Offline, nothing was asked of Crossref, ORCID or Unpaywall, and the note says so.
-    let note = report.note.unwrap_or_default();
-    assert!(note.contains("Online actions"), "{note}");
+    let words = Words(Language::default());
+    assert_eq!(
+        report.note.unwrap(),
+        format!(
+            "{} {}",
+            words.get("review-offline"),
+            words.get("reason-online-actions-off")
+        )
+    );
 }

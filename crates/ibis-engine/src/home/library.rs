@@ -17,6 +17,11 @@ impl Work {
         };
         let mut findings = Vec::new();
         let mut notes = Vec::new();
+        let mut add_note = |note| {
+            if !notes.contains(&note) {
+                notes.push(note);
+            }
+        };
         let mut suggested: Vec<SuggestedChange> = Vec::new();
 
         self.phase("home-checking-identifiers")?;
@@ -38,7 +43,7 @@ impl Work {
             )
         }));
         if !review.online {
-            notes.push(self.words.get("review-offline"));
+            add_note(self.words.get("review-offline"));
         }
         suggested.extend(self.reviewed(review, HomeFindingKind::Identifier, bib, &mut findings));
 
@@ -46,7 +51,7 @@ impl Work {
         match self.engine.call::<SuggestNames>(all(), &self.cancel) {
             Ok(names) => suggested.extend(self.reviewed(names.data, HomeFindingKind::Name, bib, &mut findings)),
             Err(error) if error.code == ErrorCode::Cancelled => return Err(self.words.error(error)),
-            Err(error) => notes.push(self.words.error(error)),
+            Err(error) => add_note(self.words.error(error)),
         }
 
         self.phase("home-checking-free-copies")?;
@@ -72,7 +77,7 @@ impl Work {
                 }
             }
             Err(error) if error.code == ErrorCode::Cancelled => return Err(self.words.error(error)),
-            Err(error) => notes.push(self.words.error(error)),
+            Err(error) => add_note(self.words.error(error)),
         }
 
         let fixes = crate::online::fixes(&suggested);
