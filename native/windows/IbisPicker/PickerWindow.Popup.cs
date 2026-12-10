@@ -27,6 +27,7 @@ public sealed partial class PickerWindow
     private string? openingBinding;
     private string? openingTried;
     private bool changingOpening;
+    private bool keepOpen;
     private int holdingOpening;
     private NotificationArea? notificationArea;
     private CancellationTokenSource? screenSearch;
@@ -312,7 +313,7 @@ public sealed partial class PickerWindow
 
     private void HideIfInactive()
     {
-        if (active || menuOpen || choosingLibraryFile || closing.IsCancellationRequested || !AppWindow.IsVisible)
+        if (active || keepOpen || menuOpen || choosingLibraryFile || closing.IsCancellationRequested || !AppWindow.IsVisible)
             return;
 
         nint foreground = GetForegroundWindow();
@@ -329,6 +330,15 @@ public sealed partial class PickerWindow
         }
 
         DismissPopup();
+    }
+
+    private void SetKeepOpen(bool keep)
+    {
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            presenter.IsAlwaysOnTop = keep;
+            keepOpen = keep;
+        }
     }
 
     private void DismissPopup()
@@ -361,6 +371,8 @@ public sealed partial class PickerWindow
             NativePaste.ReturnFocus();
         AppWindow.IsShownInSwitchers = false;
         AppWindow.Hide();
+        if (keepOpen)
+            SetKeepOpen(false);
         // One end per showing: a paste counts the showing it was copied in.
         if (shown && !keepCapture)
         {

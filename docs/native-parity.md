@@ -40,7 +40,7 @@ Track remaining work for native parity. Kept outcomes link to their implementati
 | Choose a Zotero profile and use a saved copy when live sharing is unavailable. | [Kept](../native/macos/Sources/IbisNative/Settings/SettingsDetails.swift) | Open | Open |
 | Find nearby bibliography files and confirm which one to use. | Open | Open | Open |
 | Choose a local BibTeX, BibLaTeX, CSL-JSON, RIS or CSV file and reopen it next time. | [Kept](../native/macos/Sources/IbisNative/App/IbisApplication.swift) | [Kept](../native/windows/IbisPicker/SettingsWindow.xaml.cs) | [Kept](../native/linux/src/settings.rs) |
-| Drop a bibliography file onto the picker to connect a library. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open | Open |
+| Drop a bibliography file onto the picker to connect a library. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.Setup.cs) | Open |
 | Drop a bibliography file or selected text on the menu bar icon to open the library or search. | Open | Dropped. This menu bar action applies to macOS. | Dropped. This menu bar action applies to macOS. |
 | Keep the previous library if choosing a replacement fails or is cancelled. | [Kept](../native/macos/Sources/IbisNative/App/LibrarySources.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.xaml.cs) | [Kept](../native/linux/src/settings.rs) |
 | See when a library moved and choose its new location. | [Kept](../native/macos/Sources/IbisNative/Settings/SettingsLibrarySources.swift) | [Kept](../native/windows/IbisPicker/SettingsWindow.xaml.cs) | [Kept](../native/linux/src/settings.rs) |

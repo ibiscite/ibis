@@ -173,7 +173,7 @@
         {
           "outcome": "Drop a bibliography file onto the picker to connect a library.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
-          "windows": {"state": "open"},
+          "windows": {"state": "kept", "path": "native/windows/IbisPicker/PickerWindow.Setup.cs"},
           "linux": {"state": "open"}
         },
         {

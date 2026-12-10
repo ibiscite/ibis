@@ -193,7 +193,7 @@ impl ScreenInput<'_> {
             (Actions, w(if cfg!(target_os = "macos") { "picker-commands" } else { "palette-actions-title" }), "", true, LibraryRequired, false),
             (AddReference, w(crate::keys::label_id(AddReference)), "palette-library", !self.practice, LibraryRequired, true),
             (CitedSinceOpening, w(crate::keys::label_id(CitedSinceOpening)), "palette-library", !self.practice, LibraryRequired, true),
-            (KeepOpen, w(crate::keys::label_id(KeepOpen)), "palette-ibis", !self.practice, LibraryRequired, true),
+            (KeepOpen, w(crate::keys::label_id(KeepOpen)), "palette-ibis", !self.practice, LibraryRequired, false),
             (ResetPosition, w(crate::keys::label_id(ResetPosition)), "palette-ibis", true, LibraryRequired, true),
             (SortRelevance, sort(SortRelevance), "palette-library", ready, LibraryRequired, true),
             (SortYear, sort(SortYear), "palette-library", ready, LibraryRequired, true),
@@ -235,11 +235,11 @@ impl ScreenInput<'_> {
                             | SortDateAdded
                             | AddReference
                             | CitedSinceOpening
-                            | KeepOpen
                             | ResetPosition
                             | VerifyCitations
                     )
             })
+            .filter(|(id, ..)| *id != KeepOpen || cfg!(any(target_os = "macos", target_os = "windows")))
             .filter(|(id, ..)| !mac || *id != Library)
             .filter(|(id, ..)| *id != SearchFromScreen || !crate::keys::defaults(*id, crate::SYSTEM).is_empty())
             .filter(|(id, ..)| *id != ReferenceList || has_reference_list)
