@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import shutil
 import struct
@@ -75,6 +76,35 @@ def verify(archive, folder, version):
                        cwd=folder, env=dict(environment, IBIS_CONFIG_DIR=str(Path(profile) / "picker")),
                        check=True, timeout=180)
     print(f"Verified {archive.name}: picker, CLI {version}, runtimes, notices and sample library.")
+
+
+def msix_identity(package):
+    with zipfile.ZipFile(package) as bundle:
+        manifest = ET.fromstring(bundle.read("AppxManifest.xml"))
+    identity = manifest.find("{http://schemas.microsoft.com/appx/manifest/foundation/windows10}Identity")
+    if identity is None:
+        raise ValueError(f"Missing MSIX identity in {package}")
+    version = identity.get("Version", "")
+    if not re.fullmatch(r"[0-9]{1,5}(?:\.[0-9]{1,5}){3}", version):
+        raise ValueError(f"Invalid MSIX identity version in {package}: {version!r}")
+    parts = tuple(map(int, version.split(".")))
+    if any(part > 65535 for part in parts):
+        raise ValueError(f"Invalid MSIX identity version in {package}: {version!r}")
+    fields = (identity.attrib["Name"], identity.attrib["Publisher"],
+              identity.attrib["ProcessorArchitecture"], identity.get("ResourceId", ""))
+    return fields, parts
+
+
+def verify_msix_upgrade(previous, candidate):
+    previous_identity, previous_version = msix_identity(previous)
+    candidate_identity, candidate_version = msix_identity(candidate)
+    if previous_identity != candidate_identity:
+        raise ValueError(f"The MSIX package identity changed: {previous_identity!r} to {candidate_identity!r}")
+    before = ".".join(map(str, previous_version))
+    after = ".".join(map(str, candidate_version))
+    if candidate_version <= previous_version:
+        raise ValueError(f"The candidate MSIX version {after} must be higher than {before}")
+    print(f"Verified MSIX upgrade identity and version order: {candidate_identity[0]} {before} -> {after}")
 
 
 def copy_nuget_notices(stage):
@@ -168,11 +198,16 @@ def main():
     unpack.add_argument("archive", type=Path)
     unpack.add_argument("folder", type=Path, help="new directory for the extracted package")
     unpack.add_argument("version", help="expected ibis.exe version, including the Nightly commit")
+    upgrade = commands.add_parser("verify-msix-upgrade", help="compare the identities and versions of two MSIX packages")
+    upgrade.add_argument("previous", type=Path, help="previous .msix package")
+    upgrade.add_argument("candidate", type=Path, help="candidate .msix package")
     args = parser.parse_args()
     if args.command == "build":
         build(args.engine, args.notices, args.output)
     elif args.command == "verify":
         verify(args.archive, args.folder, args.version)
+    elif args.command == "verify-msix-upgrade":
+        verify_msix_upgrade(args.previous, args.candidate)
     else:
         check(args.folder)
         print("Verified the Windows x64 picker, engine, runtimes, notices and sample library.")
