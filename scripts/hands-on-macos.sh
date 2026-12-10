@@ -5,7 +5,8 @@
 # --journey drives TextEdit and Terminal. The terminal and Ibis each
 # need Accessibility access.
 # Each mode accepts a local package directory from a checkout. The app,
-# profile and evidence live in a new test folder on the desktop.
+# profile and evidence live in a new test folder on the desktop, or in
+# ~/Ibis Checks when iCloud syncs the desktop.
 set -euo pipefail
 set +x
 umask 077
@@ -177,7 +178,7 @@ reuse_staged_app() {
   desktop=$(cd "$desktop" && pwd -P) || return 1
   fixture=$(cd "$fixture" && pwd -P) || return 1
   if [[ "${fixture%/*}" != "$desktop" || "${fixture##*/}" != ibis-test-????????-??????.?????? ]]; then
-    fail "Retry needs a generated test folder on the desktop."
+    fail "Retry needs a generated test folder from this check."
     return 1
   fi
   staged="$fixture/check/Ibis.app"
@@ -188,6 +189,18 @@ reuse_staged_app() {
   fi
   verify_staged_app "$staged" || return 1
   dir=$fixture app=$staged
+}
+
+# iCloud Drive's Desktop sync stamps Finder info on the staged bundle, which
+# breaks its signature (and would upload the app), so a synced desktop gives
+# way to an unsynced folder in the home folder.
+checks_folder() {
+  local desktop="$HOME/Desktop"
+  if xattr -p com.apple.file-provider-domain-id "$desktop" >/dev/null 2>&1; then
+    desktop="$HOME/Ibis Checks"
+    mkdir -p "$desktop"
+  fi
+  echo "$desktop"
 }
 
 run_journey() {
@@ -207,7 +220,7 @@ esac
 if [ "$mode" = --retry ]; then
   [ "$#" -eq 2 ] || fail "Supply the generated test folder to retry."
   scripts=$(cd "$(dirname "$0")" && pwd)
-  reuse_staged_app "$2" "$HOME/Desktop"
+  reuse_staged_app "$2" "$(checks_folder)"
   arm_cleanup
   run_journey
   echo "Evidence is in $dir."
@@ -224,8 +237,9 @@ fi
 [ "$mode" != --manual ] || exec 3</dev/tty
 
 choose_assets
-no_links "$HOME/Desktop"
-dir=$(mktemp -d "$HOME/Desktop/ibis-test-$(date +%Y%m%d-%H%M%S).XXXXXX")
+parent=$(checks_folder)
+no_links "$parent"
+dir=$(mktemp -d "$parent/ibis-test-$(date +%Y%m%d-%H%M%S).XXXXXX")
 arm_cleanup
 cd "$dir"
 if [ -z "$assets" ]; then

@@ -5,6 +5,7 @@ from pathlib import Path
 import plistlib
 import sys
 import tempfile
+import types
 import unittest
 
 HERE = Path(__file__).resolve().parent
@@ -21,6 +22,14 @@ class JourneySettings(unittest.TestCase):
             settings = json.loads(smoke.journey_settings(chord))
             self.assertEqual(settings["shortcut"], {"macos": chord})
             self.assertIs(settings["paste"], True)
+
+
+class ShownText(unittest.TestCase):
+    def test_a_name_set_apart_by_isolation_marks_still_reads_as_the_offer(self):
+        mac = smoke.MacOS.__new__(smoke.MacOS)
+        mac.app = types.SimpleNamespace(pid=1)
+        mac.helper = lambda *arguments: {"strings": ["(Example, 2026)", "Paste into \u2068TextEdit\u2069"]}
+        self.assertEqual(mac.textedit_paste_offer(), "paste")
 
 
 class InstalledIdentity(unittest.TestCase):
