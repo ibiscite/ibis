@@ -23,7 +23,7 @@ Track remaining work for native parity. Kept outcomes link to their implementati
 | See the current shortcut, change it, or recover from a conflict. | [Kept](../native/macos/Sources/IbisNative/App/OpeningShortcuts.swift) | Open | Open. Settings shows the Wayland portal’s assigned shortcut. The full change and fallback flow remains open. |
 | Bind a launcher or script to toggle the picker, even if Ibis is closed. | [Kept](../crates/ibis-cli/src/toggle.rs) | Open | Open |
 | Dismiss the picker and return to the app you were using. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerPanel.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.Popup.cs) | [Kept](../native/linux/src/main.rs) |
-| Use the same picker instance when reopening the app. | [Kept](../native/macos/Sources/IbisNative/App/IbisApplication.swift) | Open | [Kept](../native/linux/src/main.rs) |
+| Use the same picker instance when reopening the app. | [Kept](../native/macos/Sources/IbisNative/App/IbisApplication.swift) | [Kept](../native/windows/IbisPicker/App.xaml.cs) | [Kept](../native/linux/src/main.rs) |
 | Keep the picker open while working in another window. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerPanel.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.Popup.cs) | Open |
 | Move the picker and return it to its usual spot on a display. | [Kept](../native/macos/Sources/IbisNative/Picker/Placement.swift) | Open | Open |
 | Choose whether the picker opens in the centre or a corner of the screen. | [Kept](../native/macos/Sources/IbisNative/Picker/Placement.swift) | Open | Open |
@@ -74,7 +74,7 @@ Track remaining work for native parity. Kept outcomes link to their implementati
 | Add text before and after a reference, including a signal typed in search. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open | [Kept](../native/linux/src/details.rs) |
 | Keep your own reference order in a formatted citation. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerCommands.swift) | Open | [Kept](../native/linux/src/details.rs) |
 | See why a citation would lose information or cannot be copied in this format. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.xaml.cs) | [Kept](../native/linux/src/main.rs) |
-| Resume an unfinished citation and undo draft edits. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open | [Kept](../native/linux/src/main.rs) |
+| Resume an unfinished citation and undo draft edits. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.Citation.cs) | [Kept](../native/linux/src/main.rs) |
 | Redo a citation draft edit. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open | [Kept](../native/linux/src/main.rs) |
 | Choose Change Last Citation to bring back and revise what you just delivered. | Open | Open | Open |
 | Paste the citation directly into the writing field. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open | [Kept](../native/linux/src/delivery.rs) |

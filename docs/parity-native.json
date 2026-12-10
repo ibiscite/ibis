@@ -96,7 +96,7 @@
         {
           "outcome": "Use the same picker instance when reopening the app.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/App/IbisApplication.swift"},
-          "windows": {"state": "open"},
+          "windows": {"state": "kept", "path": "native/windows/IbisPicker/App.xaml.cs"},
           "linux": {"state": "kept", "path": "native/linux/src/main.rs"}
         },
         {
@@ -352,7 +352,7 @@
         {
           "outcome": "Resume an unfinished citation and undo draft edits.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
-          "windows": {"state": "open"},
+          "windows": {"state": "kept", "path": "native/windows/IbisPicker/PickerWindow.Citation.cs"},
           "linux": {"state": "kept", "path": "native/linux/src/main.rs"}
         },
         {
