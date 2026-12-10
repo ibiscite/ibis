@@ -133,19 +133,24 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                             }
                         }
                     }
-                    'StartOver' {
-                        $start = Find-PopupItem 'Start Over' ([System.Windows.Automation.ControlType]::MenuItem)
+                    { $_ -cin @('StartOver', 'Deliver Bibliography Entry') } {
+                        $label = if ($Action -ceq 'StartOver') { 'Start Over' } else { $Action }
+                        $item = Find-PopupItem $label ([System.Windows.Automation.ControlType]::MenuItem)
                         $invoke = $null
-                        if ($start -and $start.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$invoke)) {
+                        if ($item -and $item.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$invoke)) {
                             $invoke.Invoke()
                             $chosen = $true
-                        } elseif (-not $start) {
+                        } elseif (-not $item) {
                             # The Commands button opens the menu. Ctrl+K opens the search palette.
                             $commands = Find-Id 'ActionsButton'
                             if ($commands -and $commands.Current.IsEnabled -and -not $commands.Current.IsOffscreen) {
                                 $commands.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
                             }
                         }
+                    }
+                    'ReadBibliographyPalette' {
+                        $command = Find-Named 'Deliver Bibliography Entry'
+                        $chosen = [bool]($command -and -not $command.Current.IsOffscreen)
                     }
                 }
             }

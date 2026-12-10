@@ -298,7 +298,7 @@
         {
           "outcome": "Copy a formatted citation or full reference entry with links and styling where supported.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
-          "windows": {"state": "open", "note": "The development picker copies plain text."},
+          "windows": {"state": "kept", "path": "native/windows/IbisPicker/PickerWindow.Commands.cs"},
           "linux": {"state": "open", "note": "The development picker copies plain text."}
         },
         {
