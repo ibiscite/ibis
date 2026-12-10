@@ -76,6 +76,19 @@ public sealed partial class SettingsWindow : Window
 
     private static Style Style(string key) => (Style)Application.Current.Resources[key];
 
+    private void UpdatePaneToggle(NavigationView sender, NavigationViewDisplayModeChangedEventArgs args)
+    {
+        bool minimal = args.DisplayMode == NavigationViewDisplayMode.Minimal;
+        sender.IsPaneToggleButtonVisible = minimal;
+        PaneToggleSpace.Visibility = minimal ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void RevealSelectedPage(NavigationView sender, object args)
+    {
+        if (sender.DisplayMode == NavigationViewDisplayMode.Minimal && sender.SelectedItem is NavigationViewItem item)
+            item.StartBringIntoView();
+    }
+
     private void BuildPages()
     {
         Rows.Navigate = ShowPage;
@@ -128,12 +141,20 @@ public sealed partial class SettingsWindow : Window
                 }
             }
 
+            var label = new TextBlock
+            {
+                Text = title,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 4, 0, 4),
+            };
+            AutomationProperties.SetAccessibilityView(label, AccessibilityView.Raw);
             var item = new NavigationViewItem
             {
-                Content = title,
+                Content = label,
                 Tag = page.Id,
                 Icon = new SymbolIcon(Enum.TryParse<Symbol>(page.Symbol, out var symbol) ? symbol : Symbol.Setting),
             };
+            AutomationProperties.SetName(item, title);
             if (page.Id == SettingsPageId.About)
                 Navigation.FooterMenuItems.Add(item);
             else if (page.Parent is null)
@@ -242,6 +263,8 @@ public sealed partial class SettingsWindow : Window
     {
         if (Rows.IsClosed || revision != searchRevision)
             return;
+        if (Navigation.DisplayMode == NavigationViewDisplayMode.Minimal)
+            Navigation.IsPaneOpen = false;
         hit.Card.StartBringIntoView();
         if (hit.Focus is not { IsEnabled: true } control || !control.Focus(FocusState.Programmatic))
             FocusPage();
@@ -273,7 +296,10 @@ public sealed partial class SettingsWindow : Window
         if (args.Key == VirtualKey.Escape && !SearchBox.IsSuggestionListOpen && !Rows.LibraryMenuOpen)
         {
             args.Handled = true;
-            Close();
+            if (Navigation.DisplayMode == NavigationViewDisplayMode.Minimal && Navigation.IsPaneOpen)
+                Navigation.IsPaneOpen = false;
+            else
+                Close();
         }
     }
 

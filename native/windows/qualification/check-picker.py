@@ -363,13 +363,15 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
                         "the Settings window")
         for page in ("Shortcuts", "Libraries", "Picker"):
             wait(lambda: snapshot(settings, settings_page=page).get("settings"), f"the {page} control in Settings")
+        wait(lambda: snapshot(settings, settings_page="Privacy and Permissions").get("settings"),
+             "the Privacy and Permissions navigation row to wrap")
         if not foreground(settings):
             bring_forward(settings)
         send(lambda: press(ESCAPE), settings)
         wait(lambda: settings not in driver.windows(), "Settings to close")
         wait(lambda: focused(snapshot(), "invented"), "Settings to return to the picker's search")
         print("UIA verified Settings showed the opening shortcut, Replace Library, and Show authors, "
-              "then returned focus to the picker search", flush=True)
+              "wrapped Privacy and Permissions, and returned focus to the picker search", flush=True)
 
         wait(lambda: snapshot(action="ChoosePandoc").get("chosen"), "Pandoc in the Format menu")
         wait(lambda: focused(snapshot(), "invented") and last.get("preview") == "[@muller2019]",
