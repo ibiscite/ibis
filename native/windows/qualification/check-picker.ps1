@@ -44,15 +44,50 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             }
         }
 
-        if ($Action -cin @('HomeSelectCited', 'HomeCitedSinceOpening', 'HomeCitedState') -and
+        if ($Action -cin @('HomeSelectCited', 'HomeCitedSinceOpening', 'HomeCitedState',
+                          'HomeCitedFocusRefresh', 'HomeCitedClipboard') -and
             $root.Current.Name -ceq 'Ibis' -and -not $root.Current.IsOffscreen) {
+            if ($Action -ceq 'HomeCitedClipboard') {
+                Add-Type -AssemblyName System.Windows.Forms
+                $clipboard = [System.Windows.Forms.Clipboard]::GetDataObject()
+                if (-not $clipboard) { return @{} }
+                $html = $clipboard.GetData('HTML Format', $false)
+                $fragment = $null
+                if ($html -match '(?m)^StartFragment:\s*(\d+)\r?\nEndFragment:\s*(\d+)') {
+                    $utf8 = [System.Text.Encoding]::UTF8
+                    $bytes = $utf8.GetBytes($html)
+                    $start = [int]$Matches[1]
+                    $end = [int]$Matches[2]
+                    if ($start -le $end -and $end -le $bytes.Length) {
+                        $fragment = $utf8.GetString($bytes, $start, $end - $start)
+                    }
+                }
+                return @{ text = $clipboard.GetData('UnicodeText', $false) -ceq $ReviewQuery.text
+                          html = $null -ne $fragment -and $fragment.Trim() -ceq $ReviewQuery.html
+                          rtf = $clipboard.GetData('Rich Text Format', $false) -ceq $ReviewQuery.rtf }
+            }
+            if ($Action -ceq 'HomeCitedFocusRefresh') {
+                $refresh = Find-Id 'CitedRefresh'
+                if ($refresh -and $refresh.Current.IsEnabled -and -not $refresh.Current.IsOffscreen) {
+                    $refresh.SetFocus()
+                    return @{ focused = $refresh.Current.HasKeyboardFocus }
+                }
+                return @{ focused = $false }
+            }
             if ($Action -ceq 'HomeCitedState') {
-                $reference = Find-Named 'Lanterns at the Edge of Maps'
+                $reference = Find-Named 'An Anonymous Almanac'
                 $empty = Find-Named 'Recent citations will appear here after you cite.'
                 $bibliography = Find-Id 'CitedBibliographyText'
+                $copy = Find-Named 'Copy Citation' ([System.Windows.Automation.ControlType]::Button)
+                $copyVisible = $copy -and -not $copy.Current.IsOffscreen
+                $status = Find-Id 'CitedCopyStatus'
                 return @{ historical = [bool]($reference -and -not $reference.Current.IsOffscreen)
                           bibliography = [bool]($bibliography -and -not $bibliography.Current.IsOffscreen -and
-                                                $bibliography.Current.Name -match 'Lanterns at the edge of maps')
+                                                $bibliography.Current.Name -match 'An Anonymous Almanac')
+                          copy = [bool]$copyVisible
+                          copyFocused = [bool]($copyVisible -and $copy.Current.HasKeyboardFocus -and
+                                               $copy.Current.HelpText -ceq 'An Anonymous Almanac')
+                          copied = [bool]($status -and $status.Current.Name -ceq 'Citation copied.')
                           empty = [bool]($empty -and -not $empty.Current.IsOffscreen) }
             }
 
