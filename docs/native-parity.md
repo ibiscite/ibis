@@ -87,6 +87,7 @@ Track remaining work for native parity. Kept outcomes link to their implementati
 | Review and forget saved app and site formats from Settings. | [Kept](../native/macos/Sources/IbisNative/Settings/SettingsDetails.swift) | Open | Open |
 | Keep a named writing project and its own citation format. | [Kept](../native/macos/Sources/IbisNative/Settings/SettingsProjects.swift) | Open | Open |
 | Connect a project bibliography, check that a key is present and copy a missing entry. | [Kept](../native/macos/Sources/IbisNative/Settings/SettingsProjects.swift) | Open | Open |
+| Open a document in Ibis and check its citations against the current library. | [Kept](../native/macos/Sources/IbisNative/Home/HomeStore.swift) | [Kept](../native/windows/IbisPicker/IbisWindow.cs) | Open. The GTK window checks an open document on request. It does not yet run the offline check on opening. |
 | Review, edit, copy or export the references cited since opening as a styled bibliography. | [Kept](../native/macos/Sources/IbisNative/Home/HomeViews.swift) | Open | Open |
 | Answer a Cite as You Write request from a configured editor with the citation you choose. | [Kept](../native/macos/Sources/IbisNative/App/EditorRequests.swift) | Open. The native picker uses the editor wait and delivery contract. A Windows run is pending. | Open. The native picker uses the editor wait and delivery contract. A GTK run is pending. |
 

@@ -44,6 +44,38 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             }
         }
 
+        if ($Action -ceq 'HomeDocumentDialog' -and $root.Current.ClassName -ceq '#32770') {
+            # Windows exposes the focused file-name combo or its edit child, depending on the dialog provider.
+            $field = $a::FocusedElement
+            return @{ ready = [bool]($field -and $field.Current.ProcessId -eq $Owner -and
+                $field.Current.HasKeyboardFocus -and ($field.Current.AutomationId -cin @('1148', '1001') -or
+                ($field.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and
+                 $field.Current.Name -ceq 'File name:'))) }
+        }
+
+        if ($Action -cin @('HomeChooseDocument', 'HomeReport') -and $root.Current.Name -ceq 'Ibis') {
+            if ($Action -ceq 'HomeChooseDocument') {
+                $choose = Find-Id 'HomeChooseDocument'
+                if ($choose -and $choose.Current.IsEnabled -and -not $choose.Current.IsOffscreen) {
+                    # Opening a modal dialog can block Invoke until it closes. Drive the focused button with a key.
+                    $choose.SetFocus()
+                    return @{ ready = $choose.Current.HasKeyboardFocus }
+                }
+                return @{ ready = $false }
+            }
+
+            $document = Find-Id 'HomeDocumentName'
+            $finding = $false
+            foreach ($item in $root.FindAll($descendants, $any)) {
+                if (-not $item.Current.IsOffscreen -and $item.Current.Name -cmatch '\bmissing2026\b') {
+                    $finding = $true
+                    break
+                }
+            }
+            return @{ document = [bool]($document -and -not $document.Current.IsOffscreen -and
+                $document.Current.Name -ceq 'Invented manuscript.md'); finding = $finding }
+        }
+
         if ($Action) {
             $chosen = $false
             $expanded = $false

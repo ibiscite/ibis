@@ -107,6 +107,13 @@ def windows_powershell():
     return Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
 
 
+def require_picker_closed():
+    subprocess.run([str(windows_powershell()), "-NoProfile", "-NonInteractive", "-Command",
+                    "if (Get-Process IbisPicker -ErrorAction SilentlyContinue | Where-Object SessionId -eq "
+                    "(Get-Process -Id $PID).SessionId) { throw 'Quit Ibis from its tray icon first.' }"],
+                   check=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW)
+
+
 @contextmanager
 def open_picker(executable, environment, module, driver):
     with module.process_job() as own:

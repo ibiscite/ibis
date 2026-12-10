@@ -1,9 +1,8 @@
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using System.Runtime.InteropServices;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics;
 using Windows.Storage;
@@ -11,134 +10,241 @@ using Windows.System;
 
 namespace IbisPicker;
 
-/// <summary>
-/// The Ibis window, for jobs that take minutes: a NavigationView on Mica with This Document, Cited, Inbox and
-/// Share, as Windows Settings lays out its pages. Ctrl+1 to 4 pick a section; dropping a document on the window
-/// opens This Document. The engine will own each section's model, jobs and words; until then each section shows
-/// its title and an empty state.
-/// </summary>
-internal sealed partial class IbisWindow : Window
+/// <summary>The Ibis window draws the shared Home model and runs its jobs on a window-owned engine connection.</summary>
+public sealed partial class IbisWindow : Window
 {
-    internal enum Section { Document, Cited, Inbox, Share }
-
-    private static readonly (Section Id, string Word, string Empty, string Glyph)[] Sections =
-    [
-        (Section.Document, "windowDocument", "windowDocumentEmpty", ""),
-        (Section.Cited, "windowCited", "windowCitedEmpty", ""),
-        (Section.Inbox, "windowInbox", "windowInboxEmpty", ""),
-        (Section.Share, "windowShare", "windowShareEmpty", ""),
-    ];
-
-    private readonly NavigationView navigation = new()
-    {
-        PaneDisplayMode = NavigationViewPaneDisplayMode.Left,
-        IsBackButtonVisible = NavigationViewBackButtonVisible.Collapsed,
-        IsSettingsVisible = false,
-        IsPaneToggleButtonVisible = false,
-        OpenPaneLength = 200,
-    };
-    private readonly TextBlock heading = new()
-    {
-        Margin = new Thickness(24, 16, 24, 12),
-        Style = (Style)Application.Current.Resources["TitleTextBlockStyle"],
-    };
-    private readonly TextBlock empty = Themed.SecondaryText();
-    private readonly TextBlock dropped = new() { TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
+    private readonly CancellationTokenSource closing = new();
+    private PickerEngine? engine;
+    private HomeModel? model;
+    private HomeDocument? document;
+    private bool busy;
+    private bool canCancel;
+    private bool cancelRequested;
 
     internal IbisWindow()
     {
+        InitializeComponent();
+        SettingsDeclaration.Mirror(this);
         Title = SettingsDeclaration.Text("app");
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Window.ico"));
         SystemBackdrop = new MicaBackdrop();
-        AutomationProperties.SetHeadingLevel(heading, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level1);
-        empty.TextWrapping = TextWrapping.WrapWholeWords;
-        empty.TextAlignment = TextAlignment.Center;
-        empty.MaxWidth = 480;
-        AutomationProperties.SetLiveSetting(empty, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
-
-        foreach (var (id, word, _, glyph) in Sections)
-            navigation.MenuItems.Add(new NavigationViewItem
-            {
-                Content = SettingsDeclaration.Text(word),
-                Icon = new FontIcon { Glyph = glyph },
-                Tag = id,
-                KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden,
-            });
-        navigation.SelectionChanged += (_, args) =>
+        RetryButton.Content = SettingsDeclaration.Text("tryAgain");
+        Navigation.Loaded += WindowLoaded;
+        Closed += (_, _) =>
         {
-            if (args.SelectedItem is NavigationViewItem { Tag: Section id })
-                ShowSection(id);
+            closing.Cancel();
+            engine?.Dispose();
+            engine = null;
         };
+    }
 
-        var state = new StackPanel { Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        state.Children.Add(empty);
-        state.Children.Add(dropped);
-        var page = new Grid();
-        page.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        page.RowDefinitions.Add(new RowDefinition());
-        Grid.SetRow(state, 1);
-        page.Children.Add(heading);
-        page.Children.Add(state);
-        navigation.Content = page;
+    private async void WindowLoaded(object sender, RoutedEventArgs args)
+    {
+        Navigation.Loaded -= WindowLoaded;
+        SizeOnOpen();
+        await LoadModelAsync();
+    }
 
-        // A document dropped anywhere on the window opens This Document.
-        navigation.AllowDrop = true;
-        navigation.DragOver += (_, args) =>
-        {
-            if (args.DataView.Contains(StandardDataFormats.StorageItems))
-                args.AcceptedOperation = DataPackageOperation.Copy;
-        };
-        navigation.Drop += async (_, args) =>
-        {
-            if (!args.DataView.Contains(StandardDataFormats.StorageItems))
-                return;
-            var items = await args.DataView.GetStorageItemsAsync();
-            if (items.OfType<StorageFile>().FirstOrDefault() is { } file)
-                OpenDocument(file.Name);
-        };
+    private Task LoadModelAsync() => RunAsync(async client =>
+    {
+        var loaded = await client.ReadHomeAsync(closing.Token);
+        closing.Token.ThrowIfCancellationRequested();
+        model = loaded;
+        var words = loaded.Words;
+        DocumentsHeader.Content = words.Documents;
+        ChooseItem.Content = HomeChooseDocument.Content = words.ChooseDocument;
+        EmptyHeading.Text = HomeCheckDocument.Label = words.CheckDocument;
+        DropHint.Text = words.DropDocument;
+        OpenDocumentButton.Label = words.OpenDocument;
+        CancelButton.Content = words.Cancel;
+    });
 
-        // Ctrl+1 to 4 pick a section, as on the Mac and Linux.
-        for (int index = 0; index < Sections.Length; index++)
+    private async void RetryClicked(object sender, RoutedEventArgs args) => await LoadModelAsync();
+
+    private async void ChooseDocumentClicked(object sender, RoutedEventArgs args) => await ChooseDocumentAsync();
+
+    private async void NavigationItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
+    {
+        if (args.InvokedItemContainer == ChooseItem)
+            await ChooseDocumentAsync();
+    }
+
+    private async Task ChooseDocumentAsync()
+    {
+        if (model is not { } loaded || busy)
+            return;
+        try
         {
-            var accelerator = new KeyboardAccelerator { Key = VirtualKey.Number1 + index, Modifiers = VirtualKeyModifiers.Control };
-            int section = index;
-            accelerator.Invoked += (_, args) =>
-            {
-                args.Handled = true;
-                Show((Section)section);
-            };
-            navigation.KeyboardAccelerators.Add(accelerator);
+            if (LibraryFilePicker.Pick(this, loaded.DocumentExtensions, null, button: loaded.Words.OpenDocument) is { } file)
+                await ChoosePathAsync(file);
         }
-
-        Content = navigation;
-        SettingsDeclaration.Mirror(this);
-        navigation.Loaded += SizeOnOpen;
-        Show(Section.Document);
+        catch (COMException)
+        {
+            ShowProblem(SettingsDeclaration.Text("requestFailed"));
+        }
     }
 
-    internal void Show(Section section) =>
-        navigation.SelectedItem = navigation.MenuItems.OfType<NavigationViewItem>().First(item => (Section)item.Tag == section);
-
-    /// <summary>The document's name, until the engine's checks arrive to run on it.</summary>
-    internal void OpenDocument(string name)
+    private void DocumentDragOver(object sender, DragEventArgs args)
     {
-        Show(Section.Document);
-        dropped.Text = name;
+        if (model is not null && !busy && args.DataView.Contains(StandardDataFormats.StorageItems))
+            args.AcceptedOperation = DataPackageOperation.Copy;
     }
 
-    private void ShowSection(Section id)
+    private async void DocumentDropped(object sender, DragEventArgs args)
     {
-        var (_, word, emptyWord, _) = Sections.First(section => section.Id == id);
-        heading.Text = SettingsDeclaration.Text(word);
-        empty.Text = SettingsDeclaration.Text(emptyWord);
-        dropped.Visibility = id == Section.Document && dropped.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (model is null || busy || !args.DataView.Contains(StandardDataFormats.StorageItems))
+            return;
+        var deferral = args.GetDeferral();
+        string? path = null;
+        try
+        {
+            if ((await args.DataView.GetStorageItemsAsync()).OfType<StorageFile>().FirstOrDefault() is { } file)
+                path = file.Path;
+        }
+        catch (COMException)
+        {
+            ShowProblem(SettingsDeclaration.Text("requestFailed"));
+        }
+        finally
+        {
+            deferral.Complete();
+        }
+        if (path is not null)
+            await ChoosePathAsync(path);
     }
 
-    private void SizeOnOpen(object sender, RoutedEventArgs args)
+    private Task ChoosePathAsync(string path) => RunAsync(async client =>
     {
-        navigation.Loaded -= SizeOnOpen;
-        double scale = navigation.XamlRoot?.RasterizationScale ?? 1.0;
-        // 900 by 600, resizable down to 720 by 480.
+        if (await JobAsync(client, new HomeWorkChooseDocument(path)) is not HomeResultDocument chosen)
+            return;
+        document = chosen.Document;
+        HomeDocumentName.Text = chosen.Document.Name;
+        DocumentItem.Content = chosen.Document.Name;
+        ToolTipService.SetToolTip(DocumentItem, chosen.Document.Name);
+        DocumentItem.Visibility = Visibility.Visible;
+        Navigation.SelectedItem = DocumentItem;
+        Findings.Visibility = Visibility.Collapsed;
+        Findings.ItemsSource = null;
+        RefreshControls();
+        DrawReport(await JobAsync(client, new HomeWorkCheckDocumentLocal(chosen.Document.Path)));
+    });
+
+    private async void CheckDocumentClicked(object sender, RoutedEventArgs args)
+    {
+        if (document is { } selected)
+            await RunAsync(async client => DrawReport(await JobAsync(client, new HomeWorkCheckDocument(selected.Path))));
+    }
+
+    private async void OpenDocumentClicked(object sender, RoutedEventArgs args)
+    {
+        if (document is not { } selected)
+            return;
+        try
+        {
+            if (await Launcher.LaunchFileAsync(await StorageFile.GetFileFromPathAsync(selected.Path)))
+                return;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or COMException)
+        {
+            // Windows could not open the selected file.
+        }
+        ShowProblem(SettingsDeclaration.Text("requestFailed"));
+    }
+
+    private async Task RunAsync(Func<PickerEngine, Task> operation)
+    {
+        if (busy || closing.IsCancellationRequested)
+            return;
+        busy = true;
+        JobStatus.Text = "";
+        Problem.IsOpen = false;
+        RefreshControls();
+        try
+        {
+            engine ??= new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
+                interfaceLanguage: SettingsDeclaration.Language);
+            await operation(engine);
+        }
+        catch (PickerRequestException refusal)
+        {
+            ShowProblem(refusal.Error.Text);
+        }
+        catch (Exception error) when (PickerWindow.IsEngineError(error))
+        {
+            engine?.Dispose();
+            engine = null;
+            ShowProblem(SettingsDeclaration.Text("requestFailed"));
+        }
+        finally
+        {
+            busy = canCancel = cancelRequested = false;
+            if (!closing.IsCancellationRequested)
+                RefreshControls();
+        }
+    }
+
+    private async Task<HomeResult?> JobAsync(PickerEngine client, HomeWork work)
+    {
+        var token = closing.Token;
+        var job = await client.StartHomeAsync(work, token);
+        while (job.Running)
+        {
+            token.ThrowIfCancellationRequested();
+            JobStatus.Text = job.Status;
+            canCancel = job.Cancellable;
+            RefreshControls();
+            await Task.Delay(220, token);
+            job = await client.PollHomeAsync(job.Id, cancelRequested && job.Cancellable, token);
+        }
+        token.ThrowIfCancellationRequested();
+        canCancel = cancelRequested = false;
+        if (job.Result is null)
+            ShowProblem(job.Status);
+        return job.Result;
+    }
+
+    private void CancelClicked(object sender, RoutedEventArgs args)
+    {
+        cancelRequested = true;
+        CancelButton.IsEnabled = false;
+    }
+
+    private void DrawReport(HomeResult? result)
+    {
+        if (result is not HomeResultReport checkedDocument)
+            return;
+        var report = checkedDocument.Report;
+        ReportMessage.Text = report.Message;
+        ReportNote.Text = report.Note ?? "";
+        ReportNote.Visibility = report.Note is null ? Visibility.Collapsed : Visibility.Visible;
+        Findings.ItemsSource = report.Findings;
+        Findings.Visibility = Visibility.Visible;
+    }
+
+    private void ShowProblem(string text)
+    {
+        if (closing.IsCancellationRequested)
+            return;
+        Problem.Title = text;
+        RetryButton.Visibility = model is null ? Visibility.Visible : Visibility.Collapsed;
+        Problem.IsOpen = true;
+    }
+
+    private void RefreshControls()
+    {
+        ChooseItem.IsEnabled = HomeChooseDocument.IsEnabled = model is not null && !busy;
+        EmptyDocument.Visibility = model is not null && document is null ? Visibility.Visible : Visibility.Collapsed;
+        DocumentHeader.Visibility = document is not null ? Visibility.Visible : Visibility.Collapsed;
+        HomeCheckDocument.IsEnabled = OpenDocumentButton.IsEnabled = !busy;
+        Activity.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        Progress.IsActive = busy;
+        CancelButton.Visibility = canCancel ? Visibility.Visible : Visibility.Collapsed;
+        CancelButton.IsEnabled = !cancelRequested;
+    }
+
+    private void SizeOnOpen()
+    {
+        double scale = Navigation.XamlRoot?.RasterizationScale ?? 1.0;
         var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
         AppWindow.ResizeClient(new SizeInt32(Math.Min((int)Math.Ceiling(900 * scale), work.Width),
             Math.Min((int)Math.Ceiling(600 * scale), work.Height)));
@@ -151,7 +257,5 @@ internal sealed partial class IbisWindow : Window
         }
         AppWindow.Move(new PointInt32(work.X + Math.Max(0, (work.Width - size.Width) / 2),
             work.Y + Math.Max(0, (work.Height - size.Height) / 2)));
-        // Set on open by code, so no keyboard ring shows until a key is used.
-        (navigation.SelectedItem as Control)?.Focus(FocusState.Pointer);
     }
 }
