@@ -28,6 +28,7 @@ REVIEW = json.loads((check.ROOT / "fixtures/review-scenarios.json").read_text())
 MAC_ONLY = {"peek"}
 HOME = {"id": "home"}
 HOME_CITED = {"id": "home-cited"}
+SETTINGS_CITATION_HISTORY = {"id": "settings-citation-history", "library": "ready"}
 CITED_TITLE = "Lantern gardens and the rhythm of imaginary cities"
 
 
@@ -190,6 +191,46 @@ def check_cited_actions(frame, binary, environment, library):
     print("Cited copied the citation, refreshed the deduplicated preview in IEEE, and cleared when history was empty.")
 
 
+def check_citation_history(settings, cited, window, out, appearance):
+    title = check.say("shortcuts-command-settings")
+    sidebar = check.wait(lambda: check.named(settings, title, pyatspi.ROLE_LIST), "Settings sidebar was absent")
+    privacy = check.say("settings-permissions")
+    page = next((i for i in range(sidebar.childCount)
+                 if check.plain(sidebar.getChildAtIndex(i).name) == privacy), None)
+    assert page is not None and sidebar.querySelection().selectChild(page), f"could not select {privacy}"
+
+    history = check.say("settings-recent-citations")
+    toggle = check.wait(lambda: next((node for node in check.walk(settings)
+                                     if check.plain(node.name) == history
+                                     and node.getState().contains(pyatspi.STATE_CHECKED)), None),
+                        "Citation history was not on")
+    clear = check.say("settings-clear-history")
+    button = check.wait(lambda: check.named(settings, clear, pyatspi.ROLE_PUSH_BUTTON),
+                        "Clear citation history had no accessible button")
+    check.output("xdotool", "windowactivate", "--sync", window)
+    picture(window, out, appearance, SETTINGS_CITATION_HISTORY["id"])
+    rows = []
+    for node in check.walk(settings):
+        if check.plain(node.name) != clear or not node.getState().contains(pyatspi.STATE_SHOWING):
+            continue
+        # The title and accessible button can both contribute labels to one row.
+        while node is not None and node.getRole() != pyatspi.ROLE_LIST_ITEM:
+            node = node.parent
+        if node is not None and node not in rows:
+            rows.append(node)
+    assert len(rows) == 1, f"expected one Clear citation history row, found {len(rows)}"
+
+    check.click(button, clear)
+    check.wait(lambda: check.named(cited, check.say("home-no-citations")) and not check.named(cited, CITED_TITLE)
+               and not check.named(cited, check.say("settings-project-bibliography")),
+               "Clear did not refresh the empty Cited view")
+    check.click(button, clear)  # The same action is safe when history is already empty.
+    settle()
+    assert toggle.getState().contains(pyatspi.STATE_CHECKED), "Clear turned recording off"
+    assert check.named(cited, check.say("home-no-citations")), "Cited did not stay empty"
+    print("The accessible Clear button removed saved citations and kept Citation history enabled.")
+
+
 def capture(binary, scenario, appearance, out):
     with tempfile.TemporaryDirectory(prefix="ibis-gtk-shots-") as profile:
         environment = check.isolated_environment(profile)
@@ -211,7 +252,7 @@ def capture(binary, scenario, appearance, out):
             shutil.copyfile(fixtures / document.name, document)
             shutil.copyfile(fixtures / "lanterns.bib", bibliography)
             library = [bibliography]
-        if scenario == HOME_CITED:
+        if scenario in (HOME_CITED, SETTINGS_CITATION_HISTORY):
             seed_cited(binary.with_name("ibis"), environment, library[0])
         with subprocess.Popen([binary, *library], env=environment) as app:
             try:
@@ -223,7 +264,7 @@ def capture(binary, scenario, appearance, out):
                     window, frame = open_home(binary, environment, app, window, desktop)
                     check_home_document(window, frame, document, out, appearance)
                     return
-                elif scenario == HOME_CITED:
+                elif scenario in (HOME_CITED, SETTINGS_CITATION_HISTORY):
                     window, frame = open_home(binary, environment, app, window, desktop)
                     check.output("xdotool", "windowactivate", "--sync", window)
                     check.key("ctrl+2")
@@ -263,6 +304,11 @@ def capture(binary, scenario, appearance, out):
                     window = check.wait(lambda: [found for found in check.output(
                         "xdotool", "search", "--onlyvisible", "--pid", str(app.pid), "--name", f"^{title}$").split()
                         if found != picker], "Settings did not open")[-1]
+                    if scenario == SETTINGS_CITATION_HISTORY:
+                        settings = check.wait(lambda: check.named(desktop, title, pyatspi.ROLE_FRAME),
+                                              "Settings was absent from AT-SPI")
+                        check_citation_history(settings, frame, window, out, appearance)
+                        return
                 picture(window, out, appearance, scenario["id"])
                 if scenario == HOME_CITED:
                     check_cited_actions(frame, binary, environment, library[0])
@@ -284,7 +330,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     scenarios = [scenario for scenario in REVIEW["scenarios"] if scenario["id"] not in MAC_ONLY]
     if args.only:
-        scenarios.extend([HOME, HOME_CITED])
+        scenarios.extend([HOME, HOME_CITED, SETTINGS_CITATION_HISTORY])
         unknown = set(args.only) - {scenario["id"] for scenario in scenarios}
         if unknown:
             parser.error("unknown GTK review states: " + ", ".join(sorted(unknown)))

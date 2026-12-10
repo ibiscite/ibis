@@ -809,6 +809,7 @@ enum Input {
     SetKey(PickerActionId, Option<String>),
     OpenSettingsFile,
     ResetSettings,
+    ClearHistory,
     UndoReset(u64),
     PauseAi(bool),
     RecordUse(Option<PickerActionId>, bool),
@@ -1702,6 +1703,7 @@ impl Picker {
                     move |act| picker.enqueue(match act {
                         settings::SettingsAct::OpenFile => Input::OpenSettingsFile,
                         settings::SettingsAct::Reset => Input::ResetSettings,
+                        settings::SettingsAct::ClearHistory => Input::ClearHistory,
                         settings::SettingsAct::Undo(token) => Input::UndoReset(token),
                         settings::SettingsAct::SetEditorEndpoint(on) => Input::SetEditorEndpoint(on),
                         settings::SettingsAct::SetUnpaywallEmail(email) => Input::SetUnpaywallEmail(email),
@@ -2037,6 +2039,7 @@ impl Picker {
                     | Input::SetKey(..)
                     | Input::OpenSettingsFile
                     | Input::ResetSettings
+                    | Input::ClearHistory
                     | Input::UndoReset(_)
                     | Input::PauseAi(_)
                     | Input::NoticeShown(..)
@@ -2113,6 +2116,7 @@ impl Picker {
                 Input::SetKey(command, binding) => Turn::SetKey(command, binding),
                 Input::OpenSettingsFile => Turn::OpenSettingsFile,
                 Input::ResetSettings => Turn::ResetSettings,
+                Input::ClearHistory => Turn::ClearHistory,
                 Input::UndoReset(token) => Turn::UndoReset(token),
                 Input::PauseAi(paused) => Turn::PauseAi(paused),
                 Input::RecordUse(_, _) if self.practice.get() => continue,
@@ -2300,6 +2304,7 @@ impl Picker {
         let reading_settings = matches!(turn, Turn::ReadSettings | Turn::Discover);
         let reading_ai_additions = matches!(turn, Turn::ReadAiAdditions);
         let updating_unpaywall_email = matches!(turn, Turn::SetUnpaywallEmail(_));
+        let clearing_history = matches!(turn, Turn::ClearHistory);
         let previewing_format = matches!(turn, Turn::FormatPreview(_) | Turn::WhyFormat(_));
         let editing = match &turn {
             Turn::Forms(request) => Some(request.item),
@@ -2313,6 +2318,7 @@ impl Picker {
                 | Turn::SetKey(..)
                 | Turn::OpenSettingsFile
                 | Turn::ResetSettings
+                | Turn::ClearHistory
                 | Turn::UndoReset(_)
         );
         let presentation = self.presentation.get();
@@ -2500,6 +2506,9 @@ impl Picker {
                         view.unpaywall_email_finished(true);
                     }
                     picker.settings_saved(&saved);
+                    if clearing_history {
+                        let _ = picker.search.activate_action("app.cited-changed", None);
+                    }
                     picker.stream.set(Some(stream));
                     picker.next();
                 }
@@ -2582,6 +2591,7 @@ impl Picker {
                                     | Input::SetKey(..)
                                     | Input::OpenSettingsFile
                                     | Input::ResetSettings
+                                    | Input::ClearHistory
                                     | Input::UndoReset(_)
                                     | Input::PauseAi(_)
                             )

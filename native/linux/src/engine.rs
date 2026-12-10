@@ -129,6 +129,7 @@ pub enum Turn {
     SetKey(PickerActionId, Option<String>),
     OpenSettingsFile,
     ResetSettings,
+    ClearHistory,
     UndoReset(u64),
     PauseAi(bool),
     InputUsed(Option<PickerActionId>, bool),
@@ -256,6 +257,10 @@ impl Stream {
                 .map(Reply::SettingsFile),
             Turn::ResetSettings => self
                 .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::ResetAll {})
+                .map(Box::new)
+                .map(Reply::Settings),
+            Turn::ClearHistory => self
+                .change_settings(&SettingsChangeRequest::ClearHistory {})
                 .map(Box::new)
                 .map(Reply::Settings),
             Turn::PauseAi(paused) => self

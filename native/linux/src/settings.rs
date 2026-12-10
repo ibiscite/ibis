@@ -11,7 +11,7 @@ use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use ibis_core::contract::picker::{PickerActionId, PickerFix};
 use ibis_core::contract::settings::{
-    Preference, PreferenceValue, SettingsEditorEndpoint, SettingsFile, SettingsResult,
+    Preference, PreferenceValue, SettingsDetailTarget, SettingsEditorEndpoint, SettingsFile, SettingsResult,
 };
 use ibis_core::destination::System;
 use ibis_engine::catalogue;
@@ -41,6 +41,7 @@ pub struct Settings {
 pub enum SettingsAct {
     OpenFile,
     Reset,
+    ClearHistory,
     Undo(u64),
     SetEditorEndpoint(bool),
     SetUnpaywallEmail(Option<String>),
@@ -159,6 +160,18 @@ impl Settings {
                             let rendered = view.row.clone();
                             library = Some(view);
                             rendered
+                        }
+                        Control::Detail { target: SettingsDetailTarget::ClearHistory {}, .. } => {
+                            // Clear history is a single action, so its button belongs on this row.
+                            let shown = action_row(row, &declaration.words);
+                            let press = gtk::Button::with_label(&word("settings-clear-button"));
+                            press.set_valign(gtk::Align::Center);
+                            press.update_property(&[gtk::accessible::Property::Label(text(row.label))]);
+                            shown.add_suffix(&press);
+                            shown.set_activatable_widget(Some(&press));
+                            let settings_act = Rc::clone(&settings_act);
+                            press.connect_clicked(move |_| settings_act(SettingsAct::ClearHistory));
+                            shown
                         }
                         Control::Detail { button, ref target } => {
                             let header = action_row(row, &declaration.words);
