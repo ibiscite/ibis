@@ -94,6 +94,22 @@ checks the plain text, HTML, and RTF on the Windows clipboard, verifies focus
 stays on Copy Citation, and selects Since Opening to verify the empty state.
 Add `--shots target/windows-cited-shots` for both views in light and dark.
 
+## Drop a bibliography from Explorer
+
+Use the staged build and a disposable `IBIS_CONFIG_DIR`. Start with
+`fixtures/website/sample.bib` connected. Copy `fixtures/matrix/bibtex.bib` to a
+temporary Explorer folder and put a malformed `.json` file in the same folder.
+
+1. Summon the picker, choose **Commands → Keep Window Open**, then click the
+   Explorer window. The picker should stay visible and above Explorer.
+2. Drag the `.bib` file from Explorer onto the picker. Type `harbour` in the
+   picker. The result should be *A Gazetteer of Invented Harbours*.
+3. Drag the malformed `.json` file onto the picker. Check the warning and
+   search for `harbour` again. The same result should still appear.
+4. Turn off **Keep Window Open** and click Explorer. The picker should
+   dismiss. Quit Ibis from the tray and launch it with the same profile.
+   Search for `harbour` again to confirm the dropped library was saved.
+
 ## Windows 10, Windows 11, and NVDA
 
 Record these in separate acceptance rows. On each desktop, note the source

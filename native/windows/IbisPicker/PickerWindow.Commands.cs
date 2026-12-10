@@ -120,7 +120,7 @@ public sealed partial class PickerWindow
             return CanActOnNotice(shown);
         return id switch
         {
-            PickerActionId.Settings or PickerActionId.Actions => true,
+            PickerActionId.Settings or PickerActionId.Actions or PickerActionId.KeepOpen => true,
             PickerActionId.LargerText or PickerActionId.SmallerText or PickerActionId.ResetTextSize => engine is not null,
             PickerActionId.OpenSource => !opening && (openedLibrary?.File is not null || ZoteroLibrary),
             PickerActionId.FocusFooter => Search.FocusState != FocusState.Unfocused &&
@@ -167,6 +167,10 @@ public sealed partial class PickerWindow
                 break;
             case PickerActionId.Actions:
                 OpenActions();
+                break;
+            case PickerActionId.KeepOpen:
+                SetKeepOpen(!keepOpen);
+                HideIfInactive();
                 break;
             case PickerActionId.LargerText:
             case PickerActionId.SmallerText:
@@ -542,9 +546,12 @@ public sealed partial class PickerWindow
 
     private MenuFlyoutItem CommandItem(PickerAction action)
     {
-        var item = action.Id == PickerActionId.KeepOrder
-            ? new ToggleMenuFlyoutItem { IsChecked = shownState?.KeepOrder == true }
-            : new MenuFlyoutItem();
+        MenuFlyoutItem item = action.Id switch
+        {
+            PickerActionId.KeepOrder => new ToggleMenuFlyoutItem { IsChecked = shownState?.KeepOrder == true },
+            PickerActionId.KeepOpen => new ToggleMenuFlyoutItem { IsChecked = keepOpen },
+            _ => new MenuFlyoutItem(),
+        };
         item.Text = action.Label;
         item.KeyboardAcceleratorTextOverride = PickerKeys.Shown(action) ?? "";
         RunAfterMenu(item, () =>
