@@ -3103,8 +3103,10 @@ async function finished(plugin, text, path) {
     const to = unitsBefore(line, one.cited.end.column);
     // A raised number or a note's mark sits against the word before it.
     if (raised(one) && from > 0 && line[from - 1] === " ") from -= 1;
-    const put = one.note ? `[^${one.note}]` : markdown(one.runs);
-    if (one.note) notes.unshift(`[^${one.note}]: ${markdown(one.runs)}`);
+    // Footnotes the note has already keep their labels.
+    const label = text.includes("[^") ? `ibis-${one.note}` : one.note;
+    const put = one.note ? `[^${label}]` : markdown(one.runs);
+    if (one.note) notes.unshift(`[^${label}]: ${markdown(one.runs)}`);
     lines[index] = line.slice(0, from) + put + line.slice(to);
   }
   let body = lines.join("\n").replace(/^---\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/, "");
