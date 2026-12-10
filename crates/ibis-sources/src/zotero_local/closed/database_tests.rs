@@ -310,6 +310,24 @@ fn attachments_carry_zoteros_index_counts_and_never_fail_a_read() {
         .find(|attachment| attachment.key == "LINK0001")
         .unwrap();
     assert!(link.link_only && link.indexed.is_none() && link.content_type.is_empty() && link.path.is_empty());
+    // Zotero before 9 has no reader time.
+    assert!(attachments.iter().all(|attachment| attachment.last_read.is_none()));
+
+    // Zotero 9 records when its reader last showed an attachment.
+    edit(
+        dir.path(),
+        "ALTER TABLE itemAttachments ADD COLUMN lastRead INT;
+         UPDATE itemAttachments SET lastRead=1780000000 WHERE itemID=14;",
+    );
+    let attachments = read_fixture(dir.path()).unwrap().attachments.unwrap();
+    let read = |key: &str| {
+        attachments
+            .iter()
+            .find(|attachment| attachment.key == key)
+            .unwrap()
+            .last_read
+    };
+    assert_eq!((read("FILE0001"), read("LINK0001")), (Some(1_780_000_000), None));
 
     // A layout without Zotero's full-text table still reads every reference.
     edit(dir.path(), "DROP TABLE fulltextItems;");

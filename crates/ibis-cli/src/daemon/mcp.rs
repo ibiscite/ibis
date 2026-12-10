@@ -2,8 +2,8 @@
 //! cancellation and tool execution. Ordered packets carry bytes and a half-close
 //! on both Unix streams and Windows pipes.
 use super::{Framed, HELLO_TIMEOUT, Stream, WRITE_TIMEOUT};
-use crate::headless::{Intent, Remote};
-use crate::mcp;
+use crate::headless::{Backend, Intent, Remote};
+use crate::{Failure, McpLibraries, headless, mcp};
 use ibis_core::contract::EngineError;
 use ibis_engine::{Engine, protocol};
 use serde_json::{Value, json};
@@ -126,17 +126,19 @@ struct Relay<'scope> {
 impl<'scope> Relay<'scope> {
     fn start<W: Write + Send>(
         scope: &'scope Scope<'scope, '_>,
-        remote: &mut Remote,
+        remote: &Mutex<Remote>,
         output: &'scope Mutex<W>,
         pending: &'scope Pending,
         options: &crate::headless::McpOptions,
         initialize: Option<&[u8]>,
     ) -> io::Result<Self> {
+        let mut remote = locked(remote);
         let connection = remote.connect().map_err(|_| io::ErrorKind::NotConnected)?;
         connection
             .exchange::<Result<(), EngineError>>(Intent::StartMcp(options.clone()))?
             .map_err(|_| io::ErrorKind::NotConnected)?;
         let connection = remote.connection.take().ok_or(io::ErrorKind::NotConnected)?;
+        drop(remote);
         let mut from_daemon = BufReader::new(Input::new(connection.framed.reader));
         let mut to_daemon = Output(connection.framed.writer);
         if let Some(initialize) = initialize {
@@ -252,6 +254,7 @@ impl Resume {
         mut session: mcp::Session,
         reader: impl BufRead,
         writer: impl Write + Send,
+        libraries: &mut McpLibraries<'_>,
     ) -> io::Result<()> {
         if let Some(initialize) = self.initialize
             && let Ok(message) = protocol::parse_json(initialize.trim_ascii())
@@ -259,16 +262,33 @@ impl Resume {
             // Restore the session state. The client already received its reply.
             let _ = mcp::handle(engine, &mut session, &message);
         }
-        mcp::serve(engine, session, io::Cursor::new(self.unsent).chain(reader), writer)
+        mcp::serve_refreshing(
+            engine,
+            session,
+            io::Cursor::new(self.unsent).chain(reader),
+            writer,
+            || {
+                if !libraries.refresh() {
+                    return Ok(None);
+                }
+                let engine = headless::engine().map_err(|_| io::Error::other("engine unavailable"))?;
+                let problem = libraries.open(&Backend::Local(&engine)).as_ref().map(Failure::refusal);
+                Ok(Some((engine, problem)))
+            },
+        )
     }
 }
 
 pub(crate) fn relay<R: BufRead, W: Write + Send>(
-    remote: &mut Remote,
+    backend: &Backend<'_>,
     mut reader: R,
     writer: W,
-    options: crate::headless::McpOptions,
+    mut options: crate::headless::McpOptions,
+    libraries: &mut McpLibraries<'_>,
 ) -> io::Result<Option<Resume>> {
+    let Backend::Remote(remote) = backend else {
+        return Ok(Some(Resume::default()));
+    };
     let output = Mutex::new(writer);
     let pending = Pending::default();
     thread::scope(|scope| {
@@ -296,6 +316,18 @@ pub(crate) fn relay<R: BufRead, W: Write + Send>(
                 .then(|| protocol::parse_json(line.trim_ascii()).ok())
                 .flatten();
             oversized = !line.ends_with(b"\n") && (oversized || read > protocol::MAX_REQUEST_BYTES);
+            if message.as_ref().is_some_and(mcp::uses_library_selection) && libraries.refresh() {
+                if let Some(previous) = connection.take() {
+                    // Finish accepted work on its original selection before starting another session.
+                    let _ = previous.finish(true);
+                }
+                {
+                    let mut remote = locked(remote);
+                    remote.connection = None;
+                    remote.setup.clear();
+                }
+                options.library_problem = libraries.open(backend).as_ref().map(Failure::engine_error);
+            }
             // Retry only after a known disconnect before transmission. If a
             // write failed partway, the reply pump settles its outstanding id.
             for attempt in 0..2 {

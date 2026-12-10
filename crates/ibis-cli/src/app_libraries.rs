@@ -9,10 +9,13 @@ use crate::{Failure, human::cli};
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use ibis_engine::request::ZoteroLibrary;
 use ibis_engine::settings::{self, LibrarySetting, PrimaryRead, SettingsError};
+use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 /// What the app chose, and where that choice was read.
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct AppLibraries {
     pub app: &'static str,
     pub files: Vec<PathBuf>,
@@ -25,10 +28,100 @@ fn unchosen() -> EngineError {
     EngineError::because(ErrorCode::Usage, ErrorReason::NoLibraryChosen)
 }
 
+fn missing() -> Failure {
+    Failure::explained(unchosen(), cli("cli-app-settings-missing", &[]))
+}
+
+fn timed_out() -> Failure {
+    Failure::explained(
+        EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::SettingsReadTimeout),
+        cli("cli-app-settings-timeout", &[]),
+    )
+}
+
 pub(crate) fn load() -> Result<AppLibraries, Failure> {
-    let missing = || Failure::explained(unchosen(), cli("cli-app-settings-missing", &[]));
     let (app, path) = crate::settings_backup::settings_file().map_err(|_| missing())?;
-    read(app, &path)?.ok_or_else(missing)
+    crate::bounded(move || read(app, &path)?.ok_or_else(missing)).unwrap_or_else(|| Err(timed_out()))
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct Stamp {
+    modified: SystemTime,
+    created: Option<SystemTime>,
+    len: u64,
+    #[cfg(unix)]
+    identity: (u64, u64, i64, i64),
+}
+
+fn stamp(path: &Path) -> Option<Option<Stamp>> {
+    match fs::metadata(path) {
+        Ok(file) => {
+            #[cfg(unix)]
+            use std::os::unix::fs::MetadataExt;
+            Some(Some(Stamp {
+                modified: file.modified().ok()?,
+                created: file.created().ok(),
+                len: file.len(),
+                #[cfg(unix)]
+                identity: (file.dev(), file.ino(), file.ctime(), file.ctime_nsec()),
+            }))
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => Some(None),
+        Err(_) => None,
+    }
+}
+
+/// Per MCP session. Remember the stamp taken before the read, so a save that
+/// races it will be noticed by the next request.
+pub(crate) struct Watch {
+    file: Option<(&'static str, PathBuf)>,
+    stamp: Option<(Option<Stamp>, Option<Stamp>)>,
+    pub choice: Result<AppLibraries, Failure>,
+}
+
+impl Watch {
+    pub fn new() -> Self {
+        let mut watch = Self {
+            file: crate::settings_backup::settings_file().ok(),
+            stamp: None,
+            choice: Err(missing()),
+        };
+        watch.refresh();
+        watch
+    }
+
+    pub fn refresh(&mut self) -> bool {
+        let Some((app, path)) = self.file.clone() else {
+            return false;
+        };
+        let before = self.stamp.clone();
+        let update = crate::bounded(move || {
+            let now = stamp(&path).and_then(|primary| {
+                // When there is no primary, the backup can affect the refusal.
+                let backup = if primary.is_none() {
+                    stamp(&path.with_extension("json.bak"))?
+                } else {
+                    None
+                };
+                Some((primary, backup))
+            });
+            if now.is_some() && now == before {
+                return None;
+            }
+            Some((now, read(app, &path).and_then(|choice| choice.ok_or_else(missing))))
+        });
+        let Some((now, choice)) = update.unwrap_or_else(|| Some((None, Err(timed_out())))) else {
+            return false;
+        };
+        self.stamp = now;
+        let changed = match (&self.choice, &choice) {
+            (Ok(before), Ok(after)) => before != after,
+            (Err(before), Err(after)) => before.engine_error() != after.engine_error(),
+            _ => true,
+        };
+        self.choice = choice;
+        changed
+    }
 }
 
 /// The app's settings, for the format it uses for each app (decision 0042):

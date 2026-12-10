@@ -605,6 +605,17 @@ impl Engine {
         self.attachment_text_outside_library = allowed;
         self
     }
+    /// Whether attachment files beyond a library's own folder and Zotero's
+    /// folders may be opened, read and packed: by explicit permission, or by
+    /// the person's setting, read now so a change applies at once.
+    pub(crate) fn outside_library(&self) -> bool {
+        self.attachment_text_outside_library
+            || self.online_settings.as_deref().is_some_and(|path| {
+                crate::settings::load(path)
+                    .cites()
+                    .is_ok_and(|saved| saved.device.attachment_text_outside_library)
+            })
+    }
     /// Reuse a session's compiled style when replacing its library.
     pub fn with_formatting(mut self, formatting: Formatting) -> Self {
         self.formatting = formatting;
@@ -875,7 +886,7 @@ impl Engine {
                         .or(request.context.as_ref().and_then(|context| context.app.as_ref())),
                     ..turn.context
                 };
-                let affinities = self.online_settings.as_deref().and_then(|path| {
+                let mut affinities = self.online_settings.as_deref().and_then(|path| {
                     let cited = request
                         .context
                         .as_ref()
@@ -883,6 +894,14 @@ impl Engine {
                         .unwrap_or_default();
                     crate::recents::learning::affinities(path, context, state.index.snapshot(), cited)
                 });
+                // What Zotero's reader showed lately orders equal results too.
+                if let Some(reading) = self.zotero_reading_now() {
+                    crate::recents::learning::add_reading(
+                        &mut affinities,
+                        reading.read_times(),
+                        crate::service::now_ms() / 1000,
+                    );
+                }
                 let content = match turn.access {
                     TextAccess::Agent(libraries) if libraries.is_empty() => None,
                     _ => self.search_content(&state),

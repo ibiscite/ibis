@@ -63,7 +63,7 @@ pub enum SourceError {
     CsvTemplate,
     #[error("the file is not in a format Ibis reads")]
     UnknownFormat,
-    #[error("the attachment file is outside the library's folder; Settings › AI Apps can allow it")]
+    #[error("the attachment file is outside the library's folder; Settings › Libraries can allow it")]
     AttachmentOutsideLibrary,
 }
 
