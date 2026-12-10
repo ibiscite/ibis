@@ -206,7 +206,7 @@ final class UpdateStatusTests: XCTestCase {
         }, updateEntry: { status.menuEntry }, perform: { performed.append($0) })
         presenter.update()
         let titles = presenter.menu.items.map(\.title)
-        let settings = try XCTUnwrap(titles.firstIndex(of: PickerWords.text(.settings) + "…"))
+        let settings = try XCTUnwrap(titles.firstIndex(of: PickerWords.text(.appTraySettings)))
         XCTAssertEqual(titles[settings + 1], "Restart to Update")
         XCTAssertFalse(titles.contains(PickerWords.text(.about)))
         XCTAssertTrue(presenter.menu.items[settings + 2].isSeparatorItem)
