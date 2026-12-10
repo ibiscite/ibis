@@ -461,6 +461,11 @@ if [[ "$mode" == shots ]]; then
         case "$fixture" in
           library) args+=(--file "$library");;
           pdf) args+=(--file "$root/fixtures/native-macos/Tidal Notebook.bib");;
+          checkLibrary)
+            cp "$root/fixtures/check-library.bib" "$profile/check-library.bib"
+            IBIS_CONFIG_DIR="$profile" "$bundle/Contents/MacOS/ibis" settings set online_actions false >/dev/null
+            args+=(--file "$profile/check-library.bib")
+            ;;
           none) ;;
           missing) args+=(--file "$config/Missing.csljson");;
           unreadable) args+=(--file "$config/Unreadable.csljson");;

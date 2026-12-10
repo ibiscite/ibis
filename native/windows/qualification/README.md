@@ -106,6 +106,17 @@ checks the plain text, HTML, and RTF on the Windows clipboard, verifies focus
 stays on Copy Citation, and selects Since Opening to verify the empty state.
 Add `--shots target/windows-cited-shots` for both views in light and dark.
 
+## Check Library
+
+```powershell
+python -B native/windows/qualification/check-library.py "$bundle/IbisPicker.exe" --shots target/windows-library-shots
+```
+
+The check runs offline with an invented BibTeX library. It opens Cited, starts
+Check Library with the keyboard, verifies the invalid DOI and the proposed
+correction, and compares the source SHA-256 before and after. It also verifies
+that a CSL-JSON source does not offer the action.
+
 ## Drop a bibliography from Explorer
 
 Use the staged build and a disposable `IBIS_CONFIG_DIR`. Start with
