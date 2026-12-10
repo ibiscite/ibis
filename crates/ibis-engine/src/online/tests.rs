@@ -1239,3 +1239,15 @@ fn a_failed_picker_lookup_offers_to_try_again_or_the_setting_that_is_off() {
     assert_eq!(off.command, Some(PickerActionId::Settings));
     assert!(server.requests.lock().unwrap().len() == 1);
 }
+
+#[test]
+fn a_proxy_on_this_computer_is_reached_and_left_to_look_up_the_target() {
+    let server = Server::new();
+    let proxy = ureq::Proxy::new(&format!("http://{}", server.url.authority())).unwrap();
+    let agent = super::http::agent(Some(proxy), None);
+    // The loopback proxy is allowed; the invented target is never looked up here.
+    let _ = agent.get("http://lanterns.invalid/atlas").call();
+    let requests = server.requests.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0].line.contains("lanterns.invalid"), "{}", requests[0].line);
+}
