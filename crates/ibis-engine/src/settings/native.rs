@@ -369,6 +369,15 @@ pub fn change_settings(
                 .map_err(|error| error.code())?;
             return Ok(result(&saved, owner.path(), opened));
         }
+        SettingsChangeRequest::SetOutsideFiles { enabled } => {
+            let (saved, ()) = owner
+                .change(|settings| {
+                    settings.device.attachment_text_outside_library = enabled;
+                    Ok::<_, SettingsError>(())
+                })
+                .map_err(|error| error.code())?;
+            return Ok(result(&saved, owner.path(), opened));
+        }
         SettingsChangeRequest::SetZoteroLibrary { group, include } => {
             let loaded = owner.read();
             let settings = loaded.cites().map_err(crate::settings::SettingsError::code)?;
@@ -996,6 +1005,7 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
             _ => None,
         },
         zotero_better_bibtex: settings.device.zotero_better_bibtex.unwrap_or(true),
+        outside_files: settings.device.attachment_text_outside_library,
         app_formats,
         pause_ai: settings.device.pause_ai,
         pinned_styles: portable
@@ -1080,6 +1090,9 @@ pub fn get_key(owner: &Owner, key: &str) -> Result<serde_json::Value, EngineErro
             ));
         }
         "ai_log_queries" => return Ok(serde_json::Value::Bool(saved.device.ai_log_queries)),
+        "attachment_text_outside_library" => {
+            return Ok(serde_json::Value::Bool(saved.device.attachment_text_outside_library));
+        }
         _ => {}
     }
     let saved = serde_json::to_value(saved).map_err(|_| ErrorCode::Internal)?;
@@ -1118,6 +1131,7 @@ pub fn set_key(owner: &Owner, key: &str, value: serde_json::Value) -> Result<(),
             "citation_locale" => SettingsChangeRequest::SetCitationLocale { locale: choice()? },
             "zotero_profile" => SettingsChangeRequest::SetZoteroProfile { profile: choice()? },
             "zotero_better_bibtex" => SettingsChangeRequest::SetZoteroBetterBibtex { enabled: boolean()? },
+            "attachment_text_outside_library" => SettingsChangeRequest::SetOutsideFiles { enabled: boolean()? },
             "pause_ai" => SettingsChangeRequest::PauseAi { paused: boolean()? },
             "ai_log_queries" => SettingsChangeRequest::SetAiQueryLog { enabled: boolean()? },
             "editor_endpoint" => SettingsChangeRequest::SetEditorEndpoint { on: boolean()? },
@@ -1268,6 +1282,7 @@ fn structured_key(key: &str) -> bool {
             | "app_outputs"
             | "library.zotero"
             | "zotero_better_bibtex"
+            | "attachment_text_outside_library"
             | "ai_log_queries"
             | "attachment_text"
             | "attachment_text_once"
@@ -1761,6 +1776,21 @@ mod tests {
     }
 
     #[test]
+    fn the_outside_files_switch_saves_on_this_computer_and_stays_out_of_backups() {
+        let directory = tempfile::tempdir().unwrap();
+        let owner = Owner::open(directory.path().join("settings.json"));
+        let change = |request| change_settings(request, &owner, None, |_| Ok(0));
+        let on = change(SettingsChangeRequest::SetOutsideFiles { enabled: true }).unwrap();
+        assert!(on.outside_files);
+        let settings = owner.read().cites().unwrap().clone();
+        assert!(settings.device.attachment_text_outside_library);
+        let backup = super::super::backup::export(&settings, "0.0.0").unwrap();
+        assert!(!backup.contains("attachment_text_outside_library"), "{backup}");
+        let off = change(SettingsChangeRequest::SetOutsideFiles { enabled: false }).unwrap();
+        assert!(!off.outside_files);
+    }
+
+    #[test]
     fn online_actions_bring_the_basic_lookups_the_first_time() {
         let directory = tempfile::tempdir().unwrap();
         let owner = Owner::open(directory.path().join("settings.json"));
@@ -1855,6 +1885,7 @@ mod tests {
                 | SettingsChangeRequest::SetCitationLocale { .. }
                 | SettingsChangeRequest::SetZoteroProfile { .. }
                 | SettingsChangeRequest::SetZoteroBetterBibtex { .. }
+                | SettingsChangeRequest::SetOutsideFiles { .. }
                 | SettingsChangeRequest::ResetAll {}
                 | SettingsChangeRequest::UndoReset { .. } => None,
                 SettingsChangeRequest::ChooseFile { .. } | SettingsChangeRequest::CreateFile { .. } => {

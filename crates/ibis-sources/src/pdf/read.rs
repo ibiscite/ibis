@@ -102,113 +102,211 @@ pub fn extract(bytes: &[u8], labels_only: bool) -> Result<Extracted, Refusal> {
     })
 }
 
-/// The text a page shows, one line per text line. Explicitly positioned
-/// parallel columns read down before moving across the page.
+/// Form XObjects nested inside one another, at most; deeper ones are skipped.
+const MAX_FORM_DEPTH: usize = 8;
+/// Form XObjects drawn on one page, at most.
+const MAX_PAGE_FORMS: usize = 256;
+
+/// The text a page shows, one line per text line, including text drawn by
+/// the page's form XObjects (stamped, imposed or wrapped pages). Explicitly
+/// positioned parallel columns read down before moving across the page.
 pub(crate) fn page_text(document: &Document, page: ObjectId) -> String {
-    let fonts: BTreeMap<_, _> = document
-        .get_page_fonts(page)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(name, font)| {
+    let resources = match document.get_page_resources(page) {
+        Ok((direct, ids)) => direct
+            .into_iter()
+            .chain(ids.into_iter().filter_map(|id| document.get_dictionary(id).ok()))
+            .collect(),
+        Err(_) => Vec::new(),
+    };
+    let Ok(content) = document.get_page_content_with_limit(page, MAX_STREAM_BYTES) else {
+        return String::new();
+    };
+    let mut walk = Walk {
+        text: String::new(),
+        position: None,
+        coordinates: Vec::new(),
+        upright: true,
+        forms: 0,
+        open: Vec::new(),
+    };
+    walk.run(document, &resources, &resources, &content);
+    let text = walk.text.trim_end();
+    let ordered = walk.upright.then(|| column_order(text, &walk.coordinates)).flatten();
+    clean(ordered.as_deref().unwrap_or(text))
+}
+
+/// The text shown so far on one page, and where each line began.
+struct Walk {
+    text: String,
+    position: Option<(f64, f64)>,
+    coordinates: Vec<Option<(f64, f64)>>,
+    upright: bool,
+    /// Forms drawn so far on the page.
+    forms: usize,
+    /// The forms being drawn, outermost first, so a form never draws itself.
+    open: Vec<ObjectId>,
+}
+
+impl Walk {
+    fn line(&mut self) {
+        if !self.text.is_empty() && !self.text.ends_with('\n') {
+            self.text.push('\n');
+        }
+    }
+
+    /// Show the text of `content`, drawn with `resources`; `page` holds the
+    /// page's own, which a form without resources of its own uses.
+    fn run(&mut self, document: &Document, page: &[&Dictionary], resources: &[&Dictionary], content: &[u8]) {
+        let Ok(content) = Content::decode(content) else { return };
+        let fonts = fonts(document, resources);
+        let encodings: BTreeMap<Vec<u8>, Encoding> = fonts
+            .iter()
+            .filter_map(|(name, font)| {
+                // lopdf otherwise prefers /Encoding, losing glyphs that only the
+                // font's authoritative Unicode map describes (notably ligatures).
+                let mut unicode = font.clone();
+                unicode.remove(b"Encoding");
+                let encoding = match unicode.get_font_encoding_with_limit(document, MAX_STREAM_BYTES) {
+                    Ok(Encoding::UnicodeMapEncoding(map)) => Encoding::UnicodeMapEncoding(map),
+                    _ => font.get_font_encoding_with_limit(document, MAX_STREAM_BYTES).ok()?,
+                };
+                Some((name.clone(), encoding))
+            })
+            .collect();
+        let mut encoding = None;
+        for operation in &content.operations {
+            let operands = operation.operands.as_slice();
+            match operation.operator.as_str() {
+                "Tf" => {
+                    encoding = operands
+                        .first()
+                        .and_then(|font| font.as_name().ok())
+                        .and_then(|font| encodings.get(font));
+                }
+                "BT" => self.position = None,
+                "Tj" | "TJ" => {
+                    let at_start = self.text.is_empty() || self.text.ends_with('\n');
+                    let before = self.text.len();
+                    show(&mut self.text, encoding, operands);
+                    if at_start && self.text.len() > before {
+                        self.coordinates.push(self.position);
+                    }
+                }
+                "'" => {
+                    self.upright = false;
+                    self.line();
+                    show(&mut self.text, encoding, operands);
+                }
+                "\"" => {
+                    self.upright = false;
+                    self.line();
+                    show(&mut self.text, encoding, operands.get(2..).unwrap_or_default());
+                }
+                // A move down starts a line; a move along the same line is a space.
+                "Td" | "TD" => {
+                    if let [dx, dy] = operands
+                        && let (Some(dx), Some(dy)) = (number(dx), number(dy))
+                    {
+                        let (x, y) = self.position.unwrap_or((0.0, 0.0));
+                        self.position = Some((x + dx, y + dy));
+                        if dy != 0.0 || dx.abs() >= 110.0 {
+                            self.line();
+                        } else if !self.text.is_empty() && !self.text.ends_with([' ', '\n']) {
+                            self.text.push(' ');
+                        }
+                    }
+                }
+                "Tm" => {
+                    self.line();
+                    self.upright &= operands.get(1).and_then(number) == Some(0.0)
+                        && operands.get(2).and_then(number) == Some(0.0)
+                        && operands.first().and_then(number).is_some_and(|a| a > 0.0)
+                        && operands.get(3).and_then(number).is_some_and(|d| d > 0.0);
+                    self.position = operands.get(4).and_then(number).zip(operands.get(5).and_then(number));
+                }
+                "T*" => {
+                    self.upright = false;
+                    self.line();
+                }
+                "cm" => self.upright = false,
+                "ET" => self.line(),
+                "Do" => {
+                    if let Some(name) = operands.first().and_then(|name| name.as_name().ok()) {
+                        self.form(document, page, resources, name);
+                    }
+                }
+                _ => (),
+            }
+        }
+    }
+
+    /// Show the text of the form XObject `name` names in `resources`.
+    fn form(&mut self, document: &Document, page: &[&Dictionary], resources: &[&Dictionary], name: &[u8]) {
+        let Some(id) = resources.iter().find_map(|resources| {
+            dictionary(document, resources.get(b"XObject").ok()?)?
+                .get(name)
+                .ok()?
+                .as_reference()
+                .ok()
+        }) else {
+            return;
+        };
+        if self.open.len() >= MAX_FORM_DEPTH || self.forms >= MAX_PAGE_FORMS || self.open.contains(&id) {
+            return;
+        }
+        let Ok(stream) = document.get_object(id).and_then(Object::as_stream) else {
+            return;
+        };
+        if stream.dict.get(b"Subtype").and_then(Object::as_name).ok() != Some(b"Form".as_slice()) {
+            return;
+        }
+        let Ok(content) = stream.get_plain_content_with_limit(MAX_STREAM_BYTES) else {
+            return;
+        };
+        self.forms += 1;
+        // Text drawn through a form is placed by its own matrix.
+        self.upright = false;
+        self.line();
+        let own = stream
+            .dict
+            .get(b"Resources")
+            .ok()
+            .and_then(|resources| dictionary(document, resources));
+        let resources: Vec<&Dictionary> = own.map_or_else(|| page.to_vec(), |own| vec![own]);
+        self.open.push(id);
+        self.run(document, page, &resources, &content);
+        self.open.pop();
+        self.line();
+    }
+}
+
+/// The fonts `resources` name, the first naming each one winning, with Type 1
+/// encodings read from the font program where the PDF gives none.
+fn fonts(document: &Document, resources: &[&Dictionary]) -> BTreeMap<Vec<u8>, Dictionary> {
+    let mut fonts = BTreeMap::new();
+    for resources in resources {
+        let Some(found) = resources
+            .get(b"Font")
+            .ok()
+            .and_then(|fonts| dictionary(document, fonts))
+        else {
+            continue;
+        };
+        for (name, font) in found {
+            if fonts.contains_key(name) {
+                continue;
+            }
+            let Some(font) = dictionary(document, font) else {
+                continue;
+            };
             let mut font = font.clone();
             if let Some(encoding) = type1_encoding(document, &font) {
                 font.set("Encoding", encoding);
             }
-            (name, font)
-        })
-        .collect();
-    let encodings: BTreeMap<Vec<u8>, Encoding> = fonts
-        .iter()
-        .filter_map(|(name, font)| {
-            // lopdf otherwise prefers /Encoding, losing glyphs that only the
-            // font's authoritative Unicode map describes (notably ligatures).
-            let mut unicode = font.clone();
-            unicode.remove(b"Encoding");
-            let encoding = match unicode.get_font_encoding_with_limit(document, MAX_STREAM_BYTES) {
-                Ok(Encoding::UnicodeMapEncoding(map)) => Encoding::UnicodeMapEncoding(map),
-                _ => font.get_font_encoding_with_limit(document, MAX_STREAM_BYTES).ok()?,
-            };
-            Some((name.clone(), encoding))
-        })
-        .collect();
-    let Ok(content) = document
-        .get_page_content_with_limit(page, MAX_STREAM_BYTES)
-        .and_then(|data| Content::decode(&data))
-    else {
-        return String::new();
-    };
-    let mut text = String::new();
-    let mut encoding = None;
-    let mut position = None;
-    let mut coordinates = Vec::new();
-    let mut upright = true;
-    let line = |text: &mut String| {
-        if !text.is_empty() && !text.ends_with('\n') {
-            text.push('\n');
-        }
-    };
-    for operation in &content.operations {
-        let operands = operation.operands.as_slice();
-        match operation.operator.as_str() {
-            "Tf" => {
-                encoding = operands
-                    .first()
-                    .and_then(|font| font.as_name().ok())
-                    .and_then(|font| encodings.get(font));
-            }
-            "BT" => position = None,
-            "Tj" | "TJ" => {
-                let at_start = text.is_empty() || text.ends_with('\n');
-                let before = text.len();
-                show(&mut text, encoding, operands);
-                if at_start && text.len() > before {
-                    coordinates.push(position);
-                }
-            }
-            "'" => {
-                upright = false;
-                line(&mut text);
-                show(&mut text, encoding, operands);
-            }
-            "\"" => {
-                upright = false;
-                line(&mut text);
-                show(&mut text, encoding, operands.get(2..).unwrap_or_default());
-            }
-            // A move down starts a line; a move along the same line is a space.
-            "Td" | "TD" => {
-                if let [dx, dy] = operands
-                    && let (Some(dx), Some(dy)) = (number(dx), number(dy))
-                {
-                    let (x, y) = position.unwrap_or((0.0, 0.0));
-                    position = Some((x + dx, y + dy));
-                    if dy != 0.0 || dx.abs() >= 110.0 {
-                        line(&mut text);
-                    } else if !text.is_empty() && !text.ends_with([' ', '\n']) {
-                        text.push(' ');
-                    }
-                }
-            }
-            "Tm" => {
-                line(&mut text);
-                upright &= operands.get(1).and_then(number) == Some(0.0)
-                    && operands.get(2).and_then(number) == Some(0.0)
-                    && operands.first().and_then(number).is_some_and(|a| a > 0.0)
-                    && operands.get(3).and_then(number).is_some_and(|d| d > 0.0);
-                position = operands.get(4).and_then(number).zip(operands.get(5).and_then(number));
-            }
-            "T*" => {
-                upright = false;
-                line(&mut text);
-            }
-            "cm" => upright = false,
-            "ET" => line(&mut text),
-            _ => (),
+            fonts.insert(name.clone(), font);
         }
     }
-    let text = text.trim_end();
-    let ordered = upright.then(|| column_order(text, &coordinates)).flatten();
-    clean(ordered.as_deref().unwrap_or(text))
+    fonts
 }
 
 fn column_order(text: &str, coordinates: &[Option<(f64, f64)>]) -> Option<String> {

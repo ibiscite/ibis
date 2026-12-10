@@ -165,3 +165,97 @@ fn explicitly_positioned_parallel_columns_read_down_before_moving_across() {
         ["Left one\nLeft two\nLeft three\nRight one\nRight two\nRight three"]
     );
 }
+
+/// A page whose words sit partly in form XObjects, as stamped, imposed or
+/// wrapped pages are drawn: a form with its own fonts, one using the page's,
+/// and one that draws itself.
+fn invented_page_with_forms() -> Vec<u8> {
+    use lopdf::content::Operation;
+    let name = |name: &str| Object::Name(name.as_bytes().to_vec());
+    let text = |font: &str, words: &str| {
+        Content {
+            operations: vec![
+                Operation::new("BT", vec![]),
+                Operation::new("Tf", vec![name(font), 12.into()]),
+                Operation::new("Td", vec![72.into(), 100.into()]),
+                Operation::new("Tj", vec![Object::string_literal(words)]),
+                Operation::new("ET", vec![]),
+            ],
+        }
+        .encode()
+        .unwrap()
+    };
+    let mut document = Document::with_version("1.7");
+    let mut font = Dictionary::new();
+    font.set("Type", name("Font"));
+    font.set("Subtype", name("Type1"));
+    font.set("BaseFont", name("Helvetica"));
+    font.set("Encoding", name("WinAnsiEncoding"));
+    let font = document.add_object(font);
+    let fonts = |key: &str| {
+        let mut fonts = Dictionary::new();
+        fonts.set(key, font);
+        let mut resources = Dictionary::new();
+        resources.set("Font", fonts);
+        resources
+    };
+    let form = |dictionary: Option<Dictionary>, content: Vec<u8>| {
+        let mut stream = Dictionary::new();
+        stream.set("Type", name("XObject"));
+        stream.set("Subtype", name("Form"));
+        stream.set("BBox", vec![0.into(), 0.into(), 612.into(), 792.into()]);
+        if let Some(resources) = dictionary {
+            stream.set("Resources", resources);
+        }
+        lopdf::Stream::new(stream, content)
+    };
+    let looping = document.new_object_id();
+    let mut draws_itself = Dictionary::new();
+    draws_itself.set("Loop", looping);
+    let mut own = fonts("F2");
+    own.set("XObject", draws_itself);
+    let mut content = text("F2", "Stamped words.");
+    content.extend(b"\n/Loop Do\n");
+    document
+        .objects
+        .insert(looping, Object::Stream(form(Some(own), content)));
+    let inherits = document.add_object(form(None, text("F1", "Wrapped words.")));
+    let mut forms = Dictionary::new();
+    forms.set("Fm1", looping);
+    forms.set("Fm2", inherits);
+    let mut resources = fonts("F1");
+    resources.set("XObject", forms);
+    let mut content = text("F1", "Page words.");
+    content.extend(b"\n/Fm1 Do /Fm2 Do\n");
+    let content = document.add_object(lopdf::Stream::new(Dictionary::new(), content));
+    let tree = document.new_object_id();
+    let mut page = Dictionary::new();
+    page.set("Type", name("Page"));
+    page.set("Parent", tree);
+    page.set("Contents", content);
+    page.set("Resources", resources);
+    page.set("MediaBox", vec![0.into(), 0.into(), 612.into(), 792.into()]);
+    let page = document.add_object(page);
+    let mut root = Dictionary::new();
+    root.set("Type", name("Pages"));
+    root.set("Count", 1);
+    root.set("Kids", vec![page.into()]);
+    document.objects.insert(tree, Object::Dictionary(root));
+    let mut catalog = Dictionary::new();
+    catalog.set("Type", name("Catalog"));
+    catalog.set("Pages", tree);
+    let catalog = document.add_object(catalog);
+    document.trailer.set("Root", catalog);
+    let mut bytes = Vec::new();
+    document.save_to(&mut bytes).unwrap();
+    bytes
+}
+
+#[test]
+fn text_drawn_by_form_xobjects_is_read_once() {
+    let extracted = extract(&invented_page_with_forms(), false).unwrap();
+    assert_eq!(
+        extracted.text,
+        Some(vec!["Page words.\nStamped words.\nWrapped words.".to_owned()])
+    );
+}

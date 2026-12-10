@@ -450,6 +450,18 @@ fn library(saved: &SettingsResult, better_bibtex: &BetterBibtex) -> Page {
             PickerFix::ChooseLibrary,
         ),
         library_button("reload", "picker-reload-library", PickerFix::ReloadLibrary),
+        Row::new(
+            "outside-files",
+            crate::catalogue::say(None, "attachment-text-outside-label", &[]),
+        )
+        .help(crate::catalogue::say(None, "attachment-text-outside-description", &[]))
+        .key("attachment_text_outside_library")
+        .toggle(
+            saved.outside_files,
+            Some(change(Change::SetOutsideFiles {
+                enabled: !saved.outside_files,
+            })),
+        ),
     ]);
     if saved.zotero_selection.is_some() {
         rows.push(

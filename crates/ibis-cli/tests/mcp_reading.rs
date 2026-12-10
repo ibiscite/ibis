@@ -232,3 +232,83 @@ fn outline_projects_private_attachment_metadata_before_structured_content_and_su
     assert!(attachment.get("title").is_none() && attachment.get("media_type").is_none());
     assert!(!response.to_string().contains("synthetic/private"), "{response}");
 }
+
+/// With the same choice as text, an AI app gets an attachment's whole file,
+/// PDF or not, as an embedded resource with no path; without it, nothing.
+#[test]
+fn attachment_file_sends_the_file_itself_only_with_permission() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let pdf = ibis_sources::pdf::read::invented_pdf(&["An invented brass lantern."], None);
+    std::fs::write(root.join("atlas.pdf"), &pdf).unwrap();
+    std::fs::write(root.join("notes.txt"), "Invented field notes.").unwrap();
+    let library = root.join("refs.bib");
+    std::fs::write(
+        &library,
+        "@book{atlas2026, author={Lee, Ada}, year={2026}, title={Invented atlas}, file={Atlas:atlas.pdf:PDF;Field notes:notes.txt:txt}}",
+    )
+    .unwrap();
+    let engine = Engine::new()
+        .unwrap()
+        .without_file_watches()
+        .with_pdf_reader(env!("CARGO_BIN_EXE_ibis").into());
+    engine
+        .dispatch(
+            Method::Libraries,
+            &json!({"action":"open-file", "path":library}),
+            &Cancellation::default(),
+        )
+        .unwrap();
+    let chosen = json!([engine.libraries().unwrap().libraries[0].id]);
+    let path = settings(root, chosen);
+    let mut session = mcp::Session::default().with_formats(path);
+    let listed = mcp::handle(&engine, &mut session, &modern(1, "tools/list", json!({}))).unwrap();
+    let names: Vec<_> = listed["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(names.iter().any(|name| name == "attachment_file"), "{names:?}");
+    // Pages are drawn only where the system has a page helper.
+    assert_eq!(names.iter().any(|name| name == "page_image"), engine.renders_pages());
+
+    let outlined = call(&engine, &mut session, "attachments", json!({"ref":"atlas2026"}));
+    let attachments = outlined["result"]["structuredContent"]["attachments"].clone();
+    for (index, (bytes, media_type, name)) in [
+        (pdf.clone(), "application/pdf", "Atlas.pdf"),
+        (b"Invented field notes.".to_vec(), "text/plain", "Field notes.txt"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = attachments[index]["id"].clone();
+        let sent = call(&engine, &mut session, "attachment_file", json!({"attachment":id}));
+        assert_eq!(sent["result"]["isError"], false, "{sent}");
+        let data = &sent["result"]["structuredContent"];
+        assert_eq!(
+            (data["name"].as_str(), data["media_type"].as_str()),
+            (Some(name), Some(media_type))
+        );
+        assert_eq!(data["bytes"], bytes.len());
+        assert!(data.get("data_base64").is_none());
+        let resource = &sent["result"]["content"][1]["resource"];
+        assert_eq!(resource["mimeType"], media_type);
+        assert!(resource["uri"].as_str().unwrap().starts_with("ibis://attachment/att"));
+        assert!(!resource["blob"].as_str().unwrap().is_empty());
+        assert!(!sent.to_string().contains(root.to_str().unwrap()));
+    }
+
+    settings(root, json!([]));
+    let refused = call(
+        &engine,
+        &mut session,
+        "attachment_file",
+        json!({"attachment":attachments[0]["id"]}),
+    );
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    assert_eq!(
+        refused["result"]["structuredContent"]["error"]["code"],
+        "invalid-attachment-text"
+    );
+}

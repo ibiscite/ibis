@@ -566,6 +566,126 @@ fn an_older_mcp_and_cli_keep_working_after_a_newer_client_replaces_the_daemon() 
     check_mcp_reconnect(true);
 }
 
+#[test]
+fn a_warm_mcp_session_follows_the_app_library() {
+    check_mcp_app_library(false);
+}
+
+#[test]
+fn a_local_mcp_session_follows_the_app_library() {
+    check_mcp_app_library(true);
+}
+
+fn check_mcp_app_library(local: bool) {
+    let home = Home::new();
+    let config = home.config();
+    let settings = config.join(PICKER_PROFILE).join("settings.json");
+    std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
+    let select = |path: &Path| {
+        std::fs::write(
+            &settings,
+            json!({"schema_version":2,"library":{"bibtex":path}}).to_string(),
+        )
+        .unwrap();
+    };
+    select(&fixtures.join("manuscripts/lanterns.bib"));
+
+    let _daemon = Process(spawn_copy(home.command().env("IBIS_CONFIG_DIR", &config).arg("daemon")));
+    let status = || home.connect(Path::new(IBIS)).status().mcp_sessions;
+    assert_eq!(status(), 0);
+    // An older client cannot take over a newer daemon and serves in-process.
+    let older = local.then(|| home.older_build());
+    let program = older.as_deref().unwrap_or(Path::new(IBIS));
+    let command = || {
+        let mut command = home.program(program);
+        command
+            .env("IBIS_CONFIG_DIR", &config)
+            .args(["mcp", "--app-libraries", "--settings-client", "claude-code"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped());
+        command
+    };
+    let mut client = Process(spawn_copy(&mut command()));
+    let mut input = client.0.stdin.take().unwrap();
+    let (reader, replies) = mcp_replies(client.0.stdout.take().unwrap());
+    let mut call = |id, method, params| {
+        writeln!(
+            input,
+            "{}",
+            json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})
+        )
+        .unwrap();
+        let reply = replies.recv_timeout(READINESS_TIMEOUT).unwrap();
+        assert_eq!(reply["id"], id, "{reply}");
+        reply["result"].clone()
+    };
+    assert!(call(1, "initialize", json!({
+        "protocolVersion":ibis::mcp::INITIALIZE_VERSIONS[0],"capabilities":{},"clientInfo":{"name":"invented","version":"1"}
+    }))["serverInfo"].is_object());
+    let search = || json!({"name":"search","arguments":{"query":"cloud"}});
+    let assert_hit = |result: Value, expected| {
+        let hits = result["structuredContent"]["hits"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{result}"));
+        assert_eq!(hits.len(), 1, "{result}");
+        assert_eq!(hits[0]["title"], expected);
+    };
+    assert_hit(call(2, "tools/call", search()), "An Invented Cloud Survey");
+    assert_eq!(status(), u64::from(!local));
+
+    let same_choice = std::fs::read_to_string(&settings).unwrap();
+    std::fs::write(&settings, format!("{same_choice}\n")).unwrap();
+    assert_hit(call(3, "tools/call", search()), "An Invented Cloud Survey");
+    assert_eq!(status(), u64::from(!local));
+
+    select(&fixtures.join("website/sample.bib"));
+    assert_hit(call(4, "tools/call", search()), "Clockwork clouds");
+    assert_eq!(status(), 2 * u64::from(!local));
+
+    let missing = home.0.path().join("unavailable-library.bib");
+    select(&missing);
+    let failed = call(5, "tools/call", search());
+    assert_eq!(failed["isError"], true, "{failed}");
+    assert!(failed["structuredContent"].get("hits").is_none(), "{failed}");
+    assert_eq!(status(), 3 * u64::from(!local));
+
+    let mut fresh = Process(spawn_copy(&mut command()));
+    let mut params = search();
+    params["_meta"] = json!({"io.modelcontextprotocol/protocolVersion":ibis::mcp::PROTOCOL_VERSION,
+        "io.modelcontextprotocol/clientCapabilities":{}});
+    writeln!(
+        fresh.0.stdin.take().unwrap(),
+        "{}",
+        json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":params})
+    )
+    .unwrap();
+    let (fresh_reader, fresh_replies) = mcp_replies(fresh.0.stdout.take().unwrap());
+    let fresh_reply = fresh_replies.recv_timeout(READINESS_TIMEOUT).unwrap();
+    assert_eq!(failed["structuredContent"], fresh_reply["result"]["structuredContent"]);
+    assert_eq!(failed["content"], fresh_reply["result"]["content"]);
+    assert!(fresh.0.wait().unwrap().success());
+    fresh_reader.join().unwrap();
+
+    std::fs::copy(fixtures.join("website/sample.bib"), missing).unwrap();
+    assert_hit(call(6, "tools/call", search()), "Clockwork clouds");
+    drop(input);
+    assert!(client.0.wait().unwrap().success());
+    reader.join().unwrap();
+}
+
+fn mcp_replies(output: std::process::ChildStdout) -> (std::thread::JoinHandle<()>, std::sync::mpsc::Receiver<Value>) {
+    let (send, receive) = std::sync::mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        for line in BufReader::new(output).lines().map_while(Result::ok) {
+            if send.send(serde_json::from_str::<Value>(&line).unwrap()).is_err() {
+                break;
+            }
+        }
+    });
+    (reader, receive)
+}
+
 fn check_mcp_reconnect(upgrade: bool) {
     let home = Home::new();
     let path = home.library();
@@ -581,15 +701,7 @@ fn check_mcp_reconnect(upgrade: bool) {
             .stdout(Stdio::piped()),
     ));
     let mut input = mcp.0.stdin.take().unwrap();
-    let output = mcp.0.stdout.take().unwrap();
-    let (send, receive) = std::sync::mpsc::channel();
-    let reader = std::thread::spawn(move || {
-        for line in BufReader::new(output).lines().map_while(Result::ok) {
-            if send.send(serde_json::from_str::<Value>(&line).unwrap()).is_err() {
-                break;
-            }
-        }
-    });
+    let (reader, receive) = mcp_replies(mcp.0.stdout.take().unwrap());
     writeln!(input, "{}", json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
         "protocolVersion":ibis::mcp::INITIALIZE_VERSIONS[0],"capabilities":{},"clientInfo":{"name":"invented","version":"1"}
     }})).unwrap();

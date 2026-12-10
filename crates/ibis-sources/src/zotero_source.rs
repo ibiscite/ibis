@@ -47,7 +47,7 @@ pub enum ZoteroError {
     LibraryNotFound,
     #[error("the choice of Zotero libraries is invalid")]
     Selection,
-    #[error("the attachment file is outside the library's folder; Settings › AI Apps can allow it")]
+    #[error("the attachment file is outside the library's folder; Settings › Libraries can allow it")]
     AttachmentOutsideLibrary,
 }
 impl ZoteroError {

@@ -3520,6 +3520,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     case setZoteroProfile(profile: String?)
     case setZoteroLibrary(group: UInt64?, include: Bool)
     case setZoteroBetterBibtex(enabled: Bool)
+    case setOutsideFiles(enabled: Bool)
     case undoReset(token: UInt64)
 
     private enum CodingKeys: String, CodingKey {
@@ -3598,6 +3599,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case "set-zotero-profile": self = .setZoteroProfile(profile: try container.decodeIfPresent(String.self, forKey: .profile))
         case "set-zotero-library": self = .setZoteroLibrary(group: try container.decodeIfPresent(UInt64.self, forKey: .group), include: try container.decode(Bool.self, forKey: .include))
         case "set-zotero-better-bibtex": self = .setZoteroBetterBibtex(enabled: try container.decode(Bool.self, forKey: .enabled))
+        case "set-outside-files": self = .setOutsideFiles(enabled: try container.decode(Bool.self, forKey: .enabled))
         case "undo-reset": self = .undoReset(token: try container.decode(UInt64.self, forKey: .token))
         default: throw DecodingError.dataCorruptedError(forKey: .operation, in: container, debugDescription: "Unknown SettingsChangeRequest")
         }
@@ -3731,6 +3733,9 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
             try container.encode(include, forKey: .include)
         case let .setZoteroBetterBibtex(enabled):
             try container.encode("set-zotero-better-bibtex", forKey: .operation)
+            try container.encode(enabled, forKey: .enabled)
+        case let .setOutsideFiles(enabled):
+            try container.encode("set-outside-files", forKey: .operation)
             try container.encode(enabled, forKey: .enabled)
         case let .undoReset(token):
             try container.encode("undo-reset", forKey: .operation)
@@ -4346,6 +4351,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let licence: String
     let notice: String?
     let onlineServices: [OnlineService]
+    let outsideFiles: Bool
     let pauseAi: Bool
     let pinnedStyles: [SettingsCatalogueOption]
     let preferences: SettingsPreferences
@@ -4381,6 +4387,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case licence = "licence"
         case notice = "notice"
         case onlineServices = "online_services"
+        case outsideFiles = "outside_files"
         case pauseAi = "pause_ai"
         case pinnedStyles = "pinned_styles"
         case preferences = "preferences"

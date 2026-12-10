@@ -54,7 +54,8 @@ impl Engine {
                 })
                 .collect();
             let parents: Vec<_> = records.iter().map(|(record, stamp)| (&record.id, *stamp)).collect();
-            let Ok(attachments) = ibis_sources::attachment_files(&path, &parents, false, &|| cancel.is_cancelled())
+            let Ok(attachments) =
+                ibis_sources::attachment_files(&path, &parents, self.outside_library(), &|| cancel.is_cancelled())
             else {
                 continue;
             };
@@ -81,6 +82,8 @@ mod quote;
 pub use quote::QuoteResult;
 mod image;
 pub use image::PageImageResult;
+mod file;
+pub use file::AttachmentFile;
 mod index;
 pub(crate) use index::{IndexReceipt, index_answer, index_progress_text, index_status_answer};
 
@@ -585,7 +588,7 @@ impl Engine {
                     parent.object.id(),
                     attachment,
                     self.pdf.as_ref(),
-                    self.attachment_text_outside_library,
+                    self.outside_library(),
                     {
                         let cancel = cancel.clone();
                         Arc::new(move || cancel.is_cancelled())
@@ -594,14 +597,7 @@ impl Engine {
                 .map_err(sources::zotero_error),
             _ if attachment.link_only => Ok(TextState::NoFile),
             Owner::File(library) => match self.pdf.as_ref().filter(|_| attachment.is_pdf()) {
-                Some(reader) => file_text(
-                    reader,
-                    library,
-                    parent,
-                    attachment,
-                    self.attachment_text_outside_library,
-                    cancel,
-                ),
+                Some(reader) => file_text(reader, library, parent, attachment, self.outside_library(), cancel),
                 None => Ok(TextState::NotYet),
             },
             Owner::Snapshot => Ok(TextState::NotYet),
@@ -668,6 +664,38 @@ impl Engine {
             text,
             current,
         })
+    }
+}
+
+impl Engine {
+    /// Where the attachment `found` names is, under the same rules as its text.
+    pub(super) fn found_file(
+        &self,
+        found: &FoundAttachment,
+        cancel: &Cancellation,
+    ) -> Result<Option<std::path::PathBuf>, EngineError> {
+        if found.listed.link_only {
+            return Ok(None);
+        }
+        match &found.owner {
+            Owner::File(library) => {
+                file_attachment(library, &found.parent, &found.listed, self.outside_library(), cancel)
+            }
+            Owner::Zotero(reading, port) => reading
+                .file(
+                    &mut ibis_sources::zotero_source::LocalZotero::on_port(*port),
+                    found.parent.object.id(),
+                    &found.listed,
+                    self.outside_library(),
+                )
+                .map_err(sources::zotero_error),
+            Owner::Snapshot => Ok(None),
+        }
+    }
+
+    /// Whether this engine can draw PDF pages as images.
+    pub fn renders_pages(&self) -> bool {
+        self.pdf.as_ref().is_some_and(PdfReader::renders_pages)
     }
 }
 

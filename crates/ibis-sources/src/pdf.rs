@@ -368,6 +368,55 @@ impl PdfReader {
         .ok_or(Refusal::Missing)?
     }
 
+    /// Freeze the bytes of an explicitly requested local attachment of any
+    /// type: a regular local file, never a link, of at most `max_bytes`.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Opened-handle checks run inside the bounded local-file I/O owner."
+    )]
+    pub fn any_attachment_bytes(
+        path: &Path,
+        max_bytes: u64,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<Vec<u8>, Refusal> {
+        use crate::zotero_local::closed::{ClosedError, unlinked_file_identity, with_local_file};
+        let stop = cancelled.clone();
+        let started = Instant::now();
+        with_local_file(path, cancelled, DEADLINE, move |mut file| {
+            let metadata = file.metadata().map_err(|_| Refusal::NotLocal)?;
+            if metadata.len() > max_bytes.min(MAX_FILE_BYTES) {
+                return Err(Refusal::TooLarge);
+            }
+            unlinked_file_identity(&file, &metadata).ok_or(Refusal::NotLocal)?;
+            let mut bytes = Vec::new();
+            bytes
+                .try_reserve_exact(usize::try_from(metadata.len()).map_err(|_| Refusal::TooLarge)?)
+                .map_err(|_| Refusal::TooLarge)?;
+            let mut remaining = (&mut file).take(metadata.len());
+            let mut chunk = [0; 64 * 1024];
+            loop {
+                if stop() || started.elapsed() >= DEADLINE {
+                    return Err(Refusal::TimedOut);
+                }
+                let count = remaining.read(&mut chunk).map_err(|_| Refusal::NotLocal)?;
+                if count == 0 {
+                    break;
+                }
+                bytes.extend_from_slice(&chunk[..count]);
+            }
+            if bytes.len() as u64 != metadata.len() {
+                return Err(Refusal::NotLocal);
+            }
+            Ok(bytes)
+        })
+        .map_err(|error| match error {
+            ClosedError::NotFound => Refusal::Missing,
+            ClosedError::TimedOut | ClosedError::Cancelled => Refusal::TimedOut,
+            _ => Refusal::NotLocal,
+        })?
+        .ok_or(Refusal::Missing)?
+    }
+
     /// What the PDF at `path` says about itself (decision 0061).
     pub fn details(&self, path: &Path, cancelled: Arc<dyn Fn() -> bool + Send + Sync>) -> Result<PdfDetails, Refusal> {
         let (answer, before) = self.exchange(path, Ask::Details, cancelled)?;

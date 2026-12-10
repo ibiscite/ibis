@@ -33,23 +33,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// Use the release binaries' dependency graph, including build-time inputs.
-/// Cargo already has the source for this target. Disallow fetching here.
+/// Offline first, as sandboxed builds need. A fresh checkout that built one
+/// package has not downloaded every platform's sources, so it may fetch once.
 fn write_licences() -> Result<(), Box<dyn std::error::Error>> {
     let cargo = env::var_os("CARGO").ok_or("Cargo did not name its executable")?;
     let target = env::var("TARGET")?;
-    let output = Command::new(cargo)
-        .args([
-            "metadata",
-            "--manifest-path",
-            "../../Cargo.toml",
-            "--locked",
-            "--offline",
-            "--format-version",
-            "1",
-            "--filter-platform",
-            &target,
-        ])
-        .output()?;
+    let metadata = |offline: bool| {
+        let mut command = Command::new(&cargo);
+        command.args(["metadata", "--manifest-path", "../../Cargo.toml", "--locked"]);
+        if offline {
+            command.arg("--offline");
+        }
+        command
+            .args(["--format-version", "1", "--filter-platform", &target])
+            .output()
+    };
+    let mut output = metadata(true)?;
+    if !output.status.success() {
+        output = metadata(false)?;
+    }
     if !output.status.success() {
         return Err(format!(
             "could not read the licence dependency graph: {}",

@@ -1,7 +1,6 @@
 #!/usr/bin/env node
-// What a person feels, measured and judged (docs/architecture.md › Performance
-// checks). crates/ibis-engine/tests/perf.rs measures in fresh release
-// processes; this file owns every limit.
+// What a person feels, measured and judged. crates/ibis-engine/tests/perf.rs
+// measures in fresh release processes; this file owns every limit.
 //
 //   node scripts/perf.mjs run [--rounds N]            print the medians
 //   node scripts/perf.mjs check CLASS [--rounds N]    fail over CLASS's budgets
@@ -16,8 +15,7 @@ const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const harness = "crates/ibis-engine/tests/perf.rs";
 export const cases = ["feel_10k", "feel_100k"];
 
-// Absolute budgets per machine class, from the medians recorded in
-// docs/architecture.md › Performance checks. Timings get 2x the median and at
+// Absolute budgets per machine class, from measured medians. Timings get 2x the median and at
 // least 3 ms over it on a fixed machine (one Windows session ran 2x slower
 // with background work), 2.5x and at least 5 ms over it on shared runners.
 // Memory barely moves between runs: 1.2x. Idle: 0.5% of a core on a fixed
