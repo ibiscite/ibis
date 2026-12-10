@@ -183,6 +183,9 @@ pub struct ClosedAttachment {
     /// Where Zotero keeps the file: `storage:NAME` in the attachment's
     /// storage folder, or the path of a linked file. Empty when unknown.
     pub path: String,
+    /// When Zotero 9 or later last showed it in its reader, in seconds since
+    /// 1970.
+    pub last_read: Option<i64>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

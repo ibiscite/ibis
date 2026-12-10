@@ -580,6 +580,17 @@ impl ZoteroSource {
                     notes: notes.clone().map(|note| note.parent.clone()).collect(),
                     note_text: notes.map(|note| (note.parent.clone(), note.text.clone())).collect(),
                     attachments: Vec::new(),
+                    read: snapshot
+                        .attachments
+                        .iter()
+                        .flatten()
+                        .filter(|attachment| attachment.library_id == found.library_id)
+                        .filter_map(|attachment| Some((attachment.parent.clone(), attachment.last_read?)))
+                        .fold(BTreeMap::new(), |mut read, (parent, time)| {
+                            let newest: &mut i64 = read.entry(parent).or_default();
+                            *newest = (*newest).max(time);
+                            read
+                        }),
                 },
             );
             if let Some(found_attachments) = attachment_rows {
@@ -868,6 +879,22 @@ impl ZoteroReading {
             && self.search_children == other.search_children
             && self.closed == other.closed
             && self.data == other.data
+    }
+
+    /// Items whose attachments Zotero's reader showed, each with the newest
+    /// time in seconds since 1970 (Zotero 9 and later), with no source I/O.
+    pub fn read_times(&self) -> impl Iterator<Item = (ItemRef, i64)> + '_ {
+        self.search_children.iter().flat_map(|(library, children)| {
+            children.read.iter().map(|(key, time)| {
+                (
+                    ItemRef {
+                        library: library.clone(),
+                        key: key.clone(),
+                    },
+                    *time,
+                )
+            })
+        })
     }
 
     /// Parent keys from the current publication, with no source I/O.
@@ -2262,6 +2289,7 @@ mod tests {
             content_type: "application/pdf".into(),
             link_only: false,
             path: format!("storage:{key}.pdf"),
+            last_read: (key == "PDF00002").then_some(1_780_000_000),
             indexed: indexed.map(|pages| closed::IndexedCounts {
                 indexed_pages: Some(pages),
                 total_pages: Some(40),
@@ -2311,6 +2339,11 @@ mod tests {
         assert_eq!(
             found.iter().map(|found| found.key.as_str()).collect::<Vec<_>>(),
             ["PDF00001", "PDF00002", "PDF00003"]
+        );
+        // Zotero's reader times reach search by parent, newest per item.
+        assert_eq!(
+            reading.read_times().collect::<Vec<_>>(),
+            [(parent.clone(), 1_780_000_000)]
         );
         // A stored file is looked for only in its own storage folder.
         assert_eq!(

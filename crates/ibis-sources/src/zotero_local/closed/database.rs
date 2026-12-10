@@ -522,8 +522,15 @@ fn attachments(db: &Connection, budget: &Budget) -> Result<Option<Vec<ClosedAtta
     {
         return Ok(None);
     }
+    // Zotero 9 added the reader's last-read time; older layouts read NULL.
+    let last_read = if validate_table(db, "itemAttachments", &["lastRead"]).is_ok() {
+        ",A.lastRead FROM itemAttachments A "
+    } else {
+        ",NULL FROM itemAttachments A "
+    };
+    let sql = ATTACHMENTS_SQL.replacen(" FROM itemAttachments A ", last_read, 1);
     let mut found = Vec::new();
-    let read = each(db, ATTACHMENTS_SQL, budget, |r| {
+    let read = each(db, &sql, budget, |r| {
         if found.len() >= MAX_ITEMS {
             return budget.limit();
         }
@@ -559,6 +566,7 @@ fn attachments(db: &Connection, budget: &Budget) -> Result<Option<Vec<ClosedAtta
             }),
             title: text(8)?,
             path: text(14)?,
+            last_read: r.get::<_, Option<i64>>(15).ok().flatten().filter(|time| *time > 0),
         });
         Ok(())
     });

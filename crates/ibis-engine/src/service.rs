@@ -875,7 +875,7 @@ impl Engine {
                         .or(request.context.as_ref().and_then(|context| context.app.as_ref())),
                     ..turn.context
                 };
-                let affinities = self.online_settings.as_deref().and_then(|path| {
+                let mut affinities = self.online_settings.as_deref().and_then(|path| {
                     let cited = request
                         .context
                         .as_ref()
@@ -883,6 +883,14 @@ impl Engine {
                         .unwrap_or_default();
                     crate::recents::learning::affinities(path, context, state.index.snapshot(), cited)
                 });
+                // What Zotero's reader showed lately orders equal results too.
+                if let Ok((reading, _)) = self.zotero_reading() {
+                    crate::recents::learning::add_reading(
+                        &mut affinities,
+                        reading.read_times(),
+                        crate::service::now_ms() / 1000,
+                    );
+                }
                 let content = match turn.access {
                     TextAccess::Agent(libraries) if libraries.is_empty() => None,
                     _ => self.search_content(&state),

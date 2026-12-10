@@ -94,6 +94,24 @@ pub(crate) fn clear(settings: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// How long a read in Zotero's reader still counts, in days.
+const READ_DAYS: u64 = 30;
+
+/// Add items Zotero's reader showed lately (`read` as seconds since 1970),
+/// strongest today and fading over [`READ_DAYS`]: a paper just read is
+/// likely the one about to be cited. Nothing is kept; Zotero holds the times.
+pub(crate) fn add_reading(scores: &mut Option<Affinities>, read: impl Iterator<Item = (ItemRef, i64)>, now_secs: u64) {
+    for (item, time) in read {
+        let Ok(time) = u64::try_from(time) else { continue };
+        // A time ahead of this clock counts as today.
+        let days = now_secs.saturating_sub(time) / (DAY_MS / 1000);
+        if days >= READ_DAYS {
+            continue;
+        }
+        *scores.get_or_insert_default().entry(item).or_default() += 32 / (days as u32 + 1);
+    }
+}
+
 pub(crate) fn affinities(
     settings: &Path,
     context: Context<'_>,
