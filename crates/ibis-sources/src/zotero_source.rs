@@ -1055,9 +1055,12 @@ impl ZoteroReading {
         if attachment.link_only {
             return Ok(TextState::NoFile);
         }
-        // Zotero base-folder links cannot establish storage containment here.
-        // An empty location still permits indexed-only imported attachments.
+        // Only a running Zotero names its base folder, so a base-folder link
+        // is contained only then. An empty location still permits
+        // indexed-only imported attachments.
+        let base_folder = attachment.location.starts_with(BASE_FOLDER) && self.mode == Some(ZoteroMode::Live);
         if !outside_library
+            && !base_folder
             && !attachment.location.is_empty()
             && !attachment.location.starts_with("storage:")
             && !Path::new(&attachment.location).is_absolute()
@@ -1111,8 +1114,10 @@ impl ZoteroReading {
     }
 
     /// The attachment's stored file or an absolute linked file, inside Zotero's
-    /// storage unless `outside_library`. Relative linked files require Zotero's
-    /// base-folder preference, which this source lacks.
+    /// storage unless `outside_library`. A file linked relative to Zotero's
+    /// base folder (Settings › Advanced › Files and Folders, used by ZotFile
+    /// and Attanger) is found only while Zotero runs, since only Zotero knows
+    /// that folder; it counts as inside the library, as storage does.
     pub fn file(
         &self,
         transport: &mut impl Transport,
@@ -1141,6 +1146,30 @@ impl ZoteroReading {
             };
             let Some(data) = data else { return Ok(None) };
             (data.join(relative), Some(data.join("storage")))
+        } else if let Some(relative) = attachment.location.strip_prefix(BASE_FOLDER) {
+            // Zotero writes these with `/` on every system.
+            let relative = Path::new(relative);
+            let depth = relative.components().count();
+            if self.mode != Some(ZoteroMode::Live)
+                || !valid_key(&attachment.key)
+                || depth == 0
+                || !relative
+                    .components()
+                    .all(|part| matches!(part, std::path::Component::Normal(_)))
+            {
+                return Ok(None);
+            }
+            // Zotero joins its base folder and the link; the folder is the
+            // rest of the path it reports, which must end with the link.
+            let Some(path) = fulltext::attachment_file(transport, self.library(&parent.library)?, &attachment.key)
+                .filter(|path| path.ends_with(relative))
+            else {
+                return Ok(None);
+            };
+            let Some(base) = path.ancestors().nth(depth).map(closed::trusted_folder) else {
+                return Ok(None);
+            };
+            (base.join(relative), Some(base))
         } else {
             let path = Path::new(&attachment.location);
             if !path.is_absolute() {
@@ -1161,6 +1190,9 @@ impl ZoteroReading {
         )
     }
 }
+
+/// How Zotero writes a file linked relative to its base folder.
+const BASE_FOLDER: &str = "attachments:";
 
 fn text_error(error: fulltext::TextError) -> ZoteroError {
     match error {
@@ -1376,6 +1408,21 @@ fn running_owner(transport: &mut impl Transport) -> Result<Vec<u8>, ZoteroError>
 /// read finds it and a closed read records it.
 fn owner_identity(owner: u64) -> Vec<u8> {
     format!("owner:{owner}").into_bytes()
+}
+
+/// The storage folders of the Zotero data directories on this computer,
+/// from Zotero's profile configuration; reads no library.
+pub(crate) fn storage_folders() -> Vec<PathBuf> {
+    here().map_or_else(
+        |_| Vec::new(),
+        |found| {
+            found
+                .directories
+                .iter()
+                .map(|found| closed::trusted_folder(found.path()).join("storage"))
+                .collect()
+        },
+    )
 }
 
 fn here() -> Result<discovery::Discovery, ZoteroError> {

@@ -759,16 +759,40 @@ pub fn attachment_files(
         return Err(SourceError::Changing);
     }
     let base = source.parent().ok_or(SourceError::Unavailable)?;
+    let storage = std::cell::OnceCell::new();
     Ok(parents
         .iter()
         .map(|(parent, _)| {
             located
                 .iter()
                 .filter(|(owner, _, _)| owner == *parent)
-                .map(|(_, key, location)| (key.clone(), attachment_path(base, Path::new(location), outside_library)))
+                .map(|(_, key, location)| {
+                    let found = within(base, Path::new(location), outside_library, || {
+                        storage.get_or_init(crate::zotero_source::storage_folders)
+                    });
+                    (key.clone(), found)
+                })
                 .collect()
         })
         .collect())
+}
+
+/// [`attachment_path`], also accepting a file named by its full path inside
+/// one of `storage`'s folders: Zotero's storage, where Better BibTeX's
+/// exports point. `storage` is asked only for a file outside `base`.
+fn within<'a>(
+    base: &Path,
+    location: &Path,
+    outside_library: bool,
+    storage: impl FnOnce() -> &'a Vec<PathBuf>,
+) -> Result<Option<PathBuf>, SourceError> {
+    match attachment_path(base, location, outside_library) {
+        Err(SourceError::AttachmentOutsideLibrary) if location.is_absolute() => storage()
+            .iter()
+            .find_map(|folder| attachment_path(folder, location, false).ok())
+            .ok_or(SourceError::AttachmentOutsideLibrary),
+        found => found,
+    }
 }
 
 /// A file field's location beside its library. On Windows the canonical
@@ -1139,6 +1163,37 @@ mod subprocess_watchdog;
 #[allow(clippy::disallowed_methods)]
 mod tests {
     use super::*;
+
+    /// Better BibTeX writes each file's full path in Zotero's storage; such
+    /// a file is inside the library, and nothing else outside the folder is.
+    #[test]
+    fn a_bib_file_may_name_a_pdf_in_zoteros_storage_and_nowhere_else() {
+        let root = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(root.path()).unwrap();
+        let (thesis, storage) = (root.join("thesis"), root.join("Zotero/storage"));
+        std::fs::create_dir_all(storage.join("ABCD2345")).unwrap();
+        std::fs::create_dir_all(&thesis).unwrap();
+        let stored = storage.join("ABCD2345/Invented atlas.pdf");
+        let elsewhere = root.join("Invented private.pdf");
+        for file in [&stored, &elsewhere] {
+            std::fs::write(file, b"%PDF-1.7\n").unwrap();
+        }
+        let folders = vec![storage.clone()];
+        let find = |location: &Path| super::within(&thesis, location, false, || &folders);
+        assert_eq!(find(&stored), Ok(Some(stored.clone())));
+        assert_eq!(find(&elsewhere), Err(SourceError::AttachmentOutsideLibrary));
+        // A relative path out of the folder is never matched against storage.
+        assert_eq!(
+            find(Path::new("../Zotero/storage/ABCD2345/Invented atlas.pdf")),
+            Err(SourceError::AttachmentOutsideLibrary)
+        );
+        #[cfg(unix)]
+        {
+            let link = storage.join("ABCD2345/escape.pdf");
+            std::os::unix::fs::symlink(&elsewhere, &link).unwrap();
+            assert_eq!(find(&link), Err(SourceError::AttachmentOutsideLibrary));
+        }
+    }
 
     #[test]
     fn a_watch_reads_once_more_after_a_transient_failure_before_reporting_it() {

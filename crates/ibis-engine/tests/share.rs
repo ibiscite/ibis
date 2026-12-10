@@ -354,6 +354,52 @@ fn a_live_zotero_pack_includes_the_exact_stored_pdf() {
     );
 }
 
+/// ZotFile and Attanger keep files in Zotero's base folder, linked as
+/// `attachments:…`; only the running Zotero says where that folder is.
+#[test]
+fn a_file_in_zoteros_base_folder_reads_and_packs() {
+    let dir = tempfile::tempdir().unwrap();
+    let papers = dir.path().join("Invented base/Papers");
+    std::fs::create_dir_all(&papers).unwrap();
+    let pdf = papers.join("Invented atlas.pdf");
+    std::fs::write(&pdf, ORIGINAL_PDF).unwrap();
+    let server = zotero_fixture::Server::new();
+    {
+        let mut attachment = server.attachment.lock().unwrap();
+        attachment["data"]["linkMode"] = json!("linked_file");
+        attachment["data"]["path"] = json!("attachments:Papers/Invented atlas.pdf");
+    }
+    let engine = Engine::with_zotero_port(server.port).unwrap();
+    let cancel = Cancellation::default();
+    engine
+        .dispatch(Method::Libraries, &json!({"action":"open-zotero"}), &cancel)
+        .unwrap();
+    let item = json!({"by":"key","value":"Synthetic2026"});
+
+    // A path that does not end with the link names some other file.
+    let other = dir.path().join("Invented atlas.pdf");
+    std::fs::write(&other, ORIGINAL_PDF).unwrap();
+    *server.attachment_file_url.lock().unwrap() = Some(url::Url::from_file_path(other).unwrap().into());
+    assert_eq!(
+        share(&engine, json!({"items":[item],"pdfs":true})).unwrap().without_pdf,
+        [0]
+    );
+
+    *server.attachment_file_url.lock().unwrap() = Some(url::Url::from_file_path(&pdf).unwrap().into());
+    let outline = engine
+        .dispatch(Method::Outline, &json!({"item":item}), &cancel)
+        .unwrap();
+    assert_eq!(outline.data["attachments"][0]["text"], "available");
+    let destination = dir.path().join("pack.zip");
+    let packed = share(&engine, json!({"items":[item],"pdfs":true,"destination":destination})).unwrap();
+    assert!(packed.without_pdf.is_empty());
+    assert!(
+        unzip(&destination)
+            .into_iter()
+            .any(|(name, bytes)| name.starts_with("PDFs/") && bytes == ORIGINAL_PDF)
+    );
+}
+
 #[test]
 fn markdown_keeps_title_punctuation_literal_and_links_to_bare_domains() {
     let fixture = fixture_with_library(
