@@ -430,7 +430,7 @@ test("a note's reference list comes in the chosen style, as Markdown too", { ski
 
 test("a note's citations read in the chosen style, as the whole note numbers them", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
   const { plugin } = await modal({ file: references });
-  const text = "灯 As [see @taylor2026, p. 3] and @dale2025 says.\n\n[@missing2020]; [@dale2025].";
+  const text = "灯 🏮👩‍🔬 As [see @taylor2026, p. 3] and @dale2025 says.\n\n[@missing2020]; [@dale2025].";
   const read = async (style) => {
     plugin.settings.style = style;
     const found = await IbisPlugin.written(plugin, text);
@@ -448,6 +448,21 @@ test("a note's citations read in the chosen style, as the whole note numbers the
   const notes = await read("chicago-notes-bibliography");
   assert.ok(notes.found.notes);
   assert.deepEqual(notes.found.citations.map((one) => one.note), [1, 2, 0, 3]);
+});
+
+test("a note copies as a finished document: citations in its style, notes as footnotes, the list in place", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
+  const { plugin } = await modal({ file: references });
+  const finished = (text) => plugin.api.v1.finished(text);
+  const note = "---\ncsl: apa\n---\n🏮 As [see @taylor2026, p. 3] and @dale2025 says; [@missing2020].\n\n```ibis-bibliography\n```\n\nThe end.";
+  assert.equal(
+    await finished(note),
+    "🏮 As (see Taylor & Dale, 2026, p. 3) and Dale (2025) says; [@missing2020].\n\n" +
+      "Dale, M. (2025). *Invented data*. Imaginary Press.\n\n" +
+      "Taylor, A., & Dale, M. (2026). *Synthetic signals*. Imaginary Press.\n\nThe end.\n",
+  );
+  // A note style's citations become footnotes against the word before; with no live list, the list ends the note.
+  const notes = await finished("---\ncsl: chicago-notes-bibliography\n---\nAs shown [@dale2025].");
+  assert.match(notes, /^As shown\[\^1\]\.\n\n## References\n\nDale, Morgan\. .+\n\n\[\^1\]: Morgan Dale, .+\n$/s);
 });
 
 test("a note's csl and lang properties choose its style, as Pandoc reads them", () => {

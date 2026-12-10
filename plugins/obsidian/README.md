@@ -77,8 +77,12 @@ citation whose reference is in no library is underlined in red. One the style
 cannot write, such as a record whose author list ends in "and others", keeps
 its source, underlined in amber, and its tooltip says why. A note's own
 `csl` and `lang` properties, as Pandoc reads them (`csl: ieee.csl`,
-`lang: en-GB`), choose its style and language. This needs an `ibis` command
-newer than 0.3.13; with an older one, citations show as written.
+`lang: en-GB`), choose its style and language. **Ibis: Choose citation style
+for this note**, or the palette button in the panel, searches every style Ibis
+carries, by name, field or journal, and writes the note's `csl` property. The
+Browse all button beside **Citation style** in settings does the same for the
+default style. This needs an `ibis` command newer than 0.3.13; with an older
+one, citations show as written.
 
 ![The note's csl property changes from Chicago to IEEE to Nature to APA, and the citations, a callout and the reference list follow](https://raw.githubusercontent.com/ibiscite/obsidian-ibis/main/media/styles.gif)
 
@@ -99,6 +103,14 @@ from: [[Chapter 1]], [[Chapter 2]]
 Keys no library has, and notes that are not found, are named under the list.
 **Ibis: Insert reference list** writes the list as plain text instead, which
 stays as it is.
+
+**Ibis: Copy note with formatted citations**, or the panel's copy-note
+button, copies the note as a finished document reads it: each citation in the
+note's style, a footnote style's citations as Markdown footnotes, and the
+reference list where its live list stands, or else at the end under
+References. Front matter is left out. It goes on the clipboard as Markdown and
+as rich text, so it pastes into an email, Google Docs or Word with its
+italics.
 
 **Ibis: Quote from a reference's PDF** quotes the reference under the cursor,
 or one you search for. Type words from its PDF, and each passage that holds
@@ -176,8 +188,11 @@ Settings › Community plugins.
   typed YAML value, so write `title: {{title}}`. **References base** opens
   the base of reference notes.
 - **ibis command:** the command's full path. Empty uses the Ibis app's own
-  on a Mac, then finds it on PATH or where Ibis (`~/.local/bin`) and Homebrew
-  put it, since Obsidian opened from the Dock does not see a terminal's PATH.
+  on a Mac, then finds it on PATH or where Ibis (`~/.local/bin`, or the
+  Windows app's command alias) and Homebrew put it, since Obsidian opened from
+  the Dock or Start menu does not see a terminal's PATH. Obsidian from
+  Flathub reaches the computer's `ibis` through `flatpak-spawn` once it may
+  talk to `org.freedesktop.Flatpak` (in Flatseal, or with `flatpak override`).
 
 The command's path and the references you cite most stay on each computer, so
 syncing a vault through Obsidian Sync, iCloud or git does not carry one
@@ -200,6 +215,7 @@ Templater, QuickAdd, Dataview and your own scripts can ask Ibis through
 | `pick()` | Opens the picker; the chosen citation's text, or `null` |
 | `references(path)` | A note's reference list in its style, one Markdown entry each |
 | `written(text, path)` | Each citation in a text and its list, in the style the note names |
+| `finished(text, path)` | The text as a finished document reads it, as **Copy note with formatted citations** copies it |
 
 A reference from `search` can carry a page: `cite({ ...found, locator: { term:
 "page", value: "12" } })`. In a Templater template,
@@ -221,7 +237,8 @@ the template runs.
   Open Library for an ISBN. Ibis sends nothing while Online actions is off,
   which is its default. The plugin itself makes no network requests.
 - **The clipboard, only when you ask.** The panel's **Copy** button puts the
-  reference list on the clipboard. The plugin never reads the clipboard.
+  reference list on the clipboard, and **Copy note with formatted citations**
+  the whole note. The plugin never reads the clipboard.
 - **No account, payment, ads or telemetry.**
 
 The plugin is plain JavaScript with no build step and no dependencies. While
