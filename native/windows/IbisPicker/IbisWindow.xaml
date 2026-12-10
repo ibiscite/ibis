@@ -1,7 +1,8 @@
 <Window
     x:Class="IbisPicker.IbisWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:IbisPicker">
     <NavigationView x:Name="Navigation" PaneDisplayMode="Left" OpenPaneLength="200"
                     IsBackButtonVisible="Collapsed" IsSettingsVisible="False" IsPaneToggleButtonVisible="False"
                     Background="{ThemeResource SettingsBackgroundBrush}" ItemInvoked="NavigationItemInvoked"
@@ -30,13 +31,21 @@
             <StackPanel x:Name="CitedHeader" Spacing="8" Visibility="Collapsed">
                 <TextBlock x:Name="CitedTitle" Style="{ThemeResource TitleTextBlockStyle}" TextWrapping="Wrap"
                            AutomationProperties.HeadingLevel="Level1" />
-                <StackPanel Orientation="Horizontal" Spacing="8">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
                     <ComboBox x:Name="CitedHistory" MinWidth="160" SelectionChanged="CitedHistoryChanged">
                         <ComboBoxItem x:Name="CitedAll" />
                         <ComboBoxItem x:Name="CitedSinceOpening" />
                     </ComboBox>
-                    <Button x:Name="CitedRefresh" VerticalAlignment="Bottom" Click="CitedRefreshClicked" />
-                </StackPanel>
+                    <Button x:Name="CitedRefresh" Grid.Column="1" VerticalAlignment="Bottom" Click="CitedRefreshClicked" />
+                    <TextBlock x:Name="CitedCopyStatus" Grid.Column="2" VerticalAlignment="Bottom" Margin="4,0,0,6"
+                               TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </Grid>
             </StackPanel>
             <StackPanel Grid.Row="1" Spacing="8">
                 <InfoBar x:Name="Problem" Severity="Error" AutomationProperties.LiveSetting="Polite">
@@ -98,16 +107,30 @@
                     <ListView.GroupStyle>
                         <GroupStyle>
                             <GroupStyle.HeaderTemplate>
-                                <DataTemplate>
-                                    <TextBlock Text="{Binding Title}" Style="{ThemeResource BodyStrongTextBlockStyle}"
+                                <DataTemplate x:DataType="local:CitedGroup">
+                                    <TextBlock Text="{x:Bind Title}" Style="{ThemeResource BodyStrongTextBlockStyle}"
                                                TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" />
                                 </DataTemplate>
                             </GroupStyle.HeaderTemplate>
                         </GroupStyle>
                     </ListView.GroupStyle>
+                    <ListView.ItemContainerStyle>
+                        <Style TargetType="ListViewItem">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        </Style>
+                    </ListView.ItemContainerStyle>
                     <ListView.ItemTemplate>
-                        <DataTemplate>
-                            <TextBlock Text="{Binding Title}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                        <DataTemplate x:DataType="local:CitedReference">
+                            <Grid ColumnSpacing="12" Padding="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{x:Bind Title}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                                           VerticalAlignment="Center" />
+                                <Button Grid.Column="1" Content="{x:Bind CopyLabel}" VerticalAlignment="Center"
+                                        AutomationProperties.HelpText="{x:Bind Title}" Click="CitedCopyClicked" />
+                            </Grid>
                         </DataTemplate>
                     </ListView.ItemTemplate>
                     <ListView.Footer>

@@ -87,10 +87,11 @@ checked, and check error views in light and dark appearance.
 python -B native/windows/qualification/check-cited.py "$bundle/IbisPicker.exe"
 ```
 
-This check records an invented citation in a disposable profile through the
-engine and without using the clipboard. It opens Cited, verifies the saved
-reference and styled bibliography in All History, and selects Since Opening to
-verify the empty state.
+This check records an invented citation in a disposable profile. It opens Cited,
+verifies the saved reference and styled bibliography in All History, then uses
+the keyboard to copy the reference in its originating app's APA format. It
+checks the plain text, HTML, and RTF on the Windows clipboard, verifies focus
+stays on Copy Citation, and selects Since Opening to verify the empty state.
 Add `--shots target/windows-cited-shots` for both views in light and dark.
 
 ## Windows 10, Windows 11, and NVDA

@@ -18,7 +18,7 @@ public sealed partial class IbisWindow : Window
     private readonly CollectionViewSource citedGroups = new()
     {
         IsSourceGrouped = true,
-        ItemsPath = new PropertyPath(nameof(HomeCitedGroup.References)),
+        ItemsPath = new PropertyPath(nameof(CitedGroup.References)),
     };
     private PickerEngine? engine;
     private HomeModel? model;
@@ -110,9 +110,12 @@ public sealed partial class IbisWindow : Window
         CitedBibliographyText.Text = "";
         HomeWork work = ReferenceEquals(CitedHistory.SelectedItem, CitedSinceOpening)
             ? new HomeWorkCitedSinceOpening() : new HomeWorkCited();
-        if (await JobAsync(client, work) is not HomeResultCited cited)
+        if (await JobAsync(client, work) is not HomeResultCited cited || model is null)
             return;
-        citedGroups.Source = cited.Groups;
+        string copyLabel = model.Words.Recopy;
+        citedGroups.Source = cited.Groups.Select(group => new CitedGroup(group.Title, group.References
+            .Select(reference => new CitedReference(reference.Title, reference.Item, group.App, copyLabel))
+            .ToArray())).ToArray();
         CitedList.ItemsSource = citedGroups.View;
         CitedMessage.Text = cited.Groups.Length == 0 ? cited.Message : "";
         var items = cited.Groups.SelectMany(group => group.References).Select(reference => reference.Item).Distinct().ToArray();
@@ -122,6 +125,35 @@ public sealed partial class IbisWindow : Window
             CitedBibliography.Visibility = Visibility.Visible;
         }
     });
+
+    private async void CitedCopyClicked(object sender, RoutedEventArgs args)
+    {
+        if (sender is not Button { DataContext: CitedReference reference })
+            return;
+
+        await RunAsync(async client =>
+        {
+            if (await JobAsync(client, new HomeWorkCopyCitation([reference.Item], reference.App)) is not HomeResultCopied copied)
+                return;
+
+            try
+            {
+                var data = new DataPackage();
+                data.SetText(copied.Text);
+                if (copied.Html is { } html)
+                    data.SetHtmlFormat(HtmlFormatHelper.CreateHtmlFormat(html));
+                if (copied.Rtf is { } rtf)
+                    data.SetRtf(rtf);
+                Clipboard.SetContent(data);
+                Clipboard.Flush();
+                CitedCopyStatus.Text = copied.Message;
+            }
+            catch (COMException)
+            {
+                ShowProblem(SettingsDeclaration.Text("requestFailed"));
+            }
+        });
+    }
 
     private async Task ChooseDocumentAsync()
     {
@@ -209,6 +241,7 @@ public sealed partial class IbisWindow : Window
             return;
         busy = true;
         JobStatus.Text = "";
+        CitedCopyStatus.Text = "";
         Problem.IsOpen = false;
         RefreshControls();
         try
@@ -322,3 +355,7 @@ public sealed partial class IbisWindow : Window
             work.Y + Math.Max(0, (work.Height - size.Height) / 2)));
     }
 }
+
+public sealed record CitedGroup(string Title, CitedReference[] References);
+
+public sealed record CitedReference(string Title, ItemRef Item, string? App, string CopyLabel);
