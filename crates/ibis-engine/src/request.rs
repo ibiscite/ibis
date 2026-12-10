@@ -381,8 +381,9 @@ pub struct ShareRequest {
     pub style: Option<String>,
     #[serde(default)]
     pub output_locale: Option<String>,
-    /// Add each reference's PDFs: those inside its library's folder or
-    /// Zotero's folders, and elsewhere only when the person allows it.
+    /// Add each reference's attached files, PDFs and any other type: those
+    /// inside its library's folder or Zotero's folders, and elsewhere only
+    /// when the person allows it. Links to files are never followed.
     #[serde(default)]
     pub pdfs: bool,
     /// Add the reference files a reference manager imports: `.bib`, RIS,
@@ -395,6 +396,11 @@ pub struct ShareRequest {
     /// the link working. Reads only what is kept on this computer.
     #[serde(default)]
     pub sources: bool,
+    /// Number the reading list and start each attached file's name with
+    /// its reference's number there, so `03 Lee 2026 - Atlas.pdf` is the
+    /// third reading.
+    #[serde(default)]
+    pub numbered: bool,
     /// Write a plain folder rather than one zip file.
     #[serde(default)]
     pub folder: bool,

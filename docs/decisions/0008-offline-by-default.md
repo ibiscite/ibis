@@ -68,8 +68,10 @@ routes. An AI add request sends the identifier for verification while Online
 actions are on. Verified new references can then be added to the target
 library. [Decision 0055](0055-agent-layers-full-text-writes-remote.md).
 
-The HTTP client has no proxy, cookies, referrer, personal identifiers,
-telemetry or implicit redirects. See
+The HTTP client has no cookies, referrer, personal identifiers, telemetry or
+implicit redirects. It goes through the HTTPS proxy the system names and
+checks certificates against the system's own, so online actions work behind
+company and hospital proxies (approved 2026-12-10). See
 [Privacy](../../PRIVACY.md#network-and-diagnostics) for the data flows.
 
 The maintainer approved additional lookup providers and the local Zotero

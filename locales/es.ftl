@@ -110,7 +110,6 @@ reason-source-failed = El adaptador de la fuente no pudo leer la biblioteca. Es 
 app-share-page-title = Lista de lectura
 app-share-page-import = Importa References.bib en Zotero, EndNote u otro gestor de referencias para cargar estas referencias.
 app-share-page-ris = Importa References.ris en un gestor de referencias compatible con RIS.
-app-share-page-pdfs = La carpeta de PDF contiene los archivos adjuntos que acompañan a las referencias.
 
 ## What a citation could not say in full.
 
@@ -2150,7 +2149,6 @@ home-refresh = Actualizar
 home-current-draft = Borrador actual
 home-chosen-references = Referencias elegidas
 home-choose-references = Elegir en el selector
-home-include-pdfs = Incluir archivos PDF
 home-save-pack = Guardar paquete…
 home-start-references = Iniciar un archivo de referencias…
 home-paste-to-add = Pegar para añadir…
@@ -2375,7 +2373,6 @@ home-copied = Cita copiada.
 home-no-draft = Empieza una cita en el selector y elige «Compartir estas referencias».
 home-pack-preview = Este paquete contendrá { $files } archivos.
 home-pack-saved = Se ha guardado un paquete para compartir con { $files } archivos.
-home-pack-omissions = Algunas referencias no tienen un PDF local o no se pueden exportar en todos los formatos.
 home-library-created = Se ha creado un archivo de referencias.
 home-reference-library = Elige un nombre de archivo .bib para tus referencias.
 

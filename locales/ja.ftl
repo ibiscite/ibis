@@ -103,7 +103,6 @@ reason-source-failed = ソースアダプタでライブラリを読み込めま
 app-share-page-title = 文献リスト
 app-share-page-import = References.bibをZotero、EndNoteなどの文献管理ツールに読み込めます。
 app-share-page-ris = References.risを RIS対応の文献管理ツールに読み込めます。
-app-share-page-pdfs = PDFsフォルダには、参考文献に付属していたPDFが入っています。
 
 ## What a citation could not say in full.
 
@@ -2095,7 +2094,6 @@ home-refresh = 更新
 home-current-draft = 現在の原稿
 home-chosen-references = 選択した参考文献
 home-choose-references = ピッカーで選択
-home-include-pdfs = PDFを含める
 home-save-pack = パックを保存…
 home-start-references = 参考文献ファイルを作成…
 home-paste-to-add = ペーストして追加…
@@ -2308,7 +2306,6 @@ home-copied = 引用をコピーしました。
 home-no-draft = ピッカーで引用の作成を始めてから、「これらの参考文献を共有」を選択してください。
 home-pack-preview = このパックにはファイルが{ $files }件含まれます。
 home-pack-saved = ファイル{ $files }件を含む共有パックを保存しました。
-home-pack-omissions = 一部の参考文献にはローカルのPDFがないか、一部の形式では書き出せない参考文献があります。
 home-library-created = 参考文献ファイルを作成しました。
 home-reference-library = 参考文献を保存する .bib ファイルの名前を指定してください。
 

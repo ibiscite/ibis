@@ -1,5 +1,7 @@
-//! The online actions' transport. No redirect, proxy, cookie or referrer is
-//! implicit. Nothing connects to loopback in production.
+//! The online actions' transport. No redirect, cookie or referrer is
+//! implicit. Nothing connects to loopback in production, except a proxy the
+//! system names. Certificates are checked against the system's own, so a
+//! company proxy that inspects TLS works as it does for the browser.
 use super::{input, offline, service};
 use ibis_core::citable::{PublicUrl, is_global_address};
 use ibis_core::contract::settings::OnlineService;
@@ -7,15 +9,17 @@ use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use serde::de::DeserializeOwned;
 use std::collections::BTreeSet;
 use std::io::Read;
+use std::net::ToSocketAddrs;
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::OnceLock;
 use std::time::Duration;
 use ureq::http::{Response, Uri};
+use ureq::tls::{RootCerts, TlsConfig};
 use ureq::unversioned::{
     resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver},
     transport::{DefaultConnector, NextTimeout},
 };
-use ureq::{Agent, Body, config::Config};
+use ureq::{Agent, Body, Proxy, ProxyProtocol, config::Config};
 use url::Url;
 
 const MAX_BODY: u64 = 1024 * 1024;
@@ -24,6 +28,8 @@ pub(super) const REDIRECTS: usize = 5;
 #[derive(Clone)]
 pub(crate) struct Http {
     agent: Agent,
+    /// The proxy `agent` goes through, as its URI; `None` connects directly.
+    proxy: Option<String>,
     /// The services switched on for this request; [`Http::endpoint`] refuses the rest.
     services: BTreeSet<OnlineService>,
     /// The email Unpaywall asks for, when one is set.
@@ -44,24 +50,17 @@ impl Http {
     }
 
     fn new(#[cfg(test)] local: Option<Url>) -> Self {
-        let config = Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(8)))
-            .timeout_connect(Some(Duration::from_secs(3)))
-            .max_redirects(0)
-            .http_status_as_error(false)
-            .proxy(None)
-            .user_agent("Ibis")
-            .build();
-        let agent = Agent::with_parts(
-            config,
-            DefaultConnector::default(),
-            PublicResolver {
-                #[cfg(test)]
-                local: local.as_ref().and_then(Url::port),
-            },
-        );
+        #[cfg(test)]
+        let proxy = None;
+        #[cfg(not(test))]
+        let proxy = system_proxy();
         Self {
-            agent,
+            agent: agent(
+                proxy.clone(),
+                #[cfg(test)]
+                local.as_ref().and_then(Url::port),
+            ),
+            proxy: proxy.map(|proxy| proxy.uri().to_string()),
             services: BTreeSet::new(),
             email: None,
             #[cfg(test)]
@@ -69,8 +68,20 @@ impl Http {
         }
     }
 
-    /// This client, allowed to reach only `services`.
+    /// This client, allowed to reach only `services`, through the proxy the
+    /// system names now: it can change while the app runs.
     pub(crate) fn allowing(&self, services: BTreeSet<OnlineService>, email: Option<String>) -> Self {
+        #[cfg(not(test))]
+        if let proxy = system_proxy()
+            && proxy.as_ref().map(|proxy| proxy.uri().to_string()) != self.proxy
+        {
+            return Self {
+                agent: agent(proxy.clone()),
+                proxy: proxy.map(|proxy| proxy.uri().to_string()),
+                services,
+                email,
+            };
+        }
         Self {
             services,
             email,
@@ -121,7 +132,19 @@ impl Http {
         if self.local.as_ref().is_some_and(|local| url.origin() == local.origin()) {
             return Ok(url);
         }
-        PublicUrl::new(value).map(|_| url).ok_or_else(input)
+        PublicUrl::new(value).ok_or_else(input)?;
+        // A proxy looks up the name itself, so the resolver never sees it. Look
+        // it up here too and refuse a name this computer knows as private.
+        if self.proxy.is_some()
+            && let Some(host) = url.host_str()
+            && let Ok(addresses) = (host, url.port_or_known_default().unwrap_or(443)).to_socket_addrs()
+        {
+            let addresses: Vec<_> = addresses.collect();
+            if !addresses.is_empty() && !addresses.iter().any(|address| is_global_address(address.ip())) {
+                return Err(input());
+            }
+        }
+        Ok(url)
     }
 
     pub(super) fn get(&self, url: &Url, accept: &str) -> Result<Response<Body>, EngineError> {
@@ -134,11 +157,14 @@ impl Http {
         });
         #[cfg(test)]
         let url = local.as_ref().unwrap_or(url);
-        self.agent
-            .get(url.as_str())
-            .header("Accept", accept)
-            .call()
-            .map_err(unreached)
+        let request = self.agent.get(url.as_str()).header("Accept", accept);
+        // The Wayback Machine often takes 4-8 seconds to answer the first time.
+        let request = if matches!(url.host_str(), Some("archive.org" | "web.archive.org")) {
+            request.config().timeout_global(Some(Duration::from_secs(25))).build()
+        } else {
+            request
+        };
+        request.call().map_err(unreached)
     }
 
     pub(super) fn probe(&self, url: &Url, get: bool, remaining: Duration) -> Result<Response<Body>, EngineError> {
@@ -155,6 +181,40 @@ impl Http {
             .call()
             .map_err(|_| service())
     }
+}
+
+/// The proxy the environment, Windows Internet Options or macOS System
+/// Settings name, in that order.
+#[cfg_attr(test, allow(dead_code))]
+fn system_proxy() -> Option<Proxy> {
+    Proxy::try_from_env().or_else(|| {
+        let proxy = ibis_os::proxy::system_proxy()?;
+        Proxy::builder(ProxyProtocol::Http)
+            .host(&proxy.host)
+            .port(proxy.port)
+            .build()
+            .ok()
+    })
+}
+
+pub(super) fn agent(proxy: Option<Proxy>, #[cfg(test)] local: Option<u16>) -> Agent {
+    let config = Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(8)))
+        .timeout_connect(Some(Duration::from_secs(3)))
+        .max_redirects(0)
+        .http_status_as_error(false)
+        .proxy(proxy)
+        .tls_config(TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build())
+        .user_agent("Ibis")
+        .build();
+    Agent::with_parts(
+        config,
+        DefaultConnector::default(),
+        PublicResolver {
+            #[cfg(test)]
+            local,
+        },
+    )
 }
 
 fn host_service(host: Option<&str>) -> Option<OnlineService> {
@@ -231,6 +291,10 @@ struct PublicResolver {
 impl Resolver for PublicResolver {
     fn resolve(&self, uri: &Uri, config: &Config, timeout: NextTimeout) -> Result<ResolvedSocketAddrs, ureq::Error> {
         let resolved = DefaultResolver::default().resolve(uri, config, timeout)?;
+        // The proxy the system names may be on this computer or the local network.
+        if config.proxy().is_some_and(|proxy| uri.host() == Some(proxy.host())) {
+            return Ok(resolved);
+        }
         #[cfg(test)]
         let loopback = uri.host() == Some("127.0.0.1") && self.local.is_some() && uri.port_u16() == self.local;
         #[cfg(not(test))]

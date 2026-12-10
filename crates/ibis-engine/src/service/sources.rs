@@ -1060,6 +1060,16 @@ impl Engine {
         let reading = self.resources.zotero.recover_lock().reading();
         Ok((reading, self.zotero_port()))
     }
+    /// [`Self::zotero_reading`] without waiting: `None` while a Zotero read
+    /// holds the source, so typing never waits on Zotero. For signals that
+    /// only order or mark results.
+    pub(crate) fn zotero_reading_now(&self) -> Option<ibis_sources::zotero_source::ZoteroReading> {
+        match self.resources.zotero.try_lock() {
+            Ok(source) => Some(source.reading()),
+            Err(std::sync::TryLockError::Poisoned(source)) => Some(source.into_inner().reading()),
+            Err(std::sync::TryLockError::WouldBlock) => None,
+        }
+    }
     /// The port Zotero answers on while it runs.
     pub(crate) fn zotero_port(&self) -> u16 {
         self.resources

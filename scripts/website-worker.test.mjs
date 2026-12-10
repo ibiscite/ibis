@@ -7,11 +7,11 @@ const feed = tag => `<rss><channel><item><enclosure url="${base}${tag}/Ibis-macO
 
 test("the Mac download follows the update feed's release", () => {
   assert.equal(dmgFromFeed(feed("nightly-20261208093000")), `${base}nightly-20261208093000/Ibis-macOS-Apple-silicon.dmg`);
-  assert.equal(dmgFromFeed(feed("nightly")), `${base}nightly/Ibis-macOS-Apple-silicon.dmg`);
 });
 
-test("an odd or missing feed falls back to the nightly disk image", async () => {
-  const fallback = `${base}nightly/Ibis-macOS-Apple-silicon.dmg`;
+test("an odd or missing feed falls back to the Nightly release page", async () => {
+  const fallback = "https://github.com/ibiscite/ibis/releases?q=nightly-&expanded=true";
+  assert.equal(dmgFromFeed(feed("nightly")), fallback);
   assert.equal(dmgFromFeed(feed("v9.9.9")), fallback);
   assert.equal(dmgFromFeed(feed("nightly-1/../../x")), fallback);
   assert.equal(dmgFromFeed(`<enclosure url="https://example.com/ibiscite/ibis/releases/download/nightly-20261208093000/x">`), fallback);

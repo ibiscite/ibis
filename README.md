@@ -88,6 +88,9 @@ copy. You can search its personal library and see when Ibis last read it.
 For a running Zotero, enable Settings › Advanced › Allow other applications
 on this computer to communicate with Zotero to get current references.
 
+Papers you read lately in Zotero's reader (Zotero 9 and later) come first
+among equally good matches, fading over a month.
+
 Keys come from Zotero's Citation Key field, Extra or Better BibTeX. Conflicts
 block key output until resolved in Zotero. You can also choose a `.bib` export;
 Ibis reads local changes automatically where file notifications work.

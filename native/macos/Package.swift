@@ -30,6 +30,8 @@ let package = Package(
                 .linkedFramework("CoreGraphics"),
                 .linkedFramework("CoreServices"),
                 .linkedFramework("Security"),
+                // The engine reads the system proxy (ibis-os proxy.rs).
+                .linkedFramework("SystemConfiguration"),
             ]
         ),
         .testTarget(name: "IbisNativeTests", dependencies: ["IbisNative", "IbisPickerAction"]),
