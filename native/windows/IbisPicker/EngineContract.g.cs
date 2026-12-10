@@ -1663,10 +1663,13 @@ public sealed partial record HomeStartRequest(
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "service", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(HomeUploadServiceZenodo), "zenodo")]
+[JsonDerivedType(typeof(HomeUploadServiceGist), "gist")]
 public abstract partial record HomeUploadService;
 public sealed partial record HomeUploadServiceZenodo(
     [property: JsonPropertyName("token"), JsonRequired] string Token,
     [property: JsonPropertyName("sandbox")] bool? Sandbox = null) : HomeUploadService;
+public sealed partial record HomeUploadServiceGist(
+    [property: JsonPropertyName("token"), JsonRequired] string Token) : HomeUploadService;
 
 public sealed partial record HomeWords(
     [property: JsonPropertyName("add_reference"), JsonRequired] string AddReference,

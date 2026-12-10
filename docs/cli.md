@@ -1381,6 +1381,11 @@ and opens the draft: only you see it until you add the authors and press
 Publish on Zenodo, which gives it a DOI. It needs Online actions on. Leave
 PDFs out unless you may publish them.
 
+**Secret Gist** posts the pack's text files (the reading lists and reference
+files, never attached files) as a secret GitHub Gist with your own token,
+which needs only the `gist` scope. A secret Gist is unlisted, not private:
+anyone with its link can read it. It also needs Online actions on.
+
 ### Projects
 
 A project saves a name, format and optional `.bib` in `settings.json` (under `writings`)
