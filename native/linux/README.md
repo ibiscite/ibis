@@ -25,10 +25,11 @@ in **Settings → Shortcuts**. When Ibis resumes an unfinished citation, it
 shows where you left off. Choose **Start Over** from the header menu to clear
 the draft.
 
-Enter delivers the preview and hides the picker. Alt+Enter copies even when
-automatic paste is on. You can enable automatic paste in **Settings →
-General** or in Welcome’s paste step. X11 uses XTest and waits for the window
-that had focus to regain it. Wayland requests keyboard-only Remote Desktop
+Enter delivers the preview. Copy keeps the picker open, and an automatic paste
+attempt hides it. Alt+Enter copies even when automatic paste is on. You can
+enable automatic paste in **Settings → Citing** or in Welcome’s optional
+setup. X11 uses XTest and waits for the window that had focus to regain it.
+Wayland requests keyboard-only Remote Desktop
 access and uses accessibility window-activation events to check focus. If
 focus or permission is unavailable, the citation stays on the clipboard.
 Wayland stores the portal’s persistent restore token beside the Ibis settings

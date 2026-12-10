@@ -10,6 +10,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd "$here/../../.." && pwd)
 archive=$(realpath "$1")
 evidence=$(realpath -m "$2")
+fixture="$root/fixtures/website/sample.bib"
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 installed="$scratch/root"
@@ -47,8 +48,8 @@ if [ "$package" = ibis-nightly ]; then version=${version%%+*}; fi
 test "$version" = "$(dpkg-deb --field "$archive" Version)"
 mkdir -m 700 "$scratch/cli-home" "$scratch/cli-profile"
 citation=$(env HOME="$scratch/cli-home" IBIS_CONFIG_DIR="$scratch/cli-profile" \
-  timeout 30 "$engine" cite Example2026 --file "$root/fixtures/formatted/citation-review.bib" --style apa)
-test "$citation" = '(Taylor, 2026)'
+  timeout 30 "$engine" cite vale2024lanterns --file "$fixture" --style apa)
+test "$citation" = '(Vale, 2024)'
 
 # Keep the chooser's GVfs helpers from outliving the disposable session.
 env -i PATH="$installed/usr/bin:/usr/bin:/bin" HOME="$scratch/home" \
@@ -57,7 +58,7 @@ env -i PATH="$installed/usr/bin:/usr/bin:/bin" HOME="$scratch/home" \
   IBIS_CONFIG_DIR="$scratch/profile" LANG=C.UTF-8 GDK_BACKEND=x11 GSK_RENDERER=cairo GIO_USE_VFS=local \
   PYTHONDONTWRITEBYTECODE=1 \
   xvfb-run -a dbus-run-session -- /usr/bin/python3 "$here/check-launch.py" \
-    "$installed" "$package" "${desktop##*/}" "$root/fixtures/formatted/citation-review.bib" "$evidence"
+    "$installed" "$package" "${desktop##*/}" "$fixture" "$evidence"
 
 fakeroot dpkg --root="$installed" --log="$scratch/dpkg.log" --remove "$package"
 test ! -e "$installed$desktop"
