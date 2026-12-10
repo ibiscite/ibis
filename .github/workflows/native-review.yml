@@ -81,8 +81,12 @@ jobs:
           LC_ALL: C.UTF-8
           STATE: ${{ inputs.gtk_state || 'home' }}
         run: |
+          states=("$STATE")
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            states+=(home-cited)
+          fi
           xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- \
-            /usr/bin/python3 native/linux/shots.py target/debug/ibis-gtk "$RUNNER_TEMP/gtk-review" --only="$STATE"
+            /usr/bin/python3 native/linux/shots.py target/debug/ibis-gtk "$RUNNER_TEMP/gtk-review" --only "${states[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
