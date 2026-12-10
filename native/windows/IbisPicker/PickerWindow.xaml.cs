@@ -578,7 +578,14 @@ public sealed partial class PickerWindow : Window
         // citation, or one that cites the highlight already shown when Enter was pressed.
         var answer = await engine.ActAsync(new PickerIntentEnter(RunAction: false, Clicked: clicked, Seen: seen), closing.Token);
         ApplyReply(answer, source, input);
-        if (!IsCurrent(source, input) || !answer.Deliver || preview is not { } selected)
+        if (answer.Deliver && preview is { } selected)
+            await DeliverPreview(engine, source, input, selected, shownPlan, copyOnly ? PickerActionId.Copy : PickerActionId.Deliver);
+    }
+
+    private async Task DeliverPreview(PickerEngine engine, long source, long input, PickerPreviewResult selected,
+        DeliveryPlan? shownPlan, PickerActionId action)
+    {
+        if (!IsCurrent(source, input) || preview?.Ticket != selected.Ticket)
             return;
 
         InvalidatePreview();
@@ -589,8 +596,14 @@ public sealed partial class PickerWindow : Window
         // reopens for the new app, Return only copies.
         bool sameCapture = openedFor is not null && openedFor == capture;
         CopyReason? refusal = sameCapture || toEditor ? null : CopyReason.TargetChanged;
-        DeliveryIntent intent = copyOnly ? new DeliveryIntentCopy() : new DeliveryIntentReturn(
-            Refusal: refusal, Shown: shownPlan?.Action ?? DeliveryAction.Copy, ShownReason: shownPlan?.Reason);
+        var shown = shownPlan?.Action ?? DeliveryAction.Copy;
+        DeliveryIntent intent = action switch
+        {
+            PickerActionId.Copy => new DeliveryIntentCopy(),
+            PickerActionId.DeliverBibliography => new DeliveryIntentReturnBibliography(
+                Refusal: refusal, Shown: shown, ShownReason: shownPlan?.Reason),
+            _ => new DeliveryIntentReturn(Refusal: refusal, Shown: shown, ShownReason: shownPlan?.Reason),
+        };
         uint request = toEditor ? 0 : NativePaste.Begin(sameCapture ? openedFor : null);
         try
         {

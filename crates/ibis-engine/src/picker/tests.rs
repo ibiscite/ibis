@@ -2020,6 +2020,42 @@ fn keep_open_is_available_in_the_mac_and_windows_picker_commands() {
 }
 
 #[test]
+fn bibliography_delivery_palette_requires_a_supported_shell_and_preview_entry() {
+    let (_dir, engine) = two_books();
+    for (format, has_entry) in [("apa", true), ("pandoc", false)] {
+        let mut picker = session(&engine, format);
+        let selected = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+        assert_eq!(
+            selected.screen.preview.as_ref().unwrap().entry.is_some(),
+            has_entry,
+            "{format}"
+        );
+        let enabled = |state: &PickerState| {
+            state
+                .screen
+                .actions
+                .iter()
+                .find(|action| action.id == PickerActionId::DeliverBibliography)
+                .map(|action| action.enabled)
+        };
+        assert_eq!(enabled(&selected), Some(has_entry));
+
+        let palette = act(
+            &mut picker,
+            &engine,
+            json!({"intent":"type","query":">deliver bibliography entry"}),
+        );
+        let supported = matches!(crate::SYSTEM, System::Macos | System::Windows);
+        assert_eq!(enabled(&palette), supported.then_some(has_entry));
+        if supported && has_entry {
+            let run = act(&mut picker, &engine, json!({"intent":"run-palette"}));
+            assert_eq!(run.palette_effect.unwrap().action, PickerActionId::DeliverBibliography);
+            assert!(run.screen.preview.unwrap().entry.is_some());
+        }
+    }
+}
+
+#[test]
 fn palette_opens_from_the_key_and_the_optional_prefix() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "apa");

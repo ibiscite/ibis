@@ -129,6 +129,7 @@ public sealed partial class PickerWindow
             PickerActionId.ChooseLibrary or PickerActionId.Reload => !opening,
             PickerActionId.LocateLibrary => !opening && openedLibrary?.File is not null,
             PickerActionId.Deliver or PickerActionId.Copy => Search.IsEnabled && (preview is not null || PreviewPending),
+            PickerActionId.DeliverBibliography => Search.IsEnabled && !Practicing && !InputPending && preview?.Entry is not null,
             PickerActionId.Format => FormatChooser.IsEnabled,
             PickerActionId.WhyFormat => FormatChooser.IsEnabled && !InputPending,
             PickerActionId.Toggle => Search.IsEnabled && shownState?.Highlight is not null,
@@ -204,6 +205,15 @@ public sealed partial class PickerWindow
                 break;
             case PickerActionId.Copy:
                 SubmitCopy(copyOnly: true);
+                break;
+            case PickerActionId.DeliverBibliography:
+                if (CanRun(id) && preview is { } entryPreview)
+                {
+                    long source = libraryRevision;
+                    long input = inputRevision;
+                    var shownPlan = screen?.DeliveryPlan;
+                    Enqueue(engine => DeliverPreview(engine, source, input, entryPreview, shownPlan, id));
+                }
                 break;
             case PickerActionId.Format:
                 FormatChooser.Flyout.ShowAt(FormatChooser);
@@ -501,6 +511,8 @@ public sealed partial class PickerWindow
 
         if (effect.Action is PickerActionId.Copy or PickerActionId.Deliver)
             await Copy(engine, source, input, effect.Action == PickerActionId.Copy, state.Highlight, shownPlan);
+        else if (effect.Action == PickerActionId.DeliverBibliography && CanRun(effect.Action) && preview is { } entryPreview)
+            await DeliverPreview(engine, source, input, entryPreview, shownPlan, effect.Action);
         else if (CanRun(effect.Action))
             // As on the Mac, the palette runs native commands as their keys would.
             Run(effect.Action, origin);
