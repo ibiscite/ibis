@@ -130,7 +130,7 @@ public sealed partial class IbisWindow : Window
         try
         {
             if (LibraryFilePicker.Pick(this, loaded.DocumentExtensions, null, button: loaded.Words.OpenDocument) is { } file)
-                await ChoosePathAsync(file);
+                await OpenPathAsync(file);
         }
         catch (COMException)
         {
@@ -164,22 +164,22 @@ public sealed partial class IbisWindow : Window
             deferral.Complete();
         }
         if (path is not null)
-            await ChoosePathAsync(path);
+            await OpenPathAsync(path);
     }
 
-    private Task ChoosePathAsync(string path) => RunAsync(async client =>
+    private Task OpenPathAsync(string path) =>
+        RunAsync(async client => DrawReport(await JobAsync(client, new HomeWorkOpenDocument(path))));
+
+    private void ShowOpenedDocument(HomeDocument opened)
     {
-        if (await JobAsync(client, new HomeWorkChooseDocument(path)) is not HomeResultDocument chosen)
-            return;
-        document = chosen.Document;
-        HomeDocumentName.Text = chosen.Document.Name;
-        DocumentItem.Content = chosen.Document.Name;
-        ToolTipService.SetToolTip(DocumentItem, chosen.Document.Name);
-        Navigation.SelectedItem = DocumentItem;
+        document = opened;
+        HomeDocumentName.Text = opened.Name;
+        DocumentItem.Content = opened.Name;
+        ToolTipService.SetToolTip(DocumentItem, opened.Name);
         Findings.ItemsSource = null;
+        Navigation.SelectedItem = DocumentItem;
         RefreshControls();
-        DrawReport(await JobAsync(client, new HomeWorkCheckDocumentLocal(chosen.Document.Path)));
-    });
+    }
 
     private async void CheckDocumentClicked(object sender, RoutedEventArgs args)
     {
@@ -239,16 +239,23 @@ public sealed partial class IbisWindow : Window
     {
         var token = closing.Token;
         var job = await client.StartHomeAsync(work, token);
-        while (job.Running)
+        bool showedDocument = false;
+        while (true)
         {
             token.ThrowIfCancellationRequested();
+            if (!showedDocument && job.OpenedDocument is { } opened)
+            {
+                ShowOpenedDocument(opened);
+                showedDocument = true;
+            }
+            if (!job.Running)
+                break;
             JobStatus.Text = job.Status;
             canCancel = job.Cancellable;
             RefreshControls();
             await Task.Delay(220, token);
             job = await client.PollHomeAsync(job.Id, cancelRequested && job.Cancellable, token);
         }
-        token.ThrowIfCancellationRequested();
         canCancel = cancelRequested = false;
         if (job.Result is null)
             ShowProblem(job.Status);

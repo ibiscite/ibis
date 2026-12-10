@@ -9,7 +9,7 @@ import tempfile
 from shots import DOCUMENT_TITLE, capture_window, check, review_document, show_window, wait
 
 
-def exercise(app, environment, document, module, driver, pictures):
+def exercise(app, environment, document, unreadable, module, driver, pictures):
     with review_document() as foreground:
         show_window(driver, foreground, DOCUMENT_TITLE)
         with check.open_picker(app, environment, module, driver) as (process, automation):
@@ -36,29 +36,41 @@ def exercise(app, environment, document, module, driver, pictures):
 
             def checked(home):
                 result = read(home, action="HomeReport")
-                return result.get("document") and result.get("finding")
+                return result.get("document") == document.name and result.get("finding")
+
+            def refused(home):
+                result = read(home, action="HomeReport")
+                return result.get("document") == unreadable.name and result.get("problem") and not result.get("finding")
+
+            def open_document(home, path, picture=None):
+                wait(process, lambda: act(home, "HomeChooseDocument"), "the Choose Document control")
+                if picture is not None:
+                    capture_window(home, process.pid, picture)
+                press(home, check.ENTER)
+                dialog = wait(process, file_dialog, "the native document picker")
+                press(dialog, 0x12, 0x4E)  # Alt+N focuses File name in the English Windows dialog.
+                wait(process, lambda: act(dialog, "HomeDocumentDialog"), "the file-name field")
+                press(dialog, check.CTRL, 0x41)
+                require_foreground(dialog)
+                driver.text(str(path))
+                press(dialog, check.ENTER)
 
             picker = show_window(driver, process, "Ibis Picker")
             wait(process, lambda: read(picker).get("focus") == "Search", "the picker's search focus")
             press(picker, check.CTRL, check.SHIFT, 0x4C)  # Ctrl+Shift+L
             home = show_window(driver, process, "Ibis")
-            wait(process, lambda: act(home, "HomeChooseDocument"), "the Choose Document button")
-            if pictures is not None:
-                capture_window(home, process.pid, pictures / "home.png")
-            press(home, check.ENTER)
-
-            dialog = wait(process, file_dialog, "the native document picker")
-            press(dialog, 0x12, 0x4E)  # Alt+N focuses File name in the English Windows dialog.
-            wait(process, lambda: act(dialog, "HomeDocumentDialog"),
-                 "the file-name field ready to open the invented manuscript")
-            press(dialog, check.CTRL, 0x41)
-            require_foreground(dialog)
-            driver.text(str(document))
-            press(dialog, check.ENTER)
+            open_document(home, document, pictures / "home.png" if pictures is not None else None)
             wait(process, lambda: checked(home), "the selected document and its missing citation finding")
             if pictures is not None:
                 capture_window(home, process.pid, pictures / "home-document.png")
             print("WinUI opened the invented manuscript and reported the missing citation missing2026.", flush=True)
+
+            open_document(home, unreadable)
+            wait(process, lambda: refused(home), "the selected Word document and its check error")
+            if pictures is not None:
+                capture_window(home, process.pid, pictures / "home-document-check-error.png")
+            print("WinUI kept the selected Word document after its check failed and cleared the previous finding.",
+                  flush=True)
 
 
 def main():
@@ -89,8 +101,10 @@ def main():
             check.save_fixture(cli, check.ROOT / "fixtures/matrix/bibtex.bib", environment)
             document = Path(profile) / "Invented manuscript.md"
             document.write_text("An invented statement [@missing2026].\n", encoding="utf-8")
+            unreadable = Path(profile) / "Invented unreadable.docx"
+            unreadable.write_text("This invented file is not a Word package.", encoding="utf-8")
             pictures = args.shots.resolve() / theme if theme else None
-            exercise(app, environment, document, module, driver, pictures)
+            exercise(app, environment, document, unreadable, module, driver, pictures)
 
 
 if __name__ == "__main__":

@@ -86,6 +86,9 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         if ($Action -cin @('HomeChooseDocument', 'HomeReport') -and $root.Current.Name -ceq 'Ibis') {
             if ($Action -ceq 'HomeChooseDocument') {
                 $choose = Find-Id 'HomeChooseDocument'
+                if (-not $choose -or $choose.Current.IsOffscreen) {
+                    $choose = Find-Id 'ChooseItem'
+                }
                 if ($choose -and $choose.Current.IsEnabled -and -not $choose.Current.IsOffscreen) {
                     # Opening a modal dialog can block Invoke until it closes. Drive the focused button with a key.
                     $choose.SetFocus()
@@ -102,8 +105,10 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                     break
                 }
             }
-            return @{ document = [bool]($document -and -not $document.Current.IsOffscreen -and
-                $document.Current.Name -ceq 'Invented manuscript.md'); finding = $finding }
+            $problem = Find-Id 'Problem'
+            $name = if ($document -and -not $document.Current.IsOffscreen) { $document.Current.Name }
+            return @{ document = $name; finding = $finding
+                      problem = [bool]($problem -and -not $problem.Current.IsOffscreen) }
         }
 
         if ($Action) {
