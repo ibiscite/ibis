@@ -207,12 +207,20 @@ def check_citation_history(settings, cited, window, out, appearance):
     clear = check.say("settings-clear-history")
     button = check.wait(lambda: check.named(settings, clear, pyatspi.ROLE_PUSH_BUTTON),
                         "Clear citation history had no accessible button")
-    assert sum(check.plain(node.name) == clear and node.getRole() == pyatspi.ROLE_LABEL
-               for node in check.walk(settings)) <= 1, "Clear citation history had duplicate headings"
     check.output("xdotool", "windowactivate", "--sync", window)
     assert button.queryComponent().grabFocus(), "the Clear button could not take keyboard focus"
     check.wait(lambda: button.getState().contains(pyatspi.STATE_FOCUSED), "Clear did not receive keyboard focus")
     picture(window, out, appearance, SETTINGS_CITATION_HISTORY["id"])
+    rows = []
+    for node in check.walk(settings):
+        if check.plain(node.name) != clear or not node.getState().contains(pyatspi.STATE_SHOWING):
+            continue
+        # The title and accessible button can both contribute labels to one row.
+        while node is not None and node.getRole() != pyatspi.ROLE_LIST_ITEM:
+            node = node.parent
+        if node is not None and node not in rows:
+            rows.append(node)
+    assert len(rows) == 1, f"expected one Clear citation history row, found {len(rows)}"
 
     check.key("space")
     check.wait(lambda: check.named(cited, check.say("home-no-citations")) and not check.named(cited, CITED_TITLE)
