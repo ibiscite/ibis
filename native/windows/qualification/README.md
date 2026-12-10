@@ -37,6 +37,10 @@ only while the picker or its Settings window is in front. Exit status 2 means
 the check could not start, or refused to type, in the given environment. The
 check closes the picker and its engine when it finishes.
 
+Add `--bibliography` to check **Deliver Bibliography Entry** from the Commands
+menu and the Ctrl+K palette with paste turned off. Both must copy the exact APA
+bibliography entry for the highlighted invented reference.
+
 | Evidence | System and source | Covered |
 | --- | --- | --- |
 | [First interactive proof](https://github.com/ibiscite/ibis/actions/runs/46223282099) | Windows Server 2025, `09e03a19` | WinUI launch, HWND owner, focus after foregrounding, real input, and UI Automation selection and preview. |
