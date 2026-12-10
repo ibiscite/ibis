@@ -246,9 +246,8 @@ impl Refusal {
         }
     }
 
-    /// Opening is attempted only at startup; a failed session cannot retry it.
-    /// A step the person takes first, such as choosing a library, stays the
-    /// recovery; otherwise the recovery is a new session.
+    /// Report an open failure with the startup wording. A step the person takes
+    /// first, such as choosing a library, stays the recovery.
     pub fn startup(error: EngineError) -> Self {
         use ibis_core::contract::Recovery;
         let mut refusal = Self::from(error);
