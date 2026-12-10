@@ -24,7 +24,7 @@ Track remaining work for native parity. Kept outcomes link to their implementati
 | Bind a launcher or script to toggle the picker, even if Ibis is closed. | [Kept](../crates/ibis-cli/src/toggle.rs) | Open | Open |
 | Dismiss the picker and return to the app you were using. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerPanel.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.Popup.cs) | [Kept](../native/linux/src/main.rs) |
 | Use the same picker instance when reopening the app. | [Kept](../native/macos/Sources/IbisNative/App/IbisApplication.swift) | Open | [Kept](../native/linux/src/main.rs) |
-| Keep the picker open while working in another window. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerPanel.swift) | Open | Open |
+| Keep the picker open while working in another window. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerPanel.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.Popup.cs) | Open |
 | Move the picker and return it to its usual spot on a display. | [Kept](../native/macos/Sources/IbisNative/Picker/Placement.swift) | Open | Open |
 | Choose whether the picker opens in the centre or a corner of the screen. | [Kept](../native/macos/Sources/IbisNative/Picker/Placement.swift) | Open | Open |
 | Resize the picker and keep the size for next time. | Open | Open | Open |
@@ -48,7 +48,7 @@ Track remaining work for native parity. Kept outcomes link to their implementati
 | Search by title, creator, year, key or identifier, including romanised Hangul author names. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.xaml.cs) | [Kept](../native/linux/src/main.rs) |
 | Show recent citations and recently added references when search is empty. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerView.swift) | Open | Open |
 | Read the headings of grouped search results without selecting them. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerView.swift) | [Kept](../native/windows/IbisPicker/PickerResults.cs) | [Kept](../native/linux/src/main.rs) |
-| Clear recent citation history. | [Kept](../native/macos/Sources/IbisNative/Settings/SettingsDetails.swift) | [Kept](../native/windows/IbisPicker/SettingsDetails.cs) | Open |
+| Clear recent citation history. | [Kept](../native/macos/Sources/IbisNative/Settings/SettingsDetails.swift) | [Kept](../native/windows/IbisPicker/SettingsDetails.cs) | [Kept](../native/linux/src/settings.rs) |
 | Turn off recent citations so Ibis stops keeping citation history. | [Kept](../native/macos/Sources/IbisNative/Settings/SettingsView.swift) | Open | Open |
 | Start a search from text selected in the writing app. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open | Open |
 | Search for selected text using Services › Search with Ibis. | Open | Dropped. This system service applies to macOS. | Dropped. This system service applies to macOS. |

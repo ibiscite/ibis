@@ -102,7 +102,7 @@
         {
           "outcome": "Keep the picker open while working in another window.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerPanel.swift"},
-          "windows": {"state": "open"},
+          "windows": {"state": "kept", "path": "native/windows/IbisPicker/PickerWindow.Popup.cs"},
           "linux": {"state": "open"}
         },
         {
@@ -222,7 +222,7 @@
           "outcome": "Clear recent citation history.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Settings/SettingsDetails.swift"},
           "windows": {"state": "kept", "path": "native/windows/IbisPicker/SettingsDetails.cs"},
-          "linux": {"state": "open"}
+          "linux": {"state": "kept", "path": "native/linux/src/settings.rs"}
         },
         {
           "outcome": "Turn off recent citations so Ibis stops keeping citation history.",
