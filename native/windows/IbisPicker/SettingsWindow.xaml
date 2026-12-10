@@ -2,11 +2,11 @@
     x:Class="IbisPicker.SettingsWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <!-- A 200 sidebar with no toggle; below 680 it folds behind the top bar, as Windows Settings does. -->
+    <!-- The sidebar becomes a navigation overlay below 680. -->
     <NavigationView x:Name="Navigation" Loaded="SizeOnOpen" KeyDown="SettingsKeyDown"
                     PaneDisplayMode="Auto" OpenPaneLength="200" IsBackButtonVisible="Collapsed"
                     ExpandedModeThresholdWidth="680" CompactModeThresholdWidth="680"
-                    IsSettingsVisible="False" IsPaneToggleButtonVisible="False"
+                    IsSettingsVisible="False" DisplayModeChanged="UpdatePaneToggle" PaneOpened="RevealSelectedPage"
                     SelectionChanged="PageSelected" Background="{ThemeResource SettingsBackgroundBrush}">
         <NavigationView.AutoSuggestBox>
             <AutoSuggestBox x:Name="SearchBox" QueryIcon="Find" TextChanged="SearchChanged"
@@ -25,14 +25,16 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
-            <TextBlock x:Name="PageTitle" Margin="24,16,24,12" MaxWidth="600" HorizontalAlignment="Left"
-                       Style="{StaticResource TitleTextBlockStyle}" TextTrimming="CharacterEllipsis"
+            <Border x:Name="PaneToggleSpace" Height="44" Visibility="Collapsed" />
+            <TextBlock x:Name="PageTitle" Grid.Row="1" Margin="24,16,24,12" MaxWidth="600" HorizontalAlignment="Left"
+                       Style="{StaticResource TitleTextBlockStyle}" TextWrapping="Wrap"
                        AutomationProperties.HeadingLevel="Level1" />
-            <InfoBar x:Name="Status" Grid.Row="1" Margin="24,0,24,8" MaxWidth="600" HorizontalAlignment="Left" IsClosable="False" Severity="Error"
+            <InfoBar x:Name="Status" Grid.Row="2" Margin="24,0,24,8" MaxWidth="600" HorizontalAlignment="Left" IsClosable="False" Severity="Error"
                      AutomationProperties.LiveSetting="Polite" />
-            <ScrollViewer x:Name="Layout" Grid.Row="2"
+            <ScrollViewer x:Name="Layout" Grid.Row="3"
                           HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto" />
         </Grid>
     </NavigationView>
