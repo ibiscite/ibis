@@ -309,7 +309,10 @@ impl Settings {
                             editor = Some(endpoint);
                             shown
                         }
-                        Control::Status { .. } if row.id == ibis_engine::settings::declaration::RowId::PasteAccess => {
+                        Control::Status { .. }
+                            if row.id == ibis_engine::settings::declaration::RowId::PasteAccess
+                                && row.target.is_none() =>
+                        {
                             let access = PasteAccess::new(row, &declaration.words, &window, allow_paste.clone());
                             let shown = access.row.clone();
                             paste_access = Some(access);
@@ -1442,6 +1445,30 @@ mod tests {
         let pages = descendant::<adw::ViewStack>(&content.visible_child().unwrap()).unwrap();
         let page = pages.visible_child().and_downcast::<adw::PreferencesPage>().unwrap();
         assert_eq!(page.title(), result.subtitle().unwrap());
+
+        let citing = pages.child_by_name("settings-citing").unwrap();
+        let permissions = pages.child_by_name("settings-permissions").unwrap();
+        let access = settings.paste_access.as_ref().unwrap();
+        assert_eq!(
+            access.row.ancestor(adw::PreferencesPage::static_type()).as_ref(),
+            Some(&citing),
+            "Citing owns the live paste access row"
+        );
+        let paste_access_label = word("picker-native-settings-paste-access");
+        let paste_access_link = found
+            .iter()
+            .filter(|label| label.text() == paste_access_label)
+            .filter_map(|label| {
+                label
+                    .ancestor(adw::ActionRow::static_type())
+                    .and_downcast::<adw::ActionRow>()
+            })
+            .find(|row| row.ancestor(adw::PreferencesPage::static_type()).as_ref() == Some(&permissions))
+            .unwrap();
+        pages.set_visible_child(&permissions);
+        assert!(paste_access_link.is_activatable());
+        adw::prelude::ActionRowExt::activate(&paste_access_link);
+        assert_eq!(pages.visible_child().as_ref(), Some(&citing));
 
         settings.window.set_default_size(600, 400);
         settings.window.present();
