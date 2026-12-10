@@ -1,0 +1,131 @@
+name: Windows 11 Arm qualification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  IBIS_VERSION: '0.0.1'
+
+jobs:
+  notices:
+    name: Collect licence notices
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Generate notices
+        run: |
+          archive="$RUNNER_TEMP/cargo-about.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/cargo-about-0.9.3-x86_64-unknown-linux-musl.tar.gz
+          echo "3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4  $archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          export CARGO_ABOUT
+          CARGO_ABOUT=$(find "$RUNNER_TEMP" -type f -name cargo-about -print -quit)
+          cargo fetch --locked
+          python3 scripts/third-party-notices.py notices
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: notices
+          path: notices/
+          if-no-files-found: error
+          retention-days: 3
+
+  build:
+    name: Build x64 qualification packages
+    needs: notices
+    runs-on: windows-2025
+    timeout-minutes: 35
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: notices
+          path: notices
+      - name: Build the ZIP and unsigned MSIX
+        run: |
+          cargo build --locked -p ibis -p ibis-native-ffi --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python native/windows/package/package.py build target/x86_64-pc-windows-msvc/debug/ibis.exe notices target/qualification/Ibis-Windows-x64.zip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./scripts/build-msix.ps1 -Package target/qualification/Ibis-Windows-x64.zip -Version $env:IBIS_VERSION -Product Ibis
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-x64-qualification
+          path: |
+            target/qualification/Ibis-Windows-x64.zip
+            store/Ibis-Windows.msix
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  qualify:
+    name: Run x64 packages on Windows 11 Arm
+    needs: build
+    runs-on: windows-11-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-x64-qualification
+      - name: Record the host and verify the ZIP under x64 emulation
+        id: zip
+        run: |
+          $os = Get-CimInstance Win32_OperatingSystem
+          $architecture = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture
+          $hostDetails = "$($os.Caption), build $($os.BuildNumber), $architecture, session $((Get-Process -Id $PID).SessionId)"
+          $hostDetails | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          if ($os.ProductType -ne 1 -or [int]$os.BuildNumber -lt 22000 -or $architecture -ne 'Arm64') {
+            throw 'Expected a Windows 11 Arm64 desktop OS.'
+          }
+          $zip = 'target/qualification/Ibis-Windows-x64.zip'
+          "ZIP SHA-256: $((Get-FileHash $zip -Algorithm SHA256).Hash)" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          python native/windows/package/package.py verify $zip "$env:RUNNER_TEMP/Ibis x64" $env:IBIS_VERSION
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Start the unpacked picker
+        id: startup
+        env:
+          IBIS_CONFIG_DIR: ${{ runner.temp }}/ibis-startup-profile
+        run: python scripts/stays-up.py "$env:RUNNER_TEMP/Ibis x64/IbisPicker.exe"
+      - name: Exercise the picker if the session accepts input
+        id: picker
+        if: ${{ !cancelled() && steps.zip.outcome == 'success' }}
+        # The hosted desktop may refuse to foreground the picker. Keep its
+        # result visible without blocking the separate MSIX probe.
+        continue-on-error: true
+        run: python -B native/windows/qualification/check-picker.py "$env:RUNNER_TEMP/Ibis x64/IbisPicker.exe"
+      - name: Sideloader smoke test with disposable certificate and profile
+        id: msix
+        if: ${{ !cancelled() && steps.zip.outcome == 'success' }}
+        env:
+          IBIS_CONFIG_DIR: ${{ runner.temp }}/ibis-msix-profile
+        run: ./scripts/test-msix.ps1 -Version $env:IBIS_VERSION
+      - name: Summarize the hosted probes
+        if: ${{ !cancelled() }}
+        env:
+          ZIP: ${{ steps.zip.outcome }}
+          STARTUP: ${{ steps.startup.outcome }}
+          PICKER: ${{ steps.picker.outcome }}
+          MSIX: ${{ steps.msix.outcome }}
+        run: |
+          @(
+            ''
+            '| Windows 11 Arm probe (x64 emulation) | Result |'
+            '| --- | --- |'
+            "| ZIP verification | $env:ZIP |"
+            "| Unpacked startup | $env:STARTUP |"
+            "| Picker input | $env:PICKER |"
+            "| MSIX sideload, alias and Start activation | $env:MSIX |"
+          ) >> $env:GITHUB_STEP_SUMMARY
