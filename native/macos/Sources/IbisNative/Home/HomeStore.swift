@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 final class HomeStore: ObservableObject {
     var reviewSidebar: [PickerStore.Anchor: CGRect] = [:]
     var reviewSheet: [PickerStore.Anchor: CGRect] = [:]
+    var didShowCheckLibrary: (() -> Void)?
     @Published private(set) var model: HomeModel?
     @Published private(set) var section: HomeSection = .thisDocument
     @Published private(set) var document: HomeDocument?
@@ -370,22 +371,25 @@ final class HomeStore: ObservableObject {
         preview { .fix(apply: $0, capitals: true, documents: nil, journals: true, keys: nil, path: path, set: nil, sort: nil) }
     }
 
+    func checkLibrary() { run(.checkLibrary, in: .cited) }
+
     /// Asks the engine what `request` would change, and opens Review Changes.
-    func preview(_ request: @escaping (Fingerprint?) -> BibRequest) {
+    func preview(in destination: HomeSection? = nil, _ request: @escaping (Fingerprint?) -> BibRequest) {
         guard !busy else { return }
+        let destination = destination ?? section
         busy = true
-        messages[section] = nil
+        messages[destination] = nil
         Task {
-            defer { busy = false }
+            defer { end(section: destination) }
             do {
                 switch try await engine.bib(request(nil)) {
                 case let .preview(changes, _, _, _, _, _, _):
                     reviewing = ChangeReview(changes: changes, apply: { request($0) })
                 case .refused:
-                    messages[section] = PickerWords.text(.requestFailed)
+                    messages[destination] = PickerWords.text(.requestFailed)
                 default: break
                 }
-            } catch { messages[section] = problem(error) }
+            } catch { messages[destination] = problem(error) }
         }
     }
 
@@ -718,6 +722,10 @@ final class HomeStore: ObservableObject {
             receipt = nil
             messages[destination] = message
         }
+        if case .checkLibrary = work, case let .report(report) = result {
+            end(section: destination, reviewing: report)
+            return
+        }
         end(section: destination)
         if case let .document(next) = result {
             let online = documentToCheck == URL(fileURLWithPath: next.path).standardizedFileURL
@@ -734,11 +742,15 @@ final class HomeStore: ObservableObject {
         } } }
     }
 
-    private func end(section destination: HomeSection) {
+    private func end(section destination: HomeSection, reviewing report: HomeReport? = nil) {
         busy = false
         job = nil
         task = nil
-        if let pendingDocument {
+        if let report, let fixes = report.fixes, !fixes.isEmpty, let path = report.fixesFile {
+            preview(in: destination) {
+                .fix(apply: $0, capitals: nil, documents: nil, journals: nil, keys: nil, path: path, set: fixes, sort: nil)
+            }
+        } else if let pendingDocument {
             self.pendingDocument = nil
             open(pendingDocument)
         } else if let pendingCitedScope {
