@@ -26,6 +26,7 @@ mod search_quality;
 mod services;
 mod session_model;
 mod settings_backup;
+mod settings_round_trip;
 mod settings_special_files;
 mod share;
 mod shorthand;

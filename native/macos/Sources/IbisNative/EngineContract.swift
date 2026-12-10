@@ -1499,7 +1499,7 @@ enum HomeWork: Codable, Hashable, Sendable {
     case reviewBibliography(items: [ItemRef], style: String?)
     case openReference(item: ItemRef)
     case exportReferences(destination: String, format: HomeExportFormat, items: [ItemRef])
-    case share(destination: String?, folder: Bool?, pdfs: Bool, referenceFiles: Bool?, source: HomePackSource, style: String?)
+    case share(destination: String?, folder: Bool?, numbered: Bool?, pdfs: Bool, referenceFiles: Bool?, source: HomePackSource, style: String?)
     case archiveLink(url: String)
     case startReferences(destination: String)
 
@@ -1513,6 +1513,7 @@ enum HomeWork: Codable, Hashable, Sendable {
         case items = "items"
         case item = "item"
         case folder = "folder"
+        case numbered = "numbered"
         case pdfs = "pdfs"
         case referenceFiles = "reference_files"
         case source = "source"
@@ -1533,7 +1534,7 @@ enum HomeWork: Codable, Hashable, Sendable {
         case "review-bibliography": self = .reviewBibliography(items: try container.decode([ItemRef].self, forKey: .items), style: try container.decodeIfPresent(String.self, forKey: .style))
         case "open-reference": self = .openReference(item: try container.decode(ItemRef.self, forKey: .item))
         case "export-references": self = .exportReferences(destination: try container.decode(String.self, forKey: .destination), format: try container.decode(HomeExportFormat.self, forKey: .format), items: try container.decode([ItemRef].self, forKey: .items))
-        case "share": self = .share(destination: try container.decodeIfPresent(String.self, forKey: .destination), folder: try container.decodeIfPresent(Bool.self, forKey: .folder), pdfs: try container.decode(Bool.self, forKey: .pdfs), referenceFiles: try container.decodeIfPresent(Bool.self, forKey: .referenceFiles), source: try container.decode(HomePackSource.self, forKey: .source), style: try container.decodeIfPresent(String.self, forKey: .style))
+        case "share": self = .share(destination: try container.decodeIfPresent(String.self, forKey: .destination), folder: try container.decodeIfPresent(Bool.self, forKey: .folder), numbered: try container.decodeIfPresent(Bool.self, forKey: .numbered), pdfs: try container.decode(Bool.self, forKey: .pdfs), referenceFiles: try container.decodeIfPresent(Bool.self, forKey: .referenceFiles), source: try container.decode(HomePackSource.self, forKey: .source), style: try container.decodeIfPresent(String.self, forKey: .style))
         case "archive-link": self = .archiveLink(url: try container.decode(String.self, forKey: .url))
         case "start-references": self = .startReferences(destination: try container.decode(String.self, forKey: .destination))
         default: throw DecodingError.dataCorruptedError(forKey: .action, in: container, debugDescription: "Unknown HomeWork")
@@ -1582,10 +1583,11 @@ enum HomeWork: Codable, Hashable, Sendable {
             try container.encode(destination, forKey: .destination)
             try container.encode(format, forKey: .format)
             try container.encode(items, forKey: .items)
-        case let .share(destination, folder, pdfs, referenceFiles, source, style):
+        case let .share(destination, folder, numbered, pdfs, referenceFiles, source, style):
             try container.encode("share", forKey: .action)
             try container.encodeIfPresent(destination, forKey: .destination)
             try container.encodeIfPresent(folder, forKey: .folder)
+            try container.encodeIfPresent(numbered, forKey: .numbered)
             try container.encode(pdfs, forKey: .pdfs)
             try container.encodeIfPresent(referenceFiles, forKey: .referenceFiles)
             try container.encode(source, forKey: .source)
@@ -2038,6 +2040,11 @@ enum PickerEnterAction: String, Codable, Hashable, Sendable {
     case runPalette = "run-palette"
 }
 
+struct PickerEnterPage: Codable, Hashable, Sendable {
+    let item: ItemRef
+    let locator: Locator
+}
+
 struct PickerEntry: Codable, Hashable, Sendable {
     let added: Bool
     let details: PickerDetails
@@ -2262,6 +2269,7 @@ enum PickerIntent: Encodable, Hashable, Sendable {
     case highlight(item: ItemRef)
     case move(step: Int64)
     case preview
+    case enter(clicked: ItemRef?, page: PickerEnterPage?, runAction: Bool, seen: ItemRef?)
     case add
     case reopenLast
     case rowAction(action: PickerRowAction, item: ItemRef)
@@ -2300,6 +2308,10 @@ enum PickerIntent: Encodable, Hashable, Sendable {
         case lines = "lines"
         case item = "item"
         case step = "step"
+        case clicked = "clicked"
+        case page = "page"
+        case runAction = "run_action"
+        case seen = "seen"
         case action = "action"
         case details = "details"
         case keepSearch = "keep_search"
@@ -2349,6 +2361,12 @@ enum PickerIntent: Encodable, Hashable, Sendable {
             try container.encode(step, forKey: .step)
         case .preview:
             try container.encode("preview", forKey: .intent)
+        case let .enter(clicked, page, runAction, seen):
+            try container.encode("enter", forKey: .intent)
+            try container.encodeIfPresent(clicked, forKey: .clicked)
+            try container.encodeIfPresent(page, forKey: .page)
+            try container.encode(runAction, forKey: .runAction)
+            try container.encodeIfPresent(seen, forKey: .seen)
         case .add:
             try container.encode("add", forKey: .intent)
         case .reopenLast:
@@ -3065,6 +3083,7 @@ struct PickerState: Codable, Hashable, Sendable {
     let citation: [PickerEntry]
     let citationDecided: Bool
     let countLabel: String?
+    let deliver: Bool
     let format: String?
     let formatChoices: PickerFormatChoices?
     let formatHeld: Bool
@@ -3092,6 +3111,7 @@ struct PickerState: Codable, Hashable, Sendable {
         case citation = "citation"
         case citationDecided = "citation_decided"
         case countLabel = "count_label"
+        case deliver = "deliver"
         case format = "format"
         case formatChoices = "format_choices"
         case formatHeld = "format_held"

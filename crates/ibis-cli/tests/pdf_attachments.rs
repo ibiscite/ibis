@@ -348,7 +348,10 @@ fn share_previews_then_writes_a_pack_and_never_replaces_it() {
     assert_eq!(status, 0, "{preview}{stderr}");
     assert!(preview.contains("Reading list.md\t"), "{preview}");
     assert!(preview.contains("Reading list.txt\t"), "{preview}");
-    assert!(preview.contains("PDFs/Lee 2026 - An Invented Atlas.pdf\t"), "{preview}");
+    assert!(
+        preview.contains("Attachments/Lee 2026 - An Invented Atlas.pdf\t"),
+        "{preview}"
+    );
     assert!(
         preview.contains("8 files") && preview.contains("Add --to PATH"),
         "{preview}"

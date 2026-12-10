@@ -305,6 +305,7 @@ impl Work {
                 destination,
                 style,
                 folder,
+                numbered,
             } => self.share(
                 source,
                 references::ShareChoice {
@@ -313,6 +314,7 @@ impl Work {
                     destination,
                     style,
                     folder,
+                    numbered,
                 },
                 saved,
             ),

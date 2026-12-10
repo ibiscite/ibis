@@ -139,6 +139,7 @@ fn check_exports_and_packs_the_references_a_document_cites() {
         destination: Some(destination.clone()),
         style: None,
         folder: false,
+        numbered: false,
     });
     assert_eq!(pack.saved.as_deref(), Some(destination.as_str()));
     assert!(pack.files.iter().any(|name| name == crate::READING_LIST));
@@ -154,6 +155,7 @@ fn check_exports_and_packs_the_references_a_document_cites() {
         destination: Some(folder.clone()),
         style: None,
         folder: true,
+        numbered: false,
     });
     assert!(light.files.iter().any(|name| name == crate::READING_LIST));
     assert!(!light.files.iter().any(|name| name.starts_with("References.")));
