@@ -329,6 +329,18 @@ fn attachments_carry_zoteros_index_counts_and_never_fail_a_read() {
     };
     assert_eq!((read("FILE0001"), read("LINK0001")), (Some(1_780_000_000), None));
 
+    // Zotero's retraction check keeps its marks in its own table.
+    assert!(read_fixture(dir.path()).unwrap().retracted.is_empty());
+    edit(
+        dir.path(),
+        "CREATE TABLE retractedItems(itemID INTEGER PRIMARY KEY,data TEXT,flag INT DEFAULT 0);
+         INSERT INTO retractedItems(itemID,data) VALUES(10,'{}'),(18,'{}');",
+    );
+    assert_eq!(
+        read_fixture(dir.path()).unwrap().retracted,
+        [(1, "SYNTH001".to_owned())]
+    );
+
     // A layout without Zotero's full-text table still reads every reference.
     edit(dir.path(), "DROP TABLE fulltextItems;");
     let snapshot = read_fixture(dir.path()).unwrap();

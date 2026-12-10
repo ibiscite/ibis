@@ -155,6 +155,9 @@ pub struct ClosedSnapshot {
     /// attachment or full-text tables could not be read. Never fails a read.
     pub attachments: Option<Vec<ClosedAttachment>>,
     pub notes: Vec<ClosedNote>,
+    /// Items Zotero's own retraction check marked retracted, as (library ID,
+    /// key). Empty when the table is missing or unreadable.
+    pub retracted: Vec<(i64, String)>,
 }
 
 #[derive(Clone, PartialEq, Eq)]

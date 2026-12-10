@@ -146,6 +146,9 @@ pub struct ZoteroSource {
     /// read, which asks Zotero instead.
     closed_attachments: Option<Arc<ClosedAttachments>>,
     search_children: Arc<SearchChildren>,
+    /// What Zotero's retraction check marked, from the last closed read; the
+    /// local API has no such list, so a live read keeps it.
+    retracted: Arc<Retracted>,
     /// The data directory whose storage folder holds attachment files and
     /// Zotero's text cache: the one a closed read copied, or while Zotero runs
     /// the lone or chosen directory found on this computer.
@@ -153,6 +156,7 @@ pub struct ZoteroSource {
 }
 
 type SearchChildren = BTreeMap<LibraryId, fulltext::SearchChildren>;
+type Retracted = BTreeMap<LibraryId, BTreeSet<String>>;
 
 type ClosedAttachments = BTreeMap<LibraryId, BTreeMap<String, Vec<closed::ClosedAttachment>>>;
 impl Default for ZoteroSource {
@@ -167,6 +171,7 @@ impl Default for ZoteroSource {
             closed_groups: vec![],
             closed_attachments: None,
             search_children: Arc::default(),
+            retracted: Arc::default(),
             data: None,
         }
     }
@@ -196,6 +201,7 @@ impl ZoteroSource {
             closed_groups: vec![],
             closed_attachments: None,
             search_children: Arc::default(),
+            retracted: Arc::default(),
             data: None,
         })
     }
@@ -512,6 +518,7 @@ impl ZoteroSource {
     ) -> Result<Vec<Arc<LoadedLibrary>>, ZoteroError> {
         let mut attachments = BTreeMap::new();
         let mut children = BTreeMap::new();
+        let mut retracted = Retracted::new();
         let attachment_rows = snapshot.attachments.as_ref().filter(|_| mode == ZoteroMode::Closed);
         let chosen = self.libraries();
         let profile = match &self.profile {
@@ -562,6 +569,15 @@ impl ZoteroSource {
                 })
                 .collect();
             let id = library_id(&profile, library);
+            retracted.insert(
+                id.clone(),
+                snapshot
+                    .retracted
+                    .iter()
+                    .filter(|(library_id, _)| *library_id == found.library_id)
+                    .map(|(_, key)| key.clone())
+                    .collect(),
+            );
             let pdfs = snapshot
                 .attachments
                 .iter()
@@ -649,6 +665,7 @@ impl ZoteroSource {
         self.mode = Some(mode);
         self.closed_attachments = attachment_rows.map(|_| Arc::new(attachments));
         self.search_children = Arc::new(children);
+        self.retracted = Arc::new(retracted);
         self.data = data.map(closed::trusted_folder);
         self.readers = Self::readers(&chosen);
         self.closed_groups = closed_groups(snapshot);
@@ -852,6 +869,7 @@ impl ZoteroSource {
             mode: self.mode,
             closed: self.closed_attachments.clone(),
             search_children: self.search_children.clone(),
+            retracted: self.retracted.clone(),
             data: self.data.clone(),
             base_folder: Arc::default(),
         }
@@ -868,6 +886,7 @@ pub struct ZoteroReading {
     mode: Option<ZoteroMode>,
     closed: Option<Arc<ClosedAttachments>>,
     search_children: Arc<SearchChildren>,
+    retracted: Arc<Retracted>,
     data: Option<PathBuf>,
     /// The closed profile's base folder, read from its preferences once.
     base_folder: Arc<std::sync::OnceLock<Option<PathBuf>>>,
@@ -877,6 +896,7 @@ impl ZoteroReading {
         self.mode == other.mode
             && self.libraries == other.libraries
             && self.search_children == other.search_children
+            && self.retracted == other.retracted
             && self.closed == other.closed
             && self.data == other.data
     }
@@ -895,6 +915,14 @@ impl ZoteroReading {
                 )
             })
         })
+    }
+
+    /// Whether Zotero's own retraction check marked `item`, as the last read
+    /// of Zotero while it was closed found, with no source I/O.
+    pub fn retracted(&self, item: &ItemRef) -> bool {
+        self.retracted
+            .get(&item.library)
+            .is_some_and(|keys| keys.contains(&item.key))
     }
 
     /// Parent keys from the current publication, with no source I/O.
@@ -1863,6 +1891,7 @@ mod tests {
                 owner: 0,
                 attachments: None,
                 notes: Vec::new(),
+                retracted: Vec::new(),
             };
             let loaded = ZoteroSource::default()
                 .publish_closed(&snapshot, None, &|| false)
@@ -2114,6 +2143,7 @@ mod tests {
                 owner,
                 attachments: None,
                 notes: Vec::new(),
+                retracted: Vec::new(),
             };
             let mut source = several();
             let loaded = source.publish_closed(&snapshot, None, &|| false).unwrap();
@@ -2226,6 +2256,35 @@ mod tests {
     }
 
     #[test]
+    fn zoteros_retraction_marks_stay_in_their_own_library() {
+        let snapshot = closed::ClosedSnapshot {
+            schema_version: 123,
+            libraries: vec![
+                closed_library(1, None, "Invented atlas", ""),
+                closed_library(2, Some(7), "Invented group atlas", ""),
+            ],
+            warnings: vec![],
+            better_bibtex_unknown: false,
+            better_bibtex_unmoved: false,
+            owner: 0,
+            attachments: None,
+            notes: Vec::new(),
+            retracted: vec![(2, "SYNTH001".into())],
+        };
+        let mut source = ZoteroSource::new(&[Library::User, Library::Group(7)]).unwrap();
+        let loaded = source.publish_closed(&snapshot, None, &|| false).unwrap();
+        let reading = source.reading();
+        let marked = |n: usize| {
+            reading.retracted(&ItemRef {
+                library: loaded[n].library.clone(),
+                key: "SYNTH001".into(),
+            })
+        };
+        // The same key in the personal library is another item.
+        assert_eq!((marked(0), marked(1)), (false, true));
+    }
+
+    #[test]
     fn newer_compatible_zotero_warns_on_the_library_and_not_its_records() {
         let snapshot = closed::ClosedSnapshot {
             schema_version: 132,
@@ -2236,6 +2295,7 @@ mod tests {
             owner: 0,
             attachments: None,
             notes: Vec::new(),
+            retracted: Vec::new(),
         };
         let loaded = ZoteroSource::default()
             .publish_closed(&snapshot, None, &|| false)
@@ -2312,6 +2372,7 @@ mod tests {
                 attachment("PDF00003", 1, None),
                 attachment("GROUP001", 2, Some(1)),
             ]),
+            retracted: Vec::new(),
         };
         let data = tempfile::tempdir().unwrap();
         for key in ["PDF00001", "PDF00002"] {
@@ -2340,6 +2401,7 @@ mod tests {
             found.iter().map(|found| found.key.as_str()).collect::<Vec<_>>(),
             ["PDF00001", "PDF00002", "PDF00003"]
         );
+        assert!(!reading.retracted(&parent));
         // Zotero's reader times reach search by parent, newest per item.
         assert_eq!(
             reading.read_times().collect::<Vec<_>>(),
@@ -2480,6 +2542,7 @@ mod tests {
             owner: 0,
             attachments: None,
             notes: Vec::new(),
+            retracted: Vec::new(),
         };
         let (port, _) = serve_groups(invented_libraries());
         for chosen in [

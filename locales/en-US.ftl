@@ -2607,6 +2607,7 @@ picker-flag-partial = Partly retracted
 picker-flag-concern = Expression of concern
 picker-flag-corrected = Corrected
 picker-flag-update-line = Crossref lists a notice about this work. Read it before citing.
+picker-flag-zotero-line = Zotero marks this work as retracted. Read the notice before citing.
 picker-flag-dead-link = Broken link
 picker-flag-dead-link-line = This link was broken at the last check.
 picker-flag-archived-line = This link was broken at the last check. An archived copy is available.

@@ -327,6 +327,7 @@ pub(super) fn read(
     }
     let attachments = attachments(&db, &budget)?;
     let notes = notes(&db, &budget)?;
+    let retracted = retracted(&db, &budget)?;
     control.check()?;
     Ok((
         ClosedSnapshot {
@@ -344,10 +345,35 @@ pub(super) fn read(
             owner,
             attachments,
             notes,
+            retracted,
         },
         zotero,
     ))
 }
+
+/// Items Zotero's retraction check (Retraction Watch data) marked. Optional
+/// like attachments: a layout Ibis cannot read gives none, never a failure.
+fn retracted(db: &Connection, budget: &Budget) -> Result<Vec<(i64, String)>, ClosedError> {
+    if validate_table(db, "retractedItems", &["itemID"]).is_err() {
+        return Ok(Vec::new());
+    }
+    let mut found = Vec::new();
+    let read = each(db, RETRACTED_SQL, budget, |r| {
+        if found.len() >= MAX_ITEMS {
+            return budget.limit();
+        }
+        budget.charge(160)?;
+        found.push((r.get(0)?, r.get(1)?));
+        Ok(())
+    });
+    match read {
+        Ok(()) => Ok(found),
+        Err(error @ (ClosedError::TimedOut | ClosedError::Cancelled)) => Err(error),
+        Err(_) => Ok(Vec::new()),
+    }
+}
+
+const RETRACTED_SQL: &str = "SELECT I.libraryID,I.key FROM retractedItems R JOIN items I USING(itemID) JOIN libraries L ON L.libraryID=I.libraryID WHERE L.type IN ('user','group') AND typeof(I.key)='text' AND octet_length(I.key)<=128 AND NOT EXISTS(SELECT 1 FROM deletedItems X WHERE X.itemID=I.itemID)";
 
 /// Keep note text in the private read's memory with the attachment inventory.
 fn notes(db: &Connection, budget: &Budget) -> Result<Vec<super::ClosedNote>, ClosedError> {

@@ -988,6 +988,11 @@ makes a source pack: `Sources.csv` lists each reference's Crossref result,
 link status, Wayback snapshot and their dates, and a missing access date is
 filled from the last check that found the link working.
 
+Zotero runs its own retraction check. Items it marks as retracted carry a
+`retracted` update in search results and a Retracted flag in the picker, with
+no online check, once Ibis has read Zotero while it was closed; a recent
+Crossref answer, which names the notice, takes its place.
+
 `check --online open-access` asks Unpaywall where a free copy is and says which version it
 is; check that its full text is the version you cite. `check --online identifiers`
 checks DOI format and ISBN check digits on this computer, and with Crossref

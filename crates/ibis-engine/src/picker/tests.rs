@@ -2133,3 +2133,45 @@ fn flagged_rows_name_the_notice_before_a_dead_link_and_open_it() {
     assert_eq!(open("Invented tides"), "https://doi.org/10.5555/notice.Retracted");
     assert_eq!(open("Invented harbours"), "https://web.archive.org/web/2025/invented");
 }
+
+#[test]
+fn zoteros_retraction_mark_flags_a_row_offline_and_crossref_wins() {
+    use crate::online::{UpdateKind, WorkUpdate, status};
+    let mut csl = serde_json::Map::new();
+    csl.insert("title".into(), json!("Invented tides"));
+    csl.insert("DOI".into(), json!("10.5555/Invented.1"));
+    let record = ibis_core::contract::Record {
+        id: ItemRef {
+            library: ibis_core::contract::LibraryId::digest(b"invented zotero library"),
+            key: "SYNTH001".into(),
+        },
+        added_at: None,
+        csl: csl.into(),
+        citation_keys: Vec::new(),
+        aliases: Vec::new(),
+        warnings: Vec::new(),
+        identifiers: Vec::new(),
+    };
+    // No online check at all: Zotero's mark alone flags the row.
+    let (flag, page) = super::flag(None, &record, true, Language::English).unwrap();
+    assert!(flag.kind == PickerRowFlagKind::Retraction && flag.title == "Retracted");
+    assert_eq!(
+        flag.line,
+        "Zotero marks this work as retracted. Read the notice before citing."
+    );
+    assert_eq!(flag.action.unwrap().label, "Open DOI");
+    assert_eq!(page.as_deref(), Some("https://doi.org/10.5555/invented.1"));
+    assert!(super::flag(None, &record, false, Language::English).is_none());
+    // A recent Crossref answer names the notice, so it wins.
+    let mut kept = status::Status::default();
+    let entry = kept.dois.entry("10.5555/invented.1".into()).or_default();
+    entry.retraction_checked = Some(status::now());
+    entry.updates = vec![WorkUpdate {
+        kind: UpdateKind::Retracted,
+        is_notice: false,
+        related_doi: Some("10.5555/notice".into()),
+    }];
+    let (flag, page) = super::flag(Some(&kept), &record, true, Language::English).unwrap();
+    assert!(flag.line.starts_with("Crossref"));
+    assert_eq!(page.as_deref(), Some("https://doi.org/10.5555/notice"));
+}
