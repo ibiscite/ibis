@@ -72,9 +72,10 @@ python -B native/windows/qualification/check-home.py "$bundle/IbisPicker.exe"
 
 The check opens the Ibis window with Ctrl+Shift+L, chooses an invented Markdown
 file in the Windows file dialog, and verifies that the offline check reports
-the missing citation. It uses a disposable profile and library. Add
-`--shots target/windows-home-shots` to save the empty and checked views in
-light and dark appearance.
+the missing citation. It then opens an unreadable Word file and verifies that
+it stays selected and the previous finding clears. It uses a disposable
+profile and library. Add `--shots target/windows-home-shots` to save the empty,
+checked, and check error views in light and dark appearance.
 
 ## Check Cited History
 
