@@ -1295,13 +1295,25 @@ pub fn settings_file(owner: &Owner) -> Result<SettingsFile, EngineError> {
     owner.ensure_file().map_err(|problem| problem.code())?;
     let loaded = owner.read();
     let note = match loaded.cites() {
-        Ok(settings) => unknown_note(settings),
+        Ok(settings) => sync_copies_note(owner.path()).or_else(|| unknown_note(settings)),
         Err(problem) => crate::catalogue::text("settings-file-unreadable", None, &[("reason", &problem.to_string())]),
     };
     Ok(SettingsFile {
         path: owner.path().to_string_lossy().into_owned(),
         note,
     })
+}
+
+/// Names the copies a sync service made beside the file, such as
+/// `settings 2.json`. Ibis reads only settings.json and never merges them
+/// (#1561). A stalled synced folder skips the warning after the file deadline.
+fn sync_copies_note(path: &Path) -> Option<String> {
+    let path = path.to_path_buf();
+    let copies = crate::settings_backup::within(move || crate::settings::sync_conflicts(&path))?;
+    if copies.is_empty() {
+        return None;
+    }
+    crate::catalogue::text("settings-file-sync-copies", None, &[("names", &copies.join(", "))])
 }
 
 /// Names the settings this Ibis does not know; it keeps them in the file untouched.

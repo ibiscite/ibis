@@ -1046,12 +1046,6 @@ pub enum ZoteroPresence {
     Absent,
 }
 
-impl Appearance {
-    pub fn is_system(&self) -> bool {
-        *self == Self::System
-    }
-}
-
 /// Choices taken from the bundled format, locale and local Zotero catalogues.
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(tag = "catalogue", rename_all = "kebab-case", deny_unknown_fields)]

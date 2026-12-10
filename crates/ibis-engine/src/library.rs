@@ -218,17 +218,6 @@ impl View {
     pub fn source(&self) -> Option<&Source> {
         self.current.as_ref().map(|current| &current.source)
     }
-    /// The Zotero libraries asked for last, or still shown after another
-    /// choice failed, so going back to Zotero keeps the groups that were on.
-    pub fn zotero_choice(&self) -> Option<ZoteroLibraries> {
-        [self.requested.as_ref(), self.source()]
-            .into_iter()
-            .flatten()
-            .find_map(|source| match source {
-                Source::Zotero(chosen) => Some(chosen.clone()),
-                _ => None,
-            })
-    }
 }
 
 type Publish = Box<dyn Fn(LibraryStatus) + Send + Sync>;
@@ -514,12 +503,6 @@ impl Owner {
     /// The open library, for searching and citing.
     pub fn current(&self) -> Option<Arc<Current>> {
         self.shared.with_state(|state| state.current.clone())
-    }
-
-    /// Status and the searchable library captured under the same owner lock.
-    pub fn status_with_current(&self) -> (LibraryStatus, Option<Arc<Current>>) {
-        self.shared
-            .with_state(|state| (status::status(state), state.current.clone()))
     }
 
     /// The status as it is now, for an interface that has just started.

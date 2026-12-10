@@ -194,14 +194,6 @@ impl<'a> BibFile<'a> {
         out
     }
 
-    /// One complete entry, with no surrounding BibTeX directives or text.
-    pub fn single_entry(&self) -> Option<&Entry<'a>> {
-        match self.entries.as_slice() {
-            [entry] if entry.text() == self.text.trim() => Some(entry),
-            _ => None,
-        }
-    }
-
     /// The one entry `key` names.
     pub fn entry(&self, key: &str) -> Result<&Entry<'a>, EditProblem> {
         let mut found = self.entries.iter().filter(|entry| entry.key == key);
@@ -390,22 +382,6 @@ impl<'a> Entry<'a> {
 
 fn newline(text: &str) -> &'static str {
     if text.contains("\r\n") { "\r\n" } else { "\n" }
-}
-
-/// The fields of one entry as `name` and the value as written, in order, as
-/// a writer made them. `None` when `text` is not one readable entry.
-pub fn written_fields(text: &str) -> Option<Vec<(String, String)>> {
-    let file = BibFile::read(text).ok()?;
-    let [entry] = file.entries.as_slice() else {
-        return None;
-    };
-    Some(
-        entry
-            .fields
-            .iter()
-            .map(|field| (field.name.clone(), text[field.value.clone()].to_owned()))
-            .collect(),
-    )
 }
 
 #[cfg(test)]

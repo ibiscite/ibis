@@ -387,20 +387,6 @@ fn write_ticket<W>(
 
 #[cfg(any(target_os = "windows", test, feature = "fixtures"))]
 impl LastTarget {
-    #[cfg(any(test, feature = "fixtures"))]
-    pub fn capture_fixture(&self, captured: Captured) {
-        #[cfg(not(target_os = "windows"))]
-        self.begin_presentation(Some(captured));
-        #[cfg(target_os = "windows")]
-        if let Ok(mut last) = self.0.lock() {
-            last.target = Some(CopyTarget {
-                captured: Some(captured),
-                window: None,
-                presentation: 0,
-            });
-        }
-    }
-
     /// Final native checks must never dispatch to the UI thread while this
     /// guard is held. Contention refuses instead of queuing input behind IPC.
     pub fn post_if_ready(&self, post: impl FnOnce() -> bool) -> bool {

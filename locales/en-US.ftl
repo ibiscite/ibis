@@ -734,6 +734,7 @@ settings-file-line = Every setting lives in one text file you can edit.
 settings-file-open = Open Settings File
 settings-file-unreadable = Ibis can’t use this file until it’s mended: { $reason }
 settings-file-unknown = Ibis doesn’t use these settings, so it leaves them as they are: { $names }.
+settings-file-sync-copies = A sync service made a copy of this file: { $names }. Ibis uses only settings.json. Check the copy for changes you want, then delete it.
 settings-file-words = settings file json text edit editor config configuration advanced
 settings-reset-all = Reset all settings
 settings-reset-all-line = Puts every setting back as Ibis came, apart from your library.
