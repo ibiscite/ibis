@@ -62,6 +62,12 @@ pub struct VerifiedCitation {
     pub retraction: Option<RetractionStatus>,
     /// Retractions, corrections and expressions of concern Crossref lists.
     pub updates: Vec<WorkUpdate>,
+    /// Seconds since 1970 when Crossref was asked about `doi`.
+    pub retraction_checked: Option<u64>,
+    /// Every source asked about this reference, whatever it answered.
+    pub checked: Vec<VerificationSource>,
+    /// For an ambiguous title: the DOIs of the works that fit.
+    pub candidates: Vec<String>,
     #[serde(skip)]
     #[schemars(skip)]
     fix: Vec<CitationCorrection>,
@@ -75,6 +81,12 @@ pub struct VerifiedCitation {
 pub enum VerificationStatus {
     FoundInLibrary,
     FoundOnline,
+    /// Several works fit; `candidates` lists those found online.
+    Ambiguous,
+    /// A source that could answer was off, unreachable or over this
+    /// request's limit, so the reference may still exist.
+    NotChecked,
+    /// Every source in `checked` answered, and none holds it.
     NotFound,
 }
 
@@ -98,9 +110,13 @@ pub enum VerificationProblem {
     YearMismatch,
     DoiMismatch,
     TitleMismatch,
+    /// The first author's family name differs.
+    AuthorMismatch,
     PageOutOfRange,
     MissingReferenceNumber,
     OnlineUnavailable,
+    /// This request's limit of online checks was reached first.
+    LimitReached,
     /// The work is retracted, partly retracted or withdrawn.
     Retracted,
     /// The work has an expression of concern.
@@ -178,6 +194,14 @@ impl<'a> Metadata<'a> {
         }
         if evidence.title.is_some() && self.title.is_some() && !self.matches_title(evidence) {
             problems.push(TitleMismatch);
+        }
+        if evidence
+            .author
+            .as_ref()
+            .zip(self.author.as_ref())
+            .is_some_and(|(claimed, author)| claimed != author)
+        {
+            problems.push(AuthorMismatch);
         }
         if evidence
             .page
@@ -362,6 +386,9 @@ impl Engine {
                 doi: None,
                 retraction: None,
                 updates: Vec::new(),
+                retraction_checked: None,
+                checked: Vec::new(),
+                candidates: Vec::new(),
                 fix: Vec::new(),
                 online_identifier: None,
             };
@@ -369,6 +396,9 @@ impl Engine {
             let mut best = 0;
             let mut found: Option<(&Record, Metadata<'_>)> = None;
             let mut other_years = 0;
+            if item.number.is_none() {
+                result.checked.push(VerificationSource::Library);
+            }
             if item.number.is_some() {
                 result.problems.push(VerificationProblem::MissingReferenceNumber);
             } else if let Some(key) = item.key {
@@ -437,6 +467,7 @@ impl Engine {
                     result.key_sources = record.citation_keys.iter().map(|claim| claim.source).collect();
                 }
             } else if best > 0 {
+                result.status = VerificationStatus::Ambiguous;
                 result.problems.push(VerificationProblem::Ambiguous);
             } else if other_years == 1 && item.title.is_none() && item.doi.is_none() {
                 result.problems.push(VerificationProblem::YearMismatch);
@@ -446,6 +477,9 @@ impl Engine {
                 if !online.contains_key(doi) && online.len() < MAX_ONLINE {
                     let looked_up = online::lookup_record(self, &Identifier::new("doi", doi.clone()), cancel);
                     online.insert(doi.clone(), looked_up);
+                }
+                if online.contains_key(doi) {
+                    result.checked.push(VerificationSource::Doi);
                 }
                 match online.get(doi) {
                     Some(Ok(record)) => {
@@ -467,7 +501,8 @@ impl Engine {
                         }
                     }
                     Some(Err(error)) if error.code == ErrorCode::NotFound => unknown_doi = true,
-                    _ => result.problems.push(VerificationProblem::OnlineUnavailable),
+                    Some(Err(_)) => result.problems.push(VerificationProblem::OnlineUnavailable),
+                    None => result.problems.push(VerificationProblem::LimitReached),
                 }
             }
             if let Some(http) = searcher
@@ -480,8 +515,18 @@ impl Engine {
                     searches += 1;
                     self.search_title(http, title, &item, &request.text, &mut result, cancel)?;
                 } else {
-                    result.problems.push(VerificationProblem::OnlineUnavailable);
+                    result.problems.push(VerificationProblem::LimitReached);
                 }
+            }
+            if result.status == VerificationStatus::NotFound
+                && result.problems.iter().any(|problem| {
+                    matches!(
+                        problem,
+                        VerificationProblem::OnlineUnavailable | VerificationProblem::LimitReached
+                    )
+                })
+            {
+                result.status = VerificationStatus::NotChecked;
             }
             citations.push(result);
         }
@@ -518,7 +563,13 @@ impl Engine {
             found.title.as_ref() == Some(&wanted)
                 && (item.author.is_none() || found.author.is_none() || found.author == item.author)
         };
-        let (mut records, service) = match online::search_works(http, &query, accept, cancel) {
+        let mut asked = Vec::new();
+        let found = online::search_works(http, &query, accept, &mut asked, cancel);
+        result.checked.extend(asked.into_iter().map(|service| match service {
+            OnlineService::Openalex => VerificationSource::Openalex,
+            _ => VerificationSource::Crossref,
+        }));
+        let (mut records, service) = match found {
             Ok(Some(found)) => found,
             Ok(None) => return Ok(()),
             Err(error) if error.code == ErrorCode::Cancelled => return Err(error),
@@ -539,7 +590,12 @@ impl Engine {
             }
         }
         let [record] = records.as_slice() else {
+            result.status = VerificationStatus::Ambiguous;
             result.problems.push(VerificationProblem::Ambiguous);
+            result.candidates = records
+                .iter()
+                .filter_map(|record| record["DOI"].as_str().and_then(public_doi))
+                .collect();
             return Ok(());
         };
         let metadata = Metadata::read(|field| record.get(field), record["DOI"].as_str().and_then(public_doi));
@@ -569,9 +625,14 @@ impl Engine {
             let Some(doi) = row.doi.clone() else { continue };
             match status
                 .as_deref()
-                .and_then(|status| online::status::updates(status, &doi))
+                .and_then(|status| online::status::retraction(status, &doi))
             {
-                Some(updates) => row.note_updates(RetractionStatus::listed(&updates), updates),
+                Some(kept) => row.note_updates(
+                    kept.retraction
+                        .unwrap_or_else(|| RetractionStatus::listed(&kept.updates)),
+                    kept.updates.clone(),
+                    kept.retraction_checked,
+                ),
                 None if !unchecked.contains(&doi) => unchecked.push(doi),
                 None => {}
             }
@@ -583,6 +644,7 @@ impl Engine {
         if unchecked.is_empty() {
             return Ok(());
         }
+        let checked = online::status::now();
         let checks = online::retraction_checks(http, unchecked, cancel)?;
         if let Ok(settings) = self.online_permission(cancel) {
             online::remember_retractions(settings, &checks);
@@ -592,7 +654,8 @@ impl Engine {
                 .iter_mut()
                 .filter(|row| row.doi.as_deref() == Some(check.doi.as_str()))
             {
-                row.note_updates(check.status, check.updates.clone());
+                let asked = check.status != RetractionStatus::CouldNotCheck;
+                row.note_updates(check.status, check.updates.clone(), asked.then_some(checked));
             }
         }
         Ok(())
@@ -600,7 +663,7 @@ impl Engine {
 }
 
 impl VerifiedCitation {
-    fn note_updates(&mut self, status: RetractionStatus, updates: Vec<WorkUpdate>) {
+    fn note_updates(&mut self, status: RetractionStatus, updates: Vec<WorkUpdate>, checked: Option<u64>) {
         let about_this = |kinds: &[UpdateKind]| {
             updates
                 .iter()
@@ -621,6 +684,7 @@ impl VerifiedCitation {
         }
         self.retraction = Some(status);
         self.updates = updates;
+        self.retraction_checked = checked;
     }
 }
 
@@ -857,11 +921,12 @@ pub(crate) fn answer(
     let text = data.value.report(Language::default());
     let findings = !data.value.complete
         || data.value.citations.is_empty()
-        || data
-            .value
-            .citations
-            .iter()
-            .any(|row| row.status == VerificationStatus::NotFound || !row.problems.is_empty());
+        || data.value.citations.iter().any(|row| {
+            !matches!(
+                row.status,
+                VerificationStatus::FoundInLibrary | VerificationStatus::FoundOnline
+            ) || !row.problems.is_empty()
+        });
     DispatchResult {
         source_findings: !data.source_health.is_ok() && !data.source_health.findings.is_empty(),
         data,
@@ -894,6 +959,8 @@ impl Verification {
                     VerificationStatus::FoundInLibrary if row.problems.is_empty() => (InLibrary, "verify-in-library"),
                     VerificationStatus::FoundInLibrary => (Mismatch, "verify-mismatch"),
                     VerificationStatus::FoundOnline => (FoundOnline, "verify-online"),
+                    VerificationStatus::Ambiguous => (NotFound, "verify-ambiguous"),
+                    VerificationStatus::NotChecked => (NotFound, "verify-not-checked"),
                     VerificationStatus::NotFound => (NotFound, "verify-not-found"),
                 };
                 CitationReviewRow {
@@ -921,6 +988,8 @@ impl Verification {
             let status = word(match citation.status {
                 VerificationStatus::FoundInLibrary => "verify-in-library",
                 VerificationStatus::FoundOnline => "verify-online",
+                VerificationStatus::Ambiguous => "verify-ambiguous",
+                VerificationStatus::NotChecked => "verify-not-checked",
                 VerificationStatus::NotFound => "verify-not-found",
             });
             let key = citation
@@ -961,9 +1030,11 @@ fn problem_labels(language: Language, problems: &[VerificationProblem]) -> Vec<S
                     YearMismatch => "verify-year",
                     DoiMismatch => "verify-doi",
                     TitleMismatch => "verify-title",
+                    AuthorMismatch => "verify-author",
                     PageOutOfRange => "verify-page",
                     MissingReferenceNumber => "verify-number",
                     OnlineUnavailable => "verify-online-unavailable",
+                    LimitReached => "verify-limit",
                     Retracted => "verify-retracted",
                     ExpressionOfConcern => "verify-concern",
                 },

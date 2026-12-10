@@ -3108,6 +3108,14 @@
                   "type": "string"
                 },
                 {
+                  "const": "author-mismatch",
+                  "type": "string"
+                },
+                {
+                  "const": "limit-reached",
+                  "type": "string"
+                },
+                {
                   "const": "retracted",
                   "type": "string"
                 },
@@ -3138,15 +3146,42 @@
               ]
             },
             "VerificationStatus": {
-              "enum": [
-                "found-in-library",
-                "found-online",
-                "not-found"
-              ],
-              "type": "string"
+              "oneOf": [
+                {
+                  "enum": [
+                    "found-in-library",
+                    "found-online"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "const": "ambiguous",
+                  "type": "string"
+                },
+                {
+                  "const": "not-checked",
+                  "type": "string"
+                },
+                {
+                  "const": "not-found",
+                  "type": "string"
+                }
+              ]
             },
             "VerifiedCitation": {
               "properties": {
+                "candidates": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "checked": {
+                  "items": {
+                    "$ref": "#/$defs/VerificationSource"
+                  },
+                  "type": "array"
+                },
                 "citation": {
                   "type": "string"
                 },
@@ -3189,6 +3224,14 @@
                     }
                   ]
                 },
+                "retraction_checked": {
+                  "format": "uint64",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
                 "source": {
                   "anyOf": [
                     {
@@ -3215,7 +3258,9 @@
                 "status",
                 "key_sources",
                 "problems",
-                "updates"
+                "updates",
+                "checked",
+                "candidates"
               ],
               "type": "object"
             },

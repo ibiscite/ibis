@@ -481,7 +481,12 @@ fn doi_record(http: &Http, doi: &str, cancel: &Cancellation) -> Result<Value, En
         metadata_response(response)?
     };
     if record.is_object() {
-        record["DOI"] = value!(doi);
+        // The registry's DOI wins only when it names another work, as an
+        // alias does; otherwise the DOI keeps the case it was asked in.
+        let returned = record["DOI"].as_str().and_then(public_doi);
+        if returned.is_none_or(|returned| Some(returned) == public_doi(doi)) {
+            record["DOI"] = value!(doi);
+        }
     }
     normalize_record(record, doi)
 }

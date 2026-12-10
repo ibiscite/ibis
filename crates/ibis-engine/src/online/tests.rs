@@ -1274,6 +1274,9 @@ fn verify_searches_titles_only_when_asked_and_flags_retractions() {
             .iter()
             .all(|row| row.status == crate::service::verification::VerificationStatus::NotFound)
     );
+    assert!(rows[0].retraction_checked.is_some());
+    assert_eq!(rows[0].checked, [Source::Library, Source::Doi]);
+    assert_eq!(rows[1].checked, [Source::Library]);
     let sent = |needle: &str| {
         server
             .requests
@@ -1302,6 +1305,7 @@ fn verify_searches_titles_only_when_asked_and_flags_retractions() {
     );
     assert_eq!(rows[3].doi, None);
     assert!(rows[3].problems.is_empty());
+    assert_eq!(rows[3].checked, [Source::Library, Source::Crossref, Source::Openalex]);
     assert_eq!(sent("query.bibliographic="), 3);
     // The retraction found earlier is kept, so it is not asked again.
     assert_eq!(sent("/works/10.5555/lanterns "), 1);

@@ -106,21 +106,22 @@ pub(super) fn openalex(http: &Http, text: &str) -> Result<(Value, Option<String>
 
 /// The works `accept` takes, from the first switched-on service that has
 /// any: Crossref's bibliographic search, then OpenAlex's. Each is a CSL
-/// record. `Ok(None)` when every service asked answered without one.
+/// record. `Ok(None)` when every service asked answered without one. Each
+/// service asked is added to `asked`.
 pub(crate) fn search_works(
     http: &Http,
     query: &str,
     accept: impl Fn(&Value) -> bool,
+    asked: &mut Vec<OnlineService>,
     cancel: &Cancellation,
 ) -> Result<Option<(Vec<Value>, OnlineService)>, EngineError> {
-    let mut asked = false;
     let mut unreached = None;
     for service in [OnlineService::Crossref, OnlineService::Openalex] {
         if !http.allows(service) {
             continue;
         }
         cancel.check()?;
-        asked = true;
+        asked.push(service);
         let found = match service {
             OnlineService::Crossref => crossref_search(http, query),
             _ => openalex_search(http, query),
@@ -136,7 +137,7 @@ pub(crate) fn search_works(
         }
     }
     match unreached {
-        _ if !asked => Err(EngineError::because(
+        _ if asked.is_empty() => Err(EngineError::because(
             ErrorCode::SourceUnavailable,
             ErrorReason::OnlineServiceOff,
         )),

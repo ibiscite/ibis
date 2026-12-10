@@ -17298,6 +17298,16 @@
                 "type": "string"
               },
               {
+                "const": "author-mismatch",
+                "description": "The first author's family name differs.",
+                "type": "string"
+              },
+              {
+                "const": "limit-reached",
+                "description": "This request's limit of online checks was reached first.",
+                "type": "string"
+              },
+              {
                 "const": "retracted",
                 "description": "The work is retracted, partly retracted or withdrawn.",
                 "type": "string"
@@ -17334,15 +17344,47 @@
             ]
           },
           "VerificationStatus": {
-            "enum": [
-              "found-in-library",
-              "found-online",
-              "not-found"
-            ],
-            "type": "string"
+            "oneOf": [
+              {
+                "enum": [
+                  "found-in-library",
+                  "found-online"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "ambiguous",
+                "description": "Several works fit; `candidates` lists those found online.",
+                "type": "string"
+              },
+              {
+                "const": "not-checked",
+                "description": "A source that could answer was off, unreachable or over this\nrequest's limit, so the reference may still exist.",
+                "type": "string"
+              },
+              {
+                "const": "not-found",
+                "description": "Every source in `checked` answered, and none holds it.",
+                "type": "string"
+              }
+            ]
           },
           "VerifiedCitation": {
             "properties": {
+              "candidates": {
+                "description": "For an ambiguous title: the DOIs of the works that fit.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "checked": {
+                "description": "Every source asked about this reference, whatever it answered.",
+                "items": {
+                  "$ref": "#/$defs/VerificationSource"
+                },
+                "type": "array"
+              },
               "citation": {
                 "type": "string"
               },
@@ -17387,6 +17429,15 @@
                 ],
                 "description": "What Crossref lists for `doi`, now or from a recent check. Absent when\nit was not checked."
               },
+              "retraction_checked": {
+                "description": "Seconds since 1970 when Crossref was asked about `doi`.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "source": {
                 "anyOf": [
                   {
@@ -17415,7 +17466,9 @@
               "status",
               "key_sources",
               "problems",
-              "updates"
+              "updates",
+              "checked",
+              "candidates"
             ],
             "type": "object"
           },
@@ -36174,6 +36227,16 @@
                 "type": "string"
               },
               {
+                "const": "author-mismatch",
+                "description": "The first author's family name differs.",
+                "type": "string"
+              },
+              {
+                "const": "limit-reached",
+                "description": "This request's limit of online checks was reached first.",
+                "type": "string"
+              },
+              {
                 "const": "retracted",
                 "description": "The work is retracted, partly retracted or withdrawn.",
                 "type": "string"
@@ -36210,15 +36273,47 @@
             ]
           },
           "VerificationStatus": {
-            "enum": [
-              "found-in-library",
-              "found-online",
-              "not-found"
-            ],
-            "type": "string"
+            "oneOf": [
+              {
+                "enum": [
+                  "found-in-library",
+                  "found-online"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "ambiguous",
+                "description": "Several works fit; `candidates` lists those found online.",
+                "type": "string"
+              },
+              {
+                "const": "not-checked",
+                "description": "A source that could answer was off, unreachable or over this\nrequest's limit, so the reference may still exist.",
+                "type": "string"
+              },
+              {
+                "const": "not-found",
+                "description": "Every source in `checked` answered, and none holds it.",
+                "type": "string"
+              }
+            ]
           },
           "VerifiedCitation": {
             "properties": {
+              "candidates": {
+                "description": "For an ambiguous title: the DOIs of the works that fit.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "checked": {
+                "description": "Every source asked about this reference, whatever it answered.",
+                "items": {
+                  "$ref": "#/$defs/VerificationSource"
+                },
+                "type": "array"
+              },
               "citation": {
                 "type": "string"
               },
@@ -36263,6 +36358,15 @@
                 ],
                 "description": "What Crossref lists for `doi`, now or from a recent check. Absent when\nit was not checked."
               },
+              "retraction_checked": {
+                "description": "Seconds since 1970 when Crossref was asked about `doi`.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "source": {
                 "anyOf": [
                   {
@@ -36291,7 +36395,9 @@
               "status",
               "key_sources",
               "problems",
-              "updates"
+              "updates",
+              "checked",
+              "candidates"
             ],
             "type": "object"
           },
