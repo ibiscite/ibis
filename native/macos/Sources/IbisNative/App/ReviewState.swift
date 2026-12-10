@@ -68,6 +68,7 @@ enum ReviewState: String, CaseIterable {
     case referenceAddition = "reference-addition"
     case citationVerification = "citation-verification"
     case homeReviewChanges = "home-review-changes"
+    case homeCheckLibrary = "home-check-library"
     case menuBar = "menu-bar"
     case flaggedRow = "flagged-row"
     case demoLatex = "demo-latex"
@@ -135,7 +136,7 @@ enum ReviewState: String, CaseIterable {
     }
 
     private enum Fixture: String {
-        case library, pdf, none, missing, unreadable, blockedProfile
+        case library, pdf, none, missing, unreadable, blockedProfile, checkLibrary
     }
 
     private enum Display: String {
@@ -163,7 +164,7 @@ enum ReviewState: String, CaseIterable {
     private var surface: Surface {
         if settingsPane != nil { return .settings }
         switch self {
-        case .home, .homeAdd, .homeShare, .homeBibliography, .homeReviewChanges: return .home
+        case .home, .homeAdd, .homeShare, .homeBibliography, .homeReviewChanges, .homeCheckLibrary: return .home
         case .demoLatex, .demoMarkdown, .demoWord, .demoAi, .demoAiEnd, .demoPicker, .demoTour, .demoPresentation, .demoCheck, .demoShare, .demoOutput, .demoIntro, .demoSlide, .demoFit, .demoWordWays,
              .demoNotes, .demoReveal: return .demo
         case .choose, .practice, .permission, .permissionGuide: return .firstRun
@@ -190,6 +191,7 @@ enum ReviewState: String, CaseIterable {
         case .missingLibrary: return .missing
         case .unreadableLibrary: return .unreadable
         case .peekPdf, .peekPdfFind, .homeAdd, .home: return .pdf
+        case .homeCheckLibrary: return .checkLibrary
         case .settingsEngineFailure: return .blockedProfile
         default: return .library
         }
@@ -442,10 +444,21 @@ enum ReviewState: String, CaseIterable {
                 }
                 return
             }
-            if self == .homeReviewChanges {
-                guard let file = Self.inventedFile("Field Notes.bib", Self.inventedBib) else { exit(1) }
-                store.preview { .fix(apply: $0, capitals: true, documents: nil, journals: true, keys: .authorYear,
-                                     path: file.path, set: nil, sort: true) }
+            if self == .homeReviewChanges || self == .homeCheckLibrary {
+                if self == .homeCheckLibrary {
+                    var checkVisible = false
+                    store.didShowCheckLibrary = { checkVisible = true }
+                    store.select(.cited)
+                    await waitFor("Check Library in Cited") { checkVisible && !store.busy }
+                    store.checkLibrary()
+                    await waitFor("the library report") {
+                        store.reports[.cited]?.findings.contains { $0.text.contains("not-a-doi") } == true
+                    }
+                } else {
+                    guard let file = Self.inventedFile("Field Notes.bib", Self.inventedBib) else { exit(1) }
+                    store.preview { .fix(apply: $0, capitals: true, documents: nil, journals: true, keys: .authorYear,
+                                         path: file.path, set: nil, sort: true) }
+                }
                 await waitFor("the Review Changes sheet") {
                     window.attachedSheet?.isVisible == true && store.reviewSheet[.systemButton] != nil
                 }

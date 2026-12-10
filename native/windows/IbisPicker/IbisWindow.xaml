@@ -46,6 +46,15 @@
                                TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </Grid>
+                <Grid x:Name="CitedLibrary" ColumnSpacing="12" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="CitedLibraryName" VerticalAlignment="Center" TextWrapping="Wrap"
+                               IsTextSelectionEnabled="True" />
+                    <Button x:Name="CheckLibrary" Grid.Column="1" Click="CheckLibraryClicked" />
+                </Grid>
             </StackPanel>
             <StackPanel Grid.Row="1" Spacing="8">
                 <InfoBar x:Name="Problem" Severity="Error" AutomationProperties.LiveSetting="Polite">
@@ -104,6 +113,24 @@
             </ListView>
             <Grid x:Name="CitedContent" Grid.Row="2" Visibility="Collapsed">
                 <ListView x:Name="CitedList" SelectionMode="None" VerticalAlignment="Top">
+                    <ListView.Header>
+                        <StackPanel Margin="0,0,0,8" Spacing="8">
+                            <StackPanel x:Name="LibraryReport" Spacing="8" Visibility="Collapsed">
+                                <TextBlock x:Name="LibraryReportMessage" Style="{ThemeResource BodyStrongTextBlockStyle}"
+                                           TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                                           AutomationProperties.LiveSetting="Polite" />
+                                <StackPanel x:Name="LibraryFindings" Spacing="4" />
+                                <TextBlock x:Name="LibraryReportNote" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <Expander x:Name="LibraryChanges" HorizontalAlignment="Stretch"
+                                          HorizontalContentAlignment="Stretch" Visibility="Collapsed">
+                                    <StackPanel x:Name="LibraryChangeRows" Spacing="4" />
+                                </Expander>
+                            </StackPanel>
+                            <TextBlock x:Name="CitedMessage" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                    </ListView.Header>
                     <ListView.GroupStyle>
                         <GroupStyle>
                             <GroupStyle.HeaderTemplate>
@@ -141,9 +168,6 @@
                         </StackPanel>
                     </ListView.Footer>
                 </ListView>
-                <TextBlock x:Name="CitedMessage" HorizontalAlignment="Center" VerticalAlignment="Center"
-                           TextAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </Grid>
         </Grid>
     </NavigationView>

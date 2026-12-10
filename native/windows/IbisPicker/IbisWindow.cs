@@ -1,5 +1,7 @@
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Media;
@@ -23,6 +25,7 @@ public sealed partial class IbisWindow : Window
     private PickerEngine? engine;
     private HomeModel? model;
     private HomeDocument? document;
+    private string? citedBibFile;
     private bool busy;
     private bool canCancel;
     private bool cancelRequested;
@@ -74,6 +77,8 @@ public sealed partial class IbisWindow : Window
         CitedSinceOpening.Content = words.HistorySinceOpening;
         CitedHistory.SelectedItem = CitedAll;
         CitedRefresh.Content = words.Refresh;
+        CheckLibrary.Content = words.CheckLibrary;
+        LibraryChanges.Header = words.ReviewChanges;
         CitedBibliographyHeading.Text = words.Bibliography;
     });
 
@@ -105,9 +110,10 @@ public sealed partial class IbisWindow : Window
     private Task ReadCitedAsync() => RunAsync(async client =>
     {
         CitedList.ItemsSource = null;
-        CitedMessage.Text = "";
+        CitedMessage.Visibility = Visibility.Collapsed;
         CitedBibliography.Visibility = Visibility.Collapsed;
         CitedBibliographyText.Text = "";
+        await ReadCitedLibraryAsync(client);
         HomeWork work = ReferenceEquals(CitedHistory.SelectedItem, CitedSinceOpening)
             ? new HomeWorkCitedSinceOpening() : new HomeWorkCited();
         if (await JobAsync(client, work) is not HomeResultCited cited || model is null)
@@ -117,7 +123,8 @@ public sealed partial class IbisWindow : Window
             .Select(reference => new CitedReference(reference.Title, reference.Item, group.App, copyLabel))
             .ToArray())).ToArray();
         CitedList.ItemsSource = citedGroups.View;
-        CitedMessage.Text = cited.Groups.Length == 0 ? cited.Message : "";
+        CitedMessage.Text = cited.Message;
+        CitedMessage.Visibility = cited.Groups.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         var items = cited.Groups.SelectMany(group => group.References).Select(reference => reference.Item).Distinct().ToArray();
         if (items.Length > 0 && await JobAsync(client, new HomeWorkReviewBibliography(items)) is HomeResultBibliography bibliography)
         {
@@ -125,6 +132,86 @@ public sealed partial class IbisWindow : Window
             CitedBibliography.Visibility = Visibility.Visible;
         }
     });
+
+    private async Task ReadCitedLibraryAsync(PickerEngine client)
+    {
+        var settings = await client.ReadSettingsAsync(closing.Token);
+        closing.Token.ThrowIfCancellationRequested();
+        string? file = settings.Libraries.FirstOrDefault()?.File;
+        string? bib = string.Equals(Path.GetExtension(file), ".bib", StringComparison.OrdinalIgnoreCase) ? file : null;
+        if (bib != citedBibFile)
+            ClearLibraryReport();
+        citedBibFile = bib;
+        CitedLibraryName.Text = Path.GetFileName(bib) ?? "";
+        CitedLibrary.Visibility = bib is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private async void CheckLibraryClicked(object sender, RoutedEventArgs args)
+    {
+        await RunAsync(async client =>
+        {
+            await ReadCitedLibraryAsync(client);
+            if (citedBibFile is null)
+                return;
+            ClearLibraryReport();
+            if (await JobAsync(client, new HomeWorkCheckLibrary()) is not HomeResultReport result)
+                return;
+
+            var report = result.Report;
+            LibraryReportMessage.Text = report.Message;
+            LibraryReportNote.Text = report.Note ?? "";
+            LibraryReportNote.Visibility = report.Note is null ? Visibility.Collapsed : Visibility.Visible;
+            foreach (var finding in report.Findings)
+            {
+                var label = ReviewText(finding.Text);
+                LibraryFindings.Children.Add(finding.Kind == HomeFindingKind.FreeCopy &&
+                    Uri.TryCreate(finding.Link, UriKind.Absolute, out var link) &&
+                    (link.Scheme is "http" or "https") && !string.IsNullOrEmpty(link.Host)
+                    ? new HyperlinkButton { Content = label, NavigateUri = link }
+                    : label);
+            }
+            LibraryReport.Visibility = Visibility.Visible;
+            if (report.FixesFile is { } path && report.Fixes is { Length: > 0 } fixes)
+            {
+                if (await client.PreviewLibraryFixesAsync(path, fixes, closing.Token) is BibResultPreview preview)
+                    DrawLibraryChanges(preview.Changes);
+                else
+                    ShowProblem(SettingsDeclaration.Text("requestFailed"));
+            }
+        });
+    }
+
+    private void ClearLibraryReport()
+    {
+        LibraryReport.Visibility = LibraryChanges.Visibility = Visibility.Collapsed;
+        LibraryFindings.Children.Clear();
+        LibraryChangeRows.Children.Clear();
+    }
+
+    private void DrawLibraryChanges(ChangeSet changes)
+    {
+        LibraryChangeRows.Children.Add(ReviewText(changes.Summary));
+        foreach (var entry in changes.Entries)
+        {
+            var heading = ReviewText(entry.Title is { Length: > 0 } title ? $"{title} ({entry.Key})" : entry.Key);
+            heading.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+            AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level3);
+            LibraryChangeRows.Children.Add(heading);
+            foreach (var field in entry.Fields)
+            {
+                LibraryChangeRows.Children.Add(ReviewText(field.Field));
+                if (field.Before is { } before)
+                    LibraryChangeRows.Children.Add(ReviewText($"− {before}"));
+                if (field.After is { } after)
+                    LibraryChangeRows.Children.Add(ReviewText($"+ {after}"));
+            }
+        }
+        LibraryChanges.Visibility = Visibility.Visible;
+        LibraryChanges.IsExpanded = true;
+    }
+
+    private static TextBlock ReviewText(string text) =>
+        new() { Text = text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
 
     private async void CitedCopyClicked(object sender, RoutedEventArgs args)
     {
@@ -332,6 +419,7 @@ public sealed partial class IbisWindow : Window
         Findings.Visibility = !cited && Findings.ItemsSource is not null ? Visibility.Visible : Visibility.Collapsed;
         CitedHeader.Visibility = CitedContent.Visibility = cited ? Visibility.Visible : Visibility.Collapsed;
         HomeCheckDocument.IsEnabled = OpenDocumentButton.IsEnabled = CitedHistory.IsEnabled = CitedRefresh.IsEnabled = !busy;
+        CheckLibrary.IsEnabled = !busy;
         Activity.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         Progress.IsActive = busy;
         CancelButton.Visibility = canCancel ? Visibility.Visible : Visibility.Collapsed;
