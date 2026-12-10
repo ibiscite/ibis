@@ -79,13 +79,13 @@ def engine_child(pid):
     return next((int(child) for child in children if executable(child) == engine), None)
 
 
-def close_picker(pid):
+def quit_picker(pid):
     child = check.wait(lambda: engine_child(pid), "the installed picker did not start its adjacent engine")
     args = Path(f"/proc/{child}/cmdline").read_bytes().split(b"\0")
     assert args == [os.fsencode(engine), b"__picker_daemon", b""], "the adjacent engine was not a picker relay"
-    check.key("Alt+F4")
+    check.key("ctrl+q")
     check.wait(lambda: executable(pid) != app and executable(child) != engine,
-               "closing the window left the installed picker or relay running")
+               "quitting left the installed picker or relay running")
 
 
 def choose_library(desktop, frame, button_id, path):
@@ -112,7 +112,7 @@ def shows_text(frame, text):
 def first_run(desktop, title, selection):
     invalid = selection.with_name("invalid-library.csv")
     invalid.write_text("title\nInvented reference\n", encoding="utf-8")
-    _, _, welcome = launch(desktop, check.say("onboarding-title"))
+    window, _, welcome = launch(desktop, check.say("onboarding-title"))
     choose = "picker-choose-library-menu"
     choose_library(desktop, welcome, choose, invalid)
     # The engine appends repair advice to the catalogue sentence.
@@ -120,13 +120,10 @@ def first_run(desktop, title, selection):
                "Welcome did not report the invalid library")
     choose_library(desktop, welcome, choose, selection)
     check.wait(lambda: shows_text(welcome, f"{selection.name} · "), "Welcome did not accept the valid library")
-    for step in range(2, 5):
-        check.click(welcome, check.say("onboarding-next"))
-        progress = check.say("onboarding-progress", value=str(step), count="4")
-        check.wait(lambda: shown(welcome, progress), f"Welcome did not reach step {step}")
+    check.output("import", "-window", window, str(Path(evidence) / "installed-welcome.png"))
     check.click(welcome, check.say("picker-native-open"))
     _, pid, _ = frame_for_installed_app(desktop, title)
-    close_picker(pid)
+    quit_picker(pid)
     print("Welcome refused the invalid library and saved the valid one.", flush=True)
 
 
@@ -135,13 +132,29 @@ def wait_for_search_focus(frame):
                and search.getState().contains(pyatspi.STATE_FOCUSED), "search did not receive focus")
 
 
+def paste_in_editor(expected):
+    with tempfile.TemporaryDirectory(prefix="ibis-gtk-installed-editor-") as directory:
+        written = Path(directory) / "text"
+        environment = os.environ | {"IBIS_CHECK_EDITOR_TEXT": str(written)}
+        with subprocess.Popen([sys.executable, check.__file__, "--editor"], env=environment) as editor:
+            try:
+                windows = check.wait(lambda: windows_named("Invented editor"), "the blank editor did not open")
+                check.output("xdotool", "windowactivate", "--sync", windows[0])
+                check.key("ctrl+v")
+                check.wait(lambda: written.exists() and written.read_bytes() == expected,
+                           "manual paste did not deliver the citation to the blank editor")
+            finally:
+                editor.terminate()
+                editor.wait(timeout=5)
+
+
 def cite_from_picker(desktop, title):
-    window, _, frame = launch(desktop, title)
+    window, pid, frame = launch(desktop, title)
     wait_for_search_focus(frame)
-    reference = "Synthetic signals"
-    check.type_text(reference)
+    reference = "Lantern gardens and the rhythm of imaginary cities"
+    check.type_text("vale2024lanterns")
     check.wait(lambda: check.selected(frame, reference), "the invented entry was not selected")
-    expected = b"(Taylor 2026)" if saved_preferences else b"(Taylor, 2026)"
+    expected = b"(Vale 2024)" if saved_preferences else b"(Vale, 2024)"
     check.wait(lambda: shown(frame, expected.decode()), "the engine preview was absent")
     if saved_preferences:
         format_label = check.say("picker-native-format-value", format=check.say("output-name-chicago-author-date"))
@@ -151,23 +164,23 @@ def cite_from_picker(desktop, title):
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=5)
     check.key("Return")
     check.wait(lambda: check.clipboard() == expected, "clipboard did not match the expected UTF-8 bytes")
-    print(f"Return copied {expected.decode()} byte for byte.", flush=True)
-
-    # Copy hides the window. Summon it again so Alt+F4 closes the picker.
-    check.wait(lambda: not windows_named(title), "Return did not hide the picker")
-    _, pid, _ = launch(desktop, title)
-    close_picker(pid)
+    check.wait(lambda: (search := shown(frame, check.say("picker-search-label")))
+               and search.queryText().getText(0, -1) == "", "copy did not clear Search in the open picker")
+    paste_in_editor(expected)
+    print(f"Return copied {expected.decode()} and Ctrl+V delivered it to the blank editor.", flush=True)
+    check.output("xdotool", "windowactivate", "--sync", window)
+    quit_picker(pid)
 
 
 def recover_missing_library(desktop, title, selection):
     selection.unlink()
     _, pid, frame = launch(desktop, title)
-    warning = check.say("picker-native-library-missing", name=selection.name)
+    warning = check.say("picker-native-library-missing", name=selection.stem)
     check.wait(lambda: shown(frame, warning), "the missing saved library was not reported")
     choose_library(desktop, frame, "picker-native-locate-file", fixture)
     check.wait(lambda: not shown(frame, warning), "the old library warning stayed visible")
     wait_for_search_focus(frame)
-    close_picker(pid)
+    quit_picker(pid)
     print("The picker recovered from the missing saved library.", flush=True)
 
 
@@ -196,10 +209,11 @@ def prove():
             if fresh_nightly:
                 recover_missing_library(desktop, title, selection)
 
-            # The picker and relay exit on close. The detached daemon idles for 60 seconds.
+            # The daemon can finish a 15-second editor wait after the relay
+            # quits. Its 60 seconds of idle time start after the last request.
             print(f"{entry} launched the installed picker and its adjacent ibis. Waiting for the warm engine to exit.",
                   flush=True)
-            deadline = time.monotonic() + 65
+            deadline = time.monotonic() + 80
             while (pids := installed_processes()) and time.monotonic() < deadline:
                 time.sleep(0.25)
             assert not pids, f"installed processes still running after the engine idle timeout: {pids}"

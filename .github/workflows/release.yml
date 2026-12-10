@@ -188,17 +188,19 @@ jobs:
         if: matrix.platform == 'linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev
+          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev dpkg-dev
           chmod +x notices/tools/cargo-about
           export PATH="$PWD/notices/tools:$PATH"
           export CARGO_TARGET_DIR="$PWD/target"
+          cargo fetch --locked
+          cargo fetch --locked --manifest-path native/linux/Cargo.toml
           cargo build --locked --release -p ibis
           args=()
           if [ "$IBIS_RELEASE_CHANNEL" = nightly ]; then args+=(--nightly); fi
           flags=()
           if [ "$IBIS_RELEASE_CHANNEL" = nightly ]; then flags+=(--features nightly); fi
           cargo build --locked --release --manifest-path native/linux/Cargo.toml "${flags[@]}"
-          python3 native/linux/deb/notices.py gtk-notices
+          python3 native/linux/deb/notices.py "$PWD" gtk-notices
           mkdir dist
           bash native/linux/deb/build.sh "${args[@]}" target/release gtk-notices dist/Ibis-Linux-x64.deb
           cp target/release/ibis notices/
@@ -207,6 +209,12 @@ jobs:
             node scripts/mcpb.mjs bundle dist/ibis-mcp-Linux.mcpb "$IBIS_RELEASE_VERSION" dist/ibis-Linux.tar.gz
           fi
           (cd dist && sha256sum -- * > SHA256SUMS-x86_64-unknown-linux-gnu.txt)
+      - name: Test the installed Linux package
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get install -y fakeroot desktop-file-utils libgtk-3-bin dbus-daemon \
+            xvfb xauth openbox xdotool xclip x11-utils at-spi2-core python3-pyatspi imagemagick
+          bash native/linux/deb/check.sh dist/Ibis-Linux-x64.deb "$RUNNER_TEMP/gtk-package-check" "$IBIS_VERSION"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.platform == 'mac' && 'unsigned-mac' || format('packages-{0}', matrix.platform) }}
