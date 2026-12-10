@@ -3,8 +3,10 @@
 use crate::rpc::{self, Message, RequestId};
 use ibis_core::contract::{EngineError, ErrorCode};
 use ibis_engine::{
-    Cancellation, DispatchResult, Engine, LibrarySubscription, Method,
+    Cancellation, DispatchResult, Engine, LibrarySubscription, LibrarySubscriptionClose, Method,
+    citations::SessionId,
     protocol::{self, FrameError},
+    request::LibrariesRequest,
 };
 use serde_json::{Value, json};
 use std::{
@@ -20,7 +22,49 @@ struct Job {
     method: Method,
     params: Value,
     cancel: Cancellation,
+    dispatch: Arc<Dispatch>,
     citation: Option<ibis_engine::citations::ReservedCitation>,
+}
+
+/// What a request runs on. A refresh can replace it between requests;
+/// accepted work finishes on the engine that accepted it.
+struct Target {
+    dispatch: Arc<Dispatch>,
+    citations: Option<(Engine, SessionId)>,
+    /// Why the chosen libraries did not open: methods that read them say so.
+    problem: Option<EngineError>,
+}
+
+impl Target {
+    fn open(
+        engine: Engine,
+        problem: Option<EngineError>,
+        opened: &[Value],
+    ) -> Result<(Self, LibrarySubscription), FrameError> {
+        // Libraries this connection opened itself stay open on the new engine.
+        for params in opened {
+            let _ = engine.dispatch(Method::Libraries, params, &Cancellation::default());
+        }
+        let changes = engine.subscribe().map_err(|_| FrameError::Io)?;
+        let session = engine.citations().open().map_err(|_| FrameError::Io)?;
+        let dispatching = engine.clone();
+        Ok((
+            Self {
+                dispatch: Arc::new(move |method, params, cancel| match problem {
+                    Some(problem) if method.reads_app() => Err(problem),
+                    _ => dispatching.dispatch(method, params, cancel),
+                }),
+                citations: Some((engine, session)),
+                problem,
+            },
+            changes,
+        ))
+    }
+    fn close(self) {
+        if let Some((engine, session)) = self.citations {
+            engine.citations().close(session);
+        }
+    }
 }
 
 /// Whether the executable should use the framed server's interruptible stdin.
@@ -34,30 +78,61 @@ pub fn uses_framed_stdio(arguments: &[std::ffi::OsString]) -> bool {
 }
 
 pub fn serve<R: BufRead, W: Write + Send>(engine: Engine, reader: R, writer: W) -> Result<(), FrameError> {
-    let changes = engine.subscribe().map_err(|_| FrameError::Io)?;
-    let session = engine.citations().open().map_err(|_| FrameError::Io)?;
-    let connection = engine.clone();
-    let result = run_with_changes(
-        Arc::new(move |method, params, cancel| engine.dispatch(method, params, cancel)),
-        reader,
-        writer,
-        Some(changes),
-        Some((connection.clone(), session)),
-    );
-    connection.citations().close(session);
-    result
+    serve_refreshing(engine, reader, writer, || None)
+}
+
+/// A new engine, and why its libraries did not open if they did not.
+pub type Refreshed = Option<(Engine, Option<EngineError>)>;
+
+/// Before each request, `refresh` may hand over a new engine (the app chose
+/// other libraries). Later requests run on it and the client hears
+/// `ibis/libraryChanged`, as for any other library change.
+pub fn serve_refreshing<R: BufRead, W: Write + Send>(
+    engine: Engine,
+    reader: R,
+    writer: W,
+    mut refresh: impl FnMut() -> Refreshed,
+) -> Result<(), FrameError> {
+    let (target, changes) = Target::open(engine, None, &[])?;
+    run_with_changes(target, Some(changes), reader, writer, &mut refresh)
 }
 
 #[cfg(test)]
 fn run<R: BufRead, W: Write + Send>(dispatch: Arc<Dispatch>, reader: R, writer: W) -> Result<(), FrameError> {
-    run_with_changes(dispatch, reader, writer, None, None)
+    let target = Target {
+        dispatch,
+        citations: None,
+        problem: None,
+    };
+    run_with_changes(target, None, reader, writer, &mut || None)
 }
+
+fn forward<'scope>(
+    scope: &'scope thread::Scope<'scope, '_>,
+    changes: LibrarySubscription,
+    output: mpsc::SyncSender<Value>,
+) -> (LibrarySubscriptionClose, thread::ScopedJoinHandle<'scope, ()>) {
+    let close = changes.close_handle();
+    let forwarding = scope.spawn(move || {
+        while changes.recv().is_ok() {
+            if output.send(library_changed()).is_err() {
+                break;
+            }
+        }
+    });
+    (close, forwarding)
+}
+
+fn library_changed() -> Value {
+    json!({"jsonrpc":"2.0","method":"ibis/libraryChanged","params":{}})
+}
+
 fn run_with_changes<R: BufRead, W: Write + Send>(
-    dispatch: Arc<Dispatch>,
+    mut target: Target,
+    changes: Option<LibrarySubscription>,
     mut reader: R,
     writer: W,
-    changes: Option<LibrarySubscription>,
-    connection: Option<(Engine, ibis_engine::citations::SessionId)>,
+    refresh: &mut dyn FnMut() -> Refreshed,
 ) -> Result<(), FrameError> {
     thread::scope(|scope| {
         let (output, frames) = mpsc::sync_channel::<Value>(8);
@@ -68,20 +143,15 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
             }
             Ok(())
         });
-        let close_changes = changes.as_ref().map(LibrarySubscription::close_handle);
-        let forwarding = changes.map(|changes| {
-            let output = output.clone();
-            scope.spawn(move || {
-                while changes.recv().is_ok() {
-                    if output
-                        .send(json!({"jsonrpc":"2.0","method":"ibis/libraryChanged","params":{}}))
-                        .is_err()
-                    {
-                        break;
-                    }
-                }
-            })
-        });
+        let mut listening = None;
+        let mut forwarding = vec![];
+        if let Some(changes) = changes {
+            let (close, thread) = forward(scope, changes, output.clone());
+            listening = Some(close);
+            forwarding.push(thread);
+        }
+        let mut retired = vec![];
+        let mut opened = Vec::<Value>::new();
         let (requests, jobs) = mpsc::sync_channel::<Job>(8);
         let (completed, finished) = mpsc::channel::<RequestId>();
         let worker_output = output.clone();
@@ -103,7 +173,7 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
                         )?
                         .wire()?
                     } else {
-                        dispatch(job.method, &job.params, &job.cancel)?
+                        (job.dispatch)(job.method, &job.params, &job.cancel)?
                     };
                     job.cancel.check()?;
                     Ok(result)
@@ -152,6 +222,28 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
                     Message::Ignore => None,
                     Message::Reply(reply) => Some(reply),
                     Message::Request(request) => {
+                        if request.method == Method::Libraries
+                            && serde_json::from_value::<LibrariesRequest>(request.params.clone()).is_ok_and(|asked| {
+                                matches!(
+                                    asked,
+                                    LibrariesRequest::OpenFile { .. }
+                                        | LibrariesRequest::OpenSource { .. }
+                                        | LibrariesRequest::OpenZotero { .. }
+                                )
+                            })
+                            && !opened.contains(request.params)
+                        {
+                            opened.push(request.params.to_owned());
+                        }
+                        if let Some((engine, problem)) = refresh() {
+                            let (next, changes) = Target::open(engine, problem, &opened)?;
+                            retired.push(std::mem::replace(&mut target, next));
+                            // Closing the old subscription ends its forwarder.
+                            let (close, thread) = forward(scope, changes, output.clone());
+                            listening = Some(close);
+                            forwarding.push(thread);
+                            output.send(library_changed()).map_err(|_| FrameError::Io)?;
+                        }
                         if request.id.as_ref().is_some_and(|id| active.contains_key(id)) {
                             Some(rpc::invalid_request(None))
                         } else {
@@ -161,8 +253,10 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
                                 id: request.id.clone(),
                                 method: request.method,
                                 params: request.params.clone(),
-                                citation: if request.method == Method::Cite {
-                                    connection
+                                dispatch: target.dispatch.clone(),
+                                citation: if request.method == Method::Cite && target.problem.is_none() {
+                                    target
+                                        .citations
                                         .as_ref()
                                         .map(|(engine, session)| engine.citations().reserve(*session, cancel.clone()))
                                         .transpose()
@@ -192,9 +286,12 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
         // EOF drains accepted work. Only the reader owns the active-token map.
         drop(requests);
         let worked = working.join().map_err(|_| FrameError::Io);
-        drop(close_changes);
-        if let Some(forwarding) = forwarding {
-            forwarding.join().map_err(|_| FrameError::Io)?;
+        drop(listening);
+        for thread in forwarding {
+            thread.join().map_err(|_| FrameError::Io)?;
+        }
+        for target in retired.into_iter().chain([target]) {
+            target.close();
         }
         drop(output);
         let result = writing.join().map_err(|_| FrameError::Io)?;
@@ -258,8 +355,14 @@ mod tests {
         let (frames, output) = mpsc::channel();
         let dispatch_engine = engine.clone();
         let server = thread::spawn(move || {
+            let target = Target {
+                dispatch: Arc::new(move |method, params, cancel| dispatch_engine.dispatch(method, params, cancel)),
+                citations: None,
+                problem: None,
+            };
             run_with_changes(
-                Arc::new(move |method, params, cancel| dispatch_engine.dispatch(method, params, cancel)),
+                target,
+                Some(changes),
                 BufReader::new(Input {
                     chunks,
                     current: Cursor::new(vec![]),
@@ -268,8 +371,7 @@ mod tests {
                     frames,
                     current: vec![],
                 },
-                Some(changes),
-                None,
+                &mut || None,
             )
         });
         engine

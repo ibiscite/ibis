@@ -674,6 +674,84 @@ fn check_mcp_app_library(local: bool) {
     reader.join().unwrap();
 }
 
+#[test]
+fn a_served_connection_follows_the_app_library() {
+    let home = Home::new();
+    let config = home.config();
+    let settings = config.join(PICKER_PROFILE).join("settings.json");
+    std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
+    let select = |path: &Path| {
+        std::fs::write(
+            &settings,
+            json!({"schema_version":2,"library":{"bibtex":path}}).to_string(),
+        )
+        .unwrap();
+    };
+    select(&fixtures.join("manuscripts/lanterns.bib"));
+    let mut server = Process(spawn_copy(
+        home.command()
+            .env("IBIS_CONFIG_DIR", &config)
+            .args(["serve", "--stdio", "--app-libraries"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped()),
+    ));
+    let mut input = server.0.stdin.take().unwrap();
+    let mut output = BufReader::new(server.0.stdout.take().unwrap());
+    // A reply, and whether the client first heard that libraries changed.
+    let mut ask = |method, params: Value| {
+        request(&mut input, method, &params);
+        let mut changed = false;
+        loop {
+            let frame = read_response_frame(&mut output).unwrap().unwrap();
+            if frame["method"] == "ibis/libraryChanged" {
+                changed = true;
+                continue;
+            }
+            assert_eq!(frame["id"], 1, "{frame}");
+            return (frame, changed);
+        }
+    };
+    // A file the client opened itself stays open through a switch.
+    let own = home.0.path().join("own.bib");
+    std::fs::write(&own, "@book{atlas, title = {An Invented Cloud Atlas}, year = {2024}}\n").unwrap();
+    let (opened, _) = ask(Method::Libraries, json!({"action":"open-file","path":own}));
+    assert!(opened["result"].is_object(), "{opened}");
+    // The titles found or the error code.
+    let mut search = || {
+        let (frame, changed) = ask(Method::Search, json!({"query":"cloud"}));
+        let found = match frame["result"]["hits"].as_array() {
+            Some(hits) => Ok(hits
+                .iter()
+                .filter_map(|hit| hit["item"]["object"]["data"]["csl"]["title"].as_str())
+                .map(str::to_owned)
+                .collect::<std::collections::BTreeSet<_>>()),
+            None => Err(frame["error"]["data"]["code"].clone()),
+        };
+        (found, changed)
+    };
+    let lanterns = Ok(["An Invented Cloud Atlas", "An Invented Cloud Survey"]
+        .map(String::from)
+        .into());
+    assert_eq!(search().0, lanterns);
+    let same_choice = std::fs::read_to_string(&settings).unwrap();
+    std::fs::write(&settings, format!("{same_choice}\n")).unwrap();
+    assert_eq!(search().0, lanterns);
+
+    let clockwork = Ok(["An Invented Cloud Atlas", "Clockwork clouds"].map(String::from).into());
+    select(&fixtures.join("website/sample.bib"));
+    assert_eq!(search(), (clockwork.clone(), true));
+
+    // A library that cannot open fails the request, and a later one retries.
+    let missing = home.0.path().join("unavailable-library.bib");
+    select(&missing);
+    assert_eq!(search(), (Err(json!("source-unavailable")), true));
+    std::fs::copy(fixtures.join("website/sample.bib"), missing).unwrap();
+    assert_eq!(search(), (clockwork, true));
+    drop(input);
+    assert!(server.0.wait().unwrap().success());
+}
+
 fn mcp_replies(output: std::process::ChildStdout) -> (std::thread::JoinHandle<()>, std::sync::mpsc::Receiver<Value>) {
     let (send, receive) = std::sync::mpsc::channel();
     let reader = std::thread::spawn(move || {
