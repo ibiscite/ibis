@@ -723,7 +723,6 @@ mod tests {
                 let id = AppId { system, id: app.into() };
                 let listed = ibis_core::destination::lookup(&id).expect("a listed app");
                 assert_eq!(listed.safety, ibis_core::destination::PasteSafety::Normal, "{app}");
-                assert!(!ibis_core::destination::has_citation_plugins(&id), "{app}");
                 assert!(!ibis_core::destination::finds_in_app(&id), "{app}");
             }
         }

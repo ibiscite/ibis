@@ -217,14 +217,6 @@ pub fn finds_in_app(app: &AppId) -> bool {
     )
 }
 
-/// A word processor whose documents can hold live citations from a reference
-/// manager's plugin. Pasted text is not one, and Ibis cannot see a document, so
-/// only the app ID decides. Browsers stay out: the note is kept per app, and a
-/// browser holds every site.
-pub fn has_citation_plugins(app: &AppId) -> bool {
-    lookup(app).is_some_and(|app| matches!(app.name, "Microsoft Word" | "Pages" | "LibreOffice"))
-}
-
 /// Paste, or copy with the reason. Checks run from the user's own choice to
 /// what the target app is; the first that applies wins.
 pub fn decide(target: &Target, permission: PastePermission) -> Decision {

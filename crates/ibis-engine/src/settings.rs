@@ -620,9 +620,6 @@ pub struct Device {
     /// [`MAX_APP_OUTPUTS`]. It stays on this computer (decision 0040).
     #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "site_names_only")]
     pub app_outputs: Vec<AppOutput>,
-    /// Kinds whose first successful suggested paste has been explained.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub suggestion_reports: Vec<ibis_core::destination::FormatKind>,
     /// The Zotero profile read while Zotero is closed, by its safe name;
     /// `None` until a computer with several profiles needs a choice.
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -14,9 +14,7 @@
 
 use ibis_core::contract::picker::PasteChoice;
 use ibis_core::contract::settings::AppDelivery;
-use ibis_core::destination::{
-    AppId, AppPaste, CopyReason, PasteSafety, System, finds_in_app, has_citation_plugins, lookup,
-};
+use ibis_core::destination::{AppId, AppPaste, CopyReason, PasteSafety, System, finds_in_app, lookup};
 use ibis_os::atomic_file::{AtomicFile, lock_within, open_private};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -43,8 +41,8 @@ struct Remembered {
     /// Only unlisted apps need a location binding to offer Paste in Settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     identity: Option<String>,
-    /// The one-time note about reference manager plugins has been shown.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    /// Read from older files, which marked a one-time plugin note; never written.
+    #[serde(default, skip_serializing)]
     noted: bool,
 }
 
@@ -276,37 +274,6 @@ impl Grants {
             });
             Ok(())
         })
-    }
-
-    /// Whether a paste into `app` should show the one-time plugin note. It
-    /// depends only on the app ID. Saying yes records it, so it shows once; a
-    /// failed save says no, and the next paste tries again.
-    pub fn take_plugin_note(&self, app: &AppId) -> bool {
-        if !has_citation_plugins(app) || self.current().is_ok_and(|file| file.recovery) {
-            return false;
-        }
-        let app = normalized(app);
-        if !valid_app(&app) {
-            return false;
-        }
-        self.change(|file| match file.apps.iter_mut().find(|entry| entry.app == app) {
-            Some(entry) if entry.noted => Err(io::ErrorKind::AlreadyExists.into()),
-            Some(entry) => {
-                entry.noted = true;
-                Ok(())
-            }
-            None => {
-                file.apps.push(Remembered {
-                    app,
-                    name: None,
-                    paste: None,
-                    identity: None,
-                    noted: true,
-                });
-                Ok(())
-            }
-        })
-        .is_ok()
     }
 
     /// The saved file, or an empty one that needs recovery when what is saved

@@ -22,17 +22,6 @@ fn grants_in(directory: &tempfile::TempDir) -> Grants {
 }
 
 #[test]
-fn the_plugin_note_shows_once_per_app_and_survives_a_restart() -> io::Result<()> {
-    let directory = tempfile::tempdir()?;
-    let grants = grants_in(&directory);
-    assert!(grants.take_plugin_note(&word()));
-    assert!(!grants.take_plugin_note(&word()));
-    assert!(grants.take_plugin_note(&mac("com.apple.iwork.pages")), "per app");
-    assert!(!grants_in(&directory).take_plugin_note(&word()));
-    Ok(())
-}
-
-#[test]
 fn another_executable_with_the_same_basename_does_not_inherit_paste() -> io::Result<()> {
     let directory = tempfile::tempdir()?;
     let grants = grants_in(&directory);
@@ -122,7 +111,6 @@ fn a_full_store_keeps_explicit_choices_and_evicts_discovered_apps() -> io::Resul
             .kind(),
         io::ErrorKind::StorageFull
     );
-    assert!(!grants.take_plugin_note(&word()));
     Ok(())
 }
 
@@ -188,7 +176,6 @@ fn an_unreadable_file_grants_nothing_until_each_app_is_chosen_again() -> io::Res
     grants.set_choice(&app, AppPaste::CopyOnly, None)?;
     fs::write(&path, "not json")?;
     assert_eq!(grants.paste_for(&app, None), Err(CopyReason::PasteUnavailable));
-    assert!(!grants.take_plugin_note(&word()));
     grants.remember(&app, identity('a').as_deref(), None);
     assert_eq!(
         grants.paste_for(&app, identity('a').as_deref()),
@@ -301,7 +288,6 @@ fn a_choice_the_reader_would_refuse_is_never_written() -> io::Result<()> {
         );
     }
     assert!(grants.set_choice(&mac("bad\nid"), AppPaste::CopyOnly, None).is_err());
-    assert!(!grants.take_plugin_note(&mac("")));
     assert_eq!(
         grants.paste_for(&unlisted, None),
         Ok(Some(AppPaste::CopyOnly)),

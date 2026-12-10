@@ -16,7 +16,6 @@ pub const CHANGELOG: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases");
 pub const PRIVACY: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/blob/main/PRIVACY.md");
 pub const TRADEMARKS: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/blob/main/TRADEMARKS.md");
 pub const LICENCE: &str = env!("CARGO_PKG_LICENSE");
-pub const LICENCE_URL: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/blob/main/LICENSE");
 
 pub(crate) struct Build {
     pub label: String,

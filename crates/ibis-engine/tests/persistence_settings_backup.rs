@@ -54,7 +54,6 @@ fn chosen() -> Settings {
             "writings":[{"name":"Atlas","format":"pandoc"}],
             "writing_apps":{"macos:example.writer":"Atlas"},
             "app_outputs":[{"app":{"system":"macos","id":"example.writer"},"output":"ieee"}],
-            "suggestion_reports":["keys"],
             "attachment_text":["lib_invented_profile_a","lib_invented_file"]
         }))
         .unwrap_or_else(|error| panic!("{error}")),
@@ -256,6 +255,15 @@ fn sync_conflict_copies_are_named_and_ordinary_files_are_not() {
             "settings-INVENTED-PC.json",
             "settings.sync-conflict-20261102-101500-ABCDEFG.json",
         ]
+    );
+    // Settings names them on the settings file, as the app reads it.
+    let note = settings::native::settings_file(&settings::Owner::open(path.clone()))
+        .unwrap_or_else(|error| panic!("{error:?}"))
+        .note
+        .unwrap_or_default();
+    assert!(
+        note.contains("settings 2.json") && note.contains("settings (1).json"),
+        "{note}"
     );
     let empty = folder();
     assert!(settings::sync_conflicts(&empty.path().join("settings.json")).is_empty());

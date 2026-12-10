@@ -112,26 +112,10 @@ fn a_writing_chosen_for_the_app_beats_the_apps_format_and_says_its_name() {
 }
 
 #[test]
-fn a_delayed_paste_never_overwrites_a_newer_format_or_reports_the_old_suggestion() {
-    let word = app(Macos, "com.microsoft.word");
-    let mut settings = Settings::default();
-    let old = choose(&settings, Some(&word));
-    settings.remember_app_output(&word, "modern-language-association".into());
-    let before = settings.clone();
-    assert!(!accept_suggestion(&mut settings, Some(&word), None, &old));
-    assert_eq!(settings, before);
-    assert_eq!(usual(&settings, Some(&word)).from, FormatFrom::Suggestion);
-}
-
-#[test]
 fn projects_are_offered_once_an_app_has_a_second_format_or_one_exists() {
     let word = app(Macos, "com.microsoft.word");
     let mut settings = Settings::default();
     assert!(!offers_projects(&settings, Some(&word)) && !offers_projects(&settings, None));
-    // The first paste saves the suggestion as Word's format: still one format.
-    let suggested = choose(&settings, Some(&word));
-    assert!(accept_suggestion(&mut settings, Some(&word), None, &suggested));
-    assert!(!offers_projects(&settings, Some(&word)));
     // A second one, chosen in Word, beside your usual APA.
     // An id this Ibis does not list is no format, as `choose` reads it.
     settings.remember_app_output(&word, "invented-output".into());
@@ -239,16 +223,10 @@ fn unlisted_sites_use_only_the_browsers_remembered_format() {
     assert_eq!(settings.device.app_outputs[0].app, firefox);
     forget_at(&mut settings, Some(&firefox), other.as_ref());
     assert!(settings.device.app_outputs.is_empty());
-    let suggestion = choose_at(&settings, Some(&firefox), wiki.as_ref());
-    assert_eq!(suggestion.from, FormatFrom::Suggestion);
-    assert!(accept_suggestion(
-        &mut settings,
-        Some(&firefox),
-        wiki.as_ref(),
-        &suggestion
-    ));
-    assert_eq!(settings.device.app_outputs.len(), 1);
-    assert_eq!(settings.device.app_outputs[0].app, firefox);
+    assert_eq!(
+        choose_at(&settings, Some(&firefox), wiki.as_ref()).from,
+        FormatFrom::Suggestion
+    );
 }
 
 #[test]

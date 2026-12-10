@@ -117,17 +117,6 @@ impl From<&ItemData> for crate::zotero::ZoteroItem {
     }
 }
 
-/// Project a single saved local API item as the library reader would.
-pub fn citable_item(
-    library: ibis_core::contract::LibraryId,
-    row: Value,
-) -> Result<ibis_core::contract::Record, LiveError> {
-    let (_, entry, _) = entry(row)?;
-    let item = entry.item.as_ref().ok_or(LiveError::Incomplete)?;
-    crate::zotero::map_item(library, &item.into())
-        .map(|mapped| mapped.record)
-        .map_err(|_| LiveError::Incomplete)
-}
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct CreatorData {
     pub creator_type: String,
