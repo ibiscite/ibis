@@ -7,6 +7,7 @@ use crate::citations::SessionId;
 use crate::{Cancellation, Engine, outputs};
 use ibis_core::contract::picker::*;
 use ibis_core::contract::*;
+use ibis_core::destination::CopyReason;
 use std::collections::HashMap;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -274,8 +275,11 @@ impl PickerSession {
         }
     }
 
-    pub(super) fn delivery_refusal(&self) -> Option<ibis_core::destination::CopyReason> {
-        use ibis_core::destination::CopyReason;
+    pub(super) fn set_paste_refusal(&mut self, refusal: Option<CopyReason>) {
+        self.opening.paste_refusal = refusal;
+    }
+
+    pub(super) fn delivery_refusal(&self) -> Option<CopyReason> {
         let policy = self.opening.paste_refusal;
         let native = self.presentation.copy;
         match (policy, native) {
