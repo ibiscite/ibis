@@ -4522,7 +4522,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("zotero_selection")] SettingsZoteroSelection? ZoteroSelection = null);
 
 [JsonConverter(typeof(SettingsRowIdConverter))]
-public enum SettingsRowId { Shortcut, GeneralShortcut, ShortcutSettings, AboutUpdates, AboutDiagnostics, ReloadLibrary, LibraryDetails, ImportPreflight, ZoteroProfile, DefaultFormat, AppFormats, CitationLocale, DoubleClickSends, CommandsInSearch, ShowItemType, PickerSize, RememberSearch, SearchIcon, PickerPlacement, ShortcutPortal, AiPermission, OnlinePermission, EditorPermission, ResetPickerKeys, ImportSettings, ExportSettings, CopyDiagnostics, AboutVersion, AboutLicence, OpenSourceLicences, AboutLinks, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, SearchLibrary, Accent, InterfaceLanguage, BibliographyFormat, PinnedStyles, CustomStyles, Projects, RecentCitations, LearnSearch, ClearHistory, ClearSearchHistory, ScreenAccess, PauseAi, InstallCli, ConnectionWord, ConnectionLibreOffice, ConnectionEditors, ConnectionAi, ConnectionOnline, ConnectionDoi, ConnectionRetractions, ConnectionLinks, OnlineServices, UnpaywallEmail, PreviewPanel, SmallSurprises, MonochromeMenuBar, ShowTips, ShowCopyReceipt, ShowCopiedText, SettingsFile, ResetSettings, OpenPicker, WordPane, TryPractice, EditorEndpoint, ShowShortcutCard, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
+public enum SettingsRowId { Shortcut, GeneralShortcut, ShortcutSettings, AboutUpdates, AboutDiagnostics, ReloadLibrary, LibraryDetails, ImportPreflight, ZoteroProfile, DefaultFormat, AppFormats, CitationLocale, DoubleClickSends, CommandsInSearch, ShowItemType, PickerSize, RememberSearch, SearchIcon, PickerPlacement, ShortcutPortal, AiPermission, OnlinePermission, EditorPermission, ResetPickerKeys, ImportSettings, ExportSettings, CopyDiagnostics, AboutVersion, AboutLicence, OpenSourceLicences, AboutLinks, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, UpdateChannel, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, SearchLibrary, Accent, InterfaceLanguage, BibliographyFormat, PinnedStyles, CustomStyles, Projects, RecentCitations, LearnSearch, ClearHistory, ClearSearchHistory, ScreenAccess, PauseAi, InstallCli, ConnectionWord, ConnectionLibreOffice, ConnectionEditors, ConnectionAi, ConnectionOnline, ConnectionDoi, ConnectionRetractions, ConnectionLinks, OnlineServices, UnpaywallEmail, PreviewPanel, SmallSurprises, MonochromeMenuBar, ShowTips, ShowCopyReceipt, ShowCopiedText, SettingsFile, ResetSettings, OpenPicker, WordPane, TryPractice, EditorEndpoint, ShowShortcutCard, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
 
 internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
 {
@@ -4569,6 +4569,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         "ai-apps" => SettingsRowId.AiApps,
         "updates" => SettingsRowId.Updates,
         "automatic-updates" => SettingsRowId.AutomaticUpdates,
+        "update-channel" => SettingsRowId.UpdateChannel,
         "appearance" => SettingsRowId.Appearance,
         "density" => SettingsRowId.Density,
         "text-size" => SettingsRowId.TextSize,
@@ -4682,6 +4683,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         SettingsRowId.AiApps => "ai-apps",
         SettingsRowId.Updates => "updates",
         SettingsRowId.AutomaticUpdates => "automatic-updates",
+        SettingsRowId.UpdateChannel => "update-channel",
         SettingsRowId.Appearance => "appearance",
         SettingsRowId.Density => "density",
         SettingsRowId.TextSize => "text-size",

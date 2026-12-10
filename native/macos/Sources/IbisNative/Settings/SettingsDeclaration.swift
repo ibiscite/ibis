@@ -269,6 +269,7 @@ enum SettingsNative: String, Hashable, Sendable {
     case loginItem = "login-item"
     case updates = "updates"
     case automaticUpdates = "automatic-updates"
+    case updateChannel = "update-channel"
     case wordPane = "word-pane"
 }
 struct SettingsOption: Hashable, Sendable {
@@ -562,6 +563,26 @@ enum SettingsDeclaration {
                             label: "settings-updates-automatic",
                             searchWords: ["settings-updates-words"],
                             settingsKey: "update_checks",
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .native(key: .updateChannel),
+                            capability: .updates,
+                            control: .choice(
+                                default: "stable",
+                                options: [
+                                    SettingsOption(id: "stable", label: "settings-updates-channel-stable"),
+                                    SettingsOption(id: "nightly", label: "settings-updates-channel-nightly")
+                                ],
+                                style: .segmented
+                            ),
+                            enabledWhen: nil,
+                            help: "settings-updates-channel-description",
+                            helpLine: "settings-updates-channel-line",
+                            id: .updateChannel,
+                            label: "settings-updates-channel",
+                            searchWords: ["settings-updates-words"],
+                            settingsKey: nil,
                             target: nil
                         )
                     ],
@@ -1920,6 +1941,7 @@ enum SettingsDeclaration {
     static let monochromeMenuBar = pages[0].groups[1].rows[5]
     static let updates = pages[0].groups[2].rows[0]
     static let automaticUpdates = pages[0].groups[2].rows[1]
+    static let updateChannel = pages[0].groups[2].rows[2]
     static let screenAccess = pages[0].groups[3].rows[0]
     static let recentCitations = pages[0].groups[3].rows[1]
     static let clearHistory = pages[0].groups[3].rows[2]
@@ -2981,6 +3003,11 @@ enum SettingsDeclaration {
         "settings-updates-automatic-description": .settingsUpdatesAutomaticDescription,
         "settings-updates-automatic-line": .settingsUpdatesAutomaticLine,
         "settings-updates-available": .settingsUpdatesAvailable,
+        "settings-updates-channel": .settingsUpdatesChannel,
+        "settings-updates-channel-description": .settingsUpdatesChannelDescription,
+        "settings-updates-channel-line": .settingsUpdatesChannelLine,
+        "settings-updates-channel-nightly": .settingsUpdatesChannelNightly,
+        "settings-updates-channel-stable": .settingsUpdatesChannelStable,
         "settings-updates-check": .settingsUpdatesCheck,
         "settings-updates-check-description": .settingsUpdatesCheckDescription,
         "settings-updates-check-now": .settingsUpdatesCheckNow,

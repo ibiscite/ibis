@@ -95,6 +95,7 @@ pub enum SettingsRowId {
     AiApps,
     Updates,
     AutomaticUpdates,
+    UpdateChannel,
     Appearance,
     Density,
     TextSize,

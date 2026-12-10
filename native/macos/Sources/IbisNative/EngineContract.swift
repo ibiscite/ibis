@@ -4432,6 +4432,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case aiApps = "ai-apps"
     case updates = "updates"
     case automaticUpdates = "automatic-updates"
+    case updateChannel = "update-channel"
     case appearance = "appearance"
     case density = "density"
     case textSize = "text-size"
