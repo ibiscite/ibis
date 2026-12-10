@@ -1,97 +1,150 @@
 # Ibis for Obsidian
 
-Cite from Zotero, BibTeX, CSL-JSON or RIS while you write in Obsidian, and see
-each citation and the reference list in the style you choose. The plugin works
-with [Ibis](https://ibiscite.org), a free and open-source reference app, which
-must be installed on the same computer. It runs on Obsidian for Mac, Windows
-and Linux. On a phone or tablet, notes show their citations and reference
-lists as a computer with Ibis last read them.
+**Cite as you write.** Search your Zotero or BibTeX library from any note,
+see every citation in the style you choose, and keep a reference list that
+updates itself. For students, researchers, writers and anyone who cites
+sources, with no coding and no terminal.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ibiscite/obsidian-ibis/main/media/hero-dark.png">
   <img alt="A note citing Turing, Shannon, LeCun and Vaswani in APA, with the reference list in the side panel and a hover card for Attention Is All You Need" src="https://raw.githubusercontent.com/ibiscite/obsidian-ibis/main/media/hero-light.png">
 </picture>
 
-**Ibis: Insert citation** searches your references with the `ibis` command
-and inserts the citation at the cursor, in the format Ibis uses for Obsidian:
-Pandoc keys such as `[@vale2024lanterns]` unless you chose another in Ibis.
-Assign the command a hotkey in Obsidian's settings.
+Works with [Ibis](https://ibiscite.org), a free and open-source reference app
+that runs on the same computer. See [What you need](#what-you-need).
 
-- **Enter** inserts the reference you chose, with any already chosen.
-- **Shift+Enter** adds it and clears the search for the next one; Enter then
-  cites them all together, in order: `[@vale2024lanterns; @fen2023clouds]`.
-  **Backspace** in an empty search takes back the last one.
-- **Cmd+Enter** (Ctrl+Enter on Windows and Linux) puts the author in the
-  sentence: `@vale2024lanterns`.
-- **Alt+Enter** inserts a link to the reference's note, `[[vale2024lanterns]]`.
-- A page or a signal typed with the search goes into the citation:
-  `see vale lanterns p 12` inserts `[see @vale2024lanterns, p. 12]`. A `-`
-  before the search leaves out the author: `[-@vale2024lanterns]`.
-- The references chosen wait above the search. Click one to change its page,
-  chapter or other place, the words before and after it, or how the author
-  shows; its × removes it. The line below them is the citation as it will be
-  written.
-- An empty search lists the references you cited lately.
-- A DOI, arXiv ID or ISBN that no library has gets one row, **Look up …
-  online**. Ibis looks it up, shows the entry it would add, and on **Apply**
-  adds it to the first `.bib` file under Library files, or else to Zotero. The
-  picker then shows the new reference, ready to cite. This needs Online actions
-  turned on in Ibis › Settings › Permissions.
+## Highlights
 
-If a reference changes in the library before you insert it, Ibis leaves the
-note alone and asks you to search again.
+### Cite in seconds
 
-**Typing `@`** in a note lists matching references as you type, as Zettlr
-does: `[see @vale` then Enter writes `[see @vale2024lanterns`. An `@` alone
-offers the works this note cites, then those you cite most, recent ones
-first. If another plugin, such as
-Natural Language Dates, also answers `@`, set the trigger to `[@` (only inside
-square brackets) or `@@` (Enter writes a single `@`).
+Type `@` or press your hotkey, type a few letters of an author or title, and
+press Enter. Add a page, cite several works at once, or put the author in the
+sentence.
 
 ![Typing @deep lists LeCun, Silver and Krizhevsky; Enter cites LeCun, a page is added, and the citation shows as (LeCun et al., 2015, p. 436)](https://raw.githubusercontent.com/ibiscite/obsidian-ibis/main/media/picker.gif)
 
-**Ibis: Edit citation at cursor** opens the picker on the citation the cursor
-is in, with each reference, page, signal, words after and author form already
-set. Add one, take one back or change one, and Enter writes the new citation
-in its place. The command is offered only with the cursor in a citation, and
-right-clicking a citation offers it too. It needs an `ibis` command newer
-than 0.3.13; an older one says to update Ibis.
+### Any style, live
 
-Hold the pointer over a citation key such as `@vale2024lanterns`, or over a
-citation shown in its style, to see each reference it names, or that no
-library has it. The status bar counts what the note cites, `3 cited · 1
-missing`; click it, or run **Ibis: Show references in this note**, for a side
-panel listing each reference once, with the lines citing it. Keys no library
-has come first, and a line number takes you there. The panel follows the
-note you are writing, and its buttons copy the list or insert it. A note's
-properties, such as a reference note's `doi`, are not counted as citations.
-
-With nothing typed, the picker offers the works this note already cites,
-then those you cite most.
-
-In Live Preview and reading view, each citation shows as the citation style
-prints it in this note: `(Vale, 2024a, p. 12)`, `[3]`, or a note's number in a
-footnote style. Numbers, year letters and later short forms come from the
-whole note, as a finished document would have them, and the panel's list
-agrees. The source shows when the cursor enters a citation, and on hover. A
-citation whose reference is in no library is underlined in red. One the style
-cannot write, such as a record whose author list ends in "and others", keeps
-its source, underlined in amber, and its tooltip says why. A note's own
-`csl` and `lang` properties, as Pandoc reads them (`csl: ieee.csl`,
-`lang: en-GB`), choose its style and language. **Ibis: Choose citation style
-for this note**, or the palette button in the panel, searches every style Ibis
-carries, by name, field or journal, and writes the note's `csl` property. The
-Browse all button beside **Citation style** in settings does the same for the
-default style. This needs an `ibis` command newer than 0.3.13; with an older
-one, citations show as written.
+Over 10,000 citation styles, such as APA, Chicago, IEEE and Nature, in 63
+languages. Switch a note's style and every citation and the reference list
+follow at once.
 
 ![The note's csl property changes from Chicago to IEEE to Nature to APA, and the citations, a callout and the reference list follow](https://raw.githubusercontent.com/ibiscite/obsidian-ibis/main/media/styles.gif)
 
-**A live reference list.** A code block named `ibis-bibliography` shows the
-note's reference list in its style and writes it again whenever the note
-changes. **Ibis: Insert live reference list** adds one. Lines inside it can
-name a style and a language for the list alone, and list several notes, such
-as a book's chapters, to number and list them as one manuscript:
+### Your references as notes
+
+One note per reference, with typed properties ready for Bases, and a list of
+every note that cites it.
+
+![The references base: eight reference notes with key, title, authors, year, type and venue, newest first](https://raw.githubusercontent.com/ibiscite/obsidian-ibis/main/media/base.png)
+
+## Everything it does
+
+| Feature | What it does |
+| --- | --- |
+| **Cite** | Search by author, title, year, key or DOI. One work or several, with a page, chapter or "see". |
+| **See** | Citations show as your style prints them, `(Vale, 2024, p. 12)` or `[3]`, in Live Preview and reading view. Hover for the full reference. |
+| **Edit** | Right-click a citation to change its works, pages or wording. |
+| **Style** | Over 10,000 styles in 63 languages, per note or for the whole vault. |
+| **List** | A reference list that rewrites itself as you write, even across chapter notes. |
+| **Check** | The status bar counts what a note cites. A side panel lists each reference and flags any your library lacks, in red. |
+| **Share** | Copy a note with finished citations and references, ready for email, Google Docs or Word. |
+| **Quote** | Quote a passage from a reference's PDF, with its printed page. |
+| **Notes** | A note per reference, with typed properties for Bases. |
+| **Add** | Paste a DOI, arXiv ID or ISBN your library lacks, and Ibis looks it up and adds it. |
+| **Phone** | Citations and reference lists show on phones and tablets too. |
+| **Scripts** | Templater, QuickAdd and Dataview can search and cite through a small API. |
+
+## What you need
+
+| Your computer | Install | What works |
+| --- | --- | --- |
+| Mac with Apple silicon | [Ibis](https://ibiscite.org/get/) 0.4.0 or later | Everything |
+| Intel Mac, Windows, Linux | [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) for now. New versions are coming soon. | Searching, inserting, hover cards and reference notes. The rest needs 0.4.0. |
+| iPhone, iPad, Android | Nothing more | Reading: citations and lists as a computer last showed them |
+
+Obsidian 1.8.7 or later. Your references can be in Zotero (with or without
+Better BibTeX), or in a BibTeX, BibLaTeX, CSL-JSON or RIS file.
+
+## What it does not do
+
+- **It does not manage your library.** References stay in Zotero or your
+  file. Ibis reads them, and adds a looked-up reference only when you say so.
+- **It does not search or insert on phones and tablets.** There it shows
+  what a computer with Ibis last read.
+- **It does not export Word or PDF.** Copy the note with formatted citations,
+  or use Pandoc with the
+  [Ibis filter](https://github.com/ibiscite/ibis/blob/main/plugins/pandoc/README.md).
+- **It does not work alone.** It needs the Ibis app on the same computer.
+- **No account, cloud, ads or tracking.** Nothing leaves your computer unless
+  you look a reference up online.
+
+## Get started
+
+1. Install [Ibis](https://ibiscite.org/get/).
+2. In Obsidian, open Settings › Community plugins, search for **Ibis**,
+   install it and turn it on.
+3. Type `@` in a note, or give **Ibis: Insert citation** a hotkey.
+
+Ibis finds your Zotero library and the libraries chosen in the Ibis app by
+itself. To use a file instead, name it under **Library files** in the
+plugin's settings.
+
+The plugin also comes with Ibis: `ibis obsidian setup --vault ~/Notes`
+installs it in a vault and turns it on, and `ibis obsidian status`, `update`
+and `remove --vault FOLDER` check, update and take it out. Ibis looks inside
+no vault you did not set up. Or copy `main.js`, `manifest.json` and
+`styles.css` into `.obsidian/plugins/ibis/` and turn on **Ibis** under
+Settings › Community plugins.
+
+## Guide
+
+### Insert a citation
+
+**Ibis: Insert citation** opens a search and inserts Pandoc citations such as
+`[@vale2024lanterns]`, unless you chose another format in Ibis.
+
+| Key | Does |
+| --- | --- |
+| Enter | Insert the reference, with any already chosen |
+| Shift+Enter | Add it and search for the next one: `[@vale2024lanterns; @fen2023clouds]` |
+| Cmd+Enter (Ctrl+Enter) | Author in the sentence: `@vale2024lanterns` |
+| Alt+Enter | Link to the reference's note: `[[vale2024lanterns]]` |
+| Backspace in an empty search | Take back the last one chosen |
+
+- Type a page or a signal with the search: `see vale lanterns p 12` inserts
+  `[see @vale2024lanterns, p. 12]`. A `-` first leaves out the author.
+- Click a chosen reference above the search to change its page, chapter, the
+  words around it, or how the author shows.
+- An empty search lists the works this note cites, then those you cite most.
+- A DOI, arXiv ID or ISBN no library has gets a **Look up … online** row. Ibis
+  shows the entry and, on **Apply**, adds it to your first `.bib` file or
+  Zotero. This needs Online actions on in Ibis › Settings › Permissions.
+
+**Type `@`** to get suggestions as you write, as in Zettlr. If another plugin
+also answers `@`, set the trigger to `[@` or `@@`.
+
+**Ibis: Edit citation at cursor**, or right-click a citation, opens it in the
+search with everything already set, and Enter writes the new one in its
+place.
+
+### See citations in style
+
+Each citation shows as the style prints it in this note, with numbers, year
+letters and short forms counted across the whole note. The source shows when
+the cursor enters it. Red means no library has the reference. Amber means
+the style cannot write it, and its tooltip says why.
+
+**Ibis: Choose citation style for this note**, or the palette button in the
+panel, searches every style by name, field or journal and writes the note's
+`csl` property. A `lang` property, such as `lang: en-GB`, sets the language.
+Both work the way Pandoc reads them.
+
+### Reference lists
+
+**Ibis: Insert live reference list** adds a block that rewrites the list
+whenever the note changes. It can name its own style and language, and list
+several notes, such as a book's chapters, as one manuscript:
 
 ````markdown
 ```ibis-bibliography
@@ -101,121 +154,75 @@ from: [[Chapter 1]], [[Chapter 2]]
 ```
 ````
 
-Keys no library has, and notes that are not found, are named under the list.
-**Ibis: Insert reference list** writes the list as plain text instead, which
-stays as it is.
+**Ibis: Insert reference list** writes plain text that stays as it is.
 
-**Ibis: Copy note with formatted citations**, or the panel's copy-note
-button, copies the note as a finished document reads it: each citation in the
-note's style, a footnote style's citations as Markdown footnotes, and the
-reference list where its live list stands, or else at the end under
-References. Front matter is left out. It goes on the clipboard as Markdown and
-as rich text, so it pastes into an email, Google Docs or Word with its
-italics.
+### Check a note
 
-**Ibis: Quote from a reference's PDF** quotes the reference under the cursor,
-or one you search for. Type words from its PDF, and each passage that holds
-them is listed with the page it is printed on. Enter writes the words as the
-PDF has them, in quotation marks, with the citation and that page:
-`“Each tide rewrote the edge of the harbour” [@lee2026tidal, p. 42]`. A PDF
-that does not say which printed page a passage is on gets a citation with no
-page, and a notice asks you to add it. It reads the PDF files your library
-links to, on this computer, with nothing sent anywhere.
+The status bar shows `3 cited · 1 missing`. Click it, or run **Ibis: Show
+references in this note**, for a panel listing each reference once with the
+lines that cite it, missing ones first. Its buttons copy or insert the list,
+choose the style, and copy the note.
 
-**Ibis: Open reference note** opens one note for each reference, named by its
-citation key: the key under the cursor, or one you search for, in the folder you choose (`References` unless you change it).
-The first time, Ibis makes it from your template or its own: title, authors,
-year, type, journal or publisher, DOI, the day it was added, and the abstract.
-It never changes a note that is already there. The panel's **note** link opens
-the same note.
+### Share a finished note
 
-The properties are typed, so [Bases](https://help.obsidian.md/bases) can sort
-and filter them: authors are a list, the year a number and the day added a
-date. **Ibis: Open references base** makes a base in the same folder that
-lists your reference notes, newest first, with a second view grouped by type.
-Change it as you like; Ibis makes it only once.
+**Ibis: Copy note with formatted citations** copies the note as a reader
+would see it: citations in style, footnotes for footnote styles, and the
+reference list at its block or at the end. It pastes with italics into email,
+Google Docs or Word, and as Markdown into plain text.
 
-![The references base: eight reference notes with key, title, authors, year, type and venue, newest first](https://raw.githubusercontent.com/ibiscite/obsidian-ibis/main/media/base.png)
+### Quote from a PDF
 
-With a reference note open, the panel also lists the notes that cite it, as
-Backlinks lists the notes that link to one. Any note whose `citekey` property
-names a key gets this list.
+**Ibis: Quote from a reference's PDF** lists each passage that holds the words
+you type, with its printed page, and writes
+`“Each tide rewrote the edge of the harbour” [@lee2026tidal, p. 42]`. It reads
+the PDFs your library links to, on this computer only.
+
+### Reference notes and Bases
+
+**Ibis: Open reference note** opens a note named by the citation key, in
+`References` or a folder you choose, made from your template or Ibis's own:
+title, authors, year, type, venue, DOI, date added and abstract. It never
+changes a note that already exists. **Ibis: Open references base** makes a
+[Base](https://help.obsidian.md/bases) of them, newest first. With a reference
+note open, the panel lists the notes that cite it.
 
 ![The reference note for LeCun, Bengio and Hinton (2015), with its typed properties, cited in two notes](https://raw.githubusercontent.com/ibiscite/obsidian-ibis/main/media/citedin.png)
 
-It needs Obsidian 1.8.7 or later on a desktop and an `ibis` command that
-supports `cite --request --for-app` ([install](https://github.com/ibiscite/ibis/blob/main/docs/cli.md#install)).
+### Phones and tablets
 
-**On a phone or tablet** there is no `ibis` to run, so the plugin only shows.
-Each note a computer with Ibis has read keeps its citations, as its style
-prints them, in the plugin's `data.json`, for the latest 200 notes. Once
-the vault syncs, with Obsidian Sync's plugin settings, iCloud or git, the
-phone shows those citations and the live reference list. Citations are found
-again by what they were written as, so edits on the phone keep them. One
-written on the phone shows as written until a computer reads the note.
-Searching, inserting and the panel need a computer.
-
-## Install
-
-Install [Ibis](https://ibiscite.org) first. Then, in Obsidian, open
-Settings › Community plugins, search for **Ibis**, install it and turn it on.
-
-The plugin also comes with Ibis. To install that copy in a vault and turn it on:
-
-```sh
-ibis obsidian setup --vault ~/Notes
-```
-
-`ibis obsidian status` lists the vaults Obsidian knows and, for those you set
-up, whether the plugin is up to date and on. `ibis obsidian update` brings
-those copies up to date after Ibis updates, and `ibis obsidian remove --vault
-FOLDER` takes it out again, keeping its settings. Ibis records the vaults you
-set up in its own settings folder and looks inside no other vault, so a vault
-in Documents or iCloud Drive you did not choose never asks for access. Reopen the vault after setup. If
-Obsidian is in restricted mode, it asks you to turn on community plugins.
-
-You can also copy `main.js`, `manifest.json` and `styles.css` into
-`.obsidian/plugins/ibis/` in your vault, then turn on **Ibis** under
-Settings › Community plugins.
+A computer with Ibis keeps each note's styled citations in the plugin's
+`data.json`, for the latest 200 notes. Once the vault syncs (Obsidian Sync with
+plugin settings, iCloud or git), the phone shows them and the live list, even
+after edits on the phone. A citation written on the phone shows as written
+until a computer reads the note.
 
 ## Settings
 
-- **Library files:** a `.bib`, CSL-JSON or RIS file per line, as a full path,
-  from `~/`, or in the vault (`References/library.bib`). Empty means the
-  libraries chosen in the Ibis app. A file that is not there is left out, and
-  a notice names it.
+- **Library files:** a `.bib`, CSL-JSON or RIS file per line: a full path,
+  from `~/`, or in the vault. Empty uses the libraries chosen in the Ibis app.
+  A missing file is left out with a notice.
 - **Zotero:** also search the local Zotero library, open or closed.
-- **Suggest references as you type:** the trigger, `@`, `[@` or `@@`, and a
-  switch to turn suggestions off.
-- **Citation style:** the style citations show in, and the panel's list.
-  **Show citations in the style** turns that off.
-- **Reference notes › Folder** and **Template:** where reference
-  notes go, and a note in the vault to start them from. The template may use
-  `{{citekey}}`, `{{title}}`, `{{authors}}`, `{{year}}`, `{{venue}}`,
-  `{{container}}`, `{{publisher}}`, `{{doi}}`, `{{url}}`, `{{abstract}}`,
-  `{{type}}` and `{{date}}`. In its front matter each value is written as a
-  typed YAML value, so write `title: {{title}}`. **References base** opens
-  the base of reference notes.
-- **ibis command:** the command's full path. Empty uses the Ibis app's own
-  on a Mac, then finds it on PATH or where Ibis (`~/.local/bin`, or the
-  Windows app's command alias) and Homebrew put it, since Obsidian opened from
-  the Dock or Start menu does not see a terminal's PATH. Obsidian from
-  Flathub reaches the computer's `ibis` through `flatpak-spawn` once it may
-  talk to `org.freedesktop.Flatpak` (in Flatseal, or with `flatpak override`).
+- **Suggest references as you type:** the trigger (`@`, `[@` or `@@`), or off.
+- **Citation style:** the vault's default style, with **Browse all**. **Show
+  citations in the style** turns styled display off.
+- **Reference notes:** folder and template. A template may use `{{citekey}}`,
+  `{{title}}`, `{{authors}}`, `{{year}}`, `{{venue}}`, `{{container}}`,
+  `{{publisher}}`, `{{doi}}`, `{{url}}`, `{{abstract}}`, `{{type}}` and
+  `{{date}}`, written as `title: {{title}}` in front matter.
+- **ibis command:** a full path, if Ibis is not found. By default the plugin
+  looks in the Mac app, on PATH, in `~/.local/bin`, the Windows app's command
+  alias, and Homebrew. Obsidian from Flathub reaches it through
+  `flatpak-spawn` once allowed to talk to `org.freedesktop.Flatpak` (in
+  Flatseal or with `flatpak override`).
 
-The command's path and the references you cite most stay on each computer, so
-syncing a vault through Obsidian Sync, iCloud or git does not carry one
-computer's path to another. Every other setting is in the vault's
-`data.json` and syncs with it, with the citations kept for phones and
-tablets.
+The command path and your most-cited references stay on each computer. Other
+settings sync with the vault.
 
-To turn the inserted keys into a document, export with Pandoc and the
-[Ibis filter](https://github.com/ibiscite/ibis/blob/main/plugins/pandoc/README.md), for example through the Pandoc plugin for
-Obsidian.
+With an Ibis older than the plugin needs, a feature says to update Ibis.
 
 ## For other plugins and scripts
 
-Templater, QuickAdd, Dataview and your own scripts can ask Ibis through
+Templater, QuickAdd, Dataview and your scripts can use
 `app.plugins.plugins.ibis.api.v1`:
 
 | Call | Answers |
@@ -228,37 +235,26 @@ Templater, QuickAdd, Dataview and your own scripts can ask Ibis through
 | `finished(text, path)` | The text as a finished document reads it, as **Copy note with formatted citations** copies it |
 
 A reference from `search` can carry a page: `cite({ ...found, locator: { term:
-"page", value: "12" } })`. In a Templater template,
-`<% await app.plugins.plugins.ibis.api.v1.pick() %>` inserts a citation where
-the template runs.
+"page", value: "12" } })`. In Templater,
+`<% await app.plugins.plugins.ibis.api.v1.pick() %>` inserts a citation.
 
-## What it runs and reads
+## Privacy and what it runs
 
-- **A program outside Obsidian.** The plugin needs the `ibis` command, which
-  comes with the Ibis app, and runs it.
-- **Files outside the vault.** Through `ibis`, it searches the library files
-  you name and your local Zotero library, to find what you cite, and reads a
-  reference's PDF when you quote from it. A reference
-  you look up and apply is written to the first `.bib` file you name, or to
-  Zotero. The plugin itself reads and writes none of them, and does not use Node's `fs`: Ibis opens each library file you name, and one that is not there is left out with a notice, so it does not stop the rest.
-- **Network, only when you look a reference up.** Choosing **Look up … online**
-  asks Ibis to resolve that one identifier with the services Ibis lists under
-  Settings › Online: Crossref and DataCite for a DOI, arXiv for an arXiv ID,
-  Open Library for an ISBN. Ibis sends nothing while Online actions is off,
-  which is its default. The plugin itself makes no network requests.
-- **The clipboard, only when you ask.** The panel's **Copy** button puts the
-  reference list on the clipboard, and **Copy note with formatted citations**
-  the whole note. The plugin never reads the clipboard.
+- **A program outside Obsidian.** The plugin runs the `ibis` command, which
+  comes with the Ibis app. While on, it keeps one `ibis serve --stdio`
+  running so results follow your typing, and stops it when Obsidian closes.
+- **Files outside the vault.** Through Ibis, it reads the library files you
+  name, your local Zotero library, and a reference's PDF when you quote it.
+  The plugin itself does not use Node's `fs`. In the vault it writes only
+  reference notes and the base you open.
+- **Network, only when you look a reference up.** Ibis asks Crossref or
+  DataCite (DOI), arXiv or Open Library (ISBN), and only with Online actions
+  on, which is off by default. The plugin itself opens no connection.
+- **The clipboard, only when you ask** to copy a list or a note. It never
+  reads the clipboard.
 - **No account, payment, ads or telemetry.**
 
-The plugin is plain JavaScript with no build step and no dependencies. While
-it is on, it keeps one `ibis serve --stdio` running so results follow your
-typing, and stops it when Obsidian closes or the plugin is turned off. It
-answers searches, hover cards and the panel, which it reads from the note's
-text in the editor. It starts `ibis cite` to insert, and `ibis search` only to
-explain a search that failed. It reads no library file itself, writes only
-the reference notes and the base you open, and opens no network connection.
-
-The plugin sends each chosen item's ID, full `expected_cite` fingerprint, and
-any page and signal in the JSON for `ibis cite --request --for-app ID`. Omit
-`output` from that request so Ibis supplies the app's format.
+The plugin is plain JavaScript with no build step and no dependencies. It
+sends `ibis cite --request --for-app` each chosen item's ID, its
+`expected_cite` fingerprint, and any page and signal, and leaves out `output`
+so Ibis supplies the app's format.
