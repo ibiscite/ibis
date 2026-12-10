@@ -1933,6 +1933,7 @@ impl<'a> Connection<'a> {
                             pdfs: false,
                             reference_files: true,
                             folder: false,
+                            numbered: false,
                             sources: false,
                             destination: Some(PathBuf::from(file)),
                             dialect: None,

@@ -9682,6 +9682,38 @@
               "LOCALE"
             ]
           },
+          "numbered": {
+            "action": "SetTrue",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 0,
+              "min": 0
+            },
+            "conflicts": [],
+            "default": [
+              "false"
+            ],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Number the reading list and start each attached file's name with its number",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "numbered",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--numbered",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": []
+          },
           "pdfs": {
             "action": "SetTrue",
             "allowHyphenValues": false,
@@ -9697,13 +9729,15 @@
             "delimiter": null,
             "exclusive": false,
             "global": false,
-            "help": "Add PDFs from the library folder or Zotero storage. Attached PDFs are copied as they are, including anything inside them.",
+            "help": "Add attached files, PDFs and any other type, from the library folder or Zotero's folders. They are copied as they are, including anything inside them.",
             "hidden": false,
             "ignoreCase": false,
             "index": null,
             "last": false,
             "long": "pdfs",
-            "longAliases": [],
+            "longAliases": [
+              "attachments"
+            ],
             "possibleValues": {},
             "requireEquals": false,
             "required": false,
@@ -9908,7 +9942,7 @@
           }
         },
         "argumentsRequiredElseHelp": false,
-        "description": "Make a pack of references to send: a reading list, BibTeX, RIS, CSV and optional PDFs",
+        "description": "Make a pack of references to send: a reading list, BibTeX, RIS, CSV and optional attached files",
         "groups": {},
         "hidden": false,
         "longFlag": null,
