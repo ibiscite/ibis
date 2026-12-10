@@ -9,6 +9,7 @@ mod review;
 mod software;
 pub(crate) mod status;
 mod web;
+pub(crate) mod zenodo;
 
 use crate::request::RecordsRequest;
 use crate::{Cancellation, DispatchResult, Engine};

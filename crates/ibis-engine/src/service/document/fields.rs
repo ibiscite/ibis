@@ -25,6 +25,7 @@ use ibis_core::contract::{
     CitationError, CitationForm, CitationItem, DisplayRun, EngineError, ErrorCode, Fingerprint, LibraryId,
     LibraryObject, Locator, LocatorTerm, Script, TextRun,
 };
+use ibis_csl::DocumentOptions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -211,11 +212,12 @@ enum Read {
     Bibliography { json: Value, suffix: String },
 }
 
-/// Zotero's document preferences: the XML as stored, with its style read.
+/// The document's preferences as stored and the values needed for rendering.
 struct Prefs {
     xml: String,
     style: String,
     locale: Option<String>,
+    options: DocumentOptions,
 }
 
 impl Engine {
@@ -254,7 +256,7 @@ fn refresh(
         _ => return Ok(Err(FieldsRefusal::NoStyle)),
     };
     let resolved = match ibis_csl::ResolvedOutput::new(&prefs.style, prefs.locale.as_deref()) {
-        Ok(resolved) => resolved,
+        Ok(resolved) => resolved.with_document_options(prefs.options),
         Err(ibis_csl::FormatError::UnsupportedStyle | ibis_csl::FormatError::InvalidLocale) => {
             return Ok(Err(FieldsRefusal::UnknownStyle(prefs.style)));
         }
@@ -934,7 +936,8 @@ impl Prefs {
                 r#"<data data-version="3" zotero-version="7.0"><session id="{session}"/>"#,
                 r#"<style id="{prefix}{style}" hasBibliography="1" bibliographyStyleHasBeenSet="0"/>"#,
                 r#"<prefs><pref name="fieldType" value="{field_type}"/>{note}"#,
-                r#"<pref name="automaticJournalAbbreviations" value="true"/></prefs></data>"#
+                r#"<pref name="includeURL" value="false"/>"#,
+                r#"<pref name="automaticJournalAbbreviations" value="false"/></prefs></data>"#
             ),
             session = random_id(8),
             prefix = STYLE_PREFIX,
@@ -946,6 +949,7 @@ impl Prefs {
             xml,
             style: style.into(),
             locale: None,
+            options: DocumentOptions::default(),
         }
     }
 
@@ -953,9 +957,10 @@ impl Prefs {
     /// version this reads, 3 or earlier.
     fn read(xml: &str) -> Option<Self> {
         let trimmed = xml.trim();
-        if !trimmed.starts_with("<data ") || !well_formed(trimmed) {
+        if !trimmed.starts_with("<data ") {
             return None;
         }
+        let options = document_options(trimmed)?;
         let data = &trimmed[..trimmed.find('>')?];
         let version: u32 = attribute(data, "data-version")?.parse().ok()?;
         if version > 3 {
@@ -970,6 +975,7 @@ impl Prefs {
             xml: xml.into(),
             style,
             locale,
+            options,
         })
     }
 
@@ -1007,35 +1013,47 @@ impl Prefs {
     }
 }
 
-/// One `<data>` element, its tags all closed in order, with a `<style>` in it.
-fn well_formed(xml: &str) -> bool {
+/// Validate one `<data>` element with a `<style>`, and read its rendering options.
+fn document_options(xml: &str) -> Option<DocumentOptions> {
     use quick_xml::events::Event;
     let mut reader = quick_xml::Reader::from_str(xml);
     reader.config_mut().check_end_names = true;
     let (mut depth, mut roots, mut style) = (0usize, 0usize, false);
+    let mut prefs = false;
+    let mut options = DocumentOptions::default();
     loop {
-        match reader.read_event() {
-            Ok(Event::Start(tag)) => {
+        let event = reader.read_event().ok()?;
+        let opens = matches!(event, Event::Start(_));
+        match event {
+            Event::Start(tag) | Event::Empty(tag) => {
                 if depth == 0 {
                     roots += 1;
-                    if tag.name().as_ref() != "data" {
-                        return false;
+                    if !opens || tag.name().as_ref() != "data" {
+                        return None;
                     }
                 }
-                style |= depth == 1 && tag.name().as_ref() == "style";
-                depth += 1;
-            }
-            Ok(Event::Empty(tag)) => {
-                if depth == 0 {
-                    return false;
+                if depth == 1 {
+                    style |= tag.name().as_ref() == "style";
+                    prefs = opens && tag.name().as_ref() == "prefs";
+                } else if depth == 2 && prefs && tag.name().as_ref() == "pref" {
+                    let enabled = tag
+                        .try_get_attribute("value")
+                        .ok()?
+                        .is_some_and(|attr| matches!(attr.value.as_ref(), "true" | "1"));
+                    if let Some(name) = tag.try_get_attribute("name").ok()? {
+                        match name.value.as_ref() {
+                            "includeURL" => options.include_url = enabled,
+                            "automaticJournalAbbreviations" => options.journal_abbreviations = enabled,
+                            _ => {}
+                        }
+                    }
                 }
-                style |= depth == 1 && tag.name().as_ref() == "style";
+                depth += usize::from(opens);
             }
-            Ok(Event::End(_)) => depth -= 1,
-            Ok(Event::Text(text)) if depth == 0 && !text.as_ref().trim().is_empty() => return false,
-            Ok(Event::Eof) => return depth == 0 && roots == 1 && style,
-            Ok(_) => {}
-            Err(_) => return false,
+            Event::End(_) => depth = depth.checked_sub(1)?,
+            Event::Text(text) if depth == 0 && !text.as_ref().trim().is_empty() => return None,
+            Event::Eof => return (depth == 0 && roots == 1 && style).then_some(options),
+            _ => {}
         }
     }
 }

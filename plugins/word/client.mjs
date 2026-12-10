@@ -358,6 +358,10 @@ export async function run(command, values, doc, ibis) {
     const prefs = snapshot.prefs ?? (await ask(ibis, request(app, snapshot, style))).prefs;
     const answer = await ask(ibis, request(app, { ...snapshot, prefs: withLocale(prefs, values.locale) }));
     return store(doc, snapshot, answer);
+  } else if (command === "document-options") {
+    const prefs = snapshot.prefs ?? (await ask(ibis, request(app, snapshot, style))).prefs;
+    const answer = await ask(ibis, request(app, { ...snapshot, prefs: withDocumentOptions(prefs, values) }));
+    return store(doc, snapshot, answer);
   } else if (command !== "refresh") {
     throw new Error(`unknown command: ${command}`);
   }
@@ -391,6 +395,44 @@ export function withLocale(prefs, locale) {
   return prefs.replace(/<style\b[^>]*>/, (element) => {
     const bare = element.replace(/\slocale="[^"]*"/, "");
     return locale ? bare.replace(/^<style\b/, `<style locale="${locale}"`) : bare;
+  });
+}
+
+const DOCUMENT_OPTIONS = {
+  includeUrl: "includeURL",
+  journalAbbreviations: "automaticJournalAbbreviations",
+};
+const PREFS_ELEMENT = /(<prefs(?=[\s/>])[^>]*?)(?:\/>|>([\s\S]*?)<\/prefs\s*>)/;
+const PREF_ELEMENTS = /<!--[\s\S]*?-->|<pref(?=\s)[^>]*>(?:\s*<\/pref\s*>)?/g;
+
+function prefAttribute(element, name) {
+  if (element.startsWith("<!--")) return undefined;
+  return element.match(new RegExp(`\\s${name}\\s*=\\s*(["'])(.*?)\\1`))?.[2];
+}
+
+/** The document's rendering options. Older documents can omit either one. */
+export async function documentOptions(doc) {
+  const { prefs } = await doc.read();
+  const body = prefs?.match(PREFS_ELEMENT)?.[2] ?? "";
+  const values = new Map([...body.matchAll(PREF_ELEMENTS)].map(([element]) => [
+    prefAttribute(element, "name"), prefAttribute(element, "value"),
+  ]));
+  return Object.fromEntries(Object.entries(DOCUMENT_OPTIONS).map(([option, name]) => [
+    option, ["true", "1"].includes(values.get(name)),
+  ]));
+}
+
+function withDocumentOptions(prefs, values) {
+  const updates = Object.entries(DOCUMENT_OPTIONS).filter(([option]) => typeof values[option] === "boolean");
+  if (!updates.length) return prefs;
+  if (!PREFS_ELEMENT.test(prefs)) prefs = prefs.replace(/<\/data\s*>\s*$/, "<prefs/></data>");
+  return prefs.replace(PREFS_ELEMENT, (_, start, body = "") => {
+    for (const [option, name] of updates) {
+      const element = `<pref name="${name}" value="${values[option]}"/>`;
+      body = body.replace(PREF_ELEMENTS, (pref) => prefAttribute(pref, "name") === name ? "" : pref);
+      body += element;
+    }
+    return `${start}>${body}</prefs>`;
   });
 }
 

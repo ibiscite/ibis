@@ -217,6 +217,9 @@ pub enum ErrorReason {
     AdditionDuplicate,
     AdditionChanged,
     ZoteroAddAuthorization,
+    /// The upload service refused the sign-in token: it is wrong, expired or
+    /// lacks the scope the upload needs.
+    UploadSignIn,
     /// No library was named, and the Ibis app here has none chosen.
     NoLibraryChosen,
     /// Zotero is running but does not let other applications read it.

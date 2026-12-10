@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { citations, citedRecords, citeClues, documentLanguage, documentStyle, findClues, run, unlink } from "./client.mjs";
+import { citations, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, unlink } from "./client.mjs";
 import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 
@@ -1103,6 +1103,7 @@ export function mountPane(page, office, word, host, platform) {
     showCited(listed);
     await readStyle();
     await readLanguage();
+    await readDocumentOptions();
     unlinkButton.hidden = !canUnlink || !listed.length;
     closeEditor?.();
     const rows = listed.map((citation, index) => {
@@ -1176,6 +1177,34 @@ export function mountPane(page, office, word, host, platform) {
       report(result);
     });
   });
+
+  const optionControls = page.querySelectorAll("[data-document-option]");
+  let shownOptions = {};
+  async function readDocumentOptions() {
+    shownOptions = await withWord(documentOptions);
+    for (const checkbox of optionControls) checkbox.checked = shownOptions[checkbox.dataset.documentOption];
+  }
+  for (const checkbox of optionControls) {
+    const option = checkbox.dataset.documentOption;
+    checkbox.addEventListener("change", () => {
+      const checked = checkbox.checked;
+      const saved = shownOptions[option] ?? false;
+      if (checked === saved) return;
+      if (busy) {
+        checkbox.checked = saved;
+        return;
+      }
+      void perform(checkbox, async () => {
+        try {
+          const result = await withWord((doc) => run("document-options", { style: newStyle(), [option]: checked }, doc, fields));
+          await listCitations();
+          report(result);
+        } finally {
+          checkbox.checked = shownOptions[option] ?? saved;
+        }
+      });
+    });
+  }
 
   // Field.unlink needs WordApiDesktop 1.4; older Word shows no Unlink.
   const canUnlink = office.context.requirements.isSetSupported("WordApiDesktop", "1.4");

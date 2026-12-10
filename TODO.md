@@ -53,3 +53,10 @@ Zotero integrations, not started.
 - [ ] Zotero: make a Zotero collection from a manuscript's citations with Zotero 10's write API, additive only, with a before and after diff and Undo.
 - [ ] Zotero: a Wikipedia `{{cite Q}}` citation from a Wikidata QID in a reference's Extra field.
 - [ ] Zotero 10, on a real library: closed reads with the separate full-text database, the PDF chosen when an item has several, EPUB and snapshot open links, base-folder links while Zotero is closed, and recently read ranking after opening a PDF.
+
+Mac work left from the December 2026 test pass.
+
+- [ ] Shortcuts: on ad-hoc builds only Open Ibis Picker runs, because it lives in the picker extension; the actions hosted in the app and their lists come back once builds are Developer ID signed. Moving them into the extension is the other route.
+- [ ] Word parity, remaining: caret editing in the picker path, bibliography editor, delayed updates, a Keep or Restore decision for manual edits, refresh against current libraries, note insertion and LibreOffice round trips. Check each in real Word after `ibis word setup`.
+- [ ] Hands-on: Check Library Apply and Undo, Share as Link, Zenodo draft, picker row sharing, attachments outside library folders, the Stable/Nightly switch, Obsidian 0.3.17 in real Obsidian, sleep and wake, and the permission window closing on its own.
+- [ ] A repeatable Mac hands-on suite that runs these checks against the test Zotero profile.
