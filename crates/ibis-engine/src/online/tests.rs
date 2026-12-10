@@ -170,6 +170,11 @@ fn serve(mut socket: TcpStream) -> Request {
             "",
             r#"{"id":"https://openalex.org/W42","title":"Invented open lanterns","type":"article","publication_date":"2026-04-02","primary_location":{"source":{"display_name":"Invented Lights","type":"journal"}},"authorships":[{"author":{"display_name":"Bo Vale"}}]}"#,
         ),
+        "/works" if target.contains("raw_author_name.search") => (
+            "200 OK",
+            "",
+            r#"{"results":[{"id":"https://openalex.org/W43","title":"Invented open lanterns","type":"article","publication_date":"2019-01-02","primary_location":{"source":{"display_name":"Invented Lights","type":"journal"}},"authorships":[{"author":{"display_name":"Rui Fen"}}]}]}"#,
+        ),
         "/works" if target.contains("search=") => (
             "200 OK",
             "",
@@ -1250,4 +1255,29 @@ fn a_proxy_on_this_computer_is_reached_and_left_to_look_up_the_target() {
     let requests = server.requests.lock().unwrap();
     assert_eq!(requests.len(), 1);
     assert!(requests[0].line.contains("lanterns.invalid"), "{}", requests[0].line);
+}
+
+#[test]
+fn a_search_word_the_top_work_leaves_out_is_asked_for_again_as_an_author() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let found = dispatch(
+        &engine,
+        Method::Lookup,
+        json!({"identifier":"Invented open lanterns Fen"}),
+    );
+    assert_eq!(found["record"]["id"], "https://openalex.org/W43");
+    let requests = server.requests.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert!(
+        requests[1].line.contains("raw_author_name.search%3AFen"),
+        "{}",
+        requests[1].line
+    );
+    assert!(
+        requests[1].line.contains("title.search%3AInvented+open+lanterns"),
+        "{}",
+        requests[1].line
+    );
 }

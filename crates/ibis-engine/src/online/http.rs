@@ -157,11 +157,14 @@ impl Http {
         });
         #[cfg(test)]
         let url = local.as_ref().unwrap_or(url);
-        self.agent
-            .get(url.as_str())
-            .header("Accept", accept)
-            .call()
-            .map_err(unreached)
+        let request = self.agent.get(url.as_str()).header("Accept", accept);
+        // The Wayback Machine often takes 4-8 seconds to answer the first time.
+        let request = if matches!(url.host_str(), Some("archive.org" | "web.archive.org")) {
+            request.config().timeout_global(Some(Duration::from_secs(25))).build()
+        } else {
+            request
+        };
+        request.call().map_err(unreached)
     }
 
     pub(super) fn probe(&self, url: &Url, get: bool, remaining: Duration) -> Result<Response<Body>, EngineError> {

@@ -100,7 +100,57 @@ pub(super) fn openalex(http: &Http, text: &str) -> Result<(Value, Option<String>
         .append_pair("per_page", "1")
         .append_pair("select", OPENALEX_FIELDS);
     let reply = metadata(http, &endpoint, JSON)?;
-    openalex_work(array(&reply["results"]).next().ok_or_else(not_found)?)
+    let top = array(&reply["results"]).next().ok_or_else(not_found)?;
+    // Searched words a work's title and authors leave out are most often an
+    // author's name, which full-text search weighs weakly: "Attention is all
+    // you need Vaswani". Ask again for those words as an author.
+    let missing = unexplained(text, top);
+    if !missing.is_empty() && missing.len() <= 2 {
+        let title: Vec<&str> = words(text).filter(|word| !missing.contains(word)).collect();
+        let mut endpoint = http.endpoint("https://api.openalex.org/works")?;
+        endpoint
+            .query_pairs_mut()
+            .append_pair(
+                "filter",
+                &format!(
+                    "title.search:{},raw_author_name.search:{}",
+                    title.join(" "),
+                    missing.join(" ")
+                ),
+            )
+            .append_pair("sort", "cited_by_count:desc")
+            .append_pair("per_page", "1")
+            .append_pair("select", OPENALEX_FIELDS);
+        if !title.is_empty()
+            && let Ok(reply) = metadata(http, &endpoint, JSON)
+            && let Some(work) = array(&reply["results"]).next()
+        {
+            return openalex_work(work);
+        }
+    }
+    openalex_work(top)
+}
+
+/// A search's words, for matching: letters and digits only, lowercase.
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+}
+
+/// The searched words of three or more letters that neither the work's title
+/// nor its authors' names hold, lowercase compared.
+fn unexplained<'a>(text: &'a str, work: &Value) -> Vec<&'a str> {
+    let mut known = work["title"].as_str().unwrap_or_default().to_lowercase();
+    for author in array(&work["authorships"]) {
+        for name in [&author["raw_author_name"], &author["author"]["display_name"]] {
+            known.push(' ');
+            known.push_str(&name.as_str().unwrap_or_default().to_lowercase());
+        }
+    }
+    let known: Vec<String> = words(&known).map(str::to_owned).collect();
+    words(text)
+        .filter(|word| word.chars().count() >= 3 && !known.contains(&word.to_lowercase()))
+        .collect()
 }
 
 /// An OpenAlex work ID, `W` and digits, alone or as its openalex.org link.
@@ -198,8 +248,33 @@ fn person(name: &str) -> Value {
     if let Some((family, given)) = name.split_once(',') {
         json!({"family":family.trim(), "given":given.trim()})
     } else if let Some((given, family)) = name.rsplit_once(' ') {
+        // A byline that runs an initial into the family name: "Aidan N.Gomez".
+        if let Some((initial, rest)) = family.rsplit_once('.')
+            && rest.chars().next().is_some_and(char::is_uppercase)
+        {
+            return json!({"family":rest, "given":format!("{given} {initial}.")});
+        }
         json!({"family":family, "given":given})
     } else {
         json!({"literal":name})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn an_initial_run_into_the_family_name_joins_the_given_names() {
+        assert_eq!(
+            super::person("Aidan N.Gomez"),
+            serde_json::json!({"family":"Gomez","given":"Aidan N."})
+        );
+        assert_eq!(
+            super::person("Ada Fen"),
+            serde_json::json!({"family":"Fen","given":"Ada"})
+        );
+        assert_eq!(
+            super::person("Ada St.john"),
+            serde_json::json!({"family":"St.john","given":"Ada"})
+        );
     }
 }

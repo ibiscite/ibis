@@ -186,7 +186,13 @@ fn github(http: &Http, owner: &str, repo: &str, cancel: &Cancellation) -> Result
         .ok()
         .filter(|response| response.status().is_success())
         .and_then(|response| super::json::<Value>(response).ok());
-    github_record(&repository, release.as_ref(), &id)
+    // The owner's display name, "Python Software Foundation" rather than "psf".
+    let owner = text(&repository["owner"]["login"])
+        .and_then(|login| endpoint(http, "https://api.github.com/users/", &[&login]).ok())
+        .and_then(|url| http.get(&url, "application/vnd.github+json").ok())
+        .filter(|response| response.status().is_success())
+        .and_then(|response| super::json::<Value>(response).ok());
+    github_record(&repository, release.as_ref(), owner.as_ref(), &id)
 }
 
 fn text_of(mut response: ureq::http::Response<ureq::Body>) -> Result<String, EngineError> {
@@ -429,6 +435,94 @@ fn cran_authors(text: &str) -> Vec<Value> {
     people
 }
 
+/// The authors and maintainer an R `Authors@R` field lists:
+/// `c(person("Given", "Family", role = c("aut", "cre")), ...)`. A person
+/// with no role is an author, as R reads it.
+fn authors_r(text: &str) -> Vec<Value> {
+    let mut people = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("person(") {
+        rest = &rest[start + "person(".len()..];
+        let (arguments, after) = call_arguments(rest);
+        rest = after;
+        let mut given = None;
+        let mut family = None;
+        let mut roles = None;
+        for (index, argument) in arguments.iter().enumerate() {
+            let (name, value) = match argument.split_once('=') {
+                Some((name, value)) if !name.contains('"') => (Some(name.trim()), value.trim()),
+                _ => (None, argument.trim()),
+            };
+            let strings = r_strings(value);
+            match name.or(match index {
+                0 => Some("given"),
+                1 => Some("family"),
+                4 => Some("role"),
+                _ => None,
+            }) {
+                Some("given" | "first") => given = Some(strings.join(" ")),
+                Some("family" | "last") => family = Some(strings.join(" ")),
+                Some("role") => roles = Some(strings),
+                _ => {}
+            }
+        }
+        if !roles.is_none_or(|roles| roles.iter().any(|role| role == "aut" || role == "cre")) {
+            continue;
+        }
+        let given = given.filter(|given| !given.is_empty());
+        let family = family.filter(|family| !family.is_empty());
+        people.extend(match (family, given) {
+            (Some(family), Some(given)) => Some(value!({"family": family, "given": given})),
+            (Some(name), None) | (None, Some(name)) => Some(value!({"literal": name})),
+            (None, None) => None,
+        });
+    }
+    people
+}
+
+/// The top-level arguments of a call whose `(` was just read, and the text after its `)`.
+fn call_arguments(text: &str) -> (Vec<&str>, &str) {
+    let mut arguments = Vec::new();
+    let (mut depth, mut quoted, mut start) = (0_u32, false, 0);
+    let mut escaped = false;
+    for (at, c) in text.char_indices() {
+        if quoted {
+            match c {
+                _ if escaped => escaped = false,
+                '\\' => escaped = true,
+                '"' => quoted = false,
+                _ => {}
+            }
+            continue;
+        }
+        match c {
+            '"' => quoted = true,
+            '(' => depth += 1,
+            ')' if depth == 0 => {
+                arguments.push(&text[start..at]);
+                return (arguments, &text[at + 1..]);
+            }
+            ')' => depth -= 1,
+            ',' if depth == 0 => {
+                arguments.push(&text[start..at]);
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    (arguments, "")
+}
+
+/// The quoted strings in an R value: `"aut"` or `c("aut", "cre")`.
+fn r_strings(value: &str) -> Vec<String> {
+    value
+        .split('"')
+        .skip(1)
+        .step_by(2)
+        .map(|part| part.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect()
+}
+
 /// A CSL item from `https://crandb.r-pkg.org/NAME`. Every CRAN package has a DOI
 /// of the form `10.32614/CRAN.package.NAME`.
 pub(super) fn cran_record(json: &Value, name: &str) -> Result<Value, EngineError> {
@@ -447,7 +541,11 @@ pub(super) fn cran_record(json: &Value, name: &str) -> Result<Value, EngineError
     );
     record["URL"] = value!(format!("https://CRAN.R-project.org/package={title}"));
     record["DOI"] = value!(format!("10.32614/CRAN.package.{title}"));
-    let authors = cran_authors(&text(&json["Author"]).unwrap_or_default());
+    // `Authors@R` names each part of each name; `Author` is free text.
+    let authors = text(&json["Authors@R"])
+        .map(|text| authors_r(&text))
+        .filter(|authors| !authors.is_empty())
+        .unwrap_or_else(|| cran_authors(&text(&json["Author"]).unwrap_or_default()));
     if !authors.is_empty() {
         record["author"] = value!(authors);
     }
@@ -505,7 +603,12 @@ pub(super) fn npm_record(json: &Value, name: &str) -> Result<Value, EngineError>
 
 /// A CSL item from a repository and, when it has one, its latest release,
 /// for a repository without a `CITATION.cff`.
-pub(super) fn github_record(repository: &Value, release: Option<&Value>, id: &str) -> Result<Value, EngineError> {
+pub(super) fn github_record(
+    repository: &Value,
+    release: Option<&Value>,
+    owner: Option<&Value>,
+    id: &str,
+) -> Result<Value, EngineError> {
     let title = text(&repository["name"]).ok_or_else(service)?;
     let mut record = software(&title);
     put(&mut record, "abstract", text(&repository["description"]));
@@ -524,8 +627,15 @@ pub(super) fn github_record(repository: &Value, release: Option<&Value>, id: &st
     if let Some(date) = date.as_deref().and_then(issued) {
         record["issued"] = date;
     }
-    if let Some(owner) = text(&repository["owner"]["login"]) {
-        record["author"] = value!([{"literal": owner}]);
+    let named = owner.and_then(|owner| Some((text(&owner["name"])?, owner["type"] == "Organization")));
+    if let Some((name, organization)) = named {
+        record["author"] = value!([if organization {
+            value!({"literal": name})
+        } else {
+            person(&name).unwrap_or_else(|| value!({"literal": name}))
+        }]);
+    } else if let Some(login) = text(&repository["owner"]["login"]) {
+        record["author"] = value!([{"literal": login}]);
     }
     put(
         &mut record,
