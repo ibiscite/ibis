@@ -1468,12 +1468,14 @@ fn bounded_for<T: Send + 'static>(timeout: Duration, operation: impl FnOnce() ->
         .ok()
 }
 
+#[derive(Clone)]
 struct Failure {
     error: Diagnostic,
     message: Option<String>,
     recovery: Option<(Vec<String>, Vec<String>)>,
 }
 
+#[derive(Clone)]
 enum Diagnostic {
     Engine(EngineError),
     Proposal(ibis_engine::write::WriteError),
@@ -1501,6 +1503,12 @@ impl Failure {
         match &self.error {
             Diagnostic::Engine(error) => error.code,
             Diagnostic::Proposal(error) => error.category(),
+        }
+    }
+    fn engine_error(&self) -> EngineError {
+        match self.error {
+            Diagnostic::Engine(error) => error,
+            Diagnostic::Proposal(_) => EngineError::new(self.code()),
         }
     }
     /// What an agent reads when its libraries did not open. Agents never see paths.
@@ -1760,9 +1768,13 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
     if keep_folder {
         return Ok(Execution::Result(local(sources::keep(&backend, matches)?), None));
     }
-    let opened = open_libraries(&backend, matches, name, defaults);
     if name == "mcp" {
-        let startup = opened.err();
+        if let Backend::Remote(remote) = &backend {
+            // A lost relay falls back with a fresh selection in Resume.
+            remote.lock().unwrap_or_else(std::sync::PoisonError::into_inner).here = None;
+        }
+        let mut libraries = McpLibraries::new(matches, defaults);
+        let startup = libraries.open(&backend);
         if let Some(failure) = &startup {
             write_stream(
                 errors,
@@ -1771,34 +1783,25 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
             .map_err(|error| Failure::new(ErrorCode::Internal, human::write_failure(&error)))?;
         }
         let settings_client = args.get_one::<String>("settings-client").map(String::as_str);
-        let resume = match &backend {
-            Backend::Remote(remote) => {
-                let problem = startup.as_ref().map(|failure| match failure.error {
-                    Diagnostic::Engine(error) => error,
-                    Diagnostic::Proposal(_) => EngineError::new(failure.code()),
-                });
-                let mut remote = remote.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                daemon::mcp::relay(
-                    &mut remote,
-                    &mut *input,
-                    &mut *output,
-                    crate::headless::McpOptions {
-                        client: settings_client.map(str::to_owned),
-                        library_problem: problem,
-                    },
-                )
-            }
-            Backend::Local(_) => Ok(Some(daemon::mcp::Resume::default())),
-        };
+        let resume = daemon::mcp::relay(
+            &backend,
+            &mut *input,
+            &mut *output,
+            crate::headless::McpOptions {
+                client: settings_client.map(str::to_owned),
+                library_problem: startup.as_ref().map(Failure::engine_error),
+            },
+            &mut libraries,
+        );
         let result = match resume {
             Ok(Some(resume)) => {
                 let startup = if matches!(backend, Backend::Remote(_)) {
-                    open_libraries(&Backend::Local(engine), matches, name, defaults).err()
+                    libraries.open(&Backend::Local(engine))
                 } else {
                     startup
                 };
                 let session = mcp_session(settings_client, startup.as_ref().map(Failure::refusal));
-                resume.serve(engine, session, input, output)
+                resume.serve(engine, session, input, output, &mut libraries)
             }
             Ok(None) => Ok(()),
             Err(error) => Err(error),
@@ -1809,7 +1812,7 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
             Err(_) => ExitCode::Internal,
         }));
     }
-    let OpenedLibraries { names, tokens } = opened?;
+    let OpenedLibraries { names, tokens } = open_libraries(&backend, matches, name, defaults)?;
     if name == "sources" {
         return Ok(Execution::Result(
             local(sources::run(engine, matches, args, &names, &tokens)?),
@@ -1859,6 +1862,39 @@ fn mcp_session(settings_client: Option<&str>, startup: Option<crate::mcp::Refusa
     }
 }
 
+struct McpLibraries<'a> {
+    matches: &'a ArgMatches,
+    defaults: Defaults,
+    app: Option<app_libraries::Watch>,
+    retry_open: bool,
+}
+
+impl<'a> McpLibraries<'a> {
+    fn new(matches: &'a ArgMatches, defaults: Defaults) -> Self {
+        Self {
+            matches,
+            defaults,
+            app: (defaults == Defaults::App && matches.get_flag("app-libraries")).then(app_libraries::Watch::new),
+            retry_open: false,
+        }
+    }
+
+    fn open(&mut self, backend: &Backend<'_>) -> Option<Failure> {
+        let failure = open_libraries_using(backend, self.matches, "mcp", self.defaults, || {
+            self.app
+                .as_ref()
+                .map_or_else(app_libraries::load, |app| app.choice.clone())
+        })
+        .err();
+        self.retry_open = failure.is_some() && self.app.as_ref().is_some_and(|app| app.choice.is_ok());
+        failure
+    }
+
+    fn refresh(&mut self) -> bool {
+        self.app.as_mut().is_some_and(|app| app.refresh() || self.retry_open)
+    }
+}
+
 #[derive(Default)]
 struct OpenedLibraries {
     names: std::collections::BTreeMap<String, String>,
@@ -1872,6 +1908,16 @@ fn open_libraries(
     matches: &ArgMatches,
     name: &str,
     defaults: Defaults,
+) -> Result<OpenedLibraries, Failure> {
+    open_libraries_using(engine, matches, name, defaults, app_libraries::load)
+}
+
+fn open_libraries_using(
+    engine: &Backend<'_>,
+    matches: &ArgMatches,
+    name: &str,
+    defaults: Defaults,
+    load_app: impl FnOnce() -> Result<app_libraries::AppLibraries, Failure>,
 ) -> Result<OpenedLibraries, Failure> {
     let cancel = Cancellation::default();
     let mut names = std::collections::BTreeMap::new();
@@ -1914,12 +1960,7 @@ fn open_libraries(
         || Method::parse(name).is_ok_and(Method::reads_app)
         || (!transient && called.is_some_and(Method::reads_app));
     let app = if asked || (defaults == Defaults::App && !named && reads_app) {
-        Some(bounded(app_libraries::load).unwrap_or_else(|| {
-            Err(Failure::explained(
-                EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::SettingsReadTimeout),
-                cli("cli-app-settings-timeout", &[]),
-            ))
-        })?)
+        Some(load_app()?)
     } else {
         None
     };

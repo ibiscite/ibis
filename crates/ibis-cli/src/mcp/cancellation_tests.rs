@@ -60,6 +60,7 @@ fn parallel_searches_queue_twenty_calls_and_overflow_is_a_retryable_tool_error()
                 Session::default(),
                 io::BufReader::new(Input::new(input)),
                 Output(output),
+                || Ok(None),
                 |engine, session, message, cancel| {
                     if message["id"] == 0 {
                         entered.send(()).unwrap();
@@ -126,6 +127,7 @@ fn a_client_cancels_a_running_tool_then_gets_the_next_answer_without_a_late_resu
                 Session::default(),
                 io::BufReader::new(Input::new(input)),
                 Output(output),
+                || Ok(None),
                 |_, _, message, cancel| {
                     if message["params"]["name"] == "slow" {
                         entered.send(()).unwrap();

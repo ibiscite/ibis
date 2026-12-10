@@ -52,18 +52,17 @@ fn instructions(session: &Session) -> String {
 
 /// Serves until the client closes stdin.
 pub fn serve<R: BufRead, W: Write + Send>(engine: &Engine, session: Session, reader: R, writer: W) -> io::Result<()> {
-    let managed = session
-        .settings_client
-        .as_ref()
-        .and_then(|_| session.access_path())
-        .map(|profile| engine.clone().with_online_settings(profile.to_owned()));
-    serve_with(
-        managed.as_ref().unwrap_or(engine),
-        session,
-        reader,
-        writer,
-        handle_with_cancellation,
-    )
+    serve_refreshing(engine, session, reader, writer, || Ok(None))
+}
+
+pub(crate) fn serve_refreshing<R: BufRead, W: Write + Send>(
+    engine: &Engine,
+    session: Session,
+    reader: R,
+    writer: W,
+    refresh: impl FnMut() -> io::Result<Option<(Engine, Option<Refusal>)>>,
+) -> io::Result<()> {
+    serve_with(engine, session, reader, writer, refresh, handle_with_cancellation)
 }
 
 struct Transport<W> {
@@ -74,13 +73,25 @@ struct Transport<W> {
 struct ToolRequest {
     key: String,
     cancel: Arc<Cancellation>,
+    engine: Engine,
     session: Session,
     message: Value,
     citation: Option<ibis_engine::citations::ReservedCitation>,
 }
 
+fn valid_request_id(id: &Value) -> bool {
+    id.as_str().is_some_and(|id| id.len() <= 1024) || id.is_i64() || id.is_u64()
+}
+
 pub(crate) fn request_key(id: &Value) -> Option<String> {
-    (id.as_str().is_some_and(|id| id.len() <= 1024) || id.is_i64() || id.is_u64()).then(|| id.to_string())
+    valid_request_id(id).then(|| id.to_string())
+}
+
+/// Tool discovery depends on the libraries that permit attachment access.
+pub(crate) fn uses_library_selection(message: &Value) -> bool {
+    message["jsonrpc"] == "2.0"
+        && matches!(message["method"].as_str(), Some("tools/call" | "tools/list"))
+        && message.get("id").is_some_and(valid_request_id)
 }
 
 pub(crate) fn cancelled_request(message: &Value) -> Option<String> {
@@ -102,9 +113,20 @@ fn serve_with<R: BufRead, W: Write + Send>(
     mut session: Session,
     mut reader: R,
     writer: W,
+    mut refresh: impl FnMut() -> io::Result<Option<(Engine, Option<Refusal>)>>,
     execute: impl Fn(&Engine, &mut Session, &Value, &Cancellation) -> Option<Value> + Sync,
 ) -> io::Result<()> {
-    session.ensure_citations(engine).map_err(io::Error::other)?;
+    let profile = session
+        .settings_client
+        .as_ref()
+        .and_then(|_| session.access_path())
+        .map(std::path::Path::to_owned);
+    let manage = |engine: Engine| match &profile {
+        Some(profile) => engine.with_online_settings(profile.clone()),
+        None => engine,
+    };
+    let mut engine = manage(engine.clone());
+    session.ensure_citations(&engine).map_err(io::Error::other)?;
     let transport = Mutex::new(Transport {
         writer,
         requests: HashMap::new(),
@@ -124,7 +146,7 @@ fn serve_with<R: BufRead, W: Write + Send>(
                     let reply = if job.cancel.is_cancelled() {
                         None
                     } else {
-                        execute(engine, &mut job.session, &job.message, &job.cancel)
+                        execute(&job.engine, &mut job.session, &job.message, &job.cancel)
                     };
                     let mut transport = shared.recover_lock();
                     // Cancellation and response publication share this lock. A late
@@ -182,6 +204,14 @@ fn serve_with<R: BufRead, W: Write + Send>(
                                 }
                                 continue;
                             }
+                            if uses_library_selection(&message)
+                                && let Some((selected, problem)) = refresh()?
+                            {
+                                engine = manage(selected);
+                                session.library_problem = problem;
+                                session.citations = None;
+                                session.ensure_citations(&engine).map_err(io::Error::other)?;
+                            }
                             // Tool calls and completions read the engine off this thread, so
                             // a cancellation or another request is read while they run.
                             if message["jsonrpc"] == "2.0"
@@ -200,6 +230,7 @@ fn serve_with<R: BufRead, W: Write + Send>(
                                     let job = ToolRequest {
                                         key: key.clone(),
                                         cancel: cancel.clone(),
+                                        engine: engine.clone(),
                                         session: session.clone(),
                                         citation: if message["method"] == "tools/call"
                                             && message.pointer("/params/name").and_then(Value::as_str) == Some("cite")
@@ -247,7 +278,7 @@ fn serve_with<R: BufRead, W: Write + Send>(
                                     }
                                 }
                             } else {
-                                handle(engine, &mut session, &message)
+                                handle(&engine, &mut session, &message)
                             }
                         }
                         Err(_) => Some(error(Value::Null, -32700, "Parse error")),
@@ -475,9 +506,7 @@ fn handle_message(engine: &Engine, session: &mut Session, message: &Value, cance
         return Some(error(Value::Null, -32600, "Invalid Request"));
     };
     let id = object.get("id").cloned();
-    let valid_id = id
-        .as_ref()
-        .is_none_or(|id| id.as_str().is_some_and(|id| id.len() <= 1024) || id.is_i64() || id.is_u64());
+    let valid_id = id.as_ref().is_none_or(valid_request_id);
     let reply_id = id.clone().filter(|_| valid_id).unwrap_or(Value::Null);
     if object.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
         return Some(error(reply_id, -32600, "Invalid Request"));
