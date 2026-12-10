@@ -16215,7 +16215,7 @@
             "delimiter": null,
             "exclusive": false,
             "global": false,
-            "help": "Resolve missing DOIs when Online actions is enabled",
+            "help": "Resolve DOIs and check retractions when Online actions is enabled; with no library chosen, check online only",
             "hidden": false,
             "ignoreCase": false,
             "index": null,
@@ -16228,6 +16228,38 @@
             "short": null,
             "shortAliases": [],
             "spelling": "--online",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": []
+          },
+          "search": {
+            "action": "SetTrue",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 0,
+              "min": 0
+            },
+            "conflicts": [],
+            "default": [
+              "false"
+            ],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "With --online: also search Crossref, then OpenAlex, by title",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "search",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--search",
             "terminator": null,
             "trailingVarArg": false,
             "valueNames": []
@@ -16362,7 +16394,7 @@
           }
         },
         "argumentsRequiredElseHelp": false,
-        "description": "Verify citations or a reference list. Online checks only resolve explicit DOIs",
+        "description": "Verify citations or a reference list, against the library and, when asked, online services",
         "groups": {},
         "hidden": false,
         "longFlag": null,

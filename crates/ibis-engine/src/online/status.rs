@@ -137,6 +137,12 @@ pub(crate) fn updates(status: &Status, doi: &str) -> Option<Vec<WorkUpdate>> {
     fresh(entry.retraction_checked, DOI_TTL).then(|| entry.updates.clone())
 }
 
+/// The kept Crossref check of `doi`, if made within [`DOI_TTL`].
+pub(crate) fn retraction<'a>(status: &'a Status, doi: &str) -> Option<&'a DoiStatus> {
+    let entry = status.dois.get(&doi.to_lowercase())?;
+    fresh(entry.retraction_checked, DOI_TTL).then_some(entry)
+}
+
 /// Whether the last recent check of `url` found it dead.
 pub(crate) fn dead(status: &Status, url: &str) -> bool {
     dead_link(status, url).is_some()

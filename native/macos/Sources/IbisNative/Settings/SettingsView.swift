@@ -375,7 +375,8 @@ struct SettingsRowView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if let updates = model.updates, case let .native(key) = row.binding, key == .updates || key == .automaticUpdates {
+        if let updates = model.updates, case let .native(key) = row.binding,
+           key == .updates || key == .automaticUpdates || key == .updateChannel {
             SettingsUpdatesRow(row: row, updates: updates, title: title, helpLine: helpLine)
         } else {
             control
@@ -698,10 +699,18 @@ private struct SettingsUpdatesRow: View {
                     Toggle(title, isOn: $updates.automatic).toggleStyle(.switch).labelsHidden()
                 }
             } label: {
-                Text(title).macTextStyle(.body)
-                if !helpLine.isEmpty {
-                    Text(helpLine).macTextStyle(.subheadline).lineLimit(2).foregroundStyle(supportingInk)
+                label
+            }
+        case let .choice(_, options, _):
+            LabeledContent {
+                Picker(title, selection: $updates.channel) {
+                    ForEach(options, id: \.id) { option in
+                        Text(SettingsDeclaration.text(option.label)).tag(option.id)
+                    }
                 }
+                .pickerStyle(.segmented).labelsHidden().fixedSize()
+            } label: {
+                label
             }
         case let .status(states):
             if let state = states.first(where: { $0.id == updates.stateID }) {
@@ -714,6 +723,13 @@ private struct SettingsUpdatesRow: View {
             }
         default:
             EmptyView()
+        }
+    }
+
+    @ViewBuilder private var label: some View {
+        Text(title).macTextStyle(.body)
+        if !helpLine.isEmpty {
+            Text(helpLine).macTextStyle(.subheadline).lineLimit(2).foregroundStyle(supportingInk)
         }
     }
 

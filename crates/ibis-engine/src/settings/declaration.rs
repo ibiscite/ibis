@@ -205,6 +205,8 @@ pub enum Native {
     Updates,
     // Whether the updater installs new versions by itself.
     AutomaticUpdates,
+    // Which release channel the updater follows: stable or nightly.
+    UpdateChannel,
     // The Ibis pane in Word, as `ibis word status --json` reports it.
     WordPane,
 }
@@ -1000,6 +1002,21 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                     capability: Capability::Updates,
                 }
                 .into(),
+                Fact {
+                    id: R::UpdateChannel,
+                    label: "settings-updates-channel",
+                    help_line: "settings-updates-channel-line",
+                    help: "settings-updates-channel-description",
+                    search_words: &["settings-updates-words"],
+                    control: Control::Choice {
+                        options: UPDATE_CHANNELS,
+                        default: "stable",
+                        style: ChoiceStyle::Segmented,
+                    },
+                    key: Native::UpdateChannel,
+                    capability: Capability::Updates,
+                }
+                .into(),
             ]),
         ],
         PageId::Libraries => vec![
@@ -1724,6 +1741,18 @@ fn login_row() -> Row {
     }
     .into()
 }
+
+/// The updater's own setting, so the engine stores no channel.
+const UPDATE_CHANNELS: &[OptionLabel] = &[
+    OptionLabel {
+        id: "stable",
+        label: "settings-updates-channel-stable",
+    },
+    OptionLabel {
+        id: "nightly",
+        label: "settings-updates-channel-nightly",
+    },
+];
 
 fn updates_row() -> Row {
     Fact {

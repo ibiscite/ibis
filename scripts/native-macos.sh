@@ -256,17 +256,19 @@ if [[ "$mode" == package || "$mode" == package-app ]]; then
     cp "$notices/$file" "$app/Contents/Resources/notices/"
   done
   if [[ -n "$sparkle_dir" ]]; then
-    # Use the commit timestamp from the Nightly version for Sparkle’s build.
-    plutil -replace CFBundleVersion -string "${version##*.}" "$plist"
+    # Sparkle compares the release time, which rises across both channels.
+    plutil -replace CFBundleVersion -string "${IBIS_BUNDLE_VERSION:-${version##*.}}" "$plist"
     rm -rf -- "$app/Contents/Frameworks"
     mkdir "$app/Contents/Frameworks"
     ditto "$sparkle_dir/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
     cp "$sparkle_dir/LICENSE" "$app/Contents/Resources/notices/Sparkle-LICENSE"
     python3 scripts/native-licences.py sparkle "$app/Contents/Resources/notices" "$(bash scripts/sparkle.sh version)"
-    if [[ "${IBIS_PUBLISHABLE_NIGHTLY:-0}" == 1 ]]; then
+    if [[ "${IBIS_PUBLISHABLE_UPDATES:-0}" == 1 ]]; then
       /usr/libexec/PlistBuddy -c "Merge \"$package/NightlyUpdate.plist\"" "$plist"
       feed=$(plutil -extract SUFeedURL raw -o - "$plist")
       feed=${feed/arm64.xml/$arch.xml}
+      # The build's own channel is the default; Settings can switch it.
+      if [[ "${IBIS_RELEASE_CHANNEL:-nightly}" == stable ]]; then feed=${feed/\/nightly\//\/stable\/}; fi
       plutil -replace SUFeedURL -string "$feed" "$plist"
       notes=$(git log --first-parent -2 --format=%s "$commit" | node --input-type=module -e '
         import { readFileSync } from "node:fs";
