@@ -452,7 +452,8 @@ private struct HomeCitedView: View {
 
     var body: some View {
         Form {
-            HomeStatusRows(store: store, words: words, showsMessage: searching || !store.groups.isEmpty)
+            HomeStatusRows(store: store, words: words,
+                           showsMessage: searching || !store.groups.isEmpty || store.bibFile != nil)
             Section {
                 HStack {
                     NativeTextField(text: query, placeholder: PickerWords.text(.search), style: .search,
@@ -470,9 +471,29 @@ private struct HomeCitedView: View {
                 }
                 if let file = store.bibFile {
                     LabeledContent {
-                        Button(words.tidyFile, action: store.tidyLibrary).disabled(store.busy)
+                        HStack {
+                            Button(words.tidyFile, action: store.tidyLibrary)
+                            Button(words.checkLibrary, action: store.checkLibrary)
+                                .onAppear { store.didShowCheckLibrary?() }
+                        }
+                        .disabled(store.busy)
                     } label: {
                         Label(file.lastPathComponent, systemImage: "books.vertical")
+                    }
+                }
+            }
+            if let report = store.reports[.cited] {
+                Section {
+                    Text(report.message).textSelection(.enabled)
+                    ForEach(report.findings, id: \.self) { finding in
+                        if let url = finding.freeCopyURL {
+                            Link(finding.text, destination: url)
+                        } else {
+                            Text(finding.text).textSelection(.enabled)
+                        }
+                    }
+                    if let note = report.note {
+                        Text(note).macTextStyle(.caption).foregroundStyle(supportingInk)
                     }
                 }
             }
@@ -511,7 +532,8 @@ private struct HomeCitedView: View {
         }
         .formStyle(.grouped)
         .overlay {
-            if !searching, store.groups.isEmpty, !store.busy, let message = store.messages[.cited] {
+            if store.bibFile == nil, !searching, store.groups.isEmpty, !store.busy,
+               let message = store.messages[.cited] {
                 ContentUnavailableView(message, systemImage: "clock")
             }
         }
@@ -557,6 +579,14 @@ private struct HomeCitedView: View {
 
     @ViewBuilder private func exportButtons(_ items: [ItemRef]) -> some View {
         HomeExportOptions(words: words) { store.exportReferences(items, format: $0) }
+    }
+}
+
+extension HomeFinding {
+    var freeCopyURL: URL? {
+        guard kind == .freeCopy, let link, let url = URL(string: link),
+              ["https", "http"].contains(url.scheme?.lowercased()), url.host() != nil else { return nil }
+        return url
     }
 }
 

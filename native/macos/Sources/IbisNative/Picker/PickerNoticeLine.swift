@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 
 struct PickerNoticeLine: View {
+    private static let linkDetector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
     @Environment(\.pickerLayout) private var scale
     let notice: PickerNotice
     @ObservedObject var store: PickerStore
@@ -10,7 +11,7 @@ struct PickerNoticeLine: View {
     var body: some View {
         HStack(spacing: scale.spacing) {
             PickerIconLine(symbol: symbol, name: "notice") {
-                Text(notice.text)
+                Text(message)
                     .lineLimit(2)
                     .help(notice.text)
             }
@@ -35,6 +36,19 @@ struct PickerNoticeLine: View {
                 if !Task.isCancelled { store.updateNoticeContext() }
             }
         }
+    }
+
+    private var message: AttributedString {
+        var message = AttributedString(notice.text)
+        guard notice.kind == .onlineResult, let detector = Self.linkDetector else { return message }
+        let range = NSRange(notice.text.startIndex..., in: notice.text)
+        for match in detector.matches(in: notice.text, range: range) {
+            guard let url = match.url, ["https", "http"].contains(url.scheme?.lowercased()),
+                  let textRange = Range(match.range, in: notice.text),
+                  let linkRange = Range(textRange, in: message) else { continue }
+            message[linkRange].link = url
+        }
+        return message
     }
 
     private func action(_ command: PickerCommand) -> some View {

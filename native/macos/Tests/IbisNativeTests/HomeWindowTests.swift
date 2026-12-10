@@ -50,6 +50,70 @@ final class HomeWindowTests: XCTestCase {
         await home.closeHome()
     }
 
+    @MainActor
+    func testCheckLibraryButtonReviewsOfflineFixesAndCanUndoThem() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        let library = fixture.root.appendingPathComponent("Invented.bib")
+        let original = Data("""
+            @article{fen2025, author={Fen, Rui}, title={Invented Bridges}, year={2025}, doi={https://doi.org/10.5555/Bridges}}
+            @book{vale2026, author={Vale, Ada}, title={An Invented Lantern}, year={2026}, publisher={Fictional Press}, doi={not-a-doi}}
+            """.utf8)
+        try original.write(to: library)
+        try FileManager.default.createDirectory(at: fixture.settings.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        try Data(#"{"online_actions":false}"#.utf8).write(to: fixture.settings)
+        try fixture.identifyDaemon()
+        let store = HomeStore(engine: fixture.client(), libraryFile: library, openPicker: {},
+                              useLibrary: { _ in }, dropPDF: { _ in }, lookup: { _ in })
+        var showedCheckLibrary = false
+        store.didShowCheckLibrary = { showedCheckLibrary = true }
+        let controller = HomeWindow(store: store, additions: nil, closed: {})
+        controller.showWindow(nil)
+        defer { controller.close() }
+        try await eventually { store.model != nil }
+        store.select(.cited)
+        try await eventually(details: "The Cited view should show Check Library.") {
+            showedCheckLibrary && !store.busy
+        }
+        store.checkLibrary()
+        try await eventually(details: "The library check should open Review Changes.",
+                             observed: store.messages[.cited]) {
+            !store.busy && controller.window?.attachedSheet?.isVisible == true
+        }
+
+        let report = try XCTUnwrap(store.reports[.cited])
+        XCTAssertTrue(report.findings.contains { $0.kind == .identifier && $0.text.contains("not-a-doi") })
+        XCTAssertNotNil(report.note)
+        let review = try XCTUnwrap(store.reviewing)
+        XCTAssertEqual(review.apply(review.changes.confirm),
+                       .fix(apply: review.changes.confirm, capitals: nil, documents: nil, journals: nil, keys: nil,
+                            path: library.path, set: report.fixes, sort: nil))
+        XCTAssertEqual(try Data(contentsOf: library), original)
+        store.applyReview()
+        try await eventually { store.receipt != nil && !store.busy }
+        let applied = try String(contentsOf: library, encoding: .utf8)
+        XCTAssertTrue(applied.contains("{10.5555/Bridges}"))
+        store.undoReceipt()
+        try await eventually { store.receipt == nil && !store.busy }
+        XCTAssertEqual(try Data(contentsOf: library), original)
+    }
+
+    func testFreeCopyFindingExposesItsLink() throws {
+        let reply = Data("""
+            {"outcome":"report","report":{"files":[],"findings":[
+              {"kind":"free-copy","document":"","text":"A free copy of Invented Bridges",
+               "link":"https://example.org/invented-bridges.pdf"}
+            ],"message":"1 finding"}}
+            """.utf8)
+        guard case let .report(report) = try JSONDecoder().decode(HomeResult.self, from: reply) else {
+            return XCTFail("Expected a Home report.")
+        }
+        let finding = try XCTUnwrap(report.findings.first)
+        XCTAssertEqual(finding.freeCopyURL?.absoluteString, "https://example.org/invented-bridges.pdf")
+    }
+
     func testCitedGroupsADeliveryByDocumentAndHonorsTheHistorySwitch() async throws {
         let fixture = try Fixture()
         _ = try fixture.identifyDaemon()
