@@ -45,3 +45,10 @@ Architecture moves from the December 2026 audit, not started.
 - [ ] One write result for project and Zotero writes, like the picker's delivery receipt. Word's part goes with the Word work.
 - [ ] One page anchor type for the two page vocabularies (`page_label`/`page_index` in annotations, `pdf_page`/`cite_page` in reading), an Obsidian source adapter and a whole-library read ([0056](docs/decisions/0056-open-layer-for-research-material.md)).
 - [ ] Strip symbols from release binaries (`strip = "symbols"` in both workspaces): the Linux command-line program drops from 63 to 51 MB at no build cost.
+
+Mac work left from the December 2026 test pass.
+
+- [ ] Shortcuts: on ad-hoc builds only Open Ibis Picker runs, because it lives in the picker extension; the actions hosted in the app and their lists come back once builds are Developer ID signed. Moving them into the extension is the other route.
+- [ ] Word parity, remaining: caret editing in the picker path, bibliography editor, delayed updates, a Keep or Restore decision for manual edits, refresh against current libraries, note insertion and LibreOffice round trips. Check each in real Word after `ibis word setup`.
+- [ ] Hands-on: Check Library Apply and Undo, Share as Link, Zenodo draft, picker row sharing, attachments outside library folders, the Stable/Nightly switch, Obsidian 0.3.17 in real Obsidian, sleep and wake, and the permission window closing on its own.
+- [ ] A repeatable Mac hands-on suite that runs these checks against the test Zotero profile.
