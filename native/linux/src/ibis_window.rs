@@ -472,7 +472,11 @@ impl Home {
                     home.messages.borrow_mut()[slot(home.section.get())] = None;
                     home.sidebar.select_row(home.sidebar.row_at_index(slot(home.section.get()) as i32).as_ref());
                     if !home.busy.get() {
-                        home.refresh();
+                        if let Some(path) = home.pending_document.take() {
+                            home.open(path);
+                        } else {
+                            home.refresh();
+                        }
                     }
                 }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => return,
@@ -542,12 +546,12 @@ impl Home {
     }
 
     fn open(self: &Rc<Self>, path: String) {
-        if self.busy.get() {
+        if self.busy.get() || self.model.borrow().is_none() {
             self.pending_document.replace(Some(path));
         } else {
             self.section.set(HomeSection::ThisDocument);
             self.sidebar.select_row(self.sidebar.row_at_index(0).as_ref());
-            self.run(HomeWork::ChooseDocument { path });
+            self.run(HomeWork::OpenDocument { path });
         }
     }
 
@@ -709,6 +713,13 @@ impl Home {
         self.messages.borrow_mut()[slot(HomeSection::Share)] = None;
     }
 
+    fn set_document(&self, document: HomeDocument) {
+        self.document.replace(Some(document));
+        self.reports.borrow_mut()[slot(HomeSection::ThisDocument)] = None;
+        self.messages.borrow_mut()[slot(HomeSection::ThisDocument)] = None;
+        self.clear_share_report();
+    }
+
     fn run(self: &Rc<Self>, work: HomeWork) {
         if self.busy.get() || self.model.borrow().is_none() {
             return;
@@ -732,11 +743,22 @@ impl Home {
             let library = home.library_file.borrow().clone();
             let start = work.clone();
             let mut answer = home.call(move |stream| stream.home_start(library, start)).await;
-            while let Ok(state) = &answer
-                && state.running
-            {
+            let mut selected = false;
+            while let Ok(state) = &answer {
+                let opened = state.opened_document.as_ref().filter(|_| !selected);
+                if let Some(document) = opened {
+                    home.set_document(document.clone());
+                    selected = true;
+                }
+                if !state.running {
+                    break;
+                }
                 home.job.replace(Some(state.clone()));
-                home.show_busy();
+                if opened.is_some() {
+                    home.render();
+                } else {
+                    home.show_busy();
+                }
                 glib::timeout_future(Duration::from_millis(220)).await;
                 // The window may have closed while the poll was waiting.
                 if generation != home.generation.get() {
@@ -764,11 +786,7 @@ impl Home {
         };
         let say = |text: String| self.messages.borrow_mut()[slot(destination)] = Some(text);
         match result {
-            HomeResult::Document { document } => {
-                self.document.replace(Some(document));
-                self.reports.borrow_mut()[slot(HomeSection::ThisDocument)] = None;
-                self.clear_share_report();
-            }
+            HomeResult::Document { document } => self.set_document(document),
             HomeResult::Report { report } => {
                 let stale = match &work {
                     HomeWork::Share { destination: None, pdfs, source, .. } => {
