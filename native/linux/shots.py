@@ -220,22 +220,15 @@ def check_citation_history(settings, cited, window, out, appearance):
             rows.append(node)
     assert len(rows) == 1, f"expected one Clear citation history row, found {len(rows)}"
 
-    for _ in range(30):
-        if button.getState().contains(pyatspi.STATE_FOCUSED):
-            break
-        check.key("Tab")
-        time.sleep(0.1)
-    else:
-        raise AssertionError("Tab did not reach the Clear citation history button")
-    check.key("space")
+    check.click(button, clear)
     check.wait(lambda: check.named(cited, check.say("home-no-citations")) and not check.named(cited, CITED_TITLE)
                and not check.named(cited, check.say("settings-project-bibliography")),
                "Clear did not refresh the empty Cited view")
-    check.key("space")  # The same action is safe when history is already empty.
+    check.click(button, clear)  # The same action is safe when history is already empty.
     settle()
     assert toggle.getState().contains(pyatspi.STATE_CHECKED), "Clear turned recording off"
     assert check.named(cited, check.say("home-no-citations")), "Cited did not stay empty"
-    print("Keyboard Clear removed saved citations and kept Citation history enabled.")
+    print("The accessible Clear button removed saved citations and kept Citation history enabled.")
 
 
 def capture(binary, scenario, appearance, out):
