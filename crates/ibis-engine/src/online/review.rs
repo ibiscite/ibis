@@ -136,11 +136,7 @@ fn text<'a>(fields: &'a Map<String, Value>, name: &str) -> Option<&'a str> {
 /// One suggestion: the fields to set on a record, each before and after.
 fn suggest(record: &Record, fields: Map<String, Value>, reason: String) -> Option<SuggestedChange> {
     let now = record.csl.to_map();
-    let shown = |value: Option<&Value>| {
-        value
-            .filter(|value| !value.is_null())
-            .map(|value| value.as_str().map_or_else(|| value.to_string(), str::to_owned))
-    };
+    let shown = |value: Option<&Value>| value.filter(|value| !value.is_null()).map(shown_value);
     let changed: Vec<FieldChange> = fields
         .iter()
         .map(|(name, value)| FieldChange {
@@ -163,6 +159,33 @@ fn suggest(record: &Record, fields: Map<String, Value>, reason: String) -> Optio
         },
         reason,
     })
+}
+
+/// A field as a person reads it: text as it is, and a list of names as
+/// "Family, Given; Family, Given" rather than its JSON.
+fn shown_value(value: &Value) -> String {
+    let name = |person: &Value| {
+        if let Some(literal) = person["literal"].as_str() {
+            return Some(literal.to_owned());
+        }
+        let mut text = person["family"].as_str()?.to_owned();
+        for part in ["given", "suffix"] {
+            if let Some(part) = person[part].as_str().filter(|part| !part.is_empty()) {
+                text.push_str(", ");
+                text.push_str(part);
+            }
+        }
+        Some(text)
+    };
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Array(people) => people
+            .iter()
+            .map(name)
+            .collect::<Option<Vec<_>>>()
+            .map_or_else(|| value.to_string(), |names| names.join("; ")),
+        _ => value.to_string(),
+    }
 }
 
 /// A suggestion's entry as lines, the key then each field, as the library

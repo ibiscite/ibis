@@ -90,18 +90,42 @@ fn arxiv_atom(http: &Http, id: &str) -> Result<Value, EngineError> {
     normalize_record(record, &arxiv_doi(id))
 }
 
+const OPENALEX_FIELDS: &str = "id,doi,title,type,publication_date,authorships,primary_location,best_oa_location,biblio";
+
 pub(super) fn openalex(http: &Http, text: &str) -> Result<(Value, Option<String>), EngineError> {
     let mut endpoint = http.endpoint("https://api.openalex.org/works")?;
     endpoint
         .query_pairs_mut()
         .append_pair("search", text)
         .append_pair("per_page", "1")
-        .append_pair(
-            "select",
-            "id,doi,title,type,publication_date,authorships,primary_location,best_oa_location,biblio",
-        );
+        .append_pair("select", OPENALEX_FIELDS);
     let reply = metadata(http, &endpoint, JSON)?;
-    let work = array(&reply["results"]).next().ok_or_else(not_found)?;
+    openalex_work(array(&reply["results"]).next().ok_or_else(not_found)?)
+}
+
+/// An OpenAlex work ID, `W` and digits, alone or as its openalex.org link.
+pub(super) fn openalex_id(text: &str) -> Option<&str> {
+    let id = text
+        .strip_prefix("https://openalex.org/")
+        .or_else(|| text.strip_prefix("https://api.openalex.org/works/"))
+        .unwrap_or(text);
+    let digits = id.strip_prefix('W').or_else(|| id.strip_prefix('w'))?;
+    (!digits.is_empty() && digits.len() <= 12 && digits.bytes().all(|byte| byte.is_ascii_digit())).then_some(digits)
+}
+
+/// The work with this OpenAlex ID's digits.
+pub(super) fn openalex_by_id(http: &Http, digits: &str) -> Result<(Value, Option<String>), EngineError> {
+    let mut endpoint = http.endpoint("https://api.openalex.org/works/")?;
+    endpoint
+        .path_segments_mut()
+        .map_err(|_| service())?
+        .pop()
+        .push(&format!("W{digits}"));
+    endpoint.query_pairs_mut().append_pair("select", OPENALEX_FIELDS);
+    openalex_work(&metadata(http, &endpoint, JSON)?)
+}
+
+fn openalex_work(work: &Value) -> Result<(Value, Option<String>), EngineError> {
     let location = &work["primary_location"];
     let kind = match work["type"].as_str() {
         Some("book") => "book",

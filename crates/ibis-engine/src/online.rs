@@ -351,7 +351,8 @@ fn pubmed_record(http: &Http, pmid: &str, cancel: &Cancellation) -> Result<Value
         .append_pair("id", pmid)
         .append_pair("format", "csl");
     let id = format!("pmid:{pmid}");
-    if let Ok(response) = http.get(&endpoint, JSON) {
+    // NCBI answers 406 to a bare `application/json`; it needs a wildcard too.
+    if let Ok(response) = http.get(&endpoint, "application/json, */*;q=0.1") {
         // Both interfaces belong to NCBI. Don't try the other one to work around a limit.
         if response.status().as_u16() == 429 {
             return Err(limited());
@@ -417,10 +418,8 @@ fn pubmed_record(http: &Http, pmid: &str, cancel: &Cancellation) -> Result<Value
             let name = author["name"].as_str()?;
             Some(if author["authtype"] == "CollectiveName" {
                 value!({"literal": name})
-            } else if let Some((family, given)) = name.rsplit_once(' ') {
-                value!({"family": family, "given": given})
             } else {
-                value!({"family": name})
+                summary_name(name)
             })
         })
         .collect::<Vec<_>>();
@@ -434,6 +433,25 @@ fn pubmed_record(http: &Http, pmid: &str, cancel: &Cancellation) -> Result<Value
         item["DOI"] = value!(doi);
     }
     normalize_record(item, &id)
+}
+
+/// A PubMed summary name, "Family Initials" with an optional suffix such as
+/// "de Azevedo WF Jr".
+fn summary_name(name: &str) -> Value {
+    let (rest, suffix) = match name.rsplit_once(' ') {
+        Some((rest, last)) if matches!(last, "Jr" | "Sr" | "2nd" | "3rd" | "4th" | "II" | "III" | "IV") => {
+            (rest, Some(last))
+        }
+        _ => (name, None),
+    };
+    let mut person = match rest.rsplit_once(' ') {
+        Some((family, given)) => value!({"family": family, "given": given}),
+        None => value!({"family": rest}),
+    };
+    if let Some(suffix) = suffix {
+        person["suffix"] = value!(suffix);
+    }
+    person
 }
 
 fn doi_record(http: &Http, doi: &str, cancel: &Cancellation) -> Result<Value, EngineError> {
