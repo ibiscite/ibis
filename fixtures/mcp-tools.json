@@ -2196,17 +2196,22 @@
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": true,
-      "openWorldHint": false,
+      "openWorldHint": true,
       "readOnlyHint": true
     },
-    "description": "Check citations or a reference list against the user's library. With online enabled, resolve explicit DOIs. A match with problems needs review. Never adds a reference.",
+    "description": "Check citations, a reference list or your own answer's references before relying on them: each is matched against the user's library, then with online against DOI registries (and with search, by title on Crossref and OpenAlex), and every matched DOI is checked for retractions. Not found means no source Ibis may ask knows it, not that it is fake. A row with problems needs review. Never adds a reference.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
       "properties": {
         "online": {
           "default": false,
-          "description": "Resolve cited DOIs that are missing locally, if Online actions are enabled.",
+          "description": "Resolve cited DOIs that are missing locally, and check every matched\nDOI for retractions, if Online actions are enabled.",
+          "type": "boolean"
+        },
+        "search": {
+          "default": false,
+          "description": "With `online`: also search Crossref, then OpenAlex, by title for\nreferences that have no identifier or whose DOI no registry knows.",
           "type": "boolean"
         },
         "text": {
@@ -2975,6 +2980,16 @@
                 }
               ]
             },
+            "RetractionStatus": {
+              "enum": [
+                "updates-listed",
+                "no-updates-listed",
+                "no-crossref-record",
+                "could-not-check",
+                "invalid-doi"
+              ],
+              "type": "string"
+            },
             "SourceFinding": {
               "oneOf": [
                 {
@@ -3067,17 +3082,60 @@
               ],
               "type": "object"
             },
-            "VerificationProblem": {
+            "UpdateKind": {
               "enum": [
-                "ambiguous",
-                "year-mismatch",
-                "doi-mismatch",
-                "title-mismatch",
-                "page-out-of-range",
-                "missing-reference-number",
-                "online-unavailable"
+                "retracted",
+                "partially-retracted",
+                "withdrawn",
+                "corrected",
+                "concern",
+                "reinstated"
               ],
               "type": "string"
+            },
+            "VerificationProblem": {
+              "oneOf": [
+                {
+                  "enum": [
+                    "ambiguous",
+                    "year-mismatch",
+                    "doi-mismatch",
+                    "title-mismatch",
+                    "page-out-of-range",
+                    "missing-reference-number",
+                    "online-unavailable"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "const": "retracted",
+                  "type": "string"
+                },
+                {
+                  "const": "expression-of-concern",
+                  "type": "string"
+                }
+              ]
+            },
+            "VerificationSource": {
+              "oneOf": [
+                {
+                  "const": "library",
+                  "type": "string"
+                },
+                {
+                  "const": "doi",
+                  "type": "string"
+                },
+                {
+                  "const": "crossref",
+                  "type": "string"
+                },
+                {
+                  "const": "openalex",
+                  "type": "string"
+                }
+              ]
             },
             "VerificationStatus": {
               "enum": [
@@ -3091,6 +3149,12 @@
               "properties": {
                 "citation": {
                   "type": "string"
+                },
+                "doi": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "key": {
                   "type": [
@@ -3115,8 +3179,34 @@
                   },
                   "type": "array"
                 },
+                "retraction": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/RetractionStatus"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "source": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/VerificationSource"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "status": {
                   "$ref": "#/$defs/VerificationStatus"
+                },
+                "updates": {
+                  "items": {
+                    "$ref": "#/$defs/WorkUpdate"
+                  },
+                  "type": "array"
                 }
               },
               "required": [
@@ -3124,7 +3214,29 @@
                 "citation",
                 "status",
                 "key_sources",
-                "problems"
+                "problems",
+                "updates"
+              ],
+              "type": "object"
+            },
+            "WorkUpdate": {
+              "properties": {
+                "is_notice": {
+                  "type": "boolean"
+                },
+                "kind": {
+                  "$ref": "#/$defs/UpdateKind"
+                },
+                "related_doi": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "is_notice"
               ],
               "type": "object"
             }

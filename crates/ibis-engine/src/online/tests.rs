@@ -1239,3 +1239,70 @@ fn a_failed_picker_lookup_offers_to_try_again_or_the_setting_that_is_off() {
     assert_eq!(off.command, Some(PickerActionId::Settings));
     assert!(server.requests.lock().unwrap().len() == 1);
 }
+
+#[test]
+fn verify_searches_titles_only_when_asked_and_flags_retractions() {
+    use crate::service::verification::{VerificationProblem as Problem, VerificationSource as Source};
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let cancel = Cancellation::default();
+    let text = "Fen, R. (2025). The invented lantern trial. doi:10.5555/lanterns\n\
+                Vale, B. (2026). Invented open lanterns.\n\
+                Fen, R. (2025). Invented beacon study.\n\
+                Moss, T. (2024). An invented lamp that never was.";
+    let verify = |search| {
+        let request = crate::VerifyRequest {
+            text: text.into(),
+            online: true,
+            search,
+        };
+        engine.verify(&request, &cancel).unwrap().value.citations
+    };
+
+    let rows = verify(false);
+    assert_eq!(
+        rows[0].status,
+        crate::service::verification::VerificationStatus::FoundOnline
+    );
+    assert_eq!(rows[0].source, Some(Source::Doi));
+    assert_eq!(rows[0].retraction, Some(RetractionStatus::UpdatesListed));
+    assert!(rows[0].problems.contains(&Problem::Retracted));
+    assert!(rows[0].problems.contains(&Problem::ExpressionOfConcern));
+    assert!(
+        rows[1..]
+            .iter()
+            .all(|row| row.status == crate::service::verification::VerificationStatus::NotFound)
+    );
+    let sent = |needle: &str| {
+        server
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|request| request.line.contains(needle))
+            .count()
+    };
+    assert_eq!(sent("query.bibliographic="), 0);
+    assert_eq!(sent("search="), 0);
+
+    let rows = verify(true);
+    // Crossref has no work with this title, so OpenAlex is asked.
+    assert_eq!(rows[1].source, Some(Source::Openalex));
+    assert_eq!(rows[1].doi.as_deref(), Some("10.5555/open-lanterns"));
+    assert_eq!(rows[1].retraction, Some(RetractionStatus::NoCrossrefRecord));
+    assert!(rows[1].problems.is_empty());
+    // Two works share the title; the cited year picks one.
+    assert_eq!(rows[2].source, Some(Source::Crossref));
+    assert_eq!(rows[2].doi.as_deref(), Some("10.5555/beacon"));
+    // A title neither service holds stays not found, never guessed.
+    assert_eq!(
+        rows[3].status,
+        crate::service::verification::VerificationStatus::NotFound
+    );
+    assert_eq!(rows[3].doi, None);
+    assert!(rows[3].problems.is_empty());
+    assert_eq!(sent("query.bibliographic="), 3);
+    // The retraction found earlier is kept, so it is not asked again.
+    assert_eq!(sent("/works/10.5555/lanterns "), 1);
+}

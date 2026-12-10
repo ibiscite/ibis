@@ -34,6 +34,7 @@ pub(crate) use integrate::{add, undo, zotero_item};
 pub(crate) use legal::identity as legal_identity;
 pub(crate) use lookup_input::accepts_text;
 pub(crate) use lookup_input::local_pdf_reference;
+pub(crate) use providers::search_works;
 pub use review::{
     IdentifierIssue, IdentifierProblem, OpenAccessCheck, OpenAccessResult, OpenAccessStatus, SuggestedChange,
     Suggestions,
@@ -165,6 +166,17 @@ pub enum RetractionStatus {
     NoCrossrefRecord,
     CouldNotCheck,
     InvalidDoi,
+}
+
+impl RetractionStatus {
+    /// The status a kept check's updates stand for.
+    pub(crate) fn listed(updates: &[WorkUpdate]) -> Self {
+        if updates.is_empty() {
+            Self::NoUpdatesListed
+        } else {
+            Self::UpdatesListed
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
@@ -576,7 +588,7 @@ pub(crate) fn retraction(
     )
 }
 
-fn retraction_checks(
+pub(crate) fn retraction_checks(
     http: &Http,
     inputs: Vec<String>,
     cancel: &Cancellation,

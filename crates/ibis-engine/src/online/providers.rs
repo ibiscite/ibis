@@ -2,7 +2,8 @@
 use super::{Http, JSON, array, doi_record, metadata, normalize_record, not_found, service};
 use crate::Cancellation;
 use ibis_core::citable::PublicUrl;
-use ibis_core::contract::EngineError;
+use ibis_core::contract::settings::OnlineService;
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use ibis_core::identifier::{arxiv_doi, parse_lookup, public_doi};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -101,6 +102,83 @@ pub(super) fn openalex(http: &Http, text: &str) -> Result<(Value, Option<String>
         .append_pair("select", OPENALEX_FIELDS);
     let reply = metadata(http, &endpoint, JSON)?;
     openalex_work(array(&reply["results"]).next().ok_or_else(not_found)?)
+}
+
+/// The works `accept` takes, from the first switched-on service that has
+/// any: Crossref's bibliographic search, then OpenAlex's. Each is a CSL
+/// record. `Ok(None)` when every service asked answered without one.
+pub(crate) fn search_works(
+    http: &Http,
+    query: &str,
+    accept: impl Fn(&Value) -> bool,
+    cancel: &Cancellation,
+) -> Result<Option<(Vec<Value>, OnlineService)>, EngineError> {
+    let mut asked = false;
+    let mut unreached = None;
+    for service in [OnlineService::Crossref, OnlineService::Openalex] {
+        if !http.allows(service) {
+            continue;
+        }
+        cancel.check()?;
+        asked = true;
+        let found = match service {
+            OnlineService::Crossref => crossref_search(http, query),
+            _ => openalex_search(http, query),
+        };
+        match found {
+            Ok(records) => {
+                let accepted: Vec<_> = records.into_iter().filter(|record| accept(record)).collect();
+                if !accepted.is_empty() {
+                    return Ok(Some((accepted, service)));
+                }
+            }
+            Err(error) => unreached = Some(error),
+        }
+    }
+    match unreached {
+        _ if !asked => Err(EngineError::because(
+            ErrorCode::SourceUnavailable,
+            ErrorReason::OnlineServiceOff,
+        )),
+        Some(error) => Err(error),
+        None => Ok(None),
+    }
+}
+
+fn crossref_search(http: &Http, query: &str) -> Result<Vec<Value>, EngineError> {
+    let mut endpoint = http.endpoint("https://api.crossref.org/works")?;
+    endpoint
+        .query_pairs_mut()
+        .append_pair("query.bibliographic", query)
+        .append_pair("rows", "5")
+        .append_pair("select", "DOI,title,author,issued,page");
+    let reply = metadata(http, &endpoint, JSON)?;
+    Ok(array(&reply["message"]["items"])
+        .filter_map(|item| {
+            let doi = item["DOI"].as_str().and_then(public_doi)?;
+            let title = array(&item["title"]).find_map(Value::as_str)?;
+            let mut record = json!({"title":title, "DOI":doi});
+            for field in ["author", "issued", "page"] {
+                if !item[field].is_null() {
+                    record[field] = item[field].clone();
+                }
+            }
+            Some(record)
+        })
+        .collect())
+}
+
+fn openalex_search(http: &Http, query: &str) -> Result<Vec<Value>, EngineError> {
+    let mut endpoint = http.endpoint("https://api.openalex.org/works")?;
+    endpoint
+        .query_pairs_mut()
+        .append_pair("search", query)
+        .append_pair("per_page", "5")
+        .append_pair("select", OPENALEX_FIELDS);
+    let reply = metadata(http, &endpoint, JSON)?;
+    Ok(array(&reply["results"])
+        .filter_map(|work| openalex_work(work).ok().map(|(record, _)| record))
+        .collect())
 }
 
 /// An OpenAlex work ID, `W` and digits, alone or as its openalex.org link.

@@ -675,7 +675,9 @@ pub fn command() -> Command {
                 .about(about_line(method))
                 .arg(Arg::new("text").value_name("TEXT").help("Citations or a reference list. Omit to read stdin."))
                 .arg(Arg::new("online").long("online").action(ArgAction::SetTrue)
-                    .help("Resolve missing DOIs when Online actions is enabled")),
+                    .help("Resolve missing DOIs and check retractions when Online actions is enabled"))
+                .arg(Arg::new("search").long("search").action(ArgAction::SetTrue).requires("online")
+                    .help("With --online: also search Crossref, then OpenAlex, by title")),
             Method::ImportPreflight => subcommand.about(about_line(method))
                 .arg(Arg::new("input").value_name("FILE").value_parser(clap::value_parser!(PathBuf)).required(true)
                     .help("The BibTeX, RIS or EndNote XML file to check")),
@@ -2560,7 +2562,7 @@ fn run_method<R: BufRead>(
                     text
                 }
             };
-            json!({"text":text,"online":args.get_flag("online")})
+            json!({"text":text,"online":args.get_flag("online"),"search":args.get_flag("search")})
         }
         Method::ImportPreflight => {
             let path = args

@@ -426,7 +426,8 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | Option | Does |
 | --- | --- |
 | `TEXT` | Citations or a reference list. Omit to read stdin. |
-| `--online` | Resolve missing DOIs when Online actions is enabled |
+| `--online` | Resolve missing DOIs and check retractions when Online actions is enabled |
+| `--search` | With --online: also search Crossref, then OpenAlex, by title |
 
 **`ibis import-preview`**: Preview which entries a BibTeX, RIS or EndNote XML file can supply
 
