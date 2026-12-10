@@ -1,4 +1,4 @@
-"""Capture the shared review states (fixtures/review-scenarios.json) of the GTK app under X11.
+"""Capture the shared review states or This Document in GTK under X11.
 
 Run under xvfb-run and dbus-run-session with Openbox, xdotool and ImageMagick's import:
     python3 native/linux/shots.py target/debug/ibis-gtk OUT_DIR
@@ -8,6 +8,7 @@ import argparse
 import importlib.util
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -22,6 +23,7 @@ pyatspi = check.pyatspi
 REVIEW = json.loads((check.ROOT / "fixtures/review-scenarios.json").read_text())
 # Quick Look has no GTK counterpart.
 MAC_ONLY = {"peek"}
+HOME = {"id": "home"}
 
 
 def settle():
@@ -34,6 +36,28 @@ def replace_query(text):
     check.type_text(text) if text else check.key("BackSpace")
 
 
+def open_home_document(binary, environment, app, picker, desktop, document):
+    check.output("gapplication", "action", check.output(binary, "--application-id"), "ibis-window",
+                 env=environment)
+    window = check.wait(lambda: next((found for found in check.output(
+        "xdotool", "search", "--onlyvisible", "--pid", str(app.pid)).split() if found != picker), None),
+        "the Ibis Home window did not open")
+    choose = check.say("home-choose-document")
+    frame = check.wait(lambda: next((node for node in check.walk(desktop)
+                                    if node.getRole() == pyatspi.ROLE_FRAME and check.named(node, choose)), None),
+                       "the Home document chooser was absent")
+    check.click(frame, choose)
+    check.wait(lambda: check.output("xdotool", "getactivewindow", "getwindowname") == choose.rstrip("…"),
+               "the GTK file dialog did not open")
+    check.key("ctrl+l")
+    check.type_text(str(document))
+    check.key("Return")
+    check.wait(lambda: check.named(frame, document.name)
+               and any("clouds2052" in node.name for node in check.walk(frame)),
+               "This Document did not show the invented manuscript and its missing citation", seconds=30)
+    return window
+
+
 def capture(binary, scenario, appearance, out):
     with tempfile.TemporaryDirectory(prefix="ibis-gtk-shots-") as profile:
         environment = check.isolated_environment(profile)
@@ -44,13 +68,22 @@ def capture(binary, scenario, appearance, out):
             "missing": [Path(profile) / "Moved library.csljson"],
             "none": [],
         }[scenario.get("library", "ready")]
+        if scenario == HOME:
+            fixtures = check.ROOT / "fixtures/manuscripts"
+            document = Path(profile) / "lanterns.qmd"
+            bibliography = document.with_name("References.bib")
+            shutil.copyfile(fixtures / document.name, document)
+            shutil.copyfile(fixtures / "lanterns.bib", bibliography)
+            library = [bibliography]
         with subprocess.Popen([binary, *library], env=environment) as app:
             try:
                 window = check.wait(lambda: check.output("xdotool", "search", "--onlyvisible", "--pid", str(app.pid)),
                                     "no Ibis window opened").splitlines()[0]
                 check.output("xdotool", "windowactivate", "--sync", window)
                 desktop = pyatspi.Registry.getDesktop(0)
-                if scenario.get("library") == "ready":
+                if scenario == HOME:
+                    window = open_home_document(binary, environment, app, window, desktop, document)
+                elif scenario.get("library") == "ready":
                     frame = check.wait(lambda: check.named(desktop, "Ibis", pyatspi.ROLE_FRAME), "the picker was absent")
                     check.wait(lambda: (search := check.named(frame, check.say("picker-search-label")))
                                and search.getState().contains(pyatspi.STATE_FOCUSED), "Search did not take focus")
@@ -98,14 +131,19 @@ if __name__ == "__main__":
     parser.add_argument("out", type=Path)
     parser.add_argument("--only", nargs="+", metavar="ID", help="capture only these review states")
     args = parser.parse_args()
+    scenarios = [scenario for scenario in REVIEW["scenarios"] if scenario["id"] not in MAC_ONLY]
+    if args.only:
+        scenarios.append(HOME)
+        unknown = set(args.only) - {scenario["id"] for scenario in scenarios}
+        if unknown:
+            parser.error("unknown GTK review states: " + ", ".join(sorted(unknown)))
+        scenarios = [scenario for scenario in scenarios if scenario["id"] in args.only]
     failed = []
     with subprocess.Popen(["openbox"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as wm:
         try:
             check.wait(lambda: "window id #" in check.output("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"),
                        "Openbox did not start")
-            for scenario in REVIEW["scenarios"]:
-                if scenario["id"] in MAC_ONLY or (args.only and scenario["id"] not in args.only):
-                    continue
+            for scenario in scenarios:
                 for appearance in ("light", "dark"):
                     try:
                         capture(args.binary.resolve(), scenario, appearance, args.out.resolve())

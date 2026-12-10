@@ -74,7 +74,12 @@ Windows and Linux Nightlies can ship after the
 [first-citation check](docs/compatibility.md#first-citation-check).
 The [parity ledger](docs/native-parity.md) tracks shared workflows and optional
 platform features. For each Windows or Linux change, capture the affected
-screens on all three systems and show them side by side in the PR. Before maintainer
+screens on all three systems and show them side by side in the PR. In **Actions →
+Native review captures**, choose **Run workflow** and the branch to capture.
+The Mac and GTK jobs default to the checked **This Document** view (`home`).
+Use the state IDs accepted by `scripts/native-macos.sh shots --only` and
+`native/linux/shots.py --only` for other views. Download `mac-review` and
+`gtk-review` from the run summary. Before maintainer
 review, use an available reviewer such as Claude Haiku or Codex Terra to
 review every affected screen and layer. Fix findings and repeat until a
 review finds nothing new. Each PR names the root cause, fixes it at its
