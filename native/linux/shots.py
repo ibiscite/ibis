@@ -208,8 +208,6 @@ def check_citation_history(settings, cited, window, out, appearance):
     button = check.wait(lambda: check.named(settings, clear, pyatspi.ROLE_PUSH_BUTTON),
                         "Clear citation history had no accessible button")
     check.output("xdotool", "windowactivate", "--sync", window)
-    assert button.queryComponent().grabFocus(), "the Clear button could not take keyboard focus"
-    check.wait(lambda: button.getState().contains(pyatspi.STATE_FOCUSED), "Clear did not receive keyboard focus")
     picture(window, out, appearance, SETTINGS_CITATION_HISTORY["id"])
     rows = []
     for node in check.walk(settings):
@@ -222,6 +220,13 @@ def check_citation_history(settings, cited, window, out, appearance):
             rows.append(node)
     assert len(rows) == 1, f"expected one Clear citation history row, found {len(rows)}"
 
+    for _ in range(30):
+        if button.getState().contains(pyatspi.STATE_FOCUSED):
+            break
+        check.key("Tab")
+        time.sleep(0.1)
+    else:
+        raise AssertionError("Tab did not reach the Clear citation history button")
     check.key("space")
     check.wait(lambda: check.named(cited, check.say("home-no-citations")) and not check.named(cited, CITED_TITLE)
                and not check.named(cited, check.say("settings-project-bibliography")),
