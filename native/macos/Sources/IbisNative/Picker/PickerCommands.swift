@@ -187,10 +187,39 @@ extension PickerStore {
             (PickerWords.text(.peek), { [weak self] in self?.togglePeek(item) })
         ]
         if entry(item) != nil { actions.insert((PickerWords.text(.editPage), { [weak self] in self?.edit(item) }), at: 1) }
-        for command in screen?.rowMenus.first(where: { $0.items.contains(item) })?.commands ?? [] {
+        for command in rowCommands(for: item) {
             actions.append((command.label, { [weak self] in self?.send(.rowAction(action: command.id, item: item)) }))
         }
+        if offersReferenceFile(item) {
+            actions.append((PickerWords.text(.copyFile), { [weak self] in self?.shareReferenceFile(item, copy: true) }))
+            actions.append((PickerWords.text(.windowShare), { [weak self] in self?.shareReferenceFile(item, copy: false) }))
+        }
         return actions
+    }
+
+    func rowCommands(for item: ItemRef) -> [PickerRowCommand] {
+        screen?.rowMenus.first(where: { $0.items.contains(item) })?.commands ?? []
+    }
+
+    private func shareReferenceFile(_ item: ItemRef, copy: Bool) {
+        let changeCount = copy ? NSPasteboard.general.changeCount : nil
+        Task {
+            do {
+                let file = try await referenceFile(item)
+                if let changeCount {
+                    guard NSPasteboard.general.changeCount == changeCount else { return }
+                    if FileSharingPicker.copy(file) {
+                        NoticeHUD.shared.show(PickerWords.text(.copiedPaste), kind: .copy, animate: smallSurprises)
+                        return
+                    }
+                } else if let panel {
+                    panel.shareFile(file, for: item)
+                    return
+                }
+                reportFailedAction()
+            } catch where !Task.isCancelled { reportFailedAction() }
+            catch {}
+        }
     }
 
     private func openRowMenu() {

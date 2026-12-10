@@ -580,6 +580,10 @@ private struct HomeShareSheet: View {
                                 Button(words.copyFile) { store.copyFile(path) }
                                 Button(words.revealFile) { store.reveal(path) }
                             }
+                            if let link = report.link, let url = URL(string: link),
+                               url.scheme == "https", url.host == "zenodo.org" {
+                                Link(PickerWords.text(.zenodoOpenDraft), destination: url)
+                            }
                         }
                         ForEach(report.files.indices, id: \.self) { Text(report.files[$0]).textSelection(.enabled) }
                     }
@@ -635,10 +639,11 @@ private struct HomeShareView: View {
                                  search: store.citationStyles)
         }
         .disabled(store.busy)
-        // What goes in: the reading list always, PDFs unless turned off, and
+        // What goes in: the reading list always, attachments unless turned off, and
         // the files a reference manager imports when asked for.
         Section {
-            Toggle(words.includePdfs, isOn: $store.includePDFs)
+            Toggle(PickerWords.text(.packNumbered), isOn: $store.numbered)
+            Toggle(words.includePdfs, isOn: $store.includeAttachments)
             Toggle(words.includeReferenceFiles, isOn: $store.includeReferenceFiles)
             if !store.packIsText {
                 Picker(words.packFormat, selection: $store.packFolder) {
@@ -649,6 +654,30 @@ private struct HomeShareView: View {
         } footer: {
             Text(store.packIsText ? words.copyHintText : words.copyHintFiles)
                 .foregroundStyle(.secondary)
+        }
+        .disabled(store.busy)
+        if let folders = store.model?.cloudFolders, !folders.isEmpty {
+            Section {
+                Menu(words.shareLink) {
+                    ForEach(folders, id: \.path) { folder in
+                        Button(folder.name) { store.shareLink(in: folder) }
+                    }
+                }
+                .disabled(store.packSource == nil || store.busy)
+            } footer: {
+                Text(words.shareLinkHelp).foregroundStyle(.secondary)
+            }
+        }
+        Section {
+            Toggle(words.includePdfs, isOn: $store.includeZenodoAttachments)
+                .accessibilityHint(PickerWords.text(.zenodoAttachmentHelp))
+            HStack {
+                Button(PickerWords.text(.uploadToZenodo)) { store.uploadToZenodo() }
+                    .disabled(store.packSource == nil)
+                Button(PickerWords.text(.settings)) { store.openZenodoSettings() }
+            }
+        } footer: {
+            Text(PickerWords.text(.zenodoAttachmentHelp)).foregroundStyle(.secondary)
         }
         .disabled(store.busy)
     }
@@ -780,13 +809,11 @@ private struct HomeShareButton: NSViewRepresentable {
 
     @MainActor final class Coordinator: NSObject {
         var url: URL?
-        private var picker: NSSharingServicePicker?
+        private let picker = FileSharingPicker()
 
         @objc func show(_ sender: NSButton) {
             guard let url else { return }
-            let picker = NSSharingServicePicker(items: [url])
-            self.picker = picker
-            picker.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+            picker.show(url, relativeTo: sender.bounds, of: sender)
         }
     }
 }

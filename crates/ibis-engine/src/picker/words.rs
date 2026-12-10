@@ -275,6 +275,16 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("copiedPaste", "picker-native-copied-paste"),
         ("bibliographyCopied", "picker-native-bibliography-copied"),
         ("bibliographySaved", "picker-native-bibliography-saved"),
+        ("copyFile", "home-copy-file"),
+        ("dragFile", "picker-row-drag-file"),
+        ("packNumbered", "home-pack-numbered"),
+        ("uploadToZenodo", "home-upload-to-zenodo"),
+        ("zenodoAttachmentHelp", "home-zenodo-attachment-help"),
+        ("zenodoOpenDraft", "home-zenodo-open-draft"),
+        ("zenodoSaveToken", "home-zenodo-save-token"),
+        ("zenodoToken", "home-zenodo-token"),
+        ("zenodoTokenHelp", "home-zenodo-token-help"),
+        ("zenodoTokenSaved", "home-zenodo-token-saved"),
     ];
     let with_args = with_args();
     let login_item = [

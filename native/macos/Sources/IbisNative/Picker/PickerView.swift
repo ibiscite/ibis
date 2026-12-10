@@ -356,7 +356,8 @@ private struct ResultsList: View {
                                 store.toggle(row.id)
                             }, peek: { store.togglePeek(row.id) }, page: added ? { store.edit(row.id) } : nil,
                             toggleKey: store.numbers && highlighted ? store.key(for: .toggle) : nil,
-                            peekKey: store.numbers && highlighted ? store.key(for: .peek) : nil) : RowActions())
+                            peekKey: store.numbers && highlighted ? store.key(for: .peek) : nil,
+                            fileDrag: store.offersReferenceFile(row.id) ? { store.referenceFileDrag(row.id) } : nil) : RowActions())
             .onTapGesture { click(row) }
             .accessibilityAction { click(row) }
             .onDrag { store.referenceDrag(row.id) }
@@ -485,6 +486,7 @@ struct RowActions {
     var page: (() -> Void)?
     var toggleKey: PickerActionKey?
     var peekKey: PickerActionKey?
+    var fileDrag: (() -> NSItemProvider)?
     /// The toggle only removes, as in citation details.
     var removes = false
 }
@@ -516,6 +518,16 @@ struct ResultRow: View {
             lines
         } trailing: {
             HStack(spacing: scale.tightSpacing) {
+                if let fileDrag = actions.fileDrag {
+                    Image(systemName: "paperclip")
+                        .macTextStyle(.body).fontWeight(.medium)
+                        .foregroundStyle(MacLayout.selectionInk(emphasized))
+                        .frame(width: scale.iconWidth, height: scale.iconWidth)
+                        .contentShape(Rectangle())
+                        .help(PickerWords.text(.dragFile))
+                        .accessibilityLabel(PickerWords.text(.dragFile))
+                        .onDrag(fileDrag)
+                }
                 if let toggle = actions.toggle { toggleButton(toggle) }
                 if let peek = actions.peek {
                     RowButton(symbol: showingPeek ? "eye.fill" : "eye", label: .peek,
