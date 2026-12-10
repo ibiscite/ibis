@@ -62,14 +62,14 @@ yourself and paste its output in the PR.
 
 ## What is left
 
-As of 2026-12-10 the ledger has 24 Windows outcomes kept, 68 open and 4
-dropped, against 77 kept on the Mac. The open work, in a sensible order:
+The [native parity ledger](native-parity.md) tracks individual Windows outcomes.
+The remaining work includes these areas:
 
 1. **Extend the shared screenshot coverage.** The Mac has `native-macos.sh shots`,
    Linux has `native/linux/shots.py`, and Windows has `native/windows/qualification/shots.py`.
 2. **Picker parity.** Several references in one citation, locators, forms,
    affixes, undo, redo and resume; recent citations when search is empty;
-   peek, open and reveal; format previews; drag a library onto the picker.
+   peek, open and reveal; format previews.
 3. **Settings parity.** Every page, settings search, appearance, the shortcut
    recorder with conflict recovery, recent-citation controls, projects.
 4. **Zotero.** Find the installation, group libraries, profiles and the saved copy.
