@@ -35,7 +35,7 @@ root, build command `node website/build.mjs`, deploy command
 `npx wrangler deploy`. `wrangler.jsonc` sets the output to `website/dist`.
 A small Worker, `worker.mjs`, runs only for `/download/*`: `/download/mac`
 reads the Mac update feed and redirects to that release's disk image, or to
-the `nightly` disk image if the feed is missing or odd. Use Node 22.13 or newer in the build environment.
+the Nightly release page if the feed is missing or odd. Use Node 22.13 or newer in the build environment.
 Cloudflare manages deployment credentials; no GitHub workflow or secrets are
 needed. Installers remain on GitHub Releases.
 
@@ -101,7 +101,8 @@ adaptive request datasets retain at least 31 days; other datasets can differ.
 Read GitHub's aggregate installer counts for the latest numbered release and Nightly:
 
 ```sh
-for release in latest tags/nightly; do
+nightly=$(gh release list -R ibiscite/ibis --json tagName --jq '.[].tagName | select(startswith("nightly-"))')
+for release in latest "tags/$nightly"; do
   gh api "repos/ibiscite/ibis/releases/$release" --jq '
     .tag_name as $tag | .assets[]
     | select(.name | test("[.](dmg|AppImage|deb|rpm)$|-setup[.]exe$|^Ibis-Windows-x64[.]zip$"))
@@ -110,7 +111,7 @@ done
 ```
 
 Counts are cumulative per upload and include repeat downloads and testing.
-Nightly replacements reset the counter. Older snapshots are archived locally.
+Each new Nightly replaces the last, so its counter starts again. Older snapshots are archived locally.
 
 Cloudflare Real User Measurements is disabled; the site does not use its
 analytics beacon. Use the filtered domain Visitors view for approximate traffic
