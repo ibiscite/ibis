@@ -2001,6 +2001,25 @@ fn unbound_word_document_commands_are_hidden_on_mac() {
 }
 
 #[test]
+fn keep_open_is_available_in_the_mac_and_windows_picker_commands() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    let search = picker.state(&engine);
+    let palette = act(&mut picker, &engine, json!({"intent":"open-palette"}));
+
+    for state in [search, palette] {
+        assert_eq!(
+            state
+                .screen
+                .actions
+                .iter()
+                .any(|action| action.id == PickerActionId::KeepOpen && action.enabled),
+            cfg!(any(target_os = "macos", target_os = "windows"))
+        );
+    }
+}
+
+#[test]
 fn bibliography_delivery_palette_requires_a_supported_shell_and_preview_entry() {
     let (_dir, engine) = two_books();
     for (format, has_entry) in [("apa", true), ("pandoc", false)] {

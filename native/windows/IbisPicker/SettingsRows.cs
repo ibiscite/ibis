@@ -41,6 +41,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     private bool applying;
     private bool choosing;
     private bool libraryRequestPending;
+    private bool clearingHistory;
     private bool chooseFileAfterMenu;
     private bool closed;
     private bool chooseWhenReady;
@@ -569,6 +570,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             pendingPreferences = 0;
             pendingKey = null;
             openingPending = false;
+            clearingHistory = false;
             if (libraryRequestPending)
                 choosing = libraryRequestPending = false;
         }
@@ -630,6 +632,11 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             pendingKey = null;
             ShowProblem(problem);
         }
+        else if (request is SettingsChangeRequestClearHistory)
+        {
+            clearingHistory = false;
+            ShowProblem(problem);
+        }
         else if (request is SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset)
         {
             if (problem is not null)
@@ -678,6 +685,15 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         HoldOpening();
         undoTimer?.Stop();
         libraryChoices.Hide();
+    }
+
+    internal void ClearCitationHistory(SettingsChangeRequestClearHistory request)
+    {
+        if (closed || !editable || clearingHistory)
+            return;
+        clearingHistory = true;
+        ShowProblem(null);
+        submit(this, request);
     }
 
     private void ChangePreference(SettingsPreference key, PreferenceValue value)

@@ -66,6 +66,18 @@ On Windows 10 Education 22H2 x64, build `19045.6456`, the development app
 from `e45cb59a` passed the repeatable picker check and rendered all six review
 states in light and dark appearance.
 
+## Clear citation history
+
+With a fresh test profile and the invented library, copy a citation. Open the
+picker's Actions and check that **Change Last Citation** is available. Open
+**Settings → Privacy and Permissions**, leave **Citation history** on, and
+activate **Clear** on the **Clear citation history** card with the keyboard.
+Close Settings and check that **Change Last Citation** is unavailable. Copy
+another citation and verify that the command becomes available again.
+
+Capture the card in light and dark for comparison with Mac and GTK, and check
+the Clear button's focus and spoken label with NVDA.
+
 ## Check This Document
 
 With the staged app and engine on an unlocked desktop, run:
@@ -93,6 +105,22 @@ the keyboard to copy the reference in its originating app's APA format. It
 checks the plain text, HTML, and RTF on the Windows clipboard, verifies focus
 stays on Copy Citation, and selects Since Opening to verify the empty state.
 Add `--shots target/windows-cited-shots` for both views in light and dark.
+
+## Drop a bibliography from Explorer
+
+Use the staged build and a disposable `IBIS_CONFIG_DIR`. Start with
+`fixtures/website/sample.bib` connected. Copy `fixtures/matrix/bibtex.bib` to a
+temporary Explorer folder and put a malformed `.json` file in the same folder.
+
+1. Summon the picker, choose **Commands → Keep Window Open**, then click the
+   Explorer window. The picker should stay visible and above Explorer.
+2. Drag the `.bib` file from Explorer onto the picker. Type `harbour` in the
+   picker. The result should be *A Gazetteer of Invented Harbours*.
+3. Drag the malformed `.json` file onto the picker. Check the warning and
+   search for `harbour` again. The same result should still appear.
+4. Turn off **Keep Window Open** and click Explorer. The picker should
+   dismiss. Quit Ibis from the tray and launch it with the same profile.
+   Search for `harbour` again to confirm the dropped library was saved.
 
 ## Windows 10, Windows 11, and NVDA
 

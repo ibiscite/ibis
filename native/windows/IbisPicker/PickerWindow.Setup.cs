@@ -3,6 +3,8 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using System.Runtime.InteropServices;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage;
 
 namespace IbisPicker;
 
@@ -327,7 +329,7 @@ public sealed partial class PickerWindow
     private void SubmitSettingsChange(SettingsRows origin, SettingsChangeRequest request)
     {
         if (request is (SettingsChangeRequestSet or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetKey or SettingsChangeRequestSetAppDelivery or
-            SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset)
+            SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset or SettingsChangeRequestClearHistory)
             && ReferenceEquals(settingsWindow?.Rows, origin))
             preferencesChanged = true;
         Enqueue(async client =>
@@ -416,10 +418,63 @@ public sealed partial class PickerWindow
 
     private void ChooseLibraryFile(Window owner, SettingsRows? origin = null, string? missing = null)
     {
-        if (choosingLibraryFile || opening || engine is null || settingsReadProblem is not null ||
-            closing.IsCancellationRequested || savedSettings is not { LibraryExtensions.Length: > 0 } state)
+        if (!CanChooseLibraryFile || savedSettings is not { LibraryExtensions.Length: > 0 } state)
             return;
 
+        QueueLibraryChoice(() => LibraryFilePicker.Pick(owner, state.LibraryExtensions, missing), origin);
+    }
+
+    private bool CanChooseLibraryFile => !choosingLibraryFile && !opening && engine is not null &&
+        settingsReadProblem is null && !closing.IsCancellationRequested;
+
+    private bool CanDropLibrary => CanChooseLibraryFile && AppWindow.IsVisible && !menuOpen &&
+        !Practicing && !editorDelivering;
+
+    private void LibraryDragOver(object sender, DragEventArgs args)
+    {
+        if (args.DataView.Contains(StandardDataFormats.StorageItems))
+        {
+            args.AcceptedOperation = CanDropLibrary ? DataPackageOperation.Copy : DataPackageOperation.None;
+            args.Handled = true;
+        }
+    }
+
+    private async void LibraryDropped(object sender, DragEventArgs args)
+    {
+        if (!CanDropLibrary || !args.DataView.Contains(StandardDataFormats.StorageItems))
+            return;
+
+        args.Handled = true;
+        var deferral = args.GetDeferral();
+        string? path = null;
+        try
+        {
+            var items = await args.DataView.GetStorageItemsAsync();
+            if (items.Count == 1 && items[0] is StorageFile { Path.Length: > 0 } file)
+                path = file.Path;
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception error) when (error is IOException or COMException or UnauthorizedAccessException)
+        {
+            if (CanDropLibrary)
+                SetNoticeBar(SettingsDeclaration.Text("requestFailed"), InfoBarSeverity.Warning);
+        }
+        finally
+        {
+            deferral.Complete();
+        }
+
+        if (path is not null && CanDropLibrary)
+        {
+            ShowPopup(forceForeground: true);
+            QueueLibraryChoice(() => path);
+        }
+    }
+
+    private void QueueLibraryChoice(Func<string?> selectFile, SettingsRows? origin = null)
+    {
         CancelScreenSearch();
         choosingLibraryFile = true;
         UpdateSettingsRows();
@@ -433,7 +488,7 @@ public sealed partial class PickerWindow
                 if (closing.IsCancellationRequested || origin?.IsClosed == true)
                     return;
 
-                string? file = LibraryFilePicker.Pick(owner, state.LibraryExtensions, missing);
+                string? file = selectFile();
                 if (file is not null && !closing.IsCancellationRequested && origin?.IsClosed != true)
                     problem = await ApplySettingsChange(client, new SettingsChangeRequestChooseFile(file), showPicker: origin is null);
             }
@@ -475,7 +530,7 @@ public sealed partial class PickerWindow
         }
         if (request is SettingsChangeRequestSet or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetKey or
             SettingsChangeRequestSetShortcut or SettingsChangeRequestSetAppDelivery or
-            SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset || closing.IsCancellationRequested)
+            SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset or SettingsChangeRequestClearHistory || closing.IsCancellationRequested)
             return null;
 
         if (showPicker && !AppWindow.IsVisible)

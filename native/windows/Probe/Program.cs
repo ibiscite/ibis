@@ -28,6 +28,7 @@ await CheckLibraryWarning();
 
 Console.WriteLine($"Both transports displayed: {daemon}");
 Console.WriteLine("Both transports refused a stale ticket and renewed the preview after a refused write.");
+Console.WriteLine("The Settings Clear action removed the last citation from the active picker in both transports.");
 Console.WriteLine("The first Settings reply used the requested interface language.");
 Console.WriteLine("A citation problem blocks Copy and Return. In the copy-only picker, a library warning takes priority and the preview stays copyable.");
 return 0;
@@ -166,7 +167,32 @@ async Task<(string First, string FirstCitation, string Second, string SecondCita
     if (empty.Rows.Length != 0 || empty.Screen.Preview is not null)
         throw new InvalidOperationException("The picker kept a result or citation after a search with no matches.");
 
+    await CheckClearCitationHistory(engine, useDaemon);
     return (visible[0].Title!, visible[0].Text!, visible[1].Title!, visible[1].Text!);
+}
+
+async Task CheckClearCitationHistory(PickerEngine picker, bool useDaemon)
+{
+    var before = await picker.ReadSettingsAsync(CancellationToken.None);
+    var beforeState = await picker.ReadPickerAsync(CancellationToken.None);
+    if (before.RecentPickerCitations is not { Length: > 0 } || !beforeState.Screen.Action(PickerActionId.ReopenLast).Enabled)
+        throw new InvalidOperationException("The confirmed copy did not appear in citation history.");
+
+    // Load the generated Settings detail on a separate connection, as WinUI does.
+    using var details = new PickerEngine(cli, useDaemon);
+    var detail = await details.SettingsDetailAsync(new SettingsDetailRequest(new SettingsDetailTargetClearHistory(), null),
+        CancellationToken.None);
+    var clear = detail.Groups.SelectMany(group => group.Rows).SelectMany(row => row.Controls)
+        .OfType<SettingsDetailControlButton>().Select(button => button.Action).OfType<SettingsDetailActionChange>().Single();
+    if (clear.Request is not SettingsChangeRequestClearHistory)
+        throw new InvalidOperationException("The citation history detail did not offer Clear history.");
+
+    var saved = await picker.ChangeSettingsAsync(clear.Request, CancellationToken.None);
+    var after = await picker.ReadSettingsAsync(CancellationToken.None);
+    var state = await picker.ReadPickerAsync(CancellationToken.None);
+    if (saved.RecentPickerCitations is { Length: > 0 } || after.RecentPickerCitations is { Length: > 0 } ||
+        !after.Preferences.RecentCitations || state.Screen.Action(PickerActionId.ReopenLast).Enabled)
+        throw new InvalidOperationException("Clear history left a last citation in the picker or turned history off.");
 }
 
 // Typing and moving return rows first. Read the citation on the next turn, as the picker does.

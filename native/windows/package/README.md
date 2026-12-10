@@ -31,6 +31,23 @@ the .NET SDK and leaves the desktop and clipboard alone.
 Run the picker check separately in an interactive desktop session. Record the
 tested commit, archive digest and qualification output with the result.
 
+## Qualify the x64 build on hosted Windows 11 Arm
+
+In **Actions → Windows 11 Arm qualification**, run the workflow on the branch
+to qualify. It builds the WinUI ZIP and unsigned MSIX on an x64 runner and
+passes both to a standard `windows-11-arm` runner as short-lived artifacts.
+The Arm job records the OS build, host architecture and session, then verifies
+the ZIP, tests unpacked startup and the picker input journey, and attempts
+MSIX sideload, CLI alias and Start activation with a runner-only test certificate.
+Use the individual results and logs to see where a hosted session stopped.
+The result is for an x64 build under emulation. Native Windows 11 x64 desktop
+acceptance and an installed upgrade still require their own evidence.
+
+The [first hosted run](https://github.com/ibiscite/ibis/actions/runs/48488154140)
+passed ZIP verification, unpacked startup, MSIX registration, the CLI alias
+and Start activation on Windows 11 Enterprise build 26200, Arm64. The picker
+input check saw the window but could not bring it forward, so it sent no keys.
+
 ## Build a Store package
 
 To build the unsigned MSIX from the zip on a machine with the Windows SDK,

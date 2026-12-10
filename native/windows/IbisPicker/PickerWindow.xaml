@@ -7,7 +7,8 @@
     <Canvas x:Name="Scaler">
     <!-- The layout spec's bands, top to bottom: the 56 search header, the body, the 36 or 52 preview strip and
          the 48 action row. A hidden band leaves no gap. Windows 10 draws no frame, so the picker draws its own edge. -->
-    <Grid x:Name="Layout" PreviewKeyDown="PickerKeyDown" BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}">
+    <Grid x:Name="Layout" PreviewKeyDown="PickerKeyDown" BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}"
+          AllowDrop="True" Background="Transparent">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />

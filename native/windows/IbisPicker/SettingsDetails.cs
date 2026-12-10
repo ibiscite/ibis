@@ -133,6 +133,10 @@ public sealed partial class SettingsWindow
                             repairLibrary(library.Fix);
                         return;
                     case SettingsDetailActionRefresh: await Load(); return;
+                    case SettingsDetailActionChange { Request: SettingsChangeRequestClearHistory history }:
+                        // A private engine keeps its own last citation. Clear it on the picker's connection.
+                        Rows.ClearCitationHistory(history);
+                        return;
                     case SettingsDetailActionInstallUserPath install:
                         AddUserPath(install.Directory);
                         await Load(notice: Text("settings-tool-path-installed"));
