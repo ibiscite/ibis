@@ -193,12 +193,12 @@ impl SettingsRowId {
             Practice => Self::KeyPractice,
             // The notice button turns pasting on; it has no key of its own.
             FocusFooter | Toggle | Deliver | SearchFromScreen | Redo | WhyFormat | AllowPaste | AllowFileAccess
-            | OpenReference | OpenAtPage | RevealInZotero | LookupOnline | RetractionCheck | DeadLinkCheck
-            | ArchiveLink | SaveArchiveLink | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult
-            | WordBibliography | WordRefresh | WordRestyle | OpenIbisWindow | ShareReferences | KeyboardHelp
-            | LargerPicker | ReopenLast | RowMenu | EnableOnlineLookup | QuickLookPdf | DeliverBibliography
-            | CitationDetails | SortRelevance | SortYear | SortDateAdded | AddReference | CitedSinceOpening
-            | ReferenceList | KeepOpen | ResetPosition | VerifyCitations => {
+            | OpenReference | OpenAtPage | RevealInZotero | LookupOnline | RetractionCheck | FindFreeCopy
+            | DeadLinkCheck | ArchiveLink | SaveArchiveLink | AddLookupBibtex | AddLookupZotero | UndoLookup
+            | CopyOnlineResult | WordBibliography | WordRefresh | WordRestyle | OpenIbisWindow | ShareReferences
+            | KeyboardHelp | LargerPicker | ReopenLast | RowMenu | EnableOnlineLookup | QuickLookPdf
+            | DeliverBibliography | CitationDetails | SortRelevance | SortYear | SortDateAdded | AddReference
+            | CitedSinceOpening | ReferenceList | KeepOpen | ResetPosition | VerifyCitations => {
                 return None;
             }
         })

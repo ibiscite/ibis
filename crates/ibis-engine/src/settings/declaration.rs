@@ -1764,7 +1764,7 @@ fn online_services_row() -> Row {
         id: RowId::OnlineServices,
         label: "settings-online-services",
         help_line: "settings-online-services-line",
-        help: "settings-online-services-line",
+        help: "settings-online-services-help",
         search_words: &["settings-online-services-words"],
         control: Control::Detail {
             button: None,

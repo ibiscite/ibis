@@ -991,6 +991,7 @@ pub enum PickerActionId {
     LookupOnline,
     EnableOnlineLookup,
     RetractionCheck,
+    FindFreeCopy,
     DeadLinkCheck,
     ArchiveLink,
     SaveArchiveLink,
@@ -1014,9 +1015,10 @@ pub enum PickerActionId {
 }
 
 impl PickerActionId {
-    pub const ONLINE: [Self; 9] = [
+    pub const ONLINE: [Self; 10] = [
         Self::LookupOnline,
         Self::RetractionCheck,
+        Self::FindFreeCopy,
         Self::DeadLinkCheck,
         Self::ArchiveLink,
         Self::SaveArchiveLink,

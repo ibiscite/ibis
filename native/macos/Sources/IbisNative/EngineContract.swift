@@ -1841,6 +1841,7 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case lookupOnline = "lookup-online"
     case enableOnlineLookup = "enable-online-lookup"
     case retractionCheck = "retraction-check"
+    case findFreeCopy = "find-free-copy"
     case deadLinkCheck = "dead-link-check"
     case archiveLink = "archive-link"
     case saveArchiveLink = "save-archive-link"

@@ -265,6 +265,10 @@ impl PickerSession {
                 inputs.doi.is_some() && !methods::RetractionCheck::PALETTE.is_empty(),
             ),
             (
+                FindFreeCopy,
+                inputs.doi.is_some() && !methods::OpenAccess::PALETTE.is_empty(),
+            ),
+            (
                 DeadLinkCheck,
                 inputs.url.is_some() && !methods::DeadLinkCheck::PALETTE.is_empty(),
             ),
@@ -496,6 +500,10 @@ impl PickerSession {
             RetractionCheck => {
                 let result =
                     engine.call::<methods::RetractionCheck>(check(inputs.doi.ok_or_else(required)?), cancel)?;
+                (result.text, true)
+            }
+            FindFreeCopy => {
+                let result = engine.call::<methods::OpenAccess>(check(inputs.doi.ok_or_else(required)?), cancel)?;
                 (result.text, true)
             }
             DeadLinkCheck => {

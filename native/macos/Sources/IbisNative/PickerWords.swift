@@ -629,6 +629,7 @@ enum PickerWord {
     case settingsOnlineActionsHelp
     case settingsOnlineActionsWords
     case settingsOnlineServices
+    case settingsOnlineServicesHelp
     case settingsOnlineServicesLine
     case settingsOnlineServicesWords
     case settingsOpenFailed
@@ -1552,6 +1553,7 @@ enum PickerWords {
             .settingsOnlineActionsHelp: "يرسل معرّفًا أو رابطًا أو عبارة بحث حين تطلب.",
             .settingsOnlineActionsWords: "الخصوصية الإنترنت الشبكة سحب بحث تحقق الروابط أرشيف PubMed Crossref OpenAlex Wayback",
             .settingsOnlineServices: "الخدمات عبر الإنترنت",
+            .settingsOnlineServicesHelp: "Nothing is sent to a service until you switch it on. With Online actions on, a link to software or media is looked up where it lives: PyPI, npm, CRAN, GitHub, Zenodo, YouTube, Vimeo, Spotify or Apple Podcasts.",
             .settingsOnlineServicesLine: "لا يُرسل شيء إلى أي خدمة حتى تفعّلها.",
             .settingsOnlineServicesWords: "الخصوصية الإنترنت الشبكة الخدمات أرشيف البريد الوصول المفتوح Crossref DataCite PubMed arXiv Open Library OpenAlex Wayback Unpaywall ORCID",
             .settingsOpenFailed: "تعذّر على Ibis فتح ملف الإعدادات.",
@@ -2411,7 +2413,8 @@ enum PickerWords {
             .settingsOnlineActionsHelp: "Send an identifier, link, or search phrase when you ask.",
             .settingsOnlineActionsWords: "privacy internet network PubMed Crossref OpenAlex Wayback retraction lookup check links archive",
             .settingsOnlineServices: "Online services",
-            .settingsOnlineServicesLine: "Nothing is sent to these services until you switch them on. A link to software or media is looked up where it lives: PyPI, npm, CRAN, GitHub, Zenodo, YouTube, Vimeo, Spotify or Apple Podcasts.",
+            .settingsOnlineServicesHelp: "Nothing is sent to a service until you switch it on. With Online actions on, a link to software or media is looked up where it lives: PyPI, npm, CRAN, GitHub, Zenodo, YouTube, Vimeo, Spotify or Apple Podcasts.",
+            .settingsOnlineServicesLine: "Nothing is sent to a service until you switch it on.",
             .settingsOnlineServicesWords: "privacy internet network services Crossref DataCite PubMed arXiv Open Library OpenAlex Wayback archive Unpaywall ORCID email open access software PyPI npm CRAN GitHub Zenodo YouTube Vimeo Spotify podcast",
             .settingsOpenFailed: "Ibis could not open the settings file.",
             .settingsPageResetDone: "Page reset.",
@@ -3270,6 +3273,7 @@ enum PickerWords {
             .settingsOnlineActionsHelp: "Envía un identificador, un enlace o un texto de búsqueda cuando se lo pides.",
             .settingsOnlineActionsWords: "privacidad internet red PubMed Crossref OpenAlex Wayback retractación buscar comprobar enlaces archivar",
             .settingsOnlineServices: "Servicios en línea",
+            .settingsOnlineServicesHelp: "Nothing is sent to a service until you switch it on. With Online actions on, a link to software or media is looked up where it lives: PyPI, npm, CRAN, GitHub, Zenodo, YouTube, Vimeo, Spotify or Apple Podcasts.",
             .settingsOnlineServicesLine: "Ibis solo envía datos a los servicios que actives.",
             .settingsOnlineServicesWords: "privacidad internet red servicios Crossref DataCite PubMed arXiv Open Library OpenAlex Internet Archive Wayback Unpaywall ORCID acceso abierto correo electrónico",
             .settingsOpenFailed: "Ibis no pudo abrir el archivo de ajustes.",
@@ -4129,6 +4133,7 @@ enum PickerWords {
             .settingsOnlineActionsHelp: "オンライン操作を実行すると、識別子、リンク、または検索語を送信します。",
             .settingsOnlineActionsWords: "プライバシー インターネット ネットワーク PubMed Crossref OpenAlex Wayback 撤回 照会 リンク 確認 アーカイブ",
             .settingsOnlineServices: "オンラインサービス",
+            .settingsOnlineServicesHelp: "Nothing is sent to a service until you switch it on. With Online actions on, a link to software or media is looked up where it lives: PyPI, npm, CRAN, GitHub, Zenodo, YouTube, Vimeo, Spotify or Apple Podcasts.",
             .settingsOnlineServicesLine: "サービスをオンにしない限り、サービスには何も送信されません。",
             .settingsOnlineServicesWords: "プライバシー インターネット ネットワーク サービス Crossref DataCite PubMed arXiv Open Library OpenAlex Wayback アーカイブ Unpaywall ORCID メール オープンアクセス",
             .settingsOpenFailed: "Ibisの設定ファイルを開けませんでした。",
@@ -4988,6 +4993,7 @@ enum PickerWords {
             .settingsOnlineActionsHelp: "在你请求时发送标识符、链接或搜索短语。",
             .settingsOnlineActionsWords: "隐私 互联网 网络 撤稿 查询 检查 链接 存档 privacy internet network PubMed Crossref OpenAlex Wayback retraction lookup check links archive",
             .settingsOnlineServices: "在线服务",
+            .settingsOnlineServicesHelp: "Nothing is sent to a service until you switch it on. With Online actions on, a link to software or media is looked up where it lives: PyPI, npm, CRAN, GitHub, Zenodo, YouTube, Vimeo, Spotify or Apple Podcasts.",
             .settingsOnlineServicesLine: "在你打开某项服务之前，不会向其发送任何内容。",
             .settingsOnlineServicesWords: "隐私 互联网 网络 服务 存档 电子邮件 开放获取 privacy internet network services Crossref DataCite PubMed arXiv Open Library OpenAlex Wayback archive Unpaywall ORCID email open access",
             .settingsOpenFailed: "Ibis 无法打开设置文件。",

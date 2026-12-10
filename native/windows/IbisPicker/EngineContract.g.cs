@@ -2221,7 +2221,7 @@ public sealed partial record PickerAction(
     [property: JsonPropertyName("refusal")] PickerStatus? Refusal = null);
 
 [JsonConverter(typeof(PickerActionIdConverter))]
-public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, QuickLookPdf, Format, WhyFormat, KeepOrder, Undo, Redo, StartOver, ReopenLast, RowMenu, Library, OpenIbisWindow, ShareReferences, VerifyCitations, OpenSource, OpenReference, OpenAtPage, RevealInZotero, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, ResetTextSize, Settings, Actions, KeyboardHelp, LargerPicker, Copy, DeliverBibliography, Deliver, ReferenceList, ClearSearch, SearchFromScreen, Practice, FocusFooter, AllowPaste, AllowFileAccess, LookupOnline, EnableOnlineLookup, RetractionCheck, DeadLinkCheck, ArchiveLink, SaveArchiveLink, AddLookupBibtex, AddLookupZotero, UndoLookup, CopyOnlineResult, WordBibliography, WordRefresh, WordRestyle, CitationDetails, SortRelevance, SortYear, SortDateAdded, AddReference, CitedSinceOpening, KeepOpen, ResetPosition }
+public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, QuickLookPdf, Format, WhyFormat, KeepOrder, Undo, Redo, StartOver, ReopenLast, RowMenu, Library, OpenIbisWindow, ShareReferences, VerifyCitations, OpenSource, OpenReference, OpenAtPage, RevealInZotero, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, ResetTextSize, Settings, Actions, KeyboardHelp, LargerPicker, Copy, DeliverBibliography, Deliver, ReferenceList, ClearSearch, SearchFromScreen, Practice, FocusFooter, AllowPaste, AllowFileAccess, LookupOnline, EnableOnlineLookup, RetractionCheck, FindFreeCopy, DeadLinkCheck, ArchiveLink, SaveArchiveLink, AddLookupBibtex, AddLookupZotero, UndoLookup, CopyOnlineResult, WordBibliography, WordRefresh, WordRestyle, CitationDetails, SortRelevance, SortYear, SortDateAdded, AddReference, CitedSinceOpening, KeepOpen, ResetPosition }
 
 internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
 {
@@ -2272,6 +2272,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         "lookup-online" => PickerActionId.LookupOnline,
         "enable-online-lookup" => PickerActionId.EnableOnlineLookup,
         "retraction-check" => PickerActionId.RetractionCheck,
+        "find-free-copy" => PickerActionId.FindFreeCopy,
         "dead-link-check" => PickerActionId.DeadLinkCheck,
         "archive-link" => PickerActionId.ArchiveLink,
         "save-archive-link" => PickerActionId.SaveArchiveLink,
@@ -2340,6 +2341,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         PickerActionId.LookupOnline => "lookup-online",
         PickerActionId.EnableOnlineLookup => "enable-online-lookup",
         PickerActionId.RetractionCheck => "retraction-check",
+        PickerActionId.FindFreeCopy => "find-free-copy",
         PickerActionId.DeadLinkCheck => "dead-link-check",
         PickerActionId.ArchiveLink => "archive-link",
         PickerActionId.SaveArchiveLink => "save-archive-link",

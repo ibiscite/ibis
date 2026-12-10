@@ -9522,7 +9522,10 @@
       "method": "open-access",
       "needs": "nothing",
       "network": "opt-in",
-      "palette": [],
+      "palette": [
+        "query",
+        "reference"
+      ],
       "params": {
         "$defs": {
           "CheckScope": {
