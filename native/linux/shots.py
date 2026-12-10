@@ -56,13 +56,23 @@ def open_home(binary, environment, app, picker, desktop):
 
 def choose_home_document(frame, document):
     choose = check.say("home-choose-document")
+    title = choose.rstrip("…")
     check.click(frame, choose)
-    check.wait(lambda: check.output("xdotool", "getactivewindow", "getwindowname") == choose.rstrip("…"),
-               "the GTK file dialog did not open")
+    window = check.wait(lambda: check.output("xdotool", "search", "--onlyvisible", "--name", f"^{title}$"),
+                        f"the GTK file dialog did not open for {document.name}").splitlines()[-1]
+    check.output("xdotool", "windowactivate", "--sync", window)
+    desktop = pyatspi.Registry.getDesktop(0)
+    dialog = check.wait(lambda: check.named(desktop, title), "the GTK file dialog was absent from AT-SPI")
     check.key("ctrl+l")
+    check.wait(lambda: any(node.getState().contains(pyatspi.STATE_EDITABLE)
+                           and node.getState().contains(pyatspi.STATE_FOCUSED) for node in check.walk(dialog)),
+               "the document location field did not receive focus")
+    check.key("ctrl+a")
     check.type_text(str(document))
-    check.key("Return")
-    check.wait(lambda: check.named(frame, document.name), "the invented manuscript did not open")
+    check.click(dialog, title)
+    check.wait(lambda: check.output("xdotool", "getactivewindow") != window,
+               f"the file dialog did not close for {document.name}")
+    check.wait(lambda: check.named(frame, document.name), f"{document.name} did not appear in This Document")
 
 
 def picture(window, out, appearance, state):
