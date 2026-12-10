@@ -155,17 +155,20 @@ fn unexplained<'a>(text: &'a str, work: &Value) -> Vec<&'a str> {
 }
 
 /// The works `accept` takes, from the first switched-on service that has
-/// any: Crossref's bibliographic search, then OpenAlex's. Each is a CSL
+/// any `prefer` also takes: Crossref's bibliographic search, then OpenAlex's.
+/// Failing that, the first service's that `accept` takes. Each is a CSL
 /// record. `Ok(None)` when every service asked answered without one. Each
 /// service asked is added to `asked`.
 pub(crate) fn search_works(
     http: &Http,
     query: &str,
     accept: impl Fn(&Value) -> bool,
+    prefer: impl Fn(&Value) -> bool,
     asked: &mut Vec<OnlineService>,
     cancel: &Cancellation,
 ) -> Result<Option<(Vec<Value>, OnlineService)>, EngineError> {
     let mut unreached = None;
+    let mut fallback = None;
     for service in [OnlineService::Crossref, OnlineService::Openalex] {
         if !http.allows(service) {
             continue;
@@ -179,14 +182,18 @@ pub(crate) fn search_works(
         match found {
             Ok(records) => {
                 let accepted: Vec<_> = records.into_iter().filter(|record| accept(record)).collect();
-                if !accepted.is_empty() {
+                if accepted.iter().any(&prefer) {
                     return Ok(Some((accepted, service)));
+                }
+                if !accepted.is_empty() && fallback.is_none() {
+                    fallback = Some((accepted, service));
                 }
             }
             Err(error) => unreached = Some(error),
         }
     }
     match unreached {
+        _ if fallback.is_some() => Ok(fallback),
         _ if asked.is_empty() => Err(EngineError::because(
             ErrorCode::SourceUnavailable,
             ErrorReason::OnlineServiceOff,
@@ -196,7 +203,31 @@ pub(crate) fn search_works(
     }
 }
 
+/// Crossref answers searches from apps that send no email once a second,
+/// and refuses the rest with 429, so searches wait their turn, and one
+/// refused anyway (another Ibis asked just before) waits and asks again once.
 fn crossref_search(http: &Http, query: &str) -> Result<Vec<Value>, EngineError> {
+    match crossref_search_now(http, query) {
+        Err(error) if error.reason == Some(ErrorReason::OnlineLimited) => crossref_search_now(http, query),
+        found => found,
+    }
+}
+
+#[cfg_attr(test, allow(dead_code))]
+fn crossref_turn() {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(wait) = last.and_then(|last| Duration::from_millis(1100).checked_sub(last.elapsed())) {
+        std::thread::sleep(wait);
+    }
+    *last = Some(Instant::now());
+}
+
+fn crossref_search_now(http: &Http, query: &str) -> Result<Vec<Value>, EngineError> {
+    #[cfg(not(test))]
+    crossref_turn();
     let mut endpoint = http.endpoint("https://api.crossref.org/works")?;
     endpoint
         .query_pairs_mut()

@@ -255,6 +255,18 @@ impl<'a> Metadata<'a> {
 }
 
 fn title_words(title: &str) -> String {
+    // Publishers mark a pulled work by renaming it "RETRACTED: …"; the cited
+    // title is the original one.
+    let title = title.trim_start();
+    let title = ["retracted article:", "retracted:", "withdrawn:"]
+        .into_iter()
+        .find_map(|mark| {
+            title
+                .get(..mark.len())
+                .filter(|start| start.eq_ignore_ascii_case(mark))
+                .map(|_| &title[mark.len()..])
+        })
+        .unwrap_or(title);
     normalize(&ibis_core::model::strip_markup(title))
         .split(|c: char| !c.is_alphanumeric())
         .filter(|word| !word.is_empty())
@@ -396,7 +408,8 @@ impl Engine {
             let mut best = 0;
             let mut found: Option<(&Record, Metadata<'_>)> = None;
             let mut other_years = 0;
-            if item.number.is_none() {
+            // With no library open, as when only online services are asked, none was checked.
+            if item.number.is_none() && !libraries.is_empty() {
                 result.checked.push(VerificationSource::Library);
             }
             if item.number.is_some() {
@@ -519,12 +532,13 @@ impl Engine {
                 }
             }
             if result.status == VerificationStatus::NotFound
-                && result.problems.iter().any(|problem| {
-                    matches!(
-                        problem,
-                        VerificationProblem::OnlineUnavailable | VerificationProblem::LimitReached
-                    )
-                })
+                && (result.checked.is_empty()
+                    || result.problems.iter().any(|problem| {
+                        matches!(
+                            problem,
+                            VerificationProblem::OnlineUnavailable | VerificationProblem::LimitReached
+                        )
+                    }))
             {
                 result.status = VerificationStatus::NotChecked;
             }
@@ -564,7 +578,11 @@ impl Engine {
                 && (item.author.is_none() || found.author.is_none() || found.author == item.author)
         };
         let mut asked = Vec::new();
-        let found = online::search_works(http, &query, accept, &mut asked, cancel);
+        // Works that only share a title, such as reposts of a famous paper,
+        // give way to the cited year's in the next service.
+        let of_year =
+            |record: &Value| item.year.is_none() || Metadata::read(|field| record.get(field), None).year == item.year;
+        let found = online::search_works(http, &query, accept, of_year, &mut asked, cancel);
         result.checked.extend(asked.into_iter().map(|service| match service {
             OnlineService::Openalex => VerificationSource::Openalex,
             _ => VerificationSource::Crossref,
@@ -878,7 +896,12 @@ fn author_year<'a>(text: &'a str, before: Option<&'a str>) -> Option<(&'a str, u
             continue;
         }
         if name.is_empty() {
-            let name = before?.split_whitespace().next_back()?;
+            // "He et al. (2016)" names "He", not "al.".
+            let before = before?.trim_end();
+            let name = before.strip_suffix(" et al.").map_or_else(
+                || before.split_whitespace().next_back(),
+                |head| Some(&before[head.rfind(char::is_whitespace).map_or(0, |space| space + 1)..]),
+            )?;
             return Some((name, year, &rest[..4], tail));
         }
         return Some((name, year, &rest[..4], tail));
@@ -887,13 +910,14 @@ fn author_year<'a>(text: &'a str, before: Option<&'a str>) -> Option<(&'a str, u
 }
 
 fn author_name(text: &str) -> Option<String> {
-    let text = text
-        .split_once(" et al.")
-        .or_else(|| text.split_once(" and "))
-        .or_else(|| text.split_once(" & "))
-        .or_else(|| text.split_once(','))
-        .map_or(text, |(first, _)| first)
-        .trim_matches(|c: char| !c.is_alphabetic());
+    // The first author ends at whichever comes first, so "He, K., Ren, S.,
+    // & Sun, J." gives "He" and "Fen and Vale, R." gives "Fen".
+    let end = [" et al.", " and ", " & ", ","]
+        .into_iter()
+        .filter_map(|separator| text.find(separator))
+        .min()
+        .unwrap_or(text.len());
+    let text = text[..end].trim_matches(|c: char| !c.is_alphabetic());
     (text.len() <= 80
         && text.chars().next().is_some_and(char::is_uppercase)
         && text
@@ -997,7 +1021,16 @@ impl Verification {
                 .as_ref()
                 .map(|key| format!(" (@{key})"))
                 .unwrap_or_default();
-            let problems = problem_labels(language, &citation.problems);
+            // An ambiguous row says so once, in its status.
+            let problems: Vec<_> = citation
+                .problems
+                .iter()
+                .copied()
+                .filter(|problem| {
+                    !(citation.status == VerificationStatus::Ambiguous && *problem == VerificationProblem::Ambiguous)
+                })
+                .collect();
+            let problems = problem_labels(language, &problems);
             let problems = if problems.is_empty() {
                 String::new()
             } else {
@@ -1047,6 +1080,24 @@ fn problem_labels(language: Language, problems: &[VerificationProblem]) -> Vec<S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_apa_author_lists_narrative_et_al_and_retracted_titles() {
+        let entry = reference(
+            "Fen, R., Vale, B., Moss, T., & Lark, J. (2016). Invented lantern trials. In Proceedings of Invented Lamps (pp. 7-9).",
+        )
+        .unwrap();
+        assert_eq!(entry.author.as_deref(), Some("fen"));
+        assert_eq!(entry.title, Some("Invented lantern trials"));
+        let (name, year, _, _) = author_year("2016", Some("As Fen et al. ")).unwrap();
+        assert_eq!((author_name(name).as_deref(), year), (Some("fen"), 2016));
+        assert_eq!(
+            title_words("RETRACTED: Invented lantern trials"),
+            title_words("Invented lantern trials")
+        );
+        assert_eq!(title_words("Retracted article: Invented lamps"), "invented lamps");
+        assert_eq!(title_words("Retraction: Invented lamps"), "retraction invented lamps");
+    }
 
     #[test]
     fn verifies_pasted_citations_and_flags_conflicting_evidence() {

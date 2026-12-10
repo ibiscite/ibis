@@ -15839,7 +15839,7 @@
             "delimiter": null,
             "exclusive": false,
             "global": false,
-            "help": "Resolve missing DOIs and check retractions when Online actions is enabled",
+            "help": "Resolve DOIs and check retractions when Online actions is enabled; with no library chosen, check online only",
             "hidden": false,
             "ignoreCase": false,
             "index": null,
@@ -16018,7 +16018,7 @@
           }
         },
         "argumentsRequiredElseHelp": false,
-        "description": "Verify citations or a reference list. Online checks only resolve explicit DOIs",
+        "description": "Verify citations or a reference list, against the library and, when asked, online services",
         "groups": {},
         "hidden": false,
         "longFlag": null,

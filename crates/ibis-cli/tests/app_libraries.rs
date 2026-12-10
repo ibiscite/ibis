@@ -225,6 +225,19 @@ fn unusable_settings_stop_with_their_reason_and_never_fall_back() {
 }
 
 #[test]
+fn online_verification_needs_no_chosen_library() {
+    let home = Home::new();
+    let text = "Fen, R. (2025). The invented lantern trial.";
+    let (status, stdout, _) = home.run(&["verify", text, "--json"]);
+    assert_eq!((status, code(&stdout).as_str()), (2, "usage"), "{stdout}");
+    assert!(stdout.contains("no-library-chosen"), "{stdout}");
+    // Online actions are off in this home, so the check stops there, past the library.
+    let (_, stdout, _) = home.run(&["verify", text, "--online", "--json"]);
+    assert!(!stdout.contains("no-library-chosen"), "{stdout}");
+    assert!(stdout.contains("online-actions-off"), "{stdout}");
+}
+
+#[test]
 fn a_backup_is_not_used_in_place_of_missing_settings() {
     let home = Home::new();
     let library = home.library("refs.bib");
