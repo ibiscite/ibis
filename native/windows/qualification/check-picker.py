@@ -412,7 +412,17 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
              last.get("preview") == year_only, "the whole word 'muller' after Ctrl+Z restored the reference, form and locator")
         send_checked(lambda: press(ESCAPE), "muller")
         wait(lambda: focused(snapshot(), ""), "search to clear after Undo")
-        print("UIA verified full words typed immediately after Shift+Enter, Backspace removal, and Ctrl+Z undo", flush=True)
+
+        send_checked(lambda: press_then_type((CTRL, 0x59), "harbour"), "")
+        wait(lambda: focused(snapshot(review_query="harbour"), "harbour") and last.get("inCitation") and
+             not last.get("references") and last.get("preview") == first,
+             "the whole word 'harbour' after Ctrl+Y removed the restored reference again")
+        send_checked(lambda: press(ESCAPE), "harbour")
+        wait(lambda: focused(snapshot(), ""), "search to clear after Redo")
+        send_checked(lambda: press(CTRL, 0x5A), "")
+        wait(lambda: focused(snapshot(), "") and last.get("references") == "2 chosen" and
+             last.get("preview") == year_only, "Ctrl+Z to restore the reference, form and locator after Redo")
+        print("UIA verified full words typed immediately after Shift+Enter, Backspace removal, Ctrl+Z undo and Ctrl+Y redo", flush=True)
 
         wait(lambda: snapshot(action="EnableKeepOrder").get("chosen"), "Keep My Order in the references menu")
         wait(lambda: focused(snapshot(), ""), "search focus after checking Keep My Order")

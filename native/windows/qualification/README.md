@@ -26,11 +26,13 @@ control added to the order fails with its name. It also opens Settings with
 Ctrl+, and checks the opening shortcut, Replace Library, and Show authors.
 It adds two references with Shift+Enter, checks the Page 417 hint, switches the
 second reference to Year only with Ctrl+L, then uses Backspace and Ctrl+Z to
-remove and restore the reference with its locator and form. It checks Keep My
-Order in the references menu, reopens the picker, and clears the restored draft
-through Start Over in Actions.
+remove and restore the reference with its locator and form. Ctrl+Y repeats the
+removal, and Ctrl+Z restores the reference, locator and form again. The check
+then verifies Keep My Order in the references menu, reopens the picker, and
+clears the restored draft through Start Over in Actions.
 It checks that search keeps every letter typed immediately after Shift+Enter in
-Pandoc, after Backspace removes a reference, and after Ctrl+Z restores it.
+Pandoc, after Backspace removes a reference, after Ctrl+Z restores it and after
+Ctrl+Y removes it again.
 The check records whether the window was already foreground when
 first observed and may ask Windows to bring it forward, but it sends a key
 only while the picker or its Settings window is in front. Exit status 2 means

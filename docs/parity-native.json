@@ -358,7 +358,7 @@
         {
           "outcome": "Redo a citation draft edit.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
-          "windows": {"state": "open"},
+          "windows": {"state": "kept", "path": "native/windows/IbisPicker/PickerWindow.Commands.cs"},
           "linux": {"state": "kept", "path": "native/linux/src/main.rs"}
         },
         {
