@@ -302,9 +302,11 @@ pub(crate) fn identifiers(engine: &Engine, request: CheckOnlineRequest, cancel: 
             Some(raw) => match public_doi(raw) {
                 None => issues.push(issue("DOI", raw, IdentifierProblem::InvalidDoi)),
                 Some(doi) => {
-                    if doi != raw.trim() {
-                        let reason = word("review-doi-tidied", &[("key", &key(record)), ("value", &doi)]);
-                        changes.extend(suggest(record, Map::from_iter([("DOI".into(), json!(doi))]), reason));
+                    // DOIs ignore case, so a capital letter alone is not worth a change.
+                    if !doi.eq_ignore_ascii_case(raw.trim()) {
+                        let tidied = cased(raw, &doi);
+                        let reason = word("review-doi-tidied", &[("key", &key(record)), ("value", &tidied)]);
+                        changes.extend(suggest(record, Map::from_iter([("DOI".into(), json!(tidied))]), reason));
                     }
                     if let Some(http) = online {
                         asked += 1;
@@ -340,6 +342,14 @@ pub(crate) fn identifiers(engine: &Engine, request: CheckOnlineRequest, cancel: 
         }
     }
     suggestions(changes, issues, http.is_some(), not_checked)
+}
+
+/// `doi` as `raw` wrote it, keeping the publisher's capitals, when `raw` holds it.
+fn cased(raw: &str, doi: &str) -> String {
+    raw.char_indices()
+        .filter_map(|(start, _)| raw.get(start..start + doi.len()))
+        .find(|part| part.eq_ignore_ascii_case(doi))
+        .map_or_else(|| doi.to_owned(), str::to_owned)
 }
 
 fn year(fields: &Map<String, Value>) -> Option<i64> {

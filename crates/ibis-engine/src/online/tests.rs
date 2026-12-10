@@ -1092,7 +1092,9 @@ fn identifier_and_name_reviews_suggest_changes_without_writing_them() {
     let path = folder.path().join("invented.bib");
     let bib = "@article{fen2025, title={The invented lantern trial}, author={Fen, R.}, year={2025}, doi={doi:10.5555/lanterns}, isbn={9780000000423}}\n\
         @article{vale2025, title={Invented beacon study}, author={Vale, Ada}, year={2025}}\n\
-        @article{gone2024, title={Gone}, year={2024}, doi={10.5555/gone}}\n";
+        @article{gone2024, title={Gone}, year={2024}, doi={10.5555/gone}}\n\
+        @article{caps2025, title={Capitals}, year={2025}, doi={10.5555/LANTERNS}}\n\
+        @article{link2025, title={Linked}, year={2025}, doi={https://doi.org/10.5555/LANTERNS.}}\n";
     std::fs::write(&path, bib).unwrap();
     let target = json!({"target":{"scope":"bib","path":path}});
 
@@ -1123,6 +1125,20 @@ fn identifier_and_name_reviews_suggest_changes_without_writing_them() {
         tidied["entry"]["fields"][0],
         json!({"field":"DOI","before":"doi:10.5555/lanterns","after":"10.5555/lanterns"})
     );
+    // Capitals alone are no change; a tidied DOI keeps the publisher's capitals.
+    let suggested: Vec<_> = review["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|change| {
+            (
+                change["entry"]["key"].as_str().unwrap(),
+                change["fields"]["DOI"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert!(!suggested.iter().any(|(key, _)| *key == "caps2025"), "{suggested:?}");
+    assert!(suggested.contains(&("link2025", "10.5555/LANTERNS")), "{suggested:?}");
     assert_eq!(review["not_checked"], 0);
     assert!(
         review["diff"]
