@@ -94,7 +94,7 @@
                 </ListView.ItemTemplate>
             </ListView>
             <Grid x:Name="CitedContent" Grid.Row="2" Visibility="Collapsed">
-                <ListView x:Name="CitedList" SelectionMode="None">
+                <ListView x:Name="CitedList" SelectionMode="None" VerticalAlignment="Top">
                     <ListView.GroupStyle>
                         <GroupStyle>
                             <GroupStyle.HeaderTemplate>
