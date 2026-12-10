@@ -1,0 +1,172 @@
+"""Capture shared picker, Settings, and Welcome review states on a Windows desktop."""
+import argparse
+from contextlib import contextmanager
+import importlib.util
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from time import monotonic, sleep
+
+
+spec = importlib.util.spec_from_file_location("check_picker", Path(__file__).with_name("check-picker.py"))
+check = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(check)
+REVIEW = json.loads((check.ROOT / "fixtures/review-scenarios.json").read_text(encoding="utf-8"))
+SUPPORTED = {"empty", "results", "chosen", "no-matches", "settings-general", "welcome"}
+DOCUMENT_TITLE = "Ibis Review Document"
+
+
+def wait(process, condition, description):
+    deadline = monotonic() + 20
+    while monotonic() < deadline:
+        if process.poll() is not None:
+            raise AssertionError(f"Ibis exited while waiting for {description} (exit {process.returncode})")
+        if result := condition():
+            return result
+        sleep(.2)
+    raise AssertionError(f"Timed out waiting for {description}")
+
+
+def show_window(driver, process, title):
+    def visible():
+        return next((item for item in driver.windows()
+                     if driver.owner(item) == process.pid and driver.title(item) == title), None)
+
+    window = wait(process, visible, title)
+    if driver.foreground() != window:
+        driver.bring_forward(window)
+    wait(process, lambda: driver.foreground() == window, f"{title} in the foreground")
+    return window
+
+
+@contextmanager
+def review_document():
+    # Give the picker a known foreground app with no selected text or browser site.
+    script = f"""
+        Add-Type -AssemblyName System.Windows.Forms
+        $form = [Windows.Forms.Form]::new()
+        $form.Text = '{DOCUMENT_TITLE}'
+        $text = [Windows.Forms.TextBox]::new()
+        $text.Multiline = $true
+        $text.Dock = 'Fill'
+        $form.Controls.Add($text)
+        [void]$form.ShowDialog()
+    """
+    with subprocess.Popen([str(check.windows_powershell()), "-NoProfile", "-NonInteractive", "-STA",
+                           "-Command", script], creationflags=subprocess.CREATE_NO_WINDOW) as document:
+        try:
+            yield document
+        finally:
+            if document.poll() is None:
+                document.terminate()
+                document.wait(timeout=5)
+
+
+def capture(executable, scenario, theme, output, module, driver, document):
+    identifier = scenario["id"]
+    cli = executable.with_name("ibis.exe")
+    with tempfile.TemporaryDirectory(prefix="ibis-winui-shots-") as profile:
+        environment = dict(os.environ, IBIS_CONFIG_DIR=profile)
+        environment.pop("IBIS_PSEUDO_LANGUAGE", None)
+        for key, value in (("appearance", theme), ("output", REVIEW["format"]),
+                           ("interface_language", "en-US"), ("paste", "false")):
+            subprocess.run([str(cli), "settings", "set", key, value], cwd=cli.parent, env=environment,
+                           check=True, capture_output=True, timeout=20,
+                           creationflags=subprocess.CREATE_NO_WINDOW)
+        if scenario["library"] == "ready":
+            check.save_fixture(cli, check.ROOT / REVIEW["fixture"], environment)
+
+        show_window(driver, document, DOCUMENT_TITLE)
+        with check.open_picker(executable, environment, module, driver) as (process, automation):
+            read = check.picker_snapshot(process, automation)
+
+            def send(keys):
+                if driver.foreground() != window or driver.owner(window) != process.pid:
+                    raise check.Refused("Ibis left the foreground, so the screenshot run sent no more keys")
+                keys()
+
+            def press(*keys):
+                send(lambda: driver.send([(key, False) for key in keys] +
+                                         [(key, True) for key in reversed(keys)]))
+
+            def search_is(query, *, ready=False, stale=None, empty=False, chosen=None):
+                state = read(window, reviewQuery=query)
+                if state.get("focus") != "Search" or not state.get("reviewQuery"):
+                    return False
+                if ready and state.get("preview") in (None, "", "unavailable", stale):
+                    return False
+                if empty and (not state.get("empty") or state.get("preview") != "unavailable"):
+                    return False
+                if chosen == 1 and not state.get("inCitation"):
+                    return False
+                if chosen is not None and chosen > 1 and state.get("references") != f"{chosen} chosen":
+                    return False
+                return True
+
+            def search(query):
+                press(check.CTRL, 0x41)
+                send(lambda: driver.text(query))
+
+            if identifier == "welcome":
+                window = show_window(driver, process, "Welcome to Ibis")
+            else:
+                window = show_window(driver, process, "Ibis Picker")
+                wait(process, lambda: search_is(""), "the picker's empty search")
+                for count, term in enumerate(scenario.get("add", []), 1):
+                    previous = read(window).get("preview") if count > 1 else None
+                    search(term)
+                    wait(process, lambda: search_is(term, ready=True, stale=previous), f"the citation preview for {term}")
+                    press(check.SHIFT, check.ENTER)
+                    wait(process, lambda: search_is("", chosen=count), f"{count} chosen references")
+                for term in scenario.get("queries", [scenario.get("query", "")]):
+                    if term:
+                        search(term)
+                        no_matches = identifier == "no-matches" and term == scenario["queries"][-1]
+                        wait(process, lambda: search_is(term, ready=not no_matches, empty=no_matches),
+                             f"search results for {term}")
+                if identifier == "settings-general":
+                    press(check.CTRL, 0xBC)  # Ctrl+comma
+                    window = show_window(driver, process, "Ibis Settings")
+                    wait(process, lambda: read(window, settingsPage="General").get("settings"), "General settings")
+
+            picture = output / theme / f"{identifier}.png"
+            picture.parent.mkdir(parents=True, exist_ok=True)
+            helper = Path(__file__).with_name("capture-window.ps1")
+            subprocess.run([str(check.windows_powershell()), "-NoProfile", "-NonInteractive", "-File", str(helper),
+                            "-Handle", str(window), "-Owner", str(process.pid), "-Output", str(picture)],
+                           check=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
+            print(f"{theme}/{identifier}.png", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("app", type=Path, help="path to the staged IbisPicker.exe")
+    parser.add_argument("out", type=Path, help="directory for light and dark PNGs")
+    parser.add_argument("--only", nargs="+", choices=sorted(SUPPORTED), metavar="ID")
+    args = parser.parse_args()
+    if sys.platform != "win32":
+        parser.error("the WinUI gallery runs on a Windows desktop")
+    executable = args.app.resolve()
+    if executable.name != "IbisPicker.exe" or not executable.is_file() or not executable.with_name("ibis.exe").is_file():
+        parser.error("pass the staged IbisPicker.exe with its engine beside it")
+    subprocess.run([str(check.windows_powershell()), "-NoProfile", "-NonInteractive", "-Command",
+                    "if (Get-Process IbisPicker -ErrorAction SilentlyContinue | Where-Object SessionId -eq "
+                    "(Get-Process -Id $PID).SessionId) { throw 'Quit Ibis from its tray icon first.' }"],
+                   check=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW)
+    module = check.load_driver()
+    driver = module.Windows()
+    with review_document() as document:
+        for scenario in REVIEW["scenarios"]:
+            if scenario["id"] in SUPPORTED and (not args.only or scenario["id"] in args.only):
+                for theme in ("light", "dark"):
+                    capture(executable, scenario, theme, args.out.resolve(), module, driver, document)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (AssertionError, check.Refused, RuntimeError, OSError, subprocess.SubprocessError) as error:
+        sys.exit(f"Windows review capture failed: {error}")

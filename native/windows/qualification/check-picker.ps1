@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 
-function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]$Action) {
+function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]$Action, $ReviewQuery) {
     try {
         $a = [System.Windows.Automation.AutomationElement]
         $descendants = [System.Windows.Automation.TreeScope]::Descendants
@@ -18,14 +18,18 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             }
             $root.FindFirst($descendants, $condition)
         }
-        function Find-PopupItem($name, [bool]$includeOffscreen = $false) {
-            $item = Find-Named $name
-            if ($item -and ($includeOffscreen -or -not $item.Current.IsOffscreen)) { return $item }
+        function Find-PopupItem($name, $type) {
+            $item = Find-Named $name $type
+            if ($item -and -not $item.Current.IsOffscreen) { return $item }
             $owned = [System.Windows.Automation.PropertyCondition]::new($a::ProcessIdProperty, $Owner)
             $condition = [System.Windows.Automation.PropertyCondition]::new($a::NameProperty, $name)
+            if ($type) {
+                $control = [System.Windows.Automation.PropertyCondition]::new($a::ControlTypeProperty, $type)
+                $condition = [System.Windows.Automation.AndCondition]::new([System.Windows.Automation.Condition[]]@($condition, $control))
+            }
             foreach ($popup in $a::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $owned)) {
                 $item = $popup.FindFirst($descendants, $condition)
-                if ($item -and ($includeOffscreen -or -not $item.Current.IsOffscreen)) { return $item }
+                if ($item -and -not $item.Current.IsOffscreen) { return $item }
             }
         }
         function Find-Id($id) {
@@ -53,10 +57,18 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                             $expanded = $menu.Current.ExpandCollapseState -eq 'Expanded'
                             if ($expanded) {
                                 $name = if ($Action -eq 'ChoosePandoc') { 'Pandoc' } else { 'APA' }
-                                $choice = Find-PopupItem $name $true
-                                if ($choice) {
-                                    $choice.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-                                    $chosen = $true
+                                $filter = Find-PopupItem 'Search formats'
+                                if ($filter) {
+                                    $value = $filter.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+                                    if ($value.Current.Value -cne $name) {
+                                        $value.SetValue($name)
+                                    } else {
+                                        $choice = Find-PopupItem $name
+                                        if ($choice) {
+                                            $choice.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                                            $chosen = $true
+                                        }
+                                    }
                                 }
                             } else { $menu.Expand() }
                         }
@@ -90,10 +102,17 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                         }
                     }
                     'StartOver' {
-                        $start = Find-PopupItem 'Start Over'
-                        if ($start) {
-                            $start.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                        $start = Find-PopupItem 'Start Over' ([System.Windows.Automation.ControlType]::MenuItem)
+                        $invoke = $null
+                        if ($start -and $start.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$invoke)) {
+                            $invoke.Invoke()
                             $chosen = $true
+                        } elseif (-not $start) {
+                            # The Commands button opens the menu. Ctrl+K opens the search palette.
+                            $commands = Find-Id 'ActionsButton'
+                            if ($commands -and $commands.Current.IsEnabled -and -not $commands.Current.IsOffscreen) {
+                                $commands.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                            }
                         }
                     }
                 }
@@ -105,6 +124,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             $found = $false
             if ($root.Current.ProcessId -eq $Owner -and $root.Current.Name -ceq 'Ibis Settings') {
                 $label = switch ($SettingsPage) {
+                    'General' { 'Interface language' }
                     'Shortcuts' { 'Open Ibis' }
                     'Libraries' { 'Replace Library' + [char]0x2026 }
                     'Picker' { 'Show authors' }
@@ -140,6 +160,9 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             if ($search.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
                 if ($pattern.Current.Value -cin @('', 'invented', 'vale 417', 'lantern', 'harbour', 'muller')) {
                     $evidence.query = $pattern.Current.Value
+                }
+                if ($null -ne $ReviewQuery) {
+                    $evidence.reviewQuery = $pattern.Current.Value -ceq $ReviewQuery
                 }
             }
         }
@@ -188,10 +211,19 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
 
         $preview = Find-Id 'CitationPreviewButton'
         if ($preview -and -not $preview.Current.IsOffscreen) {
-            $evidence.preview = $preview.Current.Name -creplace '^Citation: ', ''
+            # Fluent wraps the citation variable in a bidirectional isolate.
+            $evidence.preview = $preview.Current.Name -creplace '^Citation: ', '' -creplace '(?s)^\u2068(.*)\u2069$', '$1'
+        }
+        if ($null -ne $ReviewQuery) {
+            $empty = Find-Id 'EmptyTitle'
+            $evidence.empty = [bool]($empty -and -not $empty.Current.IsOffscreen)
+            $included = Find-Named 'In citation'
+            $evidence.inCitation = [bool]($included -and -not $included.Current.IsOffscreen)
         }
         $readsAs = Find-Id 'ReadsAs'
-        if ($readsAs -and -not $readsAs.Current.IsOffscreen) { $evidence.readsAs = $readsAs.Current.Name }
+        if ($readsAs -and -not $readsAs.Current.IsOffscreen) {
+            $evidence.readsAs = $readsAs.Current.Name -creplace '[\u2066-\u2069]', ''
+        }
         $references = Find-Id 'ReferencesButton'
         if ($references -and -not $references.Current.IsOffscreen) { $evidence.references = $references.Current.Name }
         $undo = Find-Named 'Undo' ([System.Windows.Automation.ControlType]::Button)
@@ -208,5 +240,5 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
 
 while ($null -ne ($line = [Console]::ReadLine())) {
     $request = ConvertFrom-Json -InputObject $line
-    Read-Picker $request.handle $request.owner $request.settingsPage $request.action | ConvertTo-Json -Compress -Depth 3
+    Read-Picker $request.handle $request.owner $request.settingsPage $request.action $request.reviewQuery | ConvertTo-Json -Compress -Depth 3
 }

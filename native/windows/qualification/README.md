@@ -42,6 +42,26 @@ check closes the picker and its engine when it finishes.
 | [First interactive proof](https://github.com/ibiscite/ibis/actions/runs/46223282099) | Windows Server 2025, `09e03a19` | WinUI launch, HWND owner, focus after foregrounding, real input, and UI Automation selection and preview. |
 | [Checked-copy proof](https://github.com/ibiscite/ibis/actions/runs/46229979300) | Windows Server 2025, `eacdb852` | Return, the Copy citation button, exact clipboard text, rapid Down then Return, no-match and busy-clipboard preservation, and readback after exit. |
 
+## Capture review screens
+
+On an unlocked Windows desktop, quit any running Ibis from the tray. Stage
+the Windows picker and its engine as described above, then run:
+
+```powershell
+python -B native/windows/qualification/shots.py "$bundle/IbisPicker.exe" target/windows-shots
+```
+
+The command uses the same invented library and IDs as the Mac and GTK
+galleries in `fixtures/review-scenarios.json`. It captures `empty`, `results`,
+`chosen`, `no-matches`, `settings-general` and `welcome` as PNGs under `light/`
+and `dark/`. Add `--only results settings-general` to capture specific states.
+Each state uses a fresh profile. The harness opens a disposable foreground
+document, drives the owned picker, and saves pixels from the owned window.
+
+On Windows 10 Education 22H2 x64, build `19045.6456`, the development app
+from `e45cb59a` passed the repeatable picker check and rendered all six review
+states in light and dark appearance.
+
 ## Windows 10, Windows 11, and NVDA
 
 Record these in separate acceptance rows. On each desktop, note the source
