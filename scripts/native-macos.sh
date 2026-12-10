@@ -16,7 +16,7 @@ case "$mode" in
       '       scripts/native-macos.sh package-app TARGET NOTICES SPARKLE_ARCHIVE VERSION  build only the Nightly app' \
       '       scripts/native-macos.sh install  rebuild, replace /Applications/Ibis.app and open it' \
       '       scripts/native-macos.sh dev      install, then open the picker on the review library' \
-      '       scripts/native-macos.sh shots [DIR] [--all | --only STATE ...] [--before REF]  build the review gallery' >&2
+      '       scripts/native-macos.sh shots [DIR] [--all | --only STATE ...] [--before REF] [--skip-contrast]  build the review gallery' >&2
     exit 2
     ;;
 esac
@@ -47,10 +47,11 @@ if [[ -z "$identity" && -z "${CI:-}" && -n "${HOME:-}" ]]; then
 fi
 identity=${identity:--}
 if [[ "$mode" == shots ]]; then
-  out='' only='' before='' all_states=false
+  out='' only='' before='' all_states=false skip_contrast=false
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --all) all_states=true; shift ;;
+      --skip-contrast) skip_contrast=true; shift ;;
       --only|--before)
         [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || { printf 'Provide a value for %s.\n' "$1" >&2; exit 2; }
         if [[ "$1" == --only ]]; then only+="$2"$'\n'; else before=$2; fi
@@ -653,7 +654,9 @@ HTML
       if [[ -s "$picture" ]]; then pictures+=("$picture"); fi
     done
   done < "$config/selected"
-  if [[ -n "${IBIS_PSEUDO_LANGUAGE:-}" ]]; then
+  if [[ "$skip_contrast" == true ]]; then
+    printf '%s\n' 'Contrast not checked (--skip-contrast).' >&2
+  elif [[ -n "${IBIS_PSEUDO_LANGUAGE:-}" ]]; then
     # The contrast check knows the native controls it excuses by their English
     # words, which a pseudo-language rewrites. These shots are for layout.
     printf 'Contrast not checked: %s rewrites the English words it reads.\n' "$IBIS_PSEUDO_LANGUAGE" >&2
