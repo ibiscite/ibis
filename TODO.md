@@ -34,3 +34,9 @@ Work in [GUIDE.md](GUIDE.md). Numbers link to the original scope and evidence.
 - [ ] Complete reference exports, evidence briefs, quotations and portable packs. Reassess the remote library workflow separately from development. [#667](https://github.com/ibiscite/ibis/issues/667) [#1517](https://github.com/ibiscite/ibis/issues/1517) [#1385](https://github.com/ibiscite/ibis/issues/1385) [#1953](https://github.com/ibiscite/ibis/issues/1953) [#1542](https://github.com/ibiscite/ibis/issues/1542)
 - [ ] Qualify VoiceOver, NVDA, Orca and text input across all lanes. Consolidate design tokens, review fixtures and generated branding. [#49](https://github.com/ibiscite/ibis/issues/49) [#1367](https://github.com/ibiscite/ibis/issues/1367) [#1593](https://github.com/ibiscite/ibis/issues/1593) [#2359](https://github.com/ibiscite/ibis/issues/2359) [#2399](https://github.com/ibiscite/ibis/issues/2399) [#2395](https://github.com/ibiscite/ibis/issues/2395)
 - [ ] Keep the setup and troubleshooting site current and update official CSL styles and locales by hand. [#51](https://github.com/ibiscite/ibis/issues/51) [#19](https://github.com/ibiscite/ibis/issues/19)
+
+## Pending
+
+- [ ] Mac: Check Library button in Home (engine job `check-library`, fixes shown in Review Changes) and Find Free Copy opening its link.
+- [ ] Open any identifier (`ibis open`: free copy, library, its page, libraries nearby) with a library link that is guessed from Zotero or a university email and confirmed once. An engine draft exists and is not merged.
+- [ ] Web citing with an archive snapshot and proof link; law and medicine sources (new services need Settings switches).
