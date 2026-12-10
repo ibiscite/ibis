@@ -1,0 +1,100 @@
+name: Warm Rust cache
+
+# Pull requests may read caches saved on main, never one another's. Building
+# the dependencies here once per lockfile lets Quick check and the desktop
+# builds start warm. Each job matches its CI job's env and shared key.
+on:
+  push:
+    branches: [main]
+    paths:
+      - Cargo.lock
+      - native/linux/Cargo.lock
+      - rust-toolchain.toml
+      - .cargo/**
+      - .github/workflows/warm-cache.yml
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: warm-cache
+  cancel-in-progress: true
+
+jobs:
+  quick:
+    name: Warm Quick check
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    # Matches Quick check, whose cache key includes these.
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: quick
+      # The engine's build script reads every dependency's licence offline.
+      - run: cargo fetch --locked
+      - run: cargo clippy --lib --bins --locked
+      - run: cargo test --locked --no-run
+
+  mac:
+    name: Warm Mac
+    runs-on: xcode-27
+    timeout-minutes: 30
+    # Matches Build Mac, whose cache key includes this.
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: mac
+      - run: bash scripts/native-macos.sh build
+
+  windows:
+    name: Warm Windows
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: windows
+      - run: cargo fetch --locked
+      - run: cargo check --locked -p ibis -p ibis-native-ffi --target x86_64-pc-windows-msvc
+
+  linux:
+    name: Warm Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: linux
+          workspaces: |
+            . -> target
+            native/linux -> ../../target
+      - run: cargo fetch --locked
+      - run: cargo build --locked -p ibis
+      - run: cargo build --locked --manifest-path native/linux/Cargo.toml

@@ -1,0 +1,675 @@
+"""Drive the GTK picker over X11 and read its accessible state and clipboard."""
+import argparse
+import os
+from pathlib import Path
+import re
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+
+import pyatspi
+from gi.repository import GLib
+
+
+ROOT = Path(__file__).resolve().parents[2]
+# The picker's words, from the catalogue it reads, so wording changes cannot strand the check.
+CATALOGUE = dict(re.findall(r"^([a-z][a-z0-9-]*) = (.+)$", (ROOT / "locales/en-US.ftl").read_text(), re.M))
+
+
+def plain(name):
+    # Interface text isolates names in U+2068 and U+2069 (decision 0080).
+    return name.replace("\u2068", "").replace("\u2069", "")
+
+
+def say(message, **args):
+    return re.sub(r"\{ \$(\w+) \}", lambda match: args[match[1]], CATALOGUE[message])
+
+
+def output(*command, **kwargs):
+    return subprocess.check_output(command, text=True, timeout=10, **kwargs).rstrip("\n")
+
+
+def wait(check, description, seconds=10):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        try:
+            if result := check():
+                return result
+        except (GLib.Error, subprocess.CalledProcessError, IndexError):
+            pass
+        time.sleep(0.05)
+    raise AssertionError(description)
+
+
+def walk(node):
+    yield node
+    for child in node:
+        if child is not None:
+            yield from walk(child)
+
+
+def named(root, name, role=None):
+    return next((node for node in walk(root) if plain(node.name) == name and (role is None or node.getRole() == role)), None)
+
+
+def selected(root, title):
+    return any(row.getState().contains(pyatspi.STATE_SELECTED) for _, row in result_rows(root, (title,)))
+
+
+def result_rows(root, titles):
+    for row in walk(root):
+        if row.getRole() == pyatspi.ROLE_LIST_ITEM:
+            for title in titles:
+                if plain(row.name) == title or plain(row.name).startswith(f"{title} "):
+                    yield title, row
+
+
+def key(*keys):
+    output("xdotool", "key", "--clearmodifiers", "--delay", "0", *keys)
+
+
+def type_text(text):
+    output("xdotool", "type", "--clearmodifiers", "--delay", "0", text)
+
+
+def clipboard():
+    return subprocess.check_output(["xclip", "-selection", "clipboard", "-out"], timeout=10)
+
+
+def engine_child(app):
+    # The picker's relay and the relay that waits for editors to ask for a citation.
+    # The kernel lists a child under the thread that started it, and GTK starts some from worker threads.
+    def children(task):
+        try:
+            return (task / "children").read_text().split()
+        except FileNotFoundError:  # The thread ended while the list was read.
+            return []
+    return sorted(pid for task in Path(f"/proc/{app.pid}/task").iterdir() for pid in children(task))
+
+
+def daemon_pid(runtime):
+    for endpoint in (Path(runtime) / "ibis").glob("*.sock"):
+        with socket.socket(socket.AF_UNIX) as client:
+            try:
+                client.connect(str(endpoint))
+            except (FileNotFoundError, ConnectionRefusedError):
+                continue
+            pid, _, _ = struct.unpack("3i", client.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+            return pid
+    return None
+
+
+def recover(binary, app, window, frame, environment, citation, reopen):
+    frame = reopen()
+    expected = citation("Example2026")
+    search = named(frame, say("picker-search-label"))
+    wait(lambda: search.queryText().getText(0, -1) == "", "the first copy did not clear Search")
+    type_text("Synthetic signals")
+    wait(lambda: selected(frame, "Synthetic signals") and named(frame, expected),
+         "the picker did not show its first preview")
+    output("xdotool", "windowminimize", "--sync", window)
+    runtime = environment["XDG_RUNTIME_DIR"]
+    daemon = wait(lambda: daemon_pid(runtime), "the picker did not start a warm daemon")
+    os.kill(daemon, signal.SIGTERM)
+    wait(lambda: daemon_pid(runtime) is None, "the warm daemon did not exit")
+    old_relays = set(engine_child(app))
+    subprocess.run([binary], env=environment, check=True, timeout=5)
+    wait(lambda: (pid := daemon_pid(runtime)) and pid != daemon, "summoning did not restart the daemon")
+    # The picker's relay restarts; the editor relay may ride through on its own.
+    wait(lambda: len(children := engine_child(app)) == 2 and set(children) - old_relays,
+         "the picker's old relay did not exit and restart")
+    output("xdotool", "windowactivate", "--sync", window)
+    wait(lambda: (entry := named(frame, say("picker-search-label")))
+         and entry.getState().contains(pyatspi.STATE_FOCUSED)
+         and named(frame, expected), "the reopened picker did not restore Search and its preview")
+    subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"before recovery copy",
+                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+    key("Return")
+    wait(lambda: clipboard() == expected.encode(), "the reopened picker did not copy")
+    print(f"Minimize, terminate daemon, summon and Return copied: {expected}")
+
+
+def isolated_environment(profile):
+    runtime = Path(profile) / "run"
+    runtime.mkdir(mode=0o700)
+    return dict(
+        os.environ,
+        IBIS_CONFIG_DIR=profile,
+        HOME=profile,
+        XDG_CONFIG_HOME=profile,
+        XDG_CACHE_HOME=profile,
+        XDG_DATA_HOME=profile,
+        XDG_RUNTIME_DIR=str(runtime),
+        GDK_BACKEND="x11",
+        GSK_RENDERER="cairo",
+        LANGUAGE="en",
+        PATH="/usr/bin:/bin",
+    )
+
+
+def exercise(binary, fixture, drive, close_key, restart=False):
+    with tempfile.TemporaryDirectory(prefix="ibis-gtk-check-") as profile:
+        environment = isolated_environment(profile)
+        fixture = ROOT / "fixtures" / fixture
+        with subprocess.Popen([binary, fixture], env=environment) as app:
+            try:
+                window = wait(
+                    lambda: output("xdotool", "search", "--all", "--onlyvisible", "--pid", str(app.pid), "--name", "^Ibis$"),
+                    "the Ibis window did not open",
+                ).splitlines()[0]
+                output("xdotool", "windowactivate", "--sync", window)
+                desktop = pyatspi.Registry.getDesktop(0)
+                frame = wait(lambda: named(desktop, "Ibis", pyatspi.ROLE_FRAME), "Ibis was absent from AT-SPI")
+                wait(
+                    lambda: (entry := named(frame, say("picker-search-label")))
+                    and entry.getState().contains(pyatspi.STATE_FOCUSED),
+                    "the search field did not receive initial keyboard focus",
+                )
+                relays = wait(lambda: len(found := engine_child(app)) == 2 and found,
+                              "the adjacent picker engine did not start")
+                subprocess.run([binary], env=environment, check=True, timeout=5)
+                windows = output("xdotool", "search", "--onlyvisible", "--name", "^Ibis$").splitlines()
+                assert windows == [window], "a second launch opened another Ibis window"
+                assert engine_child(app) == relays, "a second launch started another picker engine"
+
+                def citation(citekey, *format_args):
+                    return output(binary.with_name("ibis"), "cite", citekey, "--file", str(fixture),
+                                  *(format_args or ("--style", "apa")), env=environment)
+
+                def reopen():
+                    subprocess.run([binary], env=environment, check=True, timeout=5)
+                    output("xdotool", "windowactivate", "--sync", window)
+                    def focused_frame():
+                        for candidate in walk(desktop):
+                            if plain(candidate.name) == "Ibis" and candidate.getRole() == pyatspi.ROLE_FRAME:
+                                entry = named(candidate, say("picker-search-label"))
+                                if entry and entry.getState().contains(pyatspi.STATE_FOCUSED):
+                                    return candidate
+                        return None
+                    return wait(focused_frame, "reopening did not focus Search")
+
+                drive(frame, citation, reopen)
+                if restart:
+                    recover(binary, app, window, frame, environment, citation, reopen)
+                relays = engine_child(app)
+                reopen()
+                if close_key == "app.quit":
+                    output("gapplication", "action", output(binary, "--application-id"), "quit", env=environment)
+                else:
+                    key(close_key)
+                if close_key == "Escape" and app.poll() is None:
+                    key("Escape")
+                assert app.wait(timeout=5) == 0
+                # A relay that restarted the warm engine ends with its editor wait, up to 15 seconds on.
+                wait(lambda: not any(Path(f"/proc/{relay}").exists() for relay in relays),
+                     "quitting left a picker relay running", seconds=20)
+                if restart:
+                    assert daemon_pid(environment["XDG_RUNTIME_DIR"]), "closing the window stopped the warm engine"
+            finally:
+                if daemon := daemon_pid(environment["XDG_RUNTIME_DIR"]):
+                    os.kill(daemon, signal.SIGTERM)
+                if app.poll() is None:
+                    app.terminate()
+                    app.wait(timeout=5)
+
+
+def single_result(frame, citation, _reopen):
+    expected = citation("Example2026")
+    type_text("Synthetic signals")
+    wait(lambda: selected(frame, "Synthetic signals"), "Synthetic signals was not selected")
+    _, row = next(result_rows(frame, ("Synthetic signals",)))
+    assert row.childCount == 0, "the list item repeats its name in child labels"
+    wait(lambda: named(frame, expected), "the engine citation preview was not visible")
+
+    key("ctrl+a")
+    type_text("zz-no-such-reference")
+    key("Return")
+    no_matches = say("picker-no-matches-for", query="zz-no-such-reference")
+    wait(lambda: named(frame, no_matches), "the empty result state was not visible")
+    assert clipboard() == b"clipboard sentinel", "Return copied the preceding query's citation"
+
+    key("ctrl+a")
+    type_text("Synthetic signals")
+    copy = wait(
+        lambda: (button := named(frame, "Copy Citation", pyatspi.ROLE_PUSH_BUTTON))
+        and button.getState().contains(pyatspi.STATE_SENSITIVE)
+        and button,
+        "Copy Citation did not become available",
+    )
+    assert copy.queryAction().doAction(0)
+    wait(lambda: clipboard() == expected.encode(), "the Copy Citation button did not copy the engine citation")
+    print(f"Copy button and preview matched the engine: {expected}")
+
+
+def move_then_copy(frame, citation, _reopen):
+    type_text("Vale")
+    first = "Lantern gardens and the rhythm of imaginary cities"
+    second = "Maps of islands that drift"
+    def ranked():
+        titles = [title for title, _ in result_rows(frame, (first, second))]
+        return titles if first in titles and second in titles else None
+
+    rank = wait(ranked, "both Vale results were not shown")
+    assert len(rank) == 2, "both Vale results were not listed once each"
+    wait(lambda: selected(frame, rank[0]), "the first ranked result was not selected")
+    expected = citation("reed2025maps" if rank[1] == second else "vale2024lanterns")
+    key("Down", "Return")
+    wait(lambda: clipboard() == expected.encode(), "Down then Return did not copy the next result")
+    print(f"Down then Return copied the next result: {expected}")
+
+
+def open_format_control(control):
+    # Tab reaches a bar button. Inside the format menu the arrows move between choices and stop
+    # at its ends, where Tab would leave and close the menu. It opens on the current format, so
+    # a choice may lie either way.
+    inside = control.getRole() in (pyatspi.ROLE_RADIO_BUTTON, pyatspi.ROLE_CHECK_BOX)
+    forward, back = ("Down", "Up") if inside else ("Tab", "shift+Tab")
+    for step in [forward] * 60 + [back] * 120:
+        if any(node.getState().contains(pyatspi.STATE_FOCUSED) for node in walk(control)):
+            key("space")
+            return
+        key(step)
+        time.sleep(0.05)
+    raise AssertionError(f"Tab did not reach {plain(control.name)}")
+
+
+def format_choice(frame, name):
+    return next((node for node in walk(frame)
+                 if plain(node.name) == name and node.getState().contains(pyatspi.STATE_FOCUSABLE)), None)
+
+
+def format_focused(frame, name):
+    # A format can show twice: among the suggested or recent ones, and in the whole list.
+    return any(plain(node.name) == name and node.getState().contains(pyatspi.STATE_FOCUSED) for node in walk(frame))
+
+
+def select_maps(frame):
+    title = "Maps of islands that drift"
+    alternatives = (title, "Lantern gardens and the rhythm of imaginary cities")
+    def ranked_selection():
+        order = [label for label, _ in result_rows(frame, alternatives)]
+        return order if len(order) == 2 and any(selected(frame, label) for label in order) else None
+
+    order = wait(ranked_selection, "the Vale results were not shown")
+    if not selected(frame, title):
+        key("Down" if order[-1] == title else "Up")
+    wait(lambda: selected(frame, title), "keyboard did not select Maps")
+
+
+def format_once(frame, citation, reopen, search_label, key_formats, unbracketed):
+    title = "Maps of islands that drift"
+    apa = citation("reed2025maps")
+    pandoc = citation("reed2025maps", "--format", "pandoc")
+    assert (apa, pandoc) == ("(Reed & Vale, 2025)", "[@reed2025maps]")
+    search = named(frame, search_label)
+    focused = lambda: search.getState().contains(pyatspi.STATE_FOCUSED)
+
+    type_text("vale")
+    select_maps(frame)
+    wait(lambda: selected(frame, title) and named(frame, apa), "Maps was not selected with its APA preview")
+    format_button = wait(lambda: named(frame, "Format, APA"), "the native format button is absent")
+    open_format_control(format_button)
+    wait(lambda: named(frame, key_formats) and named(frame, unbracketed), "format menu labels are missing")
+    wait(lambda: format_focused(frame, "APA"), "the format menu did not open on the current format")
+    for _ in range(60):
+        if format_focused(frame, "Pandoc"):
+            break
+        key("shift+Tab")
+        time.sleep(0.05)
+    wait(lambda: named(frame, pandoc, pyatspi.ROLE_LABEL), "the focused Pandoc choice had no preview")
+    key("Tab")
+    wait(lambda: named(frame, "@reed2025maps", pyatspi.ROLE_LABEL), "moving focus did not preview unbracketed Pandoc")
+    key("Escape")
+    wait(focused, "Escape did not return focus to Search")
+    assert selected(frame, title) and named(frame, apa), "Escape changed the citation"
+
+    open_format_control(format_button)
+    choice = wait(lambda: format_choice(frame, "Pandoc"), "Pandoc is absent from the engine's format menu")
+    open_format_control(choice)
+    wait(lambda: named(frame, "Format, Pandoc") and named(frame, pandoc) and focused(),
+         "the picker did not confirm the Pandoc preview and return focus to Search")
+    assert selected(frame, title), "the format choice changed the reference"
+    key("Return")
+    wait(lambda: clipboard() == pandoc.encode(), "Return did not copy exact Pandoc bytes")
+    # A copy on Linux keeps the picker open and shows its receipt there.
+    wait(lambda: search.queryText().getText(0, -1) == "" and focused(), "delivery did not clear and refocus Search")
+    assert frame.getState().contains(pyatspi.STATE_SHOWING), "a copy hid the picker"
+    type_text("maps of islands")
+    wait(lambda: selected(frame, title) and named(frame, "Format, APA") and named(frame, apa),
+         "the next citation did not return to APA")
+    print(f"Format focus updated the preview. Escape restored Search, {apa} became {pandoc}, and exact copy returned to APA.")
+
+
+def click(root, label):
+    def action():
+        for node in walk(root):
+            if (plain(node.name) == label
+                    and node.getState().contains(pyatspi.STATE_SHOWING)
+                    and node.getState().contains(pyatspi.STATE_SENSITIVE)):
+                try:
+                    actions = node.queryAction()
+                    for index in range(actions.nActions):
+                        if actions.getName(index) in ("click", "activate", "toggle", "expand", "select"):
+                            return actions, index
+                except NotImplementedError:
+                    pass
+        return None
+
+    actions, index = wait(action, f"{label} did not become available")
+    assert actions.doAction(index), f"{label} could not be activated"
+
+
+def details_and_headings(frame, _citation, _reopen):
+    search = named(frame, say("picker-search-label"))
+    title = "Lantern gardens and the rhythm of imaginary cities"
+    type_text("lantern")
+    wait(lambda: selected(frame, title), "the lantern gardens result was not selected")
+    wait(lambda: named(frame, say("picker-best-matches"), pyatspi.ROLE_HEADING), "the section heading was not exposed")
+    assert not named(frame, say("picker-best-matches"), pyatspi.ROLE_LIST_ITEM)
+    key("ctrl+l")
+    wait(lambda: any(plain(node.name) == say("locator-page") and node.getState().contains(pyatspi.STATE_FOCUSED)
+                     for node in walk(frame)),
+         "Edit Page or Locator did not focus the locator")
+    type_text("417")
+    key("Tab")
+    type_text("see")
+    key("Tab")
+    type_text("emphasis added")
+    key("Return")
+    wait(lambda: search.getState().contains(pyatspi.STATE_FOCUSED), "Return in details did not return to Search")
+    wait(lambda: any("417" in plain(node.name) and "emphasis added" in plain(node.name) and "see" in plain(node.name) for node in walk(frame)),
+         "the citation preview did not incorporate locator, before and after")
+    key("shift+Return")
+    wait(lambda: search.queryText().getText(0, -1) == "", "adding the first reference did not clear Search")
+    type_text("maps of islands")
+    wait(lambda: selected(frame, "Maps of islands that drift"), "the second reference was not selected")
+    key("shift+Return")
+    wait(lambda: search.queryText().getText(0, -1) == "", "adding the second reference did not clear Search")
+    preview = wait(lambda: next((node for node in walk(frame)
+                                 if node.getRole() == pyatspi.ROLE_PUSH_BUTTON and "417" in plain(node.name)), None),
+                   "the reference group preview was not shown")
+    assert preview.queryAction().doAction(0)
+    click(frame, "Maps of islands that drift")
+    click(frame, say("picker-native-move-earlier"))
+    wait(lambda: any("417" in plain(node.name) and plain(node.name).find("Reed") >= 0
+                     and plain(node.name).find("Reed") < plain(node.name).find("417") for node in walk(frame)),
+         "the reference could not be moved earlier")
+    preview = wait(lambda: next((node for node in walk(frame)
+                                 if node.getRole() == pyatspi.ROLE_PUSH_BUTTON and "417" in plain(node.name)), None),
+                   "the reordered preview was not shown")
+    assert preview.queryAction().doAction(0)
+    click(frame, "Maps of islands that drift")
+    click(frame, say("key-remove-from-citation"))
+    wait(lambda: any(node.getRole() == pyatspi.ROLE_PUSH_BUTTON and "417" in plain(node.name)
+                     and "Reed" not in plain(node.name) for node in walk(frame)),
+         "removing the reference did not update the preview")
+    print("GTK exposed a heading and applied page, before, after, Shift+Return, ordering and removal.")
+
+
+def resume_draft(binary):
+    library = ROOT / "fixtures/formatted/citation-review.bib"
+    app_id = output(binary, "--application-id")
+    with tempfile.TemporaryDirectory(prefix="ibis-gtk-resume-") as profile:
+        environment = isolated_environment(profile)
+        desktop = pyatspi.Registry.getDesktop(0)
+
+        def frame_for(app):
+            window = wait(lambda: output("xdotool", "search", "--onlyvisible", "--pid", str(app.pid), "--name", "^Ibis$"),
+                          "the picker did not open").splitlines()[0]
+            output("xdotool", "windowactivate", "--sync", window)
+            return wait(lambda: named(desktop, "Ibis", pyatspi.ROLE_FRAME), "the picker frame was missing")
+
+        def app_action(action):
+            output("gapplication", "action", app_id, action, env=environment)
+
+        try:
+            with subprocess.Popen([binary, library], env=environment) as app:
+                try:
+                    frame = frame_for(app)
+                    type_text("Synthetic signals 417")
+                    wait(lambda: selected(frame, "Synthetic signals"), "the invented reference was not selected")
+                    key("shift+Return")
+                    search = named(frame, say("picker-search-label"))
+                    draft = lambda: named(frame, "(Taylor, 2026, p. 417)", pyatspi.ROLE_PUSH_BUTTON)
+                    wait(lambda: search.queryText().getText(0, -1) == "" and draft(), "the draft was not added")
+                    key("ctrl+z")
+                    wait(lambda: not draft(), "Undo did not remove the draft")
+                    key("ctrl+shift+z")
+                    wait(draft, "Ctrl+Shift+Z did not restore the draft")
+                    key("ctrl+z")
+                    wait(lambda: not draft(), "Undo did not remove the draft for the palette check")
+                    type_text(">redo")
+                    wait(lambda: selected(frame, say("picker-native-redo")), "Redo was not selected in the palette")
+                    key("Return")
+                    # The engine runs the command, closes the palette and says what it did.
+                    wait(lambda: draft() and named(frame, say("palette-redone")),
+                         "the palette did not restore the draft and say so")
+                    print("Ctrl+Shift+Z and palette Redo both restored the draft and locator.")
+                finally:
+                    app_action("quit")
+                    app.wait(timeout=5)
+            with subprocess.Popen([binary, library], env=environment) as app:
+                try:
+                    frame = frame_for(app)
+                    # The engine shows a resumed draft by its tokens, with no notice of its own.
+                    wait(lambda: any("417" in plain(node.name) for node in walk(frame)),
+                         "opening a new picker did not restore the draft and locator")
+                    type_text(">start over")
+                    wait(lambda: selected(frame, say("picker-native-start-over")), "Start Over was not selected in the palette")
+                    key("Return")
+                    wait(lambda: not any("417" in plain(node.name) for node in walk(frame)),
+                         "Start Over did not clear the draft")
+                finally:
+                    app_action("quit")
+                    app.wait(timeout=5)
+        finally:
+            if daemon := daemon_pid(environment["XDG_RUNTIME_DIR"]):
+                os.kill(daemon, signal.SIGTERM)
+    print("A new picker resumed the saved draft with its locator. Start Over cleared it.")
+
+
+def first_run(binary, zotero=False):
+    with tempfile.TemporaryDirectory(prefix="ibis-gtk-welcome-") as profile:
+        environment = isolated_environment(profile)
+        if zotero:
+            folder = Path(profile) / "Zotero"
+            folder.mkdir()
+            (folder / "zotero.sqlite").touch()
+        with subprocess.Popen([binary], env=environment) as app:
+            try:
+                desktop = pyatspi.Registry.getDesktop(0)
+                welcome = wait(lambda: named(desktop, say("onboarding-title"), pyatspi.ROLE_FRAME),
+                               "the Welcome window did not open")
+                if zotero:
+                    click(welcome, say("choice-use-zotero"))
+                    wait(lambda: (button := named(welcome, say("choice-use-zotero"))) and
+                         button.getState().contains(pyatspi.STATE_SENSITIVE),
+                         "an unreadable invented Zotero source did not return to the chooser")
+                    print("Welcome offered Use Zotero and recovered after the invented source was refused.")
+                    return
+                # Welcome is one screen, and Open Ibis waits for a library: close it and summon the picker.
+                wait(lambda: named(welcome, say("picker-native-open")), "Welcome did not offer Open Ibis")
+                click(welcome, "Close")
+                wait(lambda: not named(desktop, say("onboarding-title"), pyatspi.ROLE_FRAME), "Welcome did not close")
+                subprocess.run([binary], env=environment, check=True, timeout=5)
+                frame = wait(lambda: named(desktop, "Ibis", pyatspi.ROLE_FRAME), "the picker did not open beside Welcome")
+                click(frame, say("setup-samples"))
+                wait(lambda: named(frame, say("picker-sample-card-line")), "practice did not show the engine's help")
+                before = b"practice clipboard sentinel"
+                subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=before,
+                               check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+                type_text("shannon")
+                wait(lambda: named(frame, say("picker-native-practice-confirm")), "practice did not offer completion")
+                key("Return")
+                wait(lambda: any(plain(node.name).startswith(say("picker-native-practice-result")) for node in walk(frame)),
+                     "practice did not show its in-app result")
+                assert clipboard() == before, "practice changed the clipboard"
+                print("Welcome opened the picker and sample practice completed in-app without changing the clipboard.")
+            finally:
+                if daemon := daemon_pid(environment["XDG_RUNTIME_DIR"]):
+                    os.kill(daemon, signal.SIGTERM)
+                if app.poll() is None:
+                    app.terminate()
+                    app.wait(timeout=5)
+
+
+def editor():
+    import gi
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gtk
+
+    app = Gtk.Application()
+    def open_window(app):
+        window = Gtk.ApplicationWindow(application=app, title="Invented editor", default_width=520)
+        entry = Gtk.Entry(placeholder_text="Invented writing field")
+        # GTK 4.14 (Ubuntu 24.04) leaves an entry's text out of AT-SPI, so the editor reports it.
+        written = Path(os.environ["IBIS_CHECK_EDITOR_TEXT"])
+        entry.connect("changed", lambda entry: written.write_text(entry.get_text()))
+        window.set_child(entry)
+        window.present()
+        entry.grab_focus()
+    app.connect("activate", open_window)
+    return app.run([])
+
+
+def x11_paste(binary):
+    with tempfile.TemporaryDirectory(prefix="ibis-gtk-paste-") as profile:
+        environment = isolated_environment(profile)
+        written = Path(profile) / "editor.txt"
+        environment["IBIS_CHECK_EDITOR_TEXT"] = str(written)
+        editor_text = lambda: written.read_text() if written.exists() else ""
+        library = ROOT / "fixtures/formatted/citation-review.bib"
+        expected = "(Taylor, 2026)"
+        # Open Settings against a disposable engine profile to opt in.
+        with (
+            subprocess.Popen([sys.executable, __file__, "--editor"], env=environment) as writer,
+            subprocess.Popen([binary, library], env=environment) as app,
+        ):
+            try:
+                desktop = pyatspi.Registry.getDesktop(0)
+                window = wait(lambda: output("xdotool", "search", "--onlyvisible", "--pid", str(app.pid), "--name", "^Ibis$"),
+                              "the picker did not open").splitlines()[0]
+                output("xdotool", "windowactivate", "--sync", window)
+                output("gapplication", "action", output(binary, "--application-id"), "settings", env=environment)
+                settings = wait(lambda: named(desktop, say("shortcuts-command-settings"), pyatspi.ROLE_FRAME),
+                                "Settings did not open")
+                # Paste lives on the Citing page: pick it in the sidebar.
+                sidebar = wait(lambda: named(settings, say("shortcuts-command-settings"), pyatspi.ROLE_LIST),
+                               "the Settings sidebar was missing")
+                citing = [index for index in range(sidebar.childCount)
+                          if plain(sidebar.getChildAtIndex(index).name) == say("settings-citing")]
+                assert citing and sidebar.querySelection().selectChild(citing[0]), "Citing could not be selected"
+                click(settings, say("general-paste-label"))
+                wait(lambda: any('"paste": true' in config.read_text()
+                                 for config in Path(profile).rglob("settings.json")), "the Paste setting was not saved")
+                key("Escape")
+                wait(lambda: not settings.getState().contains(pyatspi.STATE_SHOWING), "Settings did not close")
+                output("xdotool", "windowminimize", "--sync", window)
+                editor_window = wait(lambda: output("xdotool", "search", "--onlyvisible", "--pid", str(writer.pid),
+                                                    "--name", "^Invented editor$"), "the editor did not open")
+                output("xdotool", "windowactivate", "--sync", editor_window)
+                subprocess.run([binary], env=environment, check=True, timeout=5)
+                output("xdotool", "windowactivate", "--sync", window)
+                frame = wait(lambda: named(desktop, "Ibis", pyatspi.ROLE_FRAME), "the picker did not reopen")
+                type_text("Synthetic signals")
+                wait(lambda: named(frame, "Paste into the previous app", pyatspi.ROLE_PUSH_BUTTON),
+                     "the picker did not offer automatic paste into the captured X11 window")
+                key("Return")
+                wait(lambda: named(desktop, "Invented editor", pyatspi.ROLE_FRAME), "the editor disappeared")
+                wait(lambda: editor_text() == expected,
+                     "XTest did not paste into the previous window")
+                assert clipboard() == expected.encode()
+                assert not frame.getState().contains(pyatspi.STATE_SHOWING)
+                print(f"X11 Return hid the picker and pasted into the invented editor: {expected}")
+                subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"before Alt+Enter",
+                               check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+                subprocess.run([binary], env=environment, check=True, timeout=5)
+                output("xdotool", "windowactivate", "--sync", window)
+                frame = wait(lambda: named(desktop, "Ibis", pyatspi.ROLE_FRAME), "the picker did not reopen for copy")
+                wait(lambda: (search := named(frame, say("picker-search-label"))) and
+                     search.getState().contains(pyatspi.STATE_FOCUSED) and search.queryText().getText(0, -1) == "",
+                     "the next citation did not start with an empty, focused Search")
+                type_text("Synthetic signals")
+                wait(lambda: named(frame, "Paste into the previous app", pyatspi.ROLE_PUSH_BUTTON),
+                     "automatic paste was missing before Alt+Enter")
+                key("alt+Return")
+                wait(lambda: clipboard() == expected.encode(), "Alt+Enter did not copy the citation")
+                assert editor_text() == expected, "Alt+Enter also pasted into the editor"
+                print("Alt+Enter copied while the writing field stayed as it was.")
+                assert frame.getState().contains(pyatspi.STATE_SHOWING), "Alt+Enter's copy hid the picker"
+                output("xdotool", "windowactivate", "--sync", editor_window)
+                subprocess.run([binary], env=environment, check=True, timeout=5)
+                # The picker is already showing, so give the summon time to land before any key.
+                time.sleep(1)
+                output("xdotool", "windowactivate", "--sync", window)
+                frame = wait(lambda: (candidate := named(desktop, "Ibis", pyatspi.ROLE_FRAME)) and
+                             (search := named(candidate, say("picker-search-label"))) and
+                             search.getState().contains(pyatspi.STATE_FOCUSED) and candidate,
+                             "Search did not regain focus before choosing a share preset")
+                key("ctrl+a")
+                type_text("Synthetic signals")
+                wait(lambda: named(frame, "Paste into the previous app", pyatspi.ROLE_PUSH_BUTTON),
+                     "automatic paste was missing before choosing a share preset")
+                open_format_control(wait(lambda: named(frame, "Format, APA"), "the format button is absent"))
+                group = say("picker-share-formats")
+                wait(lambda: named(frame, group), "the Share references group is missing")
+                labels = [plain(node.name) for node in walk(frame)]
+                assert labels.index(say("picker-formatted-styles")) < labels.index(group) < labels.index("BibTeX")
+                open_format_control(wait(lambda: format_choice(frame, "BibTeX"), "BibTeX is absent"))
+                wait(lambda: named(frame, say("picker-native-copy-references"), pyatspi.ROLE_PUSH_BUTTON),
+                     "the engine did not replace Paste with Copy References")
+                key("Return")
+                wait(lambda: clipboard().startswith(b"@book{Example2026,"), "Return did not copy the BibTeX export")
+                assert editor_text() == expected, "the share preset pasted into the editor"
+                print("Share references followed citation formats. Return copied BibTeX with automatic paste enabled.")
+            finally:
+                if daemon := daemon_pid(environment["XDG_RUNTIME_DIR"]):
+                    os.kill(daemon, signal.SIGTERM)
+                for process in (app, writer):
+                    if process.poll() is None:
+                        process.terminate()
+                        process.wait(timeout=5)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--editor"]:
+        raise SystemExit(editor())
+    if not os.environ.get("DISPLAY") or not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+        raise SystemExit("Run under xvfb-run and dbus-run-session.")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("--first-citation", action="store_true",
+                        help="run Welcome, sample practice, and plain-editor delivery")
+    args = parser.parse_args()
+    build = args.binary.resolve()
+    with subprocess.Popen(["openbox"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as wm:
+        try:
+            wait(lambda: "window id #" in output("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"), "Openbox did not start")
+            subprocess.run(
+                ["xclip", "-selection", "clipboard", "-in"], input="clipboard sentinel", text=True, check=True,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5,
+            )
+            if not args.first_citation:
+                exercise(build, "formatted/citation-review.bib", single_result, "Alt+F4", restart=True)
+                exercise(build, "website/sample.bib", move_then_copy, "ctrl+q")
+                exercise(
+                    build, "website/sample.bib",
+                    lambda frame, citation, reopen: format_once(
+                        frame, citation, reopen, say("picker-search-label"), say("picker-key-formats"), say("output-name-pandoc-bare"),
+                    ),
+                    "Escape",
+                )
+                exercise(build, "website/sample.bib", details_and_headings, "app.quit")
+                resume_draft(build)
+            first_run(build)
+            first_run(build, zotero=True)
+            x11_paste(build)
+            if not args.first_citation:
+                print("No stale clipboard write. A second launch reused each window and engine. The picker relays exited.")
+        finally:
+            wm.terminate()
+            wm.wait(timeout=5)

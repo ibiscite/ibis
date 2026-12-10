@@ -1,0 +1,188 @@
+//! The application theme and the artwork exported to the desktop tray.
+use gtk::{gdk, gdk_pixbuf::Pixbuf, gio, glib};
+use std::{fs, path::PathBuf};
+
+const THEME: &str = "/org/ibiscite/Ibis/icons";
+pub const SYMBOLIC_NAME: &str = concat!(env!("IBIS_GTK_APPLICATION_ID"), "-symbolic");
+const MARK: &[u8] = include_bytes!("../../../brand/exports/png/ibis-mark-512.png");
+const MARK_ON_DARK: &[u8] = include_bytes!("../../../brand/exports/png/ibis-mark-on-dark-512.png");
+
+pub fn register() {
+    gio::resources_register_include!("icons.gresource").expect("register Ibis icon resource");
+    let display = gdk::Display::default().expect("GTK has a display");
+    gtk::IconTheme::for_display(&display).add_resource_path(THEME);
+    let style = gtk::CssProvider::new();
+    style.load_from_string(&format!("{}{}", include_str!("style.css"), scaled_css()));
+    gtk::style_context_add_provider_for_display(&display, &style, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+    follow_style(&display);
+    gtk::Window::set_default_icon_name(crate::application_id());
+}
+
+/// Sizes from the shared layout (docs/design/layout.md) that grow with the text size.
+const SCALED: &[(&str, &str, f64)] = &[
+    (".ibis-header", "min-height", 56.0),
+    (".ibis-search", "min-height", 40.0),
+    (".ibis-search", "font-size", 18.0),
+    (".ibis-action-row", "min-height", 48.0),
+    (".ibis-preview-strip", "min-height", 36.0),
+    (".ibis-results > row", "min-height", 44.0),
+    (".ibis-results.ibis-comfortable > row", "min-height", 52.0),
+    (".ibis-row-title", "font-size", 14.0),
+    (".ibis-row-byline", "font-size", 13.0),
+];
+
+/// The window class each text size sets (style.css), with the Mac's 0.85 and 1.5 scales.
+/// Written out because GTK 4.14 reads no CSS variables; later sizes win at equal weight.
+fn scaled_css() -> String {
+    let mut css = String::new();
+    for (window, scale) in [
+        ("window", 1.0),
+        ("window.ibis-text-smaller", 0.85),
+        ("window.ibis-text-larger", 1.5),
+    ] {
+        for (selector, property, pixels) in SCALED {
+            css.push_str(&format!(
+                "{window} {selector} {{ {property}: {:.2}px; }}\n",
+                pixels * scale
+            ));
+        }
+    }
+    css
+}
+
+/// The dark mark and Ibis's dimming follow libadwaita's style, since GTK 4.14 reads no @media.
+fn follow_style(display: &gdk::Display) {
+    // The flat bird takes Scarlet 400 on dark.
+    let dark = gtk::CssProvider::new();
+    dark.load_from_string(".ibis-mark, .ibis-search > image.left { color: #F2552F; }");
+    // Dimmed text and icons meet 4.5:1: libadwaita's 55% gives about 3:1 on the light surface.
+    // High contrast keeps libadwaita's own, stronger value. libadwaita 1.6 dims through a variable.
+    let dim = gtk::CssProvider::new();
+    dim.load_from_string(if adw::minor_version() >= 6 {
+        "window { --dim-opacity: 75%; }"
+    } else {
+        ".dim-label { opacity: 0.75; }"
+    });
+    let apply = glib::clone!(
+        #[strong]
+        display,
+        move |manager: &adw::StyleManager| {
+            for (provider, on) in [(&dark, manager.is_dark()), (&dim, !manager.is_high_contrast())] {
+                gtk::style_context_remove_provider_for_display(&display, provider);
+                if on {
+                    gtk::style_context_add_provider_for_display(
+                        &display,
+                        provider,
+                        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+                    );
+                }
+            }
+        }
+    );
+    let manager = adw::StyleManager::default();
+    apply(&manager);
+    manager.connect_dark_notify(apply.clone());
+    manager.connect_high_contrast_notify(apply);
+}
+
+pub fn welcome_mark() -> gtk::Image {
+    // An image draws its paintable at icon size unless told the mark's own size.
+    let image = gtk::Image::builder()
+        .accessible_role(gtk::AccessibleRole::Presentation)
+        .pixel_size(52)
+        .build();
+    let style = adw::StyleManager::default();
+    let update = |image: &gtk::Image, dark| {
+        let artwork = if dark { MARK_ON_DARK } else { MARK };
+        let texture = gdk::Texture::for_pixbuf(&scale_mark(artwork, 52));
+        image.set_paintable(Some(&texture));
+    };
+    update(&image, style.is_dark());
+    style.connect_dark_notify(glib::clone!(
+        #[weak]
+        image,
+        move |style| update(&image, style.is_dark())
+    ));
+    image
+}
+
+fn scale_mark(artwork: &'static [u8], size: i32) -> Pixbuf {
+    let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from_static(artwork));
+    Pixbuf::from_stream_at_scale(&stream, size, size, true, gio::Cancellable::NONE).expect("load embedded Ibis mark")
+}
+
+pub fn tray_pixmaps() -> Vec<(i32, i32, Vec<u8>)> {
+    [16, 22, 24, 32, 48]
+        .into_iter()
+        .map(|size| {
+            let pixbuf = scale_mark(MARK, size);
+            assert!(pixbuf.has_alpha(), "the embedded Ibis mark is RGBA");
+            let pixels = pixbuf.read_pixel_bytes();
+            // GdkPixbuf stores RGBA with row padding. StatusNotifierItem uses packed, network-order ARGB32.
+            let argb = pixels
+                .chunks(pixbuf.rowstride() as usize)
+                .flat_map(|row| row[..size as usize * 4].as_chunks::<4>().0)
+                .flat_map(|pixel| [pixel[3], pixel[0], pixel[1], pixel[2]])
+                .collect();
+            (size, size, argb)
+        })
+        .collect()
+}
+
+pub struct PanelTheme(PathBuf);
+
+impl PanelTheme {
+    /// The tray host runs outside our process and cannot read our GResource.
+    pub fn export() -> Option<Self> {
+        let svg = gio::resources_lookup_data(
+            &format!("{THEME}/scalable/status/{SYMBOLIC_NAME}.svg"),
+            gio::ResourceLookupFlags::NONE,
+        )
+        .expect("load symbolic Ibis mark");
+        let directory = Self(glib::mkdtemp(glib::user_runtime_dir().join("ibis-icons-XXXXXX"))?);
+        fs::write(directory.0.join(format!("{SYMBOLIC_NAME}.svg")), svg).ok()?;
+        Some(directory)
+    }
+
+    pub fn path(&self) -> &str {
+        self.0.to_str().unwrap_or_default()
+    }
+}
+
+impl Drop for PanelTheme {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(self.0.join(format!("{SYMBOLIC_NAME}.svg")));
+        let _ = fs::remove_dir(&self.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gtk::prelude::*;
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn uninstalled_icons_resolve_by_name() {
+        register();
+        let theme = gtk::IconTheme::for_display(&gdk::Display::default().unwrap());
+        assert!(theme.has_icon(crate::application_id()));
+        assert!(theme.has_icon(SYMBOLIC_NAME));
+        let panel = PanelTheme::export().unwrap();
+        let theme = gtk::IconTheme::new();
+        theme.add_search_path(panel.path());
+        let icon = theme.lookup_icon(
+            SYMBOLIC_NAME,
+            &[],
+            16,
+            1,
+            gtk::TextDirection::Ltr,
+            gtk::IconLookupFlags::empty(),
+        );
+        assert!(icon.is_symbolic());
+        assert_eq!(
+            icon.file().unwrap().path().unwrap(),
+            panel.0.join(format!("{SYMBOLIC_NAME}.svg"))
+        );
+    }
+}

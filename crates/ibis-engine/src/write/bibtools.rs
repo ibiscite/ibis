@@ -1,0 +1,1132 @@
+//! `.bib` tools a person runs on their own file: check it, and fix, replace,
+//! merge or extract with the change shown first ([`ChangeSet`]), made only
+//! when its `confirm` comes back, and undone byte for byte.
+//!
+//! Every in-place change keeps each `@comment`, `@string` and `@preamble`
+//! block, so BibDesk and JabRef groups survive, and refuses to write a file
+//! the reader could not read back.
+
+use super::{KeyStyle, Proposals, Target, WriteError, WriteProblem, bib};
+use crate::request::{BibRequest, EntryFields, KeyPattern, PersonName};
+use crate::{Cancellation, Engine};
+use ibis_core::citable::CitableFields;
+use ibis_core::contract::change::{ChangeSet, EntryChange, EntryChangeKind, FieldChange};
+use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, LibraryObject};
+use ibis_sources::bibtex_edit::BibFile;
+use ibis_sources::bibtex_tools::{self as tools, Finding, FindingCode};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+/// The longest regular expression `replace` compiles, in bytes of its program.
+const MAX_PATTERN: usize = 1 << 20;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "outcome", rename_all = "kebab-case")]
+pub enum BibResult {
+    /// What `check` found; empty when nothing.
+    Checked {
+        findings: Vec<Finding>,
+    },
+    /// The change, not yet made. Send `changes.confirm` as `apply` to make it.
+    Preview(BibChange),
+    /// The change, made. `undo` restores the earlier bytes while the file is
+    /// as the change left it.
+    Applied(BibChange),
+    Undone {},
+    /// Nothing was written, and why.
+    Refused {
+        refusal: WriteProblem,
+        /// For a damaged file, the line where the first entry that cannot be read starts.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line: Option<usize>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct BibChange {
+    pub changes: ChangeSet,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub undo: Option<Fingerprint>,
+    /// Each key renamed, and the named manuscripts that cite it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub renamed: Vec<RenamedKey>,
+    /// Keys left as they were because a group in a `@comment` lists them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept: Vec<String>,
+    /// Entries a merge left out as works already in the file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub duplicates: Vec<Duplicate>,
+    /// Keys the manuscript cites that the file has no entry for.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<String>,
+    /// Entries of the file read from that cannot be read, so were left out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skipped: Vec<Skipped>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Skipped {
+    /// The file name.
+    pub file: String,
+    /// The line where the entry starts.
+    pub line: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct RenamedKey {
+    pub key: String,
+    pub new_key: String,
+    /// File names of the manuscripts given that cite the old key.
+    pub cited_in: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Duplicate {
+    /// The entry's key in the other file.
+    pub key: String,
+    /// The entry already in the file for the same work.
+    pub existing: String,
+}
+
+/// What a change would write, and what to say about it.
+#[derive(Default)]
+struct Plan {
+    after: String,
+    renamed: Vec<RenamedKey>,
+    kept: Vec<String>,
+    duplicates: Vec<Duplicate>,
+    missing: Vec<String>,
+    skipped: Vec<Skipped>,
+    /// `renamed` names keys of entries already in the file.
+    in_place: bool,
+}
+
+impl From<KeyPattern> for KeyStyle {
+    fn from(pattern: KeyPattern) -> Self {
+        match pattern {
+            KeyPattern::AuthorYearWord => Self::LowerTitle,
+            KeyPattern::AuthorYearTitle => Self::AuthorYearTitle,
+            KeyPattern::AuthorTitleYear => Self::AuthorTitleYear,
+            KeyPattern::AuthorYear => Self::AuthorYear,
+            KeyPattern::AuthorColonYear => Self::ColonYear,
+        }
+    }
+}
+
+fn bad_input() -> EngineError {
+    EngineError::new(ErrorCode::BadInput)
+}
+
+fn bib_path(path: &Path) -> Result<PathBuf, EngineError> {
+    let path = std::path::absolute(path).map_err(|_| bad_input())?;
+    if !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")) {
+        return Err(bad_input());
+    }
+    Ok(path)
+}
+
+fn name(path: &Path) -> String {
+    path.file_name().map_or_else(
+        || "references.bib".to_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
+/// Names exactly this change to this file.
+pub(super) fn confirm(path: &Path, before: &str, after: &str) -> Fingerprint {
+    let before = Fingerprint::of_bytes(before.as_bytes());
+    let after = Fingerprint::of_bytes(after.as_bytes());
+    Fingerprint::of_bytes(
+        &[
+            path.as_os_str().as_encoded_bytes(),
+            before.as_str().as_bytes(),
+            after.as_str().as_bytes(),
+        ]
+        .concat(),
+    )
+}
+
+/// An entry's title as people read it, without BibTeX's protective braces.
+fn title(entry: &ibis_sources::bibtex_edit::Entry<'_>) -> Option<String> {
+    entry
+        .fields()
+        .find(|(name, _)| name.eq_ignore_ascii_case("title"))
+        .map(|(_, value)| {
+            value
+                .chars()
+                .filter(|c| !matches!(c, '{' | '}' | '"'))
+                .collect::<String>()
+        })
+        .map(|title| title.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|title| !title.is_empty())
+}
+
+/// The change from `before` to `after`, entry by entry and as a diff.
+pub(crate) fn change_set(
+    file: &str,
+    before: &str,
+    after: &str,
+    renamed: &[RenamedKey],
+    confirm: Fingerprint,
+) -> ChangeSet {
+    let mut entries = Vec::new();
+    if let (Ok(old), Ok(new)) = (BibFile::read(before), BibFile::read(after)) {
+        let index: BTreeMap<String, usize> = old
+            .entries()
+            .iter()
+            .enumerate()
+            .map(|(at, entry)| (entry.key.to_lowercase(), at))
+            .collect();
+        let original = |key: &str| {
+            renamed
+                .iter()
+                .find(|renamed| renamed.new_key == key)
+                .map_or(key, |renamed| renamed.key.as_str())
+                .to_lowercase()
+        };
+        let matched: Vec<Option<usize>> = new
+            .entries()
+            .iter()
+            .map(|entry| index.get(&original(&entry.key)).copied())
+            .collect();
+        // The most entries that kept their order stay; the rest moved.
+        let stayed = in_order(&matched.iter().flatten().copied().collect::<Vec<_>>());
+        for (entry, found) in new.entries().iter().zip(&matched) {
+            let Some(at) = *found else {
+                entries.push(EntryChange {
+                    change: EntryChangeKind::Added,
+                    key: entry.key.clone(),
+                    new_key: None,
+                    title: title(entry),
+                    fields: entry
+                        .fields()
+                        .map(|(name, value)| FieldChange {
+                            field: name.to_owned(),
+                            before: None,
+                            after: Some(value.to_owned()),
+                        })
+                        .collect(),
+                });
+                continue;
+            };
+            let previous = &old.entries()[at];
+            let moved = !stayed.contains(&at);
+            let fields = field_changes(previous, entry);
+            let rekeyed = previous.key != entry.key;
+            let change = if !fields.is_empty() || rekeyed || previous.text() != entry.text() {
+                EntryChangeKind::Changed
+            } else if moved {
+                EntryChangeKind::Moved
+            } else {
+                continue;
+            };
+            entries.push(EntryChange {
+                change,
+                key: previous.key.clone(),
+                new_key: rekeyed.then(|| entry.key.clone()),
+                title: title(entry),
+                fields,
+            });
+        }
+        let found: BTreeSet<usize> = matched.into_iter().flatten().collect();
+        for (at, entry) in old.entries().iter().enumerate() {
+            if !found.contains(&at) {
+                entries.push(EntryChange {
+                    change: EntryChangeKind::Removed,
+                    key: entry.key.clone(),
+                    new_key: None,
+                    title: title(entry),
+                    fields: Vec::new(),
+                });
+            }
+        }
+    }
+    let diff = ibis_core::diff::unified(file, before, after);
+    let count = entries.len().max(usize::from(!diff.is_empty()));
+    ChangeSet {
+        file: file.to_owned(),
+        summary: summary(&entries, diff.is_empty()),
+        apply: crate::catalogue::counted("bib-change-apply", &[], &[("count", count)]).unwrap_or_default(),
+        entries,
+        diff,
+        confirm,
+    }
+}
+
+/// The longest run of `indices` that keeps increasing, as a set.
+fn in_order(indices: &[usize]) -> BTreeSet<usize> {
+    // Patience sorting: each pile's top, and where each index came from.
+    let mut tops: Vec<usize> = Vec::new();
+    let mut from: Vec<Option<usize>> = vec![None; indices.len()];
+    for (at, &index) in indices.iter().enumerate() {
+        let pile = tops.partition_point(|&top| indices[top] < index);
+        from[at] = pile.checked_sub(1).map(|below| tops[below]);
+        if pile == tops.len() {
+            tops.push(at);
+        } else {
+            tops[pile] = at;
+        }
+    }
+    let mut kept = BTreeSet::new();
+    let mut at = tops.last().copied();
+    while let Some(here) = at {
+        kept.insert(indices[here]);
+        at = from[here];
+    }
+    kept
+}
+
+fn field_changes(
+    before: &ibis_sources::bibtex_edit::Entry<'_>,
+    after: &ibis_sources::bibtex_edit::Entry<'_>,
+) -> Vec<FieldChange> {
+    let old: BTreeMap<&str, &str> = before.fields().collect();
+    let new: BTreeMap<&str, &str> = after.fields().collect();
+    let mut changes: Vec<FieldChange> = after
+        .fields()
+        .filter(|(name, value)| old.get(name) != Some(value))
+        .map(|(name, value)| FieldChange {
+            field: name.to_owned(),
+            before: old.get(name).map(|value| (*value).to_owned()),
+            after: Some(value.to_owned()),
+        })
+        .collect();
+    changes.extend(
+        before
+            .fields()
+            .filter(|(name, _)| !new.contains_key(name))
+            .map(|(name, value)| FieldChange {
+                field: name.to_owned(),
+                before: Some(value.to_owned()),
+                after: None,
+            }),
+    );
+    changes
+}
+
+fn summary(entries: &[EntryChange], same: bool) -> String {
+    let parts: Vec<String> = [
+        (EntryChangeKind::Changed, "bib-change-changed"),
+        (EntryChangeKind::Added, "bib-change-added"),
+        (EntryChangeKind::Removed, "bib-change-removed"),
+        (EntryChangeKind::Moved, "bib-change-moved"),
+    ]
+    .into_iter()
+    .filter_map(|(kind, id)| {
+        let count = entries.iter().filter(|entry| entry.change == kind).count();
+        (count > 0).then(|| crate::catalogue::counted(id, &[], &[("count", count)]))?
+    })
+    .collect();
+    let id = match (same, parts.is_empty()) {
+        (true, _) => "bib-change-none",
+        (false, true) => "bib-change-outside",
+        (false, false) => return parts.join(", "),
+    };
+    crate::catalogue::text(id, None, &[]).unwrap_or_default()
+}
+
+/// Read raw bytes for `check`, which reports what is wrong with them.
+fn read_bytes(path: &Path) -> Result<Vec<u8>, EngineError> {
+    if std::fs::symlink_metadata(path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound) {
+        return Err(EngineError::because(
+            ErrorCode::NotFound,
+            ibis_core::contract::ErrorReason::MissingFile,
+        ));
+    }
+    let path = path.to_path_buf();
+    ibis_sources::inspect_io(move || {
+        let metadata = std::fs::metadata(&path).ok()?;
+        (metadata.is_file() && metadata.len() <= ibis_sources::MAX_LIBRARY_BYTES)
+            .then(|| std::fs::read(&path).ok())
+            .flatten()
+    })
+    .flatten()
+    .ok_or_else(|| EngineError::new(ErrorCode::SourceUnavailable))
+}
+
+/// Each record's key and fields, as the reader reads the file.
+fn records(path: &Path) -> Result<Vec<(String, CitableFields)>, EngineError> {
+    let loaded = ibis_sources::load_file(path).map_err(|_| EngineError::new(ErrorCode::SourceUnavailable))?;
+    Ok(loaded
+        .snapshot
+        .objects()
+        .iter()
+        .filter_map(|object| {
+            let LibraryObject::Record(record) = &object.object else {
+                return None;
+            };
+            let key = record.citation_key().ok().flatten()?.to_owned();
+            Some((key, CitableFields::new(record.csl.to_map())))
+        })
+        .collect())
+}
+
+fn key_findings(path: &Path) -> Vec<Finding> {
+    let Ok(loaded) = ibis_sources::load_file(path) else {
+        return Vec::new();
+    };
+    let Some(style) = KeyStyle::majority(loaded.snapshot.objects()) else {
+        return Vec::new();
+    };
+    records(path)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(key, fields)| KeyStyle::applies(fields) && !style.matches(fields, key))
+        .map(|(key, fields)| Finding {
+            code: FindingCode::KeyPattern,
+            line: None,
+            with: style.key(&fields, |_| false).into_iter().collect(),
+            key: Some(key),
+            field: None,
+        })
+        .collect()
+}
+
+/// New keys for every entry that does not follow `style`, never one in use.
+fn renames(path: &Path, file: &BibFile<'_>, style: KeyStyle) -> Result<Vec<(String, String)>, EngineError> {
+    let records: BTreeMap<String, CitableFields> = records(path)?.into_iter().collect();
+    let mut taken: BTreeSet<String> = BTreeSet::new();
+    let mut pending = Vec::new();
+    for entry in file.entries() {
+        match records.get(&entry.key) {
+            Some(fields) if KeyStyle::applies(fields) && !style.matches(fields, &entry.key) => {
+                pending.push((entry.key.clone(), fields))
+            }
+            _ => {
+                taken.insert(entry.key.to_lowercase());
+            }
+        }
+    }
+    let mut renames = Vec::new();
+    for (key, fields) in pending {
+        let new = style
+            .key(fields, |candidate| taken.contains(&candidate.to_lowercase()))
+            .ok_or(WriteProblem::NoFreeKey)
+            .map_err(|_| bad_input())?;
+        taken.insert(new.to_lowercase());
+        if new != key {
+            renames.push((key, new));
+        }
+    }
+    Ok(renames)
+}
+
+/// `edits` made to the entries they name, each key after any rename. A value
+/// is written in braces; in a list of names, a name whose value is unchanged
+/// keeps how the file writes it. Keys the file lacks, or has twice, are
+/// returned, and their edits left out.
+fn set_fields(
+    path: &Path,
+    file: &BibFile<'_>,
+    edits: &[EntryFields],
+    renamed: &BTreeMap<&str, &str>,
+) -> Result<(String, Vec<String>), EngineError> {
+    // Each entry's names as the reader reads them, to tell which change.
+    let now: BTreeMap<String, Map<String, Value>> =
+        ibis_sources::load_text(ibis_sources::library_id(path), "reference.bib", file.text())
+            .map(|loaded| {
+                loaded
+                    .snapshot
+                    .objects()
+                    .iter()
+                    .filter_map(|object| match &object.object {
+                        LibraryObject::Record(record) => {
+                            Some((record.citation_key().ok().flatten()?.to_owned(), record.csl.to_map()))
+                        }
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+    let mut replaced: BTreeMap<usize, Vec<(&str, Option<String>)>> = BTreeMap::new();
+    let mut missing = Vec::new();
+    for edit in edits {
+        let key = renamed.get(edit.key.as_str()).copied().unwrap_or(&edit.key);
+        let Ok(entry) = file.entry(key) else {
+            missing.push(key.to_owned());
+            continue;
+        };
+        let index = file
+            .entries()
+            .iter()
+            .position(|each| std::ptr::eq(each, entry))
+            .ok_or_else(bad_input)?;
+        let changes = replaced.entry(index).or_default();
+        for (field, value) in [("doi", &edit.doi), ("isbn", &edit.isbn), ("url", &edit.url)] {
+            if let Some(value) = value {
+                changes.push((field, Some(braced(value)?)));
+            }
+        }
+        for (field, names) in [("author", &edit.author), ("editor", &edit.editor)] {
+            let Some(names) = names else { continue };
+            let before: Vec<PersonName> = now
+                .get(key)
+                .and_then(|csl| csl.get(field))
+                .and_then(|value| serde_json::from_value(value.clone()).ok())
+                .unwrap_or_default();
+            let written = match entry.literal(field) {
+                Some(Ok(inner)) => tools::name_parts(inner),
+                _ => Vec::new(),
+            };
+            let same = written.len() == names.len() && before.len() == names.len();
+            let names = names
+                .iter()
+                .enumerate()
+                .map(|(index, name)| match same && before[index] == *name {
+                    true => Ok(written[index].to_owned()),
+                    false => bib_name(name),
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            changes.push((field, Some(braced(&names.join(" and "))?)));
+        }
+    }
+    let replaced: Vec<(usize, String)> = replaced
+        .into_iter()
+        .map(|(index, changes)| (index, file.entries()[index].edited_text(&changes)))
+        .collect();
+    Ok((file.with_entries(&replaced), missing))
+}
+
+/// A value in braces, refused when its own braces do not pair.
+fn braced(text: &str) -> Result<String, EngineError> {
+    let mut depth = 0usize;
+    for c in text.chars() {
+        match c {
+            '{' => depth += 1,
+            '}' => depth = depth.checked_sub(1).ok_or_else(bad_input)?,
+            _ => {}
+        }
+    }
+    (depth == 0).then(|| format!("{{{text}}}")).ok_or_else(bad_input)
+}
+
+/// One CSL-JSON name as BibTeX writes it: `von Family, Jr, Given`, or an
+/// organisation in braces.
+fn bib_name(name: &PersonName) -> Result<String, EngineError> {
+    fn part(part: &Option<String>) -> Option<&str> {
+        part.as_deref().map(str::trim).filter(|part| !part.is_empty())
+    }
+    if let Some(literal) = part(&name.literal) {
+        return Ok(format!("{{{literal}}}"));
+    }
+    let family = [&name.dropping_particle, &name.non_dropping_particle, &name.family]
+        .into_iter()
+        .filter_map(part)
+        .collect::<Vec<_>>()
+        .join(" ");
+    if family.is_empty() {
+        return Err(bad_input());
+    }
+    Ok([Some(family.as_str()), part(&name.suffix), part(&name.given)]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(", "))
+}
+
+fn refused(error: WriteError) -> BibResult {
+    BibResult::Refused {
+        refusal: error.kind(),
+        line: None,
+    }
+}
+
+/// Refuse to change `text`, naming the line of its first entry that cannot be read.
+fn refused_in(text: &str, error: WriteError) -> BibResult {
+    BibResult::Refused {
+        refusal: error.kind(),
+        line: (error.kind() == WriteProblem::Damaged)
+            .then(|| tools::malformed_lines(text).first().copied())
+            .flatten(),
+    }
+}
+
+/// A file only read from, without the entries that cannot be read, each named
+/// in `skipped`. Its other entries are still read as the reader reads them.
+fn readable<'t>(path: &Path, text: &'t str, skipped: &mut Vec<Skipped>) -> std::borrow::Cow<'t, str> {
+    let (kept, lines) = tools::readable(text);
+    skipped.extend(lines.into_iter().map(|line| Skipped { file: name(path), line }));
+    kept
+}
+
+impl Engine {
+    /// Answer one [`BibRequest`].
+    pub fn bib(&self, request: &BibRequest, cancel: &Cancellation) -> Result<BibResult, EngineError> {
+        cancel.check()?;
+        match request {
+            BibRequest::Check { path } => {
+                let path = bib_path(path)?;
+                let bytes = read_bytes(&path)?;
+                let mut findings = tools::check(&bytes);
+                if !findings.iter().any(|finding| finding.code == FindingCode::NotUtf8) {
+                    findings.extend(key_findings(&path));
+                }
+                Ok(BibResult::Checked { findings })
+            }
+            BibRequest::Undo { path, token } => {
+                let path = bib_path(path)?;
+                Ok(
+                    match self
+                        .project_store()
+                        .and_then(|store| bib::undo(&store, &path, token, cancel))
+                    {
+                        Ok(()) => BibResult::Undone {},
+                        Err(error) => refused(error),
+                    },
+                )
+            }
+            BibRequest::Extract {
+                path,
+                document,
+                to,
+                apply,
+            } => {
+                let path = bib_path(path)?;
+                let to = bib_path(to)?;
+                let text = match bib::read(&path) {
+                    Ok(text) => text,
+                    Err(error) => return Ok(refused(error)),
+                };
+                let mut skipped = Vec::new();
+                let source = readable(&path, &text, &mut skipped);
+                let file = match BibFile::read(&source) {
+                    Ok(file) => file,
+                    Err(problem) => return Ok(refused_in(&text, bib::problem(problem))),
+                };
+                let document = std::path::absolute(document).map_err(|_| bad_input())?;
+                let keys = self.manuscript_keys(&document, cancel)?;
+                let (after, missing) = tools::extract(&file, &keys);
+                let exists = to.exists();
+                let before = if exists {
+                    match bib::read(&to) {
+                        Ok(before) => before,
+                        Err(error) => return Ok(refused(error)),
+                    }
+                } else {
+                    String::new()
+                };
+                let plan = Plan {
+                    after,
+                    missing,
+                    skipped,
+                    ..Plan::default()
+                };
+                self.finish(&to, &before, plan, apply.as_ref(), !exists, cancel)
+            }
+            BibRequest::Fix { path, apply, .. }
+            | BibRequest::Replace { path, apply, .. }
+            | BibRequest::Merge { path, apply, .. } => {
+                let path = bib_path(path)?;
+                let before = match bib::read(&path) {
+                    Ok(text) => text,
+                    Err(error) => return Ok(refused(error)),
+                };
+                let plan = match self.plan(&path, &before, request, cancel)? {
+                    Ok(plan) => plan,
+                    Err(error) => return Ok(refused_in(&before, error)),
+                };
+                if plan.after != before
+                    && (BibFile::read(&plan.after).is_err() || !tools::keeps_directives(&before, &plan.after))
+                {
+                    return Ok(refused(WriteProblem::Damaged.into()));
+                }
+                self.finish(&path, &before, plan, apply.as_ref(), false, cancel)
+            }
+        }
+    }
+
+    fn plan(
+        &self,
+        path: &Path,
+        before: &str,
+        request: &BibRequest,
+        cancel: &Cancellation,
+    ) -> Result<Result<Plan, WriteError>, EngineError> {
+        let read = |text: &str| BibFile::read(text).map(|_| ()).map_err(bib::problem);
+        if let Err(error) = read(before) {
+            return Ok(Err(error));
+        }
+        let mut plan = Plan {
+            after: before.to_owned(),
+            ..Plan::default()
+        };
+        // Each step reads what the last one wrote; every step keeps that readable.
+        let step = |text: &str, change: &dyn Fn(&BibFile<'_>) -> String| {
+            BibFile::read(text).map(|file| change(&file)).map_err(bib::problem)
+        };
+        match request {
+            BibRequest::Fix {
+                keys,
+                documents,
+                journals,
+                capitals,
+                sort,
+                set,
+                ..
+            } => {
+                if let Some(pattern) = keys {
+                    let file = BibFile::read(before).map_err(|_| bad_input())?;
+                    let renames = renames(path, &file, KeyStyle::from(*pattern))?;
+                    let (after, kept) = tools::rekey(&file, &renames);
+                    plan.after = after;
+                    plan.kept = kept;
+                    plan.in_place = true;
+                    let mut cited: Vec<(String, Vec<String>)> = Vec::new();
+                    for document in documents {
+                        let document = std::path::absolute(document).map_err(|_| bad_input())?;
+                        cited.push((name(&document), self.manuscript_keys(&document, cancel)?));
+                    }
+                    plan.renamed = renames
+                        .into_iter()
+                        .filter(|(old, _)| !plan.kept.contains(old))
+                        .map(|(key, new_key)| RenamedKey {
+                            cited_in: cited
+                                .iter()
+                                .filter(|(_, keys)| keys.contains(&key))
+                                .map(|(document, _)| document.clone())
+                                .collect(),
+                            key,
+                            new_key,
+                        })
+                        .collect();
+                }
+                if !set.is_empty() {
+                    let file = match BibFile::read(&plan.after) {
+                        Ok(file) => file,
+                        Err(problem) => return Ok(Err(bib::problem(problem))),
+                    };
+                    let renamed: BTreeMap<&str, &str> = plan
+                        .renamed
+                        .iter()
+                        .map(|rename| (rename.key.as_str(), rename.new_key.as_str()))
+                        .collect();
+                    (plan.after, plan.missing) = set_fields(path, &file, set, &renamed)?;
+                }
+                for (wanted, change) in [
+                    (*journals, tools::normalize_journals as fn(&BibFile<'_>) -> String),
+                    (*capitals, tools::protect_capitals),
+                    (*sort, tools::sorted),
+                ] {
+                    if wanted {
+                        plan.after = match step(&plan.after, &change) {
+                            Ok(after) => after,
+                            Err(error) => return Ok(Err(error)),
+                        };
+                    }
+                }
+            }
+            BibRequest::Replace {
+                find, replace, fields, ..
+            } => {
+                let pattern = regex::RegexBuilder::new(find)
+                    .size_limit(MAX_PATTERN)
+                    .build()
+                    .map_err(|_| bad_input())?;
+                let fields: Vec<String> = fields.iter().map(|field| field.to_lowercase()).collect();
+                let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
+                let replaced = step(&plan.after, &|file| {
+                    tools::map_fields(file, &fields, |_, value| {
+                        let new = pattern.replace_all(value, replace.as_str());
+                        (new != value).then(|| new.into_owned())
+                    })
+                });
+                plan.after = match replaced {
+                    Ok(after) => after,
+                    Err(error) => return Ok(Err(error)),
+                };
+                if read(&plan.after).is_err() {
+                    return Ok(Err(WriteError::about("replace")));
+                }
+            }
+            BibRequest::Merge { other, .. } => {
+                let other = bib_path(other)?;
+                let text = match bib::read(&other) {
+                    Ok(text) => text,
+                    Err(error) => return Ok(Err(error)),
+                };
+                let other_text = readable(&other, &text, &mut plan.skipped);
+                let (Ok(into), Ok(other)) = (BibFile::read(before), BibFile::read(&other_text)) else {
+                    return Ok(Err(WriteProblem::Damaged.into()));
+                };
+                let merged = match tools::merge(&into, &other) {
+                    Ok(merged) => merged,
+                    Err(tools::MergeProblem::StringConflict(_)) => return Ok(Err(WriteProblem::StringConflict.into())),
+                };
+                plan.after = merged.text;
+                plan.duplicates = merged
+                    .duplicates
+                    .into_iter()
+                    .map(|(key, existing)| Duplicate { key, existing })
+                    .collect();
+                plan.renamed = merged
+                    .renamed
+                    .into_iter()
+                    .map(|(key, new_key)| RenamedKey {
+                        key,
+                        new_key,
+                        cited_in: Vec::new(),
+                    })
+                    .collect();
+            }
+            BibRequest::Check { .. } | BibRequest::Undo { .. } | BibRequest::Extract { .. } => {
+                return Err(bad_input());
+            }
+        }
+        Ok(Ok(plan))
+    }
+
+    /// Show the change, or make it when `apply` names exactly this change.
+    fn finish(
+        &self,
+        path: &Path,
+        before: &str,
+        plan: Plan,
+        apply: Option<&Fingerprint>,
+        create: bool,
+        cancel: &Cancellation,
+    ) -> Result<BibResult, EngineError> {
+        let confirm = confirm(path, before, &plan.after);
+        // A merge's renamed keys are new entries, not renames of old ones.
+        let renamed: &[RenamedKey] = if plan.in_place { &plan.renamed } else { &[] };
+        let changes = change_set(&name(path), before, &plan.after, renamed, confirm.clone());
+        let mut change = BibChange {
+            changes,
+            undo: None,
+            renamed: plan.renamed,
+            kept: plan.kept,
+            duplicates: plan.duplicates,
+            missing: plan.missing,
+            skipped: plan.skipped,
+        };
+        let Some(apply) = apply else {
+            return Ok(BibResult::Preview(change));
+        };
+        if *apply != confirm {
+            return Ok(refused(WriteProblem::Changed.into()));
+        }
+        if before == plan.after && !create {
+            return Ok(BibResult::Preview(change));
+        }
+        let written = self
+            .project_store()
+            .and_then(|store| write(&store, path, before, &plan.after, create, cancel));
+        match written {
+            Ok(undo) => {
+                change.undo = Some(undo);
+                Ok(BibResult::Applied(change))
+            }
+            Err(error) => Ok(refused(error)),
+        }
+    }
+}
+
+fn new_target(path: &Path) -> Result<Target, WriteError> {
+    let parent = path.parent().ok_or(WriteProblem::Invalid)?;
+    let resolved = std::fs::canonicalize(parent)
+        .map_err(|_| WriteProblem::Unreadable)?
+        .join(path.file_name().ok_or(WriteProblem::Invalid)?);
+    // A new file can be one Better BibTeX is yet to write (0079).
+    if ibis_sources::zotero_source::kept_by_better_bibtex(&resolved) {
+        return Err(WriteProblem::KeptByBetterBibtex.into());
+    }
+    Ok(Target {
+        library: ibis_sources::library_id(&resolved),
+        path: path.to_owned(),
+        resolved,
+    })
+}
+
+/// Write `after` in place of `before`, keeping a backup, or create the file.
+fn write(
+    store: &Proposals,
+    path: &Path,
+    before: &str,
+    after: &str,
+    create: bool,
+    cancel: &Cancellation,
+) -> Result<Fingerprint, WriteError> {
+    let _lock = store.lock()?;
+    cancel.check().map_err(|_| WriteProblem::Cancelled)?;
+    if create {
+        new_target(path)?;
+        ibis_os::atomic_file::AtomicFile::new(path, after.as_bytes())
+            .and_then(ibis_os::atomic_file::AtomicFile::create)
+            .map_err(|_| WriteProblem::NotWritten)?;
+        return Ok(bib::created(path, after));
+    }
+    bib::replace(store, &bib::target(path)?, before, after, cancel)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FILE: &str = "@comment{jabref-meta: grouping:\n1 StaticGroup:Lamps\\;0\\;vale2024\\;;\n}\n\n\
+        @article{vale2024,\n  title = {Paper lanterns and DNA},\n  author = {Vale, Mira},\n  journal = {Invented Studies},\n  year = 2024,\n}\n\n\
+        @article{fen2023,\n  title = {Bridges},\n  author = {Fen, Tavi},\n  journal = {Invented Studies},\n  year = 2023,\n}\n";
+
+    fn engine(dir: &Path) -> Engine {
+        Engine::new()
+            .unwrap_or_else(|error| panic!("{error:?}"))
+            .with_online_settings(dir.join("settings.json"))
+            .with_documents_in_process()
+    }
+
+    fn change(result: BibResult) -> BibChange {
+        match result {
+            BibResult::Preview(change) | BibResult::Applied(change) => change,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn suggested_dois_and_names_change_only_what_differs_and_undo_exactly() {
+        const NAMED: &str = "@article{vale2024,\n  title = {Paper lanterns},\n  author = {M{\\\"u}ller, J. and Vale, M. and {Lantern Society}},\n  doi = {https://doi.org/10.5555/LANTERNS},\n  year = 2024,\n}\n\n\
+            @article{fen2023,\n  title = {Bridges},\n  author = {Fen, Tavi},\n  year = 2023\n}\n";
+        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let path = dir.path().join("refs.bib");
+        std::fs::write(&path, NAMED).unwrap_or_else(|error| panic!("{error}"));
+        let engine = engine(dir.path());
+        let cancel = Cancellation::default();
+        let name = |family: &str, given: Option<&str>| PersonName {
+            family: Some(family.into()),
+            given: given.map(Into::into),
+            ..PersonName::default()
+        };
+        let set = vec![
+            EntryFields {
+                key: "vale2024".into(),
+                doi: Some("10.5555/LANTERNS".into()),
+                author: Some(vec![
+                    name("Müller", Some("J.")),
+                    name("Vale", Some("Mira")),
+                    PersonName {
+                        literal: Some("Lantern Society".into()),
+                        ..PersonName::default()
+                    },
+                ]),
+                ..EntryFields::default()
+            },
+            EntryFields {
+                key: "fen2023".into(),
+                doi: Some("10.5555/bridges".into()),
+                ..EntryFields::default()
+            },
+            EntryFields {
+                key: "ghost2020".into(),
+                doi: Some("10.5555/ghost".into()),
+                ..EntryFields::default()
+            },
+        ];
+        let fix = |set: Vec<EntryFields>, apply| BibRequest::Fix {
+            path: path.clone(),
+            keys: None,
+            documents: Vec::new(),
+            journals: false,
+            capitals: false,
+            sort: false,
+            set,
+            apply,
+        };
+        let preview = change(
+            engine
+                .bib(&fix(set.clone(), None), &cancel)
+                .unwrap_or_else(|error| panic!("{error:?}")),
+        );
+        let diff = &preview.changes.diff;
+        assert!(
+            diff.contains("+  author = {M{\\\"u}ller, J. and Vale, Mira and {Lantern Society}},\n"),
+            "{diff}"
+        );
+        assert!(diff.contains("+  doi = {10.5555/LANTERNS},\n"), "{diff}");
+        assert!(diff.contains("+  year = 2023,\n+  doi = {10.5555/bridges}\n"), "{diff}");
+        assert_eq!(preview.missing, ["ghost2020"]);
+
+        let applied = change(
+            engine
+                .bib(&fix(set.clone(), Some(preview.changes.confirm.clone())), &cancel)
+                .unwrap_or_else(|error| panic!("{error:?}")),
+        );
+        let undo = applied.undo.unwrap_or_else(|| panic!("no undo"));
+        let written = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{error}"));
+        assert!(written.contains("Vale, Mira"));
+        engine
+            .bib(
+                &BibRequest::Undo {
+                    path: path.clone(),
+                    token: undo,
+                },
+                &cancel,
+            )
+            .unwrap_or_else(|error| panic!("{error:?}"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap_or_default(), NAMED);
+
+        // Braces that do not pair would break the file.
+        let broken = vec![EntryFields {
+            key: "fen2023".into(),
+            doi: Some("10.5555/{bridges".into()),
+            ..EntryFields::default()
+        }];
+        assert!(engine.bib(&fix(broken, None), &cancel).is_err());
+    }
+
+    #[test]
+    fn a_fix_is_previewed_applied_only_as_confirmed_and_undone_exactly() {
+        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let path = dir.path().join("refs.bib");
+        std::fs::write(&path, FILE).unwrap_or_else(|error| panic!("{error}"));
+        let engine = engine(dir.path());
+        let cancel = Cancellation::default();
+        let fix = |apply| BibRequest::Fix {
+            path: path.clone(),
+            keys: None,
+            documents: Vec::new(),
+            journals: false,
+            capitals: true,
+            sort: true,
+            set: Vec::new(),
+            apply,
+        };
+        let preview = change(
+            engine
+                .bib(&fix(None), &cancel)
+                .unwrap_or_else(|error| panic!("{error:?}")),
+        );
+        let changes = &preview.changes;
+        assert_eq!(changes.summary, "1 entry changed, 1 entry moved");
+        assert!(changes.diff.starts_with("--- a/refs.bib\n+++ b/refs.bib\n@@ "));
+        assert!(changes.diff.contains("+  title = {Paper lanterns and {DNA}},\n"));
+        assert_eq!(
+            changes.entries[1].fields,
+            [FieldChange {
+                field: "title".into(),
+                before: Some("{Paper lanterns and DNA}".into()),
+                after: Some("{Paper lanterns and {DNA}}".into()),
+            }]
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap_or_default(), FILE);
+        let stale = Fingerprint::of_bytes(b"another change");
+        assert!(matches!(
+            engine.bib(&fix(Some(stale)), &cancel),
+            Ok(BibResult::Refused { .. })
+        ));
+        let applied = change(
+            engine
+                .bib(&fix(Some(changes.confirm.clone())), &cancel)
+                .unwrap_or_else(|error| panic!("{error:?}")),
+        );
+        let written = std::fs::read_to_string(&path).unwrap_or_default();
+        assert!(written.starts_with(
+            "@comment{jabref-meta: grouping:\n1 StaticGroup:Lamps\\;0\\;vale2024\\;;\n}\n\n@article{fen2023,"
+        ));
+        let undo = BibRequest::Undo {
+            path: path.clone(),
+            token: applied.undo.unwrap_or_else(|| panic!("no undo")),
+        };
+        assert!(matches!(engine.bib(&undo, &cancel), Ok(BibResult::Undone {})));
+        assert_eq!(std::fs::read_to_string(&path).unwrap_or_default(), FILE);
+    }
+
+    #[test]
+    fn extract_writes_the_same_cited_file_each_time_and_undo_removes_it() {
+        let folder = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        // macOS reaches its temporary folder through a link; documents are read without following one.
+        let dir = folder.path().canonicalize().unwrap_or_else(|error| panic!("{error}"));
+        let path = dir.join("library.bib");
+        std::fs::write(&path, FILE).unwrap_or_else(|error| panic!("{error}"));
+        let document = dir.join("thesis.tex");
+        std::fs::write(&document, "As \\cite{vale2024} and \\cite{absent2020} show.\n")
+            .unwrap_or_else(|error| panic!("{error}"));
+        let to = dir.join("references.bib");
+        let engine = engine(&dir);
+        let cancel = Cancellation::default();
+        let extract = |apply| BibRequest::Extract {
+            path: path.clone(),
+            document: document.clone(),
+            to: to.clone(),
+            apply,
+        };
+        let preview = change(
+            engine
+                .bib(&extract(None), &cancel)
+                .unwrap_or_else(|error| panic!("{error:?}")),
+        );
+        assert_eq!(preview.missing, ["absent2020"]);
+        assert_eq!(preview.changes.summary, "1 entry added");
+        let applied = change(
+            engine
+                .bib(&extract(Some(preview.changes.confirm.clone())), &cancel)
+                .unwrap_or_else(|error| panic!("{error:?}")),
+        );
+        let written = std::fs::read_to_string(&to).unwrap_or_default();
+        assert!(written.starts_with("@article{vale2024,") && !written.contains("fen2023"));
+        let again = change(
+            engine
+                .bib(&extract(None), &cancel)
+                .unwrap_or_else(|error| panic!("{error:?}")),
+        );
+        assert_eq!(
+            (again.changes.summary.as_str(), again.changes.diff.as_str()),
+            ("No changes.", "")
+        );
+        let undo = BibRequest::Undo {
+            path: to.clone(),
+            token: applied.undo.unwrap_or_else(|| panic!("no undo")),
+        };
+        assert!(matches!(engine.bib(&undo, &cancel), Ok(BibResult::Undone {})));
+        assert!(!to.exists());
+    }
+
+    #[test]
+    fn a_damaged_entry_is_named_by_line_and_left_out_of_a_file_only_read() {
+        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let damaged = "@article{lamp2022, title={Lamps}, year={2022}}\n\
+            @article{broken2021, title={Unclosed}, year={2021}\n\
+            @article{wick2020, title={Wicks}, year={2020}}\n";
+        let path = dir.path().join("refs.bib");
+        let other = dir.path().join("other.bib");
+        std::fs::write(&path, FILE).unwrap_or_else(|error| panic!("{error}"));
+        std::fs::write(&other, damaged).unwrap_or_else(|error| panic!("{error}"));
+        let engine = engine(dir.path());
+        let cancel = Cancellation::default();
+        // The file to change is refused, naming the line.
+        let fix = BibRequest::Fix {
+            path: other.clone(),
+            keys: None,
+            documents: Vec::new(),
+            journals: false,
+            capitals: false,
+            sort: true,
+            set: Vec::new(),
+            apply: None,
+        };
+        assert_eq!(
+            engine.bib(&fix, &cancel).ok(),
+            Some(BibResult::Refused {
+                refusal: WriteProblem::Damaged,
+                line: Some(2),
+            })
+        );
+        // A file only merged from keeps its readable entries.
+        let merge = BibRequest::Merge {
+            path: path.clone(),
+            other: other.clone(),
+            apply: None,
+        };
+        let merged = change(engine.bib(&merge, &cancel).unwrap_or_else(|error| panic!("{error:?}")));
+        assert_eq!(
+            merged.skipped,
+            [Skipped {
+                file: "other.bib".into(),
+                line: 2
+            }]
+        );
+        assert!(
+            merged.changes.diff.contains("+@article{lamp2022") && merged.changes.diff.contains("+@article{wick2020")
+        );
+        assert!(!merged.changes.diff.contains("broken2021"));
+    }
+}

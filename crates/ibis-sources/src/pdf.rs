@@ -1,0 +1,1097 @@
+//! A PDF's text and printed page labels, read by a short-lived child process
+//! (decisions 0036 and 0055).
+//!
+//! The parent opens the file under the reader's rules: a regular file on a
+//! local disk, never a link, network or cloud placeholder file, at most
+//! 256 MiB, with `%PDF-` in its first 1,024 bytes. The opened file becomes the
+//! child's standard input; the child gets no other handle, no environment and
+//! no path, parses the bytes and answers with JSON on standard output. It is
+//! stopped at its time or memory limit. Its answer is untrusted: page counts,
+//! text size and every label are checked again here. The background index
+//! can keep the checked answer in a private cache.
+//!
+//! Only `ibis` runs the child (`ibis __extract-pdf`), never the desktop app,
+//! so PDF parsing stays away from the app's library, clipboard and paste
+//! permissions.
+
+use crate::child::ceiling;
+use ibis_core::contract::Fingerprint;
+use serde::{Deserialize, Serialize};
+use std::io::{Read, Seek};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+mod index;
+pub use index::{IndexProgress, PdfIndex};
+mod images;
+pub use images::{DEFAULT_PAGE_IMAGE_WIDTH, MAX_PAGE_IMAGE_BYTES, PAGE_IMAGE_WIDTHS, PageImage};
+// SAFETY: only the post-fork descriptor boundary needs unsafe calls.
+#[cfg(unix)]
+#[allow(unsafe_code)]
+#[path = "pdf/inheritance.rs"]
+pub(crate) mod inheritance;
+
+#[path = "pdf/details.rs"]
+mod details;
+/// The child's side: a PDF's bytes parsed into text, labels and what it says
+/// about itself. Only the `pdf-reader` feature builds it.
+#[cfg(feature = "pdf-reader")]
+#[path = "pdf/read.rs"]
+pub mod read;
+#[cfg(feature = "pdf-reader")]
+#[path = "pdf/read_details.rs"]
+pub mod read_details;
+pub use details::{
+    DETAIL_PAGES, MAX_LIST, MAX_PAGE_TEXT_BYTES, MAX_VALUE_CHARS, PdfDetails, Said, Stated, checked_details,
+};
+
+/// The argument that makes `ibis` the extractor's child process.
+pub const CHILD_ARGUMENT: &str = "__extract-pdf";
+/// After [`CHILD_ARGUMENT`]: give page labels and the page count, not text.
+pub const LABELS_ONLY: &str = "--labels-only";
+/// After [`CHILD_ARGUMENT`]: give what the file says about itself and the
+/// text of its first pages (decision 0061).
+pub const DETAILS: &str = "--details";
+/// The largest file read.
+pub const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
+/// The most pages a file read may have.
+pub const MAX_PAGES: u32 = 10_000;
+/// The most text, in bytes, one file may give.
+pub const MAX_TEXT_BYTES: usize = crate::zotero_local::fulltext::MAX_TEXT_BYTES;
+/// How long one extraction may take.
+pub const DEADLINE: Duration = Duration::from_secs(10);
+/// Background recognition can spend time loading Vision's models before it reads a page.
+const OCR_DEADLINE: Duration = Duration::from_secs(180);
+/// The most memory one extraction may use: committed memory on Windows,
+/// the physical footprint on macOS, resident memory on Linux.
+pub const MAX_MEMORY_BYTES: u64 = crate::child::MAX_MEMORY_BYTES;
+/// `%PDF-` must start within this many bytes.
+pub const MARK_WITHIN: usize = 1024;
+/// The most characters in a citable page label (decision 0036).
+pub const MAX_LABEL_CHARS: usize = 16;
+// Text JSON-escaped, at most twice its size once control characters are gone,
+// and room for labels.
+const MAX_ANSWER_BYTES: u64 = 2 * MAX_TEXT_BYTES as u64 + 4 * 1024 * 1024;
+
+/// The child's answer.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub enum Answer {
+    Read(Extracted),
+    Details(Box<Said>),
+    Refused(Refusal),
+}
+
+/// What a PDF holds, page by page from the first.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Extracted {
+    pub pages: u32,
+    /// Each page's label as the file's `/PageLabels` give it, or `None` when
+    /// the file has no label tree. A page the tree leaves out is `None`.
+    pub labels: Option<Vec<Option<String>>>,
+    /// Each page's text, or `None` when only labels were asked for.
+    pub text: Option<Vec<String>>,
+}
+impl std::fmt::Debug for Extracted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Extracted {{ pages: {}, private }}", self.pages)
+    }
+}
+
+/// Why a file's text was not read: fixed reasons, never a path or text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Refusal {
+    /// Nothing is at the attachment's location.
+    Missing,
+    /// Not a plain file on this computer: a link, a folder or device, a file
+    /// on a network or FUSE mount, an online-only placeholder, or one this
+    /// account cannot open.
+    NotLocal,
+    /// The file does not start as a PDF does.
+    NotPdf,
+    /// Over 256 MiB, over 10,000 pages, over 16 MiB of text, or more
+    /// memory to read than the reader may use.
+    TooLarge,
+    /// The PDF could not be parsed.
+    Damaged,
+    /// The PDF has no searchable text.
+    NoText,
+    /// The background reader is preparing text.
+    Indexing,
+    /// Reading exceeded its deadline.
+    TimedOut,
+    /// Ibis could not start its PDF reader.
+    Unavailable,
+}
+
+/// A PDF's pages, checked: text and labels have one entry per page, and each
+/// label is citable or `None`.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PdfDocument {
+    /// Check of the verified answer and, for a file read, its bytes.
+    pub revision: Fingerprint,
+    pub pages: u32,
+    /// Printed labels, when the file has a label tree.
+    pub labels: Option<Vec<Option<String>>>,
+    pub text: Option<Vec<String>>,
+}
+impl std::fmt::Debug for PdfDocument {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "PdfDocument {{ pages: {}, private }}", self.pages)
+    }
+}
+
+/// What the parent asks the child for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ask {
+    Text,
+    Labels,
+    Details,
+    Ocr(u32),
+    /// One page drawn as a PNG this many pixels wide.
+    Image {
+        page: u32,
+        width: u32,
+    },
+}
+
+enum PdfInput {
+    File(std::fs::File),
+    Snapshot(Arc<Vec<u8>>),
+}
+
+/// A refusal the child sent. Those that belong to the parent, never the
+/// child, mean its answer cannot be trusted.
+fn child_refusal(refusal: Refusal) -> Refusal {
+    match refusal {
+        Refusal::Missing | Refusal::NotLocal | Refusal::TimedOut | Refusal::Unavailable | Refusal::Indexing => {
+            Refusal::Damaged
+        }
+        refusal => refusal,
+    }
+}
+
+/// Starts the extractor: `program` is an `ibis` executable.
+#[derive(Clone)]
+pub struct PdfReader {
+    program: PathBuf,
+    deadline: Duration,
+    memory: u64,
+    index: Option<PdfIndex>,
+    /// The platform's page helper: on-device text recognition and page images.
+    ocr: Option<PathBuf>,
+    /// Where page images are kept.
+    images: Option<PathBuf>,
+    /// Tests only: the child's arguments in place of the extractor's.
+    #[cfg(test)]
+    arguments: Option<Vec<std::ffi::OsString>>,
+}
+impl std::fmt::Debug for PdfReader {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PdfReader { private }")
+    }
+}
+
+impl PdfReader {
+    pub fn new(program: PathBuf) -> Self {
+        Self {
+            program,
+            deadline: DEADLINE,
+            memory: MAX_MEMORY_BYTES,
+            index: None,
+            ocr: None,
+            images: None,
+            #[cfg(test)]
+            arguments: None,
+        }
+    }
+
+    pub fn with_index(mut self, root: PathBuf, ocr: Option<PathBuf>) -> Self {
+        self.ocr = ocr;
+        self.index = Some(PdfIndex::new(root, self.clone()));
+        self
+    }
+
+    pub fn index(&self) -> Option<&PdfIndex> {
+        self.index.as_ref()
+    }
+
+    /// Keep page images in `root`, a private cache folder.
+    pub fn with_page_images(mut self, root: PathBuf) -> Self {
+        self.images = Some(root);
+        self
+    }
+
+    /// Whether this platform's helper can draw pages.
+    pub fn renders_pages(&self) -> bool {
+        self.ocr.is_some()
+    }
+
+    /// The same reader running another child under a lower ceiling, for tests.
+    #[cfg(test)]
+    fn with_child(mut self, arguments: &[&str], memory: u64) -> Self {
+        self.arguments = Some(arguments.iter().map(Into::into).collect());
+        self.memory = memory.min(MAX_MEMORY_BYTES);
+        self
+    }
+
+    /// The same reader with a shorter deadline, for tests.
+    #[cfg(all(test, unix))]
+    fn with_deadline(mut self, deadline: Duration) -> Self {
+        self.deadline = deadline.min(DEADLINE);
+        self
+    }
+
+    /// The PDF at `path`, with its text unless `labels_only`.
+    pub fn read(
+        &self,
+        path: &Path,
+        labels_only: bool,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<PdfDocument, Refusal> {
+        if let Some(index) = &self.index {
+            if let Some(cached) = index.cached(path, cancelled.clone())? {
+                match cached {
+                    Ok(mut ready) => {
+                        if labels_only {
+                            ready.text = None;
+                        }
+                        return Ok(ready);
+                    }
+                    Err(refusal) if !labels_only || refusal == Refusal::Indexing => return Err(refusal),
+                    Err(_) => {}
+                }
+            }
+            let result = self.read_uncached(path, labels_only, cancelled.clone());
+            if result == Err(Refusal::NoText) && self.ocr.is_some() {
+                index.enqueue(path, cancelled)?;
+                return Err(Refusal::Indexing);
+            }
+            return result;
+        }
+        self.read_uncached(path, labels_only, cancelled)
+    }
+
+    fn read_uncached(
+        &self,
+        path: &Path,
+        labels_only: bool,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<PdfDocument, Refusal> {
+        let ask = if labels_only { Ask::Labels } else { Ask::Text };
+        let (answer, before) = self.exchange(path, ask, cancelled)?;
+        Self::checked_read(answer, &before, labels_only)
+    }
+
+    fn ocr_page(&self, pdf: LocalPdf, page: u32) -> Result<String, Refusal> {
+        match self.run(PdfInput::File(pdf.file), Ask::Ocr(page), Instant::now(), &|| false)? {
+            Answer::Read(found) if found.pages == 1 && found.labels.is_none() => {
+                let [text]: [String; 1] = found
+                    .text
+                    .ok_or(Refusal::Damaged)?
+                    .try_into()
+                    .map_err(|_| Refusal::Damaged)?;
+                Ok(text)
+            }
+            Answer::Refused(Refusal::NoText) => Ok(String::new()),
+            _ => Err(Refusal::Damaged),
+        }
+    }
+
+    fn checked_read(answer: Answer, before: &str, labels_only: bool) -> Result<PdfDocument, Refusal> {
+        let mut document = match answer {
+            Answer::Read(extracted) => checked(extracted, labels_only)?,
+            Answer::Details(_) => return Err(Refusal::Damaged),
+            Answer::Refused(refusal) => return Err(child_refusal(refusal)),
+        };
+        document.revision = Fingerprint::of_bytes(format!("{before}:{}", document.revision.as_str()).as_bytes());
+        Ok(document)
+    }
+
+    /// Read a frozen resident PDF and verify its page evidence against those
+    /// same bytes in the extractor child. The caller owns the returned bytes.
+    pub fn read_snapshot(
+        &self,
+        path: &Path,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<(PdfDocument, Vec<u8>), Refusal> {
+        use crate::zotero_local::closed::{ClosedError, with_local_file};
+        let reader = self.clone();
+        let stop = cancelled.clone();
+        let started = Instant::now();
+        let cache_path = path.to_owned();
+        with_local_file(path, cancelled, self.deadline, move |mut file| {
+            let (before, bytes) = whole(&mut file, &|| stop() || started.elapsed() >= reader.deadline)?;
+            let revision = (before.bytes, Some(before.modified));
+            let bytes = Arc::new(bytes);
+            let cached = reader
+                .index
+                .as_ref()
+                .and_then(|index| index.cached_at(&cache_path, before));
+            let document = match cached {
+                Some(document) => document?,
+                None => {
+                    let answer = reader.run(PdfInput::Snapshot(bytes.clone()), Ask::Text, started, &*stop)?;
+                    Self::checked_read(answer, &format!("{revision:?}"), false)?
+                }
+            };
+            if stop() || share_stamp(&mut file)? != before {
+                return Err(Refusal::NotLocal);
+            }
+            Ok((document, Arc::try_unwrap(bytes).map_err(|_| Refusal::Unavailable)?))
+        })
+        .map_err(|error| match error {
+            ClosedError::NotFound => Refusal::Missing,
+            ClosedError::TimedOut | ClosedError::Cancelled => Refusal::TimedOut,
+            _ => Refusal::NotLocal,
+        })?
+        .ok_or(Refusal::Missing)?
+    }
+
+    /// Freeze the bounded PDF bytes for an explicitly requested local attachment.
+    pub fn attachment_bytes(path: &Path, cancelled: Arc<dyn Fn() -> bool + Send + Sync>) -> Result<Vec<u8>, Refusal> {
+        use crate::zotero_local::closed::{ClosedError, with_local_file};
+        let stop = cancelled.clone();
+        let started = Instant::now();
+        with_local_file(path, cancelled, DEADLINE, move |mut file| {
+            whole(&mut file, &|| stop() || started.elapsed() >= DEADLINE).map(|(_, bytes)| bytes)
+        })
+        .map_err(|error| match error {
+            ClosedError::NotFound => Refusal::Missing,
+            ClosedError::TimedOut | ClosedError::Cancelled => Refusal::TimedOut,
+            _ => Refusal::NotLocal,
+        })?
+        .ok_or(Refusal::Missing)?
+    }
+
+    /// Freeze the bytes of an explicitly requested local attachment of any
+    /// type: a regular local file, never a link, of at most `max_bytes`.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Opened-handle checks run inside the bounded local-file I/O owner."
+    )]
+    pub fn any_attachment_bytes(
+        path: &Path,
+        max_bytes: u64,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<Vec<u8>, Refusal> {
+        use crate::zotero_local::closed::{ClosedError, unlinked_file_identity, with_local_file};
+        let stop = cancelled.clone();
+        let started = Instant::now();
+        with_local_file(path, cancelled, DEADLINE, move |mut file| {
+            let metadata = file.metadata().map_err(|_| Refusal::NotLocal)?;
+            if metadata.len() > max_bytes.min(MAX_FILE_BYTES) {
+                return Err(Refusal::TooLarge);
+            }
+            unlinked_file_identity(&file, &metadata).ok_or(Refusal::NotLocal)?;
+            let mut bytes = Vec::new();
+            bytes
+                .try_reserve_exact(usize::try_from(metadata.len()).map_err(|_| Refusal::TooLarge)?)
+                .map_err(|_| Refusal::TooLarge)?;
+            let mut remaining = (&mut file).take(metadata.len());
+            let mut chunk = [0; 64 * 1024];
+            loop {
+                if stop() || started.elapsed() >= DEADLINE {
+                    return Err(Refusal::TimedOut);
+                }
+                let count = remaining.read(&mut chunk).map_err(|_| Refusal::NotLocal)?;
+                if count == 0 {
+                    break;
+                }
+                bytes.extend_from_slice(&chunk[..count]);
+            }
+            if bytes.len() as u64 != metadata.len() {
+                return Err(Refusal::NotLocal);
+            }
+            Ok(bytes)
+        })
+        .map_err(|error| match error {
+            ClosedError::NotFound => Refusal::Missing,
+            ClosedError::TimedOut | ClosedError::Cancelled => Refusal::TimedOut,
+            _ => Refusal::NotLocal,
+        })?
+        .ok_or(Refusal::Missing)?
+    }
+
+    /// What the PDF at `path` says about itself (decision 0061).
+    pub fn details(&self, path: &Path, cancelled: Arc<dyn Fn() -> bool + Send + Sync>) -> Result<PdfDetails, Refusal> {
+        let (answer, before) = self.exchange(path, Ask::Details, cancelled)?;
+        let mut details = match answer {
+            Answer::Details(said) => checked_details(*said)?,
+            Answer::Read(_) => return Err(Refusal::Damaged),
+            Answer::Refused(refusal) => return Err(child_refusal(refusal)),
+        };
+        details.revision = Fingerprint::of_bytes(format!("{before}:{}", details.revision.as_str()).as_bytes());
+        Ok(details)
+    }
+
+    /// The child's answer about the file at `path`, opened under the reader's
+    /// rules, and the file's stamp, which held while the child read it.
+    fn exchange(
+        &self,
+        path: &Path,
+        ask: Ask,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<(Answer, String), Refusal> {
+        use crate::zotero_local::closed::{ClosedError, with_local_file};
+        let started = Instant::now();
+        let reader = self.clone();
+        let stop = cancelled.clone();
+        with_local_file(path, cancelled, self.deadline, move |mut file| {
+            let before = stamp(&mut file)?;
+            let answer = reader.run(
+                PdfInput::File(file.try_clone().map_err(|_| Refusal::NotLocal)?),
+                ask,
+                started,
+                &*stop,
+            )?;
+            // A file changed while parsing cannot publish what was read.
+            if stamp(&mut file)? != before {
+                return Err(Refusal::NotLocal);
+            }
+            Ok((answer, format!("{before:?}")))
+        })
+        .map_err(|error| match error {
+            ClosedError::NotFound => Refusal::Missing,
+            ClosedError::TimedOut | ClosedError::Cancelled => Refusal::TimedOut,
+            _ => Refusal::NotLocal,
+        })?
+        .ok_or(Refusal::Missing)?
+    }
+
+    fn run(
+        &self,
+        input: PdfInput,
+        ask: Ask,
+        started: Instant,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Answer, Refusal> {
+        let bytes = self.run_raw(input, ask, started, cancelled)?;
+        serde_json::from_slice(&bytes).map_err(|_| Refusal::Damaged)
+    }
+
+    /// The child's standard output, unread.
+    fn run_raw(
+        &self,
+        input: PdfInput,
+        ask: Ask,
+        started: Instant,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Vec<u8>, Refusal> {
+        let budget = match ask {
+            Ask::Ocr(_) => OCR_DEADLINE,
+            _ => self.deadline,
+        };
+        let deadline = started + budget;
+        if cancelled() || Instant::now() >= deadline {
+            return Err(Refusal::TimedOut);
+        }
+        let mut command = if matches!(ask, Ask::Ocr(_) | Ask::Image { .. }) {
+            Command::new(self.ocr.as_ref().ok_or(Refusal::Unavailable)?)
+        } else {
+            let mut command = Command::new(&self.program);
+            command.arg(CHILD_ARGUMENT);
+            command
+        };
+        match ask {
+            Ask::Text => {}
+            Ask::Labels => {
+                command.arg(LABELS_ONLY);
+            }
+            Ask::Details => {
+                command.arg(DETAILS);
+            }
+            Ask::Ocr(page) => {
+                command.arg(page.to_string());
+            }
+            Ask::Image { page, width } => {
+                command.arg(page.to_string()).arg(width.to_string());
+            }
+        }
+        #[cfg(test)]
+        if let Some(arguments) = &self.arguments {
+            command = Command::new(&self.program);
+            command.args(arguments);
+        }
+        // No environment: the child needs none of the person's settings,
+        // tokens or paths. Windows needs its system folder to start a process.
+        command.env_clear();
+        #[cfg(windows)]
+        if let Some(root) = std::env::var_os("SystemRoot") {
+            command.env("SystemRoot", root);
+        }
+        // Also close descriptors a native caller left inheritable. On Windows
+        // std::process uses PROC_THREAD_ATTRIBUTE_HANDLE_LIST for stdio, so
+        // other inheritable handles are excluded by CreateProcess itself.
+        #[cfg(unix)]
+        inheritance::restrict(&mut command).map_err(|_| Refusal::Unavailable)?;
+        ceiling::Ceiling::prepare(&mut command);
+        let (stdin, snapshot) = match input {
+            PdfInput::File(file) => (Stdio::from(file), None),
+            PdfInput::Snapshot(bytes) => (Stdio::piped(), Some(bytes)),
+        };
+        let mut child = command
+            .stdin(stdin)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| Refusal::Unavailable)?;
+        let ceiling = match ceiling::Ceiling::start(&child, Some(self.memory)) {
+            Ok(ceiling) => ceiling,
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(Refusal::Unavailable);
+            }
+        };
+        let writer = if let Some(bytes) = snapshot {
+            use std::io::Write;
+            let writer = child.stdin.take().and_then(|mut stdin| {
+                std::thread::Builder::new()
+                    .name("ibis-pdf-input".into())
+                    .spawn(move || stdin.write_all(&bytes))
+                    .ok()
+            });
+            if writer.is_none() {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(Refusal::Unavailable);
+            }
+            writer
+        } else {
+            None
+        };
+        let Some(stdout) = child.stdout.take() else {
+            let _ = child.kill();
+            let _ = child.wait();
+            if let Some(writer) = writer {
+                let _ = writer.join();
+            }
+            return Err(Refusal::Unavailable);
+        };
+        // Read while waiting, so a full pipe cannot stall the child.
+        let reader = std::thread::Builder::new()
+            .name("ibis-pdf-answer".into())
+            .spawn(move || {
+                let mut bytes = Vec::new();
+                stdout.take(MAX_ANSWER_BYTES + 1).read_to_end(&mut bytes).map(|_| bytes)
+            });
+        let Ok(reader) = reader else {
+            let _ = child.kill();
+            let _ = child.wait();
+            if let Some(writer) = writer {
+                let _ = writer.join();
+            }
+            return Err(Refusal::Unavailable);
+        };
+        let status = loop {
+            if cancelled() || Instant::now() >= deadline {
+                break Err(Refusal::TimedOut);
+            }
+            if ceiling.exceeded(&child) {
+                break Err(Refusal::TooLarge);
+            }
+            match child.try_wait() {
+                Ok(Some(status)) => break Ok(status),
+                Ok(None) => std::thread::sleep(Duration::from_millis(5)),
+                Err(_) => break Err(Refusal::Damaged),
+            }
+        };
+        if status.is_err() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        // The child has exited, so its pipe is closed and the reader ends.
+        let bytes = reader.join().ok().and_then(Result::ok);
+        let write_ok = writer.is_none_or(|writer| writer.join().is_ok_and(|result| result.is_ok()));
+        if !status?.success() {
+            // On Windows a refused commit ends the child before a sample.
+            return Err(if ceiling.was_exceeded() {
+                Refusal::TooLarge
+            } else {
+                Refusal::Damaged
+            });
+        }
+        if !write_ok {
+            return Err(Refusal::Damaged);
+        }
+        let bytes = bytes.ok_or(Refusal::Damaged)?;
+        if bytes.len() as u64 > MAX_ANSWER_BYTES {
+            return Err(Refusal::TooLarge);
+        }
+        Ok(bytes)
+    }
+}
+
+/// A PDF opened under the reader's rules, to be copied whole: a regular,
+/// resident local file reached without following a link, at most 256 MiB,
+/// starting as a PDF does. [`LocalPdf::open_any`] takes a file of any type
+/// under the same rules.
+pub struct LocalPdf {
+    file: std::fs::File,
+    stamp: PdfStamp,
+    pdf: bool,
+}
+impl std::fmt::Debug for LocalPdf {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "LocalPdf {{ bytes: {}, private }}", self.stamp.bytes)
+    }
+}
+
+impl LocalPdf {
+    /// Open the PDF at `path` as [`PdfReader::read`] opens it.
+    pub fn open(path: &Path, cancelled: Arc<dyn Fn() -> bool + Send + Sync>) -> Result<Self, Refusal> {
+        Self::opened(path, cancelled, true)
+    }
+
+    /// Open the attachment file at `path`, of any type, as [`Self::open`]
+    /// opens a PDF.
+    pub fn open_any(path: &Path, cancelled: Arc<dyn Fn() -> bool + Send + Sync>) -> Result<Self, Refusal> {
+        Self::opened(path, cancelled, false)
+    }
+
+    fn opened(path: &Path, cancelled: Arc<dyn Fn() -> bool + Send + Sync>, pdf: bool) -> Result<Self, Refusal> {
+        use crate::zotero_local::closed::{ClosedError, with_local_file};
+        with_local_file(path, cancelled, DEADLINE, move |mut file| {
+            let stamp = stamp_of(&mut file, pdf)?;
+            Ok(Self { file, stamp, pdf })
+        })
+        .map_err(|error| match error {
+            ClosedError::NotFound => Refusal::Missing,
+            ClosedError::TimedOut | ClosedError::Cancelled => Refusal::TimedOut,
+            _ => Refusal::NotLocal,
+        })?
+        .ok_or(Refusal::Missing)?
+    }
+
+    /// Identity and version to compare if the path is reopened.
+    pub fn stamp(&self) -> PdfStamp {
+        self.stamp
+    }
+
+    /// Copy the bytes it held when opened to `out`; a file that changed
+    /// meanwhile is refused, and `out` may then hold part of it.
+    pub fn copy_to(mut self, out: &mut impl std::io::Write) -> Result<u64, Refusal> {
+        self.file.rewind().map_err(|_| Refusal::NotLocal)?;
+        let copied = std::io::copy(&mut (&mut self.file).take(self.stamp.bytes), out).map_err(|_| Refusal::NotLocal)?;
+        if copied != self.stamp.bytes || stamp_of(&mut self.file, self.pdf)? != self.stamp {
+            return Err(Refusal::NotLocal);
+        }
+        Ok(copied)
+    }
+}
+
+/// All of an open PDF's bytes, and its stamp, which held while they were read.
+fn whole(file: &mut std::fs::File, stop: &dyn Fn() -> bool) -> Result<(PdfStamp, Vec<u8>), Refusal> {
+    let before = share_stamp(file)?;
+    let capacity = usize::try_from(before.bytes).map_err(|_| Refusal::TooLarge)?;
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(capacity).map_err(|_| Refusal::TooLarge)?;
+    let mut remaining = (&mut *file).take(before.bytes);
+    let mut chunk = [0; 64 * 1024];
+    loop {
+        if stop() {
+            return Err(Refusal::TimedOut);
+        }
+        let count = remaining.read(&mut chunk).map_err(|_| Refusal::NotLocal)?;
+        if count == 0 {
+            break;
+        }
+        bytes.extend_from_slice(&chunk[..count]);
+    }
+    if bytes.len() as u64 != before.bytes || share_stamp(file)? != before {
+        return Err(Refusal::NotLocal);
+    }
+    Ok((before, bytes))
+}
+
+/// Identity, size and modification time from a validated PDF handle.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PdfStamp {
+    identity: [u64; 2],
+    bytes: u64,
+    modified: std::time::SystemTime,
+}
+
+impl PdfStamp {
+    /// The PDF's byte length when opened.
+    pub fn bytes(&self) -> u64 {
+        self.bytes
+    }
+}
+
+/// The open reader's size and modification time, preserving the revision
+/// used by the reader's attachment IDs.
+fn stamp(file: &mut std::fs::File) -> Result<(u64, Option<std::time::SystemTime>), Refusal> {
+    let metadata = checked_metadata(file)?;
+    Ok((metadata.len(), metadata.modified().ok()))
+}
+
+fn share_stamp(file: &mut std::fs::File) -> Result<PdfStamp, Refusal> {
+    stamp_of(file, true)
+}
+
+fn stamp_of(file: &mut std::fs::File, pdf: bool) -> Result<PdfStamp, Refusal> {
+    let metadata = if pdf {
+        checked_metadata(file)?
+    } else {
+        sized_metadata(file)?
+    };
+    let identity = crate::zotero_local::closed::unlinked_file_identity(file, &metadata).ok_or(Refusal::NotLocal)?;
+    let modified = metadata.modified().map_err(|_| Refusal::NotLocal)?;
+    Ok(PdfStamp {
+        identity,
+        bytes: metadata.len(),
+        modified,
+    })
+}
+
+/// The open file's metadata, within the size bound.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Opened-handle checks run inside the bounded local-file I/O owner."
+)]
+fn sized_metadata(file: &mut std::fs::File) -> Result<std::fs::Metadata, Refusal> {
+    let metadata = file.metadata().map_err(|_| Refusal::NotLocal)?;
+    if metadata.len() > MAX_FILE_BYTES {
+        return Err(Refusal::TooLarge);
+    }
+    Ok(metadata)
+}
+
+/// Verify the open file as a PDF within the size bound.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Opened-handle checks run inside the bounded local-file I/O owner."
+)]
+fn checked_metadata(file: &mut std::fs::File) -> Result<std::fs::Metadata, Refusal> {
+    let metadata = file.metadata().map_err(|_| Refusal::NotLocal)?;
+    if metadata.len() > MAX_FILE_BYTES {
+        return Err(Refusal::TooLarge);
+    }
+    let mut start = Vec::with_capacity(MARK_WITHIN);
+    file.rewind().map_err(|_| Refusal::NotLocal)?;
+    (&mut *file)
+        .take(MARK_WITHIN as u64)
+        .read_to_end(&mut start)
+        .map_err(|_| Refusal::NotLocal)?;
+    file.rewind().map_err(|_| Refusal::NotLocal)?;
+    if !has_mark(&start) {
+        return Err(Refusal::NotPdf);
+    }
+    Ok(metadata)
+}
+
+/// Whether `%PDF-` starts within the first [`MARK_WITHIN`] bytes.
+pub fn has_mark(bytes: &[u8]) -> bool {
+    bytes[..bytes.len().min(MARK_WITHIN)]
+        .windows(5)
+        .any(|window| window == b"%PDF-")
+}
+
+/// The child's answer once it holds what was asked, within every bound.
+pub fn checked(extracted: Extracted, labels_only: bool) -> Result<PdfDocument, Refusal> {
+    let pages = extracted.pages;
+    let count = usize::try_from(pages).map_err(|_| Refusal::TooLarge)?;
+    if pages > MAX_PAGES {
+        return Err(Refusal::TooLarge);
+    }
+    if pages == 0
+        || extracted.labels.as_ref().is_some_and(|labels| labels.len() != count)
+        || extracted.text.as_ref().is_some_and(|text| text.len() != count)
+        || extracted.text.is_some() == labels_only
+    {
+        return Err(Refusal::Damaged);
+    }
+    if extracted
+        .text
+        .iter()
+        .flatten()
+        .try_fold(0usize, |total, page| total.checked_add(page.len()))
+        .is_none_or(|total| total > MAX_TEXT_BYTES)
+    {
+        return Err(Refusal::TooLarge);
+    }
+    let revision = Fingerprint::of_bytes(&serde_json::to_vec(&extracted).map_err(|_| Refusal::Damaged)?);
+    Ok(PdfDocument {
+        revision,
+        pages,
+        // A tree with no citable label says nothing a citation can use.
+        labels: extracted
+            .labels
+            .map(citable_labels)
+            .filter(|labels| labels.iter().any(Option::is_some)),
+        text: extracted.text,
+    })
+}
+
+/// Labels a citation may carry: each must be citable, and a label two pages
+/// share names neither (decision 0036 asks rather than choose).
+fn citable_labels(labels: Vec<Option<String>>) -> Vec<Option<String>> {
+    let labels: Vec<Option<String>> = labels
+        .into_iter()
+        .map(|label| label.and_then(|label| citable_label(&label)))
+        .collect();
+    let mut seen = std::collections::BTreeMap::<&str, usize>::new();
+    for label in labels.iter().flatten() {
+        *seen.entry(label).or_default() += 1;
+    }
+    let repeated: std::collections::BTreeSet<String> = seen
+        .into_iter()
+        .filter(|(_, count)| *count > 1)
+        .map(|(label, _)| label.to_owned())
+        .collect();
+    labels
+        .into_iter()
+        .map(|label| label.filter(|label| !repeated.contains(label)))
+        .collect()
+}
+
+/// `label` in NFC when a citation may carry it: 1 to 16 letters, digits,
+/// `-` or `.` (decision 0036). Anything else is unknown.
+pub fn citable_label(label: &str) -> Option<String> {
+    use unicode_normalization::UnicodeNormalization;
+    let label: String = label.nfc().collect();
+    let count = label.chars().count();
+    ((1..=MAX_LABEL_CHARS).contains(&count)
+        && label
+            .chars()
+            .all(|character| character.is_alphanumeric() || matches!(character, '-' | '.')))
+    .then_some(label)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn extracted(pages: u32, labels: Option<Vec<Option<&str>>>, text: Option<Vec<&str>>) -> Extracted {
+        Extracted {
+            pages,
+            labels: labels.map(|labels| labels.into_iter().map(|label| label.map(str::to_owned)).collect()),
+            text: text.map(|text| text.into_iter().map(str::to_owned).collect()),
+        }
+    }
+
+    #[test]
+    fn an_answer_that_breaks_a_bound_is_refused() {
+        assert_eq!(checked(extracted(0, None, Some(vec![])), false), Err(Refusal::Damaged));
+        assert_eq!(
+            checked(extracted(MAX_PAGES + 1, None, None), true),
+            Err(Refusal::TooLarge)
+        );
+        assert_eq!(
+            checked(extracted(2, None, Some(vec!["one"])), false),
+            Err(Refusal::Damaged)
+        );
+        assert_eq!(
+            checked(extracted(2, Some(vec![Some("1")]), None), true),
+            Err(Refusal::Damaged)
+        );
+        // Text where only labels were asked for, or none where text was.
+        assert_eq!(
+            checked(extracted(1, None, Some(vec!["one"])), true),
+            Err(Refusal::Damaged)
+        );
+        assert_eq!(checked(extracted(1, None, None), false), Err(Refusal::Damaged));
+        let large = "x".repeat(MAX_TEXT_BYTES / 2 + 1);
+        assert_eq!(
+            checked(extracted(2, None, Some(vec![&large, &large])), false),
+            Err(Refusal::TooLarge)
+        );
+        assert!(checked(extracted(1, None, Some(vec!["one"])), false).is_ok());
+    }
+
+    #[test]
+    fn files_that_are_not_plain_local_pdfs_are_refused_before_any_child_starts() {
+        let reader = PdfReader::new(PathBuf::from("/invented/no-such-ibis"));
+        let folder = tempfile::tempdir().unwrap();
+        // The test's own folder may sit under a system link (macOS /var).
+        let root = crate::zotero_local::closed::trusted_folder(folder.path());
+        let path = |name: &str| root.join(name);
+        assert_eq!(
+            reader.read(&path("absent.pdf"), false, Arc::new(|| false)),
+            Err(Refusal::Missing)
+        );
+        std::fs::write(path("notes.pdf"), "Invented plain text, not a PDF.").unwrap();
+        assert_eq!(
+            reader.read(&path("notes.pdf"), false, Arc::new(|| false)),
+            Err(Refusal::NotPdf)
+        );
+        std::fs::create_dir(path("folder.pdf")).unwrap();
+        assert_eq!(
+            reader.read(&path("folder.pdf"), false, Arc::new(|| false)),
+            Err(Refusal::NotLocal)
+        );
+        let large = std::fs::File::create(path("large.pdf")).unwrap();
+        large.set_len(MAX_FILE_BYTES + 1).unwrap();
+        assert_eq!(
+            reader.read(&path("large.pdf"), false, Arc::new(|| false)),
+            Err(Refusal::TooLarge)
+        );
+        #[cfg(unix)]
+        {
+            std::fs::write(path("real.pdf"), "%PDF-1.7\n").unwrap();
+            std::os::unix::fs::symlink(path("real.pdf"), path("link.pdf")).unwrap();
+            assert_eq!(
+                reader.read(&path("link.pdf"), false, Arc::new(|| false)),
+                Err(Refusal::NotLocal)
+            );
+        }
+        #[cfg(unix)]
+        {
+            let directory = path("nested");
+            std::fs::create_dir(&directory).unwrap();
+            std::fs::write(directory.join("real.pdf"), "%PDF-1.7\n").unwrap();
+            let link = path("linked-directory");
+            std::os::unix::fs::symlink(directory, &link).unwrap();
+            assert_eq!(
+                reader.read(&link.join("real.pdf"), false, Arc::new(|| false)),
+                Err(Refusal::NotLocal)
+            );
+            // A real parent-directory component remains usable.
+            assert_eq!(
+                reader.read(&path("nested/../real.pdf"), false, Arc::new(|| false)),
+                Err(Refusal::Unavailable)
+            );
+            // No link may be hidden by a following parent component.
+            assert_eq!(
+                reader.read(&link.join("../real.pdf"), false, Arc::new(|| false)),
+                Err(Refusal::NotLocal)
+            );
+        }
+        // A real PDF start reaches the child, which is missing here.
+        std::fs::write(path("start.pdf"), "%PDF-1.7\n").unwrap();
+        assert_eq!(
+            reader.read(&path("start.pdf"), false, Arc::new(|| false)),
+            Err(Refusal::Unavailable)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Polls only the invented child fixture's ready marker."
+    )]
+    fn cancelling_a_running_pdf_child_releases_the_caller() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let root = crate::zotero_local::closed::trusted_folder(folder.path());
+        let program = root.join("cancelled-ibis");
+        // The child signals entry, then stays busy until cancellation kills it.
+        std::fs::write(&program, "#!/bin/sh\n: > \"$0.ready\"\nexec sleep 30\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let file = root.join("invented.pdf");
+        std::fs::write(&file, "%PDF-1.7\n").unwrap();
+        let started = Instant::now();
+        let ready = program.with_file_name("cancelled-ibis.ready");
+        let reader = PdfReader::new(program);
+        let stop = Arc::new(move || ready.exists());
+        assert_eq!(reader.read(&file, false, stop), Err(Refusal::TimedOut));
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Polls only the invented child fixture's ready marker."
+    )]
+    fn cancelling_a_stalled_snapshot_input_releases_the_bytes() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let root = crate::zotero_local::closed::trusted_folder(folder.path());
+        let program = root.join("stalled-ibis");
+        // No read from stdin. Exec keeps one child rather than leaving a shell
+        // descendant holding the pipes.
+        std::fs::write(&program, "#!/bin/sh\n: > \"$0.ready\"\nexec /bin/sleep 30\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let ready = program.with_extension("ready");
+        let reader = PdfReader::new(program).with_deadline(Duration::from_secs(5));
+        let bytes = Arc::new(vec![0; 4 * 1024 * 1024]);
+        let started = Instant::now();
+        let stop = || ready.exists() && started.elapsed() >= Duration::from_millis(100);
+        let result = reader.run(PdfInput::Snapshot(bytes.clone()), Ask::Text, started, &stop);
+        assert!(matches!(result, Err(Refusal::TimedOut)));
+        assert!(started.elapsed() < Duration::from_secs(3));
+        assert_eq!(Arc::strong_count(&bytes), 1);
+    }
+
+    /// Stands in for the extractor: past a test-sized ceiling unless stopped.
+    #[test]
+    #[ignore = "subprocess helper; run only as a PDF reader's child"]
+    fn synthetic_growing_child() {
+        let mut start = Vec::new();
+        let _ = std::io::stdin().take(64).read_to_end(&mut start);
+        if start != b"%PDF-1.7\n%grow\n" {
+            return;
+        }
+        // Written, so each block is resident and committed.
+        let blocks: Vec<Vec<u8>> = (0..64).map(|_| vec![1u8; 16 * 1024 * 1024]).collect();
+        std::thread::sleep(Duration::from_secs(30));
+        drop(blocks);
+    }
+
+    #[test]
+    fn a_child_past_its_memory_ceiling_is_stopped_and_the_file_is_too_large() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = crate::zotero_local::closed::trusted_folder(folder.path());
+        let file = root.join("invented.pdf");
+        std::fs::write(&file, "%PDF-1.7\n%grow\n").unwrap();
+        let reader = PdfReader::new(std::env::current_exe().unwrap()).with_child(
+            &["--exact", "pdf::tests::synthetic_growing_child", "--ignored", "--quiet"],
+            128 * 1024 * 1024,
+        );
+        let started = Instant::now();
+        assert_eq!(reader.read(&file, false, Arc::new(|| false)), Err(Refusal::TooLarge));
+        assert!(started.elapsed() < Duration::from_secs(9));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_child_past_its_deadline_is_stopped() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let root = crate::zotero_local::closed::trusted_folder(folder.path());
+        let program = root.join("slow-ibis");
+        std::fs::write(&program, "#!/bin/sh\nexec sleep 30\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let file = root.join("invented.pdf");
+        std::fs::write(&file, "%PDF-1.7\n").unwrap();
+        let started = Instant::now();
+        let reader = PdfReader::new(program).with_deadline(Duration::from_millis(300));
+        assert_eq!(reader.read(&file, false, Arc::new(|| false)), Err(Refusal::TimedOut));
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pdf_child_cannot_read_an_inheritable_descriptor_from_the_caller() {
+        use nix::fcntl::{FcntlArg, FdFlag, fcntl};
+        use std::os::{fd::AsRawFd, unix::fs::PermissionsExt};
+        let folder = tempfile::tempdir().unwrap();
+        let root = crate::zotero_local::closed::trusted_folder(folder.path());
+        let private = tempfile::tempfile().unwrap();
+        // Simulate a descriptor a native caller opened without close-on-exec.
+        fcntl(&private, FcntlArg::F_SETFD(FdFlag::empty())).unwrap();
+        let program = root.join("isolated-ibis");
+        std::fs::write(
+            &program,
+            format!(
+                "#!/bin/sh\nif [ -r /dev/fd/{} ]; then text=leaked; else text=isolated; fi\n\
+                 printf '{{\"read\":{{\"pages\":1,\"labels\":null,\"text\":[\"%s\"]}}}}' \"$text\"\n",
+                private.as_raw_fd()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let file = root.join("invented.pdf");
+        std::fs::write(&file, "%PDF-1.7\n").unwrap();
+        let document = PdfReader::new(program).read(&file, false, Arc::new(|| false)).unwrap();
+        assert_eq!(document.text, Some(vec!["isolated".into()]));
+    }
+}

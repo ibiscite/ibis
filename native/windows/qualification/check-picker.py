@@ -1,0 +1,463 @@
+"""Check the unpackaged WinUI picker with the invented BibTeX matrix library."""
+import argparse
+from contextlib import contextmanager
+import ctypes
+import hashlib
+import importlib.util
+import json
+import os
+import platform
+from pathlib import Path
+from queue import Empty, Queue
+import subprocess
+import sys
+import tempfile
+from threading import Thread
+from time import monotonic, sleep
+
+
+ROOT = Path(__file__).resolve().parents[3]
+# The picker's keyboard order by AutomationId (the XAML x:Name). Tab walks it
+# from search round to search again; Shift+Tab from search goes to the
+# citation preview and walks back from there.
+TAB_ORDER = (("Search", "the search field"), ("Results", "the highlighted result"),
+             ("CitationPreviewButton", "the citation preview button"),
+             ("FormatChooser", "the Format button"), ("ActionsButton", "the Actions button"),
+             ("CopyCitation", "the Copy Citation button"))
+TAB, SHIFT, CTRL, ENTER, ESCAPE, BACKSPACE = 0x09, 0x10, 0x11, 0x0D, 0x1B, 0x08
+TITLES = ("A Gazetteer of Invented Harbours", "Lanterns at the Edge of Maps")
+BIBLIOGRAPHY_ACTION = "Deliver Bibliography Entry"
+
+
+class Refused(Exception):
+    """The check would have had to send keys to a window that is not Ibis's."""
+
+
+def load_driver():
+    script = Path(__file__).with_name("win32.py")
+    spec = importlib.util.spec_from_file_location("ibis_win32", script)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("app", type=Path, help="path to the staged IbisPicker.exe")
+    parser.add_argument("--bibliography", action="store_true", help="check bibliography delivery with paste turned off")
+    args = parser.parse_args()
+    if sys.platform != "win32":
+        parser.error("the WinUI journey runs in an interactive Windows session")
+
+    executable = args.app.resolve()
+    if executable.name != "IbisPicker.exe":
+        parser.error("pass the staged IbisPicker.exe")
+    fixture = ROOT / "fixtures/matrix/bibtex.bib"
+    if not fixture.is_file():
+        parser.error("the invented matrix library is missing")
+    for name in ("IbisPicker.exe", "IbisPicker.dll", "ibis.exe", "ibis_native_ffi.dll"):
+        path = executable.with_name(name)
+        if not path.is_file():
+            parser.error(f"the stage is missing {name}")
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        print(f"{name} sha256 {digest}", flush=True)
+
+    system = sys.getwindowsversion()
+    print(f"Windows {system.major}.{system.minor} build {system.build}, {platform.machine()}", flush=True)
+    with tempfile.TemporaryDirectory(prefix="ibis-winui-proof-") as profile:
+        environment = dict(os.environ, IBIS_CONFIG_DIR=profile)
+        save_fixture(executable.with_name("ibis.exe"), fixture, environment)
+        if args.bibliography:
+            subprocess.run([str(executable.with_name("ibis.exe")), "settings", "set", "paste", "false"],
+                           cwd=executable.parent, env=environment, check=True, capture_output=True,
+                           timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
+        return run_picker(executable, environment, bibliography=args.bibliography)
+
+
+def save_fixture(cli, fixture, environment):
+    # Send the same settings request as Choose Library in WinUI.
+    request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "settings/change",
+                          "params": {"operation": "choose-file", "file": str(fixture)}}).encode("utf-8")
+    saved = subprocess.run([str(cli), "__picker_stdio"], cwd=cli.parent, env=environment,
+                           input=f"Content-Length: {len(request)}\r\n\r\n".encode("ascii") + request,
+                           capture_output=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
+    header, _, body = saved.stdout.partition(b"\r\n\r\n")
+    if saved.returncode or header != f"Content-Length: {len(body)}".encode("ascii"):
+        raise AssertionError(f"The engine did not return a library selection reply (exit {saved.returncode})")
+    try:
+        reply = json.loads(body)
+    except ValueError:
+        raise AssertionError("The engine returned an invalid library selection reply") from None
+    if reply.get("id") != 1 or not reply.get("result", {}).get("libraries"):
+        raise AssertionError("The engine did not save the invented library")
+
+
+def run_picker(executable, environment, *, bibliography=False):
+    module = load_driver()
+    try:
+        driver = module.Windows()
+    except module.Unavailable as error:
+        print(f"Unavailable ({error.code}): {error}")
+        return 2
+
+    with open_picker(executable, environment, module, driver) as (process, automation):
+        def reopen():
+            second = subprocess.run([str(executable)], cwd=executable.parent, env=environment, timeout=20)
+            if second.returncode:
+                raise AssertionError(f"The second launch exited with {second.returncode}")
+
+        return exercise_picker(driver, process, automation, reopen, bibliography=bibliography)
+
+
+def windows_powershell():
+    # Windows PowerShell provides the system UIAutomationClient assembly.
+    return Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+
+
+def require_picker_closed():
+    subprocess.run([str(windows_powershell()), "-NoProfile", "-NonInteractive", "-Command",
+                    "if (Get-Process IbisPicker -ErrorAction SilentlyContinue | Where-Object SessionId -eq "
+                    "(Get-Process -Id $PID).SessionId) { throw 'Quit Ibis from its tray icon first.' }"],
+                   check=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW)
+
+
+@contextmanager
+def open_picker(executable, environment, module, driver):
+    with module.process_job() as own:
+        process = subprocess.Popen([str(executable)], cwd=executable.parent, env=environment)
+        try:
+            own(process.pid)
+        except OSError:
+            process.kill()
+            process.wait(timeout=5)
+            raise
+        helper = Path(__file__).with_suffix(".ps1")
+        with subprocess.Popen([str(windows_powershell()), "-NoProfile", "-NonInteractive", "-File", str(helper)],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              encoding="utf-8", creationflags=subprocess.CREATE_NO_WINDOW) as automation:
+            try:
+                yield process, automation
+            finally:
+                if process.poll() is None:
+                    window = next((item for item in driver.windows(visible=False)
+                                   if driver.owner(item) == process.pid and driver.title(item) == "Ibis Picker"), None)
+                    if window and driver.owner(window) == process.pid:
+                        try:
+                            driver.message(window, 0x0010)  # WM_CLOSE for the owned window.
+                            process.wait(timeout=5)
+                        except (RuntimeError, subprocess.TimeoutExpired):
+                            pass
+                    if process.poll() is None:
+                        process.terminate()
+                        process.wait(timeout=5)
+                automation.stdin.close()
+                try:
+                    automation.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    automation.kill()
+                    automation.wait(timeout=5)
+
+
+def picker_snapshot(process, automation):
+    replies = Queue()
+
+    def read_replies():
+        for line in automation.stdout:
+            replies.put(line)
+        replies.put(None)
+
+    Thread(target=read_replies, daemon=True).start()
+
+    def read(handle, **options):
+        request = dict(handle=handle, owner=process.pid, **options)
+        automation.stdin.write(json.dumps(request) + "\n")
+        automation.stdin.flush()
+        try:
+            response = replies.get(timeout=25)
+        except Empty:
+            raise AssertionError("Ibis UIA helper timed out") from None
+        if response is None:
+            raise AssertionError(f"Ibis UIA helper exited (exit {automation.poll()})")
+        try:
+            state = json.loads(response)
+        except ValueError:
+            raise AssertionError("Ibis UIA helper returned invalid JSON") from None
+        if state.get("error"):
+            raise AssertionError(f"Ibis UIA helper failed: {state}")
+        return state
+
+    return read
+
+
+def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
+    print(f"Launched IbisPicker.exe, PID {process.pid}", flush=True)
+    window = None
+    last = None
+    read = picker_snapshot(process, automation)
+
+    def live():
+        if process.poll() is not None:
+            raise AssertionError(f"WinUI process exited before proof: 0x{process.returncode & 0xffffffff:08X}")
+
+    def wait(check, description, timeout=32):
+        deadline = monotonic() + timeout
+        while monotonic() < deadline:
+            live()
+            value = check()
+            if value:
+                return value
+            sleep(.2)
+        raise AssertionError(f"Timed out waiting for {description}. Last Ibis UIA result: {last}")
+
+    def foreground(target=None):
+        front = driver.foreground()
+        return bool(front) and front == (target or window) and driver.owner(front) == process.pid
+
+    def bring_forward(target):
+        """Ask Windows to bring an Ibis window forward without sending any key,
+        which would reach whatever app is in front instead."""
+        if driver.owner(target) != process.pid:
+            raise Refused("The window no longer belongs to the launched picker")
+        driver.bring_forward(target)
+        deadline = monotonic() + 5
+        while not foreground(target) and monotonic() < deadline:
+            live()
+            sleep(.2)
+        if not foreground(target):
+            raise Refused(f"{driver.title(target)} did not come to the front, so the check sent no keys. "
+                          "Run it on an unlocked desktop that nothing else is using")
+
+    def send(keys, target=None):
+        """Send keys only while the given Ibis window, else the picker, is in front."""
+        if not foreground(target):
+            raise Refused("Ibis left the foreground, so the check sent no more keys")
+        keys()
+
+    def press(*keys):
+        driver.send([(key, False) for key in keys] + [(key, True) for key in reversed(keys)])
+
+    def press_then_type(keys, word):
+        # Start typing immediately. Pace individual keys so a reply can arrive mid-word.
+        press(*keys)
+        for letter in word:
+            send(lambda: driver.text(letter))
+            sleep(.01)
+
+    def replace_query(text):
+        press(CTRL, 0x41)
+        driver.text(text)
+
+    def snapshot(handle=None, settings_page=None, action=None, review_query=None):
+        nonlocal last
+        if action and not foreground(handle):
+            raise Refused("Ibis left the foreground, so the check invoked no controls")
+        last = read(handle or window, settingsPage=settings_page, action=action, reviewQuery=review_query)
+        return last
+
+    def focused(state, query, control="Search"):
+        return (foreground() and state.get("window") and state.get("search") and
+                state.get("focus") == control and state.get("query") == query)
+
+    def send_checked(keys, query, control="Search"):
+        if not focused(snapshot(), query, control):
+            raise AssertionError(f"Ibis lost keyboard focus before a key: {last}")
+        send(keys)
+
+    def name(control):
+        return dict(TAB_ORDER).get(control, f"an unexpected control ({(last or {}).get('other', control)})")
+
+    def walk(order, keys, label):
+        for control, expected in zip(order, order[1:]):
+            send_checked(lambda: driver.send(keys), "invented", control)
+            landed = wait(lambda: snapshot().get("focus") not in (control, "outside", None) and
+                          foreground() and last["focus"], f"{label} to move keyboard focus from {name(control)}")
+            if landed != expected:
+                sleep(.5)  # Fail only on where focus settles.
+                landed = snapshot().get("focus")
+            if landed != expected:
+                raise AssertionError(f"{label} from {name(control)} reached {name(landed)}, not {name(expected)}. "
+                                     "If the picker's order changed on purpose, update TAB_ORDER, the "
+                                     "known ids in check-picker.ps1 and the README")
+            if expected == "Results" and last.get("selected") != [TITLES[0]]:
+                raise AssertionError(f"Focusing the results changed the highlighted result: {last}")
+        print(f"UIA observed {label}: " + " -> ".join(name(control) for control in order), flush=True)
+
+    def expect_selection(title, citation, heading=None):
+        def matches():
+            state = snapshot()
+            return (focused(state, "invented") and state.get("results") and
+                    (heading is None or heading in state.get("headings", [])) and
+                    title in state.get("titles", []) and state.get("selected") == [title] and
+                    state.get("preview") == citation)
+        wait(matches, f"selection {title} and preview {citation}")
+        print(f"UIA selection: {title} | preview: {citation}", flush=True)
+
+    def expect_bibliography_copy(activate, label):
+        sequence = ctypes.windll.user32.GetClipboardSequenceNumber
+        before = sequence()
+        activate()
+        wait(lambda: sequence() != before, f"{label} to write to the clipboard")
+        wait(lambda: focused(snapshot(), ""), f"{label} to return to the empty search")
+        copied = subprocess.run([str(windows_powershell()), "-NoProfile", "-NonInteractive", "-Command",
+                                 "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-Clipboard -Raw"],
+                                check=True, capture_output=True, encoding="utf-8-sig", timeout=10,
+                                creationflags=subprocess.CREATE_NO_WINDOW).stdout.strip()
+        if copied != "Müller, J., & Nuñez, I. (2019). A Gazetteer of Invented Harbours. Invented Press.":
+            raise AssertionError(f"{label} did not copy the expected APA bibliography entry")
+        print(f"Verified {label} copied the APA bibliography entry", flush=True)
+
+    first, second = "(Müller & Nuñez, 2019)", "(Vale & Øster, 2024)"
+    both = "(Müller & Nuñez, 2019; Vale & Øster, 2024, p. 417)"
+    year_only = "(Müller & Nuñez, 2019; 2024, p. 417)"
+    try:
+        window = wait(lambda: next((candidate for candidate in driver.windows()
+                                    if driver.owner(candidate) == process.pid and
+                                    driver.title(candidate) == "Ibis Picker"), None),
+                      "a visible HWND owned by the launched picker")
+        print(f"Win32 visible HWND {window:#x}, owner PID {driver.owner(window)}, class {driver.kind(window)}", flush=True)
+        front = foreground()
+        print(f"Foreground at the first visible observation: {front}", flush=True)
+        if not front:
+            bring_forward(window)
+        wait(lambda: focused(snapshot(), ""), "foreground window and its empty search with UIA keyboard focus")
+        print("UIA verified the picker opened ready to type", flush=True)
+
+        send_checked(lambda: driver.text("invented"), "")
+        wait(lambda: focused(snapshot(), "invented") and last.get("selected") == [TITLES[0]] and
+             last.get("preview") not in (None, "", "unavailable"), "the first fixture result and its preview")
+        if last.get("preview") != first:
+            print(f"The picker opened with preview {last['preview']!r}. Choosing APA in the Format menu", flush=True)
+            wait(lambda: foreground() and snapshot(action="ChooseApa").get("chosen"), "APA in the Format menu")
+        expect_selection(TITLES[0], first, heading="Best matches")
+        if bibliography:
+            expect_bibliography_copy(
+                lambda: wait(lambda: snapshot(action=BIBLIOGRAPHY_ACTION).get("chosen"), "the Commands menu item"),
+                "the Commands menu",
+            )
+            send_checked(lambda: driver.text("invented"), "")
+            expect_selection(TITLES[0], first)
+            send_checked(lambda: press(CTRL, 0x4B), "invented")
+            wait(lambda: focused(snapshot(), ""), "the keyboard command palette")
+            send(lambda: driver.text("deliver bibliography entry"))
+            wait(lambda: snapshot(action="ReadBibliographyPalette").get("chosen"), "the bibliography command in the palette")
+            expect_bibliography_copy(lambda: send(lambda: press(ENTER)), "the keyboard command palette")
+            return 0
+
+        send_checked(lambda: press(0x28), "invented")
+        expect_selection(TITLES[1], second)
+        send_checked(lambda: press(0x26), "invented")
+        expect_selection(TITLES[0], first)
+        print("UIA verified the Best matches heading", flush=True)
+
+        around = [control for control, _ in TAB_ORDER] + [TAB_ORDER[0][0]]
+        walk(around, [(TAB, False), (TAB, True)], "Tab")
+        # Shift+Tab from search goes to the citation in the footer, as on the Mac, then walks back.
+        footer = around.index("CitationPreviewButton")
+        walk([around[0]] + around[footer::-1], [(SHIFT, False), (TAB, False), (TAB, True), (SHIFT, True)], "Shift+Tab")
+        expect_selection(TITLES[0], first)
+
+        send_checked(lambda: press(CTRL, 0xBC), "invented")
+        settings = wait(lambda: next((candidate for candidate in driver.windows()
+                                      if driver.owner(candidate) == process.pid and
+                                      driver.title(candidate) == "Ibis Settings"), None),
+                        "the Settings window")
+        for page in ("Shortcuts", "Libraries", "Picker"):
+            wait(lambda: snapshot(settings, settings_page=page).get("settings"), f"the {page} control in Settings")
+        wait(lambda: snapshot(settings, settings_page="Privacy and Permissions").get("settings"),
+             "the Privacy and Permissions navigation row to wrap")
+        if not foreground(settings):
+            bring_forward(settings)
+        send(lambda: press(ESCAPE), settings)
+        wait(lambda: settings not in driver.windows(), "Settings to close")
+        wait(lambda: focused(snapshot(), "invented"), "Settings to return to the picker's search")
+        print("UIA verified Settings showed the opening shortcut, Replace Library, and Show authors, "
+              "wrapped Privacy and Permissions, and returned focus to the picker search", flush=True)
+
+        wait(lambda: snapshot(action="ChoosePandoc").get("chosen"), "Pandoc in the Format menu")
+        wait(lambda: focused(snapshot(), "invented") and last.get("preview") == "[@muller2019]",
+             "the Pandoc citation preview")
+        send_checked(lambda: replace_query("harbour"), "invented")
+        wait(lambda: focused(snapshot(), "harbour") and last.get("selected") == [TITLES[0]] and
+             last.get("preview") == "[@muller2019]", "the harbour match ready to add")
+        send_checked(lambda: press_then_type((SHIFT, ENTER), "lantern"), "harbour")
+        wait(lambda: focused(snapshot(), "lantern") and last.get("preview") == "[@muller2019; @vale2024]",
+             "the whole word 'lantern' and both references after typing immediately after Shift+Enter")
+        wait(lambda: snapshot(action="ChooseApa").get("chosen"), "returning to APA in the Format menu")
+        wait(lambda: focused(snapshot(), "lantern") and last.get("preview") == "(Müller & Nuñez, 2019; Vale & Øster, 2024)",
+             "the APA preview of both references")
+        send_checked(lambda: replace_query("vale 417"), "lantern")
+        wait(lambda: focused(snapshot(), "vale 417") and last.get("readsAs") == "Page 417" and
+             last.get("preview") == both, "the second reference and its Page 417 shorthand")
+        send_checked(lambda: press(SHIFT, ENTER), "vale 417")
+        wait(lambda: focused(snapshot(), "") and last.get("references") == "2 chosen" and
+             last.get("preview") == both, "the two confirmed references")
+        print("UIA verified two added references and the Page 417 hint", flush=True)
+
+        send_checked(lambda: press(CTRL, 0x4C), "")
+        wait(lambda: snapshot(action="ChooseYearOnly").get("chosen"), "Year only in Citation Details")
+        wait(lambda: snapshot().get("preview") == year_only, "the updated citation form")
+        if not focused(snapshot(), ""):
+            send(lambda: press(ESCAPE))
+        wait(lambda: focused(snapshot(), ""), "Citation Details to return to search")
+        print("UIA switched the second reference to Year only", flush=True)
+
+        send_checked(lambda: press_then_type((BACKSPACE,), "harbour"), "")
+        wait(lambda: focused(snapshot(review_query="harbour"), "harbour") and last.get("inCitation") and
+             not last.get("references") and last.get("preview") == first,
+             "the whole word 'harbour' after Backspace removed the last reference")
+        send_checked(lambda: press(ESCAPE), "harbour")
+        wait(lambda: focused(snapshot(), ""), "search to clear before Undo")
+        send_checked(lambda: press_then_type((CTRL, 0x5A), "muller"), "")
+        wait(lambda: focused(snapshot(), "muller") and last.get("references") == "2 chosen" and
+             last.get("preview") == year_only, "the whole word 'muller' after Ctrl+Z restored the reference, form and locator")
+        send_checked(lambda: press(ESCAPE), "muller")
+        wait(lambda: focused(snapshot(), ""), "search to clear after Undo")
+        print("UIA verified full words typed immediately after Shift+Enter, Backspace removal, and Ctrl+Z undo", flush=True)
+
+        wait(lambda: snapshot(action="EnableKeepOrder").get("chosen"), "Keep My Order in the references menu")
+        wait(lambda: focused(snapshot(), ""), "search focus after checking Keep My Order")
+        wait(lambda: snapshot(action="ReadKeepOrder").get("chosen"), "Keep My Order checked after reopening its menu")
+        send(lambda: press(ESCAPE))
+        wait(lambda: focused(snapshot(), ""), "search focus after closing the references menu")
+        print("UIA verified that Keep My Order stayed checked when the reference menu reopened", flush=True)
+
+        send_checked(lambda: press(ESCAPE), "")
+        wait(lambda: window not in driver.windows(), "Escape to hide the picker")
+        reopen()
+        wait(lambda: window in driver.windows(), "the second launch to reopen the owned picker")
+        if not foreground():
+            bring_forward(window)
+        wait(lambda: focused(snapshot(), "") and last.get("references") == "2 chosen", "the resumed citation")
+        if last.get("resumed"):
+            print("UIA verified the resumed-session line", flush=True)
+        wait(lambda: snapshot(action="StartOver").get("chosen"), "Start Over in Actions")
+        wait(lambda: focused(snapshot(), "") and not last.get("references") and last.get("preview") == "unavailable",
+             "Start Over clearing the restored citation")
+        print("UIA verified that the citation resumed on reopening and Start Over cleared it", flush=True)
+        return 0
+    finally:
+        if process.poll() is None and window and driver.owner(window) == process.pid:
+            try:
+                driver.message(window, 0x0010)  # WM_CLOSE for the owned window.
+                process.wait(timeout=5)
+            except (RuntimeError, subprocess.TimeoutExpired):
+                pass
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=5)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Refused as error:
+        print(f"WinUI check refused: {error}.", file=sys.stderr)
+        sys.exit(2)
+    except AssertionError as error:
+        print(f"WinUI check failed: {error}", file=sys.stderr)
+    except subprocess.TimeoutExpired:
+        print("A WinUI check process timed out.", file=sys.stderr)
+    except OSError as error:
+        code = getattr(error, "winerror", None) or error.errno
+        print(f"WinUI check could not run: {type(error).__name__} ({code})", file=sys.stderr)
+    sys.exit(1)

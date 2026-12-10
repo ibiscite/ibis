@@ -1,0 +1,221 @@
+//! An MCP request and the CLI share the same private addition journal.
+#![cfg(test)]
+
+use ibis_engine::test_support::TestHome;
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+
+use ibis_engine::write::WriteProblem;
+use serde_json::{Value, json};
+
+const BIB: &str = "@book{lee2024,\n  title = {An Invented Field Guide},\n  author = {Lee, Ada},\n  year = {2024}\n}\n";
+
+struct Home {
+    home: TestHome,
+}
+
+impl Home {
+    fn new() -> Self {
+        let home = TestHome::new().unwrap();
+        std::fs::write(home.path().join("refs.bib"), BIB).unwrap();
+        Self { home }
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = self.home.command(env!("CARGO_BIN_EXE_ibis"));
+        command.args(args).current_dir(self.home.path());
+        command
+    }
+
+    fn run(&self, args: &[&str]) -> (i32, String, String) {
+        let output = self.command(args).output().unwrap();
+        let text = |bytes: Vec<u8>| String::from_utf8(bytes).unwrap();
+        (
+            output.status.code().unwrap_or(-1),
+            text(output.stdout),
+            text(output.stderr),
+        )
+    }
+
+    fn proposal_file(&self, id: &str) -> PathBuf {
+        let config = self.home.config_dir();
+        config
+            .join(ibis_engine::settings::PROFILE)
+            .join("proposals")
+            .join(format!("{id}.json"))
+    }
+
+    /// MCP replies, by request id, to an initialized session sending `calls`.
+    fn mcp(&self, args: &[&str], calls: &[serde_json::Value]) -> Vec<serde_json::Value> {
+        let mut child = self
+            .command(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut input = child.stdin.take().unwrap();
+        let initialize = serde_json::json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
+            "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "Invented Client", "version": "1"}
+        }});
+        for message in std::iter::once(&initialize).chain(calls) {
+            writeln!(input, "{message}").unwrap();
+        }
+        drop(input);
+        let output = child.wait_with_output().unwrap();
+        let mut replies: Vec<serde_json::Value> = String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        replies.sort_by_key(|reply| reply["id"].as_i64());
+        replies
+    }
+}
+
+fn list(id: i64) -> serde_json::Value {
+    serde_json::json!({"jsonrpc": "2.0", "id": id, "method": "tools/list", "params": {}})
+}
+
+fn propose(id: i64) -> serde_json::Value {
+    serde_json::json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": "add_reference", "arguments": {
+        "fields": {"type": "book", "title": "A Second Invented Guide", "author": [{"family": "Lee", "given": "Ada"}], "issued": {"date-parts": [[2024]]}}
+    }}})
+}
+
+fn names(reply: &serde_json::Value) -> Vec<String> {
+    reply["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn agents_propose_and_the_command_line_shows_and_rejects_but_never_applies() {
+    let home = Home::new();
+    let replies = home.mcp(&["mcp", "--file", "refs.bib"], &[list(1), propose(2)]);
+    assert!(names(&replies[1]).contains(&"add_reference".to_owned()));
+    let answer = &replies[2]["result"]["structuredContent"];
+    let id = answer["addition"].as_str().unwrap().to_owned();
+    assert_eq!(answer["status"], "pending");
+    assert_eq!(std::fs::read_to_string(home.home.path().join("refs.bib")).unwrap(), BIB);
+
+    let (status, stdout, _) = home.run(&["proposals", "list"]);
+    assert_eq!(status, 0);
+    assert!(
+        stdout.starts_with(&id) && stdout.contains("pending") && stdout.contains("refs.bib"),
+        "{stdout}"
+    );
+    let (status, stdout, _) = home.run(&["proposals", "show", &id]);
+    assert_eq!(status, 0);
+    assert!(
+        stdout.contains("Invented Client") && stdout.contains("A Second Invented Guide"),
+        "{stdout}"
+    );
+    let (status, _, stderr) = home.run(&["proposals", "apply", &id]);
+    assert_eq!(status, 2, "{stderr}");
+    let (status, stdout, _) = home.run(&["proposals", "reject", &id]);
+    assert_eq!((status, stdout), (0, format!("Declined {id}.\n")));
+    let (status, _, stderr) = home.run(&["proposals", "reject", &id]);
+    assert_ne!(status, 0);
+    assert!(stderr.contains("applied or rejected already"), "{stderr}");
+    let (status, _, _) = home.run(&["proposals", "show", "0000000000000000"]);
+    assert_ne!(status, 0);
+    assert_eq!(std::fs::read_to_string(home.home.path().join("refs.bib")).unwrap(), BIB);
+}
+
+#[test]
+fn mcp_keeps_the_choose_library_recovery_until_a_library_is_named() {
+    let home = Home::new();
+    std::fs::write(home.home.path().join("other.bib"), BIB.replace("lee2024", "other2024")).unwrap();
+    let mcp = ["mcp", "--file", "refs.bib", "--file", "other.bib"];
+    let mut call = propose(1);
+    let replies = home.mcp(&mcp, std::slice::from_ref(&call));
+    let result = &replies[1]["result"];
+    assert_eq!(result["isError"], true);
+    assert_eq!(
+        result["structuredContent"]["error"],
+        json!(WriteProblem::NoTarget.problem())
+    );
+
+    let listed = home.mcp(
+        &mcp,
+        &[json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "additions", "arguments": {}}})],
+    );
+    let libraries = listed[1]["result"]["structuredContent"]["libraries"]
+        .as_array()
+        .unwrap();
+    assert_eq!(libraries.len(), 2);
+    call["params"]["arguments"]["library"] = libraries[0]["library"].clone();
+    let replies = home.mcp(&mcp, &[call]);
+    assert_eq!(replies[1]["result"]["structuredContent"]["status"], "pending");
+}
+
+#[test]
+fn mcp_keeps_the_named_field_in_the_problem_and_the_error_text() {
+    let home = Home::new();
+    let mut call = propose(1);
+    call["params"]["arguments"]["fields"]["note"] = json!("Invented note");
+    let replies = home.mcp(&["mcp", "--file", "refs.bib"], &[call]);
+    let result = &replies[1]["result"];
+    assert_eq!(result["isError"], true);
+    assert_eq!(
+        result["structuredContent"]["error"],
+        json!({
+            "code": "invalid",
+            "focus": "request",
+            "message": {"id": "refusal-invalid-field", "args": {"field": "note"}},
+            "recovery": {"action": "edit-input"},
+        })
+    );
+    let words = result["content"][0]["text"].as_str().unwrap();
+    assert!(words.contains("`note` cannot be used in a proposal."), "{words}");
+}
+
+#[test]
+fn cli_unknown_proposal_preserves_the_problem_and_points_to_the_list() {
+    let home = Home::new();
+    let (status, stdout, stderr) = home.run(&["proposals", "show", "0000000000000000", "--json"]);
+    assert_eq!(status, 4);
+    let error = &serde_json::from_str::<Value>(&stdout).unwrap()["error"];
+    assert_eq!(*error, json!(WriteProblem::UnknownProposal.problem()));
+    assert_eq!(error["recovery"]["action"], "list-proposals");
+    assert!(stderr.contains("`ibis proposals list`"), "{stderr}");
+    assert_eq!(home.run(&["proposals", "list"]).0, 0);
+}
+
+#[test]
+fn cli_corrupt_proposal_keeps_its_exit_category_and_can_be_proposed_again() {
+    let home = Home::new();
+    let mcp = ["mcp", "--file", "refs.bib"];
+    let replies = home.mcp(&mcp, &[propose(1)]);
+    let id = replies[1]["result"]["structuredContent"]["addition"].as_str().unwrap();
+    let path = home.proposal_file(id);
+    assert!(path.is_file());
+    std::fs::write(path, "{").unwrap();
+    for action in ["show", "reject"] {
+        let (status, stdout, stderr) = home.run(&["proposals", action, id, "--json"]);
+        assert_eq!(status, 5);
+        let error = &serde_json::from_str::<Value>(&stdout).unwrap()["error"];
+        assert_eq!(*error, json!(WriteProblem::ProposalUnreadable.problem()));
+        assert_eq!(error["recovery"]["action"], "propose-again");
+        assert!(
+            stderr.contains("Ask the app that made it to propose the change again."),
+            "{stderr}"
+        );
+    }
+    let replies = home.mcp(&mcp, &[propose(1)]);
+    let replacement = replies[1]["result"]["structuredContent"]["addition"].as_str().unwrap();
+    assert_ne!(replacement, id);
+    assert_eq!(home.run(&["proposals", "show", replacement]).0, 0);
+    assert_eq!(home.run(&["proposals", "reject", replacement]).0, 0);
+    let (status, stdout, _) = home.run(&["proposals", "reject", replacement, "--json"]);
+    assert_eq!(status, 3);
+    assert_eq!(
+        serde_json::from_str::<Value>(&stdout).unwrap()["error"],
+        json!(WriteProblem::Decided.problem())
+    );
+}

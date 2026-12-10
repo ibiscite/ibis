@@ -1,0 +1,844 @@
+//! Recognition, identity and public links for pasted identifiers.
+
+use crate::citable::PublicUrl;
+use crate::scan::Work;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// A recognized identifier in canonical form.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Identifier {
+    pub kind: String,
+    pub value: String,
+}
+
+impl Identifier {
+    pub fn new(kind: &str, value: String) -> Self {
+        Self {
+            kind: kind.into(),
+            value,
+        }
+    }
+
+    /// A public resolver address, constructed without contacting the resolver.
+    pub fn public_link(&self) -> Option<String> {
+        let scheme = SCHEMES.iter().find(|scheme| scheme.name == self.kind)?;
+        let value = scheme.read(&self.value, true)?;
+        let link = match scheme.name {
+            "url" => value,
+            "doi" => doi_link(&value),
+            _ => scheme.link.replace("{id}", &value),
+        };
+        Some(link)
+    }
+}
+
+struct Scheme {
+    name: &'static str,
+    prefixes: &'static [&'static str],
+    hosts: &'static [&'static str],
+    bare: bool,
+    fields: &'static [&'static str],
+    normalize: fn(&str) -> Option<String>,
+    link: &'static str,
+}
+
+const SCHEMES: &[Scheme] = &[
+    Scheme {
+        name: "doi",
+        prefixes: &["doi"],
+        hosts: &["doi.org/", "dx.doi.org/"],
+        bare: true,
+        fields: &["DOI"],
+        normalize: doi,
+        link: "https://doi.org/{id}",
+    },
+    Scheme {
+        name: "isbn",
+        prefixes: &["isbn-13", "isbn-10", "isbn"],
+        hosts: &["openlibrary.org/isbn/"],
+        bare: true,
+        fields: &["ISBN"],
+        normalize: isbn,
+        link: "https://openlibrary.org/isbn/{id}",
+    },
+    Scheme {
+        name: "arxiv",
+        prefixes: &["arxiv"],
+        hosts: &["arxiv.org/abs/", "arxiv.org/pdf/", "arxiv.org/html/"],
+        bare: true,
+        fields: &[],
+        normalize: arxiv_id,
+        link: "https://arxiv.org/abs/{id}",
+    },
+    Scheme {
+        name: "pmid",
+        prefixes: &["pmid"],
+        hosts: &["pubmed.ncbi.nlm.nih.gov/", "ncbi.nlm.nih.gov/pubmed/"],
+        bare: false,
+        fields: &["PMID"],
+        normalize: digits,
+        link: "https://pubmed.ncbi.nlm.nih.gov/{id}/",
+    },
+    Scheme {
+        name: "pmcid",
+        prefixes: &["pmcid"],
+        hosts: &["pmc.ncbi.nlm.nih.gov/articles/", "ncbi.nlm.nih.gov/pmc/articles/"],
+        bare: true,
+        fields: &["PMCID"],
+        normalize: pmcid,
+        link: "https://pmc.ncbi.nlm.nih.gov/articles/{id}/",
+    },
+    Scheme {
+        name: "rfc",
+        prefixes: &["rfc"],
+        hosts: &[
+            "rfc-editor.org/rfc/rfc",
+            "rfc-editor.org/info/rfc",
+            "datatracker.ietf.org/doc/html/rfc",
+            "datatracker.ietf.org/doc/rfc",
+        ],
+        bare: false,
+        fields: &[],
+        normalize: digits,
+        link: "https://www.rfc-editor.org/rfc/rfc{id}.html",
+    },
+    Scheme {
+        name: "patent",
+        prefixes: &["patent"],
+        hosts: &["patents.google.com/patent/"],
+        bare: true,
+        fields: &[],
+        normalize: patent,
+        link: "https://worldwide.espacenet.com/patent/search?q=pn%3D{id}",
+    },
+    Scheme {
+        name: "url",
+        prefixes: &[],
+        hosts: &[],
+        bare: false,
+        fields: &["URL"],
+        normalize: public_url,
+        link: "{id}",
+    },
+];
+
+impl Scheme {
+    fn prefix<'a>(&self, text: &'a str) -> Option<&'a str> {
+        self.prefixes.iter().find_map(|prefix| {
+            let rest = strip_prefix_ci(text, prefix)?;
+            match rest.as_bytes().first()? {
+                b':' => Some(rest[1..].trim()),
+                b' ' | b'\t' | b'-' => Some(rest.trim_start_matches([' ', '\t', '-'])),
+                b'0'..=b'9' if matches!(self.name, "rfc" | "isbn") => Some(rest),
+                _ => None,
+            }
+        })
+    }
+
+    fn read(&self, text: &str, field: bool) -> Option<String> {
+        let text = text.trim();
+        if self.name == "url" {
+            return (field
+                || ["https://", "http://", "www."]
+                    .iter()
+                    .any(|p| strip_prefix_ci(text, p).is_some()))
+            .then(|| public_url(text))
+            .flatten();
+        }
+        if self.name == "patent"
+            && let Some(value) = strip_link(text, &["worldwide.espacenet.com/patent/search?q=pn%3D"])
+        {
+            return patent(link_path(value));
+        }
+        if let Some(path) = strip_link(text, self.hosts) {
+            if self.name == "doi" {
+                return doi(&percent_decode(path.split(['?', '#']).next()?));
+            }
+            let path = link_path(path);
+            let path = match self.name {
+                "arxiv" => path.trim_end_matches(".pdf"),
+                "rfc" => path.trim_end_matches(".html").trim_end_matches(".txt"),
+                "patent" => path.split('/').next()?,
+                _ => path,
+            };
+            return (self.normalize)(path);
+        }
+        if let Some(value) = self.prefix(text) {
+            if self.name == "doi" {
+                return self.read(value, true);
+            }
+            return (self.normalize)(value);
+        }
+        let bare = self.bare && (self.name != "pmcid" || strip_prefix_ci(text, "PMC").is_some());
+        (field || bare).then(|| (self.normalize)(text)).flatten()
+    }
+}
+
+/// The identifier a complete search query names.
+pub fn parse_query(query: &str) -> Option<Identifier> {
+    let query = query.trim();
+    if query.len() > MAX_QUERY_LEN {
+        return None;
+    }
+    let text = trim_wrapping(query);
+    SCHEMES.iter().find_map(|scheme| {
+        // A URL can end in punctuation that belongs to its path or query.
+        let candidate = if scheme.name == "url" && !query.starts_with(['(', '[', '<', '{']) {
+            query
+        } else {
+            text
+        };
+        scheme
+            .read(candidate, false)
+            .map(|value| Identifier::new(scheme.name, value))
+    })
+}
+
+pub(crate) fn is_bare_isbn(query: &str) -> bool {
+    isbn(trim_wrapping(query.trim())).is_some()
+}
+
+/// The DOI named by a complete input. Resolver query and fragment parameters
+/// belong to the URL, while encoded delimiters remain part of the DOI.
+pub fn public_doi(text: &str) -> Option<String> {
+    parse_query(text).filter(|id| id.kind == "doi").map(|id| id.value)
+}
+
+/// The identifiers accepted by an explicit online lookup. In this context
+/// an unprefixed number can name a PMID.
+pub fn parse_lookup(text: &str) -> Option<Identifier> {
+    let text = trim_wrapping(text.trim());
+    if text.len() > MAX_QUERY_LEN {
+        return None;
+    }
+    SCHEMES
+        .iter()
+        .find_map(|scheme| {
+            matches!(scheme.name, "doi" | "isbn" | "pmid" | "arxiv")
+                .then(|| scheme.read(text, scheme.name == "pmid"))
+                .flatten()
+                .map(|value| Identifier::new(scheme.name, value))
+        })
+        .or_else(|| publisher_doi(text).map(|doi| Identifier::new("doi", doi)))
+}
+
+/// Extract a DOI from a publisher's URL without visiting the publisher or
+/// forwarding any other part of the URL.
+fn publisher_doi(text: &str) -> Option<String> {
+    let public = PublicUrl::new(text)?;
+    let url = url::Url::parse(public.as_str()).ok()?;
+    if !matches!(url.scheme(), "https" | "http") {
+        return None;
+    }
+    if let Some(doi) = url
+        .query_pairs()
+        .find_map(|(name, value)| name.eq_ignore_ascii_case("doi").then(|| public_doi(&value)).flatten())
+    {
+        return Some(doi);
+    }
+    let path = percent_decode(url.path());
+    let (_, suffix) = path.split_once("/10.")?;
+    let doi = format!("10.{suffix}");
+    // Publishers such as Wiley put the representation first, while others
+    // append it to the DOI. A plain DOI path retains its complete suffix.
+    let doi = ["/abstract", "/full", "/pdf", "/epdf", "/fulltext"]
+        .into_iter()
+        .find_map(|suffix| doi.strip_suffix(suffix))
+        .unwrap_or(&doi);
+    public_doi(doi)
+}
+
+const ARXIV_DOI_PREFIX: &str = "10.48550/arxiv.";
+
+/// The equivalent DOI of a canonical arXiv ID.
+pub fn arxiv_doi(id: &str) -> String {
+    format!("{ARXIV_DOI_PREFIX}{id}")
+}
+
+/// The repository identifier of an arXiv DOI.
+pub fn arxiv_from_doi(doi: &str) -> Option<String> {
+    arxiv_id(strip_prefix_ci(doi, ARXIV_DOI_PREFIX)?)
+}
+
+/// Explicit arXiv markings on a page. Bare numbers in running text are
+/// easily confused with dates, section numbers and other references.
+pub fn arxiv_ids_in(text: &str) -> impl Iterator<Item = String> + '_ {
+    let mut words = text.split_whitespace().peekable();
+    std::iter::from_fn(move || {
+        while let Some(word) = words.next() {
+            let word = trim_wrapping(word.trim_start_matches(['(', '[', '<', '{']));
+            let id = if word.eq_ignore_ascii_case("arxiv") {
+                words.peek().and_then(|next| arxiv_id(trim_wrapping(next)))
+            } else if SCHEMES[2].prefix(word).is_some() || strip_link(word, SCHEMES[2].hosts).is_some() {
+                SCHEMES[2].read(word, false)
+            } else {
+                None
+            };
+            if id.is_some() {
+                return id;
+            }
+        }
+        None
+    })
+}
+
+/// Longer pasted text is searched as words, never as an identifier.
+const MAX_QUERY_LEN: usize = 512;
+
+/// The most DOIs [`dois_in`] reports for one text. A caller that needs every
+/// DOI of a text treats a result this long as incomplete.
+pub const MAX_DOIS_FOUND: usize = 32;
+
+/// Each DOI written in running text, canonical, in order: bare (`10.…/…`),
+/// after `doi:` or inside a `doi.org` link. A DOI is one word, so it ends at
+/// white space, and sentence punctuation after it is not part of it. Each
+/// word is read once and gives at most one DOI, from its first `10.` that
+/// starts a part of it. Stops after [`MAX_DOIS_FOUND`].
+pub fn dois_in(text: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for word in text.split_whitespace() {
+        if !word.contains("10.") {
+            continue;
+        }
+        // The first `10.` that starts a word part, as in `doi:10.…` or `/10.…`.
+        let start = word.match_indices("10.").map(|(at, _)| at).find(|&at| {
+            word[..at]
+                .chars()
+                .next_back()
+                .is_none_or(|before| !before.is_alphanumeric() && before != '.')
+        });
+        let candidate = start
+            .map(|at| &word[at..])
+            .filter(|candidate| candidate.len() <= MAX_QUERY_LEN);
+        if let Some(value) = candidate.and_then(|candidate| SCHEMES[0].read(trim_wrapping(candidate), false)) {
+            found.push(value);
+            if found.len() == MAX_DOIS_FOUND {
+                break;
+            }
+        }
+    }
+    found
+}
+
+/// Read a complete identifier at the start of a pasted list, before citation
+/// punctuation is considered. The returned label omits surrounding punctuation.
+pub(crate) fn parse_token<'a>(text: &'a str, work: &mut Work<'_>) -> Option<(&'a str, Identifier, &'a str)> {
+    // Never search the entire remaining paste for a word boundary. Identifiers
+    // already have a fixed bound; oversized words are handled by the outer scan.
+    let mut bound = text.len().min(MAX_QUERY_LEN + 1);
+    while !text.is_char_boundary(bound) {
+        bound -= 1;
+    }
+    let head = &text[..bound];
+    let end = work.find(head, char::is_whitespace).unwrap_or(head.len());
+    if !work.spend(end) {
+        return None;
+    }
+    if (end < head.len() || bound == text.len())
+        && let Some(value) = parse_query(&text[..end])
+    {
+        return Some((trim_wrapping(&text[..end]), value, &text[end..]));
+    }
+    // Strict identifiers such as PMID stop at a separator. The complete DOI
+    // attempt above always wins if punctuation belongs to its suffix.
+    if let Some(end) = text[..end].find([',', ';'])
+        && work.spend(end)
+        && let Some(value) = parse_query(&text[..end])
+    {
+        return Some((trim_wrapping(&text[..end]), value, &text[end..]));
+    }
+    if end > MAX_QUERY_LEN || end == head.len() && bound < text.len() {
+        return None;
+    }
+    let prefix = text[..end].trim_end_matches(':');
+    let scheme = SCHEMES.iter().find(|scheme| {
+        scheme.prefixes.iter().any(|p| prefix.eq_ignore_ascii_case(p))
+            || scheme.name == "isbn" && matches!(prefix, "978" | "979")
+            || scheme.name == "patent" && patent_country(prefix)
+    })?;
+    let multi_part = matches!(scheme.name, "isbn" | "patent");
+    let spaced_doi = scheme.name == "doi";
+    let mut best = None;
+
+    for end in head
+        .char_indices()
+        .filter_map(|(i, c)| (c.is_whitespace() || !spaced_doi && matches!(c, ',' | ';')).then_some(i))
+        .chain([head.len()])
+    {
+        if end > MAX_QUERY_LEN {
+            break;
+        }
+        if !work.spend(end) {
+            return None;
+        }
+        if let Some(value) = parse_query(&text[..end]) {
+            best = Some((trim_wrapping(&text[..end]), value, &text[end..]));
+            if !multi_part {
+                break;
+            }
+        } else if best.is_some()
+            && !text[prefix.len()..end]
+                .trim_start_matches(':')
+                .chars()
+                .all(|c| c.is_ascii_digit() || c.is_whitespace() || matches!(c, '-' | '/'))
+        {
+            break;
+        }
+    }
+    best
+}
+
+/// Drop sentence punctuation and unbalanced brackets around a pasted
+/// identifier, keeping brackets that belong to it, as in `10.1000/abc(1)`.
+fn trim_wrapping(mut q: &str) -> &str {
+    loop {
+        let before = q;
+        q = q.trim_end_matches(['.', ',', ';', ':']).trim();
+        for (open, close) in [('(', ')'), ('[', ']'), ('<', '>'), ('{', '}')] {
+            let unbalanced = q.matches(open).count() != q.matches(close).count();
+            if unbalanced && q.ends_with(close) {
+                q = &q[..q.len() - close.len_utf8()];
+            } else if unbalanced && q.starts_with(open) {
+                q = &q[open.len_utf8()..];
+            }
+        }
+        if q == before {
+            return q;
+        }
+    }
+}
+
+fn with_equivalents(mut ids: Vec<Identifier>) -> Vec<Identifier> {
+    let equivalents = ids
+        .iter()
+        .filter_map(|id| match id.kind.as_str() {
+            "arxiv" => Some(Identifier::new("doi", arxiv_doi(&id.value))),
+            "doi" => arxiv_from_doi(&id.value).map(|v| Identifier::new("arxiv", v)),
+            "patent" => {
+                let kind = id.value.get(2..)?.find(|c: char| c.is_ascii_alphabetic())?;
+                Some(Identifier::new("patent", id.value[..kind + 2].into()))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    ids.extend(equivalents);
+    let order = |id: &Identifier| SCHEMES.iter().position(|scheme| scheme.name == id.kind);
+    ids.sort_by(|a, b| order(a).cmp(&order(b)).then_with(|| a.value.cmp(&b.value)));
+    ids.dedup();
+    ids
+}
+
+/// The record's work DOI: its DOI field, or else a DOI its URL names.
+pub fn record_doi(record: &crate::contract::Record) -> Option<String> {
+    let field = |name| record.csl.get(name).and_then(serde_json::Value::as_str);
+    field("DOI")
+        .and_then(|doi| SCHEMES[0].read(doi, true))
+        .or_else(|| public_doi(field("URL")?))
+}
+
+/// Normalised CSL fields and source-neutral search-only identifiers.
+pub fn of_record(record: &crate::contract::Record) -> Vec<Identifier> {
+    let mut ids = Vec::new();
+    for id in &record.identifiers {
+        if id.value.len() <= MAX_QUERY_LEN
+            && let Some(scheme) = SCHEMES.iter().find(|scheme| scheme.name == id.kind)
+            && let Some(value) = scheme.read(&id.value, true)
+        {
+            ids.push(Identifier::new(scheme.name, value));
+        }
+    }
+    for (field, value) in record.csl.entries() {
+        let crate::contract::CslRef::Json(value) = value else {
+            continue;
+        };
+        let Some(value) = value.as_str() else { continue };
+        let mut add = |scheme: &Scheme, text, explicit| {
+            if let Some(value) = scheme.read(text, explicit) {
+                ids.push(Identifier::new(scheme.name, value));
+                true
+            } else {
+                false
+            }
+        };
+        for scheme in SCHEMES {
+            if scheme.fields.contains(&field) {
+                if scheme.name == "isbn" {
+                    for part in value.split([',', ';']) {
+                        if !add(scheme, part, true) {
+                            for word in part.split_whitespace() {
+                                add(scheme, word, true);
+                            }
+                        }
+                    }
+                } else {
+                    add(scheme, value, true);
+                }
+            } else if field == "URL" {
+                // Resolver links can also be found by their bare identifier.
+                add(scheme, value, false);
+            } else if matches!(field, "number" | "archive_location" | "note") {
+                for line in value.lines().map(str::trim) {
+                    if scheme.prefix(line).is_some()
+                        || scheme.name == "pmcid" && strip_prefix_ci(line, "PMC").is_some()
+                        || scheme.name == "patent" && field == "number"
+                    {
+                        add(scheme, line, false);
+                    }
+                }
+            }
+        }
+    }
+    with_equivalents(ids)
+}
+
+fn strip_prefix_ci<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
+    let head = text.get(..prefix.len())?;
+    head.eq_ignore_ascii_case(prefix).then(|| &text[prefix.len()..])
+}
+
+fn strip_link<'a>(text: &'a str, hosts: &[&str]) -> Option<&'a str> {
+    let rest = ["https://", "http://", ""]
+        .iter()
+        .find_map(|s| strip_prefix_ci(text, s))?;
+    let rest = strip_prefix_ci(rest, "www.").unwrap_or(rest);
+    hosts.iter().find_map(|h| strip_prefix_ci(rest, h))
+}
+
+/// The path of a link, without a query string or fragment.
+fn link_path(path: &str) -> &str {
+    path.split(['?', '#']).next().unwrap_or(path).trim_end_matches('/')
+}
+
+/// Decode `%XX` escapes that a copied link may contain.
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |b: u8| (b as char).to_digit(16);
+        match (
+            bytes[i],
+            bytes.get(i + 1).copied().and_then(hex),
+            bytes.get(i + 2).copied().and_then(hex),
+        ) {
+            (b'%', Some(high), Some(low)) => {
+                out.push((high * 16 + low) as u8);
+                i += 3;
+            }
+            (byte, _, _) => {
+                out.push(byte);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| text.to_string())
+}
+
+pub(crate) fn public_url(value: &str) -> Option<String> {
+    PublicUrl::new(value)?;
+    let url = match value.split_once("://") {
+        Some(_) => url::Url::parse(value),
+        None => url::Url::parse(&format!("https://{value}")),
+    }
+    .ok()?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return None;
+    }
+    PublicUrl::new(url.as_str())?;
+    Some(url.into())
+}
+
+fn pmcid(value: &str) -> Option<String> {
+    Some(format!(
+        "PMC{}",
+        digits(strip_prefix_ci(value, "PMC").unwrap_or(value))?
+    ))
+}
+
+fn patent_country(text: &str) -> bool {
+    ["US", "EP", "WO"]
+        .iter()
+        .any(|country| text.eq_ignore_ascii_case(country))
+}
+
+fn patent(text: &str) -> Option<String> {
+    let country = text.get(..2)?;
+    if !patent_country(country) {
+        return None;
+    }
+    let rest = &text[2..];
+    let rest = rest.trim_start_matches([' ', '-']);
+    let (number, kind) = rest.split_at(
+        rest.find(|c: char| !(c.is_ascii_digit() || matches!(c, ' ' | '-' | '/')))
+            .unwrap_or(rest.len()),
+    );
+    let number: String = number.chars().filter(char::is_ascii_digit).collect();
+    let kind = kind.trim();
+    if !(5..=13).contains(&number.len())
+        || !(kind.is_empty()
+            || kind.len() <= 2
+                && kind.as_bytes()[0].is_ascii_alphabetic()
+                && kind.as_bytes()[1..].iter().all(u8::is_ascii_digit))
+    {
+        return None;
+    }
+    Some(format!(
+        "{}{number}{}",
+        country.to_ascii_uppercase(),
+        kind.to_ascii_uppercase()
+    ))
+}
+
+/// A DOI body with the same validation for matching and for printed links.
+fn doi(body: &str) -> Option<String> {
+    valid_doi(body).then(|| body.to_lowercase())
+}
+
+fn valid_doi(body: &str) -> bool {
+    let Some((prefix, suffix)) = body.split_once('/') else {
+        return false;
+    };
+    let Some(registrant) = prefix.strip_prefix("10.") else {
+        return false;
+    };
+    let Some(decoded) = crate::citable::text::decode_for_privacy(suffix) else {
+        return false;
+    };
+    body.len() <= 64 * 1024
+        && registrant.len() >= 4
+        && registrant
+            .split('.')
+            .all(|part| !part.is_empty() && part.bytes().all(|c| c.is_ascii_digit()))
+        && !decoded
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || c == '\\')
+        && !decoded.split('/').any(|segment| matches!(segment, "" | "." | ".."))
+        && !crate::citable::points_to_device(&decoded)
+}
+
+/// Projected DOI data keeps case and literal percent sequences for export.
+pub(crate) fn doi_body(mut value: &str) -> Option<&str> {
+    let scheme = &SCHEMES[0];
+    value = value.trim();
+    while let Some(body) = strip_link(value, scheme.hosts).or_else(|| scheme.prefix(value)) {
+        value = body.trim();
+    }
+    valid_doi(value).then_some(value)
+}
+
+pub(crate) fn doi_link(value: &str) -> String {
+    use std::fmt::Write;
+    let mut encoded = String::new();
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~/".contains(&byte) {
+            encoded.push(char::from(byte));
+        } else {
+            let _ = write!(encoded, "%{byte:02X}");
+        }
+    }
+    SCHEMES[0].link.replace("{id}", &encoded)
+}
+
+/// New-style `2101.00001v2` or old-style `hep-th/9901001`, version dropped.
+fn arxiv_id(text: &str) -> Option<String> {
+    let id = text.to_lowercase();
+    let id = match id.rsplit_once('v') {
+        Some((base, version)) if !version.is_empty() && version.chars().all(|c| c.is_ascii_digit()) => base.to_string(),
+        _ => id,
+    };
+    let new_style = id.split_once('.').is_some_and(|(month, number)| {
+        month.len() == 4
+            && month.chars().all(|c| c.is_ascii_digit())
+            && (4..=5).contains(&number.len())
+            && number.chars().all(|c| c.is_ascii_digit())
+    });
+    if new_style {
+        return Some(id);
+    }
+    // Old style: `archive/YYMMNNN`; a subject class such as `math.AG/…` is
+    // not part of the identifier.
+    let (archive, number) = id.split_once('/')?;
+    let archive = archive.split('.').next().unwrap_or(archive);
+    let valid = !archive.is_empty()
+        && archive.chars().all(|c| c.is_ascii_lowercase() || c == '-')
+        && number.len() == 7
+        && number.chars().all(|c| c.is_ascii_digit());
+    valid.then(|| format!("{archive}/{number}"))
+}
+
+fn digits(text: &str) -> Option<String> {
+    let valid = (1..=9).contains(&text.len()) && text.chars().all(|c| c.is_ascii_digit());
+    valid
+        .then(|| text.trim_start_matches('0').to_string())
+        .filter(|d| !d.is_empty())
+}
+
+/// An ISBN-10 or ISBN-13 with a valid check digit, as 13 digits.
+/// A valid ISBN-10 or ISBN-13, as ISBN-13 digits; None when its checksum fails.
+pub fn isbn13(text: &str) -> Option<String> {
+    isbn(text)
+}
+
+fn isbn(text: &str) -> Option<String> {
+    let body = text.trim();
+    if body
+        .chars()
+        .any(|c| !(c.is_ascii_digit() || matches!(c, '-' | ' ' | 'x' | 'X')))
+    {
+        return None;
+    }
+    let chars: Vec<char> = body.chars().filter(|c| !matches!(c, '-' | ' ')).collect();
+    let value = |c: &char| {
+        if matches!(c, 'x' | 'X') {
+            10
+        } else {
+            c.to_digit(10).unwrap_or(0)
+        }
+    };
+    match chars.len() {
+        10 if chars[..9].iter().all(char::is_ascii_digit) => {
+            let sum: u32 = chars.iter().enumerate().map(|(i, c)| (10 - i as u32) * value(c)).sum();
+            if !sum.is_multiple_of(11) {
+                return None;
+            }
+            let mut digits: String = "978".chars().chain(chars[..9].iter().copied()).collect();
+            let check = (10 - isbn13_sum(&digits) % 10) % 10;
+            digits.push(char::from_digit(check, 10)?);
+            Some(digits)
+        }
+        13 if chars.iter().all(char::is_ascii_digit) && body.chars().filter(char::is_ascii_digit).count() == 13 => {
+            let digits: String = chars.iter().collect();
+            (matches!(&digits[..3], "978" | "979")
+                && (isbn13_sum(&digits[..12]) + value(&chars[12])).is_multiple_of(10))
+            .then_some(digits)
+        }
+        _ => None,
+    }
+}
+
+fn isbn13_sum(digits: &str) -> u32 {
+    digits
+        .chars()
+        .filter_map(|c| c.to_digit(10))
+        .enumerate()
+        .map(|(i, d)| if i % 2 == 0 { d } else { 3 * d })
+        .sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dois_in_running_text_are_found_whole_and_in_order() {
+        let text = "Invented Tides, vol. 3. doi:10.5555/Tides.2031 Received 2030.\n\
+                    See https://doi.org/10.5555/Second (ref. 12), and 10.5555/third.\n\
+                    Not a DOI: v10.5555/x, 210.5555/y, 10.55/z, 10.5555/";
+        assert_eq!(dois_in(text), ["10.5555/tides.2031", "10.5555/second", "10.5555/third"]);
+        assert!(dois_in(&"10.5555/a ".repeat(100)).len() == MAX_DOIS_FOUND);
+        // A long prefix does not hide a DOI that is itself within bounds.
+        let long = format!("10.5555/a doi:10.5555/{}", "b".repeat(501));
+        assert_eq!(dois_in(&long).len(), 2);
+        // Long words of rejected prefixes are read once each.
+        assert!(dois_in(&"x10.".repeat(16_384)).is_empty());
+        assert!(dois_in("").is_empty());
+    }
+
+    #[test]
+    fn queries_in_common_written_forms_are_recognized() {
+        let doi = Some(Identifier::new("doi", "10.1000/xyz.123".into()));
+        for q in [
+            "10.1000/XYZ.123",
+            "doi:10.1000/xyz.123",
+            "https://doi.org/10.1000/xyz.123",
+            "http://dx.doi.org/10.1000/xyz.123.",
+            " DOI:10.1000/xyz.123 ",
+        ] {
+            assert_eq!(parse_query(q), doi, "{q}");
+        }
+        let arxiv = Some(Identifier::new("arxiv", "2101.00001".into()));
+        for q in [
+            "2101.00001",
+            "arXiv:2101.00001v3",
+            "https://arxiv.org/abs/2101.00001v2",
+            "arxiv.org/pdf/2101.00001.pdf",
+        ] {
+            assert_eq!(parse_query(q), arxiv, "{q}");
+        }
+        let old_style = Some(Identifier::new("arxiv", "hep-th/9901001".into()));
+        for q in [
+            "arXiv:hep-th/9901001",
+            "hep-th/9901001",
+            "hep-th/9901001v2",
+            "https://arxiv.org/abs/hep-th/9901001",
+        ] {
+            assert_eq!(parse_query(q), old_style, "{q}");
+        }
+        assert_eq!(
+            parse_query("math.AG/0501001"),
+            Some(Identifier::new("arxiv", "math/0501001".into()))
+        );
+        let pmid = Some(Identifier::new("pmid", "12345678".into()));
+        for q in [
+            "PMID:12345678",
+            "pmid 12345678",
+            "https://pubmed.ncbi.nlm.nih.gov/12345678/",
+        ] {
+            assert_eq!(parse_query(q), pmid, "{q}");
+        }
+        let isbn = Some(Identifier::new("isbn", "9780306406157".into()));
+        for q in [
+            "978-0-306-40615-7",
+            "0-306-40615-2",
+            "ISBN 0306406152",
+            "isbn:978 0 306 40615 7",
+        ] {
+            assert_eq!(parse_query(q), isbn, "{q}");
+        }
+    }
+
+    #[test]
+    fn ordinary_search_words_are_not_identifiers() {
+        for q in [
+            "",
+            "2021",
+            "12345678",
+            "smith2020",
+            "sleep memory",
+            "10.5",
+            "10.1000/",
+            "1.2",
+            "978-0-306-40615-8",
+            "0-306-40615-3",
+            "9790306406157x",
+            "2101.001",
+            "pmid:",
+            "pmid:abc",
+            "doi:10.1000/a b",
+            "and/or",
+            "hep-th/99",
+            "hep-th/99010012",
+            "input/output",
+        ] {
+            assert_eq!(parse_query(q), None, "{q:?}");
+        }
+    }
+
+    #[test]
+    fn hostile_text_never_panics() {
+        for q in [
+            "ü",
+            "doi:",
+            "https://",
+            "arxiv:",
+            "isbnü",
+            "10.ü/ü",
+            "pmid:٣٣",
+            "x".repeat(10_000).as_str(),
+        ] {
+            let _ = parse_query(q);
+        }
+    }
+}

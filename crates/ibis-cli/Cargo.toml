@@ -1,0 +1,93 @@
+[package]
+name = "ibis"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+# One test program links the command line once; see tests/all.rs.
+autotests = false
+
+[dependencies]
+clap = { version = "4.6.7", features = ["string"] }
+ibis-core = { path = "../ibis-core" }
+ibis-os = { path = "../ibis-os" }
+ibis-engine = { path = "../ibis-engine" }
+# The built-in EndNote source adapter, served as `ibis __source endnote`.
+ibis-sources = { path = "../ibis-sources", features = ["documents", "endnote", "pdf-reader"] }
+serde_json = "1.0.154"
+# The digest of the skill it serves.
+sha2 = "0.11.1"
+serde = { version = "1.0.229", features = ["derive"] }
+jiff = "1.0.3"
+console = { version = "0.16.6", default-features = false, features = ["std"] }
+icu_properties = "2.4.0"
+unicode-segmentation = "1.13.3"
+httparse = "1.10.1"
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+rcgen = { version = "0.14.7", default-features = false, features = ["ring", "pem"] }
+tempfile = "3.27.0"
+
+[target.'cfg(unix)'.dependencies]
+# Parser resource limits and the daemon's peer credentials and socket waits.
+nix = { version = "0.32.0", default-features = false, features = ["fs", "poll", "resource", "socket", "user"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSWorkspace"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString"] }
+
+[target.'cfg(windows)'.dependencies]
+# The daemon uses Tokio's overlapped named pipes with an explicit SID DACL.
+tokio = { version = "1.54.1", features = ["net", "rt-multi-thread", "sync", "time"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_Threading"] }
+# IbisOCR draws and reads PDF pages with Windows' own PDF and OCR.
+windows = { version = "0.62.2", default-features = false, features = ["std", "Data_Pdf", "Foundation", "Foundation_Collections", "Graphics_Imaging", "Media_Ocr", "Storage_Streams"] }
+
+[dev-dependencies]
+rcgen = { version = "0.14.7", default-features = false, features = ["ring", "pem"] }
+ibis-engine = { path = "../ibis-engine", features = ["test-support"] }
+insta = "1.49.0"
+# Builds invented closed Zotero databases for the setup matrix.
+rusqlite = { version = "0.43.0", default-features = false }
+# Holds Zotero's port closed in the matrices, so no real Zotero can answer.
+socket2 = "0.6.5"
+tempfile = "3.27.0"
+# Builds and reads invented office documents in the format tests.
+zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2"] }
+
+# Decision 0029 scopes Win32 calls to daemon/windows.rs.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+panic = "deny"
+unused_result_ok = "deny"
+expect_used = "warn"
+
+# Also the fake source adapter it tests the engine with, so it has its own main.
+[[test]]
+name = "all"
+path = "tests/all.rs"
+
+[[test]]
+name = "daemon"
+path = "tests/daemon.rs"
+
+[[test]]
+name = "source_adapters"
+path = "tests/source_adapters.rs"
+harness = false
+
+[[test]]
+name = "website_transcripts"
+path = "tests/website_transcripts.rs"
+
+[[test]]
+name = "zotero_quick_copy"
+path = "tests/zotero_quick_copy.rs"

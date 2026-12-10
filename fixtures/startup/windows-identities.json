@@ -1,0 +1,4 @@
+[
+  { "productName": "Ibis", "identifier": "com.ibiscite.ibis" },
+  { "productName": "Ibis Nightly", "identifier": "com.ibiscite.ibis.nightly" }
+]

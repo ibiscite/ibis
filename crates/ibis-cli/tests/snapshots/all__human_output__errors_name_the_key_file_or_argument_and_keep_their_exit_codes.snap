@@ -1,0 +1,74 @@
+---
+source: crates/ibis-cli/tests/human_output.rs
+expression: said
+---
+$ ibis --file errors.bib cite first absent
+exit 4
+stderr| ibis: no reference has the key 'absent'
+stderr|   Try: ibis search absent --file <tmp>/errors.bib
+
+$ ibis --file errors.bib show absent
+exit 4
+stderr| ibis: no reference has the key 'absent'
+stderr|   Try: ibis search absent --file <tmp>/errors.bib
+
+$ ibis --file duplicate-one.bib --file duplicate-two.bib cite same
+exit 3
+stderr| ibis: different references use the citation key 'same' in these libraries: duplicate-one.bib, duplicate-two.bib. Open only the one to cite from.
+
+$ ibis --file work-one.json --file work-two.json cite work --format apa
+exit 0
+stdout| (Taylor, 2026)
+
+$ ibis --file work-one.json --file work-two.json cite work --format pandoc
+exit 0
+stdout| [@work]
+
+$ ibis --file /invented/missing.bib search x
+exit 5
+stderr| ibis: cannot open /invented/missing.bib: The library file was moved, renamed or removed. Choose its current location with --file.
+
+$ ibis --file <tmp> search x
+exit 5
+stderr| ibis: cannot open <tmp>: Ibis has not kept this folder’s PDFs yet; run ibis sources keep --file FOLDER first.
+
+$ ibis show anything (no library)
+exit 4
+stderr| ibis: cannot look up 'anything': no library is open; add --file <library> or --zotero.
+
+$ ibis search anything (no library)
+exit 0
+stdout| No library is open; add --file <library> or --zotero.
+
+$ ibis search x --limit 5000
+exit 2
+stderr| ibis: invalid value '5000' for '--limit <N>': give a whole number from 1 to 1000
+stderr| 
+stderr|   For more information, try '--help'.
+
+$ ibis call invented
+exit 2
+stderr| ibis: there is no method 'invented'; choose one of: libraries, search, show, zotero-link, cite, lookup, add, undo, retraction-check, dead-link-check, archive-link, open-access, check-identifiers, suggest-names, records, project, bib, check, verify, import-preview, format, reference-set, entry, attachments, read, find, index, index-status, quote, highlights, page-image, pack, export-bib, fields, clues, styles, outputs, schema, call
+
+$ ibis call search --params {
+exit 3
+stderr| ibis: --params must be the JSON parameters of search; see: ibis schema search
+
+$ ibis search
+exit 2
+stderr| ibis: the following required arguments were not provided:
+stderr|     <QUERY>
+stderr| 
+stderr|   Usage: ibis search <QUERY>
+stderr| 
+stderr|   For more information, try '--help'.
+
+$ ibis show --id nonsense
+exit 3
+stderr| ibis: --id must be a reference’s id, the JSON that ibis search --json prints.
+
+$ ibis show absent --json
+exit 4
+stdout| {"error":{"code":"not-found","focus":"search","message":{"args":{},"id":"error-not-found"},"next":["ibis","search","absent"],"recovery":{"action":"search-references"},"suggestions":[]},"ibis":1,"ok":false}
+stderr| ibis: no reference has the key 'absent'
+stderr|   Try: ibis search absent

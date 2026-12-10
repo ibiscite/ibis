@@ -1,0 +1,121 @@
+{
+  "expected": {
+    "data": {
+      "content_hash": "734996c6403cef38de54ed7b6bb4f21f6a5494018d001cab9fd5c4bae3fcdcf1",
+      "display": {
+        "nodes": [
+          {
+            "blocks": [],
+            "content": [
+              {
+                "bold": false,
+                "italic": false,
+                "script": "normal",
+                "text": "Example2026"
+              }
+            ],
+            "item": 0
+          }
+        ]
+      },
+      "html": null,
+      "losses": [
+        {
+          "field": "locator",
+          "item": 0,
+          "reason": "unsupported"
+        }
+      ],
+      "notices": [],
+      "outcomes": [
+        {
+          "item": 0,
+          "outcome": "rendered"
+        }
+      ],
+      "rtf": null,
+      "text": "Example2026"
+    },
+    "ibis": 1,
+    "ok": true
+  },
+  "library": {
+    "fingerprints": {
+      "cite": "ffef22c4aea12a202b4a167a5ae6bcdbc76f05777c6cf15820bf3056ceb5b37b",
+      "full": "ffef22c4aea12a202b4a167a5ae6bcdbc76f05777c6cf15820bf3056ceb5b37b"
+    },
+    "objects": [
+      {
+        "fingerprints": {
+          "cite": "64b3f303ea0b33f3f1c3db56bae557b67cf756570440138e283c40fe6aa0b76e",
+          "full": "64b3f303ea0b33f3f1c3db56bae557b67cf756570440138e283c40fe6aa0b76e"
+        },
+        "object": {
+          "data": {
+            "aliases": [],
+            "citation_keys": [
+              {
+                "source": "bibtex",
+                "value": "Example2026"
+              }
+            ],
+            "csl": {
+              "author": [
+                {
+                  "family": "Taylor",
+                  "given": "Avery"
+                }
+              ],
+              "issued": {
+                "date-parts": [
+                  [
+                    2026
+                  ]
+                ]
+              },
+              "publisher": "Imaginary Press",
+              "title": "Synthetic signals",
+              "type": "book"
+            },
+            "id": {
+              "key": "work-1",
+              "library": "lib_159acb77b9ff3cbd146b2b03055a16b3"
+            }
+          },
+          "kind": "record"
+        }
+      }
+    ]
+  },
+  "name": "07-typed-loss",
+  "request": {
+    "form": "normal",
+    "input_language": "en",
+    "items": [
+      {
+        "annotation": null,
+        "expected_annotation_cite": null,
+        "expected_cite": null,
+        "form": null,
+        "item": {
+          "key": "work-1",
+          "library": "lib_159acb77b9ff3cbd146b2b03055a16b3"
+        },
+        "locator": {
+          "term": "page",
+          "value": "12"
+        },
+        "prefix": [],
+        "suffix": [],
+        "suppress_author": false
+      }
+    ],
+    "keep_order": false,
+    "output": {
+      "command": null,
+      "kind": "key",
+      "syntax": "keys"
+    },
+    "output_locale": "en-US"
+  }
+}

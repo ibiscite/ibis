@@ -1,0 +1,361 @@
+//! The engine function behind each row of the method table (decision 0057):
+//! written by hand, routed by the table.
+use super::{
+    Cancellation, CheckRequest, CheckResult, CluesRequest, CluesResult, DispatchResult, Engine, EntryResult,
+    ExportBibRequest, ExportBibResult, FieldsRequest, FieldsResult, FindInResult, FormatRequest, FormatResult,
+    HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, ProjectResult, QuoteResult, ReadResult,
+    ReferenceSetRequest, ReferenceSetResult, Reply, SearchResult, ShareResult, StylesResult, ZoteroLinkResult, error,
+    health,
+};
+use crate::Method;
+use crate::outputs::OutputsResult;
+use crate::request::*;
+use ibis_core::contract::{
+    CitationRequest, CitationResult, CitationWarningCode, EngineError, ErrorCode, ExitCode, SnapshotObject,
+};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+type Answer<T> = Result<DispatchResult<T>, EngineError>;
+type Checked<T> = Answer<health::Checked<T>>;
+
+pub(crate) fn libraries(engine: &Engine, request: LibrariesRequest, cancel: &Cancellation) -> Checked<LibrariesResult> {
+    let (profiles, groups) = match request {
+        LibrariesRequest::List {} => (None, None),
+        LibrariesRequest::OpenZotero {
+            libraries,
+            profile,
+            reload,
+        } => {
+            engine.read_zotero(reload, libraries.as_deref(), profile.as_deref(), cancel)?;
+            (None, None)
+        }
+        LibrariesRequest::ZoteroProfiles {} => (Some(engine.zotero_profiles().unwrap_or_default()), None),
+        LibrariesRequest::ZoteroGroups {} => (None, Some(engine.zotero_groups()?)),
+        LibrariesRequest::OpenFile { path } => {
+            engine.open_file(&path, cancel)?;
+            (None, None)
+        }
+        LibrariesRequest::OpenSource { name, library } => {
+            engine.open_source(&name, library.as_deref(), cancel)?;
+            (None, None)
+        }
+        LibrariesRequest::Reload { library } => {
+            engine.reload_files(library.as_ref(), cancel)?;
+            (None, None)
+        }
+    };
+    let mut listed = engine.libraries_checked()?;
+    listed.value.zotero_installed = profiles.is_some().then(ibis_sources::zotero_source::installed);
+    listed.value.zotero_profiles = profiles;
+    listed.value.zotero_groups = groups;
+    cancel.check()?;
+    checked(listed, ExitCode::Ok)
+}
+
+pub(crate) fn search(engine: &Engine, request: SearchRequest, cancel: &Cancellation) -> Answer<SearchResult> {
+    let result = engine.search(&request, cancel)?;
+    let source_findings = !result.source_health.is_ok();
+    DispatchResult {
+        data: result,
+        exit_code: if source_findings {
+            ExitCode::Findings
+        } else {
+            ExitCode::Ok
+        },
+        text: None,
+        source_findings,
+    }
+    .bounded()
+}
+
+pub(crate) fn show(engine: &Engine, request: ShowRequest, _: &Cancellation) -> Checked<SnapshotObject> {
+    checked(engine.show_checked(&request)?, ExitCode::Ok)
+}
+
+pub(crate) fn zotero_link(
+    engine: &Engine,
+    request: ZoteroLinkRequest,
+    cancel: &Cancellation,
+) -> Checked<ZoteroLinkResult> {
+    checked(engine.zotero_link(&request, cancel)?, ExitCode::Ok)
+}
+
+pub(crate) fn cite(engine: &Engine, request: CitationRequest, cancel: &Cancellation) -> Checked<CitationResult> {
+    let checked = engine.prepare_citation(&request, cancel)?.into_checked();
+    DispatchResult::citation(checked, request.items.len(), &request.output)
+}
+
+pub(crate) fn records(engine: &Engine, request: RecordsRequest, cancel: &Cancellation) -> Checked<CitationResult> {
+    let count = request.items.as_ref().map_or(request.records.len(), Vec::len);
+    // No library is read, so no library's health bears on it. A field that
+    // could not be read as sent is a finding, as it is in a library file, so
+    // the citation never reads as clean.
+    let result = engine.cite_records(&request, cancel)?;
+    let unread = result
+        .warnings
+        .iter()
+        .any(|warning| warning.code == CitationWarningCode::SourceField);
+    let mut dispatched = DispatchResult::citation(
+        health::Checked {
+            value: result,
+            source_health: health::SourceHealth::of(std::iter::empty()),
+        },
+        count,
+        &request.output,
+    )?;
+    if unread {
+        dispatched.exit_code = ExitCode::Findings;
+    }
+    Ok(dispatched)
+}
+
+pub(crate) fn project(engine: &Engine, request: ProjectRequest, cancel: &Cancellation) -> Checked<ProjectResult> {
+    let result = engine.project(&request, cancel)?;
+    let exit_code = if result.value.settled() {
+        ExitCode::Ok
+    } else {
+        ExitCode::Findings
+    };
+    checked(result, exit_code)
+}
+
+pub(crate) fn bib(
+    engine: &Engine,
+    request: BibRequest,
+    cancel: &Cancellation,
+) -> Answer<crate::write::bibtools::BibResult> {
+    use crate::write::bibtools::BibResult;
+    let data = engine.bib(&request, cancel)?;
+    let exit_code = match &data {
+        BibResult::Checked { findings } if !findings.is_empty() => ExitCode::Findings,
+        BibResult::Preview(change) | BibResult::Applied(change) if !change.missing.is_empty() => ExitCode::Findings,
+        BibResult::Refused { .. } => ExitCode::Findings,
+        _ => ExitCode::Ok,
+    };
+    Ok(DispatchResult {
+        data,
+        exit_code,
+        text: None,
+        source_findings: false,
+    })
+}
+
+pub(crate) fn check(engine: &Engine, request: CheckRequest, cancel: &Cancellation) -> Checked<CheckResult> {
+    let result = engine.check_document(&request, cancel)?;
+    let exit_code = if result.value.settled() {
+        ExitCode::Ok
+    } else {
+        ExitCode::Findings
+    };
+    checked(result, exit_code)
+}
+
+pub(crate) fn format(engine: &Engine, request: FormatRequest, cancel: &Cancellation) -> Answer<FormatResult> {
+    let data = engine.format_document(&request, cancel)?;
+    Ok(DispatchResult {
+        exit_code: match &data {
+            FormatResult::Written(_) => ExitCode::Ok,
+            FormatResult::Refused(_) => ExitCode::Findings,
+        },
+        text: Some(data.summary(ibis_core::contract::Language::English)),
+        source_findings: false,
+        data,
+    })
+}
+
+pub(crate) fn reference_set(
+    engine: &Engine,
+    request: ReferenceSetRequest,
+    cancel: &Cancellation,
+) -> Answer<ReferenceSetResult> {
+    let data = engine.edit_reference_set(&request, cancel)?;
+    let (id, key, exit_code) = match &data {
+        ReferenceSetResult::Saved { keys } => ("cli-set-saved", keys.join(", "), ExitCode::Ok),
+        ReferenceSetResult::Forgotten { key } => ("cli-set-forgotten", key.clone(), ExitCode::Ok),
+        ReferenceSetResult::KeyChanged { key } => ("cli-set-key-changed", key.clone(), ExitCode::Findings),
+    };
+    Ok(DispatchResult {
+        text: crate::catalogue::text(id, None, &[("key", &key)]),
+        data,
+        exit_code,
+        source_findings: false,
+    })
+}
+
+pub(crate) fn entry(engine: &Engine, request: EntryRequest, cancel: &Cancellation) -> Checked<EntryResult> {
+    let result = engine.entry_checked(&request, cancel)?;
+    let exit_code = match result.value {
+        EntryResult::Entry { .. } => ExitCode::Ok,
+        EntryResult::Refused { .. } => ExitCode::Findings,
+    };
+    checked(result, exit_code)
+}
+
+pub(crate) fn outline(engine: &Engine, request: OutlineRequest, cancel: &Cancellation) -> Checked<OutlineResult> {
+    checked(engine.outline(&request, cancel)?, ExitCode::Ok)
+}
+
+pub(crate) fn highlights(
+    engine: &Engine,
+    request: HighlightsRequest,
+    cancel: &Cancellation,
+) -> Checked<HighlightsResult> {
+    checked(engine.highlights(&request, cancel)?, ExitCode::Ok)
+}
+
+pub(crate) fn read(engine: &Engine, request: ReadRequest, cancel: &Cancellation) -> Checked<ReadResult> {
+    checked(engine.read_attachment(&request, cancel)?, ExitCode::Ok)
+}
+
+pub(crate) fn find_in(engine: &Engine, request: FindInRequest, cancel: &Cancellation) -> Checked<FindInResult> {
+    checked(engine.find_in(&request, cancel)?, ExitCode::Ok)
+}
+
+pub(crate) fn quote(engine: &Engine, request: QuoteRequest, cancel: &Cancellation) -> Checked<QuoteResult> {
+    let mut result = checked(engine.quote(&request, cancel)?, ExitCode::Ok)?;
+    result.text = Some(
+        result
+            .data
+            .value
+            .text
+            .clone()
+            .unwrap_or_else(|| format!("“{}”", result.data.value.quote)),
+    );
+    Ok(result)
+}
+
+pub(crate) fn page_image(
+    engine: &Engine,
+    request: PageImageRequest,
+    cancel: &Cancellation,
+) -> Checked<PageImageResult> {
+    checked(engine.page_image(&request, cancel)?, ExitCode::Ok)
+}
+
+pub(crate) fn share(engine: &Engine, request: ShareRequest, cancel: &Cancellation) -> Checked<ShareResult> {
+    let result = engine.share(&request, cancel)?;
+    // A reference left out of a file it was asked for is a finding.
+    let exit_code = if result.value.complete() {
+        ExitCode::Ok
+    } else {
+        ExitCode::Findings
+    };
+    checked(result, exit_code)
+}
+
+pub(crate) fn export_bib(
+    engine: &Engine,
+    request: ExportBibRequest,
+    cancel: &Cancellation,
+) -> Checked<ExportBibResult> {
+    let result = engine.export_bib(&request, cancel)?;
+    let exit_code = if result.value.complete() {
+        ExitCode::Ok
+    } else {
+        ExitCode::Findings
+    };
+    checked(result, exit_code)
+}
+
+pub(crate) fn fields(engine: &Engine, request: FieldsRequest, cancel: &Cancellation) -> Answer<FieldsResult> {
+    let result = engine.document_fields(&request, cancel)?;
+    let exit_code = match result {
+        FieldsResult::Refreshed(_) => ExitCode::Ok,
+        FieldsResult::Refused(_) => ExitCode::Findings,
+    };
+    DispatchResult {
+        data: result,
+        exit_code,
+        text: None,
+        source_findings: false,
+    }
+    .bounded()
+}
+
+pub(crate) fn clues(engine: &Engine, request: CluesRequest, cancel: &Cancellation) -> Answer<CluesResult> {
+    catalogue(engine.clues(request, cancel)?, cancel)
+}
+
+pub(crate) fn styles(engine: &Engine, request: StylesRequest, cancel: &Cancellation) -> Answer<StylesResult> {
+    catalogue(engine.styles(&request)?, cancel)
+}
+
+pub(crate) fn outputs(_: &Engine, OutputsRequest {}: OutputsRequest, cancel: &Cancellation) -> Answer<OutputsResult> {
+    catalogue(crate::outputs::list(), cancel)
+}
+
+/// One method's contract, as `schema` lists it.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct MethodSchema {
+    pub method: Method,
+    /// What an open library must offer for the method to have anything to work on.
+    pub needs: crate::method::Needs,
+    /// Whether answering may reach the network.
+    pub network: crate::method::Network,
+    /// The selections the picker's ⌘K list offers the method for.
+    pub palette: Vec<crate::method::Selection>,
+    /// The contract version these schemas describe.
+    pub contract: u8,
+    /// The JSON Schema of the method's parameters.
+    #[schemars(with = "schemars::Schema")]
+    pub params: Value,
+    /// The JSON Schema of the method's result.
+    #[schemars(with = "schemars::Schema")]
+    pub result: Value,
+}
+
+pub(crate) fn schema(_: &Engine, request: SchemaRequest, cancel: &Cancellation) -> Answer<Vec<MethodSchema>> {
+    let methods = request
+        .method
+        .map_or_else(|| Method::ALL.to_vec(), |method| vec![method]);
+    let schemas = methods
+        .into_iter()
+        .map(|method| MethodSchema {
+            method,
+            needs: method.needs(),
+            network: method.network(),
+            palette: method.palette().to_vec(),
+            contract: ibis_core::contract::CONTRACT_VERSION,
+            params: method.params_schema(),
+            result: method.result_schema(),
+        })
+        .collect();
+    catalogue(schemas, cancel)
+}
+
+pub(crate) fn call(engine: &Engine, request: CallRequest, cancel: &Cancellation) -> Answer<Reply> {
+    if request.method == Method::Call {
+        return Err(error(ErrorCode::BadInput));
+    }
+    engine.reply(request.method, &request.params, cancel)
+}
+
+/// A result and its sources' health, as dispatch sends them.
+fn checked<T: Serialize>(result: health::Checked<T>, exit_code: ExitCode) -> Checked<T> {
+    let source_findings = !result.source_health.is_ok();
+    DispatchResult {
+        data: result,
+        exit_code: if source_findings && exit_code == ExitCode::Ok {
+            ExitCode::Findings
+        } else {
+            exit_code
+        },
+        text: None,
+        source_findings,
+    }
+    .bounded()
+}
+
+/// Styles, outputs and schemas read no library, so no library's health bears on them.
+fn catalogue<T: Serialize>(data: T, cancel: &Cancellation) -> Answer<T> {
+    cancel.check()?;
+    DispatchResult {
+        data,
+        exit_code: ExitCode::Ok,
+        text: None,
+        source_findings: false,
+    }
+    .bounded()
+}

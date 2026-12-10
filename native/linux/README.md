@@ -1,0 +1,95 @@
+# Native Linux picker
+
+The GTK picker opens a library from the command line or from **Welcome** or
+**Settings → Libraries**. Choose a bibliography file, or choose **Use Zotero**
+when Ibis finds Zotero. With no library and no Zotero installation, the picker
+offers **Try Sample References**. Practice shows the citation in Ibis and
+leaves the clipboard alone.
+
+Type a title or author and use Up and Down to move through the results. Section
+headings are available to screen readers and stay out of keyboard selection.
+The footer shows the **Format** control first, then the citation preview and
+the primary delivery action. Hover over a format or move focus to it to see
+its preview before choosing it. Changing the format applies to one citation.
+The **Share references** group comes last and uses **Copy References**, even
+when automatic paste is on.
+
+Press Shift+Enter to add the highlighted reference and continue searching.
+Click the preview or press Ctrl+L to edit the citation. The reference menu
+offers each added reference’s page or locator, position and removal. The
+editor also shows the text before and after and the forms the current format
+can write for that reference. Enter or Escape closes the editor and returns
+focus to Search. Ctrl+Z undoes a draft edit and Ctrl+Shift+Z redoes it. Type
+`>` to find picker commands, including **Redo**. Its fixed key also appears
+in **Settings → Shortcuts**. When Ibis resumes an unfinished citation, it
+shows where you left off. Choose **Start Over** from the header menu to clear
+the draft.
+
+Enter delivers the preview. Copy keeps the picker open, and an automatic paste
+attempt hides it. Alt+Enter copies even when automatic paste is on. You can
+enable automatic paste in **Settings → Citing** or in Welcome’s optional
+setup. X11 uses XTest and waits for the window that had focus to regain it.
+Wayland requests keyboard-only Remote Desktop
+access and uses accessibility window-activation events to check focus. If
+focus or permission is unavailable, the citation stays on the clipboard.
+Wayland stores the portal’s persistent restore token beside the Ibis settings
+file. **Turn On Pasting…** reopens the permission session after restarting
+Ibis. The desktop may ask again if the token has expired or been revoked.
+
+The header menu opens **About Ibis**, with the version, licence, source,
+releases, issue link and **Copy Version** action. Builds made from a Git checkout
+copy `version (commit)` on one line. **Start on login** in
+Settings asks the Background portal to manage autostart. Ibis offers **Open
+Ibis**, **Settings** and **Quit Ibis** from its status item if the desktop has a
+StatusNotifierItem tray host.
+
+The shell launches the adjacent `ibis` executable and uses the private
+picker stream relayed to the warm daemon. The engine owns the library,
+results, highlighted item, citation draft, preview and delivery ticket. GTK
+owns windows, focus, clipboard and desktop integration.
+
+## Build and verify
+
+Install GTK 4.14 or later and libadwaita 1.5 or later development packages
+(`libgtk-4-dev` and `libadwaita-1-dev` on Ubuntu). From the repository root,
+build both executables into the repository's `target/` (set in `.cargo/config.toml`):
+
+```sh
+export CARGO_BUILD_JOBS=4
+cargo fetch --locked
+cargo build --locked -p ibis
+cargo build --locked --manifest-path native/linux/Cargo.toml
+```
+
+Install the GTK development desktop entry for portal app identification on
+Wayland. Approve **Open Ibis** in the desktop shortcut prompt. The picker shows
+the assigned shortcut. Escape from an empty search or the window close button
+hides the picker when the shortcut or tray is available. Use the application
+launcher if the shortcut is unavailable. Choose **Quit Ibis** or press Ctrl+Q
+to end the shortcut session.
+
+Run the isolated GTK and X11 checks with Xvfb, Openbox, xdotool, xclip, gapplication, and
+the distribution’s `python3-pyatspi` installed:
+
+```sh
+cargo test --locked -p ibis --test daemon shell_replies
+GDK_BACKEND=x11 LC_ALL=C.UTF-8 xvfb-run -a dbus-run-session -- cargo test --locked --manifest-path native/linux/Cargo.toml -- --include-ignored
+xvfb-run -a dbus-run-session -- /usr/bin/python3 native/linux/check-picker.py target/debug/ibis-gtk
+```
+
+Capture the shared review states (`fixtures/review-scenarios.json`) in light
+and dark for screenshot review. This also needs ImageMagick's `import`:
+
+```sh
+xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- /usr/bin/python3 native/linux/shots.py target/debug/ibis-gtk target/linux-shots
+```
+
+Cloud sessions run Ubuntu 24.04, where `/usr/bin/python3` may be newer than
+`python3-pyatspi`; use `python3.12` there. To check Ubuntu 26.04, run the same
+build in an `ubuntu:26.04` container started with `--init`, so exited relays
+are reaped.
+
+Check the Wayland portal prompts, focus handoff, restored permission and tray
+integration in a GNOME Wayland session with an invented library and a
+disposable Ibis profile. Confirm the result headings with Orca and check
+autostart with the installed launcher.

@@ -1,0 +1,21 @@
+[
+  {
+    "id": "ibis-0",
+    "type": "webpage",
+    "title": "Invented tidal charts",
+    "container-title": "Example field guides",
+    "URL": "https://example.org/tides",
+    "accessed": {"date-parts": [[2026, 3, 14]]}
+  },
+  {
+    "id": "ibis-0",
+    "type": "article-journal",
+    "author": [{"family": "Vale", "given": "Ivo"}],
+    "title": "Invented shore survey",
+    "container-title": "Example Journal",
+    "issued": {"date-parts": [[2024]]},
+    "page": "10-12",
+    "URL": "https://example.org/survey",
+    "accessed": {"date-parts": [[2026, 3, 16]]}
+  }
+]

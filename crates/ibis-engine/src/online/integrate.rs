@@ -1,0 +1,458 @@
+//! Shared review, duplicate check, save and undo for explicit library additions.
+use super::{Answer, answer, input, lookup_snapshot};
+use crate::{Cancellation, Engine, write};
+use ibis_core::citable::CitableFields;
+use ibis_core::contract::change::ChangeSet;
+use ibis_core::contract::{EngineError, Fingerprint, ItemRef, LibraryId, LibraryObject, Record};
+use ibis_sources::pdf::PdfReader;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum Destination {
+    Bibtex {
+        path: PathBuf,
+    },
+    /// A Zotero library: the one named, else My Library.
+    Zotero {
+        #[serde(default)]
+        library: Option<LibraryId>,
+    },
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AddRequest {
+    pub record: Value,
+    pub destination: Destination,
+    /// The dropped PDF, attached only when the destination is Zotero.
+    pub pdf: Option<PathBuf>,
+    /// The token returned by a preview of these exact inputs and destination.
+    pub confirm: Option<Fingerprint>,
+}
+
+/// An addition in the journal, undone as AI review removes one.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AddUndo {
+    addition: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AdditionPreview {
+    /// The change, in the one change-set shape. Send `changes.confirm` back
+    /// as `confirm` to make it.
+    pub changes: ChangeSet,
+    /// What is written: the new entry's text, or the item Zotero receives.
+    pub contents: String,
+    /// The PDF attached with it.
+    pub attachment: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "destination", rename_all = "kebab-case")]
+pub enum Added {
+    Preview {
+        preview: AdditionPreview,
+    },
+    Existing {
+        record: Box<Record>,
+    },
+    Bibtex {
+        key: String,
+        record: Box<Record>,
+        undo: AddUndo,
+    },
+    Zotero {
+        item: ItemRef,
+        record: Option<Box<Record>>,
+        undo: AddUndo,
+        /// Whether the PDF was stored, when there was one.
+        attachment_saved: Option<bool>,
+    },
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UndoRequest {
+    pub undo: AddUndo,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Undone {
+    pub key: String,
+}
+
+pub(crate) fn add(engine: &Engine, request: AddRequest, cancel: &Cancellation) -> Answer<Added> {
+    let mut result = add_reference(engine, request, cancel)?;
+    // A new work is checked for retractions while Crossref is switched on.
+    let record = match &result.data {
+        Added::Bibtex { record, .. }
+        | Added::Zotero {
+            record: Some(record), ..
+        } => Some(record),
+        _ => None,
+    };
+    if let Some(doi) = record.and_then(|record| ibis_core::identifier::record_doi(record))
+        && let Ok(settings) = engine.online_permission(cancel)
+        && let Ok(http) = engine.online_http(cancel)
+        && let Some(line) = super::check_added(settings, &http, &doi, cancel)
+    {
+        let text = result.text.get_or_insert_default();
+        text.push('\n');
+        text.push_str(&line);
+        result.exit_code = ibis_core::contract::ExitCode::Findings;
+    }
+    Ok(result)
+}
+
+fn add_reference(engine: &Engine, request: AddRequest, cancel: &Cancellation) -> Answer<Added> {
+    let Value::Object(fields) = request.record else {
+        return Err(input());
+    };
+    let fields = CitableFields::new(fields);
+    let mut projected = serde_json::to_value(&fields).map_err(|_| input())?;
+    projected["id"] = json!("reference");
+    let snapshot = lookup_snapshot(&projected)?;
+    let [object] = snapshot.objects() else {
+        return Err(input());
+    };
+    if !matches!(object.object, LibraryObject::Record(_)) {
+        return Err(input());
+    }
+    if !fields
+        .plain()
+        .get("title")
+        .and_then(Value::as_str)
+        .is_some_and(|title| !title.trim().is_empty())
+        && !ibis_core::citation::has_legal_details(&fields)
+    {
+        return Err(input());
+    }
+    let settings = engine.write_settings().map_err(EngineError::from)?;
+    let (target, pdf) = match request.destination {
+        Destination::Zotero { library } => (
+            engine
+                .zotero_destination(&settings, library.as_ref())
+                .map_err(EngineError::from)?,
+            request.pdf.map(|path| attachment(&path, cancel)).transpose()?,
+        ),
+        Destination::Bibtex { path } => {
+            let (path, _) = bibliography(&path)?;
+            let file = write::bib::target(&path).map_err(EngineError::from)?;
+            (write::Destination::Bibtex { file, project: None }, None)
+        }
+    };
+    let title = pdf.as_ref().map(|pdf| pdf.title.clone());
+    let outcome = engine
+        .add(
+            &settings,
+            write::Proposal::by_person(target, fields.plain().clone()),
+            write::Review::Confirm(request.confirm),
+            pdf,
+            cancel,
+        )
+        .map_err(EngineError::from)?;
+    let (proposal, record, attachment_saved) = match outcome {
+        write::AddOutcome::Preview(preview) => {
+            return review(AdditionPreview {
+                changes: preview.changes,
+                contents: preview.contents,
+                attachment: title,
+            });
+        }
+        write::AddOutcome::Existing(record) => return existing(record),
+        write::AddOutcome::Added {
+            proposal,
+            record,
+            attachment_saved,
+        } => (proposal, record, attachment_saved),
+    };
+    let undo = AddUndo {
+        addition: proposal.id.clone(),
+    };
+    match proposal.receipt.ok_or(write::WriteProblem::NotWritten)? {
+        write::Receipt::Bibtex { key, .. } => {
+            let text = format!("Added {key} to BibTeX.");
+            answer(
+                Added::Bibtex {
+                    key,
+                    record: record.ok_or(write::WriteProblem::NotWritten)?,
+                    undo,
+                },
+                text,
+                false,
+            )
+        }
+        write::Receipt::Zotero { key, .. } => {
+            let item = ItemRef {
+                library: proposal.target.library().clone(),
+                key,
+            };
+            let record = saved_record(engine, &item);
+            let text = match attachment_saved {
+                Some(true) => "Added to Zotero with the PDF.",
+                Some(false) => "Added to Zotero. Zotero did not attach the PDF.",
+                None => "Added to Zotero.",
+            };
+            answer(
+                Added::Zotero {
+                    item,
+                    record,
+                    undo,
+                    attachment_saved,
+                },
+                text.into(),
+                attachment_saved == Some(false),
+            )
+        }
+    }
+}
+
+fn existing(record: Box<Record>) -> Answer<Added> {
+    let selector = record.id.opaque_reference();
+    let key = record.citation_key().ok().flatten().unwrap_or(&selector);
+    let text = format!("This reference is already in the destination. Cite existing: {key}");
+    answer(Added::Existing { record }, text, false)
+}
+
+/// The item as the engine read it back after the write.
+fn saved_record(engine: &Engine, item: &ItemRef) -> Option<Box<Record>> {
+    let snapshot = engine.snapshot().ok()?;
+    let LibraryObject::Record(record) = &snapshot.get(item)?.object else {
+        return None;
+    };
+    Some(Box::new(record.clone()))
+}
+
+fn attachment(path: &Path, cancel: &Cancellation) -> Result<write::Pdf, EngineError> {
+    let stop = cancel.clone();
+    let bytes = PdfReader::attachment_bytes(
+        &super::lookup_input::local_pdf(path)?,
+        Arc::new(move || stop.is_cancelled()),
+    );
+    cancel.check()?;
+    Ok(write::Pdf {
+        title: file_label(path, "PDF"),
+        bytes: bytes.map_err(|_| super::lookup_input::pdf_error())?,
+    })
+}
+
+fn file_label(path: &Path, fallback: &str) -> String {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(fallback)
+        .chars()
+        .filter(|ch| !ch.is_control())
+        .take(255)
+        .collect()
+}
+
+fn review(preview: AdditionPreview) -> Answer<Added> {
+    let mut text = format!("Save to {}\n{}", preview.changes.file, preview.contents);
+    if let Some(attachment) = &preview.attachment {
+        text.push_str(&format!("\nPDF: {attachment}"));
+    }
+    text.push_str(&format!(
+        "\nConfirm with --confirm {}",
+        preview.changes.confirm.as_str()
+    ));
+    answer(Added::Preview { preview }, text, false)
+}
+
+pub(crate) fn undo(engine: &Engine, request: UndoRequest, cancel: &Cancellation) -> Answer<Undone> {
+    let settings = engine.write_settings().map_err(EngineError::from)?;
+    let removed = engine
+        .undo_addition(&settings, &request.undo.addition, cancel)
+        .map_err(EngineError::from)?;
+    let (key, text) = match removed.receipt.ok_or(write::WriteProblem::NotWritten)? {
+        write::Receipt::Bibtex { key, .. } => {
+            let text = format!("Removed {key} from BibTeX.");
+            (key, text)
+        }
+        write::Receipt::Zotero { key, .. } => (key, "Moved the Zotero addition to Trash.".into()),
+    };
+    answer(Undone { key }, text, false)
+}
+
+pub(super) fn bibliography(path: &Path) -> Result<(PathBuf, String), EngineError> {
+    if !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")) {
+        return Err(write::WriteProblem::LibraryKind.into());
+    }
+    if !std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file()) {
+        return Err(write::WriteProblem::Unreadable.into());
+    }
+    let path = path.canonicalize().map_err(|_| write::WriteProblem::Unreadable)?;
+    let before = write::bib::read(&path).map_err(EngineError::from)?;
+    Ok((path, before))
+}
+
+pub(crate) fn zotero_item(fields: &CitableFields, arxiv: Option<&str>) -> Value {
+    let plain = fields.plain();
+    let medium = plain.get("medium").and_then(Value::as_str);
+    let item_type = match plain.get("type").and_then(Value::as_str) {
+        _ if arxiv.is_some() => "preprint",
+        Some("article") => "preprint",
+        Some("article-journal") => "journalArticle",
+        Some("article-magazine") => "magazineArticle",
+        Some("article-newspaper") => "newspaperArticle",
+        Some("book") => "book",
+        Some("chapter") => "bookSection",
+        Some("paper-conference") => "conferencePaper",
+        Some("manuscript") => "manuscript",
+        Some("report") => "report",
+        Some("thesis") => "thesis",
+        Some("webpage") => "webpage",
+        Some("post-weblog") => "blogPost",
+        Some("post") => "forumPost",
+        Some("motion_picture") => "videoRecording",
+        Some("song") => "audioRecording",
+        Some("broadcast") if medium == Some("Podcast") => "podcast",
+        Some("broadcast") if medium == Some("Video") => "tvBroadcast",
+        Some("broadcast") => "radioBroadcast",
+        Some("legal_case") => "case",
+        Some("legislation") => "statute",
+        Some("bill") => "bill",
+        _ => "document",
+    };
+    let mut item = json!({"itemType": item_type});
+    let mut extra = Vec::new();
+    let container = match item_type {
+        "bookSection" => "bookTitle",
+        "conferencePaper" => "proceedingsTitle",
+        "case" => "reporter",
+        "statute" | "bill" => "code",
+        _ => "publicationTitle",
+    };
+    for (csl, zotero) in [
+        ("title", "title"),
+        ("DOI", "DOI"),
+        ("URL", "url"),
+        (
+            "publisher",
+            if item_type == "preprint" {
+                "repository"
+            } else {
+                "publisher"
+            },
+        ),
+        ("publisher-place", "place"),
+        ("language", "language"),
+        ("abstract", "abstractNote"),
+        ("title-short", "shortTitle"),
+        ("edition", "edition"),
+        ("collection-title", "series"),
+        ("collection-number", "seriesNumber"),
+        ("version", "versionNumber"),
+        ("container-title", container),
+        ("volume", if item_type == "statute" { "codeNumber" } else { "volume" }),
+        ("issue", "issue"),
+        ("page", "pages"),
+        ("ISBN", "ISBN"),
+        ("ISSN", "ISSN"),
+        ("number", if item_type == "preprint" { "archiveID" } else { "number" }),
+        ("genre", if item_type == "preprint" { "genre" } else { "type" }),
+        ("authority", "authority"),
+        ("section", "section"),
+        ("medium", "medium"),
+        ("dimensions", "runningTime"),
+    ] {
+        if let Some(text) = field_text(plain.get(csl)) {
+            if let Some(field) = ibis_sources::zotero::writable_field(item_type, zotero) {
+                item[field] = json!(text);
+            } else if matches!(csl, "DOI" | "authority" | "section" | "medium" | "dimensions")
+                || csl == "container-title" && matches!(item_type, "audioRecording" | "videoRecording" | "podcast")
+                || csl == "genre" && item_type == "statute"
+            {
+                extra.push(extra_line(csl, &text));
+            }
+        }
+    }
+    for label in ["PMID", "PMCID", "jurisdiction"] {
+        if let Some(text) = field_text(plain.get(label)) {
+            extra.push(extra_line(label, &text));
+        }
+    }
+    if let Some(arxiv) = arxiv {
+        item["archiveID"] = json!(format!("arXiv:{arxiv}"));
+        item["repository"] = json!("arXiv");
+    }
+    for (csl, zotero) in [
+        ("issued", "date"),
+        ("accessed", "accessDate"),
+        ("original-date", "originalDate"),
+    ] {
+        if let Some(date) = plain.get(csl).and_then(date_text) {
+            if let Some(field) = ibis_sources::zotero::writable_field(item_type, zotero) {
+                item[field] = json!(date);
+            } else if csl == "original-date" {
+                extra.push(extra_line(csl, &date));
+            }
+        }
+    }
+    item["creators"] = json!(
+        ["author", "editor", "translator", "host", "director"]
+            .into_iter()
+            .filter_map(|role| {
+                let native = if role == "host" && item_type == "podcast" {
+                    "podcaster"
+                } else {
+                    role
+                };
+                Some((role, ibis_sources::zotero::writable_creator(item_type, native)?))
+            })
+            .flat_map(|(role, native)| {
+                fields.names(role).iter().filter_map(move |name| {
+                    if let Some(literal) = &name.literal {
+                        Some(json!({"creatorType": native, "lastName": literal, "fieldMode": 1}))
+                    } else if name.family.is_some() || name.given.is_some() {
+                        Some(
+                            json!({"creatorType": native, "firstName": name.given.as_deref().unwrap_or(""),
+                    "lastName": name.family.as_deref().unwrap_or("")}),
+                        )
+                    } else {
+                        None
+                    }
+                })
+            })
+            .collect::<Vec<_>>()
+    );
+    if !extra.is_empty() {
+        item["extra"] = json!(extra.join("\n"));
+    }
+    item
+}
+
+fn extra_line(field: &str, value: &str) -> String {
+    format!("{field}: {}", value.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+fn date_text(date: &Value) -> Option<String> {
+    if let Some(parts) = date.pointer("/date-parts/0").and_then(Value::as_array) {
+        let mut parts = parts.iter().filter_map(Value::as_i64);
+        let mut date = format!("{:04}", parts.next()?);
+        for part in parts.take(2) {
+            date.push_str(&format!("-{part:02}"));
+        }
+        Some(date)
+    } else {
+        date.get("literal")
+            .or_else(|| date.get("raw"))
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    }
+}
+
+fn field_text(value: Option<&Value>) -> Option<String> {
+    match value? {
+        Value::String(text) => Some(text.clone()),
+        Value::Number(number) => Some(number.to_string()),
+        _ => None,
+    }
+}

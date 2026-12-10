@@ -1,0 +1,352 @@
+"""Capture the shared review states or the Ibis window in GTK under X11.
+
+Run under xvfb-run and dbus-run-session with Openbox, xdotool and ImageMagick's import:
+    python3 native/linux/shots.py target/debug/ibis-gtk OUT_DIR
+Each state opens in a fresh, invented profile and is saved as OUT_DIR/{light,dark}/ID.png.
+"""
+import argparse
+import http.client
+import importlib.util
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from queue import Empty, Queue
+from threading import Thread
+
+spec = importlib.util.spec_from_file_location("check_picker", Path(__file__).with_name("check-picker.py"))
+check = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(check)
+pyatspi = check.pyatspi
+REVIEW = json.loads((check.ROOT / "fixtures/review-scenarios.json").read_text())
+# Quick Look has no GTK counterpart.
+MAC_ONLY = {"peek"}
+HOME = {"id": "home"}
+HOME_CITED = {"id": "home-cited"}
+SETTINGS_CITATION_HISTORY = {"id": "settings-citation-history", "library": "ready"}
+CITED_TITLE = "Lantern gardens and the rhythm of imaginary cities"
+
+
+def settle():
+    # Results, previews and transitions finish well within this; screenshots need no exact moment.
+    time.sleep(1.2)
+
+
+def replace_query(text):
+    check.key("ctrl+a")
+    check.type_text(text) if text else check.key("BackSpace")
+
+
+def open_home(binary, environment, app, picker, desktop):
+    check.output("gapplication", "action", check.output(binary, "--application-id"), "ibis-window",
+                 env=environment)
+    window = check.wait(lambda: next((found for found in check.output(
+        "xdotool", "search", "--onlyvisible", "--pid", str(app.pid)).split() if found != picker), None),
+        "the Ibis Home window did not open")
+    cited = check.say("home-cited")
+    frame = check.wait(lambda: next((node for node in check.walk(desktop)
+                                    if node.getRole() == pyatspi.ROLE_FRAME and check.named(node, cited)), None),
+                       "the Ibis Home sidebar was absent")
+    return window, frame
+
+
+def choose_home_document(frame, document):
+    choose = check.say("home-choose-document")
+    title = choose.rstrip("…")
+    check.click(frame, choose)
+    window = check.wait(lambda: check.output("xdotool", "search", "--onlyvisible", "--name", f"^{title}$"),
+                        f"the GTK file dialog did not open for {document.name}").splitlines()[-1]
+    check.output("xdotool", "windowactivate", "--sync", window)
+    desktop = pyatspi.Registry.getDesktop(0)
+    dialog = check.wait(lambda: check.named(desktop, title), "the GTK file dialog was absent from AT-SPI")
+    check.key("ctrl+l")
+    check.wait(lambda: any(node.getState().contains(pyatspi.STATE_EDITABLE)
+                           and node.getState().contains(pyatspi.STATE_FOCUSED) for node in check.walk(dialog)),
+               "the document location field did not receive focus")
+    check.key("ctrl+a")
+    check.type_text(str(document))
+    check.click(dialog, title)
+    check.wait(lambda: check.output("xdotool", "getactivewindow") != window,
+               f"the file dialog did not close for {document.name}")
+    check.wait(lambda: check.named(frame, document.name), f"{document.name} did not appear in This Document")
+
+
+def picture(window, out, appearance, state):
+    settle()
+    path = out / appearance / f"{state}.png"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    check.output("import", "-window", window, str(path))
+    print(f"{appearance}/{state}.png")
+
+
+def check_home_document(window, frame, document, out, appearance):
+    choose_home_document(frame, document)
+    finding = check.say("home-check-missing", key="clouds2052")
+    offline = check.say("home-local-check")
+    check.wait(lambda: check.named(frame, finding) and check.named(frame, offline),
+               "choosing the manuscript did not report the missing citation offline", seconds=30)
+    picture(window, out, appearance, "home")
+
+    check.click(frame, check.say("home-check-document"))
+    check.wait(lambda: check.named(frame, finding) and not check.named(frame, offline),
+               "the explicit check did not use the online-enabled settings")
+
+    unreadable = document.with_name("Unreadable.docx")
+    unreadable.write_bytes(b"PK\x03\x04")  # A truncated Office archive.
+    choose_home_document(frame, unreadable)
+    check.wait(lambda: check.named(frame, check.say("home-unreadable-document")),
+               "the unreadable document did not show its check error")
+    assert check.named(frame, unreadable.name), "the failed check lost the selected document"
+    assert not check.named(frame, finding) and not check.named(frame, offline), "the prior report is still visible"
+    picture(window, out, appearance, "home-error")
+
+
+def seed_cited(cli, environment, library, app="org.gnome.TextEditor"):
+    # The virtual desktop has no target editor. Seed a confirmed delivery for
+    # an invented editor on a private connection before GTK reads the profile.
+    with subprocess.Popen([cli, "__picker_stdio"], env=environment, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE) as engine:
+        replies = Queue()
+
+        def read_replies():
+            try:
+                while length := http.client.parse_headers(engine.stdout).get("Content-Length"):
+                    replies.put(json.loads(engine.stdout.read(int(length))))
+            finally:
+                replies.put(None)
+
+        Thread(target=read_replies, daemon=True).start()
+
+        def write(value):
+            body = json.dumps(value).encode("utf-8")
+            engine.stdin.write(f"Content-Length: {len(body)}\r\n\r\n".encode("ascii") + body)
+            engine.stdin.flush()
+
+        def call(turn, method, **params):
+            write(dict(jsonrpc="2.0", id=turn, method=method, params=params))
+            try:
+                reply = replies.get(timeout=10)
+            except Empty:
+                raise AssertionError(f"the cited fixture timed out in {method}") from None
+            assert reply and reply.get("id") == turn and "result" in reply, f"the cited fixture was refused in {method}"
+            return reply["result"]
+
+        try:
+            call(1, "picker/open", app=app, file=str(library), language="en-US")
+            state = call(2, "picker/act", intent="type", query="lantern gardens")
+            preview = state["screen"].get("preview")
+            assert preview and "Lindqvist" in preview["text"], "the cited fixture did not find Lantern Gardens"
+            call(3, "picker/deliver", ticket=preview["ticket"], content_hash=preview["content_hash"],
+                 intent={"action": "copy"}, delivery="0123456789abcdef0123456789abcdef")
+            write(True)
+            call(4, "settings/read", operation="read")
+            engine.stdin.close()
+            assert engine.wait(timeout=10) == 0, "the cited fixture could not save the delivery"
+        finally:
+            if engine.poll() is None:
+                engine.kill()
+
+
+def cited_preview(frame, author):
+    return next((text for node in check.walk(frame)
+                 if author in (text := check.plain(node.name)) and CITED_TITLE in text), None)
+
+
+def check_cited_actions(frame, binary, environment, library):
+    cli = binary.with_name("ibis")
+    check.click(frame, check.say("home-recopy"))
+    check.wait(lambda: check.named(frame, check.say("home-copied")), "Cited did not copy the citation")
+
+    # The same reference now appears in another editor's history group.
+    seed_cited(cli, environment, library, app="gedit")
+    check.output(cli, "settings", "set", "output", "ieee", env=environment)
+    refresh = check.say("home-refresh")
+    check.click(frame, refresh)
+    text = check.wait(lambda: cited_preview(frame, "S. Lindqvist"), "Cited did not refresh in IEEE style")
+    labels = [check.plain(node.name) for node in check.walk(frame)]
+    assert labels.count(CITED_TITLE) >= 2 and text.count(CITED_TITLE) == 1, "Cited did not deduplicate the preview"
+
+    (history,) = Path(environment["IBIS_CONFIG_DIR"]).rglob("recents.json")
+    daemon = check.daemon_pid(environment["XDG_RUNTIME_DIR"])
+    assert daemon is not None, "Cited did not connect to the fixture's engine"
+    # Hold a Cited job in flight while the profile's history changes.
+    os.kill(daemon, signal.SIGSTOP)
+    try:
+        check.click(frame, check.say("home-recopy"))
+        check.wait(lambda: (cancel := check.named(frame, check.say("home-cancel")))
+                   and cancel.getState().contains(pyatspi.STATE_SHOWING), "Cited did not start the copy job")
+        history.unlink()
+        app_id = check.output(binary, "--application-id")
+        check.output("gapplication", "action", app_id, "cited-changed", env=environment)
+    finally:
+        os.kill(daemon, signal.SIGCONT)
+    check.wait(lambda: check.named(frame, check.say("home-no-citations"))
+               and not check.named(frame, check.say("settings-project-bibliography"))
+               and not check.named(frame, CITED_TITLE), "Cited kept a preview after history was cleared")
+    print("Cited copied the citation, refreshed the deduplicated preview in IEEE, and cleared when history was empty.")
+
+
+def check_citation_history(settings, cited, window, out, appearance):
+    title = check.say("shortcuts-command-settings")
+    sidebar = check.wait(lambda: check.named(settings, title, pyatspi.ROLE_LIST), "Settings sidebar was absent")
+    privacy = check.say("settings-permissions")
+    page = next((i for i in range(sidebar.childCount)
+                 if check.plain(sidebar.getChildAtIndex(i).name) == privacy), None)
+    assert page is not None and sidebar.querySelection().selectChild(page), f"could not select {privacy}"
+
+    history = check.say("settings-recent-citations")
+    toggle = check.wait(lambda: next((node for node in check.walk(settings)
+                                     if check.plain(node.name) == history
+                                     and node.getState().contains(pyatspi.STATE_CHECKED)), None),
+                        "Citation history was not on")
+    clear = check.say("settings-clear-history")
+    button = check.wait(lambda: check.named(settings, clear, pyatspi.ROLE_PUSH_BUTTON),
+                        "Clear citation history had no accessible button")
+    check.output("xdotool", "windowactivate", "--sync", window)
+    picture(window, out, appearance, SETTINGS_CITATION_HISTORY["id"])
+    rows = []
+    for node in check.walk(settings):
+        if check.plain(node.name) != clear or not node.getState().contains(pyatspi.STATE_SHOWING):
+            continue
+        # The title and accessible button can both contribute labels to one row.
+        while node is not None and node.getRole() != pyatspi.ROLE_LIST_ITEM:
+            node = node.parent
+        if node is not None and node not in rows:
+            rows.append(node)
+    assert len(rows) == 1, f"expected one Clear citation history row, found {len(rows)}"
+
+    check.click(button, clear)
+    check.wait(lambda: check.named(cited, check.say("home-no-citations")) and not check.named(cited, CITED_TITLE)
+               and not check.named(cited, check.say("settings-project-bibliography")),
+               "Clear did not refresh the empty Cited view")
+    check.click(button, clear)  # The same action is safe when history is already empty.
+    settle()
+    assert toggle.getState().contains(pyatspi.STATE_CHECKED), "Clear turned recording off"
+    assert check.named(cited, check.say("home-no-citations")), "Cited did not stay empty"
+    print("The accessible Clear button removed saved citations and kept Citation history enabled.")
+
+
+def capture(binary, scenario, appearance, out):
+    with tempfile.TemporaryDirectory(prefix="ibis-gtk-shots-") as profile:
+        environment = check.isolated_environment(profile)
+        subprocess.run([binary.with_name("ibis"), "settings", "set", "appearance", appearance],
+                       env=environment, check=True, stdout=subprocess.DEVNULL)
+        library = {
+            "ready": [check.ROOT / REVIEW["fixture"]],
+            "missing": [Path(profile) / "Moved library.csljson"],
+            "none": [],
+        }[scenario.get("library", "ready")]
+        if scenario == HOME:
+            # Keep online actions enabled to distinguish normal open from an explicit check.
+            for key, value in [("online_actions", "true"), ("online_services", "[]")]:
+                subprocess.run([binary.with_name("ibis"), "settings", "set", key, value],
+                               env=environment, check=True, stdout=subprocess.DEVNULL)
+            fixtures = check.ROOT / "fixtures/manuscripts"
+            document = Path(profile) / "lanterns.qmd"
+            bibliography = document.with_name("References.bib")
+            shutil.copyfile(fixtures / document.name, document)
+            shutil.copyfile(fixtures / "lanterns.bib", bibliography)
+            library = [bibliography]
+        if scenario in (HOME_CITED, SETTINGS_CITATION_HISTORY):
+            seed_cited(binary.with_name("ibis"), environment, library[0])
+        with subprocess.Popen([binary, *library], env=environment) as app:
+            try:
+                window = check.wait(lambda: check.output("xdotool", "search", "--onlyvisible", "--pid", str(app.pid)),
+                                    "no Ibis window opened").splitlines()[0]
+                check.output("xdotool", "windowactivate", "--sync", window)
+                desktop = pyatspi.Registry.getDesktop(0)
+                if scenario == HOME:
+                    window, frame = open_home(binary, environment, app, window, desktop)
+                    check_home_document(window, frame, document, out, appearance)
+                    return
+                elif scenario in (HOME_CITED, SETTINGS_CITATION_HISTORY):
+                    window, frame = open_home(binary, environment, app, window, desktop)
+                    check.output("xdotool", "windowactivate", "--sync", window)
+                    check.key("ctrl+2")
+                    check.wait(lambda: check.named(frame, CITED_TITLE), "Cited did not show the saved reference")
+                    check.wait(lambda: check.named(frame, check.say("home-export-references")),
+                               "the Cited Export References control was absent")
+                    text = check.wait(lambda: cited_preview(frame, "Lindqvist, S. (2018)"),
+                                      "Cited did not show the formatted APA bibliography")
+                    labels = [check.plain(node.name) for node in check.walk(frame)]
+                    heading = check.say("settings-project-bibliography")
+                    assert labels.index(CITED_TITLE) < labels.index(heading) < labels.index(text), \
+                        "the bibliography did not follow the reference groups"
+                elif scenario.get("library") == "ready":
+                    frame = check.wait(lambda: check.named(desktop, "Ibis", pyatspi.ROLE_FRAME), "the picker was absent")
+                    check.wait(lambda: (search := check.named(frame, check.say("picker-search-label")))
+                               and search.getState().contains(pyatspi.STATE_FOCUSED), "Search did not take focus")
+                    for term in scenario.get("add", []):
+                        replace_query(term)
+                        settle()
+                        check.key("shift+Return")
+                    if "add" in scenario:
+                        replace_query("")
+                    for query in scenario.get("queries", [scenario.get("query", "")]):
+                        replace_query(query)
+                        settle()
+                    if "formatQuery" in scenario:
+                        check.open_format_control(check.wait(lambda: check.named(frame, "Format, APA"), "no Format control"))
+                        settle()
+                        check.type_text(scenario["formatQuery"])
+                    if "actionQuery" in scenario:
+                        check.type_text(">" + scenario["actionQuery"])
+                if scenario["id"].startswith("settings"):
+                    check.output("gapplication", "action", check.output(binary, "--application-id"), "settings",
+                                 env=environment)
+                    title = check.say("shortcuts-command-settings")
+                    picker = window
+                    window = check.wait(lambda: [found for found in check.output(
+                        "xdotool", "search", "--onlyvisible", "--pid", str(app.pid), "--name", f"^{title}$").split()
+                        if found != picker], "Settings did not open")[-1]
+                    if scenario == SETTINGS_CITATION_HISTORY:
+                        settings = check.wait(lambda: check.named(desktop, title, pyatspi.ROLE_FRAME),
+                                              "Settings was absent from AT-SPI")
+                        check_citation_history(settings, frame, window, out, appearance)
+                        return
+                picture(window, out, appearance, scenario["id"])
+                if scenario == HOME_CITED:
+                    check_cited_actions(frame, binary, environment, library[0])
+            finally:
+                if daemon := check.daemon_pid(environment["XDG_RUNTIME_DIR"]):
+                    os.kill(daemon, signal.SIGTERM)
+                if app.poll() is None:
+                    app.terminate()
+                    app.wait(timeout=5)
+
+
+if __name__ == "__main__":
+    if not os.environ.get("DISPLAY") or not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+        raise SystemExit("Run under xvfb-run and dbus-run-session.")
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("out", type=Path)
+    parser.add_argument("--only", nargs="+", metavar="ID", help="capture only these review states")
+    args = parser.parse_args()
+    scenarios = [scenario for scenario in REVIEW["scenarios"] if scenario["id"] not in MAC_ONLY]
+    if args.only:
+        scenarios.extend([HOME, HOME_CITED, SETTINGS_CITATION_HISTORY])
+        unknown = set(args.only) - {scenario["id"] for scenario in scenarios}
+        if unknown:
+            parser.error("unknown GTK review states: " + ", ".join(sorted(unknown)))
+        scenarios = [scenario for scenario in scenarios if scenario["id"] in args.only]
+    failed = []
+    with subprocess.Popen(["openbox"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as wm:
+        try:
+            check.wait(lambda: "window id #" in check.output("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"),
+                       "Openbox did not start")
+            for scenario in scenarios:
+                for appearance in ("light", "dark"):
+                    try:
+                        capture(args.binary.resolve(), scenario, appearance, args.out.resolve())
+                    except (AssertionError, subprocess.SubprocessError) as error:
+                        failed.append(f"{appearance}/{scenario['id']}: {error}")
+        finally:
+            wm.terminate()
+    if failed:
+        sys.exit("Not captured:\n" + "\n".join(failed))

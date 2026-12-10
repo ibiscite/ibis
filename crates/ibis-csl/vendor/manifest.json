@@ -1,0 +1,95 @@
+{
+  "moduleSuffix": "\nexport default CSL;\n",
+  "sources": {
+    "zotero": {
+      "repo": "zotero/zotero",
+      "commit": "d569d42f59f14cc22d3d89367a4b528222a5b254"
+    },
+    "styles": {
+      "repo": "citation-style-language/styles",
+      "tag": "v1.0.34",
+      "commit": "2af1e5307375f5471e6c20a4050af5f5e41aacf2"
+    },
+    "locales": {
+      "repo": "citation-style-language/locales",
+      "tag": "v0.0.107",
+      "commit": "21a175a1d84cc1792dd73f5a627de004fba5b207"
+    }
+  },
+  "files": [
+    {
+      "source": "zotero",
+      "path": "chrome/content/zotero/xpcom/citeproc.js",
+      "out": "citeproc.mjs",
+      "module": true,
+      "sha256": "f4c82cd815c7229e3a2e4e80673f19aa6a27e2d5017bf1b0234b1e3beaf70946"
+    }
+  ],
+  "curated": [
+    {
+      "id": "apa",
+      "name": "APA",
+      "title": "APA (7th edition)"
+    },
+    {
+      "id": "chicago-author-date",
+      "name": "Chicago (author-date)",
+      "title": "Chicago (author-date)"
+    },
+    {
+      "id": "chicago-notes-bibliography",
+      "name": "Chicago (notes)",
+      "title": "Chicago (notes and bibliography)"
+    },
+    {
+      "id": "modern-language-association",
+      "name": "MLA",
+      "title": "MLA (9th edition)"
+    },
+    {
+      "id": "harvard-cite-them-right",
+      "name": "Harvard",
+      "title": "Harvard (Cite Them Right)"
+    },
+    {
+      "id": "ieee",
+      "name": "IEEE",
+      "title": "IEEE"
+    },
+    {
+      "id": "vancouver-nlm",
+      "name": "Vancouver",
+      "title": "Vancouver"
+    },
+    {
+      "id": "nature",
+      "name": "Nature",
+      "title": "Nature"
+    },
+    {
+      "id": "american-medical-association",
+      "name": "AMA",
+      "title": "AMA"
+    },
+    {
+      "id": "american-chemical-society",
+      "name": "ACS",
+      "title": "ACS"
+    },
+    {
+      "id": "china-national-standard-gb-t-7714-2025-numeric",
+      "name": "GB/T 7714 (numeric)",
+      "title": "GB/T 7714-2025 (numeric)"
+    },
+    {
+      "id": "china-national-standard-gb-t-7714-2025-author-date",
+      "name": "GB/T 7714 (author-date)",
+      "title": "GB/T 7714-2025 (author-date)"
+    },
+    {
+      "id": "china-national-standard-gb-t-7714-2025-note",
+      "name": "GB/T 7714 (notes)",
+      "title": "GB/T 7714-2025 (notes)"
+    }
+  ]
+}

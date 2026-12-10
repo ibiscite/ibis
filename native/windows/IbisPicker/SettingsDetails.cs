@@ -1,0 +1,300 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using CommunityToolkit.WinUI.Controls;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.Win32;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.System;
+
+namespace IbisPicker;
+
+public sealed partial class SettingsWindow
+{
+    private readonly Stack<SettingsDetailTarget> detailPath = new();
+    private SettingsPageId activePage;
+
+    private void ShowDetail(SettingsDetailTarget target)
+    {
+        detailPath.Push(target);
+        DisplayDetail();
+    }
+
+    private void PopDetail()
+    {
+        if (detailPath.TryPop(out _))
+        {
+            if (detailPath.Count == 0)
+                DisplayPage(activePage);
+            else
+                DisplayDetail();
+        }
+        else if (SettingsDeclaration.Pages.First(page => page.Id == activePage).Parent is { } parent)
+        {
+            ShowPage(parent);
+        }
+    }
+
+    private void DisplayDetail()
+    {
+        Navigation.IsBackButtonVisible = NavigationViewBackButtonVisible.Visible;
+        Navigation.IsBackEnabled = true;
+        Layout.Content = DetailContent(detailPath.Peek(), inline: false);
+        Layout.ChangeView(null, 0, null, disableAnimation: true);
+    }
+
+    private StackPanel DetailContent(SettingsDetailTarget target, bool inline)
+    {
+        var view = new StackPanel { Spacing = 4, MaxWidth = 600, Padding = inline ? new Thickness(0) : new Thickness(24, 0, 24, 24) };
+        var search = new TextBox { Visibility = Visibility.Collapsed };
+        var problem = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var rows = new StackPanel { Spacing = 4 };
+        view.Children.Add(search);
+        view.Children.Add(problem);
+        view.Children.Add(rows);
+        long revision = 0;
+        bool performing = false;
+
+        async Task Load(bool debounce = false, string? notice = null)
+        {
+            long turn = ++revision;
+            try
+            {
+                if (debounce)
+                    await Task.Delay(150);
+                if (!view.IsLoaded || turn != revision)
+                    return;
+                using var engine = DetailEngine();
+                var reply = await engine.SettingsDetailAsync(new SettingsDetailRequest(target, search.Text), CancellationToken.None);
+                if (!view.IsLoaded || turn != revision)
+                    return;
+                problem.Text = notice ?? "";
+                search.Visibility = reply.SearchPrompt is null ? Visibility.Collapsed : Visibility.Visible;
+                search.PlaceholderText = reply.SearchPrompt ?? "";
+                AutomationProperties.SetName(search, search.PlaceholderText);
+                if (!inline)
+                    PageTitle.Text = reply.Title;
+                rows.Children.Clear();
+                if (reply.BrandMark == true)
+                    rows.Children.Add(new Image {
+                        Source = new BitmapImage(new Uri("ms-appx:///Assets/AboutIcon.png")),
+                        Width = 64, Height = 64, HorizontalAlignment = HorizontalAlignment.Left,
+                    });
+                foreach (var group in reply.Groups)
+                {
+                    if (group.Title is { } title)
+                    {
+                        var heading = new TextBlock { Text = title, Style = Style("BodyStrongTextBlockStyle") };
+                        AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
+                        rows.Children.Add(heading);
+                    }
+                    foreach (var row in group.Rows)
+                        rows.Children.Add(DetailRow(row, Perform));
+                }
+            }
+            catch (Exception error) when (IsDetailError(error))
+            {
+                if (view.IsLoaded && turn == revision)
+                    problem.Text = DetailError(error);
+            }
+        }
+
+        async Task Perform(SettingsDetailAction action)
+        {
+            if (performing)
+                return;
+            performing = true;
+            rows.IsHitTestVisible = false;
+            try
+            {
+                switch (action)
+                {
+                    case SettingsDetailActionNavigate link: ShowDetail(link.Target); return;
+                    case SettingsDetailActionPage page: ShowPage(page.Page); return;
+                    case SettingsDetailActionCopy copy: CopyDetailText(copy.Text); return;
+                    case SettingsDetailActionCopyDiagnostics:
+                        problem.Text = Text(await copyDiagnostics() ? "diagnosticsCopied" : "requestFailed");
+                        return;
+                    case SettingsDetailActionReveal reveal:
+                        Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{reveal.Path}\""));
+                        return;
+                    case SettingsDetailActionOpenLink open:
+                        await Launcher.LaunchUriAsync(new Uri(open.Url));
+                        return;
+                    case SettingsDetailActionLibrary library:
+                        if (library.Fix == PickerFix.OpenZotero)
+                            await Launcher.LaunchUriAsync(new Uri("zotero://select/library"));
+                        else
+                            repairLibrary(library.Fix);
+                        return;
+                    case SettingsDetailActionRefresh: await Load(); return;
+                    case SettingsDetailActionChange { Request: SettingsChangeRequestClearHistory history }:
+                        // A private engine keeps its own last citation. Clear it on the picker's connection.
+                        Rows.ClearCitationHistory(history);
+                        return;
+                    case SettingsDetailActionInstallUserPath install:
+                        AddUserPath(install.Directory);
+                        await Load(notice: Text("settings-tool-path-installed"));
+                        return;
+                }
+
+                using var engine = DetailEngine();
+                switch (action)
+                {
+                    case SettingsDetailActionChange change:
+                        var saved = await engine.ChangeSettingsAsync(change.Request, CancellationToken.None);
+                        confirmSaved(saved);
+                        if (change.ReturnToParent && view.IsLoaded)
+                            PopDetail();
+                        else
+                            await Load(notice: saved.Notice);
+                        break;
+                    case SettingsDetailActionAgent agent:
+                        var reply = await engine.AiSettingsAsync(agent.Request, CancellationToken.None);
+                        await Load(notice: reply.Outcome);
+                        break;
+                    case SettingsDetailActionPickFile picker:
+                        bool importing = picker.Purpose != SettingsFilePurpose.ExportSettings;
+                        bool style = picker.Purpose == SettingsFilePurpose.ImportStyle;
+                        bool preflight = picker.Purpose == SettingsFilePurpose.ImportPreflight;
+                        string[] extensions = preflight ? ["bib", "bibtex", "biblatex", "ris", "xml"] : [style ? "csl" : "json"];
+                        if (LibraryFilePicker.Pick(this, extensions, null, save: !importing,
+                            button: Text(preflight ? "import-preflight-choose" : style ? "settings-custom-style-load" :
+                                importing ? "settings-import-button" : "settings-export-button")) is { } file)
+                        {
+                            if (preflight)
+                            {
+                                ShowDetail(new SettingsDetailTargetImportPreflight(file));
+                            }
+                            else if (style)
+                            {
+                                confirmSaved(await engine.ChangeSettingsAsync(new SettingsChangeRequestImportStyle(file), CancellationToken.None));
+                                await Load();
+                            }
+                            else
+                            {
+                                var backup = await engine.SettingsBackupAsync(file, importing, CancellationToken.None);
+                                if (importing)
+                                    confirmSaved(await engine.ReadSettingsAsync(CancellationToken.None));
+                                await Load(notice: backup.Message);
+                            }
+                        }
+                        break;
+                }
+            }
+            catch (Exception error) when (IsDetailError(error))
+            {
+                await Load(notice: DetailError(error));
+            }
+            finally
+            {
+                rows.IsHitTestVisible = true;
+                performing = false;
+            }
+        }
+
+        view.Loaded += async (_, _) => await Load();
+        search.TextChanged += async (_, _) => await Load(debounce: true);
+        return view;
+    }
+
+    private static SettingsCard DetailRow(SettingsDetailRow row, Func<SettingsDetailAction, Task> perform)
+    {
+        var subtitle = new[] { row.Help, row.Value, row.Timestamp is { } time ?
+            DateTimeOffset.FromUnixTimeSeconds((long)time).ToLocalTime().ToString("g", SettingsDeclaration.Culture) : null };
+        var card = new SettingsCard { Header = row.Label, Description = string.Join("\n", subtitle.OfType<string>()) };
+        if (row.SettingsKey is { } key)
+        {
+            var menu = new MenuFlyout();
+            var copy = new MenuFlyoutItem { Text = Text("settings-copy-key") };
+            copy.Click += (_, _) => CopyDetailText(key);
+            menu.Items.Add(copy);
+            card.ContextFlyout = menu;
+            ToolTipService.SetToolTip(card, key);
+        }
+        var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        foreach (var control in row.Controls)
+        {
+            switch (control)
+            {
+                case SettingsDetailControlButton press:
+                    var button = new Button { Content = press.Label };
+                    AutomationProperties.SetName(button, $"{press.Label} · {row.Label}");
+                    button.Click += async (_, _) => await perform(press.Action);
+                    controls.Children.Add(button);
+                    break;
+                case SettingsDetailControlToggle toggle:
+                    var flag = new ToggleSwitch { IsOn = toggle.On, IsEnabled = toggle.Action is not null, OnContent = null, OffContent = null };
+                    AutomationProperties.SetName(flag, row.Label);
+                    if (toggle.Action is { } action)
+                        flag.Toggled += async (_, _) =>
+                        {
+                            if (flag.IsOn != toggle.On)
+                                await perform(action);
+                        };
+                    controls.Children.Add(flag);
+                    break;
+                case SettingsDetailControlChoice choice:
+                    var select = new ComboBox();
+                    foreach (var option in choice.Options)
+                        select.Items.Add(new ComboBoxItem { Content = option.Label, Tag = option });
+                    select.SelectedItem = select.Items.OfType<ComboBoxItem>().FirstOrDefault(item =>
+                        item.Tag is SettingsDetailChoice option && option.Id == choice.Selected);
+                    select.SelectionChanged += async (_, _) =>
+                    {
+                        if (select.SelectedItem is ComboBoxItem { Tag: SettingsDetailChoice option } && option.Id != choice.Selected)
+                            await perform(option.Action);
+                    };
+                    AutomationProperties.SetName(select, row.Label);
+                    controls.Children.Add(select);
+                    break;
+            }
+        }
+        if (controls.Children.Count > 0)
+            card.Content = controls;
+        return card;
+    }
+
+    private static void CopyDetailText(string text)
+    {
+        var data = new DataPackage();
+        data.SetText(text);
+        Clipboard.SetContent(data);
+    }
+
+    private static void AddUserPath(string directory)
+    {
+        if (!Path.IsPathFullyQualified(directory) || directory.Contains(';') ||
+            !File.Exists(Path.Combine(directory, "ibis.exe")))
+            throw new IOException();
+        using var key = Registry.CurrentUser.CreateSubKey("Environment") ?? throw new IOException();
+        var saved = key.GetValue("Path", null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+        if (saved is not null && saved is not string)
+            throw new IOException();
+        string path = (string?)saved ?? "";
+        char[] separators = [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar];
+        if (path.Split(';', StringSplitOptions.RemoveEmptyEntries).Any(entry =>
+            Environment.ExpandEnvironmentVariables(entry.Trim().Trim('"')).TrimEnd(separators)
+                .Equals(directory.TrimEnd(separators), StringComparison.OrdinalIgnoreCase)))
+            return;
+        var kind = saved is null ? RegistryValueKind.ExpandString : key.GetValueKind("Path");
+        key.SetValue("Path", path.TrimEnd(';') is { Length: > 0 } old ? $"{old};{directory}" : directory, kind);
+        SendMessageTimeout(new nint(0xffff), 0x001a, 0, "Environment", 2, 1000, out _);
+    }
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", CharSet = CharSet.Unicode)]
+    private static extern nint SendMessageTimeout(nint window, uint message, nint wParam, string lParam,
+        uint flags, uint timeout, out nint result);
+
+    private static PickerEngine DetailEngine() => new(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
+        interfaceLanguage: SettingsDeclaration.Language);
+    private static bool IsDetailError(Exception error) =>
+        error is IOException or Win32Exception or OperationCanceledException or JsonException or COMException or UnauthorizedAccessException;
+    private static string DetailError(Exception error) =>
+        error is PickerRequestException refusal ? refusal.Error.Text : Text("requestFailed");
+}

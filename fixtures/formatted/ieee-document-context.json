@@ -1,0 +1,133 @@
+{
+  "expected": {
+    "data": {
+      "content_hash": "9249ab0e5cb29edf36369427363cf9fc63489b0c3a15aa7ecbcf86a86b584e4d",
+      "display": {
+        "nodes": [
+          {
+            "blocks": [
+              {
+                "end": 3,
+                "kind": "entry",
+                "start": 0
+              }
+            ],
+            "content": [
+              {
+                "bold": false,
+                "italic": false,
+                "script": "normal",
+                "text": "A. Taylor, "
+              },
+              {
+                "bold": false,
+                "italic": true,
+                "script": "normal",
+                "text": "Synthetic signals"
+              },
+              {
+                "bold": false,
+                "italic": false,
+                "script": "normal",
+                "text": ". Imaginary Press, 2026."
+              }
+            ],
+            "item": 0
+          }
+        ]
+      },
+      "html": "<div class=\"csl-bib-body\" style=\"line-height: 1.35; \"><div class=\"csl-entry\">A. Taylor, <i>Synthetic signals</i>. Imaginary Press, 2026.</div></div>",
+      "losses": [],
+      "notices": [
+        "needs-document-context",
+        "reference-entry"
+      ],
+      "outcomes": [
+        {
+          "item": 0,
+          "outcome": "rendered"
+        }
+      ],
+      "rtf": "{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Times New Roman;}}\\f0 \\li0 \\fi0 \\sl240 \\slmult1 \\sa0 \nA. Taylor, {\\i{}Synthetic signals}. Imaginary Press, 2026.\\par\n}",
+      "text": "A. Taylor, Synthetic signals. Imaginary Press, 2026.",
+      "language": "en-US"
+    },
+    "ibis": 1,
+    "ok": true
+  },
+  "library": {
+    "fingerprints": {
+      "cite": "ffef22c4aea12a202b4a167a5ae6bcdbc76f05777c6cf15820bf3056ceb5b37b",
+      "full": "ffef22c4aea12a202b4a167a5ae6bcdbc76f05777c6cf15820bf3056ceb5b37b"
+    },
+    "objects": [
+      {
+        "fingerprints": {
+          "cite": "64b3f303ea0b33f3f1c3db56bae557b67cf756570440138e283c40fe6aa0b76e",
+          "full": "64b3f303ea0b33f3f1c3db56bae557b67cf756570440138e283c40fe6aa0b76e"
+        },
+        "object": {
+          "data": {
+            "aliases": [],
+            "citation_keys": [
+              {
+                "source": "bibtex",
+                "value": "Example2026"
+              }
+            ],
+            "csl": {
+              "author": [
+                {
+                  "family": "Taylor",
+                  "given": "Avery"
+                }
+              ],
+              "issued": {
+                "date-parts": [
+                  [
+                    2026
+                  ]
+                ]
+              },
+              "publisher": "Imaginary Press",
+              "title": "Synthetic signals",
+              "type": "book"
+            },
+            "id": {
+              "key": "work-1",
+              "library": "lib_159acb77b9ff3cbd146b2b03055a16b3"
+            }
+          },
+          "kind": "record"
+        }
+      }
+    ]
+  },
+  "name": "ieee-document-context",
+  "request": {
+    "form": "normal",
+    "input_language": "en",
+    "items": [
+      {
+        "annotation": null,
+        "expected_annotation_cite": null,
+        "expected_cite": null,
+        "form": null,
+        "item": {
+          "key": "work-1",
+          "library": "lib_159acb77b9ff3cbd146b2b03055a16b3"
+        },
+        "locator": null,
+        "prefix": [],
+        "suffix": [],
+        "suppress_author": false
+      }
+    ],
+    "keep_order": false,
+    "output": {
+      "kind": "csl",
+      "style": "ieee"
+    },
+    "output_locale": "en-US"
+  }
+}

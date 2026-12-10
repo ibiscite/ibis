@@ -1,0 +1,16 @@
+{
+  "fixture": "native/macos/Review.csljson",
+  "format": "apa",
+  "scenarios": [
+    { "id": "empty", "library": "ready", "query": "" },
+    { "id": "results", "library": "ready", "query": "invented" },
+    { "id": "chosen", "library": "ready", "add": ["shore", "tide", "lantern"], "query": "" },
+    { "id": "format-popover", "library": "ready", "query": "shore", "formatQuery": "chicago" },
+    { "id": "palette", "library": "ready", "query": "shore", "actionQuery": "open" },
+    { "id": "missing-library", "library": "missing" },
+    { "id": "no-matches", "library": "ready", "queries": ["shore", "zzqxv"] },
+    { "id": "settings-general", "library": "ready" },
+    { "id": "welcome", "library": "none" },
+    { "id": "peek", "library": "ready", "query": "shore" }
+  ]
+}

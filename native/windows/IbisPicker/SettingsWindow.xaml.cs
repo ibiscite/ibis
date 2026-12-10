@@ -1,0 +1,346 @@
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Graphics;
+using Windows.System;
+
+namespace IbisPicker;
+
+/// <summary>
+/// Settings as Windows draws them: a page per engine pane, a card per row,
+/// and a search over every row's words. The engine declares the panes, rows
+/// and words; this window only lays them out and sends what the person changes.
+/// </summary>
+public sealed partial class SettingsWindow : Window
+{
+    private readonly Dictionary<SettingsPageId, (NavigationViewItem Item, StackPanel Content)> pages = [];
+    private readonly Dictionary<SettingsRowId, SearchHit> rows = [];
+    private readonly Func<string, Task<SettingsHit[]?>> search;
+    private readonly Func<Task<bool>> copyDiagnostics;
+    private readonly Action<SettingsResult> confirmSaved;
+    private readonly Action<PickerFix> repairLibrary;
+    private readonly Dictionary<SettingsPageId, string> titles = [];
+    private static SettingsPageId? lastPage;
+    private long searchRevision;
+    internal SettingsRows Rows { get; }
+
+    internal SettingsWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, string?> chooseFile,
+        Action reloadLibrary, OpeningShortcutHost opening, Func<string, Task<SettingsHit[]?>> search, Action<SettingsRows> openFile,
+        Func<Task<bool>> copyDiagnostics, Action<SettingsResult> confirmSaved)
+    {
+        InitializeComponent();
+        SettingsDeclaration.Mirror(this);
+        this.search = search;
+        this.copyDiagnostics = copyDiagnostics;
+        this.confirmSaved = confirmSaved;
+        Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, opening, openFile: openFile);
+        repairLibrary = fix =>
+        {
+            if (fix == PickerFix.ReloadLibrary)
+                reloadLibrary();
+            else
+                chooseFile(this, Rows, fix == PickerFix.LocateLibrary ? Rows.LibraryPath : null);
+        };
+        Title = Text("settingsWindow");
+        SearchBox.PlaceholderText = SettingsDeclaration.Text("settingsSearch");
+        AutomationProperties.SetName(SearchBox, SearchBox.PlaceholderText);
+        AboutButton.Content = Text("about");
+        BuildPages();
+        // About and the version fit only an open sidebar; folded to icons, the sidebar leaves them out.
+        Navigation.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, (_, _) =>
+            PaneFooterContent.Visibility = Navigation.IsPaneOpen ? Visibility.Visible : Visibility.Collapsed);
+        SystemBackdrop = new MicaBackdrop();
+        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Window.ico"));
+        if (AppWindowTitleBar.IsCustomizationSupported())
+            AppWindow.TitleBar.PreferredTheme = TitleBarTheme.UseDefaultAppMode;
+        Activated += (_, args) =>
+        {
+            if (args.WindowActivationState != WindowActivationState.Deactivated)
+                FocusLayoutWhenNothingIs();
+        };
+        Closed += (_, _) => Rows.Close();
+    }
+
+    /// <summary>A row the search finds, and what it brings into view.</summary>
+    private sealed record SearchHit(SettingsPageId Page, string Label, FrameworkElement Card, Control? Focus)
+    {
+        public override string ToString() => Label;
+    }
+
+    private static string Text(string id) => SettingsDeclaration.Text(id);
+
+    private static Style Style(string key) => (Style)Application.Current.Resources[key];
+
+    private void UpdatePaneToggle(NavigationView sender, NavigationViewDisplayModeChangedEventArgs args)
+    {
+        bool minimal = args.DisplayMode == NavigationViewDisplayMode.Minimal;
+        sender.IsPaneToggleButtonVisible = minimal;
+        PaneToggleSpace.Visibility = minimal ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void RevealSelectedPage(NavigationView sender, object args)
+    {
+        if (sender.DisplayMode == NavigationViewDisplayMode.Minimal && sender.SelectedItem is NavigationViewItem item)
+            item.StartBringIntoView();
+    }
+
+    private void BuildPages()
+    {
+        Rows.Navigate = ShowPage;
+        Rows.ShowDetail = ShowDetail;
+        Navigation.BackRequested += (_, _) => PopDetail();
+        foreach (var page in SettingsDeclaration.Pages)
+        {
+            string title = Text(page.Title);
+            // The page title stays above the scrolling rows, as Windows Settings pins it. Both keep to the left
+            // edge, with the content at most 600 wide.
+            var content = new StackPanel
+            {
+                Padding = new Thickness(24, 0, 24, 24), Spacing = 4,
+            };
+            titles[page.Id] = title;
+            foreach (var group in page.Groups)
+            {
+                if (group.Title is { } groupTitle)
+                {
+                    var subheading = new TextBlock
+                    {
+                        Text = Text(groupTitle),
+                        Style = Style("BodyStrongTextBlockStyle"),
+                        Margin = new Thickness(1, 12, 0, 4),
+                    };
+                    AutomationProperties.SetHeadingLevel(subheading, AutomationHeadingLevel.Level2);
+                    content.Children.Add(subheading);
+                }
+                foreach (var row in group.Rows)
+                {
+                    if (row.Control is SettingsControl.Detail { Button: null } detail)
+                    {
+                        var view = DetailContent(detail.Target, inline: true);
+                        content.Children.Add(view);
+                        rows[row.Id] = new SearchHit(page.Id, Text(row.Label), view, null);
+                        continue;
+                    }
+                    if (Rows.Add(row, content) is not { } rendered)
+                        continue;
+
+                    rows[row.Id] = new SearchHit(page.Id, Text(row.Label), rendered.Card, rendered.Focus);
+                }
+                if (group.Footer is { } footer)
+                {
+                    var note = Themed.SecondaryText("CaptionTextBlockStyle");
+                    note.Text = Text(footer);
+                    note.TextWrapping = TextWrapping.Wrap;
+                    note.Margin = new Thickness(1, 4, 0, 0);
+                    content.Children.Add(note);
+                }
+            }
+
+            var label = new TextBlock
+            {
+                Text = title,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 4, 0, 4),
+            };
+            AutomationProperties.SetAccessibilityView(label, AccessibilityView.Raw);
+            var item = new NavigationViewItem
+            {
+                Content = label,
+                Tag = page.Id,
+                Icon = new SymbolIcon(Enum.TryParse<Symbol>(page.Symbol, out var symbol) ? symbol : Symbol.Setting),
+            };
+            AutomationProperties.SetName(item, title);
+            if (page.Id == SettingsPageId.About)
+                Navigation.FooterMenuItems.Add(item);
+            else if (page.Parent is null)
+                Navigation.MenuItems.Add(item);
+            pages[page.Id] = (item, content);
+        }
+        Navigation.SelectedItem = lastPage is { } id && pages.TryGetValue(id, out var pageToShow)
+            ? pageToShow.Item : Navigation.MenuItems.FirstOrDefault();
+    }
+
+    private void PageSelected(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+    {
+        if (args.SelectedItem is NavigationViewItem { Tag: SettingsPageId id })
+            DisplayPage(id);
+    }
+
+    private void ShowPage(SettingsPageId id)
+    {
+        if (!pages.TryGetValue(id, out var page))
+            return;
+        var parent = SettingsDeclaration.Pages.First(p => p.Id == id).Parent;
+        Navigation.SelectedItem = parent is null ? page.Item : pages[parent.Value].Item;
+        DisplayPage(id);
+    }
+
+    private void DisplayPage(SettingsPageId id)
+    {
+        detailPath.Clear();
+        activePage = id;
+        var parent = SettingsDeclaration.Pages.First(p => p.Id == id).Parent;
+        Navigation.IsBackEnabled = parent is not null;
+        Navigation.IsBackButtonVisible = parent is null ? NavigationViewBackButtonVisible.Collapsed : NavigationViewBackButtonVisible.Visible;
+        lastPage = parent ?? id;
+        PageTitle.Text = titles[id];
+        // A capped star column fills up to 600 plus insets and keeps to the left, as Windows Settings does.
+        var content = pages[id].Content;
+        if (content.Parent is not Grid frame)
+        {
+            frame = new Grid();
+            frame.ColumnDefinitions.Add(new ColumnDefinition { MaxWidth = 648 });
+            frame.Children.Add(content);
+        }
+        Layout.Content = frame;
+        Layout.ChangeView(null, 0, null, disableAnimation: true);
+    }
+
+    /// <summary>The engine ranks the rows a search finds, the same way on every system.</summary>
+    private async void SearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput)
+            return;
+        // Typing moves on from any search submitted before.
+        long revision = ++searchRevision;
+        string query = sender.Text.Trim();
+        if (query.Length == 0)
+        {
+            sender.ItemsSource = null;
+            return;
+        }
+        var hits = await Search(query);
+        // A later search has the list.
+        if (Rows.IsClosed || revision != searchRevision || sender.Text.Trim() != query)
+            return;
+        sender.ItemsSource = hits.Count > 0
+            ? hits
+            : new[] { Text("settingsNoResults").Replace("{IBIS_VALUE}", query) };
+    }
+
+    private async Task<List<SearchHit>> Search(string query)
+    {
+        var hits = await search(query) ?? [];
+        return hits.Select(hit => rows.GetValueOrDefault(hit.Row)).OfType<SearchHit>().ToList();
+    }
+
+    private void SearchChosen(AutoSuggestBox sender, AutoSuggestBoxSuggestionChosenEventArgs args)
+    {
+        if (args.SelectedItem is not SearchHit)
+            sender.Text = "";
+    }
+
+    private async void SearchSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
+    {
+        long revision = ++searchRevision;
+        var hit = args.ChosenSuggestion as SearchHit;
+        if (hit is null && args.QueryText.Trim() is { Length: > 0 } query)
+            hit = (await Search(query)).FirstOrDefault();
+        // Only the latest search moves the page and the keyboard.
+        if (hit is null || Rows.IsClosed || revision != searchRevision)
+            return;
+        ShowPage(hit.Page);
+        if (hit.Card.IsLoaded)
+            DispatcherQueue.TryEnqueue(() => Reveal(hit, revision));
+        else
+        {
+            // A page just shown lays out its rows first.
+            void Loaded(object sender, RoutedEventArgs loaded)
+            {
+                hit.Card.Loaded -= Loaded;
+                DispatcherQueue.TryEnqueue(() => Reveal(hit, revision));
+            }
+            hit.Card.Loaded += Loaded;
+        }
+    }
+
+    private void Reveal(SearchHit hit, long revision)
+    {
+        if (Rows.IsClosed || revision != searchRevision)
+            return;
+        if (Navigation.DisplayMode == NavigationViewDisplayMode.Minimal)
+            Navigation.IsPaneOpen = false;
+        hit.Card.StartBringIntoView();
+        if (hit.Focus is not { IsEnabled: true } control || !control.Focus(FocusState.Programmatic))
+            FocusPage();
+    }
+
+    private void SizeOnOpen(object sender, RoutedEventArgs args)
+    {
+        Navigation.Loaded -= SizeOnOpen;
+        double scale = Navigation.XamlRoot?.RasterizationScale ?? 1.0;
+        // 840 by 540 on Windows, so the settings cards fit; resizable down to 560 by 400.
+        var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+        AppWindow.ResizeClient(new SizeInt32(Math.Min((int)Math.Ceiling(LayoutTokens.SettingsWindowsWidth * scale), work.Width),
+            Math.Min((int)Math.Ceiling(LayoutTokens.SettingsHeight * scale), work.Height)));
+        var size = AppWindow.Size;
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            // The presenter's limits count the title bar and frame.
+            var client = AppWindow.ClientSize;
+            presenter.PreferredMinimumWidth = (int)Math.Ceiling(LayoutTokens.SettingsMinWidth * scale) + size.Width - client.Width;
+            presenter.PreferredMinimumHeight = (int)Math.Ceiling(LayoutTokens.SettingsMinHeight * scale) + size.Height - client.Height;
+        }
+        AppWindow.Move(new PointInt32(work.X + Math.Max(0, (work.Width - size.Width) / 2),
+            work.Y + Math.Max(0, (work.Height - size.Height) / 2)));
+        FocusLayoutWhenNothingIs();
+    }
+
+    private void SettingsKeyDown(object sender, KeyRoutedEventArgs args)
+    {
+        if (args.Key == VirtualKey.Escape && !SearchBox.IsSuggestionListOpen && !Rows.LibraryMenuOpen)
+        {
+            args.Handled = true;
+            if (Navigation.DisplayMode == NavigationViewDisplayMode.Minimal && Navigation.IsPaneOpen)
+                Navigation.IsPaneOpen = false;
+            else
+                Close();
+        }
+    }
+
+    /// <summary>Escape closes the window only from inside it, so keep the keyboard there.</summary>
+    private void FocusLayoutWhenNothingIs()
+    {
+        // Set on open by code, so no keyboard ring shows until a key is used.
+        if (Navigation.XamlRoot is { } root && FocusManager.GetFocusedElement(root) is null)
+            (Navigation.SelectedItem as Control)?.Focus(FocusState.Pointer);
+    }
+
+    private void FocusPage() => (Navigation.SelectedItem as Control)?.Focus(FocusState.Programmatic);
+
+    internal void ChooseLibraryWhenReady()
+    {
+        ShowPage(SettingsPageId.Libraries);
+        Rows.ChooseLibraryWhenReady();
+    }
+
+    private string? version;
+    private string? buildCommit;
+
+    private void ShowAbout(object sender, RoutedEventArgs args) => ShowAbout();
+
+    internal void ShowAbout() => ShowPage(SettingsPageId.About);
+
+    /// <summary>About from the notification area: the window lays out first.</summary>
+    internal void ShowAboutWhenReady()
+    {
+        if (Navigation.IsLoaded)
+            ShowAbout();
+        else
+            Navigation.Loaded += (_, _) => DispatcherQueue.TryEnqueue(ShowAbout);
+    }
+
+    internal void ShowVersion(SettingsResult state)
+    {
+        string? shown = string.IsNullOrWhiteSpace(state.Version) ? null : state.Version;
+        version = shown;
+        buildCommit = state.BuildCommit;
+        Version.Text = version is null ? "" : SettingsDeclaration.Text("aboutVersion", AboutDialog.VersionLine(version, buildCommit));
+        Version.Visibility = version is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+}

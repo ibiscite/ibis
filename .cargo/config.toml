@@ -1,0 +1,9 @@
+# The dependency wildcard in Cargo.toml excludes workspace members. Optimize
+# the source readers for debug picker runs while keeping debug assertions.
+[profile.dev.package.ibis-sources]
+opt-level = 2
+
+# The Linux app is its own workspace. Build it into this checkout's target/
+# too, where the engine it starts lives and the sweep can find it.
+[build]
+target-dir = "target"

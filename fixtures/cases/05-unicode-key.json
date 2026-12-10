@@ -1,0 +1,112 @@
+{
+  "expected": {
+    "data": {
+      "content_hash": "f42621eff181a50bec5df6ac9e373bf802ffd7b6d5997054cc9800c3138862ac",
+      "display": {
+        "nodes": [
+          {
+            "blocks": [],
+            "content": [
+              {
+                "bold": false,
+                "italic": false,
+                "script": "normal",
+                "text": "[@{例2026}]"
+              }
+            ],
+            "item": 0
+          }
+        ]
+      },
+      "html": null,
+      "losses": [],
+      "notices": [],
+      "outcomes": [
+        {
+          "item": 0,
+          "outcome": "rendered"
+        }
+      ],
+      "rtf": null,
+      "text": "[@{例2026}]"
+    },
+    "ibis": 1,
+    "ok": true
+  },
+  "library": {
+    "fingerprints": {
+      "cite": "8aedf2ecfeb6d554be22da410740fe37b0bd4a0be6d1ea1768ac4cec1f3b0935",
+      "full": "8aedf2ecfeb6d554be22da410740fe37b0bd4a0be6d1ea1768ac4cec1f3b0935"
+    },
+    "objects": [
+      {
+        "fingerprints": {
+          "cite": "344a98caf71eed02116921de11d73af8afc126337962da16e1c3cbf871773c0b",
+          "full": "344a98caf71eed02116921de11d73af8afc126337962da16e1c3cbf871773c0b"
+        },
+        "object": {
+          "data": {
+            "aliases": [],
+            "citation_keys": [
+              {
+                "source": "bibtex",
+                "value": "例2026"
+              }
+            ],
+            "csl": {
+              "author": [
+                {
+                  "family": "Taylor",
+                  "given": "Avery"
+                }
+              ],
+              "issued": {
+                "date-parts": [
+                  [
+                    2026
+                  ]
+                ]
+              },
+              "publisher": "Imaginary Press",
+              "title": "合成の記録",
+              "type": "book"
+            },
+            "id": {
+              "key": "work-1",
+              "library": "lib_159acb77b9ff3cbd146b2b03055a16b3"
+            }
+          },
+          "kind": "record"
+        }
+      }
+    ]
+  },
+  "name": "05-unicode-key",
+  "request": {
+    "form": "normal",
+    "input_language": "en",
+    "items": [
+      {
+        "annotation": null,
+        "expected_annotation_cite": null,
+        "expected_cite": null,
+        "form": null,
+        "item": {
+          "key": "work-1",
+          "library": "lib_159acb77b9ff3cbd146b2b03055a16b3"
+        },
+        "locator": null,
+        "prefix": [],
+        "suffix": [],
+        "suppress_author": false
+      }
+    ],
+    "keep_order": false,
+    "output": {
+      "command": null,
+      "kind": "key",
+      "syntax": "pandoc"
+    },
+    "output_locale": "en-US"
+  }
+}

@@ -1,0 +1,48 @@
+  <section id="download" class="row intro" aria-labelledby="download-h">
+    <p class="margin"><span class="key">@get</span></p>
+    <div class="text"><h1 id="download-h">Get Ibis</h1>
+      <p class="lede">Free for Mac, Windows and Linux.</p>
+      <p>No account and no sign-up. Ibis isn’t signed by Apple or Microsoft yet, so your computer asks you to confirm the first time you open it. The steps below show what to click.</p>
+      <div class="platform" data-os="mac">
+        <h3>Mac</h3>
+        <p>The native Mac app, for Macs with Apple silicon on macOS 26 or later.</p>
+        <ul class="rows"><li><a href="/download/mac"><strong>Ibis for Mac</strong><span>Apple silicon · Disk image</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v10M3.5 8.5 8 13l4.5-4.5"/><path class="tray" d="M3.5 14.5h9" pathLength="1"/></svg></a></li></ul>
+        <ol class="install mac"><li>Open the disk image and drag Ibis to Applications.</li>
+          <li>Open Ibis. The first time, macOS blocks it: choose System Settings → Privacy &amp; Security → Open Anyway, confirm with your password or Touch ID, then click <strong>Open</strong>.</li>
+          <li>Choose Zotero or a library file, or press Return to practise with sample references.</li>
+          <li>Your first paste asks for Accessibility. Turn on Ibis in the list that opens. Until then, Ibis copies the citation for you to paste with <kbd>⌘V</kbd>.</li></ol>
+        <p class="small">Ibis updates itself in the background and never interrupts a citation. If pasting stops after an update, turn Ibis on again in <a href="https://github.com/ibiscite/ibis/blob/main/docs/compatibility.md#installation-blocks">Accessibility</a>.</p>
+      </div>
+      <div class="platform" data-os="windows">
+        <h3>Windows</h3>
+        <p>The native Windows app is coming soon. Until then, you can use Ibis 0.3.13, the earlier version, on Windows 10 and 11.</p>
+        <ul class="rows"><li><a href="https://github.com/ibiscite/ibis/releases/download/v0.3.13/Ibis-Windows-setup.exe"><strong>Ibis 0.3.13 for Windows</strong><span>64-bit installer</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v10M3.5 8.5 8 13l4.5-4.5"/><path class="tray" d="M3.5 14.5h9" pathLength="1"/></svg></a></li></ul>
+        <ol class="install"><li>Run the installer. If the WebView2 Runtime is missing, it downloads it once.</li>
+          <li>At the SmartScreen warning, choose More info → Run anyway, if offered.</li></ol>
+        <p class="small">Blocked by Smart App Control or a work computer? See the <a href="https://github.com/ibiscite/ibis/blob/main/docs/compatibility.md">compatibility guide</a>.</p>
+      </div>
+      <div class="platform" data-os="linux">
+        <h3>Linux</h3>
+        <p>The native Linux app is coming soon. Until then, you can use Ibis 0.3.13, the earlier version.</p>
+        <ul class="rows"><li><a href="https://github.com/ibiscite/ibis/releases/download/v0.3.13/Ibis-Linux.AppImage"><strong>Ibis 0.3.13 AppImage</strong><span>Most distributions, 64-bit</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v10M3.5 8.5 8 13l4.5-4.5"/><path class="tray" d="M3.5 14.5h9" pathLength="1"/></svg></a></li>
+          <li><a href="https://github.com/ibiscite/ibis/releases/download/v0.3.13/Ibis-Linux.deb"><strong>Ibis 0.3.13 for Debian or Ubuntu</strong><span>.deb package, 64-bit</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v10M3.5 8.5 8 13l4.5-4.5"/><path class="tray" d="M3.5 14.5h9" pathLength="1"/></svg></a></li></ul>
+        <ol class="install"><li>Open the <code>.deb</code> with your software installer. Or allow the AppImage to run as a program, then open it; some systems need <a href="https://github.com/ibiscite/ibis/blob/v0.3.13/docs/compatibility.md">FUSE support</a> for it.</li>
+          <li>On Wayland, your desktop asks once to let Ibis use its shortcut. If it doesn’t, <a href="https://github.com/ibiscite/ibis/blob/v0.3.13/docs/compatibility.md#bind-a-system-shortcut">set one in your desktop’s settings</a>.</li></ol>
+      </div>
+      <p class="small">Command line only? <a href="/cli/#install">Install the <code>ibis</code> command</a> on any of the three. <a href="https://github.com/ibiscite/ibis/releases/latest">Release notes</a> · <a href="https://github.com/ibiscite/ibis/releases?q=nightly&amp;expanded=true">Latest builds</a></p>
+    </div>
+  </section>
+
+  <section id="setup" class="row" aria-labelledby="setup-h">
+    <p class="margin"><span class="key">@setup</span></p>
+    <div class="text"><h2 id="setup-h">Two steps to your first citation</h2>
+      <p class="lede">Ibis works with the library you already have.</p>
+      <figure class="shot window-shot"><img class="logo-light" src="/shots/where-you-write-light.webp" alt="Ibis’s welcome window asks “Where do you write?” with LaTeX, Markdown or Pandoc, Word, Google Docs and Anywhere else, and the citation each one gets." width="1440" height="1021" loading="lazy" decoding="async"><img class="logo-dark" src="/shots/where-you-write-dark.webp" alt="Ibis’s welcome window asks “Where do you write?” with LaTeX, Markdown or Pandoc, Word, Google Docs and Anywhere else, and the citation each one gets." width="1440" height="1021" loading="lazy" decoding="async"><figcaption>The first run asks where you write and sets Ibis up for it.</figcaption></figure>
+      <ol class="setup">
+        <li><h3>Choose your library</h3><p>Choose Zotero, open or closed, or a library file: BibTeX, CSL-JSON, RIS, EndNote XML or CSV. With Zotero open, turn on “Allow other applications on this computer to communicate with Zotero” in its Settings → Advanced to search your newest references. <a href="https://github.com/ibiscite/ibis/blob/main/docs/compatibility.md#a-bib-zotero-keeps-current">Better BibTeX can keep a <code>.bib</code> current</a> for LaTeX.</p></li>
+        <li id="picker-shortcuts"><h3>Press your shortcut</h3><p>Press <kbd data-accelerator="{{picker-shortcut}}">{{shortcut-mac}}</kbd> on macOS or <kbd data-accelerator="{{picker-shortcut}}">{{shortcut-other}}</kbd> on Windows and Linux X11. Type a few words, choose with the arrow keys and press Enter, just like in <a class="key" href="/#try">@try</a>. Change the shortcut in Settings → Shortcuts.</p></li>
+      </ol>
+      <p>For Word, open Settings → AI &amp; Integrations and choose <strong>Set Up Word…</strong> to add the Ibis pane to Word, PowerPoint and Excel. For AI apps, see <a class="key" href="/cli/#agents">@agents</a>.</p>
+      <p class="small">Ibis reads your library without changing it. Searching and citing work offline. <a href="https://github.com/ibiscite/ibis/blob/main/PRIVACY.md">Privacy</a> · <a href="https://github.com/ibiscite/ibis#install">Full installation guide</a></p>
+    </div>
+  </section>

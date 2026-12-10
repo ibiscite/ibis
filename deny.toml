@@ -1,0 +1,62 @@
+# Licenses, bans and sources block every CI run. Advisories block dependency
+# changes, releases/tags and the weekly check; other changes report warnings.
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+unsound = "all"
+ignore = [
+    # `paste` is unmaintained (not vulnerable). It comes in through the `biblatex`
+    # parser. Revisit when biblatex drops it or a replacement parser is chosen.
+    { id = "RUSTSEC-2024-0436", reason = "transitive via biblatex; unmaintained, no known vulnerability" },
+    # `chrono` is unmaintained (not vulnerable; RUSTSEC-2026-0543, 2026-11-18).
+    # Ibis's own code no longer uses it; it remains a required dependency of
+    # `uiautomation`, used for Windows paste checks. Revisit when that crate drops it.
+    { id = "RUSTSEC-2026-0543", reason = "transitive via uiautomation (Windows paste checks); unmaintained, no known vulnerability" },
+    # The native Linux portal bindings still use zbus 5. These crates merged into zbus 6.
+    { id = "RUSTSEC-2026-0370", reason = "merged into zbus 6; transitive via ibis-native on Linux; no known vulnerability" },
+    { id = "RUSTSEC-2026-0371", reason = "merged into zbus 6; transitive via ibis-native on Linux; no known vulnerability" },
+    { id = "RUSTSEC-2026-0372", reason = "merged into zbus 6; transitive via ibis-native on Linux; no known vulnerability" },
+]
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+unused-allowed-license = "allow"
+allow = [
+    "AGPL-3.0-or-later",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    # Mozilla's root certificate data (webpki-root-certs), used to check
+    # GitHub's certificate for update checks (ADR 0019).
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Zlib",
+]
+
+# Test-only fuzz runtime; maintainer approval (2026-10-29):
+# [0002 Licence](docs/decisions/0002-licence.md)
+[[licenses.exceptions]]
+name = "libfuzzer-sys"
+version = "=0.4.13"
+allow = ["NCSA"]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

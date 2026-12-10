@@ -1,0 +1,98 @@
+[package]
+name = "ibis-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+# One test program links the engine once; see tests/engine.rs.
+autotests = false
+
+[features]
+test-support = []
+
+[dependencies]
+schemars = "=1.2.3"
+ibis-core = { path = "../ibis-core" }
+ibis-os = { path = "../ibis-os" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", features = ["raw_value"] }
+indexmap = { version = "2.14.2", features = ["serde"] }
+toml = "1.1.8"
+# Codex settings are edited keeping their comments and layout.
+toml_edit = "0.25.17"
+thiserror = "2.0.21"
+unicode-normalization = "0.1.26"
+ibis-sources = { path = "../ibis-sources" }
+ibis-csl = { path = "../ibis-csl" }
+# Edits to settings.json apply while Ibis runs (decision 0042).
+notify = "8.2.0"
+# Words every front end shows, from the one catalogue at locales/ (#1675).
+fluent-bundle = "0.16.0"
+# The parity check reads translations as Fluent syntax.
+fluent-syntax = "0.12.0"
+intl_pluralrules = "7.0.2"
+unic-langid = "0.9.6"
+# A pack of references travels as one zip file (#1953); stored entries only.
+zip = { version = "9.0.5", default-features = false }
+tempfile = "3.27.0"
+getrandom = "0.4"
+# Zotero's document preferences are checked as XML before Ibis writes them back.
+quick-xml = { version = "=0.42.0", features = ["serialize"] }
+# The system's certificates and, on Windows, its proxy, so online actions work behind
+# a company proxy or TLS inspection.
+ureq = { version = "3.5.2", default-features = false, features = ["rustls", "platform-verifier", "win-system-proxy"] }
+url = "2.5.9"
+md-5 = "0.11"
+html5ever = "0.39.0"
+encoding_rs = "0.8.44"
+yaml-rust2 = "0.13.2"
+regex = { version = "1.13.1", default-features = false, features = ["std", "unicode"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+# Publish a finished pack directory without replacing an occupied name.
+rustix = { version = "1.1.6", features = ["fs"] }
+
+[target.'cfg(unix)'.dependencies]
+# A raced FIFO must never block the settings owner while it fingerprints a file.
+libc = "0.2.191"
+
+[target.'cfg(windows)'.dependencies]
+# Safe directory handles and file identity for keeping a folder's PDFs.
+winsafe = { version = "0.0.29", default-features = false, features = ["kernel"] }
+
+[build-dependencies]
+serde_json = "1.0.154"
+
+[dev-dependencies]
+# Property tests over invented library entries.
+proptest = "1.12.0"
+rusqlite = { version = "0.43.0", default-features = false }
+# Counts requested heap bytes for the library memory check; no unsafe code here.
+stats_alloc = "0.1.10"
+# Document tests read in process; the engine itself only starts the child.
+ibis-sources = { path = "../ibis-sources", features = ["documents"] }
+
+[[test]]
+name = "engine"
+path = "tests/engine.rs"
+
+[[test]]
+name = "inspection_identity"
+path = "tests/inspection_identity.rs"
+
+[[test]]
+name = "library_memory"
+path = "tests/library_memory.rs"
+
+[[test]]
+name = "native_generation"
+path = "tests/native_generation.rs"
+
+[[test]]
+name = "perf"
+path = "tests/perf.rs"
+
+[lints]
+workspace = true

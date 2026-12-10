@@ -1,0 +1,1009 @@
+//! The words every front end shows for what the engine reports (#1675).
+//!
+//! The engine returns codes and arguments; this one catalogue,
+//! `locales/en-US.ftl` at the repository root, words them for the command
+//! line, agents (MCP) and the app, which also reads its own interface text
+//! from it. A message's value is the sentence everyone reads; its `.cli`,
+//! `.agent` and `.app` attributes say what to do next where that differs.
+//! Ids come from the codes' wire names: `ErrorCode::SourceUnavailable` is
+//! `error-source-unavailable`.
+use fluent_bundle::{FluentArgs, FluentResource, FluentValue, concurrent::FluentBundle};
+use ibis_core::contract::{EngineError, ErrorCode, Language};
+use ibis_core::pseudo::Pseudo;
+use serde::Serialize;
+use std::sync::OnceLock;
+
+pub mod parity;
+pub mod record;
+
+/// The English catalogue, as it is bundled into every build: the source every
+/// translation follows message for message, and the one beneath each of them.
+pub const SOURCE: &str = include_str!("../../../locales/en-US.ftl");
+
+/// A language's catalogue, bundled into every build.
+pub const fn source(language: Language) -> &'static str {
+    match language {
+        Language::English => SOURCE,
+        Language::Arabic => include_str!("../../../locales/ar.ftl"),
+        Language::ChineseSimplified => include_str!("../../../locales/zh-Hans.ftl"),
+        Language::Spanish => include_str!("../../../locales/es.ftl"),
+        Language::Japanese => include_str!("../../../locales/ja.ftl"),
+    }
+}
+
+static CURRENT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Speak this language for the rest of the process. The app calls it once at
+/// start; the command line and MCP never do, so they stay English.
+pub fn use_language(language: Language) {
+    let index = Language::ALL
+        .iter()
+        .position(|each| *each == language)
+        .unwrap_or_default();
+    CURRENT.store(
+        u8::try_from(index).unwrap_or_default(),
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+
+/// Which way this process's interface runs: its language's direction, or a
+/// pseudo-language's in a review build, so `ar-XB` mirrors every shell.
+pub fn direction() -> ibis_core::contract::Direction {
+    direction_in(language())
+}
+
+/// Which way `language` runs here, or a pseudo-language's way in its place.
+pub fn direction_in(language: Language) -> ibis_core::contract::Direction {
+    pseudo().map_or_else(|| language.direction(), Pseudo::direction)
+}
+
+thread_local! {
+    /// The language of the request this thread is answering, over the process's.
+    static SPEAKING: std::cell::Cell<Option<Language>> = const { std::cell::Cell::new(None) };
+}
+
+/// The language this thread speaks: the request's it is answering, else the
+/// process's.
+pub fn language() -> Language {
+    SPEAKING.with(std::cell::Cell::get).unwrap_or_else(|| {
+        Language::ALL
+            .get(usize::from(CURRENT.load(std::sync::atomic::Ordering::Relaxed)))
+            .copied()
+            .unwrap_or_default()
+    })
+}
+
+/// Speak `language` on this thread until the guard drops, as one engine
+/// answers shells in different languages. Work sent to another thread takes
+/// its language with it explicitly.
+#[must_use = "the language holds only while the guard lives"]
+pub fn speak(language: Language) -> Speaking {
+    Speaking(SPEAKING.with(|speaking| speaking.replace(Some(language))))
+}
+
+/// `work` to run on another thread in this thread's language, so a worker a
+/// request starts words its results as the request would.
+pub fn carried<T>(work: impl FnOnce() -> T) -> impl FnOnce() -> T {
+    let language = language();
+    move || {
+        let _speaking = speak(language);
+        work()
+    }
+}
+
+/// Restores the thread's earlier language when it drops.
+pub struct Speaking(Option<Language>);
+
+impl Drop for Speaking {
+    fn drop(&mut self) {
+        SPEAKING.with(|speaking| speaking.set(self.0));
+    }
+}
+
+/// Who reads a message, for the attribute that tells them what to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Audience {
+    /// Someone at a terminal, with the command line's options.
+    Cli,
+    /// An AI agent calling MCP tools.
+    Agent,
+    /// Someone in the app's picker or Settings.
+    App,
+}
+
+impl Audience {
+    const fn attribute(self) -> &'static str {
+        match self {
+            Self::Cli => "cli",
+            Self::Agent => "agent",
+            Self::App => "app",
+        }
+    }
+}
+
+/// The groups of engine codes, each a message per code.
+pub const GROUPS: [&str; 10] = [
+    "error",
+    "reason",
+    "problem",
+    "warning",
+    "source-warning",
+    "loss",
+    "notice",
+    "form",
+    "cause",
+    "refusal",
+];
+
+/// Whether arguments are set apart with Unicode's first-strong isolate
+/// marks, U+2068 and U+2069, so a right-to-left title in a left-to-right
+/// sentence, or the other way round, keeps its own order (decision 0080).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Marks {
+    /// Terminals, agents, files and anything copied read plain text.
+    Plain,
+    /// The interface: each argument with a letter in it, except one the
+    /// message selects on. Numbers and the engine's own keys stay as they are.
+    Isolated,
+}
+
+/// U+2068 FIRST STRONG ISOLATE and U+2069 POP DIRECTIONAL ISOLATE.
+const ISOLATE: (char, char) = ('\u{2068}', '\u{2069}');
+
+/// Interface text without its isolate marks, for what is copied or pasted
+/// and for a check of its wording.
+pub fn unmarked(text: &str) -> String {
+    text.chars().filter(|c| *c != ISOLATE.0 && *c != ISOLATE.1).collect()
+}
+
+fn bundle_in(language: Language) -> &'static FluentBundle<FluentResource> {
+    static BUNDLES: [OnceLock<FluentBundle<FluentResource>>; Language::ALL.len()] =
+        [const { OnceLock::new() }; Language::ALL.len()];
+    let index = Language::ALL
+        .iter()
+        .position(|each| *each == language)
+        .unwrap_or_default();
+    BUNDLES[index].get_or_init(|| new_bundle(source(language), language))
+}
+
+fn new_bundle(source: &str, language: Language) -> FluentBundle<FluentResource> {
+    // A message that does not parse is left out, so English says it.
+    let resource = FluentResource::try_new(source.to_owned()).unwrap_or_else(|(resource, _)| resource);
+    let tag: unic_langid::LanguageIdentifier = language.tag().parse().unwrap_or_default();
+    let mut bundle = FluentBundle::new_concurrent(vec![tag]);
+    // Fluent would isolate every placeable, numbers too. [`format_in`]
+    // isolates only the interface's arguments that carry letters.
+    bundle.set_use_isolating(false);
+    // A duplicate id keeps the first; the catalogue tests refuse both.
+    let _ = bundle.add_resource(resource);
+    bundle
+}
+
+/// The bundle that says `id` in this language: its own when it has the
+/// message, else English's, with English plural rules (decision 0080). A
+/// message falls back whole, so a translated sentence never carries an
+/// English fix. `.cli` and `.agent` are English's alone.
+fn bundle_for(language: Language, id: &str, attribute: Option<&str>) -> &'static FluentBundle<FluentResource> {
+    let own = pseudo().map_or_else(|| bundle_in(language), pseudo_bundle);
+    choose(own, bundle_in(Language::English), id, attribute)
+}
+
+/// The language whose plural rules format `id` in `language`: its own, or
+/// English where it lacks the message or a pseudo-language stands in.
+pub(crate) fn rules_language(language: Language, id: &str) -> Language {
+    if pseudo().is_none() && bundle_in(language).has_message(id) {
+        language
+    } else {
+        Language::English
+    }
+}
+
+/// The pseudo-language this process speaks in place of every language, from
+/// [`ibis_core::pseudo::VARIABLE`] in a debug build: a review aid that never
+/// ships.
+fn pseudo() -> Option<Pseudo> {
+    static CHOSEN: OnceLock<Option<Pseudo>> = OnceLock::new();
+    // Review builds only: a release never reads it.
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    *CHOSEN.get_or_init(|| {
+        std::env::var(ibis_core::pseudo::VARIABLE)
+            .ok()
+            .and_then(|tag| Pseudo::from_tag(&tag))
+    })
+}
+
+/// English rewritten in a pseudo-language, with English plural rules. Only
+/// pattern text changes: names, titles and counts read as they are.
+fn pseudo_bundle(pseudo: Pseudo) -> &'static FluentBundle<FluentResource> {
+    static BUNDLES: [OnceLock<FluentBundle<FluentResource>>; Pseudo::ALL.len()] =
+        [const { OnceLock::new() }; Pseudo::ALL.len()];
+    let index = Pseudo::ALL.iter().position(|each| *each == pseudo).unwrap_or_default();
+    BUNDLES[index].get_or_init(|| {
+        let mut bundle = new_bundle(SOURCE, Language::English);
+        bundle.set_transform(Some(pseudo.transform()));
+        bundle
+    })
+}
+
+fn choose<'b>(
+    own: &'b FluentBundle<FluentResource>,
+    english: &'b FluentBundle<FluentResource>,
+    id: &str,
+    attribute: Option<&str>,
+) -> &'b FluentBundle<FluentResource> {
+    let english_only = matches!(attribute, Some("cli" | "agent" | "cli-form" | "cli-options"));
+    if !english_only && own.has_message(id) {
+        own
+    } else {
+        english
+    }
+}
+
+/// The id of a code in its group: `id("error", ErrorCode::NotFound)` is `error-not-found`.
+pub fn id(group: &str, code: impl Serialize) -> String {
+    let name = serde_json::to_value(code)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .unwrap_or_default();
+    format!("{group}-{name}")
+}
+
+/// A message's value, or its attribute, with these arguments. A missing
+/// message reads as its id, which the catalogue test makes impossible.
+pub fn text(id: &str, attribute: Option<&str>, args: &[(&str, &str)]) -> Option<String> {
+    text_in(language(), id, attribute, args)
+}
+
+/// [`text`] in a given language, whatever this process speaks.
+pub fn text_in(language: Language, id: &str, attribute: Option<&str>, args: &[(&str, &str)]) -> Option<String> {
+    marked_in(language, id, attribute, args, Marks::Plain)
+}
+
+fn marked_in(
+    language: Language,
+    id: &str,
+    attribute: Option<&str>,
+    args: &[(&str, &str)],
+    marks: Marks,
+) -> Option<String> {
+    let mut values = FluentArgs::new();
+    for (name, value) in args {
+        values.set(*name, FluentValue::from(*value));
+    }
+    format_in(language, id, attribute, &values, marks)
+}
+
+/// One of the app's own sentences, in a language or, with `None`, the one this
+/// process speaks, its arguments isolated as [`Marks::Isolated`] says. The
+/// lookup the interface uses; a missing message reads as its id, which the
+/// catalogue test makes impossible. Text for a terminal, an agent or a file
+/// is [`text`].
+pub fn say(language: impl Into<Option<Language>>, id: &str, args: &[(&str, &str)]) -> String {
+    let language = language.into().unwrap_or_else(self::language);
+    marked_in(language, id, None, args, Marks::Isolated).unwrap_or_else(|| id.to_owned())
+}
+
+/// [`text`] with numeric `counts`, so Fluent applies the language's plural
+/// categories to them.
+pub fn counted(id: &str, args: &[(&str, &str)], counts: &[(&str, usize)]) -> Option<String> {
+    counted_with_marks(language(), id, args, counts, Marks::Plain)
+}
+
+pub(crate) fn counted_in(
+    language: Language,
+    id: &str,
+    args: &[(&str, &str)],
+    counts: &[(&str, usize)],
+) -> Option<String> {
+    counted_with_marks(language, id, args, counts, Marks::Isolated)
+}
+
+fn counted_with_marks(
+    language: Language,
+    id: &str,
+    args: &[(&str, &str)],
+    counts: &[(&str, usize)],
+    marks: Marks,
+) -> Option<String> {
+    let mut values = FluentArgs::new();
+    for (name, value) in args {
+        values.set(*name, FluentValue::from(*value));
+    }
+    for (name, count) in counts {
+        values.set(*name, *count);
+    }
+    format_in(language, id, None, &values, marks)
+}
+
+/// Whether `id`, what every audience is told to do and the app's Settings
+/// wording format in every language with only `args`: a variable or selector
+/// the caller does not supply is a failure, as the app's interface treats it.
+/// Forms a caller picks by adding their own arguments (`.named`, `.cli-form`)
+/// are left out.
+pub fn formats_with(id: &str, args: &[(&str, &str)]) -> bool {
+    let mut values = FluentArgs::new();
+    for (name, value) in args {
+        values.set(*name, FluentValue::from(*value));
+    }
+    Language::ALL.into_iter().all(|language| {
+        let bundle = bundle_for(language, id, None);
+        bundle.get_message(id).is_some_and(|message| {
+            let audiences = [Audience::Cli, Audience::Agent, Audience::App]
+                .map(Audience::attribute)
+                .into_iter()
+                .chain(["settings"])
+                .filter_map(|name| message.get_attribute(name).map(|attribute| attribute.value()));
+            message.value().into_iter().chain(audiences).all(|pattern| {
+                let mut errors = Vec::new();
+                bundle.format_pattern(pattern, Some(&values), &mut errors);
+                errors.is_empty()
+            })
+        })
+    })
+}
+
+/// A count is numeric so Fluent applies the language's plural categories.
+pub(crate) fn count_in(language: Language, id: &str, count: usize) -> Option<String> {
+    count_with(language, id, count, &[])
+}
+
+pub(crate) fn count_with(language: Language, id: &str, count: usize, args: &[(&str, &str)]) -> Option<String> {
+    let mut values = FluentArgs::new();
+    values.set("count", count);
+    for (name, value) in args {
+        values.set(*name, *value);
+    }
+    format_in(language, id, None, &values, Marks::Isolated)
+}
+
+fn format_in(
+    language: Language,
+    id: &str,
+    attribute: Option<&str>,
+    values: &FluentArgs<'_>,
+    marks: Marks,
+) -> Option<String> {
+    let bundle = bundle_for(language, id, attribute);
+    let message = bundle.get_message(id)?;
+    let pattern = match attribute {
+        Some(name) => message.get_attribute(name)?.value(),
+        None => message.value()?,
+    };
+    let mut errors = Vec::new();
+    let text = match marks {
+        Marks::Plain => bundle.format_pattern(pattern, Some(values), &mut errors),
+        Marks::Isolated => {
+            let mut selectors = std::collections::BTreeSet::new();
+            selected(bundle, pattern, &mut selectors, 0);
+            let isolated: FluentArgs<'_> = values
+                .iter()
+                .map(|(name, value)| match value {
+                    FluentValue::String(text) if !selectors.contains(name) && text.chars().any(char::is_alphabetic) => {
+                        (name, FluentValue::from(format!("{}{text}{}", ISOLATE.0, ISOLATE.1)))
+                    }
+                    other => (name, other.clone()),
+                })
+                .collect();
+            bundle.format_pattern(pattern, Some(&isolated), &mut errors)
+        }
+    };
+    Some(text.into_owned())
+}
+
+/// The variables a pattern selects on, in it or in a message it refers to,
+/// which see the same arguments. Terms get their own, so are not followed.
+fn selected<'b>(
+    bundle: &'b FluentBundle<FluentResource>,
+    pattern: &'b fluent_syntax::ast::Pattern<&'b str>,
+    found: &mut std::collections::BTreeSet<&'b str>,
+    depth: usize,
+) {
+    use fluent_syntax::ast::{Expression, InlineExpression, PatternElement};
+    fn inline<'b>(
+        bundle: &'b FluentBundle<FluentResource>,
+        expression: &'b InlineExpression<&'b str>,
+        found: &mut std::collections::BTreeSet<&'b str>,
+        depth: usize,
+    ) {
+        match expression {
+            InlineExpression::MessageReference { id, attribute } => {
+                let referred = bundle.get_message(id.name).and_then(|message| match attribute {
+                    Some(name) => message.get_attribute(name.name).map(|attribute| attribute.value()),
+                    None => message.value(),
+                });
+                if let Some(referred) = referred {
+                    selected(bundle, referred, found, depth + 1);
+                }
+            }
+            InlineExpression::Placeable { expression } => placeable(bundle, expression, found, depth),
+            _ => {}
+        }
+    }
+    fn placeable<'b>(
+        bundle: &'b FluentBundle<FluentResource>,
+        expression: &'b Expression<&'b str>,
+        found: &mut std::collections::BTreeSet<&'b str>,
+        depth: usize,
+    ) {
+        match expression {
+            Expression::Inline(expression) => inline(bundle, expression, found, depth),
+            Expression::Select { selector, variants } => {
+                let mut chosen = selector;
+                while let InlineExpression::FunctionReference { arguments, .. } = chosen {
+                    let Some(first) = arguments.positional.first() else {
+                        break;
+                    };
+                    chosen = first;
+                }
+                if let InlineExpression::VariableReference { id } = chosen {
+                    found.insert(id.name);
+                }
+                inline(bundle, selector, found, depth);
+                for variant in variants {
+                    selected(bundle, &variant.value, found, depth);
+                }
+            }
+        }
+    }
+    // A cycle is a broken catalogue; the catalogue tests refuse one.
+    if depth > 8 {
+        return;
+    }
+    for element in &pattern.elements {
+        if let PatternElement::Placeable { expression } = element {
+            placeable(bundle, expression, found, depth);
+        }
+    }
+}
+
+/// The sentence for a code, then what this audience can do about it, if anything.
+pub fn sentence(group: &str, code: impl Serialize, audience: Audience, args: &[(&str, &str)]) -> String {
+    let id = id(group, code);
+    render(&id, audience, None, args)
+}
+
+/// The same diagnostic with the reference named where the client knows it.
+pub fn citation(error: ibis_core::contract::CitationError, audience: Audience, args: &[(&str, &str)]) -> String {
+    let problem = error.problem();
+    let mut arguments = args.to_vec();
+    arguments.extend(
+        problem
+            .info
+            .message
+            .args
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_str())),
+    );
+    render(error.message_id(), audience, None, &arguments)
+}
+
+fn render(
+    id: &str,
+    audience: Audience,
+    context: Option<ibis_core::contract::CitationSurface>,
+    args: &[(&str, &str)],
+) -> String {
+    render_in(language(), id, audience, context, args)
+}
+
+fn render_in(
+    language: Language,
+    id: &str,
+    audience: Audience,
+    context: Option<ibis_core::contract::CitationSurface>,
+    args: &[(&str, &str)],
+) -> String {
+    let marks = if audience == Audience::App {
+        Marks::Isolated
+    } else {
+        Marks::Plain
+    };
+    let text = |id, attribute, args| marked_in(language, id, attribute, args, marks);
+    if audience == Audience::Cli && context.is_none() {
+        let detail = if args.iter().any(|(key, value)| *key == "form" && *value != "normal") {
+            text(id, Some("cli-form"), args)
+        } else if args.iter().any(|(key, value)| *key == "options" && !value.is_empty()) {
+            text(id, Some("cli-options"), args)
+        } else {
+            None
+        };
+        if let Some(detail) = detail {
+            return detail;
+        }
+    }
+    let named = args.iter().any(|(key, _)| *key == "reference");
+    let app_detail = (audience == Audience::App && named && args.iter().any(|(key, _)| *key == "form"))
+        .then(|| text(id, Some("app-named"), args))
+        .flatten();
+    let said = app_detail
+        .or_else(|| named.then(|| text(id, Some("named"), args)).flatten())
+        .or_else(|| text(id, None, args))
+        .unwrap_or_else(|| id.into());
+    let attribute = match context {
+        Some(ibis_core::contract::CitationSurface::Bibliography) => "bibliography",
+        None => audience.attribute(),
+    };
+    match text(id, Some(attribute), args) {
+        Some(fix) => format!("{said} {fix}"),
+        None => said,
+    }
+}
+
+/// Why a library skipped a record or asks for a field to be checked, naming
+/// the field when the source gave one. `None` when the warning gives no cause.
+pub fn cause(warning: &ibis_sources::SourceWarning) -> Option<String> {
+    let id = id("cause", warning.cause?);
+    warning
+        .field
+        .as_deref()
+        .and_then(|field| text(&id, Some("field"), &[("field", field)]))
+        .or_else(|| text(&id, None, &[]))
+}
+
+/// An engine error in words: its reason when it gives one, else its code.
+pub fn error(error: &EngineError, audience: Audience) -> String {
+    problem(&(*error).into(), audience)
+}
+
+/// Render the engine's declared message and arguments at the last boundary.
+pub fn problem(problem: &ibis_core::contract::Problem, audience: Audience) -> String {
+    message(&problem.info.message, audience)
+}
+
+/// A declared message in this audience's words, as the app's catalogue says it.
+pub fn message(message: &ibis_core::contract::Message, audience: Audience) -> String {
+    message_in(language(), message, audience)
+}
+
+pub(crate) fn message_in(language: Language, message: &ibis_core::contract::Message, audience: Audience) -> String {
+    let args: Vec<_> = message
+        .args
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.as_str()))
+        .collect();
+    render_in(language, &message.id, audience, message.context, &args)
+}
+
+/// The fallback words for a code alone.
+pub fn code(code: ErrorCode, audience: Audience) -> String {
+    sentence("error", code, audience, &[])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ibis_core::contract::{CitationError, CitationForm, CitationWarningCode, ErrorReason, LossField, Notice};
+    use schemars::JsonSchema;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn counts_choose_their_plural_form() {
+        let kept = |count| {
+            let counts = [("kept", count), ("unread", 0), ("retry", 0)];
+            counted("cli-folder-kept", &[("folder", "invented")], &counts).unwrap_or_default()
+        };
+        assert!(kept(1).contains("kept 1 PDF in"), "{}", kept(1));
+        assert!(kept(2).contains("kept 2 PDFs in"), "{}", kept(2));
+    }
+
+    #[test]
+    fn recovery_messages_resolve_without_source_text_or_missing_arguments() {
+        let mut problems: Vec<ibis_core::contract::Problem> = ErrorCode::ALL
+            .into_iter()
+            .map(|code| EngineError::new(code).into())
+            .collect();
+        problems.extend(CitationError::ALL.into_iter().map(CitationError::problem));
+        for name in names::<ErrorReason>() {
+            let reason = serde_json::from_value(serde_json::json!(name)).unwrap_or_else(|error| panic!("{error}"));
+            problems.push(EngineError::because(ErrorCode::BadInput, reason).into());
+        }
+        for name in names::<crate::write::WriteProblem>() {
+            let refusal: crate::write::WriteProblem =
+                serde_json::from_value(serde_json::json!(name)).unwrap_or_else(|error| panic!("{error}"));
+            problems.push(refusal.problem());
+        }
+        problems.push(crate::write::WriteError::about("title").into());
+        for problem in problems {
+            let said = super::problem(&problem, Audience::App);
+            assert!(
+                !said.is_empty() && !said.contains("{$") && !said.contains("{ $"),
+                "{problem:?}: {said}"
+            );
+            assert!(text(&problem.info.message.id, None, &[]).is_some(), "{problem:?}");
+        }
+    }
+
+    /// Every value a code can take, from its own schema.
+    fn names<T: JsonSchema>() -> Vec<String> {
+        let schema = serde_json::to_value(schemars::schema_for!(T)).unwrap_or_default();
+        let listed = schema["enum"]
+            .as_array()
+            .cloned()
+            .or_else(|| {
+                // A code with an unlisted `Unknown` lists its values in one `oneOf` entry.
+                schema["oneOf"].as_array().map(|variants| {
+                    variants
+                        .iter()
+                        .flat_map(|variant| match variant["enum"].as_array() {
+                            Some(values) => values.clone(),
+                            None => vec![variant["const"].clone()],
+                        })
+                        .collect()
+                })
+            })
+            .unwrap_or_default();
+        listed
+            .iter()
+            .filter_map(|value| value.as_str().map(str::to_owned))
+            .collect()
+    }
+
+    fn engine_ids() -> BTreeSet<String> {
+        let mut ids = BTreeSet::new();
+        for (group, names) in [
+            ("error", names::<ErrorCode>()),
+            ("reason", names::<ErrorReason>()),
+            ("warning", names::<CitationWarningCode>()),
+            ("source-warning", names::<ibis_sources::WarningCode>()),
+            ("loss", names::<LossField>()),
+            ("notice", names::<Notice>()),
+            ("form", names::<CitationForm>()),
+            ("cause", names::<ibis_sources::WarningCause>()),
+        ] {
+            assert!(!names.is_empty(), "{group} lists its codes");
+            ids.extend(names.into_iter().map(|name| format!("{group}-{name}")));
+        }
+        ids.extend(
+            CitationError::ALL
+                .into_iter()
+                .map(|error| error.message_id().to_owned()),
+        );
+        let refusals: Vec<crate::write::WriteProblem> = names::<crate::write::WriteProblem>()
+            .into_iter()
+            .filter_map(|name| serde_json::from_value(serde_json::Value::String(name)).ok())
+            .collect();
+        assert!(!refusals.is_empty(), "refusal lists its codes");
+        for refusal in refusals {
+            ids.insert(refusal.problem().info.message.id);
+        }
+        ids.insert(
+            crate::write::WriteError::about("title")
+                .problem()
+                .info
+                .message
+                .id
+                .clone(),
+        );
+        ids
+    }
+
+    /// Each message's id, from the lines that start one.
+    fn catalogue_ids() -> Vec<String> {
+        assert!(
+            FluentResource::try_new(SOURCE.to_owned()).is_ok(),
+            "the catalogue parses"
+        );
+        SOURCE
+            .lines()
+            .filter_map(|line| line.split_once(" =").map(|(id, _)| id))
+            .filter(|id| id.chars().next().is_some_and(|first| first.is_ascii_lowercase()))
+            .filter(|id| id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    #[test]
+    fn a_worker_speaks_the_language_of_the_request_that_started_it() {
+        let _speaking = speak(Language::ChineseSimplified);
+        let carried = std::thread::spawn(carried(language)).join().unwrap();
+        let plain = std::thread::spawn(language).join().unwrap();
+        assert_eq!(carried, Language::ChineseSimplified);
+        assert_eq!(plain, Language::English);
+    }
+
+    #[test]
+    fn every_engine_code_has_words_and_no_engine_message_is_unused() {
+        let catalogue = catalogue_ids();
+        let unique: BTreeSet<_> = catalogue.iter().cloned().collect();
+        assert_eq!(unique.len(), catalogue.len(), "a message id is repeated");
+        let engine: BTreeSet<_> = unique
+            .iter()
+            .filter(|id| GROUPS.iter().any(|group| id.starts_with(&format!("{group}-"))))
+            .cloned()
+            .collect();
+        assert_eq!(
+            engine,
+            engine_ids(),
+            "the catalogue's engine messages and the engine's codes differ"
+        );
+        for id in &engine {
+            assert!(
+                text(id, None, &[]).is_some_and(|text| !text.is_empty()),
+                "{id} has a sentence"
+            );
+        }
+    }
+
+    #[test]
+    fn every_language_parses_and_says_every_engine_code() {
+        for language in Language::ALL {
+            assert!(
+                FluentResource::try_new(source(language).to_owned()).is_ok(),
+                "{} parses",
+                language.tag()
+            );
+            for id in engine_ids() {
+                assert!(
+                    text_in(language, &id, None, &[]).is_some_and(|text| !text.is_empty()),
+                    "{id} has a sentence in {}",
+                    language.tag()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_translation_fits_english() {
+        for (tag, translation) in translations_on_disk() {
+            assert_eq!(
+                parity::problems(SOURCE, &translation, &tag),
+                Vec::<String>::new(),
+                "{tag}"
+            );
+        }
+        // A listed language's catalogue is one of them, as the build bundles it.
+        for language in Language::ALL.into_iter().skip(1) {
+            assert!(
+                translations_on_disk().contains(&(language.tag().to_owned(), source(language).to_owned())),
+                "{}",
+                language.tag()
+            );
+        }
+    }
+
+    /// Every translation in `locales/`, listed in the language list or still
+    /// being drafted, by tag.
+    fn translations_on_disk() -> Vec<(String, String)> {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales");
+        let mut found: Vec<(String, String)> = std::fs::read_dir(&folder)
+            .unwrap()
+            .filter_map(|entry| {
+                let path = entry.ok()?.path();
+                let tag = path.file_name()?.to_str()?.strip_suffix(".ftl")?.to_owned();
+                (tag != Language::English.tag()).then(|| Some((tag, std::fs::read_to_string(&path).ok()?)))?
+            })
+            .collect();
+        found.sort();
+        found
+    }
+
+    /// Where a translation's record of its English is kept.
+    fn record_path(tag: &str) -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../locales")
+            .join(format!("{tag}.from.json"))
+    }
+
+    fn read_record(tag: &str) -> std::collections::BTreeMap<String, String> {
+        std::fs::read_to_string(record_path(tag))
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default()
+    }
+
+    /// Every message a translation has records the English it was made
+    /// from, so a later change of English can be found (decision 0080).
+    #[test]
+    fn every_translation_records_the_english_it_follows() {
+        for (tag, translation) in translations_on_disk() {
+            let recorded: Vec<String> = read_record(&tag).into_keys().collect();
+            assert_eq!(
+                recorded,
+                record::ids(&translation),
+                "run node scripts/translations.mjs record {tag}"
+            );
+        }
+    }
+
+    /// `node scripts/translations.mjs` runs this: `stale` lists messages whose
+    /// English changed since they were drafted; `record` notes the English
+    /// they follow now, for the ids given or else every one not yet noted.
+    #[test]
+    #[ignore = "run by node scripts/translations.mjs"]
+    fn translations() {
+        let action = std::env::var("IBIS_TRANSLATIONS").unwrap_or_default();
+        let only = std::env::var("IBIS_TRANSLATIONS_LANGUAGE").ok();
+        let ids: Vec<String> = std::env::var("IBIS_TRANSLATIONS_IDS")
+            .unwrap_or_default()
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect();
+        let languages = translations_on_disk()
+            .into_iter()
+            .filter(|(tag, _)| only.as_deref().is_none_or(|only| only.is_empty() || only == tag));
+        for (tag, translation) in languages {
+            let record = read_record(&tag);
+            match action.as_str() {
+                "stale" => {
+                    for id in record::stale(SOURCE, &translation, &record) {
+                        println!("{tag} {id}");
+                    }
+                }
+                "record" => {
+                    let chosen = if ids.is_empty() {
+                        record::ids(&translation)
+                            .into_iter()
+                            .filter(|id| !record.contains_key(id))
+                            .collect()
+                    } else {
+                        ids.clone()
+                    };
+                    let updated = record::recorded(SOURCE, &translation, &record, &chosen);
+                    let text = serde_json::to_string_pretty(&updated).unwrap() + "\n";
+                    std::fs::write(record_path(&tag), text).unwrap();
+                    println!("{tag}: recorded {} messages", chosen.len());
+                }
+                other => panic!("unknown action {other:?}: stale or record"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_pseudo_language_rewrites_the_words_but_not_what_fills_them() {
+        let pseudo = pseudo_bundle(Pseudo::Accented);
+        let english = bundle_in(Language::English);
+        let say = |id: &str, attribute: Option<&str>, args: &[(&str, &str)]| {
+            let chosen = choose(pseudo, english, id, attribute);
+            let message = chosen.get_message(id)?;
+            let pattern = match attribute {
+                Some(name) => message.get_attribute(name)?.value(),
+                None => message.value()?,
+            };
+            let mut values = FluentArgs::new();
+            for (name, value) in args {
+                values.set(*name, FluentValue::from(*value));
+            }
+            Some(
+                chosen
+                    .format_pattern(pattern, Some(&values), &mut Vec::new())
+                    .into_owned(),
+            )
+        };
+        assert_eq!(
+            say("picker-native-read-prefix", None, &[("text", "see")]).as_deref(),
+            Some("“see” ƀééƒööŕéé"),
+        );
+        assert_eq!(
+            say("reader-page-of", None, &[])
+                .as_deref()
+                .map(|text| text.starts_with("ÞĐƑ þààĝéé")),
+            Some(true)
+        );
+        // Terminals and agents read English.
+        assert_eq!(
+            say("error-usage", Some("cli"), &[]).as_deref(),
+            Some("See: ibis --help")
+        );
+        assert_eq!(
+            say("error-usage", Some("agent"), &[])
+                .as_deref()
+                .map(|text| text.starts_with("The ")),
+            Some(true)
+        );
+    }
+
+    /// The interface isolates each argument with letters, so a title keeps
+    /// its own direction; a selector, a number, a terminal and a file do not.
+    #[test]
+    fn interface_text_isolates_names_and_nothing_else() {
+        let args = [("name", "Ibis"), ("platform", "windows")];
+        // `$platform` chooses a variant in the message it refers to.
+        assert_eq!(
+            say(Language::English, "general-login-needs-approval", &args),
+            "macOS is waiting for your approval. Turn on \u{2068}Ibis\u{2069} in Settings > Apps > Startup."
+        );
+        assert_eq!(
+            text_in(Language::English, "general-login-needs-approval", None, &args).as_deref(),
+            Some("macOS is waiting for your approval. Turn on Ibis in Settings > Apps > Startup.")
+        );
+        assert_eq!(
+            count_in(Language::English, "picker-result-count", 3)
+                .as_deref()
+                .map(|text| text.contains('\u{2068}')),
+            Some(false)
+        );
+        assert_eq!(
+            unmarked(&say(Language::English, "general-login-needs-approval", &args)),
+            text_in(Language::English, "general-login-needs-approval", None, &args).unwrap()
+        );
+    }
+
+    #[test]
+    fn a_missing_message_falls_back_whole_to_english_with_english_plurals() {
+        let bundle = |tag: &str, source: &str| {
+            let mut bundle = FluentBundle::new_concurrent(vec![tag.parse().unwrap_or_default()]);
+            bundle.set_use_isolating(false);
+            let _ = bundle
+                .add_resource(FluentResource::try_new(source.to_owned()).unwrap_or_else(|(resource, _)| resource));
+            bundle
+        };
+        let english = bundle(
+            "en-US",
+            "kept = { $count ->\n    [one] Kept one.\n   *[other] Kept { $count }.\n}\nopen = Open\n    .app = Choose one.\n    .cli = See: ibis --help\nbroken = Fine\n",
+        );
+        let russian = bundle("ru", "open = Открыть\n    .app = Выберите.\nbroken = { $\n");
+        let say = |id: &str, attribute: Option<&str>, count: usize| {
+            let chosen = choose(&russian, &english, id, attribute);
+            let message = chosen.get_message(id)?;
+            let pattern = match attribute {
+                Some(name) => message.get_attribute(name)?.value(),
+                None => message.value()?,
+            };
+            let mut values = FluentArgs::new();
+            values.set("count", count);
+            Some(
+                chosen
+                    .format_pattern(pattern, Some(&values), &mut Vec::new())
+                    .into_owned(),
+            )
+        };
+        assert_eq!(say("open", None, 0).as_deref(), Some("Открыть"));
+        assert_eq!(say("open", Some("app"), 0).as_deref(), Some("Выберите."));
+        assert_eq!(say("open", Some("cli"), 0).as_deref(), Some("See: ibis --help"));
+        // English words, English plurals: 21 is "other" in English, "one" in Russian.
+        assert_eq!(say("kept", None, 21).as_deref(), Some("Kept 21."));
+        assert_eq!(say("kept", None, 1).as_deref(), Some("Kept one."));
+        assert_eq!(
+            say("broken", None, 0).as_deref(),
+            Some("Fine"),
+            "a message that does not parse is English's"
+        );
+    }
+
+    #[test]
+    fn every_language_is_listed_once_with_its_catalogue() {
+        let tags: BTreeSet<_> = Language::ALL.iter().map(|language| language.tag()).collect();
+        assert_eq!(tags.len(), Language::ALL.len(), "a tag is repeated");
+        assert_eq!(Language::ALL[0], Language::English, "English comes first");
+        let files: BTreeSet<_> = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../locales"))
+            .unwrap_or_else(|error| panic!("{error}"))
+            .filter_map(|entry| {
+                let name = entry.ok()?.file_name().into_string().ok()?;
+                name.strip_suffix(".ftl").map(str::to_owned)
+            })
+            .collect();
+        // A catalogue not yet in the list is a draft: the build leaves it out
+        // until it covers what people see, and the tests still check it.
+        let listed: BTreeSet<String> = tags.iter().map(|tag| (*tag).to_owned()).collect();
+        assert!(listed.is_subset(&files), "a listed language has no locales/*.ftl");
+        for language in Language::ALL {
+            assert_eq!(Language::from_tag(language.tag()), Some(language));
+            assert!(!language.name().is_empty());
+        }
+        let offered: Vec<_> = ibis_core::contract::settings::InterfaceLanguage::OPTIONS
+            .iter()
+            .map(|option| option.id)
+            .collect();
+        let expected: Vec<_> = std::iter::once("system")
+            .chain(Language::ALL.iter().map(|language| language.tag()))
+            .collect();
+        assert_eq!(
+            offered, expected,
+            "the Language row offers the system and every language"
+        );
+        for (option, language) in ibis_core::contract::settings::InterfaceLanguage::OPTIONS[1..]
+            .iter()
+            .zip(Language::ALL)
+        {
+            assert_eq!(option.label, format!("{}{}", parity::OWN_NAME, language.tag()));
+            assert_eq!(
+                say(Language::English, option.label, &[]),
+                language.name(),
+                "{} is named in its own language",
+                language.tag()
+            );
+        }
+    }
+}

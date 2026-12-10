@@ -1,0 +1,9 @@
+$ ibis search darwin --file references.bib
+darwin1859origin  Charles Darwin 1859  On the Origin of Species by Means of Nat…
+$ ibis cite watson1953molecular --locator "p. 737" darwin1859origin --format apa --file references.bib
+(Darwin, 1859; Watson & Crick, 1953, p. 737)
+$ ibis cite franklin1953molecular --file references.bib
+ibis: no reference has the key 'franklin1953molecular'
+  Try: ibis search franklin1953molecular --file references.bib
+$ ibis search darwin --file references.bib --keys
+darwin1859origin

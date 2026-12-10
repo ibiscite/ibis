@@ -1,0 +1,851 @@
+import AppKit
+import CIbisNative
+import Combine
+import UniformTypeIdentifiers
+
+@MainActor
+final class HomeStore: ObservableObject {
+    var reviewSidebar: [PickerStore.Anchor: CGRect] = [:]
+    var reviewSheet: [PickerStore.Anchor: CGRect] = [:]
+    var didShowCheckLibrary: (() -> Void)?
+    @Published private(set) var model: HomeModel?
+    @Published private(set) var section: HomeSection = .thisDocument
+    @Published private(set) var document: HomeDocument?
+    @Published private(set) var groups: [HomeCitedGroup] = []
+    @Published private(set) var citedSinceOpening = false
+    @Published private(set) var reports: [HomeSection: HomeReport] = [:]
+    @Published private(set) var messages: [HomeSection: String] = [:]
+    @Published private(set) var job: HomeJobState?
+    @Published private(set) var busy = false
+    @Published var addingReference = false
+    @Published var referenceInput = ""
+    @Published private(set) var referenceTarget: String?
+    @Published private(set) var bibliographies: [HomeSection: Bibliography] = [:]
+    @Published var style: SettingsCatalogueOption? {
+        didSet { if style?.id != oldValue?.id { renderShownBibliography() } }
+    }
+    @Published var sharing = false {
+        didSet { if !sharing { includeZenodoAttachments = false } }
+    }
+    @Published var reviewing: ChangeReview?
+    @Published private(set) var receipt: ChangeReceipt?
+    @Published private(set) var recentDocuments: [URL] = []
+    weak var aiAdditions: AiAdditions?
+    @Published private(set) var chosen: [HomeReference] = []
+    @Published var shareSource: ShareSource = .references {
+        didSet { if shareSource != oldValue { clearShareReport() } }
+    }
+    /// A pack carries the reading list and the attached files unless the person changes
+    /// it; the files a reference manager imports are an extra. Both choices stay.
+    @Published var includeAttachments: Bool {
+        didSet {
+            guard includeAttachments != oldValue else { return }
+            defaults.set(includeAttachments, forKey: Self.pdfsKey)
+            clearShareReport()
+        }
+    }
+    @Published var numbered = false {
+        didSet { if numbered != oldValue { clearShareReport() } }
+    }
+    @Published var includeZenodoAttachments = false
+    @Published var includeReferenceFiles: Bool {
+        didSet {
+            guard includeReferenceFiles != oldValue else { return }
+            defaults.set(includeReferenceFiles, forKey: Self.referenceFilesKey)
+            clearShareReport()
+        }
+    }
+    /// Only a reading list: Copy gives formatted text rather than a file.
+    var packIsText: Bool { !includeAttachments && !includeReferenceFiles }
+    private static let pdfsKey = "SharePackPDFs"
+    private static let referenceFilesKey = "SharePackReferenceFiles"
+    /// The pack Copy is writing, and whether it goes on the clipboard as text.
+    private typealias PendingCopy = (url: URL, text: Bool, changeCount: Int)
+    private var pendingCopy: PendingCopy?
+    private var stagedPack: URL?
+    @Published var packStyle: SettingsCatalogueOption? {
+        didSet { if packStyle?.id != oldValue?.id { clearShareReport() } }
+    }
+    @Published var packFolder = false {
+        didSet { if packFolder != oldValue { clearShareReport() } }
+    }
+
+    enum ShareSource: Hashable {
+        case references, document
+    }
+
+    /// A change to a library file, shown in Review Changes before it is made.
+    struct ChangeReview: Identifiable {
+        let changes: ChangeSet
+        /// The same request with the confirmation that makes exactly this change.
+        let apply: (Fingerprint) -> BibRequest
+        var id: Fingerprint { changes.confirm }
+    }
+
+    /// What the last applied change did, with its Undo.
+    struct ChangeReceipt {
+        let text: String
+        let path: String
+        let undo: Fingerprint
+    }
+
+    weak var window: NSWindow?
+    let openPicker: () -> Void
+    let openZenodoSettings: () -> Void
+    var didAppendProject: ((ProjectAppendUndo) -> Void)?
+    private let engine: EngineClient
+    private let defaults: PreferenceStore
+    private let startHome: (HomeStartRequest) async throws -> HomeJobState
+    private let pollHome: (UInt64, Bool) async throws -> HomeJobState
+    private let noteRecentDocument: (URL) -> Void
+    private let zenodoTokens: any ZenodoTokenStore
+    private let fileSharing = FileSharingPicker()
+    private let useLibrary: (URL) -> Void
+    private let dropPDF: (URL) -> Void
+    private let lookup: (String) -> Void
+    private var submittedReference: String?
+    private var libraryFile: URL?
+    private var referenceSearch: LibraryEngine?
+    private var draft: [ItemRef] = []
+    private var task: Task<Void, Never>?
+    private var cancelRequested = false
+    private var pendingDocument: (url: URL, checkOnline: Bool)?
+    private var pendingCitedScope: Bool?
+    private var copyToken: UInt32 = 0
+    private var copyBibliographyOnReply = false
+    private var pendingBibliography: (section: HomeSection, items: [ItemRef])?
+    private var loading = false
+
+    struct Bibliography {
+        let text: String
+        let html: String?
+        let rtf: String?
+    }
+
+    var citedReferences: [HomeReference] {
+        var seen = Set<ItemRef>()
+        return groups.flatMap(\.references).filter { seen.insert($0.item).inserted }
+    }
+
+    /// The shown section's bibliography: the document's, or the cited references'.
+    var bibliography: Bibliography? { bibliographies[section] }
+
+    /// The references the shown section lists, for its bibliography.
+    var shownItems: [ItemRef] { items(in: section) }
+
+    private func items(in section: HomeSection) -> [ItemRef] {
+        switch section {
+        case .thisDocument:
+            var seen = Set<ItemRef>()
+            return (reports[.thisDocument]?.citations ?? []).flatMap(\.items).filter { seen.insert($0).inserted }
+        case .cited: return citedReferences.map(\.item)
+        case .addedByAi, .share: return []
+        }
+    }
+
+    /// The open document first, then the system's recent ones the window can read.
+    var sidebarDocuments: [URL] {
+        let open = document.map { URL(fileURLWithPath: $0.path) }
+        let readable = Set(model?.documentExtensions ?? [])
+        let recent = recentDocuments.filter {
+            readable.contains($0.pathExtension.lowercased()) && $0.standardizedFileURL != open?.standardizedFileURL
+        }
+        return (open.map { [$0] } ?? []) + recent
+    }
+
+    /// The library file Review Changes can tidy, when it is a `.bib`.
+    var bibFile: URL? { libraryFile.flatMap { $0.pathExtension.lowercased() == "bib" ? $0 : nil } }
+
+    init(engine: EngineClient, libraryFile: URL?, openPicker: @escaping () -> Void,
+         useLibrary: @escaping (URL) -> Void,
+         dropPDF: @escaping (URL) -> Void, lookup: @escaping (String) -> Void,
+         openZenodoSettings: @escaping () -> Void = {},
+         defaults: PreferenceStore = UserDefaults.standard,
+         zenodoTokens: any ZenodoTokenStore = ZenodoKeychain(),
+         startHome: ((HomeStartRequest) async throws -> HomeJobState)? = nil,
+         pollHome: ((UInt64, Bool) async throws -> HomeJobState)? = nil,
+         noteRecentDocument: ((URL) -> Void)? = nil) {
+        self.engine = engine
+        self.defaults = defaults
+        includeAttachments = defaults.object(forKey: Self.pdfsKey) as? Bool ?? true
+        includeReferenceFiles = defaults.object(forKey: Self.referenceFilesKey) as? Bool ?? false
+        self.startHome = startHome ?? engine.startHome
+        self.pollHome = pollHome ?? engine.homeJob
+        self.noteRecentDocument = noteRecentDocument ?? { NSDocumentController.shared.noteNewRecentDocumentURL($0) }
+        self.zenodoTokens = zenodoTokens
+        self.libraryFile = libraryFile
+        self.openPicker = openPicker
+        self.openZenodoSettings = openZenodoSettings
+        self.useLibrary = useLibrary
+        self.dropPDF = dropPDF
+        self.lookup = lookup
+        recentDocuments = Self.recents()
+    }
+
+    func load() async {
+        guard model == nil, !loading else { return }
+        loading = true
+        defer { loading = false }
+        do {
+            model = try await engine.homeModel(PickerWords.language)
+            messages[section] = nil
+            if !busy { refresh() }
+        } catch {
+            if !Task.isCancelled { messages[section] = problem(error) }
+        }
+    }
+
+    func select(_ section: HomeSection) {
+        // Share is a sheet over the shown section, not a page of its own.
+        if section == .share { sharing = true; return }
+        guard self.section != section else { return }
+        self.section = section
+        if !busy { refresh() }
+    }
+
+    func showCited(sinceOpening: Bool) {
+        if busy {
+            pendingCitedScope = sinceOpening
+            return
+        }
+        let changed = section != .cited || citedSinceOpening != sinceOpening
+        citedSinceOpening = sinceOpening
+        section = .cited
+        if changed {
+            groups = []
+            refresh()
+        }
+    }
+
+    func select(index: Int) -> Bool {
+        guard let sections = model?.sections, sections.indices.contains(index) else { return false }
+        select(sections[index].section)
+        return true
+    }
+
+    func setDraft(_ items: [ItemRef]) {
+        if draft != items {
+            draft = items
+            if shareSource == .references && chosen.isEmpty { clearShareReport() }
+        }
+    }
+
+    func share(_ references: [HomeReference]) {
+        chosen = references
+        shareSource = .references
+        clearShareReport()
+        sharing = true
+    }
+
+    func cancel() { cancelRequested = true }
+
+    func close() {
+        task?.cancel()
+        Task { [engine] in await engine.closeHome() }
+    }
+
+    func refresh() {
+        switch section {
+        case .cited: run(citedSinceOpening ? .citedSinceOpening : .cited)
+        case .thisDocument, .addedByAi, .share: break
+        }
+    }
+
+    /// The toolbar's Refresh: check the document again, or read the list again.
+    func refreshShown() {
+        if section == .thisDocument { checkDocument() } else if !busy { refresh() }
+    }
+
+    func hideHistory() {
+        guard !groups.isEmpty else { return }
+        groups = []
+        if section == .cited && !busy { refresh() }
+    }
+
+    func updateCited() {
+        if section == .cited && !busy { refresh() }
+    }
+
+    @discardableResult
+    func open(_ url: URL) -> Bool {
+        open(url, checkOnline: false)
+    }
+
+    @discardableResult
+    private func open(_ url: URL, checkOnline: Bool) -> Bool {
+        guard url.isFileURL else { return false }
+        if busy {
+            pendingDocument = (url, checkOnline)
+        } else {
+            section = .thisDocument
+            run(checkOnline ? .chooseDocument(path: url.path) : .openDocument(path: url.path),
+                checkOnlineAfterChoosing: checkOnline)
+        }
+        return true
+    }
+
+    func drop(_ urls: [URL]) {
+        guard let file = urls.first(where: \.isFileURL) else { return }
+        if file.pathExtension.lowercased() == "pdf" {
+            if urls.count == 1 { dropPDF(file) }
+        } else {
+            open(file)
+        }
+    }
+
+    func chooseDocument() {
+        guard let window, let model, !busy else { return }
+        let panel = NSOpenPanel()
+        panel.prompt = model.words.chooseDocument
+        panel.allowedContentTypes = model.documentExtensions.compactMap { UTType(filenameExtension: $0, conformingTo: .data) }
+        let sharing = self.sharing && shareSource == .document
+        panel.beginSheetModal(for: window) { [weak self] result in
+            guard result == .OK, let url = panel.url else { return }
+            self?.didChooseDocument(url, forSharing: sharing)
+        }
+    }
+
+    func didChooseDocument(_ url: URL, forSharing: Bool) {
+        if forSharing { run(.chooseDocument(path: url.path)) }
+        else { open(url) }
+    }
+
+    func checkDocument() {
+        if let document { run(.checkDocument(path: document.path)) }
+    }
+
+    func openAndCheck(_ file: URL) {
+        open(file, checkOnline: true)
+    }
+
+    func finishDocument(style: String?) {
+        guard let document, let ext = document.finishExtension, let words = model?.words else { return }
+        save(name: stem(document.name) + "-" + words.finishedSuffix, ext: ext) {
+            .finishDocument(destination: $0, path: document.path, style: style)
+        }
+    }
+
+    func exportDocument(_ format: HomeExportFormat) {
+        guard let document else { return }
+        let name = stem(document.name)
+        let filename = format == .readingListMarkdown && document.name.lowercased().hasSuffix(".md")
+            ? name + "-" + (model?.words.referencesFilename ?? "references") : name
+        save(name: format == .citationCff ? "CITATION" : filename, ext: ext(format)) {
+            .exportDocument(destination: $0, format: format, path: document.path)
+        }
+    }
+
+    func exportReferences(_ items: [ItemRef], format: HomeExportFormat) {
+        guard let filename = model?.words.referencesFilename else { return }
+        save(name: format == .citationCff ? "CITATION" : filename, ext: ext(format)) { .exportReferences(destination: $0, format: format, items: items) }
+    }
+
+    func startReferences() {
+        guard let filename = model?.words.referencesFilename else { return }
+        save(name: filename, ext: "bib") { .startReferences(destination: $0) }
+    }
+
+    func copy(_ items: [ItemRef], app: String?) {
+        guard !busy else { return }
+        copyToken = ibis_native_begin()
+        run(.copyCitation(app: app, items: items))
+    }
+
+    func renderBibliography(_ items: [ItemRef], style: String? = nil, copy: Bool = false) {
+        guard !busy else { return }
+        if !copy { bibliographies[section] = nil }
+        guard !items.isEmpty else { return }
+        copyBibliographyOnReply = copy
+        if copy { copyToken = ibis_native_begin() }
+        run(.reviewBibliography(items: items, style: style))
+    }
+
+    func copyBibliography() {
+        guard let bibliography else {
+            renderBibliography(shownItems, style: style?.id, copy: true)
+            return
+        }
+        let token = ibis_native_begin()
+        let copied = write(bibliography.text, html: bibliography.html, rtf: bibliography.rtf, token: token)
+        if copied {
+            NoticeHUD.shared.show(PickerWords.text(.bibliographyCopied), kind: .copy)
+        } else { messages[section] = PickerWords.text(.requestFailed) }
+    }
+
+    private func renderShownBibliography() {
+        bibliographies[section] = nil
+        if !shownItems.isEmpty { renderBibliography(shownItems, style: style?.id) }
+    }
+
+    // MARK: Review Changes
+
+    /// Tidies the `.bib` library: journal names and protected capitals, shown first.
+    func tidyLibrary() {
+        guard let path = bibFile?.path else { return }
+        preview { .fix(apply: $0, capitals: true, documents: nil, journals: true, keys: nil, path: path, set: nil, sort: nil) }
+    }
+
+    func checkLibrary() { run(.checkLibrary, in: .cited) }
+
+    /// Asks the engine what `request` would change, and opens Review Changes.
+    func preview(in destination: HomeSection? = nil, _ request: @escaping (Fingerprint?) -> BibRequest) {
+        guard !busy else { return }
+        let destination = destination ?? section
+        busy = true
+        messages[destination] = nil
+        Task {
+            defer { end(section: destination) }
+            do {
+                switch try await engine.bib(request(nil)) {
+                case let .preview(changes, _, _, _, _, _, _):
+                    reviewing = ChangeReview(changes: changes, apply: { request($0) })
+                case .refused:
+                    messages[destination] = PickerWords.text(.requestFailed)
+                default: break
+                }
+            } catch { messages[destination] = problem(error) }
+        }
+    }
+
+    func applyReview() {
+        guard let review = reviewing, !busy else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                let request = review.apply(review.changes.confirm)
+                switch try await engine.bib(request) {
+                case let .applied(changes, _, _, _, _, _, undo):
+                    reviewing = nil
+                    if let undo {
+                        receipt = ChangeReceipt(text: changes.summary, path: request.path, undo: undo)
+                    }
+                    if let file = libraryFile { useLibrary(file) }
+                case .refused:
+                    reviewing = nil
+                    messages[section] = PickerWords.text(.requestFailed)
+                default: reviewing = nil
+                }
+            } catch {
+                reviewing = nil
+                messages[section] = problem(error)
+            }
+        }
+    }
+
+    func undoReceipt() {
+        guard let receipt, !busy else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                if case .refused = try await engine.bib(.undo(path: receipt.path, token: receipt.undo)) {
+                    messages[section] = PickerWords.text(.requestFailed)
+                }
+                self.receipt = nil
+                if let file = libraryFile { useLibrary(file) }
+            } catch { messages[section] = problem(error) }
+        }
+    }
+
+    func dismissReceipt() { receipt = nil }
+
+    func saveBibliography(rich: Bool) {
+        guard let bibliography, let filename = model?.words.referencesFilename else { return }
+        let content = rich ? bibliography.rtf : bibliography.text
+        guard let content else { return }
+        chooseSaveDestination(name: filename, ext: rich ? "rtf" : "txt") { [weak self] url in
+            do {
+                try Data(content.utf8).write(to: url, options: .atomic)
+                NoticeHUD.shared.show(PickerWords.text(.bibliographySaved))
+            } catch { self?.messages[.cited] = pickerError(error) }
+        }
+    }
+
+    func searchReferences(_ query: String) async throws -> [LibraryReferenceMatch] {
+        if referenceSearch == nil { referenceSearch = engine.libraryReader(file: libraryFile) }
+        guard let referenceSearch else { return [] }
+        return try await referenceSearch.search(query, language: PickerWords.language)
+    }
+
+    func openReference(_ item: ItemRef) { run(.openReference(item: item)) }
+
+    func openAddReference(_ input: String = "") {
+        guard !addingReference else { return }
+        referenceInput = input
+        referenceTarget = nil
+        addingReference = true
+        Task {
+            let saved = libraryFile == nil ? try? await engine.readSettings() : nil
+            let selected = libraryFile ?? saved?.libraries.first?.file.map(URL.init(fileURLWithPath:))
+            if addingReference, let selected, selected.pathExtension.lowercased() == "bib" {
+                referenceTarget = selected.lastPathComponent
+            }
+        }
+    }
+
+    func submitReference() {
+        let text = referenceInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        submittedReference = text
+        addingReference = false
+    }
+
+    func lookUpSubmittedReference() {
+        if let text = submittedReference.take() { lookup(text) }
+    }
+
+    var packSource: HomePackSource? {
+        switch shareSource {
+        case .references:
+            if !chosen.isEmpty { .selection(items: chosen.map(\.item)) }
+            else { draft.isEmpty ? .draft : .selection(items: draft) }
+        case .document: document.map { .document(path: $0.path) }
+        }
+    }
+
+    func pack(save writing: Bool) {
+        guard let source = packSource else { return }
+        let folder = packFolder
+        if writing {
+            guard let filename = model?.words.referencesFilename else { return }
+            chooseSaveDestination(name: filename, ext: folder ? nil : "zip") { [weak self] url in
+                self?.savePack(to: url)
+            }
+        } else {
+            run(packWork(source, destination: nil, folder: folder), in: .share)
+        }
+    }
+
+    func savePack(to destination: URL) {
+        guard let source = packSource else { return }
+        run(packWork(source, destination: destination, folder: packFolder), in: .share)
+    }
+
+    private func packWork(_ source: HomePackSource, destination: URL?, folder: Bool) -> HomeWork {
+        .share(destination: destination?.path, folder: folder, numbered: numbered, pdfs: includeAttachments,
+               referenceFiles: includeReferenceFiles, source: source, style: packStyle?.id)
+    }
+
+    func shareLink(in cloud: HomeCloudFolder, onSaved: ((URL) -> Void)? = nil) {
+        guard let source = packSource, let name = model?.words.referencesFilename, !busy else { return }
+        let root = URL(fileURLWithPath: cloud.path, isDirectory: true)
+        let folder = root.appendingPathComponent("Ibis Packs", isDirectory: true)
+        do {
+            // The provider's root must still exist when the person chooses it.
+            var isDirectory: ObjCBool = false
+            let files = FileManager.default
+            guard files.fileExists(atPath: root.path, isDirectory: &isDirectory), isDirectory.boolValue else {
+                throw CocoaError(.fileNoSuchFile)
+            }
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+            let taken = Set(try files.contentsOfDirectory(atPath: folder.path).map { $0.lowercased() })
+            var candidate = name + ".zip"
+            var suffix = 2
+            while taken.contains(candidate.lowercased()) {
+                candidate = "\(name) \(suffix).zip"
+                suffix += 1
+            }
+            let destination = folder.appendingPathComponent(candidate)
+            run(packWork(source, destination: destination, folder: false), in: .share) { [weak self] report in
+                guard report.saved == destination.path else { return }
+                if let onSaved { onSaved(destination) }
+                else if let self, self.sharing, let window = self.window,
+                        let view = (window.attachedSheet ?? window).contentView {
+                    self.fileSharing.show(destination, relativeTo: view.bounds, of: view)
+                }
+            }
+        } catch { messages[.share] = PickerWords.text(.requestFailed) }
+    }
+
+    func uploadToZenodo() {
+        guard let source = packSource, !busy else { return }
+        do {
+            guard let token = try zenodoTokens.readToken() else {
+                openZenodoSettings()
+                return
+            }
+            clearShareReport()
+            run(.upload(numbered: numbered, pdfs: includeZenodoAttachments, referenceFiles: includeReferenceFiles,
+                        source: source, style: packStyle?.id, title: nil, to: .zenodo(sandbox: nil, token: token)),
+                in: .share)
+        } catch { messages[.share] = PickerWords.text(.settingsReadFailed) }
+    }
+
+    /// Return's action: the pack on the clipboard, ready for ⌘V in any app.
+    /// A reading list alone goes as formatted text; with files, as the zip or folder.
+    func copyPack() {
+        guard let source = packSource, let filename = model?.words.referencesFilename, !busy else { return }
+        let text = packIsText
+        let folder = text || packFolder
+        // One staged pack at a time: the one on the clipboard now, or the one being written.
+        discardStagedPack()
+        let base = Self.shareStaging.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        do { try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true) } catch {
+            messages[.share] = PickerWords.text(.requestFailed)
+            return
+        }
+        stagedPack = base
+        let url = base.appendingPathComponent(folder ? filename : filename + ".zip")
+        pendingCopy = (url, text, NSPasteboard.general.changeCount)
+        run(packWork(source, destination: url, folder: folder), in: .share)
+    }
+
+    /// Where copied packs wait to be pasted; cleared at launch, so none outlive the session before.
+    nonisolated private static let shareStaging = FileManager.default.temporaryDirectory
+        .appendingPathComponent("Ibis Share", isDirectory: true)
+
+    nonisolated static func clearShareStaging() { try? FileManager.default.removeItem(at: shareStaging) }
+
+    private func discardStagedPack() {
+        pendingCopy = nil
+        if let stagedPack { try? FileManager.default.removeItem(at: stagedPack) }
+        stagedPack = nil
+    }
+
+    /// Puts a written pack on the clipboard: the reading list as rich and plain
+    /// text, or the pack itself as a file.
+    private func finishCopy(_ copy: PendingCopy) {
+        let pasteboard = NSPasteboard.general
+        // Something copied while the pack was being written is newer: leave it. The pack
+        // stays in the report below, to copy, share or reveal from there.
+        guard pasteboard.changeCount == copy.changeCount else { return }
+        guard copy.text else { return copyFile(copy.url.path) }
+        // The engine's reading list names (service/share.rs).
+        let html = try? String(contentsOf: copy.url.appendingPathComponent("Reading list.html"), encoding: .utf8)
+        let plain = try? String(contentsOf: copy.url.appendingPathComponent("Reading list.txt"), encoding: .utf8)
+        guard html != nil || plain != nil else {
+            messages[.share] = PickerWords.text(.requestFailed)
+            return
+        }
+        pasteboard.clearContents()
+        var wrote = false
+        if let html { wrote = pasteboard.setString(html, forType: .html) }
+        if let plain { wrote = pasteboard.setString(plain, forType: .string) || wrote }
+        messages[.share] = wrote ? model?.words.listCopied : PickerWords.text(.requestFailed)
+    }
+
+    func citationStyles(matching query: String) async throws -> [SettingsCatalogueOption] {
+        try await engine.citationFormats(matching: query)
+    }
+
+    func archive(_ url: String) { run(.archiveLink(url: url)) }
+
+    func openDocument(_ path: String) {
+        if !NSWorkspace.shared.open(URL(fileURLWithPath: path)) {
+            messages[section] = PickerWords.text(.requestFailed)
+        }
+    }
+
+    /// The pack itself on the clipboard, so ⌘V attaches it in Mail or Messages
+    /// and pastes it in Finder.
+    func copyFile(_ path: String) {
+        messages[.share] = FileSharingPicker.copy(URL(fileURLWithPath: path))
+            ? model?.words.fileCopied : PickerWords.text(.requestFailed)
+    }
+
+    func reveal(_ path: String) {
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+    }
+
+    private func run(_ work: HomeWork, in section: HomeSection? = nil, checkOnlineAfterChoosing: Bool = false,
+                     onReport: ((HomeReport) -> Void)? = nil) {
+        guard !busy else { return }
+        let destination = section ?? self.section
+        busy = true
+        cancelRequested = false
+        job = nil
+        messages[destination] = nil
+        let source = libraryFile
+        task = Task { [weak self, startHome, pollHome] in
+            do {
+                let request = HomeStartRequest(language: PickerWords.language, libraryFile: source?.path, work: work)
+                var answer = try await startHome(request)
+                while true {
+                    try Task.checkCancellation()
+                    if let opened = answer.openedDocument, self?.job?.openedDocument == nil {
+                        self?.setDocument(opened)
+                    }
+                    guard answer.running else { break }
+                    self?.job = answer
+                    try await Task.sleep(for: .milliseconds(220))
+                    answer = try await pollHome(answer.id, self?.cancelRequested == true && answer.cancellable)
+                }
+                self?.complete(answer, work: work, section: destination,
+                               checkOnlineAfterChoosing: checkOnlineAfterChoosing, onReport: onReport)
+            } catch {
+                guard !Task.isCancelled, let self else { return }
+                messages[destination] = problem(error)
+                end(section: destination)
+            }
+        }
+    }
+
+    private func complete(_ answer: HomeJobState, work: HomeWork, section destination: HomeSection,
+                          checkOnlineAfterChoosing: Bool,
+                          onReport: ((HomeReport) -> Void)?) {
+        guard let result = answer.result else {
+            messages[destination] = answer.status
+            end(section: destination)
+            return
+        }
+        switch result {
+        case let .document(next):
+            setDocument(next)
+        case let .report(report):
+            if let append = report.projectAppend { didAppendProject?(append) }
+            if case let .share(nil, folder, numbered, pdfs, files, source, style) = work,
+                      source != packSource || pdfs != includeAttachments || files != includeReferenceFiles
+                        || folder != packFolder || numbered != self.numbered || style != packStyle?.id {
+                break
+            } else if let copy = pendingCopy, report.saved == copy.url.path {
+                pendingCopy = nil
+                reports[destination] = report
+                finishCopy(copy)
+            } else {
+                reports[destination] = report
+                onReport?(report)
+                if destination == .thisDocument {
+                    switch work {
+                    case .openDocument, .checkDocument:
+                        pendingBibliography = (destination, items(in: destination))
+                    default: break
+                    }
+                }
+            }
+        case let .cited(groups, message):
+            self.groups = groups
+            if groups.isEmpty { messages[destination] = message }
+            else { pendingBibliography = (destination, citedReferences.map(\.item)) }
+        case let .copied(html, message, rtf, text):
+            messages[destination] = write(text, html: html, rtf: rtf, token: copyToken)
+                ? message : PickerWords.text(.requestFailed)
+        case let .bibliography(html, rtf, text):
+            if copyBibliographyOnReply {
+                if write(text, html: html, rtf: rtf, token: copyToken) {
+                    NoticeHUD.shared.show(PickerWords.text(.bibliographyCopied), kind: .copy)
+                } else { messages[destination] = PickerWords.text(.requestFailed) }
+            } else {
+                bibliographies[destination] = Bibliography(text: text, html: html, rtf: rtf)
+            }
+        case let .open(uri):
+            if let url = URL(string: uri), NSWorkspace.shared.open(url) {}
+            else { messages[destination] = PickerWords.text(.requestFailed) }
+        case let .library(message, path):
+            let file = URL(fileURLWithPath: path)
+            libraryFile = file
+            referenceSearch = nil
+            useLibrary(file)
+            if addingReference { referenceTarget = file.lastPathComponent }
+            receipt = nil
+            messages[destination] = message
+        }
+        if case .checkLibrary = work, case let .report(report) = result {
+            end(section: destination, reviewing: report)
+            return
+        }
+        end(section: destination)
+        if checkOnlineAfterChoosing, case let .document(next) = result {
+            run(.checkDocument(path: next.path), in: destination)
+        } else if let pending = pendingBibliography.take(), !busy, !pending.items.isEmpty {
+            run(.reviewBibliography(items: pending.items, style: style?.id), in: pending.section)
+        }
+    }
+
+    private func write(_ text: String, html: String?, rtf: String?, token: UInt32) -> Bool {
+        withUtf8(text) { text in withUtf8(html) { html in withUtf8(rtf) { rtf in
+            ibis_native_write(token, text, html, rtf, false, false) != 0
+        } } }
+    }
+
+    private func end(section destination: HomeSection, reviewing report: HomeReport? = nil) {
+        busy = false
+        job = nil
+        task = nil
+        if let report, let fixes = report.fixes, !fixes.isEmpty, let path = report.fixesFile {
+            preview(in: destination) {
+                .fix(apply: $0, capitals: nil, documents: nil, journals: nil, keys: nil, path: path, set: fixes, sort: nil)
+            }
+        } else if let pendingDocument {
+            self.pendingDocument = nil
+            open(pendingDocument.url, checkOnline: pendingDocument.checkOnline)
+        } else if let pendingCitedScope {
+            self.pendingCitedScope = nil
+            showCited(sinceOpening: pendingCitedScope)
+        } else if section != destination {
+            refresh()
+        }
+    }
+
+    private func save(name: String, ext: String?, in section: HomeSection? = nil, work: @escaping (String) -> HomeWork) {
+        chooseSaveDestination(name: name, ext: ext) { [weak self] url in self?.run(work(url.path), in: section) }
+    }
+
+    private func chooseSaveDestination(name: String, ext: String?, save: @escaping (URL) -> Void) {
+        guard let window, !busy else { return }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = ext.map { name + "." + $0 } ?? name
+        if let ext { panel.allowedContentTypes = [UTType(filenameExtension: ext) ?? .data] }
+        panel.beginSheetModal(for: window.attachedSheet ?? window) { result in
+            if result == .OK, let url = panel.url { save(url) }
+        }
+    }
+
+    private func clearShareReport() {
+        reports[.share] = nil
+        messages[.share] = nil
+    }
+
+    private func stem(_ name: String) -> String { (name as NSString).deletingPathExtension }
+
+    // MARK: Recent documents
+
+    private func setDocument(_ document: HomeDocument) {
+        self.document = document
+        reports[.thisDocument] = nil
+        bibliographies[.thisDocument] = nil
+        remember(URL(fileURLWithPath: document.path))
+        clearShareReport()
+    }
+
+    /// The system's recent documents that the window can open.
+    private static func recents() -> [URL] {
+        NSDocumentController.shared.recentDocumentURLs.filter(\.isFileURL)
+    }
+
+    private func remember(_ url: URL) {
+        // Review captures open invented documents; keep them out of the person's recents.
+        if ReviewState.requested == nil { noteRecentDocument(url) }
+        recentDocuments = [url] + Self.recents().filter { $0.standardizedFileURL != url.standardizedFileURL }
+    }
+
+    private func ext(_ format: HomeExportFormat) -> String {
+        switch format {
+        case .bibtex: "bib"
+        case .ris: "ris"
+        case .cslJson: "json"
+        case .csv: "csv"
+        case .citationCff: "cff"
+        case .readingListHtml: "html"
+        case .readingListMarkdown: "md"
+        case .readingListText: "txt"
+        }
+    }
+
+    private func problem(_ error: Error) -> String {
+        (error as? LocalizedError)?.errorDescription ?? PickerWords.text(.requestFailed)
+    }
+}
+
+extension BibRequest {
+    /// The `.bib` file the request reads or changes.
+    var path: String {
+        switch self {
+        case let .check(path), let .undo(path, _): path
+        case let .fix(_, _, _, _, _, path, _, _): path
+        case let .replace(_, _, _, path, _): path
+        case let .merge(_, _, path): path
+        case let .extract(_, _, path, _): path
+        }
+    }
+}

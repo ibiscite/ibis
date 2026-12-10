@@ -1,0 +1,2934 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EngineContract",
+  "type": "object",
+  "properties": {
+    "case": {
+      "$ref": "#/$defs/GoldenCase"
+    },
+    "exit_code": {
+      "$ref": "#/$defs/ExitCode"
+    },
+    "source_adapter": {
+      "description": "The source adapter protocol: what Ibis sends and what it accepts.",
+      "type": "array",
+      "maxItems": 2,
+      "minItems": 2,
+      "prefixItems": [
+        {
+          "$ref": "#/$defs/AdapterRequest"
+        },
+        {
+          "$ref": "#/$defs/AdapterResponse"
+        }
+      ]
+    }
+  },
+  "required": [
+    "case",
+    "exit_code",
+    "source_adapter"
+  ],
+  "$defs": {
+    "AdapterMethod": {
+      "oneOf": [
+        {
+          "description": "Read the whole library once.",
+          "type": "string",
+          "const": "read"
+        }
+      ]
+    },
+    "AdapterRead": {
+      "description": "One whole-library read.",
+      "type": "object",
+      "properties": {
+        "keys": {
+          "description": "Whether `citation-key` holds the manager's own citation keys. When\nfalse, Ibis drops any `citation-key`, and key outputs refuse with\n`missing-key`.",
+          "type": "boolean",
+          "default": false
+        },
+        "records": {
+          "description": "CSL-JSON 1.0.2 records. Each `id` is the manager's own record id,\nunique and stable within `scope`. Ibis validates every field, drops\n`file` and private links, and skips records it cannot use, as it\ndoes for records sent to `cite --records`.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "revision": {
+          "description": "Changes whenever any record changes, and only then; at most 256\ncharacters. `ibis sources check` holds the adapter to it; Ibis's own\n`revision` is still computed from what it reads.",
+          "type": "string"
+        },
+        "scope": {
+          "description": "Names the library whose record ids these are, at most 256\ncharacters. It must change whenever the adapter cannot show that an\nid still names the same record as before, for example when the\nlibrary was replaced by a copy; Ibis then forgets every earlier\nhandle. It is never shown.",
+          "type": "string"
+        },
+        "skipped": {
+          "description": "Records the adapter left out, so the person hears why.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AdapterSkip"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "scope",
+        "revision",
+        "records"
+      ]
+    },
+    "AdapterRefusal": {
+      "description": "Why the adapter did not read: fixed reasons, never the manager's text.",
+      "oneOf": [
+        {
+          "description": "The manager must be open to be read, and it is not.",
+          "type": "string",
+          "const": "manager-closed"
+        },
+        {
+          "description": "Several libraries could be meant, or none was named; name one.",
+          "type": "string",
+          "const": "library-needed"
+        },
+        {
+          "description": "No library by that name is open or exists.",
+          "type": "string",
+          "const": "library-not-found"
+        },
+        {
+          "description": "The operating system did not let the adapter ask the manager.",
+          "type": "string",
+          "const": "permission-denied"
+        },
+        {
+          "description": "The library could not be read.",
+          "type": "string",
+          "const": "unreadable"
+        },
+        {
+          "description": "This adapter does not run on this system.",
+          "type": "string",
+          "const": "unsupported"
+        }
+      ]
+    },
+    "AdapterRequest": {
+      "description": "What Ibis asks.",
+      "type": "object",
+      "properties": {
+        "ibis": {
+          "description": "The protocol version, [`ADAPTER_PROTOCOL`].",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "library": {
+          "description": "Which library, in the adapter's own terms, exactly as the person\nnamed it. Omitted, the adapter reads its only library or refuses\nwith `library-needed`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "method": {
+          "$ref": "#/$defs/AdapterMethod"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ibis",
+        "method"
+      ]
+    },
+    "AdapterResponse": {
+      "description": "The adapter's one answer: exactly one of `read` and `refused`.",
+      "type": "object",
+      "properties": {
+        "ibis": {
+          "description": "The protocol version, [`ADAPTER_PROTOCOL`].",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "read": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AdapterRead"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "refused": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AdapterRefusal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ibis"
+      ]
+    },
+    "AdapterSkip": {
+      "description": "One record the adapter left out.",
+      "type": "object",
+      "properties": {
+        "cause": {
+          "$ref": "#/$defs/AdapterSkipCause"
+        },
+        "entry": {
+          "description": "Its title, shown only in the person's library diagnostics.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "field": {
+          "description": "The manager's name for the field at fault.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "cause"
+      ]
+    },
+    "AdapterSkipCause": {
+      "oneOf": [
+        {
+          "description": "A reference type the adapter does not map yet.",
+          "type": "string",
+          "const": "unsupported-type"
+        },
+        {
+          "description": "A field every record needs, such as its title, is empty.",
+          "type": "string",
+          "const": "missing-field"
+        },
+        {
+          "description": "Values that disagree.",
+          "type": "string",
+          "const": "conflicting"
+        },
+        {
+          "description": "The record could not be read.",
+          "type": "string",
+          "const": "unreadable"
+        }
+      ]
+    },
+    "Annotation": {
+      "type": "object",
+      "properties": {
+        "comment": {
+          "type": "string"
+        },
+        "id": {
+          "$ref": "#/$defs/ItemRef"
+        },
+        "page_index": {
+          "description": "Zero-based physical index, distinct from the printed page label.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "page_label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parent": {
+          "description": "The attachment, not an invented bibliographic parent.",
+          "$ref": "#/$defs/ItemRef"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "parent",
+        "text",
+        "comment"
+      ]
+    },
+    "AppId": {
+      "description": "An app as the platform names it: a bundle ID on macOS, an executable name\non Windows, a site name on the web. Never a window title, document name or\nweb address.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "system": {
+          "$ref": "#/$defs/AppSystem"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "system",
+        "id"
+      ]
+    },
+    "AppSystem": {
+      "description": "Where an app ID belongs: the operating system it runs on, or the web for\na website inside a browser, whose ID is only its site name (see [`site`]).",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        },
+        {
+          "description": "A website, such as `overleaf.com`: never a path, query or full address.\nIt only chooses a format; pasting is always decided for the browser.",
+          "type": "string",
+          "const": "web"
+        }
+      ]
+    },
+    "Attachment": {
+      "type": "object",
+      "properties": {
+        "availability": {
+          "$ref": "#/$defs/Availability"
+        },
+        "content_hash": {
+          "description": "Identifies the file contents without exposing a path or attachment URL.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fingerprint"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/ItemRef"
+        },
+        "media_type": {
+          "type": "string"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ItemRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "media_type",
+        "availability"
+      ]
+    },
+    "Availability": {
+      "type": "string",
+      "enum": [
+        "on-disk",
+        "cloud-placeholder",
+        "not-downloaded",
+        "online",
+        "broken-link",
+        "unreadable",
+        "unknown"
+      ]
+    },
+    "CitationError": {
+      "description": "Fixed diagnostics never contain source data, paths or request text.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "empty-selection",
+            "too-many-items",
+            "too-many-keys",
+            "too-many-records",
+            "too-many-record-items",
+            "invalid-too-many-items",
+            "invalid-locator",
+            "invalid-rich-text",
+            "output-too-large",
+            "unsupported-form",
+            "missing-item",
+            "changed-item",
+            "missing-key",
+            "missing-details",
+            "missing-doi",
+            "ambiguous-key",
+            "conflicting-key",
+            "invalid-key",
+            "unsupported-output",
+            "unsupported-timestamp",
+            "invalid-locale",
+            "cancelled",
+            "formatter-unavailable",
+            "annotation-mismatch",
+            "not-citable",
+            "not-from-zotero"
+          ]
+        }
+      ]
+    },
+    "CitationForm": {
+      "type": "string",
+      "enum": [
+        "normal",
+        "narrative",
+        "author-only",
+        "year-only",
+        "full",
+        "bibliography-only"
+      ]
+    },
+    "CitationItem": {
+      "type": "object",
+      "properties": {
+        "annotation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ItemRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "expected_annotation_cite": {
+          "description": "Captures the annotation page/parent intent separately from its cited work.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fingerprint"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "expected_cite": {
+          "description": "A picked item carries its original cite fingerprint for atomic copy-time validation.\nDirect requests may omit it when they intentionally use the current snapshot.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fingerprint"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "form": {
+          "description": "Overrides the request form, allowing mixed forms in one citation.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CitationForm"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "item": {
+          "$ref": "#/$defs/ItemRef"
+        },
+        "locator": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Locator"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "prefix": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/TextRun"
+          }
+        },
+        "suffix": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/TextRun"
+          }
+        },
+        "suppress_author": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "item"
+      ]
+    },
+    "CitationKey": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/CitationKeySource"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "value",
+        "source"
+      ]
+    },
+    "CitationKeySource": {
+      "type": "string",
+      "enum": [
+        "bibtex",
+        "csl-json-citation-key",
+        "zotero",
+        "extra",
+        "better-bibtex"
+      ]
+    },
+    "CitationProjectCheck": {
+      "type": "object",
+      "properties": {
+        "bibliography": {
+          "description": "The checked bibliography's content, without its location or text.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fingerprint"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "checked_at_ms": {
+          "description": "Present only for a complete successful read made by this citation call.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "revision"
+      ]
+    },
+    "CitationReceipt": {
+      "description": "Immutable citation evidence. Historical source material is not stored here.",
+      "type": "object",
+      "properties": {
+        "content_hash": {
+          "$ref": "#/$defs/Fingerprint"
+        },
+        "formatting": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FormattingProvenance"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ibis_version": {
+          "type": "string"
+        },
+        "language": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "meaning_version": {
+          "description": "Citation meaning changes independently of package and wire versions.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "project": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CitationProjectCheck"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "request": {
+          "description": "Resolved output and ordered records, with their actual cite fingerprints.",
+          "$ref": "#/$defs/CitationRequest"
+        },
+        "sample": {
+          "description": "The visible sample marker is part of the attested content.",
+          "type": "boolean"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CitationSourceCheck"
+          }
+        }
+      },
+      "required": [
+        "request",
+        "sources",
+        "content_hash",
+        "ibis_version",
+        "meaning_version"
+      ]
+    },
+    "CitationRequest": {
+      "type": "object",
+      "properties": {
+        "form": {
+          "$ref": "#/$defs/CitationForm",
+          "default": "normal"
+        },
+        "input_language": {
+          "description": "None uses en-US, never the process or operating-system locale.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "items": {
+          "description": "Input order and duplicate references are meaningful and must be preserved.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CitationItem"
+          }
+        },
+        "keep_order": {
+          "type": "boolean",
+          "default": false
+        },
+        "output": {
+          "$ref": "#/$defs/OutputSpec"
+        },
+        "output_locale": {
+          "description": "None uses the style default. Engines validate locale strings as data.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "strict": {
+          "description": "Refuse a citation with losses, refusals or unhealthy sources.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "output"
+      ]
+    },
+    "CitationResult": {
+      "description": "Results, unlike requests, accept fields they do not know, so a client keeps\nworking when a newer engine adds one (decision 0028).",
+      "type": "object",
+      "properties": {
+        "content_hash": {
+          "description": "Digest of the exact clipboard representations, including their presence.",
+          "$ref": "#/$defs/Fingerprint"
+        },
+        "destination": {
+          "description": "The app this citation was made for, when a caller named one.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Destination"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "display": {
+          "$ref": "#/$defs/DisplayTree"
+        },
+        "html": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "language": {
+          "description": "The language a formatted citation is written in, whatever the interface\nuses. Key syntaxes have none: the destination's processor decides.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "losses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Loss"
+          }
+        },
+        "notices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Notice"
+          }
+        },
+        "outcomes": {
+          "description": "Exactly one outcome per request item, addressed by its zero-based index.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ItemOutcome"
+          }
+        },
+        "receipt": {
+          "description": "Evidence of the records and options actually used, not an archive.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CitationReceipt"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rtf": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CitationWarning"
+          }
+        }
+      },
+      "required": [
+        "text",
+        "display",
+        "outcomes",
+        "losses",
+        "notices",
+        "content_hash"
+      ]
+    },
+    "CitationSourceCheck": {
+      "type": "object",
+      "properties": {
+        "last_successful_read_ms": {
+          "description": "Absent for caller-supplied snapshots, which do not establish a source read.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "library": {
+          "$ref": "#/$defs/LibraryId"
+        },
+        "refresh_error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ErrorCode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "warnings": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "library",
+        "warnings"
+      ]
+    },
+    "CitationSurface": {
+      "description": "Wording context only; operations choose their recovery before presentation.",
+      "type": "string",
+      "enum": [
+        "bibliography"
+      ]
+    },
+    "CitationWarning": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/CitationWarningCode"
+        },
+        "item": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "item",
+        "code"
+      ]
+    },
+    "CitationWarningCode": {
+      "description": "Fixed codes only; source diagnostics never include field text or locations.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "source-field",
+            "sentence-case-expected"
+          ]
+        }
+      ]
+    },
+    "Collection": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ItemRef"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ItemRef"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ItemRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "items"
+      ]
+    },
+    "CopyReason": {
+      "description": "Why a citation was copied instead of pasted.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "paste-off",
+            "unsupported-system",
+            "no-target",
+            "copy-only",
+            "target-changed",
+            "clipboard-changed",
+            "paste-expired",
+            "secure-field",
+            "elevated-app",
+            "terminal",
+            "remote-desktop",
+            "virtual-machine",
+            "nonstandard-shortcut",
+            "no-permission"
+          ]
+        },
+        {
+          "description": "System-wide secure typing is enabled, possibly by another app.",
+          "type": "string",
+          "const": "secure-input"
+        },
+        {
+          "description": "The final paste check was unavailable or could not finish in time.",
+          "type": "string",
+          "const": "paste-unavailable"
+        },
+        {
+          "description": "macOS Accessibility trust is required for the identity-only focus proof.",
+          "type": "string",
+          "const": "accessibility-required"
+        },
+        {
+          "description": "A paste would replace selected text the search never showed.",
+          "type": "string",
+          "const": "selection-not-shown"
+        },
+        {
+          "description": "A changed citation replaces only the old citation, selected.",
+          "type": "string",
+          "const": "citation-not-selected"
+        },
+        {
+          "description": "A durable claim could already have sent paste for this Return.",
+          "type": "string",
+          "const": "prior-paste"
+        }
+      ]
+    },
+    "Decision": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "paste"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "copy"
+            },
+            "reason": {
+              "$ref": "#/$defs/CopyReason"
+            }
+          },
+          "required": [
+            "action",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "Destination": {
+      "description": "What Ibis does for a named app: the format the engine chose for it from\nthe person's settings, and whether it pastes, with pasting on and\npermitted, as they are by default.",
+      "type": "object",
+      "properties": {
+        "app": {
+          "$ref": "#/$defs/AppId"
+        },
+        "delivery": {
+          "$ref": "#/$defs/Decision"
+        },
+        "from": {
+          "description": "Which level chose `output`.",
+          "$ref": "#/$defs/FormatFrom"
+        },
+        "name": {
+          "description": "The app's name, when Ibis knows it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "output": {
+          "$ref": "#/$defs/OutputSpec"
+        },
+        "writing": {
+          "description": "The project that chose it, when one did.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WritingName"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "app",
+        "output",
+        "from",
+        "delivery"
+      ]
+    },
+    "DisplayBlock": {
+      "description": "A block covers content runs in [start, end). Blocks are in opening order;\nranges are nested or disjoint, never crossing. Equal ranges retain nesting.",
+      "type": "object",
+      "properties": {
+        "end": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "kind": {
+          "$ref": "#/$defs/DisplayBlockKind"
+        },
+        "start": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "kind",
+        "start",
+        "end"
+      ]
+    },
+    "DisplayBlockKind": {
+      "description": "Passive CSL layout, independent of HTML class names or CSS.",
+      "type": "string",
+      "enum": [
+        "entry",
+        "margin",
+        "inline",
+        "block",
+        "indent"
+      ]
+    },
+    "DisplayNode": {
+      "description": "One display group owns ordered text leaves and their block layout;\nshared punctuation has no item.",
+      "type": "object",
+      "properties": {
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DisplayBlock"
+          }
+        },
+        "content": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DisplayRun"
+          }
+        },
+        "item": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "content",
+        "blocks"
+      ]
+    },
+    "DisplayRun": {
+      "description": "Output-only passive presentation. The smaller request TextRun contract stays\nindependent of the additional styles a citation processor may produce.",
+      "type": "object",
+      "properties": {
+        "bold": {
+          "type": "boolean",
+          "default": false
+        },
+        "italic": {
+          "type": "boolean",
+          "default": false
+        },
+        "script": {
+          "$ref": "#/$defs/Script",
+          "default": "normal"
+        },
+        "small_caps": {
+          "type": "boolean"
+        },
+        "text": {
+          "type": "string"
+        },
+        "underline": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "DisplayTree": {
+      "description": "Ownership groups with bounded-depth passive blocks and styled text leaves.",
+      "type": "object",
+      "properties": {
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DisplayNode"
+          }
+        }
+      },
+      "required": [
+        "nodes"
+      ]
+    },
+    "EngineError": {
+      "type": "object",
+      "properties": {
+        "citation_error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CitationError"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "code": {
+          "$ref": "#/$defs/ErrorCode"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ErrorDetail"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "focus": {
+          "$ref": "#/$defs/FocusTarget"
+        },
+        "message": {
+          "$ref": "#/$defs/Message"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ErrorReason"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "recovery": {
+          "$ref": "#/$defs/Recovery"
+        },
+        "refusal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WriteProblem"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "strict_cause": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StrictCause"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "recovery",
+        "focus"
+      ]
+    },
+    "Envelope": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Success"
+        },
+        {
+          "$ref": "#/$defs/Failure"
+        }
+      ]
+    },
+    "EnvelopeVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "ErrorCode": {
+      "type": "string",
+      "enum": [
+        "usage",
+        "bad-input",
+        "not-found",
+        "source-unavailable",
+        "resource-limit",
+        "newer-format",
+        "internal",
+        "cancelled"
+      ]
+    },
+    "ErrorDetail": {
+      "type": "object",
+      "properties": {
+        "table": {
+          "$ref": "#/$defs/ZoteroTable"
+        }
+      },
+      "required": [
+        "table"
+      ]
+    },
+    "ErrorReason": {
+      "description": "Why a request failed, when the code alone cannot tell a caller what to change.\nFront ends choose their words from it; they never guess a reason from the code.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "online-actions-off",
+            "online-service",
+            "online-not-found",
+            "online-input",
+            "online-pdf",
+            "online-zotero",
+            "online-bib",
+            "ai-adding-disabled",
+            "addition-duplicate",
+            "addition-changed",
+            "zotero-add-authorization",
+            "pdf-indexing",
+            "import-format"
+          ]
+        },
+        {
+          "description": "Strict citation policy found losses, refusals or unhealthy evidence.",
+          "type": "string",
+          "const": "strict-citation"
+        },
+        {
+          "description": "No style has the requested id; `styles` lists them.",
+          "type": "string",
+          "const": "unknown-style"
+        },
+        {
+          "description": "No output has the requested id; `outputs` lists them.",
+          "type": "string",
+          "const": "unknown-output"
+        },
+        {
+          "description": "The requested locale is not bundled; `styles` lists the locales.",
+          "type": "string",
+          "const": "unknown-locale"
+        },
+        {
+          "description": "The key is repeated in a library, so every entry under it is skipped.",
+          "type": "string",
+          "const": "duplicate-key"
+        },
+        {
+          "description": "The entry with this key is damaged, so it is skipped; the library's\nwarnings say where and why.",
+          "type": "string",
+          "const": "damaged-entry"
+        },
+        {
+          "description": "Several references share the key.",
+          "type": "string",
+          "const": "ambiguous-key"
+        },
+        {
+          "description": "A key output needs a citation key this reference does not have.",
+          "type": "string",
+          "const": "missing-key"
+        },
+        {
+          "description": "The selected library file was moved, renamed or removed.",
+          "type": "string",
+          "const": "missing-file"
+        },
+        {
+          "description": "The library file did not finish reading in time: its disk or network\ndrive stopped delivering data, or earlier reads of it are still stuck.",
+          "type": "string",
+          "const": "file-read-timeout"
+        },
+        {
+          "description": "The library file's data is in the cloud and not on this computer;\nit must be downloaded before Ibis can read it.",
+          "type": "string",
+          "const": "online-only-file"
+        },
+        {
+          "description": "The library file changed while it was read: it is still being saved.",
+          "type": "string",
+          "const": "file-changing"
+        },
+        {
+          "description": "The operating system did not let Ibis open the library file.",
+          "type": "string",
+          "const": "file-permission"
+        },
+        {
+          "description": "The program started as the Ibis app does not exist.",
+          "type": "string",
+          "const": "app-missing"
+        },
+        {
+          "description": "The program started as the Ibis app is not Ibis.",
+          "type": "string",
+          "const": "not-ibis"
+        },
+        {
+          "description": "The Ibis app started but did not confirm the request in time.",
+          "type": "string",
+          "const": "no-answer"
+        },
+        {
+          "description": "The app's library settings did not finish loading in time.",
+          "type": "string",
+          "const": "settings-read-timeout"
+        },
+        {
+          "description": "The online service a request needs is switched off.",
+          "type": "string",
+          "const": "online-service-off"
+        },
+        {
+          "description": "Unpaywall is switched on but has no email address to send.",
+          "type": "string",
+          "const": "unpaywall-email-missing"
+        },
+        {
+          "description": "The online service could not be reached: no connection, or no answer in time.",
+          "type": "string",
+          "const": "online-offline"
+        },
+        {
+          "description": "The online service is limiting requests for now.",
+          "type": "string",
+          "const": "online-limited"
+        },
+        {
+          "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
+          "type": "string",
+          "const": "upload-sign-in"
+        },
+        {
+          "description": "No library was named, and the Ibis app here has none chosen.",
+          "type": "string",
+          "const": "no-library-chosen"
+        },
+        {
+          "description": "Zotero is running but does not let other applications read it.",
+          "type": "string",
+          "const": "zotero-sharing-off"
+        },
+        {
+          "description": "Zotero is closed and which profile to read is not settled; name one.",
+          "type": "string",
+          "const": "zotero-profile-needed"
+        },
+        {
+          "description": "A closed read is unsafe or impossible here; opening Zotero is the fix.",
+          "type": "string",
+          "const": "zotero-needs-opening"
+        },
+        {
+          "description": "No Zotero library is on this computer.",
+          "type": "string",
+          "const": "zotero-not-found"
+        },
+        {
+          "description": "A closed read needs a private copy and there is no room for it.",
+          "type": "string",
+          "const": "zotero-no-space"
+        },
+        {
+          "description": "This link needs a reference from a Zotero library.",
+          "type": "string",
+          "const": "zotero-reference-needed"
+        },
+        {
+          "description": "No PDF matched the requested Zotero attachment.",
+          "type": "string",
+          "const": "zotero-pdf-missing"
+        },
+        {
+          "description": "The reference has several PDFs. The caller must choose one.",
+          "type": "string",
+          "const": "zotero-pdf-choice-needed"
+        },
+        {
+          "description": "A CSV file's first row does not name the columns of Ibis's template.",
+          "type": "string",
+          "const": "csv-template"
+        },
+        {
+          "description": "Nothing has the key in what was read, and a library was too large to read whole.",
+          "type": "string",
+          "const": "library-cut-short"
+        },
+        {
+          "description": "The file is not a library Ibis reads: its name and contents make no\nsupported library format, or it is a folder, not text, or not reference data.",
+          "type": "string",
+          "const": "unknown-format"
+        },
+        {
+          "description": "Two records a request sends share an `id`, `1` and `\"1\"` included.",
+          "type": "string",
+          "const": "duplicate-record"
+        },
+        {
+          "description": "A record a request sends was not valid CSL-JSON, so none is cited.",
+          "type": "string",
+          "const": "rejected-record"
+        },
+        {
+          "description": "The attachment has no text Ibis can read: Zotero has not indexed it,\nit is a link, or its file is missing, damaged or one Ibis cannot read.",
+          "type": "string",
+          "const": "no-attachment-text"
+        },
+        {
+          "description": "The PDF has no searchable text.",
+          "type": "string",
+          "const": "no-pdf-text"
+        },
+        {
+          "description": "The resolved attachment file is outside its library's folder, and\nthis computer has not explicitly allowed reading it.",
+          "type": "string",
+          "const": "attachment-outside-library"
+        },
+        {
+          "description": "The attachment has no text for the pages asked for, or its pages are\nnot known; `attachments` says which.",
+          "type": "string",
+          "const": "no-such-pages"
+        },
+        {
+          "description": "The words were not found together on a PDF page.",
+          "type": "string",
+          "const": "quote-not-found"
+        },
+        {
+          "description": "Only PDFs can supply a quotation with a verified physical page.",
+          "type": "string",
+          "const": "quote-needs-pdf"
+        },
+        {
+          "description": "The words occur on more than one PDF page.",
+          "type": "string",
+          "const": "quote-multiple-pages"
+        },
+        {
+          "description": "This computer has no helper that draws PDF pages: only the Mac app has one.",
+          "type": "string",
+          "const": "page-images-unavailable"
+        },
+        {
+          "description": "Something is already where a pack of references was to be written;\nIbis never replaces it.",
+          "type": "string",
+          "const": "destination-exists"
+        },
+        {
+          "description": "A pack of references could not be written there: the place is not an\nabsolute path, its folder is missing or read-only, or the disk is full.",
+          "type": "string",
+          "const": "destination-unwritable"
+        },
+        {
+          "description": "A manuscript could not supply a complete list of resolved citation keys.",
+          "type": "string",
+          "const": "document-citations"
+        },
+        {
+          "description": "No supported citation markers with keys were found in the manuscript.",
+          "type": "string",
+          "const": "no-document-citations"
+        },
+        {
+          "description": "No built-in or explicitly configured adapter could be started.",
+          "type": "string",
+          "const": "source-not-found"
+        },
+        {
+          "description": "The reference manager must be open to be read.",
+          "type": "string",
+          "const": "source-manager-closed"
+        },
+        {
+          "description": "Several of the manager's libraries could be meant; name one.",
+          "type": "string",
+          "const": "source-library-needed"
+        },
+        {
+          "description": "None of the manager's libraries has the name given.",
+          "type": "string",
+          "const": "source-library-not-found"
+        },
+        {
+          "description": "The operating system did not let Ibis ask the reference manager.",
+          "type": "string",
+          "const": "source-permission"
+        },
+        {
+          "description": "The source adapter did not read the library: it could not, it\nstopped, it took too long or its answer was not one Ibis accepts.",
+          "type": "string",
+          "const": "source-failed"
+        }
+      ]
+    },
+    "ExitCode": {
+      "type": "integer",
+      "enum": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        70,
+        130
+      ]
+    },
+    "Failure": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/EngineError"
+        },
+        "ibis": {
+          "$ref": "#/$defs/EnvelopeVersion"
+        },
+        "ok": {
+          "$ref": "#/$defs/FailureStatus"
+        }
+      },
+      "required": [
+        "ibis",
+        "ok",
+        "error"
+      ]
+    },
+    "FailureStatus": {
+      "type": "boolean",
+      "const": false
+    },
+    "Fingerprint": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "Fingerprints": {
+      "type": "object",
+      "properties": {
+        "cite": {
+          "$ref": "#/$defs/Fingerprint"
+        },
+        "full": {
+          "$ref": "#/$defs/Fingerprint"
+        }
+      },
+      "required": [
+        "cite",
+        "full"
+      ]
+    },
+    "FocusTarget": {
+      "type": "string",
+      "enum": [
+        "format-picker",
+        "library-picker",
+        "source-file",
+        "zotero-sharing-help",
+        "search",
+        "results",
+        "locator",
+        "citation",
+        "citation-form",
+        "session-references",
+        "language",
+        "recovery-action",
+        "project-name",
+        "project-menu",
+        "settings",
+        "request"
+      ]
+    },
+    "FormatFrom": {
+      "description": "Which level chose a citation's format (decision 0042); the engine decides.",
+      "oneOf": [
+        {
+          "description": "The format an editor asked for when opening the picker.",
+          "type": "string",
+          "const": "editor"
+        },
+        {
+          "description": "The project chosen for this app (its id stays `writing`).",
+          "type": "string",
+          "const": "writing"
+        },
+        {
+          "description": "The format this app, or this website in a browser, was given when\nthe person changed it there.",
+          "type": "string",
+          "const": "app"
+        },
+        {
+          "description": "Your format for this kind of app.",
+          "type": "string",
+          "const": "yours"
+        },
+        {
+          "description": "Nothing was chosen; the format suits the kind of app. The first\npaste with it says so, once.",
+          "type": "string",
+          "const": "suggestion"
+        }
+      ]
+    },
+    "FormattingProvenance": {
+      "description": "Hashes of the shipped processor and style/locale bundle used for CSL output.",
+      "type": "object",
+      "properties": {
+        "bundle": {
+          "$ref": "#/$defs/Fingerprint"
+        },
+        "processor": {
+          "$ref": "#/$defs/Fingerprint"
+        }
+      },
+      "required": [
+        "processor",
+        "bundle"
+      ]
+    },
+    "GoldenCase": {
+      "description": "Shared fixture format, replayed by each front end as it adopts the contract.",
+      "type": "object",
+      "properties": {
+        "expected": {
+          "$ref": "#/$defs/Envelope"
+        },
+        "library": {
+          "$ref": "#/$defs/Snapshot"
+        },
+        "name": {
+          "type": "string"
+        },
+        "request": {
+          "$ref": "#/$defs/CitationRequest"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "library",
+        "request",
+        "expected"
+      ]
+    },
+    "Identifier": {
+      "description": "A recognized identifier in canonical form.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "value"
+      ]
+    },
+    "ItemOutcome": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "item": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            },
+            "outcome": {
+              "type": "string",
+              "const": "rendered"
+            }
+          },
+          "required": [
+            "outcome",
+            "item"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "error": {
+              "$ref": "#/$defs/CitationError"
+            },
+            "focus": {
+              "$ref": "#/$defs/FocusTarget"
+            },
+            "item": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            },
+            "message": {
+              "$ref": "#/$defs/Message"
+            },
+            "outcome": {
+              "type": "string",
+              "const": "refused"
+            },
+            "recovery": {
+              "$ref": "#/$defs/Recovery"
+            }
+          },
+          "required": [
+            "outcome",
+            "item",
+            "error",
+            "message",
+            "recovery",
+            "focus"
+          ]
+        }
+      ]
+    },
+    "ItemRef": {
+      "description": "Identity inside one library; citation keys are intentionally separate.\nNon-item kinds use source-namespaced keys (for example `tag:...`) so\nsource tags and collections cannot collide with native item keys.",
+      "type": "object",
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/RecordId"
+        },
+        "library": {
+          "$ref": "#/$defs/LibraryId"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "library",
+        "key"
+      ]
+    },
+    "LibraryId": {
+      "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
+    "LibraryObject": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Record"
+            },
+            "kind": {
+              "type": "string",
+              "const": "record"
+            }
+          },
+          "required": [
+            "kind",
+            "data"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Attachment"
+            },
+            "kind": {
+              "type": "string",
+              "const": "attachment"
+            }
+          },
+          "required": [
+            "kind",
+            "data"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Note"
+            },
+            "kind": {
+              "type": "string",
+              "const": "note"
+            }
+          },
+          "required": [
+            "kind",
+            "data"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Annotation"
+            },
+            "kind": {
+              "type": "string",
+              "const": "annotation"
+            }
+          },
+          "required": [
+            "kind",
+            "data"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Collection"
+            },
+            "kind": {
+              "type": "string",
+              "const": "collection"
+            }
+          },
+          "required": [
+            "kind",
+            "data"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/Tag"
+            },
+            "kind": {
+              "type": "string",
+              "const": "tag"
+            }
+          },
+          "required": [
+            "kind",
+            "data"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/SavedSearch"
+            },
+            "kind": {
+              "type": "string",
+              "const": "saved-search"
+            }
+          },
+          "required": [
+            "kind",
+            "data"
+          ]
+        }
+      ]
+    },
+    "Locator": {
+      "type": "object",
+      "properties": {
+        "term": {
+          "$ref": "#/$defs/LocatorTerm"
+        },
+        "value": {
+          "description": "Literal range or pinpointer, never interpreted as markup.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "term",
+        "value"
+      ]
+    },
+    "LocatorTerm": {
+      "description": "CSL 1.0.2 input locator vocabulary, including the disambiguating `-locator` names.\nhttps://github.com/citation-style-language/schema/blob/v1.0.2/schemas/input/csl-citation.json",
+      "type": "string",
+      "enum": [
+        "act",
+        "appendix",
+        "article-locator",
+        "book",
+        "canon",
+        "chapter",
+        "column",
+        "elocation",
+        "equation",
+        "figure",
+        "folio",
+        "issue",
+        "line",
+        "note",
+        "opus",
+        "page",
+        "paragraph",
+        "part",
+        "rule",
+        "scene",
+        "section",
+        "sub-verbo",
+        "supplement",
+        "table",
+        "timestamp",
+        "title-locator",
+        "verse",
+        "version",
+        "volume"
+      ]
+    },
+    "Loss": {
+      "type": "object",
+      "properties": {
+        "field": {
+          "$ref": "#/$defs/LossField"
+        },
+        "item": {
+          "description": "Zero-based request index; None describes a request-wide loss.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
+        },
+        "reason": {
+          "$ref": "#/$defs/LossReason"
+        }
+      },
+      "required": [
+        "field",
+        "reason"
+      ]
+    },
+    "LossField": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "locator",
+            "prefix",
+            "suffix",
+            "author-suppression",
+            "rich-text",
+            "order"
+          ]
+        }
+      ]
+    },
+    "LossReason": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "unsupported",
+            "flattened"
+          ]
+        }
+      ]
+    },
+    "Message": {
+      "type": "object",
+      "properties": {
+        "args": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "context": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CitationSurface"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "args"
+      ]
+    },
+    "NoRecoveryReason": {
+      "type": "string",
+      "enum": [
+        "cancelled",
+        "in-progress"
+      ]
+    },
+    "Note": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ItemRef"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ItemRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "text": {
+          "description": "Untrusted plain text; front ends must never inject this as HTML.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ]
+    },
+    "Notice": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "needs-document-context",
+            "reference-entry",
+            "full-first-note",
+            "year-suffix-withheld",
+            "input-language-unsupported"
+          ]
+        }
+      ]
+    },
+    "OutputSpec": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "command": {
+              "description": "A command name for syntaxes that support it; engines validate its grammar.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
+            "kind": {
+              "type": "string",
+              "const": "key"
+            },
+            "syntax": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "syntax"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "template"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "name"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "csl"
+            },
+            "style": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "style"
+          ]
+        },
+        {
+          "description": "An output by its id in the engine's `outputs` list. The engine writes it as that entry's own output.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "preset"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "name"
+          ]
+        }
+      ]
+    },
+    "Record": {
+      "type": "object",
+      "properties": {
+        "added_at": {
+          "description": "Source-added metadata; affects recents/display, never citation meaning.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "aliases": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "citation_keys": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/CitationKey"
+          }
+        },
+        "csl": {
+          "description": "Normalised CSL data; all variables may affect a chosen style.",
+          "type": "object",
+          "additionalProperties": true
+        },
+        "id": {
+          "$ref": "#/$defs/ItemRef"
+        },
+        "identifiers": {
+          "description": "Search-only identifiers (for example arXiv eprints), never invented as\nprinted CSL fields. They invalidate display/search, not citation picks.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          }
+        },
+        "warnings": {
+          "description": "Item-local conversion uncertainty, independent of CSL and source paths.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CitationWarningCode"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "csl"
+      ]
+    },
+    "RecordId": {
+      "type": "string",
+      "x-ibis-opaque": "RecordId"
+    },
+    "Recovery": {
+      "description": "Exactly one next action; absence must have an explicit, machine-readable reason.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "choose-output"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "choose-style"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "choose-form"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "locate-file"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "choose-library"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "open-zotero-sharing-help"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "open-zotero"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "retry"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "choose-project"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "rename-project"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "remove-project"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "reopen-project-menu"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "finish-editor-request"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "review-settings"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "edit-citation"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "edit-locator"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "edit-input"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "search-references"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "select-references"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "reduce-selection"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "remove-references"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "close"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "choose-locale"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "review-library"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "free-disk-space"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "upgrade-ibis"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "choose-backup"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "download-file"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "choose-shortcut"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "open-ibis"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "restart-session"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "list-proposals"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "propose-again"
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "none"
+            },
+            "reason": {
+              "$ref": "#/$defs/NoRecoveryReason"
+            }
+          },
+          "required": [
+            "action",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "SavedSearch": {
+      "type": "object",
+      "properties": {
+        "conditions": {
+          "description": "Source conditions are data only; this contract never executes them.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SearchCondition"
+          }
+        },
+        "id": {
+          "$ref": "#/$defs/ItemRef"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "conditions"
+      ]
+    },
+    "Script": {
+      "type": "string",
+      "enum": [
+        "normal",
+        "subscript",
+        "superscript"
+      ]
+    },
+    "SearchCondition": {
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "operator": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "operator",
+        "value"
+      ]
+    },
+    "Snapshot": {
+      "description": "No mutable object access is exposed. Refresh constructs a new value while\nexisting picker sessions retain their original value.",
+      "type": "object",
+      "properties": {
+        "fingerprints": {
+          "$ref": "#/$defs/Fingerprints"
+        },
+        "objects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SnapshotObject"
+          }
+        }
+      },
+      "required": [
+        "objects",
+        "fingerprints"
+      ]
+    },
+    "SnapshotObject": {
+      "type": "object",
+      "properties": {
+        "fingerprints": {
+          "$ref": "#/$defs/Fingerprints"
+        },
+        "object": {
+          "$ref": "#/$defs/LibraryObject"
+        }
+      },
+      "required": [
+        "object",
+        "fingerprints"
+      ]
+    },
+    "StrictCause": {
+      "description": "The fact that prevents a strict citation, retained for every client.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "loss"
+            },
+            "loss": {
+              "$ref": "#/$defs/Loss"
+            }
+          },
+          "required": [
+            "kind",
+            "loss"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "error": {
+              "$ref": "#/$defs/CitationError"
+            },
+            "kind": {
+              "type": "string",
+              "const": "refused"
+            }
+          },
+          "required": [
+            "kind",
+            "error"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "code": {
+              "$ref": "#/$defs/ErrorCode"
+            },
+            "kind": {
+              "type": "string",
+              "const": "source"
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ErrorReason"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "code"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "source-warning"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "Success": {
+      "type": "object",
+      "properties": {
+        "data": {
+          "$ref": "#/$defs/CitationResult"
+        },
+        "ibis": {
+          "$ref": "#/$defs/EnvelopeVersion"
+        },
+        "ok": {
+          "$ref": "#/$defs/SuccessStatus"
+        }
+      },
+      "required": [
+        "ibis",
+        "ok",
+        "data"
+      ]
+    },
+    "SuccessStatus": {
+      "type": "boolean",
+      "const": true
+    },
+    "Tag": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ItemRef"
+        },
+        "items": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ItemRef"
+          }
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "TextRun": {
+      "description": "Fixed-depth rich text: styling is data, never arbitrary HTML or executable markup.",
+      "type": "object",
+      "properties": {
+        "bold": {
+          "type": "boolean",
+          "default": false
+        },
+        "italic": {
+          "type": "boolean",
+          "default": false
+        },
+        "script": {
+          "$ref": "#/$defs/Script",
+          "default": "normal"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "text"
+      ]
+    },
+    "WriteProblem": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "unknown-proposal",
+            "proposal-unreadable",
+            "store-unreadable",
+            "not-saved",
+            "too-many",
+            "too-large",
+            "decided",
+            "invalid",
+            "no-target",
+            "unknown-library",
+            "unknown-reference",
+            "library-kind",
+            "already-in-library",
+            "not-open",
+            "changed",
+            "folder-changed",
+            "key-taken",
+            "no-free-key",
+            "damaged",
+            "repeated",
+            "unreadable",
+            "backup-failed",
+            "not-written",
+            "cancelled",
+            "adding-disabled",
+            "zotero-authorization",
+            "zotero-write"
+          ]
+        },
+        {
+          "description": "An identifier alone, which could not be looked up because Online actions are off.",
+          "type": "string",
+          "const": "lookup-off"
+        },
+        {
+          "description": "An identifier alone, which no catalogue record matched.",
+          "type": "string",
+          "const": "lookup-not-found"
+        },
+        {
+          "description": "An identifier alone, which the catalogue could not be asked about now.",
+          "type": "string",
+          "const": "lookup-unavailable"
+        },
+        {
+          "description": "The Zotero group lets this account read but not add.",
+          "type": "string",
+          "const": "zotero-read-only"
+        },
+        {
+          "description": "Two `.bib` files define one `@string` differently, so they cannot be merged.",
+          "type": "string",
+          "const": "string-conflict"
+        },
+        {
+          "description": "Better BibTeX rewrites this `.bib` from Zotero, so an added entry would be lost.",
+          "type": "string",
+          "const": "kept-by-better-bibtex"
+        }
+      ]
+    },
+    "WritingName": {
+      "description": "The writing that chose a format.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "ZoteroTable": {
+      "description": "A fixed database identifier, never a name supplied by an untrusted source.",
+      "type": "string",
+      "enum": [
+        "version",
+        "libraries",
+        "groups",
+        "items",
+        "itemTypesCombined",
+        "fieldsCombined",
+        "itemData",
+        "itemDataValues",
+        "creators",
+        "creatorTypes",
+        "itemCreators",
+        "deletedItems",
+        "itemNotes",
+        "itemAttachments",
+        "tags",
+        "itemTags",
+        "collections",
+        "collectionItems",
+        "deletedCollections"
+      ]
+    }
+  }
+}

@@ -1,0 +1,92 @@
+//! Where the app keeps its settings, for every part that reads them: the
+//! engine, the command line and the shells before the engine starts.
+use std::{
+    fs,
+    io::{self, Read},
+    path::{Path, PathBuf},
+};
+
+/// The most a settings file, or any small file Ibis reads beside it, may hold.
+pub const MAX_SETTINGS_BYTES: u64 = 1024 * 1024;
+
+/// The app's settings folder under the config directory, one name per system.
+/// Every channel of the app (Nightly and the numbered releases) shares it. The
+/// pickers write it and the command line's `--app-libraries` reads it, so both
+/// always name the same file.
+pub const PROFILE: &str = if cfg!(target_os = "macos") {
+    "com.ibiscite.ibis.native"
+} else {
+    "com.ibiscite.ibis.nightly"
+};
+
+/// The settings root for the current platform, with an explicit override.
+pub fn config_dir() -> Option<PathBuf> {
+    let var = |name: &str| {
+        std::env::var_os(name)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    };
+    if let Some(config) = var("IBIS_CONFIG_DIR").filter(|path| path.is_absolute()) {
+        Some(config)
+    } else if cfg!(target_os = "macos") {
+        var("HOME").map(|home| home.join("Library/Application Support"))
+    } else if cfg!(windows) {
+        var("APPDATA")
+    } else {
+        var("XDG_CONFIG_HOME")
+            .filter(|path| path.is_absolute())
+            .or_else(|| var("HOME").map(|home| home.join(".config")))
+    }
+}
+
+/// The app's settings file.
+pub fn settings_file() -> Option<PathBuf> {
+    config_dir().map(|config| config.join(PROFILE).join("settings.json"))
+}
+
+/// Fails unless `path` is a regular file.
+pub fn require_regular(path: &Path) -> io::Result<()> {
+    if !fs::metadata(path)?.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "settings path is not a regular file",
+        ));
+    }
+    Ok(())
+}
+
+/// A regular file of at most [`MAX_SETTINGS_BYTES`]. A FIFO or device at the
+/// path is refused without blocking, so a shell that reads its settings before
+/// its window opens cannot hang.
+pub fn read_regular_bytes(path: &Path) -> io::Result<Vec<u8>> {
+    require_regular(path)?;
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(nix::fcntl::OFlag::O_NONBLOCK.bits());
+    }
+    let file = options.open(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "settings path is not a regular file",
+        ));
+    }
+    if metadata.len() > MAX_SETTINGS_BYTES {
+        return Err(settings_too_large());
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_SETTINGS_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_SETTINGS_BYTES {
+        return Err(settings_too_large());
+    }
+    Ok(bytes)
+}
+
+/// The error for a settings file over [`MAX_SETTINGS_BYTES`].
+pub fn settings_too_large() -> io::Error {
+    io::Error::new(io::ErrorKind::FileTooLarge, "settings file exceeds 1 MiB")
+}

@@ -1,0 +1,2166 @@
+//! Ranked search over a prepared library snapshot. Literal metadata, spelling,
+//! notes and abstracts, and attachment text are searched in that order.
+//! Normalization, query interpretation and ranking are shared by every client.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
+
+use memchr::memmem::Finder;
+use serde::Serialize;
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
+
+use crate::identifier::{self, Identifier};
+use crate::model::{Name, is_cjk_char};
+
+mod content;
+mod pasted;
+pub mod query;
+mod readings;
+mod snapshot;
+pub use content::{SearchContent, TextAccess};
+pub use query::without_filters;
+use query::{ParsedQuery, Sort, TextTerm, Years};
+use snapshot::Entry;
+pub use snapshot::{PastedList, RecordHit, SearchScope, SnapshotIndex};
+
+/// Which part of a record matched a query term.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum MatchField {
+    Citekey,
+    Title,
+    Author,
+    Year,
+    Doi,
+    Keyword,
+    Container,
+    Identifier,
+    Publisher,
+    Collection,
+    ItemType,
+    Note,
+    Abstract,
+    Attachment,
+}
+
+type Fields = u16;
+const METADATA: usize = MatchField::Note as usize;
+const INDEXED: usize = MatchField::Attachment as usize;
+
+impl MatchField {
+    const ALL: [Self; INDEXED + 1] = [
+        Self::Citekey,
+        Self::Title,
+        Self::Author,
+        Self::Year,
+        Self::Doi,
+        Self::Keyword,
+        Self::Container,
+        Self::Identifier,
+        Self::Publisher,
+        Self::Collection,
+        Self::ItemType,
+        Self::Note,
+        Self::Abstract,
+        Self::Attachment,
+    ];
+
+    fn weight(self) -> u32 {
+        match self {
+            Self::Citekey => 11,
+            Self::Title => 12,
+            Self::Author => 10,
+            Self::Year => 13,
+            Self::Doi | Self::Identifier => 9,
+            Self::Keyword | Self::Collection | Self::ItemType => 6,
+            Self::Container => 5,
+            Self::Publisher => 4,
+            Self::Note => 2,
+            Self::Abstract | Self::Attachment => 1,
+        }
+    }
+
+    const fn bit(self) -> Fields {
+        1 << self as u8
+    }
+}
+
+/// How well a term matched, multiplied by the field's weight.
+const WHOLE_WORD: u32 = 4;
+const WORD_START: u32 = 3;
+const INSIDE_WORD: u32 = 2;
+
+/// Fields a plain term may match, and those a typo may match (titles, people
+/// and journals): keys, identifiers, years and tags are too exact to guess
+/// at, abstracts too long.
+const ANY_FIELD: Fields = Fields::MAX;
+/// Longer words and queries are pasted, not typed, and get no typo allowance.
+const MAX_TYPO_TERM: usize = 32;
+const MAX_TYPO_QUERY_TERMS: usize = 8;
+const TYPO_FIELDS: Fields = MatchField::Title.bit()
+    | MatchField::Author.bit()
+    | MatchField::Container.bit()
+    | MatchField::Publisher.bit()
+    | MatchField::Collection.bit();
+
+/// One search result.
+struct Hit<'a> {
+    pub reference: &'a Entry,
+    pub score: u32,
+    /// Fields that matched, strongest first, so the UI can say why.
+    pub matched: Vec<MatchField>,
+    /// Some term matched only with one typo, so the UI can say "close match".
+    pub typo: bool,
+    /// Some terms did not match at all: one of the closest matches, given
+    /// only when nothing matches every term.
+    pub partial: bool,
+}
+
+fn lower(c: char) -> impl Iterator<Item = char> {
+    c.to_lowercase().map(|c| if c == 'ς' { 'σ' } else { c })
+}
+/// Store normalized text in contiguous buffers so a term can scan all
+/// metadata in one pass. The larger notes and abstracts are scanned only
+/// when higher-ranked fields leave room in the results.
+#[derive(Default)]
+struct Texts {
+    meta: String,
+    secondary: String,
+    records: Vec<Bounds>,
+}
+
+#[derive(Clone, Copy)]
+struct Bounds {
+    ends: [u32; INDEXED],
+    title_end: u32,
+    surnames_end: u32,
+}
+
+impl Texts {
+    fn push(&mut self, mut fields: [String; INDEXED], surnames_len: usize, extras: &[(MatchField, &str)]) {
+        let title_len = fields[MatchField::Title as usize].len();
+        for &(field, extra) in extras {
+            let field = &mut fields[field as usize];
+            for extra in [normalize(extra), spelling_aliases(extra)] {
+                if !extra.is_empty()
+                    && !field.match_indices(&extra).any(|(at, _)| {
+                        (at == 0 || field.as_bytes()[at - 1] == b' ')
+                            && field
+                                .as_bytes()
+                                .get(at + extra.len())
+                                .is_none_or(|&after| after == b' ')
+                    })
+                {
+                    push_apart(field, &extra);
+                }
+            }
+        }
+        self.push_prepared(fields.each_ref().map(String::as_str), title_len, surnames_len);
+    }
+
+    fn copy_record(&mut self, previous: &Self, n: usize) {
+        self.push_prepared(
+            std::array::from_fn(|field| previous.field(n, field)),
+            previous.title_proper(n).len(),
+            previous.records[n].surnames_end as usize - previous.span(n, MatchField::Author as usize).0,
+        );
+    }
+
+    fn push_prepared(&mut self, fields: [&str; INDEXED], title_len: usize, surnames_len: usize) {
+        let mut ends = [0; INDEXED];
+        for (field, text) in fields.into_iter().enumerate() {
+            let buffer = if field < METADATA {
+                &mut self.meta
+            } else {
+                &mut self.secondary
+            };
+            // The separating space makes both word edges checkable in the scan.
+            if u32::try_from(buffer.len() + text.len() + 1).is_ok() {
+                buffer.push(' ');
+                buffer.push_str(text);
+            }
+            ends[field] = buffer.len() as u32;
+        }
+        let end_of = |field: MatchField, len: usize| {
+            let i = field as usize;
+            (ends[i - 1] as usize + 1 + len).min(ends[i] as usize) as u32
+        };
+        self.records.push(Bounds {
+            ends,
+            title_end: end_of(MatchField::Title, title_len),
+            surnames_end: end_of(MatchField::Author, surnames_len),
+        });
+    }
+
+    fn shrink(mut self) -> Self {
+        self.meta.shrink_to_fit();
+        self.secondary.shrink_to_fit();
+        self.records.shrink_to_fit();
+        self
+    }
+
+    fn heap_bytes(&self) -> usize {
+        self.meta.capacity() + self.secondary.capacity() + self.records.capacity() * std::mem::size_of::<Bounds>()
+    }
+
+    fn end(&self, n: usize, secondary: bool) -> usize {
+        self.records[n].ends[if secondary { INDEXED - 1 } else { METADATA - 1 }] as usize
+    }
+
+    fn start(&self, n: usize, secondary: bool) -> usize {
+        n.checked_sub(1).map_or(0, |n| self.end(n, secondary))
+    }
+
+    fn span(&self, n: usize, field: usize) -> (usize, usize) {
+        let end = self.records[n].ends[field] as usize;
+        let before = if field == 0 || field == METADATA {
+            self.start(n, field == METADATA)
+        } else {
+            self.records[n].ends[field - 1] as usize
+        };
+        ((before + 1).min(end), end)
+    }
+
+    fn field(&self, n: usize, field: usize) -> &str {
+        let (start, end) = self.span(n, field);
+        let buffer = if field < METADATA { &self.meta } else { &self.secondary };
+        &buffer[start..end]
+    }
+
+    fn title_proper(&self, n: usize) -> &str {
+        let (start, _) = self.span(n, MatchField::Title as usize);
+        &self.meta[start..self.records[n].title_end as usize]
+    }
+}
+
+/// Add `words` to `text` two spaces apart, so no phrase spans the two.
+fn push_apart(text: &mut String, words: &str) {
+    if !words.is_empty() {
+        text.push_str("  ");
+        text.push_str(words);
+    }
+}
+
+/// Every name, normalised, followed by its given-name initials when there
+/// are several ("jrr" for J. R. R. or John Ronald Reuel), so `jrr tolkien`
+/// finds it as well as `j tolkien`.
+fn name_text<'a>(names: impl Iterator<Item = &'a Name>) -> String {
+    let mut text = String::new();
+    // Other spellings go after every name, apart, so no phrase spans names.
+    let mut aliases = String::new();
+    for name in names {
+        let raw = name.display();
+        let display = normalize(&raw);
+        push_apart(&mut text, &display);
+        push_apart(&mut aliases, &spelling_aliases(&raw));
+        if let Some(reading) = readings::alias(name) {
+            push_apart(&mut aliases, &reading);
+        }
+        // "山田 太郎" is also written without the space.
+        if display.contains(' ') && display.chars().any(is_cjk_char) {
+            push_apart(&mut text, &display.replace(' ', ""));
+        }
+        let given = normalize(name.given.as_deref().unwrap_or(""));
+        let initials: String = given.split(' ').filter_map(|word| word.chars().next()).collect();
+        if !initials.is_empty() && !initials.chars().any(is_cjk_char) {
+            if initials.len() > 1 {
+                push_apart(&mut text, &initials);
+            }
+            if let Some(surname) = name
+                .family
+                .as_deref()
+                .and_then(|family| normalize(family).chars().next())
+            {
+                let mut full_initials = initials;
+                full_initials.push(surname);
+                push_apart(&mut text, &full_initials);
+            }
+        }
+    }
+    text.push_str(&aliases);
+    text
+}
+
+/// The words of `text` that are also spelt another way, spelt that way and
+/// normalised, two spaces apart: German and Nordic letters as written
+/// without them (Müller as mueller, Ångström as aangstroem) and Greek letters
+/// used as symbols by their names (β-amyloid as beta amyloid, NF-κB as nf
+/// kappab, "α and β" as alpha and beta). Accents are already folded by
+/// [`normalize`], so "muller" finds Müller without this. Greek words are left
+/// Greek, and μ before another letter is a unit (μm), not mu. Empty for most
+/// text.
+fn spelling_aliases(text: &str) -> String {
+    if text.is_ascii() {
+        return String::new();
+    }
+    let greek = |c: char| matches!(c, '\u{0370}'..='\u{03FF}' | '\u{1F00}'..='\u{1FFF}' | 'µ');
+    let chars: Vec<char> = text.nfc().collect();
+    let words: Vec<&[char]> = chars
+        .split(|c| c.is_whitespace())
+        .filter(|word| !word.is_empty())
+        .collect();
+    // Letters and digits between punctuation, so α/β is two symbols.
+    let pieces = |word: &'_ [char]| -> Vec<(usize, usize)> {
+        let mut start = 0;
+        word.split(|c| !c.is_alphanumeric())
+            .map(|piece| {
+                let span = (start, start + piece.len());
+                start = span.1 + 1;
+                span
+            })
+            .collect()
+    };
+    let greek_count = |piece: &[char]| piece.iter().filter(|&&c| greek(c)).count();
+    let only_greek = |piece: &[char]| piece.iter().all(|&c| greek(c));
+    // A piece of two or more Greek letters and nothing else makes the text
+    // Greek, so its one-letter words are Greek words too (Η γη), not symbols.
+    let greek_text = words.iter().any(|word| {
+        pieces(word)
+            .into_iter()
+            .any(|(start, end)| only_greek(&word[start..end]) && greek_count(&word[start..end]) > 1)
+    });
+    let greek_word = |c: char| matches!(c.to_lowercase().next(), Some('ο' | 'η' | 'ω'));
+    let mut aliases = String::new();
+    for word in words {
+        // A lone Greek letter is a symbol, except the one-letter Greek words
+        // (ο, η, ω) in Greek text; so is any in a piece with other letters.
+        let mut symbols = vec![false; word.len()];
+        for (start, end) in pieces(word) {
+            let piece = &word[start..end];
+            symbols[start..end]
+                .fill(!only_greek(piece) || greek_count(piece) == 1 && !(greek_text && greek_word(piece[0])));
+        }
+        let mut alias = String::new();
+        let mut changed = false;
+        for (i, &c) in word.iter().enumerate() {
+            let next = word.get(i + 1).copied();
+            let beside_greek = i > 0 && greek(word[i - 1]) || next.is_some_and(greek);
+            let unit = matches!(c, 'μ' | 'µ') && next.is_some_and(char::is_alphabetic);
+            let symbol = symbols[i] && !beside_greek && !unit;
+            let spelt = match c.to_lowercase().next().unwrap_or(c) {
+                'ä' => "ae",
+                'ö' | 'ø' => "oe",
+                'ü' => "ue",
+                'å' => "aa",
+                c if !symbol => {
+                    alias.push(c);
+                    continue;
+                }
+                'α' => "alpha",
+                'β' => "beta",
+                'γ' => "gamma",
+                'δ' => "delta",
+                'ε' | 'ϵ' => "epsilon",
+                'ζ' => "zeta",
+                'η' => "eta",
+                'θ' | 'ϑ' => "theta",
+                'ι' => "iota",
+                'κ' => "kappa",
+                'λ' => "lambda",
+                'μ' | 'µ' => "mu",
+                'ν' => "nu",
+                'ξ' => "xi",
+                'ο' => "omicron",
+                'π' => "pi",
+                'ρ' => "rho",
+                'σ' | 'ς' => "sigma",
+                'τ' => "tau",
+                'υ' => "upsilon",
+                'φ' | 'ϕ' => "phi",
+                'χ' => "chi",
+                'ψ' => "psi",
+                'ω' => "omega",
+                c => {
+                    alias.push(c);
+                    continue;
+                }
+            };
+            alias.push_str(spelt);
+            changed = true;
+        }
+        if changed {
+            push_apart(&mut aliases, &normalize(&alias));
+        }
+    }
+    aliases.trim_start().to_owned()
+}
+
+/// When the whole query is a DOI, ISBN, PubMed ID or arXiv ID that some
+/// records in scope carry, those records, newest first. `Some(None)` falls
+/// back to ordinary search; `None` means cancellation.
+type Ranked<'a> = (Vec<Hit<'a>>, usize);
+
+fn by_identifier<'r, 'i>(
+    docs: impl Iterator<Item = (&'r Entry, &'i [Identifier])>,
+    query: &str,
+    limit: usize,
+    allowed: &impl Fn(&Entry) -> bool,
+    stop: &dyn Fn() -> bool,
+) -> Option<Option<Ranked<'r>>> {
+    if stop() {
+        return None;
+    }
+    let digits = query.trim();
+    let Some(wanted) = identifier::parse_query(query).or_else(|| {
+        (digits.len() >= 5 && digits.bytes().all(|digit| digit.is_ascii_digit()))
+            .then(|| identifier::parse_lookup(digits))
+            .flatten()
+    }) else {
+        return Some(None);
+    };
+    let field = if wanted.kind == "doi" {
+        MatchField::Doi
+    } else {
+        MatchField::Identifier
+    };
+    let mut hits = Vec::new();
+    for (n, (reference, ids)) in docs.enumerate() {
+        if n % STOP_CHECK_INTERVAL == 0 && stop() {
+            return None;
+        }
+        if allowed(reference) && ids.contains(&wanted) {
+            hits.push(Hit {
+                reference,
+                score: 3000,
+                matched: vec![field],
+                typo: false,
+                partial: false,
+            });
+        }
+    }
+    if hits.is_empty() {
+        return Some(None);
+    }
+    hits.sort_by(|a, b| {
+        b.reference
+            .year()
+            .cmp(&a.reference.year())
+            .then_with(|| a.reference.identity().cmp(b.reference.identity()))
+    });
+    let total = hits.len();
+    hits.truncate(limit);
+    Some(Some((hits, total)))
+}
+
+const STOP_CHECK_INTERVAL: usize = 4096;
+const TERM_CHECK_INTERVAL: usize = 64;
+
+/// When one typo is forgiven for a term.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Typo {
+    Never,
+    /// The term must be one edit away from a whole word.
+    Word,
+    /// The last term, still being typed: one edit away from a word's start.
+    WordStart,
+}
+
+struct Term {
+    text: String,
+    chars: Vec<char>,
+    finder: Finder<'static>,
+    /// How often the term was typed; each occurrence counts.
+    count: u32,
+    /// [`MatchField::bit`]s of the fields the term may match.
+    fields: Fields,
+    /// Short Latin-script terms match only at the start of a word, so `j`
+    /// in `j smith` is an initial, not any word containing a j.
+    starts_only: bool,
+    /// A `#tag` names a whole tag word once it is typed out.
+    whole_only: bool,
+    typo: Typo,
+    /// A kana or Hangul reading, matched in author names in both directions.
+    reading: Option<Box<Term>>,
+}
+
+impl Term {
+    fn new(text: String, fields: Fields, tag: bool, whole_only: bool, typo: Typo) -> Term {
+        let chars: Vec<char> = text.chars().collect();
+        let names = fields & MatchField::Author.bit();
+        let reading = (names != 0)
+            .then(|| readings::reading(text.chars()))
+            .flatten()
+            .map(|reading| Box::new(Term::new(reading, names, false, false, Typo::Never)));
+        Term {
+            finder: Finder::new(text.as_bytes()).into_owned(),
+            // Tags are matched from their start, like short words.
+            starts_only: tag || chars.len() < 3 && !chars.iter().copied().any(is_cjk_char),
+            whole_only,
+            chars,
+            text,
+            count: 1,
+            fields,
+            typo,
+            reading,
+        }
+    }
+}
+
+struct Query {
+    terms: Vec<Term>,
+    excluded: Vec<Term>,
+    years: Vec<(Years, bool)>,
+    plain: String,
+    phrase: Option<Finder<'static>>,
+    names: bool,
+}
+
+impl Query {
+    fn compile(parsed: &ParsedQuery<'_>, access: TextAccess<'_>, stop: &dyn Fn() -> bool) -> Option<Self> {
+        let notes = if access.notes() {
+            ANY_FIELD
+        } else {
+            ANY_FIELD & !MatchField::Note.bit()
+        };
+        let mut words = Vec::new();
+        let mut excluded = Vec::new();
+        for (
+            n,
+            TextTerm {
+                text,
+                field,
+                phrase: quoted,
+                typing,
+                negated,
+            },
+        ) in parsed.words.iter().enumerate()
+        {
+            if n % TERM_CHECK_INTERVAL == 0 && stop() {
+                return None;
+            }
+            let fields = field.map_or(ANY_FIELD, MatchField::bit);
+            let text = normalize(text);
+            let mut push = |word: &str, typing| {
+                if word.is_empty() {
+                    return;
+                }
+                if *negated {
+                    let tag = *field == Some(MatchField::Keyword);
+                    excluded.push(Term::new(word.to_owned(), fields & notes, tag, tag, Typo::Never));
+                } else {
+                    words.push((word.to_owned(), fields, *quoted, typing));
+                }
+            };
+            if *quoted || *field == Some(MatchField::Keyword) {
+                push(&text, *typing);
+            } else {
+                let last = text.split(' ').count() - 1;
+                for (n, word) in text.split(' ').enumerate() {
+                    push(word, *typing && n == last);
+                }
+            }
+        }
+        // "et al." and "and" between names say nothing about a record.
+        let kept: Vec<_> = words
+            .iter()
+            .enumerate()
+            .filter(|(n, (word, fields, quoted, _))| {
+                let next = words.get(n + 1).map(|(word, ..)| word.as_str());
+                let previous = n.checked_sub(1).map(|n| words[n].0.as_str());
+                let plain = |n: usize| {
+                    words
+                        .get(n)
+                        .is_some_and(|(_, fields, quoted, _)| *fields == ANY_FIELD && !quoted)
+                };
+                let between = *n > 0 && plain(n - 1) && plain(n + 1);
+                *fields != ANY_FIELD
+                    || *quoted
+                    || !(word == "and" && between
+                        || word == "et" && next == Some("al")
+                        || word == "al" && previous == Some("et"))
+            })
+            .map(|(_, word)| word.clone())
+            .collect();
+        let names = kept.len() < words.len();
+        if !kept.is_empty() || parsed.fielded {
+            words = kept;
+        }
+        let phrase = (2..=MAX_TYPO_QUERY_TERMS)
+            .contains(&words.len())
+            .then(|| {
+                words
+                    .iter()
+                    .map(|(word, ..)| word.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .map(|words| Finder::new(words.as_bytes()).into_owned());
+        let mut terms: Vec<Term> = Vec::new();
+        let mut seen = BTreeMap::new();
+        for (n, (text, fields, quoted, typing)) in words.into_iter().enumerate() {
+            if n % TERM_CHECK_INTERVAL == 0 && stop() {
+                return None;
+            }
+            let chars: Vec<char> = text.chars().collect();
+            let tag = fields == MatchField::Keyword.bit();
+            let typo = if tag
+                || quoted
+                || !(5..=MAX_TYPO_TERM).contains(&chars.len())
+                || !chars.iter().all(|c| c.is_alphabetic() && (*c as u32) < 0x0530)
+            {
+                Typo::Never
+            } else if typing {
+                Typo::WordStart
+            } else {
+                Typo::Word
+            };
+            let whole_only = tag && !typing;
+            match seen.entry((text.clone(), fields, typo as u8, whole_only)) {
+                std::collections::btree_map::Entry::Occupied(same) => {
+                    let same: &mut Term = &mut terms[*same.get()];
+                    same.count = same.count.wrapping_add(1);
+                    continue;
+                }
+                std::collections::btree_map::Entry::Vacant(slot) => {
+                    slot.insert(terms.len());
+                }
+            }
+            terms.push(Term::new(text, fields & notes, tag, whole_only, typo));
+        }
+        // Longer terms are rarer, so records fail sooner on them.
+        terms.sort_by_key(|term| std::cmp::Reverse(term.text.len()));
+        Some(Query {
+            terms,
+            excluded,
+            years: parsed.years.clone(),
+            plain: if parsed.fielded {
+                String::new()
+            } else {
+                normalize(parsed.raw)
+            },
+            phrase,
+            names,
+        })
+    }
+
+    fn has_positive_year(&self) -> bool {
+        self.years.iter().any(|(_, negated)| !negated)
+    }
+}
+
+struct Candidate<'r> {
+    /// 3 for an exact citation key, 2 for a query equal to the key field,
+    /// 1 for an exact title, otherwise 0.
+    exact: u8,
+    pass: Pass,
+    /// How many query terms matched; all of them except in [`Pass::Closest`],
+    /// which counts only words.
+    terms: usize,
+    score: u32,
+    matched: Fields,
+    personal: u32,
+    number: usize,
+    reference: &'r Entry,
+}
+
+/// The passes that look for matches, cheapest and most certain first. A later
+/// pass runs only when the earlier ones found fewer than `limit` records, and
+/// what it adds ranks below everything they found, so a smaller limit always
+/// gives the start of a larger one (as Typesense tries typos only when needed).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Pass {
+    /// Every term as typed, in keys, titles, names, years, identifiers, tags
+    /// and journals; also every exact citation key.
+    Exact,
+    /// The same fields, with one typo in one term.
+    Typo,
+    /// The same fields, with one typo in each of two or more terms.
+    Typos,
+    /// Abstracts too, every term as typed.
+    Abstract,
+    Attachment,
+    /// Only when nothing else matched: records matching at least half the
+    /// words (terms that are not numbers) as typed, most words first, as
+    /// Meilisearch drops query words when nothing matches them all.
+    Closest,
+}
+
+/// A record's match so far: its number, score and matched field bits.
+type Partial = (usize, u32, Fields);
+
+/// Scores for one term across the snapshot, independent of scope and ranking.
+struct TermMatches {
+    text: String,
+    fields: Fields,
+    starts_only: bool,
+    whole_only: bool,
+    scores: Vec<u16>,
+    count: usize,
+}
+
+impl TermMatches {
+    fn same_fields(&self, term: &Term) -> bool {
+        self.fields == term.fields && self.starts_only == term.starts_only && self.whole_only == term.whole_only
+    }
+
+    fn read(texts: &Texts, term: &Term, previous: &[Arc<Self>], stop: &dyn Fn() -> bool) -> Option<Arc<Self>> {
+        let compatible = |hit: &&Arc<Self>| hit.same_fields(term);
+        if let Some(exact) = previous.iter().filter(compatible).find(|hit| hit.text == term.text) {
+            return Some(exact.clone());
+        }
+        // A literal extension can only occur in records that matched the
+        // shorter term. Script readings may change the beginning of a word.
+        let shorter = (!term.whole_only && term.text.is_ascii() && term.reading.is_none())
+            .then(|| {
+                previous
+                    .iter()
+                    .filter(compatible)
+                    .filter(|hit| term.text.starts_with(&hit.text) && hit.count * 8 <= texts.records.len())
+                    .max_by_key(|hit| hit.text.len())
+            })
+            .flatten();
+        let mut scores = Vec::new();
+        if let Some(shorter) = shorter {
+            scores.resize(texts.records.len(), 0);
+            for (n, &was) in shorter.scores.iter().enumerate() {
+                if n % STOP_CHECK_INTERVAL == 0 && stop() {
+                    return None;
+                }
+                if was != 0 {
+                    scores[n] = best_in(term, texts, n, false, stop)?;
+                }
+            }
+        } else {
+            scan(term, texts, false, &mut scores, stop)?;
+        }
+        let count = scores.iter().filter(|&&best| best != 0).count();
+        Some(Arc::new(Self {
+            text: term.text.clone(),
+            fields: term.fields,
+            starts_only: term.starts_only,
+            whole_only: term.whole_only,
+            count,
+            scores,
+        }))
+    }
+
+    fn rarity(&self, records: usize) -> u32 {
+        // A damped inverse document frequency. Every record counts once,
+        // even when its title or abstract repeats the same word.
+        16 + (6.0 * ((records as f64 + 1.0) / (self.count as f64 + 1.0)).ln()).min(32.0) as u32
+    }
+}
+
+#[derive(Default)]
+struct ScanCache {
+    /// Only short typed queries share scans between keystrokes.
+    previous: Vec<Arc<TermMatches>>,
+    meta: Vec<Arc<TermMatches>>,
+    scratch: Vec<u16>,
+}
+impl ScanCache {
+    fn prepare(&mut self, query: &Query, texts: &Texts, stop: &dyn Fn() -> bool) -> Option<()> {
+        if query.terms.len() <= MAX_TYPO_QUERY_TERMS {
+            for term in &query.terms {
+                self.meta.push(TermMatches::read(texts, term, &self.previous, stop)?);
+            }
+        }
+        Some(())
+    }
+
+    fn count(&self, term: usize) -> usize {
+        self.meta.get(term).map_or(usize::MAX, |matches| matches.count)
+    }
+
+    fn rarity(&self, term: usize, records: usize) -> u32 {
+        self.meta.get(term).map_or(16, |matches| matches.rarity(records))
+    }
+
+    fn scores<'a>(
+        &'a mut self,
+        query: &Query,
+        term: usize,
+        texts: &Texts,
+        secondary: bool,
+        stop: &dyn Fn() -> bool,
+    ) -> Option<&'a [u16]> {
+        if stop() {
+            return None;
+        }
+        if !secondary && let Some(matches) = self.meta.get(term) {
+            return Some(&matches.scores);
+        }
+        scan(&query.terms[term], texts, secondary, &mut self.scratch, stop)?;
+        Some(&self.scratch)
+    }
+}
+
+/// Extra evidence changes the ordering of equally strong text matches. It
+/// never makes a query safe for automatic delivery by itself.
+pub type Affinities = BTreeMap<crate::contract::ItemRef, u32>;
+
+#[derive(Clone, Copy, Default)]
+pub struct SearchOptions<'a> {
+    pub affinities: Option<&'a Affinities>,
+    pub content: Option<&'a SearchContent>,
+    pub access: TextAccess<'a>,
+}
+
+struct Ranking<'a> {
+    exact_keys: &'a [usize],
+    options: SearchOptions<'a>,
+    scans: &'a std::sync::Mutex<Vec<Arc<TermMatches>>>,
+}
+
+/// Rank `docs`, whose text is `texts`, with the passes of [`Pass`].
+#[allow(clippy::too_many_arguments)]
+fn rank<'r>(
+    docs: &'r [Entry],
+    texts: &Texts,
+    parsed: &ParsedQuery<'_>,
+    limit: usize,
+    scoped: bool,
+    ranking: Ranking<'_>,
+    allowed: &impl Fn(&Entry) -> bool,
+    stop: &dyn Fn() -> bool,
+) -> Option<Ranked<'r>> {
+    let raw = parsed.raw;
+    let query = Query::compile(parsed, ranking.options.access, stop)?;
+    if limit == 0 {
+        return Some((Vec::new(), 0));
+    }
+    let mut found = vec![false; docs.len()];
+    for term in &query.excluded {
+        let mut scores = Vec::new();
+        scan(term, texts, true, &mut scores, stop)?;
+        for (excluded, score) in found.iter_mut().zip(scores) {
+            *excluded |= score != 0;
+        }
+    }
+    let mut candidates: Vec<Candidate<'r>> = Vec::new();
+    let mut packed = ScanCache {
+        previous: ranking
+            .scans
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone(),
+        ..ScanCache::default()
+    };
+    packed.prepare(&query, texts, stop)?;
+    let build_candidate = |n: usize, pass, score: u32, matched| {
+        let reference = &docs[n];
+        let plain = !query.plain.is_empty();
+        let exact = if pass == Pass::Exact && ranking.exact_keys.binary_search(&n).is_ok() {
+            3
+        } else if plain && texts.field(n, MatchField::Citekey as usize) == query.plain {
+            2
+        } else {
+            u8::from(plain && texts.title_proper(n) == query.plain)
+        };
+        let bonus = if pass == Pass::Exact && exact == 0 {
+            proximity(&query, texts, n, matched)
+        } else {
+            0
+        };
+        let personal = ranking
+            .options
+            .affinities
+            .and_then(|signals| signals.get(reference.identity()))
+            .copied()
+            .unwrap_or(0);
+        Candidate {
+            exact,
+            pass,
+            terms: query.terms.len(),
+            score: score
+                .saturating_add([0, 10_000, 20_000, 30_000][usize::from(exact)])
+                .saturating_add(bonus),
+            personal,
+            number: n,
+            matched: matched | if exact == 3 { MatchField::Citekey.bit() } else { 0 },
+            reference,
+        }
+    };
+    let all: Vec<usize> = (0..query.terms.len()).collect();
+    // A query of only unfinished or invalid hints searches nothing but keys.
+    let sorted = parsed.sort != Sort::Relevance;
+    let searches = !query.terms.is_empty()
+        || !query.years.is_empty()
+        || !query.excluded.is_empty()
+        || !parsed.filters.is_empty()
+        || sorted
+        || scoped;
+
+    let exact = if searches {
+        matching(&query, docs, texts, &all, false, allowed, &found, &mut packed, stop)?
+    } else {
+        Vec::new()
+    };
+    for (n, score, matched) in exact {
+        found[n] = true;
+        candidates.push(build_candidate(n, Pass::Exact, score, matched));
+    }
+    // An exact key is always found, even one a hint would misread.
+    for &n in ranking.exact_keys {
+        if !found[n] && allowed(&docs[n]) {
+            found[n] = true;
+            candidates.push(build_candidate(n, Pass::Exact, 0, MatchField::Citekey.bit()));
+        }
+    }
+
+    // One typo in one term, tried only in records that match every other term.
+    // Every term is tried once this pass starts, so its results rank alike
+    // whatever the limit.
+    // Long pasted queries are not typed by hand and get no typo allowance,
+    // which also bounds this pass to a few scans.
+    let mut word = Vec::new();
+    // Repeated words count each time, so a long pasted text of a few words
+    // repeated is still long.
+    let typed_words = query
+        .terms
+        .iter()
+        .fold(0_usize, |sum, term| sum.saturating_add(term.count as usize));
+    let short_query = typed_words <= MAX_TYPO_QUERY_TERMS;
+    let typos = (sorted || candidates.len() < limit) && short_query;
+    for (t, term) in query.terms.iter().enumerate() {
+        if !typos || term.typo == Typo::Never {
+            continue;
+        }
+        let others: Vec<usize> = all.iter().copied().filter(|&other| other != t).collect();
+        let near = matching(&query, docs, texts, &others, false, allowed, &found, &mut packed, stop)?;
+        for (i, (n, score, matched)) in near.into_iter().enumerate() {
+            if i % STOP_CHECK_INTERVAL == 0 && stop() {
+                return None;
+            }
+            if let Some((bit, weight)) = best_typo(term, texts, n, &mut word, stop)? {
+                found[n] = true;
+                let score = weighted_score(score, weight * packed.rarity(t, docs.len()) / 16, term.count);
+                candidates.push(build_candidate(n, Pass::Typo, score, matched | 1 << bit));
+            }
+        }
+    }
+    // Each word may carry its own typo: what is left must match every term,
+    // as typed or with one typo, so it has two or more. Terms that are never
+    // guessed narrow the records first; each guessed term narrows them further.
+    let guessed: Vec<usize> = all
+        .iter()
+        .copied()
+        .filter(|&t| query.terms[t].typo != Typo::Never)
+        .collect();
+    if typos && guessed.len() > 1 {
+        let exact: Vec<usize> = all.iter().copied().filter(|t| !guessed.contains(t)).collect();
+        let mut records = matching(&query, docs, texts, &exact, false, allowed, &found, &mut packed, stop)?;
+        for &t in &guessed {
+            let term = &query.terms[t];
+            let rarity = packed.rarity(t, docs.len());
+            let scores = packed.scores(&query, t, texts, false, stop)?;
+            let mut kept = 0;
+            for i in 0..records.len() {
+                if i % STOP_CHECK_INTERVAL == 0 && stop() {
+                    return None;
+                }
+                let (n, score, matched) = records[i];
+                let (weight, bit) = if scores[n] != 0 {
+                    unpack(scores[n])
+                } else if let Some((bit, weight)) = best_typo(term, texts, n, &mut word, stop)? {
+                    (weight, bit)
+                } else {
+                    continue;
+                };
+                records[kept] = (
+                    n,
+                    weighted_score(score, weight * rarity / 16, term.count),
+                    matched | 1 << bit,
+                );
+                kept += 1;
+            }
+            records.truncate(kept);
+        }
+        for (n, score, matched) in records {
+            found[n] = true;
+            candidates.push(build_candidate(n, Pass::Typos, score, matched));
+        }
+    }
+
+    // A later tier cannot outrank an earlier one. Finish the whole tier
+    // where the limit falls so small pages retain the same order.
+    if (sorted || candidates.len() < limit) && !query.terms.is_empty() {
+        let secondary = if texts.secondary.bytes().any(|byte| byte != b' ') {
+            matching(&query, docs, texts, &all, true, allowed, &found, &mut packed, stop)?
+        } else {
+            Vec::new()
+        };
+        for (n, score, matched) in secondary {
+            found[n] = true;
+            candidates.push(build_candidate(n, Pass::Abstract, score, matched));
+        }
+        if ranking.options.access.notes()
+            && let Some(content) = ranking.options.content
+        {
+            for (n, score, matched) in matching_content(
+                &query,
+                docs,
+                texts,
+                content,
+                MatchField::Note,
+                &found,
+                allowed,
+                ranking.options.access,
+                &packed,
+                stop,
+            )? {
+                found[n] = true;
+                candidates.push(build_candidate(n, Pass::Abstract, score, matched));
+            }
+        }
+    }
+    if (sorted || candidates.len() < limit)
+        && !query.terms.is_empty()
+        && let Some(content) = ranking.options.content
+    {
+        for (n, score, matched) in matching_content(
+            &query,
+            docs,
+            texts,
+            content,
+            MatchField::Attachment,
+            &found,
+            allowed,
+            ranking.options.access,
+            &packed,
+            stop,
+        )? {
+            candidates.push(build_candidate(n, Pass::Attachment, score, matched));
+        }
+    }
+
+    // Nothing matched every term: the records matching the most of its
+    // words. Hinted terms (`a:`, `#tag`…) must still match. Numbers and one-
+    // or two-letter words are not counted, so a missing page is not matched by
+    // its digits, and a DOI or other identifier nobody carries gets no closest
+    // matches. Whether this pass runs does not depend on the limit, since
+    // every earlier pass runs in full when nothing has been found. Long pasted
+    // queries are left out, as for typos.
+    let (hinted, words): (Vec<usize>, Vec<usize>) = all.iter().partition(|&&t| query.terms[t].fields.count_ones() == 1);
+    // Each counted word, weighted by how many times it was typed: a word typed
+    // twice counts twice, the same whether or not it is still being typed.
+    let words: Vec<usize> = words
+        .into_iter()
+        .filter(|&t| !query.terms[t].starts_only && query.terms[t].text.chars().any(char::is_alphabetic))
+        .collect();
+    let distinct = words
+        .iter()
+        .map(|&t| query.terms[t].text.as_str())
+        .collect::<BTreeSet<_>>()
+        .len();
+    // A word longer than any a person types also marks pasted text.
+    let typed = raw.len() <= 512 && query.terms.iter().all(|term| term.chars.len() <= MAX_TYPO_TERM);
+    if candidates.is_empty() && short_query && typed && distinct >= 2 && identifier::parse_query(raw).is_none() {
+        // Each record's words matched, score and fields; `None` when the hints leave it out.
+        let mut partial: Vec<Option<(usize, u32, Fields)>> = vec![hinted.is_empty().then_some((0, 0, 0)); docs.len()];
+        if !hinted.is_empty() {
+            for (n, score, matched) in
+                matching(&query, docs, texts, &hinted, false, allowed, &found, &mut packed, stop)?
+            {
+                partial[n] = Some((0, score, matched));
+            }
+        }
+        // Each word's match includes the year's score; count it once per record.
+        let year_score = if query.has_positive_year() {
+            MatchField::Year.weight() * WHOLE_WORD
+        } else {
+            0
+        };
+        for &t in &words {
+            let typed = query.terms[t].count as usize;
+            for (n, score, matched) in matching(&query, docs, texts, &[t], false, allowed, &found, &mut packed, stop)? {
+                if let Some(record) = &mut partial[n] {
+                    let score = score.wrapping_sub(year_score);
+                    *record = (
+                        record.0.saturating_add(typed),
+                        weighted_score(record.1, score, 1),
+                        record.2 | matched,
+                    );
+                }
+            }
+        }
+        // At least half the words typed, repeats included.
+        let needed = words
+            .iter()
+            .fold(0_usize, |sum, &t| sum.saturating_add(query.terms[t].count as usize))
+            .div_ceil(2);
+        for (n, record) in partial.iter().enumerate() {
+            if let &Some((terms, score, matched)) = record
+                && terms >= needed
+            {
+                let mut closest = build_candidate(n, Pass::Closest, score, matched);
+                closest.terms = terms;
+                candidates.push(closest);
+            }
+        }
+    }
+
+    // Ordered rules, each breaking the ties of the one before, as Meilisearch
+    // and Algolia rank: an exact key or title, then the pass that found the
+    // record (as typed, one typo, abstract), then the field-weighted score
+    // (better fields and whole words first), then newest year, then a stable order.
+    let order = |a: &Candidate<'_>, b: &Candidate<'_>| {
+        let chosen = match parsed.sort {
+            Sort::Relevance => std::cmp::Ordering::Equal,
+            Sort::Year => missing_last(a.reference.year(), b.reference.year(), false),
+            Sort::NewestYear => missing_last(a.reference.year(), b.reference.year(), true),
+            Sort::Title => {
+                let title = |number| Some(texts.title_proper(number)).filter(|text| !text.is_empty());
+                missing_last(title(a.number), title(b.number), false)
+            }
+            sort => missing_last(
+                a.reference.sort_text(sort),
+                b.reference.sort_text(sort),
+                sort == Sort::Added,
+            ),
+        };
+        chosen
+            .then(b.exact.cmp(&a.exact))
+            .then(a.pass.cmp(&b.pass))
+            .then(b.terms.cmp(&a.terms))
+            .then(b.score.cmp(&a.score))
+            .then(b.personal.cmp(&a.personal))
+            .then_with(|| {
+                let sort = Sort::Added;
+                missing_last(a.reference.sort_text(sort), b.reference.sort_text(sort), true)
+            })
+            .then_with(|| b.reference.year().cmp(&a.reference.year()))
+            .then_with(|| a.reference.identity().cmp(b.reference.identity()))
+    };
+    let total = candidates.len();
+    if total > limit {
+        candidates.select_nth_unstable_by(limit - 1, order);
+        candidates.truncate(limit);
+    }
+    candidates.sort_unstable_by(order);
+    if stop() {
+        return None;
+    }
+    if !packed.meta.is_empty() {
+        *ranking.scans.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = packed.meta;
+    }
+    Some((
+        candidates
+            .into_iter()
+            .map(|candidate| Hit {
+                reference: candidate.reference,
+                score: candidate.score,
+                matched: {
+                    let mut fields: Vec<_> = MatchField::ALL
+                        .iter()
+                        .copied()
+                        .filter(|field| candidate.matched & field.bit() != 0)
+                        .collect();
+                    fields.sort_by_key(|field| std::cmp::Reverse(field.weight()));
+                    if candidate.exact == 3 {
+                        fields.retain(|field| *field != MatchField::Citekey);
+                        fields.insert(0, MatchField::Citekey);
+                    }
+                    fields
+                },
+                typo: matches!(candidate.pass, Pass::Typo | Pass::Typos),
+                partial: candidate.pass == Pass::Closest,
+            })
+            .collect(),
+        total,
+    ))
+}
+
+fn missing_last<T: Ord>(a: Option<T>, b: Option<T>, reverse: bool) -> std::cmp::Ordering {
+    match (a, b) {
+        (Some(a), Some(b)) if reverse => b.cmp(&a),
+        (Some(a), Some(b)) => a.cmp(&b),
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (None, None) => std::cmp::Ordering::Equal,
+    }
+}
+
+/// Reward consecutive words first, then compact groups in either order.
+fn proximity(query: &Query, texts: &Texts, n: usize, matched: Fields) -> u32 {
+    let Some(phrase) = &query.phrase else { return 0 };
+    let mut best = 0;
+    for field in [
+        MatchField::Title,
+        MatchField::Author,
+        MatchField::Container,
+        MatchField::Collection,
+        MatchField::Doi,
+    ] {
+        if matched & field.bit() == 0 {
+            continue;
+        }
+        for text in texts.field(n, field as usize).split("  ") {
+            if occurrences(phrase, text.as_bytes()).any(|at| at == 0 || text.as_bytes()[at - 1] == b' ') {
+                best = best.max(field.weight() * 3);
+                break;
+            }
+            let mut first = usize::MAX;
+            let mut last = 0;
+            let mut occupied = 0;
+            for term in &query.terms {
+                if term.fields & field.bit() == 0 {
+                    break;
+                }
+                let Some(at) =
+                    occurrences(&term.finder, text.as_bytes()).find(|&at| at == 0 || text.as_bytes()[at - 1] == b' ')
+                else {
+                    break;
+                };
+                first = first.min(at);
+                last = last.max(at + term.text.len());
+                occupied += term.text.len().saturating_mul(term.count as usize);
+            }
+            let required: usize = query
+                .terms
+                .iter()
+                .map(|term| term.text.len() * term.count as usize)
+                .sum();
+            if occupied == required {
+                let gap = (last - first).saturating_sub(occupied);
+                best = best.max((field.weight() * 2).saturating_sub(gap.min(24) as u32));
+            }
+        }
+    }
+    if query.names && matched & MatchField::Author.bit() != 0 {
+        let people = texts.field(n, MatchField::Author as usize);
+        if query
+            .terms
+            .iter()
+            .filter(|term| term.chars.iter().any(|ch| ch.is_alphabetic()))
+            .all(|term| {
+                occurrences(&term.finder, people.as_bytes()).any(|at| at == 0 || people.as_bytes()[at - 1] == b' ')
+            })
+        {
+            best += 18;
+        }
+    }
+    best
+}
+
+/// The records in scope, within the query's years and not yet `found`, that
+/// match every term in `terms` as typed, in record order. The first term is
+/// found in every record with one scan; the rest are looked for only in the
+/// records left, unless most records are still left. `None` means cancellation.
+#[allow(clippy::too_many_arguments)]
+fn matching(
+    query: &Query,
+    docs: &[Entry],
+    texts: &Texts,
+    terms: &[usize],
+    abstracts: bool,
+    allowed: &impl Fn(&Entry) -> bool,
+    found: &[bool],
+    packed: &mut ScanCache,
+    stop: &dyn Fn() -> bool,
+) -> Option<Vec<Partial>> {
+    let (year_score, year_bit) = if query.has_positive_year() {
+        (MatchField::Year.weight() * WHOLE_WORD, MatchField::Year.bit())
+    } else {
+        (0, 0)
+    };
+    let usable = |n: usize| {
+        !found[n]
+            && allowed(&docs[n])
+            && query
+                .years
+                .iter()
+                .all(|(years, negated)| years.contains(docs[n].year()) != *negated)
+    };
+    let mut records: Vec<Partial> = Vec::new();
+    // On a fallback pass, start from the rarest scan we already have rather
+    // than rebuilding a full-library candidate list before intersecting it.
+    let first = if abstracts {
+        terms.first().copied()
+    } else {
+        terms.iter().copied().min_by_key(|&t| packed.count(t))
+    };
+    let Some(first) = first else {
+        for n in 0..docs.len() {
+            if n % STOP_CHECK_INTERVAL == 0 && stop() {
+                return None;
+            }
+            if usable(n) {
+                records.push((n, year_score, year_bit));
+            }
+        }
+        return Some(records);
+    };
+    let rarity = packed.rarity(first, docs.len());
+    for (n, &best) in packed.scores(query, first, texts, abstracts, stop)?.iter().enumerate() {
+        if best != 0 && usable(n) {
+            let (weight, bit) = unpack(best);
+            records.push((
+                n,
+                weighted_score(year_score, weight * rarity / 16, query.terms[first].count),
+                year_bit | 1 << bit,
+            ));
+        }
+    }
+    for &t in terms.iter().filter(|&&t| t != first) {
+        if records.is_empty() {
+            break;
+        }
+        if stop() {
+            return None;
+        }
+        let term = &query.terms[t];
+        let rarity = packed.rarity(t, docs.len());
+        let global = records.len() * 8 > docs.len();
+        let scores = if global {
+            Some(packed.scores(query, t, texts, abstracts, stop)?)
+        } else {
+            None
+        };
+        let mut kept = 0;
+        for i in 0..records.len() {
+            if i % STOP_CHECK_INTERVAL == 0 && stop() {
+                return None;
+            }
+            let (n, score, matched) = records[i];
+            let best = if let Some(scores) = scores {
+                scores[n]
+            } else {
+                best_in(term, texts, n, abstracts, stop)?
+            };
+            if best != 0 {
+                let (weight, bit) = unpack(best);
+                records[kept] = (
+                    n,
+                    weighted_score(score, weight * rarity / 16, term.count),
+                    matched | 1 << bit,
+                );
+                kept += 1;
+            }
+        }
+        records.truncate(kept);
+    }
+    Some(records)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn matching_content(
+    query: &Query,
+    docs: &[Entry],
+    texts: &Texts,
+    content: &SearchContent,
+    field: MatchField,
+    found: &[bool],
+    allowed: &impl Fn(&Entry) -> bool,
+    access: TextAccess<'_>,
+    scans: &ScanCache,
+    stop: &dyn Fn() -> bool,
+) -> Option<Vec<Partial>> {
+    let mut matches = Vec::new();
+    for (id, document) in content.documents() {
+        if stop() {
+            return None;
+        }
+        let text = document.text(field);
+        if text.is_empty() || !access.permits(field, &id.library) {
+            continue;
+        }
+        let Ok(n) = docs.binary_search_by(|doc| doc.identity().cmp(id)) else {
+            continue;
+        };
+        if found[n]
+            || !allowed(&docs[n])
+            || query
+                .years
+                .iter()
+                .any(|(years, negated)| years.contains(docs[n].year()) == *negated)
+        {
+            continue;
+        }
+        let mut score = 0;
+        let mut fields = 0;
+        for (t, term) in query.terms.iter().enumerate() {
+            let best = best_in(term, texts, n, true, stop)?;
+            let (weight, bit) = if best != 0 {
+                unpack(best)
+            } else if term.fields & field.bit() != 0
+                && term.chars.len() > 1
+                && occurrences(&term.finder, text.as_bytes()).any(|at| at == 0 || text.as_bytes()[at - 1] == b' ')
+            {
+                (field.weight() * WORD_START, field as usize)
+            } else {
+                fields = 0;
+                break;
+            };
+            fields |= 1 << bit;
+            score = weighted_score(score, weight * scans.rarity(t, docs.len()) / 16, term.count);
+        }
+        if fields & field.bit() != 0
+            && !query
+                .excluded
+                .iter()
+                .any(|term| term.fields & field.bit() != 0 && term.finder.find(text.as_bytes()).is_some())
+        {
+            matches.push((n, score, fields));
+        }
+    }
+    Some(matches)
+}
+
+/// A match's weight and field bit in one number that orders like the pair:
+/// the higher weight wins and, on a tie, the later field. Zero is no match.
+fn pack(weight: u32, bit: usize) -> u16 {
+    (weight << 4 | bit as u32) as u16
+}
+fn unpack(packed: u16) -> (u32, usize) {
+    (u32::from(packed >> 4), usize::from(packed & 15))
+}
+
+/// Set `packed[n]` to the best match of `term` in record `n`, for every
+/// record, scanning each buffer once. `None` means cancellation.
+fn scan(term: &Term, texts: &Texts, abstracts: bool, packed: &mut Vec<u16>, stop: &dyn Fn() -> bool) -> Option<()> {
+    packed.clear();
+    packed.resize(texts.records.len(), 0);
+    scan_into(term, texts, abstracts, packed, stop)?;
+    match &term.reading {
+        Some(reading) => scan_into(reading, texts, false, packed, stop),
+        None => Some(()),
+    }
+}
+
+/// Raise `packed[n]` to the best match of `term` alone in record `n`.
+fn scan_into(term: &Term, texts: &Texts, abstracts: bool, packed: &mut [u16], stop: &dyn Fn() -> bool) -> Option<()> {
+    for (secondary, buffer) in [(false, &texts.meta), (true, &texts.secondary)]
+        .into_iter()
+        .take(1 + usize::from(abstracts))
+    {
+        let bytes = buffer.as_bytes();
+        let mut n = 0;
+        for (count, at) in occurrences(&term.finder, bytes).enumerate() {
+            if (count + 1) % STOP_CHECK_INTERVAL == 0 && stop() {
+                return None;
+            }
+            while texts.end(n, secondary) <= at {
+                n += 1;
+            }
+            let rated = rate(term, texts, n, secondary, bytes, at);
+            packed[n] = packed[n].max(rated);
+        }
+    }
+    Some(())
+}
+
+/// Every place `finder` occurs in `bytes`, overlapping ones included, so an
+/// occurrence that does not count cannot hide one that does.
+fn occurrences<'a>(finder: &'a Finder<'static>, bytes: &'a [u8]) -> impl Iterator<Item = usize> + 'a {
+    let mut from = 0;
+    std::iter::from_fn(move || {
+        let at = from + finder.find(bytes.get(from..)?)?;
+        from = at + 1;
+        Some(at)
+    })
+}
+
+/// The best match of `term` in record `n` alone, packed. `None` means cancellation.
+fn best_in(term: &Term, texts: &Texts, n: usize, abstracts: bool, stop: &dyn Fn() -> bool) -> Option<u16> {
+    let best = best_alone(term, texts, n, abstracts, stop)?;
+    match &term.reading {
+        Some(reading) => Some(best.max(best_alone(reading, texts, n, false, stop)?)),
+        None => Some(best),
+    }
+}
+
+fn best_alone(term: &Term, texts: &Texts, n: usize, abstracts: bool, stop: &dyn Fn() -> bool) -> Option<u16> {
+    let mut best = 0;
+    for (secondary, buffer) in [(false, &texts.meta), (true, &texts.secondary)]
+        .into_iter()
+        .take(1 + usize::from(abstracts))
+    {
+        let bytes = buffer.as_bytes();
+        let start = texts.start(n, secondary);
+        let end = texts.end(n, secondary);
+        for (count, at) in occurrences(&term.finder, &bytes[start..end]).enumerate() {
+            if (count + 1) % STOP_CHECK_INTERVAL == 0 && stop() {
+                return None;
+            }
+            best = best.max(rate(term, texts, n, secondary, bytes, start + at));
+        }
+    }
+    Some(best)
+}
+
+/// How the occurrence of `term` at `at` of record `n` counts, packed: a whole
+/// word, the start of a word or inside one, times the weight of the field it
+/// falls in. Zero when it does not count.
+fn rate(term: &Term, texts: &Texts, n: usize, secondary: bool, bytes: &[u8], at: usize) -> u16 {
+    let after = at + term.text.len();
+    // Every field has a space before it and a space or the buffer's end after.
+    let starts = at.checked_sub(1).is_none_or(|before| bytes[before] == b' ');
+    let ends = bytes.get(after).is_none_or(|&next| next == b' ');
+    if !starts && (term.starts_only || term.whole_only) || !ends && term.whole_only {
+        return 0;
+    }
+    let range = if secondary { METADATA..INDEXED } else { 0..METADATA };
+    let bit = range.start + texts.records[n].ends[range].partition_point(|&end| end as usize <= at);
+    let field = MatchField::ALL[bit];
+    if term.fields & field.bit() == 0 || after > texts.span(n, bit).1 {
+        return 0;
+    }
+    if term.chars.len() == 1 && field == MatchField::ItemType {
+        return 0;
+    }
+    let tier = match field {
+        // A year is matched only as a whole.
+        MatchField::Year if starts && ends => WHOLE_WORD,
+        MatchField::Year => return 0,
+        _ if starts && ends => WHOLE_WORD,
+        _ if starts => WORD_START,
+        _ => INSIDE_WORD,
+    };
+    let surname = field == MatchField::Author && after <= texts.records[n].surnames_end as usize;
+    pack((field.weight() + 5 * u32::from(surname)) * tier, bit)
+}
+
+/// The best field and weight of a misspelling of one term.
+fn best_typo(
+    term: &Term,
+    texts: &Texts,
+    n: usize,
+    word: &mut Vec<char>,
+    stop: &dyn Fn() -> bool,
+) -> Option<Option<(usize, u32)>> {
+    let mut best = None;
+    for (bit, field) in MatchField::ALL[..METADATA].iter().enumerate() {
+        if term.fields & TYPO_FIELDS & field.bit() != 0
+            && let Some(edits) = typo_in(texts.field(n, bit), term, word, stop)?
+        {
+            let weight = field.weight() * (3 - u32::from(edits));
+            if best.is_none_or(|(_, previous)| weight >= previous) {
+                best = Some((bit, weight));
+            }
+        }
+    }
+    Some(best)
+}
+
+/// Compare words starting with the same letter. The first letter constraint
+/// keeps common surnames from becoming interchangeable.
+fn typo_in(text: &str, term: &Term, word: &mut Vec<char>, stop: &dyn Fn() -> bool) -> Option<Option<u8>> {
+    let bytes = text.as_bytes();
+    let prefix = term.typo == Typo::WordStart;
+    let ascii = term.text.is_ascii();
+    let limit = if term.chars.len() < 9 { 1 } else { 2 };
+    let reach = term.chars.len() + usize::from(limit) + 1;
+    let mut best = None;
+    for (count, at) in memchr::memchr_iter(term.text.as_bytes()[0], bytes).enumerate() {
+        if (count + 1) % STOP_CHECK_INTERVAL == 0 && stop() {
+            return None;
+        }
+        if at > 0 && bytes[at - 1] != b' ' {
+            continue;
+        }
+        let end = memchr::memchr(b' ', &bytes[at..]).map_or(bytes.len(), |end| at + end);
+        let distance = if ascii && bytes[at..end.min(at + reach)].is_ascii() {
+            edit_distance(term.text.as_bytes(), &bytes[at..end.min(at + reach)], prefix, limit)
+        } else {
+            word.clear();
+            word.extend(text[at..end].chars().take(reach));
+            edit_distance(&term.chars, word, prefix, limit)
+        };
+        match distance {
+            Some(1) => return Some(Some(1)),
+            Some(2) => best = Some(2),
+            _ => {}
+        }
+    }
+    Some(best)
+}
+
+/// Bounded Damerau-style distance. Skip the common prefix and branch only at
+/// a mismatch. Recursion is at most two edits deep.
+fn edit_distance<T: PartialEq>(term: &[T], word: &[T], prefix: bool, limit: u8) -> Option<u8> {
+    let same = term.iter().zip(word).take_while(|(a, b)| a == b).count();
+    let (term, word) = (&term[same..], &word[same..]);
+    if term.is_empty() {
+        let extra = if prefix { 0 } else { word.len() };
+        return (extra <= usize::from(limit)).then_some(extra as u8);
+    }
+    if word.is_empty() {
+        return (term.len() <= usize::from(limit)).then_some(term.len() as u8);
+    }
+    if limit == 0 {
+        return None;
+    }
+    let mut best = None;
+    let mut try_edit = |term: &[T], word: &[T]| {
+        let remaining = best.map_or(limit - 1, |edits: u8| edits.saturating_sub(2));
+        if let Some(edits) = edit_distance(term, word, prefix, remaining) {
+            best = Some(edits + 1);
+        }
+    };
+    if term.len() > 1 && word.len() > 1 && term[0] == word[1] && term[1] == word[0] {
+        try_edit(&term[2..], &word[2..]);
+    }
+    try_edit(&term[1..], &word[1..]);
+    try_edit(term, &word[1..]);
+    try_edit(&term[1..], word);
+    best
+}
+
+fn weighted_score(score: u32, weight: u32, count: u32) -> u32 {
+    score.saturating_add(weight.saturating_mul(count))
+}
+
+/// Lowercase, strip accents, fold letter variants and turn punctuation into spaces.
+///
+/// Accents are removed only where they are optional in practice: Latin,
+/// Greek and Cyrillic diacritics, Arabic vowel signs and Hebrew points. Marks
+/// that make a different letter in other scripts, such as Japanese voicing
+/// marks and Indic vowel signs, are kept, so が does not match か.
+///
+/// Folding covers letters whose lowercase form depends on position or that
+/// have common alternative spellings: Greek final sigma (ς → σ), German
+/// sharp s (ß → ss), long s (ſ → s), Latin letters that do not decompose
+/// (ł, ø, æ, œ, đ, dotless ı), Persian and Arabic forms of kaf and yeh,
+/// the Arabic tatweel used for stretching words, and katakana to hiragana.
+pub fn normalize(text: &str) -> String {
+    // Most text is ASCII, which needs neither decomposition nor folding.
+    if text.is_ascii() {
+        let mut out = String::with_capacity(text.len());
+        for word in text
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|w| !w.is_empty())
+        {
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            out.extend(word.chars().map(|c| c.to_ascii_lowercase()));
+        }
+        return out;
+    }
+    let folded: String = text
+        .nfkd()
+        .filter(|c| !is_optional_mark(*c))
+        .flat_map(char::to_lowercase)
+        .flat_map(|c| match c {
+            'ς' => ['σ', '\0'],
+            'ß' => ['s', 's'],
+            'ſ' => ['s', '\0'],
+            'ł' => ['l', '\0'],
+            'ø' => ['o', '\0'],
+            'æ' => ['a', 'e'],
+            'œ' => ['o', 'e'],
+            'đ' => ['d', '\0'],
+            'ı' => ['i', '\0'],
+            '\u{06A9}' => ['\u{0643}', '\0'],
+            '\u{06CC}' | '\u{0649}' => ['\u{064A}', '\0'],
+            '\u{0640}' => ['\0', '\0'],
+            '\u{30A1}'..='\u{30F6}' => [char::from_u32(c as u32 - 0x60).unwrap_or(c), '\0'],
+            c if c.is_alphanumeric() || is_combining_mark(c) => [c, '\0'],
+            _ => [' ', '\0'],
+        })
+        .filter(|c| *c != '\0')
+        .collect();
+    // Recompose kept marks and Hangul syllables; most text has neither, so it
+    // skips this second pass.
+    let folded: String = if folded
+        .chars()
+        .any(|c| is_combining_mark(c) || ('\u{1100}'..='\u{11FF}').contains(&c))
+    {
+        folded.nfc().collect()
+    } else {
+        folded
+    };
+    // A kept mark left at the start of a word (after punctuation or a spacing
+    // mark such as ゛) has no letter to belong to.
+    folded
+        .split_whitespace()
+        .map(|word| word.trim_start_matches(is_combining_mark))
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Combining marks that readers treat as optional, so searches ignore them.
+fn is_optional_mark(c: char) -> bool {
+    matches!(c,
+        '\u{0300}'..='\u{036F}'
+        | '\u{1AB0}'..='\u{1AFF}'
+        | '\u{1DC0}'..='\u{1DFF}'
+        | '\u{20D0}'..='\u{20FF}'
+        | '\u{FE20}'..='\u{FE2F}'
+        | '\u{0483}'..='\u{0489}'
+        | '\u{0591}'..='\u{05BD}'
+        | '\u{05BF}'
+        | '\u{05C1}'..='\u{05C2}'
+        | '\u{05C4}'..='\u{05C5}'
+        | '\u{05C7}'
+        | '\u{0610}'..='\u{061A}'
+        | '\u{064B}'..='\u{065F}'
+        | '\u{0670}'
+        | '\u{06D6}'..='\u{06ED}'
+        // Variation selectors pick a glyph, not a different letter.
+        | '\u{180B}'..='\u{180D}'
+        | '\u{180F}'
+        | '\u{FE00}'..='\u{FE0F}'
+        | '\u{E0100}'..='\u{E01EF}')
+}
+
+#[cfg(test)]
+mod filter_tests {
+    use super::without_filters;
+
+    #[test]
+    fn a_search_without_its_filters_keeps_every_plain_word_in_order() {
+        assert_eq!(without_filters("smith #sleep 2020").as_deref(), Some("smith 2020"));
+        assert_eq!(
+            without_filters("y:2019-2022 memory a:garcia").as_deref(),
+            Some("memory")
+        );
+        assert_eq!(
+            without_filters("t:\"cell signaling\" review").as_deref(),
+            Some("review")
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::contract::{CitationKey, CitationKeySource, ItemRef, LibraryId, LibraryObject, Record, Snapshot};
+    use serde_json::json;
+    use std::sync::Arc;
+
+    fn library_id(name: &str) -> LibraryId {
+        LibraryId::digest(name.as_bytes())
+    }
+
+    fn build_index(records: Vec<Record>) -> SnapshotIndex {
+        SnapshotIndex::new(Arc::new(
+            Snapshot::new(records.into_iter().map(LibraryObject::Record).collect())
+                .unwrap_or_else(|error| panic!("{error}")),
+        ))
+    }
+
+    fn reference(key: &str, title: &str, family: &str, year: i32) -> Record {
+        Record {
+            added_at: None,
+            id: ItemRef {
+                library: library_id("t"),
+                key: key.into(),
+            },
+            citation_keys: vec![CitationKey {
+                value: key.into(),
+                source: CitationKeySource::Bibtex,
+            }],
+            aliases: vec![],
+            warnings: vec![],
+            identifiers: vec![],
+            csl: serde_json::from_value(json!({
+                "type": "article-journal", "title": title,
+                "author": [{"family": family}], "issued": {"date-parts": [[year]]}
+            }))
+            .unwrap_or_else(|error| panic!("{error}")),
+        }
+    }
+
+    #[test]
+    fn source_scopes_filter_before_limits_for_words_unicode_and_identifiers() {
+        let mut first = reference("same", "García 研究", "Example", 2026);
+        first.id.library = library_id("zotero:user");
+        for (name, value) in [
+            ("DOI", json!("10.1000/scope")),
+            ("ISBN", json!("0-306-40615-2")),
+            ("PMID", json!("12345")),
+        ] {
+            first.csl.insert(name.into(), value);
+        }
+        first.identifiers.push(Identifier::new("arxiv", "2101.00001".into()));
+        let mut refs = vec![first];
+        for n in 0..3 {
+            let mut r = refs[0].clone();
+            r.id.library = library_id("zotero:group:7");
+            r.id.key = format!("group{n}");
+            r.csl.insert("issued".into(), json!({"date-parts": [[2020 + n]]}));
+            refs.push(r);
+        }
+        let owned = build_index(refs.clone());
+        let group = vec![library_id("zotero:group:7")];
+        let all = vec![library_id("zotero:user"), library_id("zotero:group:7")];
+        for query in [
+            "garcia",
+            "研究",
+            "10.1000/scope",
+            "978-0-306-40615-7",
+            "PMID:12345",
+            "arXiv:2101.00001",
+        ] {
+            for scope in [
+                None,
+                Some(all.as_slice()),
+                Some(group.as_slice()),
+                Some(&[]),
+                Some(&[library_id("missing")][..]),
+            ] {
+                let expected: Vec<_> = owned
+                    .search(query, 10, None, &|| false)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|h| scope.is_none_or(|s| s.contains(&h.item.object.id().library)))
+                    .take(2)
+                    .map(|h| h.item.object.id().clone())
+                    .collect();
+                let hits = owned.search(query, 2, scope, &|| false).unwrap_or_default();
+                assert_eq!(
+                    hits.iter().map(|h| h.item.object.id().clone()).collect::<Vec<_>>(),
+                    expected
+                );
+            }
+            assert!(
+                owned
+                    .search(query, 0, Some(&group), &|| false)
+                    .unwrap_or_default()
+                    .is_empty()
+            );
+            assert!(owned.search(query, 2, Some(&group), &|| true).is_none());
+        }
+        assert!(
+            owned
+                .search("", 2, Some(&group), &|| false)
+                .unwrap_or_default()
+                .is_empty()
+        );
+        // An identifier outside this scope must not suppress an ordinary match inside it.
+        let mut fallback = reference("fallback", "10.1000/scope", "Example", 2020);
+        fallback.id.library = library_id("file");
+        refs.push(fallback);
+        let owned = build_index(refs);
+        let hits = owned
+            .search("10.1000/scope", 1, Some(&[library_id("file")]), &|| false)
+            .unwrap_or_default();
+        assert_eq!(hits[0].item.object.id().key, "fallback");
+        assert_eq!(hits[0].matched, [MatchField::Title]);
+    }
+
+    #[test]
+    fn exact_key_ranks_first_and_year_matches_whole_number() {
+        let refs = [
+            reference("smith2020", "On smith2020 data", "Other", 2019),
+            reference("smith2020x", "Unrelated", "Smith", 2020),
+        ];
+        let index = build_index(refs.into());
+        assert_eq!(
+            index.search("smith2020", 10, None, &|| false).unwrap_or_default()[0]
+                .item
+                .object
+                .id()
+                .key,
+            "smith2020"
+        );
+        assert!(
+            index
+                .search("202", 10, None, &|| false)
+                .unwrap_or_default()
+                .iter()
+                .all(|h| !h.matched.contains(&MatchField::Year))
+        );
+    }
+
+    #[test]
+    fn cjk_and_arabic_substrings_match() {
+        let refs = [
+            reference("zh", "睡眠与记忆", "示例", 2025),
+            reference("ar", "النوم والذاكرة", "مثال", 2021),
+        ];
+        let index = build_index(refs.into());
+        assert_eq!(
+            index.search("记忆", 10, None, &|| false).unwrap_or_default()[0]
+                .item
+                .object
+                .id()
+                .key,
+            "zh"
+        );
+        assert_eq!(
+            index.search("الذاكرة", 10, None, &|| false).unwrap_or_default()[0]
+                .item
+                .object
+                .id()
+                .key,
+            "ar"
+        );
+    }
+
+    #[test]
+    fn a_stopped_search_returns_nothing_and_limits_keep_the_best() {
+        let refs: Vec<_> = (0..10_000)
+            .map(|n| reference(&format!("k{n}"), "Sleep study", "Smith", 2000 + (n % 20)))
+            .collect();
+        let index = build_index(refs);
+        assert!(index.search("sleep", 10, None, &|| true).is_none());
+        assert!(index.search("sleep", 0, None, &|| false).unwrap_or_default().is_empty());
+        let top = index.search("sleep", 5, None, &|| false).unwrap_or_default();
+        let all = index.search("sleep", 10_000, None, &|| false).unwrap_or_default();
+        assert_eq!(all.len(), 10_000);
+        let ids = |hits: &[RecordHit<'_>]| hits.iter().map(|h| h.item.object.id().clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&top), ids(&all[..5]));
+        assert_eq!(top[0].matched, [MatchField::Title]);
+    }
+
+    #[test]
+    fn word_start_matches_score_higher_than_inner_matches() {
+        let refs = [
+            reference("a", "Insomnia", "X", 2020),
+            reference("b", "The somnia", "Y", 2020),
+        ];
+        let index = build_index(refs.into());
+        let hits = index.search("somnia", 10, None, &|| false).unwrap_or_default();
+        assert_eq!(hits[0].item.object.id().key, "b");
+        assert_eq!(hits[0].score, 2 * hits[1].score);
+    }
+
+    #[test]
+    fn a_pasted_identifier_finds_the_record_that_carries_it() {
+        let mut doi = reference("doi1", "Sleep", "Example", 2020);
+        doi.csl.insert("DOI".into(), json!("10.1000/ABC.1"));
+        let mut isbn = reference("isbn1", "Memory", "Example", 2019);
+        isbn.csl.insert("ISBN".into(), json!("0-306-40615-2"));
+        let mut arxiv = reference("arx", "Dreams", "Example", 2021);
+        arxiv
+            .csl
+            .insert("URL".into(), json!("https://arxiv.org/abs/2101.00001v2"));
+        let mut pmid = reference("pm", "Naps", "Example", 2022);
+        pmid.csl
+            .insert("URL".into(), json!("https://pubmed.ncbi.nlm.nih.gov/12345/"));
+        let mut old = reference("old", "Strings", "Example", 1997);
+        old.identifiers.push(Identifier::new("arxiv", "hep-th/9711200".into()));
+        let refs = vec![
+            doi,
+            isbn,
+            arxiv,
+            pmid,
+            old,
+            reference("other", "Mentions 10.1000/abc.1 in passing", "Example", 2023),
+        ];
+        let owned = build_index(refs);
+        for (query, key, field) in [
+            ("https://doi.org/10.1000/abc.1", "doi1", MatchField::Doi),
+            ("978-0-306-40615-7", "isbn1", MatchField::Identifier),
+            ("arXiv:2101.00001", "arx", MatchField::Identifier),
+            ("PMID:12345", "pm", MatchField::Identifier),
+            ("hep-th/9711200", "old", MatchField::Identifier),
+            ("arXiv:hep-th/9711200", "old", MatchField::Identifier),
+            ("https://arxiv.org/abs/hep-th/9711200", "old", MatchField::Identifier),
+        ] {
+            let hits = owned.search(query, 10, None, &|| false).unwrap_or_default();
+            assert_eq!(hits.len(), 1, "{query}");
+            assert_eq!(hits[0].item.object.id().key, key, "{query}");
+            assert_eq!(hits[0].matched, [field], "{query}");
+        }
+        // An identifier nobody carries falls back to ordinary search.
+        assert_eq!(
+            owned
+                .search("10.1000/zzz", 10, None, &|| false)
+                .unwrap_or_default()
+                .len(),
+            0
+        );
+        assert_eq!(
+            owned.search("passing", 10, None, &|| false).unwrap_or_default()[0]
+                .item
+                .object
+                .id()
+                .key,
+            "other"
+        );
+    }
+
+    /// A small synthetic library for the forgiving-search rules below.
+    fn library() -> SnapshotIndex {
+        let mut refs = vec![
+            reference("smith2020", "Sleep and memory consolidation", "Smith", 2020),
+            reference("smyth2019", "Dreams in the laboratory", "Smyth", 2019),
+            reference("major2018", "A major review", "Ali", 2018),
+            reference("li2021", "Neuroscience of attention", "Li", 2021),
+            reference("lily2017", "Gardens", "Lily", 2017),
+            reference("trial2016", "A randomised trial", "Jones", 2016),
+            reference("trail2015", "The mountain trail", "Brown", 2015),
+            reference("orwell1949", "1984", "Orwell", 1949),
+            reference("tolkien1954", "The fellowship", "Tolkien", 1954),
+            reference("yamada2022", "研究", "山田 太郎", 2022),
+            reference("plain2014", "Unrelated title", "Plain", 2014),
+        ];
+        refs[0].csl.insert(
+            "author".into(),
+            json!([{"family":"Smith","given":"John"},{"family":"Jones","given":"Ann"}]),
+        );
+        refs[0].csl.insert("keyword".into(), json!("sleep, memory"));
+        refs[0]
+            .csl
+            .insert("container-title".into(), json!("Journal of Sleep Research"));
+        refs[0].csl.insert("container-title-short".into(), json!("J Sleep Res"));
+        refs[1].csl.insert("keyword".into(), json!("sleepiness"));
+        refs[8]
+            .csl
+            .insert("author".into(), json!([{"family":"Tolkien","given":"J. R. R."}]));
+        refs[9].csl.insert("author".into(), json!([{"literal":"山田 太郎"}]));
+        refs[10]
+            .csl
+            .insert("abstract".into(), json!("A study of sleep and memory in rats"));
+        build_index(refs)
+    }
+
+    fn keys(index: &SnapshotIndex, query: &str, limit: usize) -> Vec<String> {
+        index
+            .search(query, limit, None, &|| false)
+            .unwrap_or_default()
+            .iter()
+            .map(|hit| hit.item.object.id().key.clone())
+            .collect()
+    }
+
+    #[test]
+    fn one_typo_is_forgiven_after_every_exact_match() {
+        let index = library();
+        // Completed words: one letter swapped, changed, missing or extra.
+        for query in ["smtih ", "smiht ", "smitj ", "smithh ", "consolidaton "] {
+            assert_eq!(keys(&index, query, 10), ["smith2020"], "{query:?}");
+            assert!(
+                index.search(query, 10, None, &|| false).unwrap_or_default()[0].typo,
+                "{query:?}"
+            );
+        }
+        // A word still being typed may be a misspelt start of a word.
+        assert_eq!(keys(&index, "nueros", 10), ["li2021"]);
+        assert!(keys(&index, "nueros ", 10).is_empty());
+        // Exact matches come first; a close match only follows them.
+        assert_eq!(keys(&index, "trial ", 10), ["trial2016", "trail2015"]);
+        assert_eq!(keys(&index, "trial ", 1), ["trial2016"]);
+        assert!(!index.search("trial ", 1, None, &|| false).unwrap_or_default()[0].typo);
+        assert_eq!(keys(&index, "smith ", 10), ["smith2020", "smyth2019"]);
+    }
+
+    #[test]
+    fn each_word_may_carry_its_own_typo() {
+        let index = library();
+        // Two misspelt words find the record holding both, as each alone would.
+        for query in [
+            "smtih slepe ",
+            "slepe smtih ",
+            "smtih slepe 2020 ",
+            "consolidaton memroy ",
+        ] {
+            let hits = index.search(query, 10, None, &|| false).unwrap_or_default();
+            assert_eq!(keys(&index, query, 10), ["smith2020"], "{query:?}");
+            assert!(hits[0].typo && !hits[0].partial, "{query:?}");
+        }
+        // Every word must still match: a record with only one of them is no match.
+        assert!(keys(&index, "smtih gardnes ", 10).is_empty());
+        assert!(keys(&index, "smtih slepe 2019 ", 10).is_empty());
+    }
+
+    #[test]
+    fn typos_are_not_forgiven_where_they_would_mislead() {
+        let index = library();
+        // The first letter must be right.
+        assert!(keys(&index, "msith ", 10).is_empty());
+        // Short words, years and numbers are never guessed.
+        assert!(keys(&index, "smih ", 10).is_empty());
+        assert!(keys(&index, "lyli ", 10).is_empty());
+        assert_eq!(keys(&index, "2021 ", 10), ["li2021"]);
+        assert!(keys(&index, "1985 ", 10).is_empty());
+    }
+
+    #[test]
+    fn short_terms_match_word_starts_and_initials() {
+        let index = library();
+        // "j" is an initial, not any word containing a j; "li" is a name or
+        // the start of one, not the inside of "Ali".
+        assert_eq!(keys(&index, "j smith", 10), ["smith2020"]);
+        assert_eq!(keys(&index, "li", 10), ["li2021", "lily2017"]);
+        assert!(!keys(&index, "ali", 10).contains(&"li2021".to_string()));
+        assert_eq!(keys(&index, "jrr tolkien", 10), ["tolkien1954"]);
+        assert_eq!(keys(&index, "j r r tolkien", 10), ["tolkien1954"]);
+        // Chinese, Japanese and Korean have no spaces between words.
+        assert_eq!(keys(&index, "山田太郎", 10), ["yamada2022"]);
+        assert_eq!(keys(&index, "田", 10), ["yamada2022"]);
+    }
+
+    #[test]
+    fn citation_like_queries_ignore_et_al_and_and() {
+        let index = library();
+        assert_eq!(keys(&index, "Smith et al., 2020", 10)[0], "smith2020");
+        assert_eq!(keys(&index, "smith and jones", 10), ["smith2020"]);
+        // A bare number is searched everywhere, not only as a year.
+        assert_eq!(keys(&index, "1984", 10), ["orwell1949"]);
+        assert_eq!(keys(&index, "smith 2020", 10), ["smith2020"]);
+    }
+
+    #[test]
+    fn field_hints_limit_terms_to_one_field() {
+        let index = library();
+        assert_eq!(keys(&index, "a:jones", 10), ["smith2020", "trial2016"]);
+        assert!(keys(&index, "t:jones", 10).is_empty());
+        assert_eq!(keys(&index, "t:trial", 10), ["trial2016", "trail2015"]);
+        assert_eq!(keys(&index, "j:sleep", 10), ["smith2020"]);
+        assert_eq!(keys(&index, "j:res", 10), ["smith2020"], "journal abbreviation");
+        assert_eq!(keys(&index, "y:2019-2020", 10), ["smith2020", "smyth2019"]);
+        assert_eq!(keys(&index, "y:-1950", 10), ["orwell1949"]);
+        assert_eq!(keys(&index, "y:2015-", 10).len(), 8);
+        assert_eq!(keys(&index, "y:194", 10), ["orwell1949"], "a year still being typed");
+        assert_eq!(
+            keys(&index, "smith y:2020,", 10),
+            ["smith2020"],
+            "before a typed locator"
+        );
+        assert!(keys(&index, "smith y:2018", 10).is_empty());
+        // A tag is a whole word once typed out, and its start while typing.
+        assert_eq!(keys(&index, "#sleep ", 10), ["smith2020"]);
+        assert_eq!(keys(&index, "#sleep", 10), ["smith2020", "smyth2019"]);
+        // An unfinished hint searches nothing yet; an unknown one is text.
+        assert!(keys(&index, "a:", 10).is_empty());
+        assert_eq!(keys(&index, "Sleep: and memory", 10)[0], "smith2020");
+    }
+
+    #[test]
+    fn quotes_keep_a_phrase_together() {
+        let index = library();
+        assert_eq!(keys(&index, "\"memory consolidation\"", 10), ["smith2020"]);
+        assert!(keys(&index, "\"consolidation memory\"", 10).is_empty());
+        assert_eq!(keys(&index, "t:\"randomised trial\"", 10), ["trial2016"]);
+        assert_eq!(keys(&index, "“mountain trail”", 10), ["trail2015"]);
+    }
+
+    #[test]
+    fn hostile_queries_do_bounded_work_and_typos_poll_cancellation() {
+        use std::cell::Cell;
+        let index = build_index(
+            (0..10)
+                .map(|n| reference(&format!("k{n}"), "Title", "Example", 2020))
+                .collect(),
+        );
+        let words: String = (0..9_000u32)
+            .map(|n| {
+                let letters: String = (0..5)
+                    .map(|i| char::from(b'a' + ((n / 26u32.pow(i)) % 26) as u8))
+                    .collect();
+                format!("q{letters} ")
+            })
+            .collect();
+        let checks = Cell::new(0);
+        let stop = || {
+            checks.set(checks.get() + 1);
+            false
+        };
+        assert!(
+            index
+                .search(&words, 20, None, &stop)
+                .is_some_and(|hits| hits.is_empty())
+        );
+        // Parsing polls every 64 words; nothing rescans the index per word.
+        assert!(checks.get() < 1_000, "{}", checks.get());
+
+        let alphas = vec!["α"; 50_000].join(" ");
+        let index = build_index(vec![reference("greek", &alphas, "Example", 2020)]);
+        checks.set(0);
+        assert!(
+            index
+                .search("αβγδε ", 20, None, &stop)
+                .is_some_and(|hits| hits.is_empty())
+        );
+        assert!(checks.get() > 10, "the typo pass polls while it scans");
+    }
+}

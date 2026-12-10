@@ -1,0 +1,1313 @@
+//! The Ibis window, for jobs that take minutes: This Document, Cited, Added by AI and Share in an
+//! AdwNavigationSplitView, as GNOME Settings lays out its pages. The engine owns the sections, their words
+//! and every job; this window draws them and runs each job on its own engine connection, as the Mac does.
+//! Ctrl+1 to 4 pick a section; dropping a document on the window opens This Document.
+use crate::engine::{Process, Stream};
+use crate::word;
+use adw::prelude::*;
+use gtk::{gdk, gio, glib};
+use ibis_core::contract::ItemRef;
+use ibis_core::contract::home::{
+    HomeCitedGroup, HomeDocument, HomeExportFormat, HomeJobState, HomeModel, HomePackSource,
+    HomeReference, HomeReport, HomeResult, HomeSection, HomeWork,
+};
+use ibis_core::contract::system_actions::{AiAdditionDecision, AiAdditionState, SystemReferenceChange};
+use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
+use std::io;
+use std::rc::Rc;
+use std::time::Duration;
+
+/// What the window asks of the rest of Ibis.
+pub struct Hooks {
+    pub open_picker: Box<dyn Fn()>,
+    pub look_up_reference: Box<dyn Fn(String, Option<String>)>,
+    pub use_library: Box<dyn Fn(String)>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ShareSource {
+    Draft,
+    Document,
+    Chosen,
+}
+
+const SECTIONS: [HomeSection; 4] =
+    [HomeSection::ThisDocument, HomeSection::Cited, HomeSection::AddedByAi, HomeSection::Share];
+
+fn slot(section: HomeSection) -> usize {
+    SECTIONS.iter().position(|known| *known == section).unwrap_or(0)
+}
+
+fn icon(section: HomeSection) -> &'static str {
+    match section {
+        HomeSection::ThisDocument => "x-office-document-symbolic",
+        HomeSection::Cited => "document-open-recent-symbolic",
+        HomeSection::AddedByAi => "applications-science-symbolic",
+        HomeSection::Share => "send-to-symbolic",
+    }
+}
+
+pub struct IbisWindow(Rc<Home>);
+
+struct Home {
+    window: adw::ApplicationWindow,
+    sidebar: gtk::ListBox,
+    title: adw::WindowTitle,
+    choose: gtk::Button,
+    refresh: gtk::Button,
+    busy_bar: gtk::Box,
+    job_status: gtk::Label,
+    cancel: gtk::Button,
+    page: gtk::Box,
+    /// Kept across redraws so typing is never lost.
+    input: gtk::TextView,
+    hooks: Hooks,
+    model: RefCell<Option<HomeModel>>,
+    section: Cell<HomeSection>,
+    document: RefCell<Option<HomeDocument>>,
+    groups: RefCell<Vec<HomeCitedGroup>>,
+    cited_bibliography: RefCell<Option<String>>,
+    cited_refresh_pending: Cell<bool>,
+    ai_additions: RefCell<Option<AiAdditionState>>,
+    ai_offset: Cell<usize>,
+    reports: RefCell<[Option<HomeReport>; 4]>,
+    messages: RefCell<[Option<String>; 4]>,
+    job: RefCell<Option<HomeJobState>>,
+    busy: Cell<bool>,
+    cancel_requested: Cell<bool>,
+    chosen: RefCell<Vec<HomeReference>>,
+    share_source: Cell<ShareSource>,
+    include_pdfs: Cell<bool>,
+    include_reference_files: Cell<bool>,
+    draft: RefCell<Vec<ItemRef>>,
+    library_file: RefCell<Option<String>>,
+    pending_document: RefCell<Option<String>>,
+    paste_open: Cell<bool>,
+    input_blank: Cell<bool>,
+    process: RefCell<Option<Process>>,
+    stream: Cell<Option<Stream>>,
+    /// Bumped when the window closes, so a late answer from its old connection is dropped.
+    generation: Cell<u64>,
+}
+
+fn editor() -> gtk::TextView {
+    gtk::TextView::builder()
+        .monospace(true)
+        .wrap_mode(gtk::WrapMode::WordChar)
+        .top_margin(8)
+        .bottom_margin(8)
+        .left_margin(8)
+        .right_margin(8)
+        .build()
+}
+
+fn framed(view: &gtk::TextView, height: i32) -> gtk::ScrolledWindow {
+    gtk::ScrolledWindow::builder()
+        .child(view)
+        .min_content_height(height)
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .css_classes(["card"])
+        .build()
+}
+
+fn label(text: &str) -> gtk::Label {
+    gtk::Label::builder()
+        .label(text)
+        .wrap(true)
+        .wrap_mode(gtk::pango::WrapMode::WordChar)
+        .xalign(0.0)
+        .selectable(true)
+        .build()
+}
+
+fn dim(text: &str) -> gtk::Label {
+    let shown = label(text);
+    shown.add_css_class("dim-label");
+    shown
+}
+
+fn button(text: &str, accent: bool) -> gtk::Button {
+    let shown = gtk::Button::with_label(text);
+    if accent {
+        shown.add_css_class("suggested-action");
+    }
+    shown
+}
+
+fn buttons() -> gtk::Box {
+    gtk::Box::new(gtk::Orientation::Horizontal, 8)
+}
+
+/// The file name without its extension.
+fn stem(name: &str) -> &str {
+    std::path::Path::new(name).file_stem().and_then(|stem| stem.to_str()).unwrap_or(name)
+}
+
+fn extension(format: HomeExportFormat) -> &'static str {
+    match format {
+        HomeExportFormat::Bibtex => "bib",
+        HomeExportFormat::Ris => "ris",
+        HomeExportFormat::CslJson => "json",
+        HomeExportFormat::Csv => "csv",
+        HomeExportFormat::CitationCff => "cff",
+        HomeExportFormat::ReadingListHtml => "html",
+        HomeExportFormat::ReadingListMarkdown => "md",
+        HomeExportFormat::ReadingListText => "txt",
+    }
+}
+
+fn problem(error: &io::Error) -> String {
+    if error.kind() == io::ErrorKind::InvalidInput {
+        error.to_string()
+    } else {
+        word("picker-native-request-failed")
+    }
+}
+
+impl IbisWindow {
+    pub fn new(app: &adw::Application, hooks: Hooks) -> Self {
+        let window = adw::ApplicationWindow::builder()
+            .application(app)
+            .title(word("picker-native-app"))
+            .default_width(900)
+            .default_height(600)
+            .width_request(720)
+            .height_request(480)
+            .hide_on_close(true)
+            .build();
+        let sidebar = gtk::ListBox::builder()
+            .selection_mode(gtk::SelectionMode::Browse)
+            .css_classes(["navigation-sidebar"])
+            .build();
+        sidebar.update_property(&[gtk::accessible::Property::Label(&word("picker-native-app"))]);
+        let title = adw::WindowTitle::new(&word("picker-native-app"), "");
+        let choose = gtk::Button::from_icon_name("document-open-symbolic");
+        let refresh = gtk::Button::from_icon_name("view-refresh-symbolic");
+        let job_status = gtk::Label::builder().xalign(0.0).hexpand(true).css_classes(["dim-label"]).build();
+        let cancel = gtk::Button::new();
+        let busy_bar = gtk::Box::builder().spacing(12).visible(false).build();
+        busy_bar.append(&gtk::Spinner::builder().spinning(true).build());
+        busy_bar.append(&job_status);
+        busy_bar.append(&cancel);
+        let page = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(18).build();
+        let home = Rc::new(Home {
+            window,
+            sidebar,
+            title,
+            choose,
+            refresh,
+            busy_bar,
+            job_status,
+            cancel,
+            page,
+            input: editor(),
+            hooks,
+            model: RefCell::default(),
+            section: Cell::new(HomeSection::ThisDocument),
+            document: RefCell::default(),
+            groups: RefCell::default(),
+            cited_bibliography: RefCell::default(),
+            cited_refresh_pending: Cell::new(false),
+            ai_additions: RefCell::default(),
+            ai_offset: Cell::new(0),
+            reports: RefCell::default(),
+            messages: RefCell::default(),
+            job: RefCell::default(),
+            busy: Cell::new(false),
+            cancel_requested: Cell::new(false),
+            chosen: RefCell::default(),
+            share_source: Cell::new(ShareSource::Draft),
+            include_pdfs: Cell::new(false),
+            include_reference_files: Cell::new(false),
+            draft: RefCell::default(),
+            library_file: RefCell::default(),
+            pending_document: RefCell::default(),
+            paste_open: Cell::new(false),
+            input_blank: Cell::new(true),
+            process: RefCell::default(),
+            stream: Cell::new(None),
+            generation: Cell::new(0),
+        });
+        home.build();
+        Self(home)
+    }
+
+    /// Bring the window forward with the picker's draft, and with references to share or a section to show.
+    pub fn present(&self, draft: Vec<ItemRef>, references: Vec<HomeReference>, section: Option<HomeSection>) {
+        let home = &self.0;
+        if *home.draft.borrow() != draft {
+            home.draft.replace(draft);
+            if home.share_source.get() == ShareSource::Draft {
+                home.clear_share_report();
+            }
+        }
+        home.window.present();
+        if home.model.borrow().is_none() {
+            home.load();
+        } else if let Some(section) = section.filter(|section| home.section.get() != *section) {
+            home.select(section);
+        } else if !home.busy.get() {
+            home.refresh();
+        }
+        if let Some(section) = section {
+            home.section.set(section);
+        }
+        if !references.is_empty() {
+            home.chosen.replace(references);
+            home.share_source.set(ShareSource::Chosen);
+            home.clear_share_report();
+            home.select(HomeSection::Share);
+        }
+        home.render();
+    }
+
+    pub fn set_library_file(&self, file: Option<String>) {
+        self.0.library_file.replace(file);
+    }
+
+    /// A citation was delivered: Cited reads its history again when it shows.
+    pub fn cited_changed(&self) {
+        let home = &self.0;
+        if home.window.is_visible() && home.section.get() == HomeSection::Cited {
+            if home.busy.get() {
+                home.cited_refresh_pending.set(true);
+            } else {
+                home.refresh();
+            }
+        }
+    }
+}
+
+impl Home {
+    fn build(self: &Rc<Self>) {
+        let side = adw::ToolbarView::new();
+        side.add_top_bar(&adw::HeaderBar::builder().show_end_title_buttons(false).build());
+        side.set_content(Some(
+            &gtk::ScrolledWindow::builder()
+                .hscrollbar_policy(gtk::PolicyType::Never)
+                .child(&self.sidebar)
+                .build(),
+        ));
+        let header = adw::HeaderBar::builder().title_widget(&self.title).build();
+        header.pack_start(&self.choose);
+        header.pack_end(&self.refresh);
+        let body = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(18)
+            .margin_top(24)
+            .margin_bottom(24)
+            .margin_start(24)
+            .margin_end(24)
+            .build();
+        body.append(&self.busy_bar);
+        body.append(&self.page);
+        let content = adw::ToolbarView::new();
+        content.add_top_bar(&header);
+        content.set_content(Some(
+            &gtk::ScrolledWindow::builder()
+                .hscrollbar_policy(gtk::PolicyType::Never)
+                .vexpand(true)
+                .child(&adw::Clamp::builder().maximum_size(720).child(&body).build())
+                .build(),
+        ));
+        let split = adw::NavigationSplitView::builder()
+            .sidebar(&adw::NavigationPage::builder().title(word("picker-native-app")).child(&side).build())
+            .content(&adw::NavigationPage::builder().title(word("picker-native-app")).child(&content).build())
+            .min_sidebar_width(200.0)
+            .max_sidebar_width(200.0)
+            .show_content(true)
+            .build();
+        let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+            adw::BreakpointConditionLengthType::MaxWidth,
+            680.0,
+            adw::LengthUnit::Sp,
+        ));
+        narrow.add_setter(&split, "collapsed", Some(&true.to_value()));
+        self.window.add_breakpoint(narrow);
+        self.window.set_content(Some(&split));
+
+        let home = Rc::downgrade(self);
+        self.sidebar.connect_row_selected(move |_, row| {
+            if let (Some(home), Some(row)) = (home.upgrade(), row)
+                && let Some(section) = SECTIONS.get(row.index() as usize)
+            {
+                home.select(*section);
+            }
+        });
+        let home = Rc::downgrade(self);
+        self.choose.connect_clicked(move |_| {
+            if let Some(home) = home.upgrade() {
+                home.choose_document();
+            }
+        });
+        let home = Rc::downgrade(self);
+        self.refresh.connect_clicked(move |_| {
+            if let Some(home) = home.upgrade() {
+                home.refresh();
+            }
+        });
+        let home = Rc::downgrade(self);
+        self.cancel.connect_clicked(move |button| {
+            if let Some(home) = home.upgrade() {
+                home.cancel_requested.set(true);
+                button.set_sensitive(false);
+            }
+        });
+        let home = Rc::downgrade(self);
+        self.input.buffer().connect_changed(move |_| {
+            if let Some(home) = home.upgrade() {
+                home.input_changed();
+            }
+        });
+        // Closing ends the window's connection, which stops its job.
+        let home = Rc::downgrade(self);
+        self.window.connect_close_request(move |_| {
+            if let Some(home) = home.upgrade() {
+                home.generation.set(home.generation.get() + 1);
+                home.stream.take();
+                if let Some(process) = home.process.take() {
+                    process.close();
+                }
+                home.busy.set(false);
+                home.job.replace(None);
+                home.pending_document.take();
+                home.cited_refresh_pending.set(false);
+            }
+            glib::Propagation::Proceed
+        });
+
+        // Ctrl+1 to 4 pick a section.
+        let keys = gtk::ShortcutController::new();
+        keys.set_scope(gtk::ShortcutScope::Managed);
+        for (index, section) in SECTIONS.into_iter().enumerate() {
+            let home = Rc::downgrade(self);
+            keys.add_shortcut(gtk::Shortcut::new(
+                gtk::ShortcutTrigger::parse_string(&format!("<Control>{}", index + 1)),
+                Some(gtk::CallbackAction::new(move |_, _| {
+                    if let Some(home) = home.upgrade() {
+                        home.select(section);
+                    }
+                    glib::Propagation::Stop
+                })),
+            ));
+        }
+        self.window.add_controller(keys);
+        // A document dropped anywhere on the window opens This Document.
+        let drop = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
+        let home = Rc::downgrade(self);
+        drop.connect_drop(move |_, value, _, _| {
+            let file = value
+                .get::<gdk::FileList>()
+                .ok()
+                .and_then(|files| files.files().into_iter().find_map(|file| file.path()));
+            match (home.upgrade(), file.and_then(|path| path.into_os_string().into_string().ok())) {
+                (Some(home), Some(path)) => {
+                    home.open(path);
+                    true
+                }
+                _ => false,
+            }
+        });
+        self.window.add_controller(drop);
+        self.render();
+    }
+
+    /// One engine call on the window's own connection, off the main thread.
+    async fn call<T: Send + 'static>(
+        self: &Rc<Self>,
+        turn: impl FnOnce(&mut Stream) -> io::Result<T> + Send + 'static,
+    ) -> io::Result<T> {
+        let generation = self.generation.get();
+        let mut stream = match self.stream.take() {
+            Some(stream) => stream,
+            None => {
+                let (process, stream) = Process::start()?;
+                if let Some(old) = self.process.replace(Some(process)) {
+                    old.close();
+                }
+                stream
+            }
+        };
+        let (stream, result) = gio::spawn_blocking(move || {
+            let result = turn(&mut stream);
+            (stream, result)
+        })
+        .await
+        .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
+        if generation != self.generation.get() {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        match &result {
+            Err(error) if error.kind() != io::ErrorKind::InvalidInput => {
+                if let Some(process) = self.process.take() {
+                    process.close();
+                }
+            }
+            _ => self.stream.set(Some(stream)),
+        }
+        result
+    }
+
+    fn load(self: &Rc<Self>) {
+        let home = self.clone();
+        glib::spawn_future_local(async move {
+            match home.call(|stream| stream.home_model()).await {
+                Ok(model) => {
+                    home.sidebar.remove_all();
+                    for row in &model.sections {
+                        let line = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+                        line.append(&gtk::Image::from_icon_name(icon(row.section)));
+                        line.append(&gtk::Label::builder().label(&row.title).xalign(0.0).build());
+                        let item = gtk::ListBoxRow::builder().child(&line).build();
+                        item.update_property(&[gtk::accessible::Property::Label(&row.title)]);
+                        home.sidebar.append(&item);
+                    }
+                    home.choose.set_tooltip_text(Some(&model.words.choose_document));
+                    home.choose.update_property(&[gtk::accessible::Property::Label(&model.words.choose_document)]);
+                    home.refresh.set_tooltip_text(Some(&model.words.refresh));
+                    home.refresh.update_property(&[gtk::accessible::Property::Label(&model.words.refresh)]);
+                    home.cancel.set_label(&model.words.cancel);
+                    home.model.replace(Some(model));
+                    home.messages.borrow_mut()[slot(home.section.get())] = None;
+                    home.sidebar.select_row(home.sidebar.row_at_index(slot(home.section.get()) as i32).as_ref());
+                    if !home.busy.get() {
+                        if let Some(path) = home.pending_document.take() {
+                            home.open(path);
+                        } else {
+                            home.refresh();
+                        }
+                    }
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => return,
+                Err(error) => home.messages.borrow_mut()[slot(home.section.get())] = Some(problem(&error)),
+            }
+            home.render();
+        });
+    }
+
+    fn select(self: &Rc<Self>, section: HomeSection) {
+        if self.model.borrow().is_none() {
+            return;
+        }
+        let row = self.sidebar.row_at_index(slot(section) as i32);
+        if self.sidebar.selected_row() != row {
+            self.sidebar.select_row(row.as_ref());
+        }
+        if self.section.get() == section {
+            return;
+        }
+        self.section.set(section);
+        if !self.busy.get() {
+            self.refresh();
+        }
+        self.render();
+    }
+
+    fn refresh(self: &Rc<Self>) {
+        match self.section.get() {
+            HomeSection::Cited => self.run(HomeWork::Cited {}),
+            HomeSection::AddedByAi => self.read_ai_additions(self.ai_offset.get(), None),
+            HomeSection::ThisDocument | HomeSection::Share => {}
+        }
+    }
+
+    fn read_ai_additions(self: &Rc<Self>, offset: usize, change: Option<SystemReferenceChange>) {
+        if self.busy.replace(true) {
+            return;
+        }
+        let destination = HomeSection::AddedByAi;
+        self.messages.borrow_mut()[slot(destination)] = None;
+        if change.is_some() {
+            self.ai_additions.take();
+        }
+        self.render();
+        let home = self.clone();
+        glib::spawn_future_local(async move {
+            let result = home
+                .call(move |stream| {
+                    if let Some(change) = change {
+                        stream.change_reference(&change)?;
+                    }
+                    stream.ai_additions(offset)
+                })
+                .await;
+            match result {
+                Ok(state) => {
+                    crate::tray::set_ai_additions(&state);
+                    home.ai_additions.replace(Some(state));
+                    home.ai_offset.set(offset);
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => return,
+                Err(error) => home.messages.borrow_mut()[slot(destination)] = Some(problem(&error)),
+            };
+            home.end(destination);
+        });
+    }
+
+    fn open(self: &Rc<Self>, path: String) {
+        if self.busy.get() || self.model.borrow().is_none() {
+            self.pending_document.replace(Some(path));
+        } else {
+            self.section.set(HomeSection::ThisDocument);
+            self.sidebar.select_row(self.sidebar.row_at_index(0).as_ref());
+            self.run(HomeWork::OpenDocument { path });
+        }
+    }
+
+    fn input_changed(self: &Rc<Self>) {
+        let blank = Self::text(&self.input).trim().is_empty();
+        if self.input_blank.replace(blank) != blank {
+            self.render();
+            self.input.grab_focus();
+        }
+    }
+
+    fn text(view: &gtk::TextView) -> String {
+        let buffer = view.buffer();
+        buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).into()
+    }
+
+    fn choose_document(self: &Rc<Self>) {
+        let Some(model) = self.model.borrow().as_ref().map(|model| {
+            (model.words.choose_document.clone(), model.document_extensions.clone())
+        }) else {
+            return;
+        };
+        if self.busy.get() {
+            return;
+        }
+        let (prompt, extensions) = model;
+        let filter = gtk::FileFilter::new();
+        for extension in &extensions {
+            filter.add_suffix(extension);
+        }
+        let filters = gio::ListStore::new::<gtk::FileFilter>();
+        filters.append(&filter);
+        let dialog = gtk::FileDialog::builder()
+            .title(prompt.trim_end_matches('…'))
+            .accept_label(prompt.trim_end_matches('…'))
+            .filters(&filters)
+            .default_filter(&filter)
+            .build();
+        let sharing = self.section.get() == HomeSection::Share && self.share_source.get() == ShareSource::Document;
+        let home = self.clone();
+        dialog.open(Some(&self.window), gio::Cancellable::NONE, move |chosen| {
+            let Some(path) = chosen.ok().and_then(|file| file.path()).and_then(|path| path.into_os_string().into_string().ok())
+            else {
+                return;
+            };
+            if sharing {
+                home.run(HomeWork::ChooseDocument { path });
+            } else {
+                home.open(path);
+            }
+        });
+    }
+
+    fn save(self: &Rc<Self>, name: String, work: impl FnOnce(String) -> HomeWork + 'static) {
+        if self.busy.get() {
+            return;
+        }
+        let dialog = gtk::FileDialog::builder().initial_name(name).build();
+        let home = self.clone();
+        dialog.save(Some(&self.window), gio::Cancellable::NONE, move |chosen| {
+            if let Some(path) =
+                chosen.ok().and_then(|file| file.path()).and_then(|path| path.into_os_string().into_string().ok())
+            {
+                home.run(work(path));
+            }
+        });
+    }
+
+    fn words<T>(&self, read: impl FnOnce(&ibis_core::contract::home::HomeWords) -> T) -> Option<T> {
+        self.model.borrow().as_ref().map(|model| read(&model.words))
+    }
+
+    fn finish_document(self: &Rc<Self>) {
+        let Some(document) = self.document.borrow().clone() else {
+            return;
+        };
+        let (Some(extension), Some(suffix)) =
+            (document.finish_extension.clone(), self.words(|words| words.finished_suffix.clone()))
+        else {
+            return;
+        };
+        let path = document.path.clone();
+        self.save(format!("{}-{suffix}.{extension}", stem(&document.name)), move |destination| {
+            HomeWork::FinishDocument { path, destination, style: None }
+        });
+    }
+
+    fn export_document(self: &Rc<Self>, format: HomeExportFormat) {
+        let Some(document) = self.document.borrow().clone() else {
+            return;
+        };
+        let path = document.path.clone();
+        self.save(format!("{}.{}", stem(&document.name), extension(format)), move |destination| {
+            HomeWork::ExportDocument { path, format, destination }
+        });
+    }
+
+    fn export_references(self: &Rc<Self>, items: Vec<ItemRef>, format: HomeExportFormat) {
+        if let Some(name) = self.words(|words| words.references_filename.clone()) {
+            self.save(format!("{name}.{}", extension(format)), move |destination| {
+                HomeWork::ExportReferences { items, format, destination }
+            });
+        }
+    }
+
+    fn start_references(self: &Rc<Self>) {
+        if let Some(name) = self.words(|words| words.references_filename.clone()) {
+            self.save(format!("{name}.bib"), |destination| HomeWork::StartReferences { destination });
+        }
+    }
+
+    fn pack_source(&self) -> Option<HomePackSource> {
+        match self.share_source.get() {
+            ShareSource::Draft => Some(match self.draft.borrow().as_slice() {
+                [] => HomePackSource::Draft {},
+                items => HomePackSource::Selection { items: items.to_vec() },
+            }),
+            ShareSource::Document => {
+                self.document.borrow().as_ref().map(|document| HomePackSource::Document { path: document.path.clone() })
+            }
+            ShareSource::Chosen => {
+                let chosen = self.chosen.borrow();
+                (!chosen.is_empty()).then(|| HomePackSource::Selection {
+                    items: chosen.iter().map(|reference| reference.item.clone()).collect(),
+                })
+            }
+        }
+    }
+
+    fn pack(self: &Rc<Self>) {
+        let Some(source) = self.pack_source() else {
+            return;
+        };
+        let pdfs = self.include_pdfs.get();
+        let reference_files = self.include_reference_files.get();
+        if let Some(name) = self.words(|words| words.references_filename.clone()) {
+            self.save(format!("{name}.zip"), move |destination| HomeWork::Share {
+                source,
+                pdfs,
+                reference_files,
+                destination: Some(destination),
+                style: None,
+                folder: false,
+                numbered: false,
+            });
+        }
+    }
+
+    fn reveal(&self, path: &str) {
+        gtk::FileLauncher::new(Some(&gio::File::for_path(path))).open_containing_folder(
+            Some(&self.window),
+            gio::Cancellable::NONE,
+            |_| {},
+        );
+    }
+
+    fn clear_share_report(&self) {
+        self.reports.borrow_mut()[slot(HomeSection::Share)] = None;
+        self.messages.borrow_mut()[slot(HomeSection::Share)] = None;
+    }
+
+    fn set_document(&self, document: HomeDocument) {
+        self.document.replace(Some(document));
+        self.reports.borrow_mut()[slot(HomeSection::ThisDocument)] = None;
+        self.messages.borrow_mut()[slot(HomeSection::ThisDocument)] = None;
+        self.clear_share_report();
+    }
+
+    fn run(self: &Rc<Self>, work: HomeWork) {
+        if self.busy.get() || self.model.borrow().is_none() {
+            return;
+        }
+        let destination = self.section.get();
+        self.busy.set(true);
+        self.cancel_requested.set(false);
+        self.job.replace(None);
+        self.messages.borrow_mut()[slot(destination)] = None;
+        if matches!(work, HomeWork::Cited {}) {
+            self.cited_bibliography.take();
+            self.cited_refresh_pending.set(false);
+        }
+        self.render();
+        let home = self.clone();
+        let generation = self.generation.get();
+        glib::spawn_future_local(async move {
+            if generation != home.generation.get() {
+                return;
+            }
+            let library = home.library_file.borrow().clone();
+            let start = work.clone();
+            let mut answer = home.call(move |stream| stream.home_start(library, start)).await;
+            let mut selected = false;
+            while let Ok(state) = &answer {
+                let opened = state.opened_document.as_ref().filter(|_| !selected);
+                if let Some(document) = opened {
+                    home.set_document(document.clone());
+                    selected = true;
+                }
+                if !state.running {
+                    break;
+                }
+                home.job.replace(Some(state.clone()));
+                if opened.is_some() {
+                    home.render();
+                } else {
+                    home.show_busy();
+                }
+                glib::timeout_future(Duration::from_millis(220)).await;
+                // The window may have closed while the poll was waiting.
+                if generation != home.generation.get() {
+                    return;
+                }
+                let (id, cancel) = (state.id, home.cancel_requested.get() && state.cancellable);
+                answer = home.call(move |stream| stream.home_job(id, cancel)).await;
+            }
+            match answer {
+                Ok(state) => home.complete(state, work, destination),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => {
+                    home.messages.borrow_mut()[slot(destination)] = Some(problem(&error));
+                    home.end(destination);
+                }
+            }
+        });
+    }
+
+    fn complete(self: &Rc<Self>, answer: HomeJobState, work: HomeWork, destination: HomeSection) {
+        let Some(result) = answer.result else {
+            self.messages.borrow_mut()[slot(destination)] = Some(answer.status);
+            self.end(destination);
+            return;
+        };
+        let say = |text: String| self.messages.borrow_mut()[slot(destination)] = Some(text);
+        match result {
+            HomeResult::Document { document } => self.set_document(document),
+            HomeResult::Report { report } => {
+                let stale = match &work {
+                    HomeWork::Share { destination: None, pdfs, source, .. } => {
+                        *pdfs != self.include_pdfs.get()
+                            || serde_json::to_value(source).ok()
+                                != self.pack_source().and_then(|now| serde_json::to_value(now).ok())
+                    }
+                    _ => false,
+                };
+                if !stale {
+                    self.reports.borrow_mut()[slot(destination)] = Some(report);
+                }
+            }
+            HomeResult::Cited { groups, message } => {
+                if groups.is_empty() {
+                    say(message);
+                }
+                self.groups.replace(groups);
+                let items = self.cited_items();
+                if !items.is_empty()
+                    && self.section.get() == destination
+                    && self.pending_document.borrow().is_none()
+                    && !self.cited_refresh_pending.get()
+                    && !self.cancel_requested.get()
+                {
+                    self.busy.set(false);
+                    self.run(HomeWork::ReviewBibliography { items, style: None });
+                    return;
+                }
+            }
+            HomeResult::Copied { text, html, rtf, message } => {
+                // GNOME lets only the focused app set the clipboard; this window is in front.
+                self.window
+                    .clipboard()
+                    .set_content(Some(&crate::citation_content(&text, html.as_deref(), rtf.as_deref())))
+                    .map_or_else(|_| say(word("picker-native-request-failed")), |()| say(message));
+            }
+            HomeResult::Bibliography { text, .. } => {
+                if destination == HomeSection::Cited
+                    && self.section.get() == destination
+                    && !self.cited_refresh_pending.get()
+                    && !text.trim().is_empty()
+                {
+                    self.cited_bibliography.replace(Some(text));
+                }
+            }
+            HomeResult::Open { uri } => {
+                let home = self.clone();
+                gtk::UriLauncher::new(&uri).launch(Some(&self.window), gio::Cancellable::NONE, move |opened| {
+                    if opened.is_err() {
+                        home.messages.borrow_mut()[slot(destination)] = Some(word("picker-native-request-failed"));
+                        home.render();
+                    }
+                });
+            }
+            HomeResult::Library { path, message } => {
+                self.library_file.replace(Some(path.clone()));
+                (self.hooks.use_library)(path);
+                say(message);
+            }
+        }
+        self.end(destination);
+    }
+
+    fn end(self: &Rc<Self>, destination: HomeSection) {
+        self.busy.set(false);
+        self.job.replace(None);
+        if let Some(path) = self.pending_document.take() {
+            self.open(path);
+        } else if self.section.get() != destination
+            || (destination == HomeSection::Cited && self.cited_refresh_pending.get())
+        {
+            self.refresh();
+        }
+        self.render();
+    }
+
+    fn show_busy(&self) {
+        self.busy_bar.set_visible(self.busy.get());
+        let job = self.job.borrow();
+        self.job_status.set_label(job.as_ref().map_or("", |job| job.status.as_str()));
+        self.cancel
+            .set_sensitive(!self.cancel_requested.get() && job.as_ref().is_none_or(|job| job.cancellable));
+        self.page.set_sensitive(!self.busy.get());
+    }
+
+    /// Draw the section from the window's state.
+    fn render(self: &Rc<Self>) {
+        let had_focus = GtkWindowExt::focus(&self.window).is_some_and(|focus| focus.is_ancestor(&self.page));
+        if let Some(frame) = self.input.parent()
+            && let Some(holder) = frame.parent().and_downcast::<gtk::Box>()
+        {
+            holder.remove(&frame);
+        }
+        while let Some(child) = self.page.first_child() {
+            self.page.remove(&child);
+        }
+        self.show_busy();
+        let section = self.section.get();
+        self.refresh.set_visible(matches!(section, HomeSection::Cited | HomeSection::AddedByAi));
+        self.choose.set_visible(self.model.borrow().is_some());
+        let model = self.model.borrow();
+        let Some(model) = model.as_ref() else {
+            if let Some(message) = &self.messages.borrow()[slot(section)] {
+                self.page.append(&label(message));
+                let again = button(&word("setup-try-again"), false);
+                again.set_halign(gtk::Align::Start);
+                let home = Rc::downgrade(self);
+                again.connect_clicked(move |_| {
+                    if let Some(home) = home.upgrade() {
+                        home.load();
+                    }
+                });
+                self.page.append(&again);
+            } else {
+                self.page.append(&gtk::Spinner::builder().spinning(true).halign(gtk::Align::Center).build());
+            }
+            return;
+        };
+        if let Some(row) = model.sections.iter().find(|row| row.section == section) {
+            self.title.set_title(&row.title);
+        }
+        if let Some(message) = &self.messages.borrow()[slot(section)] {
+            self.page.append(&dim(message));
+        }
+        let actions = gio::SimpleActionGroup::new();
+        self.page.insert_action_group("home", Some(&actions));
+        match section {
+            HomeSection::ThisDocument => self.document_section(model, &actions),
+            HomeSection::Cited => self.cited_section(model, &actions),
+            HomeSection::AddedByAi => self.additions_section(),
+            HomeSection::Share => self.share_section(model),
+        }
+        if let Some(report) = &self.reports.borrow()[slot(section)] {
+            self.report(model, report);
+        }
+        if had_focus && GtkWindowExt::focus(&self.window).is_none() {
+            self.page.child_focus(gtk::DirectionType::TabForward);
+        }
+    }
+
+    /// A named action on the page for one menu item.
+    fn action(self: &Rc<Self>, actions: &gio::SimpleActionGroup, name: &str, run: impl Fn(&Rc<Self>) + 'static) {
+        let action = gio::SimpleAction::new(name, None);
+        let home = Rc::downgrade(self);
+        action.connect_activate(move |_, _| {
+            if let Some(home) = home.upgrade() {
+                run(&home);
+            }
+        });
+        actions.add_action(&action);
+    }
+
+    fn on_click(self: &Rc<Self>, button: &gtk::Button, run: impl Fn(&Rc<Self>) + 'static) {
+        let home = Rc::downgrade(self);
+        button.connect_clicked(move |_| {
+            if let Some(home) = home.upgrade() {
+                run(&home);
+            }
+        });
+    }
+
+    fn export_menu(title: &str, words: &ibis_core::contract::home::HomeWords, prefix: &str) -> gtk::MenuButton {
+        let menu = gio::Menu::new();
+        menu.append(Some(&words.export_bibtex), Some(&format!("home.{prefix}-bib")));
+        menu.append(Some(&words.export_csl_json), Some(&format!("home.{prefix}-csl")));
+        gtk::MenuButton::builder().label(title).menu_model(&menu).valign(gtk::Align::Center).build()
+    }
+
+    fn export_actions(
+        self: &Rc<Self>,
+        actions: &gio::SimpleActionGroup,
+        prefix: &str,
+        export: impl Fn(&Rc<Self>, HomeExportFormat) + Clone + 'static,
+    ) {
+        for (suffix, format) in [("bib", HomeExportFormat::Bibtex), ("csl", HomeExportFormat::CslJson)] {
+            let export = export.clone();
+            self.action(actions, &format!("{prefix}-{suffix}"), move |home| export(home, format));
+        }
+    }
+
+    fn document_section(self: &Rc<Self>, model: &HomeModel, actions: &gio::SimpleActionGroup) {
+        let words = &model.words;
+        if let Some(document) = self.document.borrow().as_ref() {
+            let group = adw::PreferencesGroup::new();
+            let row = adw::ActionRow::builder().title(&document.name).title_selectable(true).build();
+            row.add_prefix(&gtk::Image::from_icon_name("x-office-document-symbolic"));
+            group.add(&row);
+            self.page.append(&group);
+            let line = buttons();
+            let check = button(&words.check_document, true);
+            self.on_click(&check, |home| {
+                if let Some(path) = home.document.borrow().as_ref().map(|document| document.path.clone()) {
+                    home.run(HomeWork::CheckDocument { path });
+                }
+            });
+            line.append(&check);
+            line.append(&Self::export_menu(&words.export_references, words, "document"));
+            self.export_actions(actions, "document", |home, format| home.export_document(format));
+            if document.finish_extension.is_some() {
+                let finish = button(&words.finish_document, false);
+                self.on_click(&finish, |home| home.finish_document());
+                line.append(&finish);
+            }
+            self.page.append(&line);
+        } else {
+            let drop = gtk::Box::builder()
+                .orientation(gtk::Orientation::Vertical)
+                .spacing(12)
+                .css_classes(["card"])
+                .build();
+            let inner = gtk::Box::builder()
+                .orientation(gtk::Orientation::Vertical)
+                .spacing(12)
+                .margin_top(18)
+                .margin_bottom(18)
+                .margin_start(18)
+                .margin_end(18)
+                .build();
+            inner.append(&dim(&words.drop_document));
+            let choose = button(&words.choose_document, true);
+            choose.set_halign(gtk::Align::Start);
+            self.on_click(&choose, |home| home.choose_document());
+            inner.append(&choose);
+            drop.append(&inner);
+            self.page.append(&drop);
+        }
+        let line = buttons();
+        let start = button(&words.start_references, false);
+        self.on_click(&start, |home| home.start_references());
+        line.append(&start);
+        let paste = gtk::ToggleButton::builder().label(&words.paste_to_add).active(self.paste_open.get()).build();
+        let home = Rc::downgrade(self);
+        paste.connect_toggled(move |paste| {
+            if let Some(home) = home.upgrade() {
+                home.paste_open.set(paste.is_active());
+                home.render();
+                if paste.is_active() {
+                    home.input.grab_focus();
+                }
+            }
+        });
+        line.append(&paste);
+        self.page.append(&line);
+        if self.paste_open.get() {
+            let holder = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(12).build();
+            holder.append(&dim(&words.reference_input));
+            self.input.update_property(&[gtk::accessible::Property::Label(&words.reference_input)]);
+            holder.append(&framed(&self.input, 72));
+            let lookup = button(&words.add_reference, true);
+            lookup.set_halign(gtk::Align::Start);
+            lookup.set_sensitive(!self.input_blank.get());
+            self.on_click(&lookup, |home| {
+                let input = Self::text(&home.input);
+                (home.hooks.look_up_reference)(input.trim().to_owned(), home.library_file.borrow().clone());
+            });
+            holder.append(&lookup);
+            self.page.append(&holder);
+        }
+    }
+
+    fn cited_items(&self) -> Vec<ItemRef> {
+        let groups = self.groups.borrow();
+        let mut seen = HashSet::new();
+        groups
+            .iter()
+            .flat_map(|group| &group.references)
+            .map(|reference| &reference.item)
+            .filter(|&item| seen.insert(item))
+            .cloned()
+            .collect()
+    }
+
+    fn cited_section(self: &Rc<Self>, model: &HomeModel, actions: &gio::SimpleActionGroup) {
+        let words = &model.words;
+        for (group_index, group) in self.groups.borrow().iter().enumerate() {
+            let shown = adw::PreferencesGroup::builder().title(&group.title).build();
+            let prefix = format!("group{group_index}");
+            shown.set_header_suffix(Some(&{
+                let menu = Self::export_menu(&words.export_references, words, &prefix);
+                menu.add_css_class("flat");
+                menu
+            }));
+            let items: Vec<_> = group.references.iter().map(|reference| reference.item.clone()).collect();
+            self.export_actions(actions, &prefix, move |home, format| home.export_references(items.clone(), format));
+            for (index, reference) in group.references.iter().enumerate() {
+                let row = adw::ActionRow::builder().title(&reference.title).title_lines(2).build();
+                let copy = gtk::Button::builder().label(&words.recopy).valign(gtk::Align::Center).build();
+                let (item, app) = (reference.item.clone(), group.app.clone());
+                self.on_click(&copy, move |home| {
+                    if !home.busy.get() {
+                        home.run(HomeWork::CopyCitation { items: vec![item.clone()], app: app.clone() });
+                    }
+                });
+                row.add_suffix(&copy);
+                let name = format!("ref{group_index}-{index}");
+                let menu = gio::Menu::new();
+                menu.append(Some(&words.open_reference), Some(&format!("home.{name}-open")));
+                menu.append(Some(&words.export_bibtex), Some(&format!("home.{name}-bib")));
+                menu.append(Some(&words.export_csl_json), Some(&format!("home.{name}-csl")));
+                let more = gtk::MenuButton::builder()
+                    .icon_name("view-more-symbolic")
+                    .menu_model(&menu)
+                    .valign(gtk::Align::Center)
+                    .tooltip_text(word("palette-actions-title"))
+                    .css_classes(["flat"])
+                    .build();
+                more.update_property(&[gtk::accessible::Property::Label(&word("palette-actions-title"))]);
+                row.add_suffix(&more);
+                let item = reference.item.clone();
+                self.action(actions, &format!("{name}-open"), move |home| {
+                    home.run(HomeWork::OpenReference { item: item.clone() });
+                });
+                let item = reference.item.clone();
+                self.export_actions(actions, &name, move |home, format| {
+                    home.export_references(vec![item.clone()], format);
+                });
+                shown.add(&row);
+            }
+            self.page.append(&shown);
+        }
+        if let Some(text) = self.cited_bibliography.borrow().as_deref() {
+            let shown = adw::PreferencesGroup::builder().title(&words.bibliography).build();
+            let row = adw::ActionRow::builder().title(text).title_selectable(true).use_markup(false).build();
+            shown.add(&row);
+            self.page.append(&shown);
+        }
+    }
+
+    fn addition_button(self: &Rc<Self>, label: &str, decide: impl Fn() -> AiAdditionDecision + 'static) -> gtk::Button {
+        let button = button(&word(label), false);
+        button.set_valign(gtk::Align::Center);
+        self.on_click(&button, move |home| {
+            let change = SystemReferenceChange::ReviewAiAddition { decision: decide() };
+            home.read_ai_additions(home.ai_offset.get(), Some(change));
+        });
+        button
+    }
+
+    fn additions_section(self: &Rc<Self>) {
+        let state = self.ai_additions.borrow();
+        let Some(state) = state.as_ref() else { return };
+        self.page.append(&label(&state.label));
+        if let Some(request) = &state.confirmation {
+            self.page.append(&label(&request.title));
+            self.page.append(&label(&request.explanation));
+            let line = buttons();
+            let id = request.id.clone();
+            line.append(&self.addition_button("ai-add-confirm-yes", move || AiAdditionDecision::Add { id: id.clone() }));
+            let id = request.id.clone();
+            line.append(&self.addition_button("ai-add-confirm-no", move || AiAdditionDecision::DontAdd { id: id.clone() }));
+            self.page.append(&line);
+        }
+        if !state.unreviewed.is_empty() {
+            let keep_all = self.addition_button("ai-add-keep-all", || AiAdditionDecision::KeepAll {});
+            keep_all.set_halign(gtk::Align::Start);
+            self.page.append(&keep_all);
+            let group = adw::PreferencesGroup::new();
+            for entry in &state.unreviewed {
+                let row = adw::ActionRow::builder()
+                    .title(&entry.title)
+                    .subtitle(format!("{} · {}", entry.app, entry.library))
+                    .use_markup(false)
+                    .build();
+                let id = entry.id.clone();
+                row.add_suffix(&self.addition_button("ai-add-keep", move || AiAdditionDecision::Keep { id: id.clone() }));
+                let id = entry.id.clone();
+                let remove = self.addition_button("ai-add-remove", move || AiAdditionDecision::Remove { id: id.clone() });
+                remove.add_css_class("destructive-action");
+                row.add_suffix(&remove);
+                group.add(&row);
+            }
+            self.page.append(&group);
+        }
+        let line = buttons();
+        for (offset, text) in [(state.previous, "ai-add-review-previous"), (state.next, "ai-add-review-next")] {
+            if let Some(offset) = offset {
+                let page = button(&word(text), false);
+                self.on_click(&page, move |home| home.read_ai_additions(offset, None));
+                line.append(&page);
+            }
+        }
+        if state.authorize_zotero {
+            let authorize = button(&word("ai-add-zotero-authorize"), false);
+            self.on_click(&authorize, |home| {
+                home.read_ai_additions(home.ai_offset.get(), Some(SystemReferenceChange::AuthorizeZoteroAdds {}));
+            });
+            line.append(&authorize);
+        }
+        if line.first_child().is_some() {
+            self.page.append(&line);
+        }
+    }
+
+    fn share_section(self: &Rc<Self>, model: &HomeModel) {
+        let words = &model.words;
+        let source = self.share_source.get();
+        let switcher = gtk::Box::builder().css_classes(["linked"]).halign(gtk::Align::Start).build();
+        switcher.update_property(&[gtk::accessible::Property::Label(&words.chosen_references)]);
+        let document = self.document.borrow().as_ref().map(|document| document.name.clone());
+        let mut first: Option<gtk::ToggleButton> = None;
+        for (choice, text) in [
+            (ShareSource::Draft, words.current_draft.clone()),
+            (ShareSource::Document, document.unwrap_or_else(|| words.choose_document.clone())),
+            (ShareSource::Chosen, words.chosen_references.clone()),
+        ] {
+            let toggle = gtk::ToggleButton::builder().label(text).active(source == choice).build();
+            if let Some(first) = &first {
+                toggle.set_group(Some(first));
+            } else {
+                first = Some(toggle.clone());
+            }
+            let home = Rc::downgrade(self);
+            toggle.connect_toggled(move |toggle| {
+                if let Some(home) = home.upgrade()
+                    && toggle.is_active()
+                    && home.share_source.get() != choice
+                {
+                    home.share_source.set(choice);
+                    home.clear_share_report();
+                    // Redraw once this click has finished with its button.
+                    glib::idle_add_local_once(move || home.render());
+                }
+            });
+            switcher.append(&toggle);
+        }
+        self.page.append(&switcher);
+        match source {
+            ShareSource::Chosen => {
+                let chosen = self.chosen.borrow();
+                if !chosen.is_empty() {
+                    let group = adw::PreferencesGroup::new();
+                    for reference in chosen.iter() {
+                        group.add(&adw::ActionRow::builder().title(&reference.title).title_lines(2).build());
+                    }
+                    self.page.append(&group);
+                }
+                let choose = button(&words.choose_references, false);
+                choose.set_halign(gtk::Align::Start);
+                self.on_click(&choose, |home| (home.hooks.open_picker)());
+                self.page.append(&choose);
+            }
+            ShareSource::Document if self.document.borrow().is_none() => {
+                let choose = button(&words.choose_document, false);
+                choose.set_halign(gtk::Align::Start);
+                self.on_click(&choose, |home| home.choose_document());
+                self.page.append(&choose);
+            }
+            _ => {}
+        }
+        let options = adw::PreferencesGroup::new();
+        let pdfs = adw::SwitchRow::builder().title(&words.include_pdfs).active(self.include_pdfs.get()).build();
+        let home = Rc::downgrade(self);
+        pdfs.connect_active_notify(move |pdfs| {
+            if let Some(home) = home.upgrade()
+                && home.include_pdfs.get() != pdfs.is_active()
+            {
+                home.include_pdfs.set(pdfs.is_active());
+                home.clear_share_report();
+                glib::idle_add_local_once(move || home.render());
+            }
+        });
+        options.add(&pdfs);
+        let files = adw::SwitchRow::builder()
+            .title(&words.include_reference_files)
+            .active(self.include_reference_files.get())
+            .build();
+        let home = Rc::downgrade(self);
+        files.connect_active_notify(move |files| {
+            if let Some(home) = home.upgrade()
+                && home.include_reference_files.get() != files.is_active()
+            {
+                home.include_reference_files.set(files.is_active());
+                home.clear_share_report();
+                glib::idle_add_local_once(move || home.render());
+            }
+        });
+        options.add(&files);
+        self.page.append(&options);
+        let line = buttons();
+        line.set_sensitive(self.pack_source().is_some());
+        let save = button(&words.save_pack, true);
+        self.on_click(&save, |home| home.pack());
+        line.append(&save);
+        self.page.append(&line);
+    }
+
+    fn report(self: &Rc<Self>, model: &HomeModel, report: &HomeReport) {
+        let words = &model.words;
+        self.page.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        let line = buttons();
+        let message = label(&report.message);
+        message.set_hexpand(true);
+        line.append(&message);
+        if let Some(path) = report.saved.clone() {
+            let reveal = button(&words.reveal_file, false);
+            reveal.set_valign(gtk::Align::Center);
+            self.on_click(&reveal, move |home| home.reveal(&path));
+            line.append(&reveal);
+        }
+        self.page.append(&line);
+        if let Some(note) = &report.note {
+            self.page.append(&label(note));
+        }
+        if !report.findings.is_empty() {
+            let group = adw::PreferencesGroup::new();
+            for finding in &report.findings {
+                let row = adw::ActionRow::builder().title(&finding.text).title_selectable(true).build();
+                if let Some(location) = &finding.location {
+                    row.set_subtitle(location);
+                }
+                let open = gtk::Button::builder().label(&words.open_document).valign(gtk::Align::Center).build();
+                let document = finding.document.clone();
+                self.on_click(&open, move |home| home.reveal(&document));
+                row.add_suffix(&open);
+                group.add(&row);
+            }
+            self.page.append(&group);
+        }
+        for file in &report.files {
+            self.page.append(&label(file));
+        }
+    }
+}

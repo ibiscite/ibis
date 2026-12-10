@@ -1,0 +1,22 @@
+/target
+/native/linux/target/
+**/*.snap.new
+**/*.pending-snap
+.DS_Store
+node_modules/
+*.log
+.env
+
+# Local maintainer notes (never committed)
+/.local/
+
+# Agent worktrees
+/.claude/worktrees/
+/.worktrees/
+__pycache__/
+
+# Public website build output
+/website/dist/
+
+# The Tauri app was removed (#2581); its generated files must not come back.
+/apps/
