@@ -304,3 +304,35 @@ fn two_engines_keep_each_others_history() -> Result<(), Box<dyn std::error::Erro
     assert!(!List::open(dir.path().join("recents.json"), true).has_history());
     Ok(())
 }
+
+#[test]
+fn reading_in_zotero_orders_equal_results_and_fades_within_a_month() {
+    let item = |key: &str| ItemRef {
+        library: ibis_core::contract::LibraryId::new("invented").unwrap_or_else(|error| panic!("{error}")),
+        key: key.into(),
+    };
+    let now = 1_800_000_000u64;
+    let day = 86_400i64;
+    let mut scores = None;
+    super::learning::add_reading(
+        &mut scores,
+        [
+            (item("TODAY001"), now as i64 - 60),
+            (item("AHEAD001"), now as i64 + day),
+            (item("WEEK0001"), now as i64 - 7 * day),
+            (item("OLD00001"), now as i64 - 30 * day),
+            (item("NEGATIVE"), -1),
+        ]
+        .into_iter(),
+        now,
+    );
+    let scores = scores.unwrap_or_else(|| panic!("reading adds scores"));
+    assert_eq!(scores.get(&item("TODAY001")), Some(&32));
+    assert_eq!(scores.get(&item("AHEAD001")), Some(&32));
+    assert_eq!(scores.get(&item("WEEK0001")), Some(&4));
+    assert!(!scores.contains_key(&item("OLD00001")) && !scores.contains_key(&item("NEGATIVE")));
+    // Nothing read lately adds nothing.
+    let mut none = None;
+    super::learning::add_reading(&mut none, std::iter::empty(), now);
+    assert!(none.is_none());
+}
