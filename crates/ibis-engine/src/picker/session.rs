@@ -13,6 +13,7 @@ use std::time::{Duration, Instant, SystemTime};
 use super::actions::ScreenInput;
 use super::{Bibliography, PickerChoices, PickerOpening, RenderedPreview};
 
+mod enter;
 mod highlight;
 mod notice;
 mod online;
@@ -757,6 +758,12 @@ impl PickerSession {
                 }
             }
             Preview => {}
+            Enter {
+                seen,
+                clicked,
+                page,
+                run_action,
+            } => return self.enter(engine, seen, clicked, page, run_action),
             Move { step } => {
                 if self.palette_input().is_some() {
                     self.palette_highlight = moved(&self.palette_rows, self.palette_highlight.as_ref(), step);
@@ -1925,6 +1932,7 @@ impl PickerSession {
             row_effect: None,
             citation: entries,
             citation_decided,
+            deliver: false,
             keep_order,
             can_keep_order: self.can_keep_order(),
             can_undo: self.undo.is_some(),
