@@ -3927,6 +3927,7 @@ obsidian-style-set = Ibis: this note now cites in { $style }.
 obsidian-copy-note = Copy note with formatted citations
 obsidian-note-copied = Ibis: note copied with its citations and references in { $style }.
 obsidian-references-heading = References
+obsidian-read-on-computer = Open this note once on a computer with Ibis, and its references show here too.
 obsidian-flatpak-no-host = Ibis: Obsidian from Flathub cannot reach the ibis command. In Flatseal, let Obsidian talk to org.freedesktop.Flatpak, or run `flatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian`. Then restart Obsidian.
 
 ## The Word pane. `ibis word serve` hands the pane these in the app's

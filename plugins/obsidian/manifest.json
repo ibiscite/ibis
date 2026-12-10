@@ -1,10 +1,10 @@
 {
   "id": "ibis",
   "name": "Ibis",
-  "version": "0.3.15",
+  "version": "0.3.16",
   "minAppVersion": "1.8.7",
   "description": "Cite from Zotero, BibTeX, CSL-JSON or RIS with Ibis, see each citation in your style, and keep a live reference list.",
   "author": "Ibis contributors",
   "authorUrl": "https://ibiscite.org",
-  "isDesktopOnly": true
+  "isDesktopOnly": false
 }

@@ -38,6 +38,8 @@ const pkg = {
   private: true,
   description: manifest.description,
   license: "MIT",
+  // main.js is the source, with no build step: the review's build reproduces it as it is.
+  scripts: { build: "node --check main.js" },
   devDependencies: { "@codemirror/state": "^6.5.0", "@codemirror/view": "^6.38.0", obsidian: "^1.8.7" },
 };
 writeFileSync(join(folder, "package.json"), JSON.stringify(pkg, null, 2) + "\n");

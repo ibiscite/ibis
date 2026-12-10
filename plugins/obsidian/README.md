@@ -4,7 +4,8 @@ Cite from Zotero, BibTeX, CSL-JSON or RIS while you write in Obsidian, and see
 each citation and the reference list in the style you choose. The plugin works
 with [Ibis](https://ibiscite.org), a free and open-source reference app, which
 must be installed on the same computer. It runs on Obsidian for Mac, Windows
-and Linux, not on phones and tablets.
+and Linux. On a phone or tablet, notes show their citations and reference
+lists as a computer with Ibis last read them.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ibiscite/obsidian-ibis/main/media/hero-dark.png">
@@ -143,8 +144,16 @@ names a key gets this list.
 ![The reference note for LeCun, Bengio and Hinton (2015), with its typed properties, cited in two notes](https://raw.githubusercontent.com/ibiscite/obsidian-ibis/main/media/citedin.png)
 
 It needs Obsidian 1.8.7 or later on a desktop and an `ibis` command that
-supports `cite --request --for-app` ([install](https://github.com/ibiscite/ibis/blob/main/docs/cli.md#install)). It does not run on Obsidian's phone
-and tablet apps.
+supports `cite --request --for-app` ([install](https://github.com/ibiscite/ibis/blob/main/docs/cli.md#install)).
+
+**On a phone or tablet** there is no `ibis` to run, so the plugin only shows.
+Each note a computer with Ibis has read keeps its citations, as its style
+prints them, in the plugin's `data.json`, for the latest 200 notes. Once
+the vault syncs, with Obsidian Sync's plugin settings, iCloud or git, the
+phone shows those citations and the live reference list. Citations are found
+again by what they were written as, so edits on the phone keep them. One
+written on the phone shows as written until a computer reads the note.
+Searching, inserting and the panel need a computer.
 
 ## Install
 
@@ -197,7 +206,8 @@ Settings › Community plugins.
 The command's path and the references you cite most stay on each computer, so
 syncing a vault through Obsidian Sync, iCloud or git does not carry one
 computer's path to another. Every other setting is in the vault's
-`data.json` and syncs with it.
+`data.json` and syncs with it, with the citations kept for phones and
+tablets.
 
 To turn the inserted keys into a document, export with Pandoc and the
 [Ibis filter](https://github.com/ibiscite/ibis/blob/main/plugins/pandoc/README.md), for example through the Pandoc plugin for
@@ -230,7 +240,7 @@ the template runs.
   you name and your local Zotero library, to find what you cite, and reads a
   reference's PDF when you quote from it. A reference
   you look up and apply is written to the first `.bib` file you name, or to
-  Zotero. The plugin itself reads and writes none of them.
+  Zotero. The plugin itself reads and writes none of them: Node's `fs` only checks that each library file you name is there, so one moved file does not stop the rest.
 - **Network, only when you look a reference up.** Choosing **Look up … online**
   asks Ibis to resolve that one identifier with the services Ibis lists under
   Settings › Online: Crossref and DataCite for a DOI, arXiv for an arXiv ID,
