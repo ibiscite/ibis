@@ -235,3 +235,16 @@ ${shell}`);
   assert.equal(retained.status, 1);
   assert.match(retained.stderr, /Could not unregister the generated test app/);
 });
+
+test("an iCloud-synced desktop gives way to an unsynced checks folder", { skip }, (t) => {
+  const { root, run } = fixture(t);
+  mkdirSync(join(root, "Desktop"));
+  const folder = (synced) => run(`
+    HOME=${quote(root)}
+    xattr() { [ "$1" = -p ] && [ "$2" = com.apple.file-provider-domain-id ] && [ "$3" = "$HOME/Desktop" ] && ${synced}; }
+    checks_folder`);
+  assert.equal(folder("false").stdout, `${join(root, "Desktop")}\n`);
+  const synced = folder("true");
+  assert.equal(synced.stdout, `${join(root, "Ibis Checks")}\n`, synced.stderr);
+  assert.equal(existsSync(join(root, "Ibis Checks")), true);
+});

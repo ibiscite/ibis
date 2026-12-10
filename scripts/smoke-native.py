@@ -109,6 +109,9 @@ COLLECTOR_TITLE = "ibis-journey-collector"
 ANOTHER_IBIS = "Quit every Ibis, the installed one included, before the journey; it answers the same shortcut"
 
 
+ISOLATES = dict.fromkeys(range(0x2066, 0x206A))
+
+
 def shows(strings, text):
     """Whether text is shown, also when highlighting splits it into pieces."""
     return text in strings or text in "".join(strings) or text in " ".join(strings)
@@ -181,7 +184,9 @@ class MacOS:
         return all(self.last_picker[key] for key in ("onscreen", "search", "system_focus_is_ibis", "value_matches"))
 
     def ibis_strings(self):
-        return self.helper("strings", self.app.pid)["strings"]
+        # Names inside sentences come wrapped in Unicode isolation marks
+        # (U+2066 to U+2069) so they read right in either direction.
+        return [text.translate(ISOLATES) for text in self.helper("strings", self.app.pid)["strings"]]
 
     def textedit_paste_offer(self):
         strings = self.ibis_strings()
