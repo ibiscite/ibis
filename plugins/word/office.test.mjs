@@ -5,16 +5,16 @@
 // is checked by hand (GUIDE.md).
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { promisify } from "node:util";
-import { citations, citedRecords, citeClues, documentLanguage, fields, findClues, run, unlink } from "./client.mjs";
+import { citations, citedRecords, citeClues, documentLanguage, documentOptions, fields, findClues, run, unlink } from "./client.mjs";
 import { document, textDocument } from "./office.mjs";
 
 const LIBRARY = `@book{vale2024, author = {Vale, Avery}, title = {Lanterns of the North}, year = {2024}, publisher = {Imaginary Press}}
-@article{fen2023, author = {Fen, Rowan}, title = {Clouds over invented hills}, journal = {Journal of Made-up Weather}, year = {2023}, volume = {4}, pages = {1--9}}
+@article{fen2023, author = {Fen, Rowan}, title = {Clouds over invented hills}, journal = {Journal of Made-up Weather}, shortjournal = {J Made-up Weather}, year = {2023}, volume = {4}, pages = {1--9}, url = {https://example.org/clouds}}
 `;
 let folder;
 let library;
@@ -582,6 +582,39 @@ test("the citation language is kept in the document's preferences and back to th
   await run("language", { locale: null }, doc, ibis);
   assert.match(word.texts()[0], /p\. 7\)$/);
   assert.equal(await documentLanguage(doc), null);
+});
+
+test("the Document tab's reference options persist in Word and refresh the bibliography", async () => {
+  const html = await readFile(new URL("./taskpane.html", import.meta.url), "utf8");
+  const options = [...html.matchAll(/<fluent-checkbox data-document-option="([^"]+)"/g)].map(([, name]) => name);
+  assert.deepEqual(options, ["includeUrl", "journalAbbreviations"]);
+  const [url, journal] = options;
+  const word = new Word();
+  const doc = document(word.context);
+  const set = (option, checked) => run("document-options", { style: "apa", [option]: checked }, doc, ibis);
+  assert.deepEqual(await documentOptions(doc), { [url]: false, [journal]: false });
+  await set(url, true); // A new document can choose this before inserting a citation.
+  await apa(word, "insert", { key: "fen2023" });
+  await apa(word, "bibliography", {});
+  await run("language", { locale: "de-DE" }, doc, ibis);
+  const bib = () => word.texts().at(-1);
+  assert.match(bib(), /https:\/\/example\.org\/clouds/);
+  assert.match(bib(), /Journal of Made-up Weather/);
+  assert.deepEqual(await documentOptions(doc), { [url]: true, [journal]: false });
+
+  await set(journal, true);
+  assert.match(bib(), /J Made-up Weather/);
+  assert.match(bib(), /https:\/\/example\.org\/clouds/);
+  assert.deepEqual(await documentOptions(doc), { [url]: true, [journal]: true });
+  await set(url, false);
+  assert.doesNotMatch(bib(), /https:\/\/example\.org\/clouds/);
+  assert.match(bib(), /J Made-up Weather/);
+  assert.deepEqual(await documentOptions(doc), { [url]: false, [journal]: true });
+  await set(journal, false);
+  assert.match(bib(), /Journal of Made-up Weather/);
+  assert.deepEqual(await documentOptions(doc), { [url]: false, [journal]: false });
+  assert.equal(await documentLanguage(doc), "de-DE");
+  assert.match((await doc.read()).prefs, /<style\b[^>]*id="http:\/\/www\.zotero\.org\/styles\/apa"/);
 });
 
 test("Unlink Citations leaves the text and no fields or preferences", async () => {

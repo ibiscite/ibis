@@ -463,7 +463,11 @@ fn prepare_with(
                 remaining = remaining.saturating_sub(bytes.len());
                 let value: serde_json::Map<String, Value> =
                     serde_json::from_slice(&bytes).map_err(|_| FormatError::InvalidRequest)?;
-                entry.insert(processor_fields(&project_fields(value))?)
+                let mut record = processor_fields(&project_fields(value))?;
+                if let Some(options) = resolved.document_options.filter(|_| document) {
+                    options.apply(&mut record);
+                }
+                entry.insert(record)
             }
         };
         if style.sentence_titles
@@ -925,16 +929,57 @@ mod tests {
     }
 }
 
+/// Rendering preferences stored with an editable document's CSL style.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DocumentOptions {
+    pub include_url: bool,
+    pub journal_abbreviations: bool,
+}
+
+impl DocumentOptions {
+    fn apply(self, record: &mut serde_json::Map<String, Value>) {
+        let kind = record.get("type").and_then(Value::as_str);
+        let journal = kind == Some("article-journal");
+        if !self.include_url
+            && matches!(kind, Some("article-journal" | "article-magazine" | "article-newspaper"))
+            && !text(record.get("page")).is_empty()
+            && record.remove("URL").is_some()
+        {
+            record.remove("accessed");
+        }
+        if self.journal_abbreviations
+            && journal
+            && let Some(short) = record.get("container-title-short").cloned()
+        {
+            record.insert("container-title".into(), short);
+            if let Some(Value::Object(rich)) = record.get_mut("ibis-rich-text") {
+                if let Some(short) = rich.get("container-title-short").cloned() {
+                    rich.insert("container-title".into(), short);
+                } else {
+                    rich.remove("container-title");
+                }
+            }
+        }
+    }
+}
+
 /// A validated style, language tag and bundled locale, resolved once before item work.
 #[derive(Debug, Clone)]
 pub struct ResolvedOutput {
     style: std::sync::Arc<catalog::Resolved>,
     locale: Option<String>,
+    document_options: Option<DocumentOptions>,
     pub language: String,
 }
 impl ResolvedOutput {
     pub fn new(style: &str, locale: Option<&str>) -> Result<Self, FormatError> {
         Self::with_style(catalog::resolve(style)?, locale)
+    }
+
+    /// Apply editable-document preferences only to the processor's copy of the records.
+    pub fn with_document_options(mut self, options: DocumentOptions) -> Self {
+        self.document_options = Some(options);
+        self
     }
 
     /// An independent local style already checked by the engine. Its rules go
@@ -976,6 +1021,7 @@ impl ResolvedOutput {
         Ok(Self {
             style,
             locale,
+            document_options: None,
             language,
         })
     }

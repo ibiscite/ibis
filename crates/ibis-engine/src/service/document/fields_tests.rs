@@ -142,6 +142,92 @@ fn a_new_document_gets_zotero_fields_and_preferences() {
     assert_eq!(again.prefs, first.prefs);
 }
 
+const JOURNALS: &str = "\
+@article{fen, author = {Fen, Rowan}, title = {Clouds over invented hills}, journal = {Journal of Imaginary Weather}, shortjournal = {J Imag Weather}, year = {2023}, pages = {1--9}, url = {https://example.org/clouds}}
+@article{vale, author = {Vale, Avery}, title = {Tides in invented bays}, journal = {Imaginary Tides}, year = {2024}, url = {https://example.org/tides}}
+@article{reed, author = {Reed, Robin}, title = {Signals from invented shores}, journal = {Imaginary Shores}, year = {2025}, pages = {12--15}, doi = {10.5555/invented-shores}}
+";
+
+fn journal_document() -> FieldsRequest {
+    FieldsRequest {
+        app: FieldsApp::Word,
+        prefs: None,
+        style: Some("apa".into()),
+        fields: vec![
+            field(
+                "cite",
+                0,
+                Some(FieldSet::Citation(vec![
+                    cite("fen", None),
+                    cite("vale", None),
+                    cite("reed", None),
+                ])),
+            ),
+            field("bib", 0, Some(FieldSet::Bibliography)),
+        ],
+    }
+}
+
+fn bibliography(answer: &FieldsAnswer) -> &str {
+    &answer.edits.iter().find(|edit| edit.id == "bib").unwrap().text
+}
+
+#[test]
+fn document_preferences_include_urls_of_paginated_articles() {
+    let (engine, _folder) = open(Some(JOURNALS));
+    let mut request = journal_document();
+    let off = answer(&engine, &request);
+    assert!(!bibliography(&off).contains("https://example.org/clouds"));
+    assert!(bibliography(&off).contains("https://example.org/tides"));
+    assert!(bibliography(&off).contains("https://doi.org/10.5555/invented-shores"));
+    assert_eq!(
+        code_json(&off.edits[0].code)["citationItems"][0]["itemData"]["URL"],
+        "https://example.org/clouds"
+    );
+
+    apply(&mut request, &off);
+    let original = request.prefs.as_ref().unwrap();
+    request.prefs = Some(original.replace(r#"name="includeURL" value="false""#, "value='true' name='includeURL'"));
+    let (bare, _bare_folder) = open(None);
+    let on = answer(&bare, &request);
+    assert_eq!(on.prefs, request.prefs.clone().unwrap());
+    assert_eq!(on.edits.len(), 1);
+    assert!(bibliography(&on).contains("https://example.org/clouds"));
+    apply(&mut request, &on);
+
+    // A document saved before this preference was added uses the default.
+    request.prefs = Some(off.prefs.replace(r#"<pref name="includeURL" value="false"/>"#, ""));
+    assert_eq!(bibliography(&answer(&bare, &request)), bibliography(&off));
+}
+
+#[test]
+fn document_preferences_use_item_journal_abbreviations() {
+    let (engine, _folder) = open(Some(JOURNALS));
+    let mut request = journal_document();
+    let off = answer(&engine, &request);
+    assert!(bibliography(&off).contains("Journal of Imaginary Weather"));
+    assert!(!bibliography(&off).contains("J Imag Weather"));
+
+    apply(&mut request, &off);
+    request.prefs = Some(off.prefs.replace(
+        r#"name="automaticJournalAbbreviations" value="false""#,
+        r#"name="automaticJournalAbbreviations" value="true""#,
+    ));
+    // A Zotero field can carry the abbreviation under its legacy CSL alias.
+    request.fields[0].code = request.fields[0]
+        .code
+        .replace("container-title-short", "journalAbbreviation");
+    let (bare, _bare_folder) = open(None);
+    let on = answer(&bare, &request);
+    assert_eq!(on.prefs, request.prefs.clone().unwrap());
+    assert!(bibliography(&on).contains("J Imag Weather"));
+    assert!(!bibliography(&on).contains("Journal of Imaginary Weather"));
+    assert!(bibliography(&on).contains("Imaginary Tides"));
+    apply(&mut request, &on);
+    request.prefs = Some(off.prefs.clone());
+    assert_eq!(bibliography(&answer(&bare, &request)), bibliography(&off));
+}
+
 #[test]
 fn a_locator_edit_keeps_the_citation_and_refreshes_its_text() {
     let (engine, _folder) = open(Some(LIBRARY));
