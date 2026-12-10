@@ -536,6 +536,42 @@ def editor():
     return app.run([])
 
 
+def cited_bibliography(binary, app, picker, desktop, environment):
+    cli = binary.with_name("ibis")
+    output(cli, "settings", "set", "output", "apa", env=environment)
+    before = clipboard()
+    output("gapplication", "action", output(binary, "--application-id"), "ibis-window", env=environment)
+    window = wait(lambda: next((window for window in output(
+        "xdotool", "search", "--onlyvisible", "--pid", str(app.pid)).split() if window != picker), None),
+        "the Ibis window did not open")
+    cited = say("home-cited")
+    frame = wait(lambda: next((node for node in walk(desktop)
+                               if node.getRole() == pyatspi.ROLE_FRAME and named(node, cited)), None),
+                 "the Ibis window did not show its Cited section")
+    output("xdotool", "windowactivate", "--sync", window)
+    key("ctrl+2")
+    heading = say("settings-project-bibliography")
+    title = "Synthetic signals"
+
+    def preview():
+        for node in walk(frame):
+            text = plain(node.name)
+            if text.startswith("Taylor, A. (2026)") and title in text:
+                return text
+
+    text = wait(preview, "Cited did not show the formatted APA bibliography")
+    labels = [plain(node.name) for node in walk(frame)]
+    assert labels.index(title) < labels.index(heading) < labels.index(text), "the bibliography did not follow the references"
+    assert text.count(title) == 1, "the bibliography repeated a cited reference"
+    assert clipboard() == before, "showing the bibliography changed the clipboard"
+
+    output(cli, "settings", "set", "recent_citations", "false", env=environment)
+    click(frame, say("home-refresh"))
+    wait(lambda: named(frame, say("home-history-off")) and not named(frame, heading) and not named(frame, title),
+         "Cited kept references or a bibliography after history was turned off")
+    print("Cited showed the saved reference and its APA bibliography, then cleared both on Refresh with history off.")
+
+
 def x11_paste(binary):
     with tempfile.TemporaryDirectory(prefix="ibis-gtk-paste-") as profile:
         environment = isolated_environment(profile)
@@ -626,6 +662,7 @@ def x11_paste(binary):
                 wait(lambda: clipboard().startswith(b"@book{Example2026,"), "Return did not copy the BibTeX export")
                 assert editor_text() == expected, "the share preset pasted into the editor"
                 print("Share references followed citation formats. Return copied BibTeX with automatic paste enabled.")
+                cited_bibliography(binary, app, window, desktop, environment)
             finally:
                 if daemon := daemon_pid(environment["XDG_RUNTIME_DIR"]):
                     os.kill(daemon, signal.SIGTERM)
