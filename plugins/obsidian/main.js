@@ -5,7 +5,7 @@
 // Obsidian loads as it is, with no build step and no dependencies.
 "use strict";
 
-const { EditorSuggest, HoverPopover, ItemView, Keymap, MarkdownRenderChild, MarkdownView, Modal, Notice, Plugin, PluginSettingTab, Setting, SuggestModal, TFile, normalizePath, setIcon } = require("obsidian");
+const { Component, EditorSuggest, HoverPopover, ItemView, Keymap, MarkdownRenderChild, MarkdownRenderer, MarkdownView, Modal, Notice, Plugin, PluginSettingTab, Setting, SuggestModal, TFile, normalizePath, setIcon } = require("obsidian");
 const { execFile, spawn } = require("child_process");
 const { homedir } = require("os");
 const { existsSync } = require("fs");
@@ -33,8 +33,10 @@ const WORDS = {
     "baseName": "المراجع",
     "before": "قبله",
     "beforeExample": "انظر",
+    "browseStyles": "Browse all",
     "cancel": "إلغاء",
     "chip": "\u2068{title}\u2069. انقر لتغيير صفحته أو صياغته.",
+    "chooseStyle": "Choose citation style for this note",
     "chosen": "مختار",
     "citations": "الاستشهادات",
     "citedCount": {
@@ -65,14 +67,17 @@ const WORDS = {
     "command": "أمر ibis",
     "commandAbout": "اتركه فارغًا لاستخدام أمر تطبيق Ibis نفسه، أو للعثور عليه في PATH أو حيث يثبّته Ibis وHomebrew. يُحفظ على هذا الحاسوب فقط.",
     "copyList": "انسخ قائمة المراجع",
+    "copyNote": "Copy note with formatted citations",
     "editCitation": "عدّل الاستشهاد",
     "editCitationAtCursor": "عدّل الاستشهاد عند المؤشر",
     "editPlaceholder": "أضف مرجعًا، أو اضغط Enter لتحديث الاستشهاد",
     "failed": "Ibis: \u2068{reason}\u2069",
+    "flatpakNoHost": "Ibis: Obsidian from Flathub cannot reach the ibis command. In Flatseal, let Obsidian talk to org.freedesktop.Flatpak, or run `flatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian`. Then restart Obsidian.",
     "folder": "المجلد",
     "folderAbout": "حيث يحفظ «افتح ملاحظة المرجع» ملاحظة واحدة لكل مرجع، مسمّاة بمفتاح استشهاده.",
     "folderNotNote": "Ibis: \u2068{path}\u2069 مجلد، وليس ملاحظة.",
     "inThisNote": "في هذه الملاحظة",
+    "inUse": "in use",
     "insertCitation": "أدرج استشهادًا",
     "insertList": "أدرج قائمة المراجع",
     "insertListText": "أدرج قائمة المراجع كنص",
@@ -119,6 +124,7 @@ const WORDS = {
     "notInLibrariesToEdit": "Ibis: \u2068{key}\u2069 ليس في مكتباتك، لذا لا يمكن تعديل هذا الاستشهاد هنا.",
     "notInstalled": "Ibis: لم يُعثر على الأمر ibis. ثبّت Ibis من ibiscite.org، أو اضبط مسار الأمر في إعدادات هذا المكوّن الإضافي.",
     "noteChanged": "Ibis: تغيّرت الملاحظة أثناء الاستشهاد، لذا لم يُدرج شيء. حاول مجددًا.",
+    "noteCopied": "Ibis: note copied with its citations and references in \u2068{style}\u2069.",
     "noteLink": "ملاحظة",
     "noteUnreadable": "تعذّر على Ibis قراءة استشهادات هذه الملاحظة: \u2068{reason}\u2069",
     "onlineOff": "Ibis: البحث عن المراجع عبر الإنترنت معطّل. فعّل الإجراءات عبر الإنترنت في Ibis › الإعدادات › الأذونات، ثم حاول مجددًا.",
@@ -146,6 +152,7 @@ const WORDS = {
     "referenceNotes": "ملاحظات المراجع",
     "referencesBase": "قاعدة المراجع",
     "referencesBaseAbout": "قاعدة في المجلد أعلاه تسرد ملاحظات مراجعك حسب السنة، مع عرض مجمّع حسب النوع. تُنشأ أول مرة تفتحها.",
+    "referencesHeading": "References",
     "remove": "أزل",
     "render": "اعرض الاستشهادات بالنمط",
     "renderAbout": "في عرض القراءة والمعاينة الحية، اعرض كل استشهاد كما يطبعه النمط في الملاحظة، مثل (Vale, 2024a, p. 4) أو رقم حاشية. يظهر المصدر حين يدخله المؤشر.",
@@ -156,6 +163,9 @@ const WORDS = {
     "stoppedUnexpectedly": "توقف Ibis على نحو غير متوقع. حاول مجددًا، أو حدّث Ibis.",
     "style": "نمط الاستشهاد",
     "styleAbout": "كيف تعرض الملاحظات الاستشهادات، وكيف تكتبها قائمة لوحة المراجع و«أدرج قائمة المراجع». تحلّ خاصيتا csl وlang في الملاحظة نفسها، كما يقرؤهما Pandoc، محلّه في تلك الملاحظة.",
+    "styleDefault": "Use the default style (\u2068{style}\u2069)",
+    "stylePlaceholder": "Search citation styles by name, field or journal",
+    "styleSet": "Ibis: this note now cites in \u2068{style}\u2069.",
     "suggest": "اقترح المراجع أثناء الكتابة",
     "suggestAbout": "كتابة المحفّز في ملاحظة تسرد المراجع المطابقة، الأكثر استشهادًا مؤخرًا أولًا؛ يكتب Enter الرمز @ ومفتاح الاستشهاد. اختر [@ أو @@ إن كان مكوّن إضافي آخر يستجيب أيضًا لـ @.",
     "suppress": "احذف المؤلف",
@@ -187,8 +197,10 @@ const WORDS = {
     "baseName": "References",
     "before": "Before",
     "beforeExample": "see",
+    "browseStyles": "Browse all",
     "cancel": "Cancel",
     "chip": "\u2068{title}\u2069. Click to change its page or wording.",
+    "chooseStyle": "Choose citation style for this note",
     "chosen": "chosen",
     "citations": "Citations",
     "citedCount": {
@@ -211,14 +223,17 @@ const WORDS = {
     "command": "ibis command",
     "commandAbout": "Leave empty to use the Ibis app’s own, or find it on PATH or where Ibis and Homebrew install it. Kept on this computer only.",
     "copyList": "Copy reference list",
+    "copyNote": "Copy note with formatted citations",
     "editCitation": "Edit citation",
     "editCitationAtCursor": "Edit citation at cursor",
     "editPlaceholder": "Add a reference, or press Enter to update the citation",
     "failed": "Ibis: \u2068{reason}\u2069",
+    "flatpakNoHost": "Ibis: Obsidian from Flathub cannot reach the ibis command. In Flatseal, let Obsidian talk to org.freedesktop.Flatpak, or run `flatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian`. Then restart Obsidian.",
     "folder": "Folder",
     "folderAbout": "Where Open reference note keeps one note for each reference, named by its citation key.",
     "folderNotNote": "Ibis: \u2068{path}\u2069 is a folder, not a note.",
     "inThisNote": "in this note",
+    "inUse": "in use",
     "insertCitation": "Insert citation",
     "insertList": "Insert reference list",
     "insertListText": "Insert reference list as text",
@@ -261,6 +276,7 @@ const WORDS = {
     "notInLibrariesToEdit": "Ibis: \u2068{key}\u2069 is not in your libraries, so this citation cannot be edited here.",
     "notInstalled": "Ibis: the ibis command was not found. Install Ibis from ibiscite.org, or set the command’s path in this plugin’s settings.",
     "noteChanged": "Ibis: the note changed while citing, so nothing was inserted. Try again.",
+    "noteCopied": "Ibis: note copied with its citations and references in \u2068{style}\u2069.",
     "noteLink": "note",
     "noteUnreadable": "Ibis could not read this note’s citations: \u2068{reason}\u2069",
     "onlineOff": "Ibis: looking up references online is off. Turn on Online actions in Ibis › Settings › Permissions, then try again.",
@@ -288,6 +304,7 @@ const WORDS = {
     "referenceNotes": "Reference notes",
     "referencesBase": "References base",
     "referencesBaseAbout": "A base in the folder above that lists your reference notes by year, with a view grouped by type. Made the first time you open it.",
+    "referencesHeading": "References",
     "remove": "Remove",
     "render": "Show citations in the style",
     "renderAbout": "In reading view and Live Preview, show each citation as the style prints it in the note, such as (Vale, 2024a, p. 4) or a note’s number. The source shows when the cursor enters it.",
@@ -298,6 +315,9 @@ const WORDS = {
     "stoppedUnexpectedly": "Ibis stopped unexpectedly. Try again, or update Ibis.",
     "style": "Citation style",
     "styleAbout": "How notes show citations, and the references panel’s list and Insert reference list write them. A note’s own csl and lang properties, as Pandoc reads them, take its place in that note.",
+    "styleDefault": "Use the default style (\u2068{style}\u2069)",
+    "stylePlaceholder": "Search citation styles by name, field or journal",
+    "styleSet": "Ibis: this note now cites in \u2068{style}\u2069.",
     "suggest": "Suggest references as you type",
     "suggestAbout": "Typing the trigger in a note lists matching references, most cited lately first; Enter writes @ and the citation key. Choose [@ or @@ if another plugin also answers @.",
     "suppress": "Leave out the author",
@@ -329,8 +349,10 @@ const WORDS = {
     "baseName": "Referencias",
     "before": "Antes",
     "beforeExample": "ver",
+    "browseStyles": "Browse all",
     "cancel": "Cancelar",
     "chip": "\u2068{title}\u2069. Haz clic para cambiar la página o la forma de citar la referencia.",
+    "chooseStyle": "Choose citation style for this note",
     "chosen": "seleccionada",
     "citations": "Citas",
     "citedCount": {
@@ -353,14 +375,17 @@ const WORDS = {
     "command": "Comando ibis",
     "commandAbout": "Deja el campo vacío para usar el comando que incluye la app de Ibis o para que se busque en PATH y en las ubicaciones donde lo instalan Ibis y Homebrew. El ajuste solo se guarda en este equipo.",
     "copyList": "Copiar lista de referencias",
+    "copyNote": "Copy note with formatted citations",
     "editCitation": "Editar cita",
     "editCitationAtCursor": "Editar cita en el cursor",
     "editPlaceholder": "Añade una referencia o pulsa Intro para actualizar la cita",
     "failed": "Ibis: \u2068{reason}\u2069",
+    "flatpakNoHost": "Ibis: Obsidian from Flathub cannot reach the ibis command. In Flatseal, let Obsidian talk to org.freedesktop.Flatpak, or run `flatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian`. Then restart Obsidian.",
     "folder": "Carpeta",
     "folderAbout": "Carpeta en la que «Abrir nota de referencia» guarda una nota por referencia, con la clave de cita como nombre.",
     "folderNotNote": "Ibis: \u2068{path}\u2069 es una carpeta, no una nota.",
     "inThisNote": "en esta nota",
+    "inUse": "in use",
     "insertCitation": "Insertar cita",
     "insertList": "Insertar lista de referencias",
     "insertListText": "Insertar lista de referencias como texto",
@@ -403,6 +428,7 @@ const WORDS = {
     "notInLibrariesToEdit": "Ibis: \u2068{key}\u2069 no está en tus bibliotecas, por lo que esta cita no se puede editar aquí.",
     "notInstalled": "Ibis: no se ha encontrado el comando ibis. Instala Ibis desde ibiscite.org o indica la ruta del comando en los ajustes del complemento.",
     "noteChanged": "Ibis: la nota ha cambiado mientras se preparaba la cita. No se ha insertado nada. Inténtalo de nuevo.",
+    "noteCopied": "Ibis: note copied with its citations and references in \u2068{style}\u2069.",
     "noteLink": "nota",
     "noteUnreadable": "Ibis no pudo leer las citas de esta nota: \u2068{reason}\u2069",
     "onlineOff": "Ibis: las búsquedas en línea están desactivadas. Activa «Acciones en línea» en Ibis › Ajustes › Privacidad y permisos y vuelve a intentarlo.",
@@ -430,6 +456,7 @@ const WORDS = {
     "referenceNotes": "Notas de referencia",
     "referencesBase": "Base de referencias",
     "referencesBaseAbout": "Se crea al abrirla por primera vez en la carpeta indicada arriba. Muestra tus notas de referencia por año y ofrece una vista agrupada por tipo.",
+    "referencesHeading": "References",
     "remove": "Quitar",
     "render": "Mostrar las citas con el estilo elegido",
     "renderAbout": "En la vista de lectura y en la vista previa en vivo, muestra las citas con el estilo de la nota, por ejemplo, (Vale, 2024a, p. 4) o el número de una nota al pie. El código de la cita se muestra al colocar el cursor dentro de ella.",
@@ -440,6 +467,9 @@ const WORDS = {
     "stoppedUnexpectedly": "Ibis se detuvo inesperadamente. Inténtalo de nuevo o actualiza Ibis.",
     "style": "Estilo de cita",
     "styleAbout": "Este estilo determina cómo se muestran las citas en las notas y cómo se genera la lista del panel de referencias y del comando «Insertar lista de referencias». Las propiedades csl y lang de cada nota, interpretadas según las reglas de Pandoc, tienen prioridad en esa nota.",
+    "styleDefault": "Use the default style (\u2068{style}\u2069)",
+    "stylePlaceholder": "Search citation styles by name, field or journal",
+    "styleSet": "Ibis: this note now cites in \u2068{style}\u2069.",
     "suggest": "Sugerir referencias mientras escribes",
     "suggestAbout": "Al escribir la secuencia de activación en una nota, se muestran las referencias que coinciden, empezando por las más citadas últimamente. Pulsa Intro para insertar @ y la clave de cita. Elige [@ o @@ si otro complemento también usa @.",
     "suppress": "Omitir autor",
@@ -471,8 +501,10 @@ const WORDS = {
     "baseName": "参考文献",
     "before": "前に付けるテキスト",
     "beforeExample": "参照",
+    "browseStyles": "Browse all",
     "cancel": "キャンセル",
     "chip": "\u2068{title}\u2069。クリックすると、ページ番号や文言を変更できます。",
+    "chooseStyle": "Choose citation style for this note",
     "chosen": "選択済み",
     "citations": "引用",
     "citedCount": {
@@ -493,14 +525,17 @@ const WORDS = {
     "command": "ibisコマンド",
     "commandAbout": "空欄の場合は、Ibisアプリに付属するコマンドか、PATHまたはIbisや Homebrewのインストール先にあるコマンドを使います。この設定はこのコンピュータだけに保存されます。",
     "copyList": "文献リストをコピー",
+    "copyNote": "Copy note with formatted citations",
     "editCitation": "引用を編集",
     "editCitationAtCursor": "カーソル位置の引用を編集",
     "editPlaceholder": "参考文献を追加するか、Enterキーで引用を更新",
     "failed": "Ibis：\u2068{reason}\u2069",
+    "flatpakNoHost": "Ibis: Obsidian from Flathub cannot reach the ibis command. In Flatseal, let Obsidian talk to org.freedesktop.Flatpak, or run `flatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian`. Then restart Obsidian.",
     "folder": "フォルダ",
     "folderAbout": "「参考文献ノートを開く」で作成したノートの保存先です。参考文献ごとに、引用キーを名前にしたノートを保存します。",
     "folderNotNote": "Ibis：\u2068{path}\u2069 はフォルダです。ノートを指定してください。",
     "inThisNote": "このノート内",
+    "inUse": "in use",
     "insertCitation": "引用を挿入",
     "insertList": "文献リストを挿入",
     "insertListText": "文献リストをテキストとして挿入",
@@ -542,6 +577,7 @@ const WORDS = {
     "notInLibrariesToEdit": "Ibis：\u2068{key}\u2069 がライブラリにないため、ここではこの引用を編集できません。",
     "notInstalled": "Ibis：ibisコマンドが見つかりませんでした。ibiscite.orgからIbisをインストールするか、このプラグインの設定でコマンドのパスを指定してください。",
     "noteChanged": "Ibis：引用中にノートが変更されたため、挿入できませんでした。もう一度お試しください。",
+    "noteCopied": "Ibis: note copied with its citations and references in \u2068{style}\u2069.",
     "noteLink": "ノート",
     "noteUnreadable": "Ibisはこのノートの引用を読み込めませんでした。\u2068{reason}\u2069",
     "onlineOff": "Ibis：オンラインでの照会はオフです。Ibisの「設定」＞「プライバシーと権限」で「オンライン操作」をオンにしてから、もう一度お試しください。",
@@ -569,6 +605,7 @@ const WORDS = {
     "referenceNotes": "参考文献ノート",
     "referencesBase": "参考文献ベース",
     "referencesBaseAbout": "上のフォルダにあるベースです。参考文献ノートを年順に並べ、種類別のビューも用意します。初めて開いたときに作成します。",
+    "referencesHeading": "References",
     "remove": "削除",
     "render": "スタイルを適用して引用を表示",
     "renderAbout": "閲覧ビューとライブプレビューで、(Vale, 2024a, p. 4) や注番号のように、指定したスタイルで引用を表示します。カーソルを引用に置くと、元の記述が表示されます。",
@@ -579,6 +616,9 @@ const WORDS = {
     "stoppedUnexpectedly": "Ibisは予期せず終了しました。もう一度試すか、Ibisをアップデートしてください。",
     "style": "引用スタイル",
     "styleAbout": "ノートに表示する引用や、「参考文献」パネルと「文献リストを挿入」で使う引用スタイルです。ノートにPandocが読み取れる csl や lang のプロパティがある場合、そのノートではそちらが優先されます。",
+    "styleDefault": "Use the default style (\u2068{style}\u2069)",
+    "stylePlaceholder": "Search citation styles by name, field or journal",
+    "styleSet": "Ibis: this note now cites in \u2068{style}\u2069.",
     "suggest": "入力中に参考文献を表示",
     "suggestAbout": "ノートに起動文字を入力すると、一致する参考文献が最近よく引用された順に表示されます。Enterキーを押すと、@ と引用キーが挿入されます。別のプラグインも @ に反応する場合は、[@ または @@ を選んでください。",
     "suppress": "著者名を省略",
@@ -610,8 +650,10 @@ const WORDS = {
     "baseName": "参考文献",
     "before": "前置",
     "beforeExample": "参见",
+    "browseStyles": "Browse all",
     "cancel": "取消",
     "chip": "\u2068{title}\u2069。点按以更改页码或措辞。",
+    "chooseStyle": "Choose citation style for this note",
     "chosen": "已选择",
     "citations": "引用",
     "citedCount": {
@@ -632,14 +674,17 @@ const WORDS = {
     "command": "ibis 命令",
     "commandAbout": "留空则使用 Ibis 应用自带的命令，或在 PATH 中以及 Ibis 和 Homebrew 的安装位置查找。仅保存在这台电脑上。",
     "copyList": "拷贝参考文献列表",
+    "copyNote": "Copy note with formatted citations",
     "editCitation": "编辑引用",
     "editCitationAtCursor": "编辑光标处的引用",
     "editPlaceholder": "添加参考文献，或按 Enter 更新引用",
     "failed": "Ibis：\u2068{reason}\u2069",
+    "flatpakNoHost": "Ibis: Obsidian from Flathub cannot reach the ibis command. In Flatseal, let Obsidian talk to org.freedesktop.Flatpak, or run `flatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian`. Then restart Obsidian.",
     "folder": "文件夹",
     "folderAbout": "“打开参考文献笔记”为每条参考文献保存一条笔记的位置，笔记以其引用键命名。",
     "folderNotNote": "Ibis：\u2068{path}\u2069 是文件夹，不是笔记。",
     "inThisNote": "在此笔记中",
+    "inUse": "in use",
     "insertCitation": "插入引用",
     "insertList": "插入参考文献列表",
     "insertListText": "以文本形式插入参考文献列表",
@@ -681,6 +726,7 @@ const WORDS = {
     "notInLibrariesToEdit": "Ibis：\u2068{key}\u2069 不在你的文献库中，因此无法在此编辑此引用。",
     "notInstalled": "Ibis：找不到 ibis 命令。请从 ibiscite.org 安装 Ibis，或在此插件的设置中指定命令路径。",
     "noteChanged": "Ibis：引用期间笔记发生了变化，因此没有插入任何内容。请重试。",
+    "noteCopied": "Ibis: note copied with its citations and references in \u2068{style}\u2069.",
     "noteLink": "笔记",
     "noteUnreadable": "Ibis 无法读取此笔记的引用：\u2068{reason}\u2069",
     "onlineOff": "Ibis：在线查询参考文献已关闭。请在 Ibis ›“设置”›“权限”中打开“在线操作”，然后重试。",
@@ -708,6 +754,7 @@ const WORDS = {
     "referenceNotes": "参考文献笔记",
     "referencesBase": "参考文献数据库",
     "referencesBaseAbout": "上述文件夹中的一个数据库，按年份列出你的参考文献笔记，并有一个按类型分组的视图。首次打开时创建。",
+    "referencesHeading": "References",
     "remove": "移除",
     "render": "按样式显示引用",
     "renderAbout": "在阅读视图和实时预览中，按样式在笔记中的显示方式呈现每条引用，例如 (Vale, 2024a, p. 4) 或注释编号。光标进入时会显示源码。",
@@ -718,6 +765,9 @@ const WORDS = {
     "stoppedUnexpectedly": "Ibis 意外停止。请重试，或更新 Ibis。",
     "style": "引用样式",
     "styleAbout": "笔记如何显示引用，以及参考文献面板的列表和“插入参考文献列表”如何写出引用。笔记自身的 csl 和 lang 属性（按 Pandoc 的读法）会在该笔记中取而代之。",
+    "styleDefault": "Use the default style (\u2068{style}\u2069)",
+    "stylePlaceholder": "Search citation styles by name, field or journal",
+    "styleSet": "Ibis: this note now cites in \u2068{style}\u2069.",
     "suggest": "输入时建议参考文献",
     "suggestAbout": "在笔记中输入触发符会列出匹配的参考文献，最近引用最多的排在前面；按 Enter 会写入 @ 和引用键。如果其他插件也响应 @，请选择 [@ 或 @@。",
     "suppress": "省略作者",
@@ -765,6 +815,8 @@ function noteWord(name, values = {}) {
 const COMMANDS = [
   ...(process.platform === "darwin" ? ["/Applications/Ibis.app/Contents/MacOS/ibis", join(homedir(), "Applications", "Ibis.app", "Contents", "MacOS", "ibis")] : []),
   "ibis",
+  // The Windows app's command alias, which a Start menu launch may not have on PATH.
+  ...(process.platform === "win32" && process.env.LOCALAPPDATA ? [join(process.env.LOCALAPPDATA, "Microsoft", "WindowsApps", "ibis.exe")] : []),
   join(homedir(), ".local", "bin", "ibis"),
   "/opt/homebrew/bin/ibis",
   "/usr/local/bin/ibis",
@@ -817,17 +869,27 @@ const RECENT = 12;
 // How many cited references this computer remembers.
 const PICKS = 200;
 const HOUR = 3_600_000;
+// Obsidian from Flathub runs in a sandbox: the computer's own ibis is reached
+// through flatpak-spawn, which the sandbox allows once Obsidian may talk to Flatpak.
+const FLATPAK = process.platform === "linux" && existsSync("/.flatpak-info");
+function host(command, args) {
+  return FLATPAK ? ["flatpak-spawn", ["--host", command, ...args]] : [command, args];
+}
 const MOD = process.platform === "darwin" ? "⌘" : "ctrl";
 const UPDATE_IBIS = word("updateIbis");
-const NOT_INSTALLED = word("notInstalled");
+// In the sandbox, the likelier cause is that Obsidian may not reach the computer.
+const NOT_INSTALLED = word(FLATPAK ? "flatpakNoHost" : "notInstalled");
 
 /** Runs `ibis ARGS`; exit 1 means findings and still carries the answer. */
 function run(plugin, args, input) {
   const candidates = plugin.settings.command ? [plugin.settings.command] : plugin.found ? [plugin.found] : COMMANDS;
   return new Promise((resolve, reject) => {
     const attempt = (index) => {
-      const child = execFile(candidates[index], args, { timeout: 15_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
-        if (error && error.code === "ENOENT") {
+      const [file, line] = host(candidates[index], args);
+      const child = execFile(file, line, { timeout: 15_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
+        // In the sandbox a command that is not there, or not allowed, fails in flatpak-spawn.
+        const absent = error && (error.code === "ENOENT" || (FLATPAK && !plugin.found && error.code !== 1));
+        if (absent) {
           if (index + 1 < candidates.length) return attempt(index + 1);
           return reject(new Error(NOT_INSTALLED));
         }
@@ -920,7 +982,7 @@ class Engine {
     if (generation !== this.generation) throw new Error("ibis serve stopped");
     const command = this.plugin.settings.command || this.plugin.found;
     const chosen = libraries(this.plugin);
-    const child = spawn(command, ["serve", "--stdio", ...(chosen.length ? chosen : ["--app-libraries"])], { windowsHide: true });
+    const child = spawn(...host(command, ["serve", "--stdio", ...(chosen.length ? chosen : ["--app-libraries"])]), { windowsHide: true });
     this.child = child;
     let buffer = Buffer.alloc(0);
     child.stdout.on("data", (data) => {
@@ -1681,6 +1743,8 @@ function api(plugin) {
     pick: () => pick(plugin),
     /** A text's citations and reference list in the style its note names. */
     written: (text, path) => written(plugin, String(text), path),
+    /** A text as a finished document reads it: citations in its style, notes as footnotes, and its reference list. */
+    finished: (text, path) => finished(plugin, String(text), path),
     /** A note's reference list in its style, one Markdown entry each. */
     references: async (path) => {
       const file = plugin.app.vault.getAbstractFileByPath(path);
@@ -2215,6 +2279,8 @@ function citationHover(plugin, el, one) {
  * the tooltip. A citation Ibis cannot write, or split by other markup, is
  * left as written.
  */
+const drawings = new WeakMap();
+
 async function renderCitations(plugin, el, ctx, again = false) {
   if (!plugin.settings.render) return;
   // Reading view gives the section's source. A callout, table cell or embed
@@ -2225,6 +2291,10 @@ async function renderCitations(plugin, el, ctx, again = false) {
     if (plugin.parts.size > 500) for (const old of plugin.parts.keys()) if (!old.isConnected) plugin.parts.delete(old);
     plugin.parts.set(el, { ctx });
   }
+  // Only the newest drawing of an element lands: an older answer, such as one
+  // in the style before, can arrive after it.
+  const turn = (drawings.get(el) || 0) + 1;
+  drawings.set(el, turn);
   // Drawn again for a new style: the old text stays until the new one is ready.
   const part = info ? info.text : again ? unwritten(el).textContent : el.textContent || "";
   if (!part.includes("@")) return;
@@ -2237,6 +2307,7 @@ async function renderCitations(plugin, el, ctx, again = false) {
   } catch {
     return;
   }
+  if (drawings.get(el) !== turn) return;
   // A note style numbers citations across the whole note, which a card cannot.
   if (!info && whole == null && found.notes) return;
   const shown = found.citations.filter((one) => {
@@ -2383,6 +2454,9 @@ function livePreview(plugin) {
       ask(editor) {
         window.clearTimeout(this.waiting);
         this.waiting = window.setTimeout(async () => {
+          // Only the newest reading lands: one asked in the style before can answer last.
+          const turn = (this.turn || 0) + 1;
+          this.turn = turn;
           const text = editor.state.doc.toString();
           if (!plugin.settings.render || !text.includes("@")) {
             this.ranges = [];
@@ -2393,7 +2467,7 @@ function livePreview(plugin) {
             } catch {
               return;
             }
-            if (editor.state.doc.toString() !== text) return;
+            if (turn !== this.turn || editor.state.doc.toString() !== text) return;
             this.ranges = [];
             for (const one of found.citations) {
               if (!one.source) continue;
@@ -2601,6 +2675,8 @@ class ReferencesView extends ItemView {
       });
       button("list-plus", word("insertListText"), () => this.plugin.note?.editor?.replaceSelection(`${text}\n`));
     }
+    if (note.file) button("palette", word("chooseStyle"), () => this.plugin.note?.file && chooseNoteStyle(this.plugin, this.plugin.note.file, this.plugin.note.editor.getValue()));
+    if (entries && entries.length) button("clipboard-check", word("copyNote"), () => this.plugin.note && copyFinished(this.plugin, this.plugin.note));
     if (!note.editor.getValue().includes(`\`\`\`${BLOCK}`)) {
       button("list-restart", word("insertLiveList"), () => this.plugin.note?.editor?.replaceSelection(`\`\`\`${BLOCK}\n\`\`\`\n`));
     }
@@ -2948,6 +3024,132 @@ class QuoteModal extends SuggestModal {
   }
 }
 
+/** Searches every style Ibis carries, the curated ones first; `chosen` takes the one picked. */
+class StyleModal extends SuggestModal {
+  /** `fallback`, when given, is offered first: going back to the default style. */
+  constructor(plugin, current, chosen, fallback = null) {
+    super(plugin.app);
+    this.plugin = plugin;
+    this.current = current;
+    this.chosen = chosen;
+    this.fallback = fallback;
+    this.asked = 0;
+    this.setPlaceholder(word("stylePlaceholder"));
+    this.emptyStateText = NO_MATCHES;
+  }
+
+  async getSuggestions(query) {
+    const asked = ++this.asked;
+    const words = query.trim();
+    if (words) await new Promise((resolve) => window.setTimeout(resolve, PAUSE_MS));
+    if (asked !== this.asked) return [];
+    try {
+      const answer = await this.plugin.engine.call("styles", words ? { query: words, limit: 60 } : { limit: 60 });
+      if (asked !== this.asked) return [];
+      const styles = words ? answer.styles : answer.styles.filter((one) => one.curated);
+      return [...(this.fallback && !words ? [{ fallback: true, id: this.fallback }] : []), ...styles];
+    } catch (error) {
+      if (asked === this.asked) this.emptyStateText = error.message === NOT_INSTALLED ? NOT_INSTALLED : word("failed", { reason: error.message });
+      return [];
+    }
+  }
+
+  renderSuggestion(one, el) {
+    el.addClass?.("ibis-row");
+    const main = el.createDiv({ cls: "ibis-row-main" });
+    main.createDiv({ cls: "ibis-row-title", text: one.fallback ? word("styleDefault", { style: one.id }) : one.title });
+    if (!one.fallback) main.createDiv({ cls: "ibis-row-meta", text: one.id });
+    if (one.id === this.current && !one.fallback) el.createDiv({ cls: "ibis-row-side" }).createSpan({ cls: "ibis-badge", text: word("inUse") });
+  }
+
+  onChooseSuggestion(one) {
+    return this.chosen(one.fallback ? null : one);
+  }
+}
+
+/** Chooses the style one note cites in, kept in its `csl` property as Pandoc reads it. */
+function chooseNoteStyle(plugin, file, text) {
+  const own = styleName(frontOf(text)?.csl);
+  const fallback = own ? plugin.settings.style || DEFAULT_STYLE : null;
+  new StyleModal(plugin, noteStyle(plugin, file.path, text).style, async (one) => {
+    try {
+      await plugin.app.fileManager.processFrontMatter(file, (front) => {
+        if (one) front.csl = one.id;
+        else delete front.csl;
+      });
+      new Notice(word("styleSet", { style: one ? one.title : fallback }));
+    } catch (error) {
+      new Notice(error.message);
+    }
+  }, fallback).open();
+}
+
+/**
+ * A note as a finished document reads it: each citation in the note's style,
+ * a note style's as Markdown footnotes, and the reference list where a live
+ * list stands or else at the end. Front matter is left out, and a citation no
+ * library has stays as written.
+ */
+async function finished(plugin, text, path) {
+  const found = await written(plugin, text, path);
+  const lines = text.split("\n");
+  const notes = [];
+  // From the last citation back, so each earlier one stays where Ibis read it.
+  for (const one of [...found.citations].reverse()) {
+    if (!one.runs || !one.cited.end || one.cited.end.line !== one.cited.place.line) continue;
+    const index = one.cited.place.line - 1;
+    const line = lines[index];
+    let from = unitsBefore(line, one.cited.place.column);
+    const to = unitsBefore(line, one.cited.end.column);
+    // A raised number or a note's mark sits against the word before it.
+    if (raised(one) && from > 0 && line[from - 1] === " ") from -= 1;
+    const put = one.note ? `[^${one.note}]` : markdown(one.runs);
+    if (one.note) notes.unshift(`[^${one.note}]: ${markdown(one.runs)}`);
+    lines[index] = line.slice(0, from) + put + line.slice(to);
+  }
+  let body = lines.join("\n").replace(/^---\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/, "");
+  const list = found.entries.map((entry) => markdown(entryRuns(entry))).join("\n\n");
+  const block = new RegExp("^```" + BLOCK + "[^\\n]*\\n[\\s\\S]*?^```[ \\t]*$", "m");
+  if (block.test(body)) body = body.replace(block, () => list);
+  else if (list) body = `${body.trimEnd()}\n\n## ${noteWord("referencesHeading")}\n\n${list}`;
+  if (notes.length) body = `${body.trimEnd()}\n\n${notes.join("\n")}`;
+  return `${body.trim()}\n`;
+}
+
+/** Copies the note as `finished` writes it: Markdown, and the same drawn as rich text. */
+async function copyFinished(plugin, view) {
+  const path = view.file?.path;
+  const text = view.editor.getValue();
+  let done;
+  try {
+    done = await finished(plugin, text, path);
+  } catch (error) {
+    return new Notice(error.message);
+  }
+  let html = null;
+  const holder = new Component();
+  try {
+    holder.load();
+    const el = createDiv();
+    await MarkdownRenderer.render(plugin.app, done, el, path || "", holder);
+    html = el.innerHTML;
+  } catch {
+    // Markdown alone still pastes anywhere.
+  } finally {
+    holder.unload();
+  }
+  try {
+    if (html && window.ClipboardItem) {
+      await navigator.clipboard.write([new ClipboardItem({ "text/plain": new Blob([done], { type: "text/plain" }), "text/html": new Blob([html], { type: "text/html" }) })]);
+    } else {
+      await navigator.clipboard.writeText(done);
+    }
+  } catch {
+    await navigator.clipboard.writeText(done);
+  }
+  new Notice(word("noteCopied", { style: noteStyle(plugin, path, text).style }));
+}
+
 class IbisSettings extends PluginSettingTab {
   constructor(plugin) {
     super(plugin.app, plugin);
@@ -3024,7 +3226,14 @@ class IbisSettings extends PluginSettingTab {
                     menu.setValue(settings.style);
                   })
                   .catch(() => {});
-              }),
+              }).addButton((button) =>
+                button.setButtonText(word("browseStyles")).onClick(() =>
+                  new StyleModal(this.plugin, settings.style, async (one) => {
+                    await save("style")(one.id);
+                    this.display?.();
+                  }).open(),
+                ),
+              ),
           },
           {
             name: word("render"),
@@ -3139,6 +3348,16 @@ class IbisPlugin extends Plugin {
       id: "quote-from-pdf",
       name: word("quoteFromPdf"),
       editorCallback: (editor) => quoteFromPdf(this, editor),
+    });
+    this.addCommand({
+      id: "choose-note-style",
+      name: word("chooseStyle"),
+      editorCallback: (editor, view) => view.file && chooseNoteStyle(this, view.file, editor.getValue()),
+    });
+    this.addCommand({
+      id: "copy-note-formatted",
+      name: word("copyNote"),
+      editorCallback: (_editor, view) => copyFinished(this, view),
     });
     this.addCommand({
       id: "show-references",
