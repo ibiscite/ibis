@@ -40,7 +40,8 @@ jobs:
       - name: Capture the macOS state in light and dark
         env:
           STATE: ${{ inputs.mac_state || 'home' }}
-        run: bash scripts/native-macos.sh shots "$RUNNER_TEMP/mac-review" --only "$STATE"
+        # The local Vision contrast check errors on the hosted xcode-27 image.
+        run: bash scripts/native-macos.sh shots "$RUNNER_TEMP/mac-review" --only "$STATE" --skip-contrast
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:

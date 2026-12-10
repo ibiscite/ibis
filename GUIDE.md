@@ -79,7 +79,8 @@ Native review captures**, choose **Run workflow** and the branch to capture.
 The Mac and GTK jobs default to the checked **This Document** view (`home`).
 Use the state IDs accepted by `scripts/native-macos.sh shots --only` and
 `native/linux/shots.py --only` for other views. Download `mac-review` and
-`gtk-review` from the run summary. Before maintainer
+`gtk-review` from the run summary. Run `scripts/native-macos.sh shots` on a Mac
+for OCR-based contrast measurements. Before maintainer
 review, use an available reviewer such as Claude Haiku or Codex Terra to
 review every affected screen and layer. Fix findings and repeat until a
 review finds nothing new. Each PR names the root cause, fixes it at its
