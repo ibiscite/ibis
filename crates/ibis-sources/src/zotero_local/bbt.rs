@@ -249,6 +249,38 @@ impl LiveBbt {
         Ok(found)
     }
 
+    /// Better BibTeX's own export of `citekeys` from one library
+    /// (`item.export`), written with the person's Better BibTeX settings: in
+    /// biblatex with its Better BibLaTeX translator, else with Better BibTeX.
+    /// `None` is the personal library. Better BibTeX refuses a key it does not
+    /// know, so the whole call fails rather than leave one out.
+    pub fn export(&self, library_id: Option<i64>, citekeys: &[&str], biblatex: bool) -> Result<String, BbtError> {
+        if citekeys.len() > MAX_LIVE_KEYS {
+            return Err(BbtError::TooLarge);
+        }
+        if citekeys
+            .iter()
+            .any(|key| key.is_empty() || key.len() > MAX_KEY_BYTES || key.chars().any(char::is_control))
+        {
+            return Err(BbtError::Malformed);
+        }
+        let translator = if biblatex { "Better BibLaTeX" } else { "Better BibTeX" };
+        let params = match library_id {
+            Some(id) => json!([citekeys, translator, id]),
+            None => json!([citekeys, translator]),
+        };
+        let until = Instant::now() + KEYS_DEADLINE;
+        match self.call_until("item.export", params, until, BbtError::Unavailable)? {
+            Value::String(text) => Ok(text),
+            // Better BibTeX before 6 answered [status, content type, text].
+            Value::Array(mut parts) if parts.len() == 3 && parts[0] == 200 => match parts.pop() {
+                Some(Value::String(text)) => Ok(text),
+                _ => Err(BbtError::Malformed),
+            },
+            _ => Err(BbtError::Malformed),
+        }
+    }
+
     /// `missing` is the error for a Better BibTeX that lacks `method`.
     fn call_until(&self, method: &str, params: Value, until: Instant, missing: BbtError) -> Result<Value, BbtError> {
         let body = json!({"jsonrpc": "2.0", "method": method, "params": params, "id": 1}).to_string();

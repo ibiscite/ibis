@@ -401,6 +401,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--to PATH` | Keep this .bib file, such as one in an Overleaf Git or Dropbox folder |
 | `--bibtex` | Write classic BibTeX for natbib and pdfLaTeX, whatever the project uses |
 | `--biblatex` | Write biblatex fields and Unicode for Biber, whatever the project uses |
+| `--ibis-entries` | Write Ibis's own entries even when Better BibTeX could write them |
 | `--yes` | Write the change without asking |
 
 **`ibis bib undo`**: Undo a write if the file is unchanged since
@@ -1179,6 +1180,16 @@ scripts TeX has no command for, such as Chinese, stays as written and needs
 XeLaTeX or LuaLaTeX. `--bibtex` or `--biblatex` chooses. `ibis share` writes
 its `References.bib` by the same rule and takes the same two options. One export takes up to 100,000 references, within the 16 MiB
 bound on one result; past it, export a document’s keys or a smaller list.
+
+If you use Better BibTeX, entries of Zotero references come from Better
+BibTeX itself while Zotero runs, so they follow your Better BibTeX settings
+(fields to skip, journal abbreviations, postscripts and the rest), and the
+file's second line says so. Ibis asks Better BibTeX once per library and
+still sorts, keeps and writes the file. Without Better BibTeX, or if its
+answer lacks any key asked for, Ibis writes those entries itself. A kept
+file Better BibTeX wrote is not rewritten in Ibis's style while Zotero is
+closed: open Zotero, or pass `--ibis-entries` to write Ibis's own
+entries instead.
 
 ### Tidying a .bib file
 

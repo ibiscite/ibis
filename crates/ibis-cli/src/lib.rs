@@ -576,6 +576,8 @@ pub fn command() -> Command {
                                  nothing, a changed file is replaced all at once, and only a file Ibis wrote is replaced.\n\
                                  The file keeps its dialect, or follows the manuscript and selected libraries. Choose\n\
                                  classic BibTeX with --bibtex or biblatex with --biblatex. Without --to, the entries are printed.\n\
+                                 While Zotero runs with Better BibTeX, Zotero references' entries come from Better BibTeX,\n\
+                                 with your Better BibTeX settings; --ibis-entries writes Ibis's own instead.\n\
                                  From a file, the change is shown as a diff first and written with --yes, with one exact undo.\n\n\
                                  Examples:\n  \
                                  ibis bib export --document paper.tex --file library.bib --to ~/Overleaf/paper/refs.bib\n  \
@@ -614,6 +616,13 @@ pub fn command() -> Command {
                                     .help("Keep this .bib file, such as one in an Overleaf Git or Dropbox folder"),
                             )
                             .args(bib_dialect_args().map(|arg| arg.conflicts_with("from")))
+                            .arg(
+                                Arg::new("ibis-entries")
+                                    .long("ibis-entries")
+                                    .action(ArgAction::SetTrue)
+                                    .conflicts_with("from")
+                                    .help("Write Ibis's own entries even when Better BibTeX could write them"),
+                            )
                             .arg(yes().requires("from")),
                     )
                     .subcommand(
@@ -2816,6 +2825,9 @@ fn run_method<R: BufRead>(
                 .transpose()
                 .map_err(|_| EngineError::because(ErrorCode::BadInput, ErrorReason::DocumentCitations))?;
             let mut params = json!({"destination": destination, "dialect": bib_dialect(args)});
+            if args.try_get_one::<bool>("ibis-entries").ok().flatten() == Some(&true) {
+                params["exporter"] = json!("ibis");
+            }
             if let Some(document) = document {
                 params["document"] = json!(document);
             } else {

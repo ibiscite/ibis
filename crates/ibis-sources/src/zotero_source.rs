@@ -1096,6 +1096,31 @@ impl ZoteroReading {
         })
     }
 
+    /// Better BibTeX's own export of `citekeys` from `library`, with the
+    /// person's Better BibTeX settings, while Zotero runs; `Unavailable`
+    /// while it is closed or without Better BibTeX.
+    pub fn better_bibtex_export(
+        &self,
+        transport: &mut impl Transport,
+        port: u16,
+        library: &LibraryId,
+        citekeys: &[&str],
+        biblatex: bool,
+    ) -> Result<String, BbtError> {
+        if self.mode != Some(ZoteroMode::Live) {
+            return Err(BbtError::Unavailable);
+        }
+        let library = self.library(library).map_err(|_| BbtError::Unavailable)?;
+        let bbt = LiveBbt::on_port(port);
+        let mut keys = BbtKeys {
+            bbt: Some(bbt),
+            libraries: None,
+            groups: None,
+        };
+        let local = keys.library_id(transport, library)?;
+        bbt.export(local, citekeys, biblatex)
+    }
+
     /// The reader annotations (highlights, underlines, notes and typed text)
     /// on `parent`'s attachments, in reading order, read only when asked: the
     /// local API while Zotero runs, the last committed copy while it is closed.
@@ -1344,38 +1369,54 @@ impl BbtKeys {
         let Some(bbt) = self.bbt.filter(|_| !keyless.is_empty()) else {
             return Ok(BTreeMap::new());
         };
-        let local = match library {
-            Library::User => None,
-            Library::Group(id) => {
-                // An older Better BibTeX without `user.groups` is `Malformed`:
-                // it holds group keys this refresh cannot place.
-                let known = match self.libraries.get_or_insert_with(|| bbt.libraries()) {
-                    Ok(known) => known,
-                    Err(BbtError::Unavailable) => return Ok(BTreeMap::new()),
-                    Err(_) => return Err(()),
-                };
-                let groups = self
-                    .groups
-                    .get_or_insert_with(|| libraries::groups(transport).ok())
-                    .as_ref()
-                    .ok_or(())?;
-                let name = &groups.iter().find(|group| group.id == id).ok_or(())?.name;
-                if groups.iter().filter(|group| group.name == *name).count() != 1 {
-                    return Err(());
-                }
-                let mut same = known
-                    .iter()
-                    .filter(|library| libraries::clean_name(&library.name) == *name);
-                match (same.next(), same.next()) {
-                    (Some(library), None) => Some(library.library_id),
-                    _ => return Err(()),
-                }
-            }
+        let local = match self.library_id(transport, library) {
+            Ok(local) => local,
+            Err(BbtError::Unavailable) => return Ok(BTreeMap::new()),
+            Err(_) => return Err(()),
         };
         match bbt.keys(local, keyless) {
             Ok(found) => Ok(found),
             Err(BbtError::Unavailable) => Ok(BTreeMap::new()),
             Err(_) => Err(()),
+        }
+    }
+
+    /// Better BibTeX's own ID for `library`; `None` is the personal library.
+    /// `Unavailable` without Better BibTeX; any other error when a group
+    /// cannot be placed for certain.
+    fn library_id(&mut self, transport: &mut impl Transport, library: Library) -> Result<Option<i64>, BbtError> {
+        let Some(bbt) = self.bbt else {
+            return Err(BbtError::Unavailable);
+        };
+        let Library::Group(id) = library else {
+            return Ok(None);
+        };
+        // An older Better BibTeX without `user.groups` is `Malformed`:
+        // it holds group keys this refresh cannot place.
+        let known = self
+            .libraries
+            .get_or_insert_with(|| bbt.libraries())
+            .as_ref()
+            .map_err(|error| *error)?;
+        let groups = self
+            .groups
+            .get_or_insert_with(|| libraries::groups(transport).ok())
+            .as_ref()
+            .ok_or(BbtError::Malformed)?;
+        let name = &groups
+            .iter()
+            .find(|group| group.id == id)
+            .ok_or(BbtError::Malformed)?
+            .name;
+        if groups.iter().filter(|group| group.name == *name).count() != 1 {
+            return Err(BbtError::Malformed);
+        }
+        let mut same = known
+            .iter()
+            .filter(|library| libraries::clean_name(&library.name) == *name);
+        match (same.next(), same.next()) {
+            (Some(library), None) => Ok(Some(library.library_id)),
+            _ => Err(BbtError::Malformed),
         }
     }
 }

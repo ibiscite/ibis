@@ -27323,6 +27323,21 @@
               }
             ]
           },
+          "BibExporter": {
+            "description": "Who writes a Zotero reference's entry.",
+            "oneOf": [
+              {
+                "const": "auto",
+                "description": "Better BibTeX, with its own settings, when it answers while Zotero\nruns; Ibis otherwise.",
+                "type": "string"
+              },
+              {
+                "const": "ibis",
+                "description": "Always Ibis.",
+                "type": "string"
+              }
+            ]
+          },
           "ItemRef": {
             "additionalProperties": false,
             "description": "Identity inside one library; citation keys are intentionally separate.\nNon-item kinds use source-namespaced keys (for example `tag:...`) so\nsource tags and collections cannot collide with native item keys.",
@@ -27415,6 +27430,17 @@
               "string",
               "null"
             ]
+          },
+          "exporter": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/BibExporter"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who writes the entries of references in Zotero. Omitted, `auto`."
           },
           "items": {
             "default": [],
@@ -28345,6 +28371,11 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "A result with the health of the sources it consulted.",
         "properties": {
+          "better_bibtex": {
+            "default": false,
+            "description": "The entries of references in Zotero came from Better BibTeX, written\nwith the person's Better BibTeX settings.",
+            "type": "boolean"
+          },
           "bibtex": {
             "description": "The whole BibTeX text, so it can be copied or compared.",
             "type": "string"
@@ -31076,6 +31107,11 @@
           "Checked17": {
             "description": "A result with the health of the sources it consulted.",
             "properties": {
+              "better_bibtex": {
+                "default": false,
+                "description": "The entries of references in Zotero came from Better BibTeX, written\nwith the person's Better BibTeX settings.",
+                "type": "boolean"
+              },
               "bibtex": {
                 "description": "The whole BibTeX text, so it can be copied or compared.",
                 "type": "string"

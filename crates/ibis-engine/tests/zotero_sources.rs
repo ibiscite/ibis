@@ -1144,3 +1144,58 @@ fn choosing_another_library_or_closing_discards_a_read_still_loading() {
     assert!(started.elapsed() < Duration::from_secs(3));
     shared.server.pause.store(false, Ordering::SeqCst);
 }
+
+#[test]
+fn a_kept_bib_takes_better_bibtexs_own_entries_while_it_answers_and_never_flips_back_silently() {
+    let server = fixture::Server::new();
+    let engine = Engine::with_zotero_port(server.port).unwrap();
+    let cancel = Cancellation::default();
+    engine
+        .dispatch(Method::Libraries, &json!({"action":"open-zotero"}), &cancel)
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let kept = dir.path().join("refs.bib");
+    let export = |params: serde_json::Value| engine.dispatch(Method::ExportBib, &params, &cancel);
+    let item = json!([{"by":"key","value":"Synthetic2026"}]);
+    // Without Better BibTeX, Zotero answers 404 and Ibis writes the entry.
+    let own = export(json!({"items":item})).unwrap().data;
+    assert_eq!(own["better_bibtex"], false);
+    assert!(own["bibtex"].as_str().unwrap().contains("Synthetic2026"));
+    assert!(
+        server
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|line| line == "better-bibtex item.export")
+    );
+    // An answer that does not hold exactly the keys asked is left to Ibis.
+    *server.better_bibtex_export.lock().unwrap() = Some("@book{Other2026,\n  title = {Elsewhere},\n}\n".into());
+    assert_eq!(export(json!({"items":item})).unwrap().data["better_bibtex"], false);
+    *server.better_bibtex_export.lock().unwrap() =
+        Some("@book{Synthetic2026,\n  title = {Written by Better BibTeX},\n}\n".into());
+    let bbt = export(json!({"items":item,"destination":kept})).unwrap().data;
+    assert_eq!(bbt["better_bibtex"], true);
+    assert_eq!(bbt["keys"], json!(["Synthetic2026"]));
+    let text = std::fs::read_to_string(&kept).unwrap();
+    assert_eq!(
+        text,
+        "% Kept by Ibis. Rewritten from your library; edit the library instead.\n\
+         % Zotero entries written by Better BibTeX, with its settings.\n\
+         \n@book{Synthetic2026,\n  title = {Written by Better BibTeX},\n}\n"
+    );
+    // Better BibTeX away: the kept file waits rather than change style.
+    *server.better_bibtex_export.lock().unwrap() = None;
+    let waiting = export(json!({"items":item,"destination":kept})).unwrap_err();
+    assert_eq!(waiting.code, ErrorCode::SourceUnavailable);
+    assert_eq!(waiting.reason, Some(ErrorReason::ZoteroNeedsOpening));
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), text);
+    // Asking for Ibis's own entries rewrites it.
+    let ibis = export(json!({"items":item,"destination":kept,"exporter":"ibis"}))
+        .unwrap()
+        .data;
+    assert_eq!(
+        (ibis["better_bibtex"].clone(), ibis["written"].clone()),
+        (json!(false), json!(true))
+    );
+}

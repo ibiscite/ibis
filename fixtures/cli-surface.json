@@ -2528,6 +2528,40 @@
                 "trailingVarArg": false,
                 "valueNames": []
               },
+              "ibis-entries": {
+                "action": "SetTrue",
+                "allowHyphenValues": false,
+                "allowNegativeNumbers": false,
+                "arity": {
+                  "max": 0,
+                  "min": 0
+                },
+                "conflicts": [
+                  "from"
+                ],
+                "default": [
+                  "false"
+                ],
+                "delimiter": null,
+                "exclusive": false,
+                "global": false,
+                "help": "Write Ibis's own entries even when Better BibTeX could write them",
+                "hidden": false,
+                "ignoreCase": false,
+                "index": null,
+                "last": false,
+                "long": "ibis-entries",
+                "longAliases": [],
+                "possibleValues": {},
+                "requireEquals": false,
+                "required": false,
+                "short": null,
+                "shortAliases": [],
+                "spelling": "--ibis-entries",
+                "terminator": null,
+                "trailingVarArg": false,
+                "valueNames": []
+              },
               "keys": {
                 "action": "Append",
                 "allowHyphenValues": false,
