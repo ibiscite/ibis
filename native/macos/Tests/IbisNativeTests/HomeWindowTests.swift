@@ -30,6 +30,95 @@ final class HomeWindowTests: XCTestCase {
         XCTAssertEqual(window.title, sections[sections.count - 2].title)
     }
 
+    @MainActor
+    func testOpeningACitationDocumentChecksOfflineAndKeepsASelectionOnFailure() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        let manuscript = fixture.root.appendingPathComponent("Field Notes.md")
+        let missing = fixture.root.appendingPathComponent("Missing.md")
+        try Data("Read [@vale2024lanterns] and [@inventedMissing].\n".utf8).write(to: manuscript)
+        var requests: [HomeWork] = []
+        var remembered: [URL] = []
+        let store = HomeStore(engine: engine, libraryFile: fixture.library, openPicker: {},
+                              useLibrary: { _ in }, dropPDF: { _ in }, lookup: { _ in }, defaults: TestDefaults(),
+                              startHome: { request in
+                                  requests.append(request.work)
+                                  return try await engine.startHome(request)
+                              }, noteRecentDocument: { remembered.append($0) })
+        let controller = HomeWindow(store: store, additions: nil, closed: {})
+        controller.showWindow(nil)
+        defer { controller.close() }
+        try await eventually { store.model != nil }
+
+        store.didChooseDocument(manuscript, forSharing: false)
+        try await eventually(details: "Opening should check the document and render its bibliography.",
+                             observed: store.messages[.thisDocument]) { !store.busy && store.bibliography != nil }
+        XCTAssertEqual(requests, [.openDocument(path: manuscript.path),
+                                  .reviewBibliography(items: store.shownItems, style: nil)])
+        XCTAssertEqual(store.document?.path, manuscript.path)
+        XCTAssertEqual(store.sidebarDocuments.first, manuscript)
+        XCTAssertEqual(remembered, [manuscript])
+        XCTAssertTrue(store.reports[.thisDocument]?.findings.contains { $0.text.contains("inventedMissing") } == true)
+        try await eventually { controller.window?.title == manuscript.lastPathComponent }
+
+        requests.removeAll()
+        XCTAssertTrue(store.open(missing))
+        try await eventually { !store.busy }
+        XCTAssertEqual(requests, [.openDocument(path: missing.path)])
+        XCTAssertEqual(store.document?.path, missing.path)
+        XCTAssertNil(store.reports[.thisDocument])
+        XCTAssertNil(store.bibliography)
+        XCTAssertNotNil(store.messages[.thisDocument])
+        try await eventually { controller.window?.title == missing.lastPathComponent }
+
+        requests.removeAll()
+        store.openAndCheck(manuscript)
+        try await eventually { !store.busy && store.bibliography != nil }
+        XCTAssertEqual(requests, [.chooseDocument(path: manuscript.path), .checkDocument(path: manuscript.path),
+                                  .reviewBibliography(items: store.shownItems, style: nil)])
+
+        requests.removeAll()
+        store.sharing = true
+        store.shareSource = .document
+        store.didChooseDocument(manuscript, forSharing: true)
+        try await eventually { !store.busy }
+        XCTAssertEqual(requests, [.chooseDocument(path: manuscript.path)])
+        XCTAssertEqual(store.document?.path, manuscript.path)
+        XCTAssertNil(store.reports[.thisDocument])
+    }
+
+    @MainActor
+    func testCancellingANormalOpenKeepsTheDocumentAlreadyShown() async throws {
+        let fixture = try Fixture()
+        let manuscript = fixture.root.appendingPathComponent("Cancelled.md")
+        let document = HomeDocument(finishExtension: nil, name: manuscript.lastPathComponent, path: manuscript.path)
+        let checking = HomeJobState(cancellable: true, id: 42, openedDocument: document, result: nil,
+                                    running: true, status: "Checking citations…")
+        let cancelled = HomeJobState(cancellable: false, id: checking.id, openedDocument: document, result: nil,
+                                     running: false, status: "Cancelled.")
+        var remembered: [URL] = []
+        let store = HomeStore(engine: fixture.client(), libraryFile: fixture.library, openPicker: {},
+                              useLibrary: { _ in }, dropPDF: { _ in }, lookup: { _ in }, defaults: TestDefaults(),
+                              startHome: { request in
+                                  XCTAssertEqual(request.work, .openDocument(path: manuscript.path))
+                                  return checking
+                              }, pollHome: { id, cancel in
+                                  XCTAssertEqual(id, checking.id)
+                                  return cancel ? cancelled : checking
+                              }, noteRecentDocument: { remembered.append($0) })
+        XCTAssertTrue(store.open(manuscript))
+        try await eventually { store.job?.running == true }
+        XCTAssertEqual(store.document, document)
+        store.cancel()
+        try await eventually { !store.busy }
+        XCTAssertEqual(store.document, document)
+        XCTAssertEqual(store.messages[.thisDocument], cancelled.status)
+        XCTAssertEqual(remembered, [manuscript])
+    }
+
     func testHomeJobsThroughTheDaemon() async throws {
         let fixture = try Fixture()
         _ = try fixture.identifyDaemon()

@@ -96,6 +96,8 @@ final class HomeStore: ObservableObject {
     private let engine: EngineClient
     private let defaults: PreferenceStore
     private let startHome: (HomeStartRequest) async throws -> HomeJobState
+    private let pollHome: (UInt64, Bool) async throws -> HomeJobState
+    private let noteRecentDocument: (URL) -> Void
     private let zenodoTokens: any ZenodoTokenStore
     private let fileSharing = FileSharingPicker()
     private let useLibrary: (URL) -> Void
@@ -107,9 +109,8 @@ final class HomeStore: ObservableObject {
     private var draft: [ItemRef] = []
     private var task: Task<Void, Never>?
     private var cancelRequested = false
-    private var pendingDocument: URL?
+    private var pendingDocument: (url: URL, checkOnline: Bool)?
     private var pendingCitedScope: Bool?
-    private var documentToCheck: URL?
     private var copyToken: UInt32 = 0
     private var copyBibliographyOnReply = false
     private var pendingBibliography: (section: HomeSection, items: [ItemRef])?
@@ -161,12 +162,16 @@ final class HomeStore: ObservableObject {
          openZenodoSettings: @escaping () -> Void = {},
          defaults: PreferenceStore = UserDefaults.standard,
          zenodoTokens: any ZenodoTokenStore = ZenodoKeychain(),
-         startHome: ((HomeStartRequest) async throws -> HomeJobState)? = nil) {
+         startHome: ((HomeStartRequest) async throws -> HomeJobState)? = nil,
+         pollHome: ((UInt64, Bool) async throws -> HomeJobState)? = nil,
+         noteRecentDocument: ((URL) -> Void)? = nil) {
         self.engine = engine
         self.defaults = defaults
         includeAttachments = defaults.object(forKey: Self.pdfsKey) as? Bool ?? true
         includeReferenceFiles = defaults.object(forKey: Self.referenceFilesKey) as? Bool ?? false
         self.startHome = startHome ?? engine.startHome
+        self.pollHome = pollHome ?? engine.homeJob
+        self.noteRecentDocument = noteRecentDocument ?? { NSDocumentController.shared.noteNewRecentDocumentURL($0) }
         self.zenodoTokens = zenodoTokens
         self.libraryFile = libraryFile
         self.openPicker = openPicker
@@ -263,12 +268,18 @@ final class HomeStore: ObservableObject {
 
     @discardableResult
     func open(_ url: URL) -> Bool {
+        open(url, checkOnline: false)
+    }
+
+    @discardableResult
+    private func open(_ url: URL, checkOnline: Bool) -> Bool {
         guard url.isFileURL else { return false }
         if busy {
-            pendingDocument = url
+            pendingDocument = (url, checkOnline)
         } else {
             section = .thisDocument
-            run(.chooseDocument(path: url.path))
+            run(checkOnline ? .chooseDocument(path: url.path) : .openDocument(path: url.path),
+                checkOnlineAfterChoosing: checkOnline)
         }
         return true
     }
@@ -290,9 +301,13 @@ final class HomeStore: ObservableObject {
         let sharing = self.sharing && shareSource == .document
         panel.beginSheetModal(for: window) { [weak self] result in
             guard result == .OK, let url = panel.url else { return }
-            if sharing { self?.run(.chooseDocument(path: url.path)) }
-            else { self?.open(url) }
+            self?.didChooseDocument(url, forSharing: sharing)
         }
+    }
+
+    func didChooseDocument(_ url: URL, forSharing: Bool) {
+        if forSharing { run(.chooseDocument(path: url.path)) }
+        else { open(url) }
     }
 
     func checkDocument() {
@@ -300,8 +315,7 @@ final class HomeStore: ObservableObject {
     }
 
     func openAndCheck(_ file: URL) {
-        documentToCheck = file.standardizedFileURL
-        open(file)
+        open(file, checkOnline: true)
     }
 
     func finishDocument(style: String?) {
@@ -634,7 +648,8 @@ final class HomeStore: ObservableObject {
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
     }
 
-    private func run(_ work: HomeWork, in section: HomeSection? = nil, onReport: ((HomeReport) -> Void)? = nil) {
+    private func run(_ work: HomeWork, in section: HomeSection? = nil, checkOnlineAfterChoosing: Bool = false,
+                     onReport: ((HomeReport) -> Void)? = nil) {
         guard !busy else { return }
         let destination = section ?? self.section
         busy = true
@@ -642,18 +657,22 @@ final class HomeStore: ObservableObject {
         job = nil
         messages[destination] = nil
         let source = libraryFile
-        task = Task { [weak self, engine, startHome] in
+        task = Task { [weak self, startHome, pollHome] in
             do {
                 let request = HomeStartRequest(language: PickerWords.language, libraryFile: source?.path, work: work)
                 var answer = try await startHome(request)
-                while answer.running {
+                while true {
                     try Task.checkCancellation()
+                    if let opened = answer.openedDocument, self?.job?.openedDocument == nil {
+                        self?.setDocument(opened)
+                    }
+                    guard answer.running else { break }
                     self?.job = answer
                     try await Task.sleep(for: .milliseconds(220))
-                    answer = try await engine.homeJob(answer.id, cancel: self?.cancelRequested == true && answer.cancellable)
+                    answer = try await pollHome(answer.id, self?.cancelRequested == true && answer.cancellable)
                 }
-                try Task.checkCancellation()
-                self?.complete(answer, work: work, section: destination, onReport: onReport)
+                self?.complete(answer, work: work, section: destination,
+                               checkOnlineAfterChoosing: checkOnlineAfterChoosing, onReport: onReport)
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 messages[destination] = problem(error)
@@ -663,6 +682,7 @@ final class HomeStore: ObservableObject {
     }
 
     private func complete(_ answer: HomeJobState, work: HomeWork, section destination: HomeSection,
+                          checkOnlineAfterChoosing: Bool,
                           onReport: ((HomeReport) -> Void)?) {
         guard let result = answer.result else {
             messages[destination] = answer.status
@@ -671,11 +691,7 @@ final class HomeStore: ObservableObject {
         }
         switch result {
         case let .document(next):
-            document = next
-            reports[.thisDocument] = nil
-            bibliographies[.thisDocument] = nil
-            remember(URL(fileURLWithPath: next.path))
-            clearShareReport()
+            setDocument(next)
         case let .report(report):
             if let append = report.projectAppend { didAppendProject?(append) }
             if case let .share(nil, folder, numbered, pdfs, files, source, style) = work,
@@ -689,10 +705,12 @@ final class HomeStore: ObservableObject {
             } else {
                 reports[destination] = report
                 onReport?(report)
-                if destination == .thisDocument, case .checkDocument = work {
-                    pendingBibliography = (destination, items(in: destination))
-                } else if destination == .thisDocument, case .checkDocumentLocal = work {
-                    pendingBibliography = (destination, items(in: destination))
+                if destination == .thisDocument {
+                    switch work {
+                    case .openDocument, .checkDocument:
+                        pendingBibliography = (destination, items(in: destination))
+                    default: break
+                    }
                 }
             }
         case let .cited(groups, message):
@@ -727,10 +745,8 @@ final class HomeStore: ObservableObject {
             return
         }
         end(section: destination)
-        if case let .document(next) = result {
-            let online = documentToCheck == URL(fileURLWithPath: next.path).standardizedFileURL
-            documentToCheck = nil
-            run(online ? .checkDocument(path: next.path) : .checkDocumentLocal(path: next.path))
+        if checkOnlineAfterChoosing, case let .document(next) = result {
+            run(.checkDocument(path: next.path), in: destination)
         } else if let pending = pendingBibliography.take(), !busy, !pending.items.isEmpty {
             run(.reviewBibliography(items: pending.items, style: style?.id), in: pending.section)
         }
@@ -752,7 +768,7 @@ final class HomeStore: ObservableObject {
             }
         } else if let pendingDocument {
             self.pendingDocument = nil
-            open(pendingDocument)
+            open(pendingDocument.url, checkOnline: pendingDocument.checkOnline)
         } else if let pendingCitedScope {
             self.pendingCitedScope = nil
             showCited(sinceOpening: pendingCitedScope)
@@ -784,6 +800,14 @@ final class HomeStore: ObservableObject {
 
     // MARK: Recent documents
 
+    private func setDocument(_ document: HomeDocument) {
+        self.document = document
+        reports[.thisDocument] = nil
+        bibliographies[.thisDocument] = nil
+        remember(URL(fileURLWithPath: document.path))
+        clearShareReport()
+    }
+
     /// The system's recent documents that the window can open.
     private static func recents() -> [URL] {
         NSDocumentController.shared.recentDocumentURLs.filter(\.isFileURL)
@@ -791,7 +815,7 @@ final class HomeStore: ObservableObject {
 
     private func remember(_ url: URL) {
         // Review captures open invented documents; keep them out of the person's recents.
-        if ReviewState.requested == nil { NSDocumentController.shared.noteNewRecentDocumentURL(url) }
+        if ReviewState.requested == nil { noteRecentDocument(url) }
         recentDocuments = [url] + Self.recents().filter { $0.standardizedFileURL != url.standardizedFileURL }
     }
 
