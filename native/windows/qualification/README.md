@@ -120,6 +120,55 @@ Check Library with the keyboard, verifies the invalid DOI and the proposed
 correction, and compares the source SHA-256 before and after. It also verifies
 that a CSL-JSON source does not offer the action.
 
+## Check editable citations in desktop Word
+
+Use the staged WinUI build, a disposable `IBIS_CONFIG_DIR`, and
+[`sample.bib`](../../../fixtures/website/sample.bib). Save a blank local DOCX
+in desktop Word and place the caret in the main text. This check uses Word's
+desktop automation and works without setting up the Office pane.
+Switch focus away from Word before the first command-line call so Word
+registers for automation.
+
+1. Summon Ibis from Word with Ctrl+Shift+Y, search for `Reed islands` in APA,
+   and press Return on **Insert Editable Citation**. In the same disposable
+   profile, use the bundled `ibis.exe` to insert `vale2024lanterns` and
+   `fen2023clouds` with `ibis word insert KEY`.
+2. From the repository root run `node plugins/word/windows.mjs read`. Verify
+   that the three citations are body fields with `ZOTERO_ITEM CSL_CITATION`
+   codes and that the document preferences use APA. Set `IBIS` to the
+   bundled `ibis.exe` and run the command below, substituting the actual
+   field ID for the Vale citation. The result should read
+   `(Vale, 2024, p. 41)`.
+
+   ```powershell
+   node plugins/word/windows.mjs edit --field b2 --key vale2024lanterns --page 41 -- --file fixtures/website/sample.bib
+   ```
+
+3. Put the caret in a paragraph containing invented prose. Run
+   **Insert Bibliography** from the picker's commands. Confirm the prose
+   stays together and the new `ZOTERO_BIBL` field starts on its own
+   paragraph, with all three references and a half-inch hanging indent.
+4. Select **Chicago (author-date)** in Format and run **Restyle Document**.
+   The Vale field should read `(Vale 2024, 41)`. Run **Update Citations**,
+   save, close and reopen the DOCX. Read the fields again and compare their
+   codes, display text and style preferences.
+5. For the note round trip, run `ibis word refresh --style
+   chicago-notes-bibliography`. Read the document again and verify that
+   the citations are now in separate footnotes and the bibliography
+   remains in the main text. A repeated `ibis word refresh --json` should
+   write zero fields. Restyle to APA. The citations should return to the
+   body with the page locator intact. Attempt `ibis word insert
+   fen2023clouds` while the caret is in a header. It should ask for the
+   cursor in the main text and leave the fields unchanged. Return to the
+   main text and verify that refresh succeeds.
+
+On Windows 10 Education 22H2 x64 (19045.6456), Microsoft 365 Word x64
+(16.0.20326.20318) passed live picker insertion, locator edit, bibliography,
+restyle, refresh, save and reopen, the two-citation note round trip and the
+header refusal. The WinUI stage came from the Check Library review, with
+engine and native library from `63ec518b`. The Office pane, manual clipboard
+paste and a live Zotero add-in round trip still need desktop qualification.
+
 ## Drop a bibliography from Explorer
 
 Use the staged build and a disposable `IBIS_CONFIG_DIR`. Start with

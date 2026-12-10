@@ -245,7 +245,7 @@ format, so Zotero and Ibis can each refresh a document the other wrote.
 
 | What you have | How to insert editable citations |
 | --- | --- |
-| Word, any library Ibis reads | Use the Word pane or `ibis word insert`. The Mac picker pastes fixed text; the Mac Demo opens its own editable Word document. [Details](../plugins/word/README.md) |
+| Word, any library Ibis reads | Use the Windows picker's **Insert Editable Citation**, the Word pane, or `ibis word insert`. The Mac picker pastes fixed text. The Mac Demo opens its own editable Word document. [Details](../plugins/word/README.md) |
 | Zotero | The picker, or Zotero's own toolbar in Word or LibreOffice, in the same document. |
 | Zotero with Better BibTeX | The same. Better BibTeX supplies keys. |
 | LibreOffice | Zotero's toolbar today. |
