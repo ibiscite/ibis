@@ -12,9 +12,77 @@ pub fn register() {
     let display = gdk::Display::default().expect("GTK has a display");
     gtk::IconTheme::for_display(&display).add_resource_path(THEME);
     let style = gtk::CssProvider::new();
-    style.load_from_string(include_str!("style.css"));
+    style.load_from_string(&format!("{}{}", include_str!("style.css"), scaled_css()));
     gtk::style_context_add_provider_for_display(&display, &style, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+    follow_style(&display);
     gtk::Window::set_default_icon_name(crate::application_id());
+}
+
+/// Sizes from the shared layout (docs/design/layout.md) that grow with the text size.
+const SCALED: &[(&str, &str, f64)] = &[
+    (".ibis-header", "min-height", 56.0),
+    (".ibis-search", "min-height", 40.0),
+    (".ibis-search", "font-size", 18.0),
+    (".ibis-action-row", "min-height", 48.0),
+    (".ibis-preview-strip", "min-height", 36.0),
+    (".ibis-results > row", "min-height", 44.0),
+    (".ibis-results.ibis-comfortable > row", "min-height", 52.0),
+    (".ibis-row-title", "font-size", 14.0),
+    (".ibis-row-byline", "font-size", 13.0),
+];
+
+/// The window class each text size sets (style.css), with the Mac's 0.85 and 1.5 scales.
+/// Written out because GTK 4.14 reads no CSS variables; later sizes win at equal weight.
+fn scaled_css() -> String {
+    let mut css = String::new();
+    for (window, scale) in [
+        ("window", 1.0),
+        ("window.ibis-text-smaller", 0.85),
+        ("window.ibis-text-larger", 1.5),
+    ] {
+        for (selector, property, pixels) in SCALED {
+            css.push_str(&format!(
+                "{window} {selector} {{ {property}: {:.2}px; }}\n",
+                pixels * scale
+            ));
+        }
+    }
+    css
+}
+
+/// The dark mark and Ibis's dimming follow libadwaita's style, since GTK 4.14 reads no @media.
+fn follow_style(display: &gdk::Display) {
+    // The flat bird takes Scarlet 400 on dark.
+    let dark = gtk::CssProvider::new();
+    dark.load_from_string(".ibis-mark, .ibis-search > image.left { color: #F2552F; }");
+    // Dimmed text and icons meet 4.5:1: libadwaita's 55% gives about 3:1 on the light surface.
+    // High contrast keeps libadwaita's own, stronger value. libadwaita 1.6 dims through a variable.
+    let dim = gtk::CssProvider::new();
+    dim.load_from_string(if adw::minor_version() >= 6 {
+        "window { --dim-opacity: 75%; }"
+    } else {
+        ".dim-label { opacity: 0.75; }"
+    });
+    let apply = glib::clone!(
+        #[strong]
+        display,
+        move |manager: &adw::StyleManager| {
+            for (provider, on) in [(&dark, manager.is_dark()), (&dim, !manager.is_high_contrast())] {
+                gtk::style_context_remove_provider_for_display(&display, provider);
+                if on {
+                    gtk::style_context_add_provider_for_display(
+                        &display,
+                        provider,
+                        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+                    );
+                }
+            }
+        }
+    );
+    let manager = adw::StyleManager::default();
+    apply(&manager);
+    manager.connect_dark_notify(apply.clone());
+    manager.connect_high_contrast_notify(apply);
 }
 
 pub fn welcome_mark() -> gtk::Image {

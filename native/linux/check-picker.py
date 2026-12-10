@@ -526,6 +526,9 @@ def editor():
     def open_window(app):
         window = Gtk.ApplicationWindow(application=app, title="Invented editor", default_width=520)
         entry = Gtk.Entry(placeholder_text="Invented writing field")
+        # GTK 4.14 (Ubuntu 24.04) leaves an entry's text out of AT-SPI, so the editor reports it.
+        written = Path(os.environ["IBIS_CHECK_EDITOR_TEXT"])
+        entry.connect("changed", lambda entry: written.write_text(entry.get_text()))
         window.set_child(entry)
         window.present()
         entry.grab_focus()
@@ -536,6 +539,9 @@ def editor():
 def x11_paste(binary):
     with tempfile.TemporaryDirectory(prefix="ibis-gtk-paste-") as profile:
         environment = isolated_environment(profile)
+        written = Path(profile) / "editor.txt"
+        environment["IBIS_CHECK_EDITOR_TEXT"] = str(written)
+        editor_text = lambda: written.read_text() if written.exists() else ""
         library = ROOT / "fixtures/formatted/citation-review.bib"
         expected = "(Taylor, 2026)"
         # Open Settings against a disposable engine profile to opt in.
@@ -573,10 +579,8 @@ def x11_paste(binary):
                 wait(lambda: named(frame, "Paste into the previous app", pyatspi.ROLE_PUSH_BUTTON),
                      "the picker did not offer automatic paste into the captured X11 window")
                 key("Return")
-                editor_frame = wait(lambda: named(desktop, "Invented editor", pyatspi.ROLE_FRAME), "the editor disappeared")
-                entry = wait(lambda: next((node for node in walk(editor_frame) if node.getRole() == pyatspi.ROLE_TEXT), None),
-                             "the editor field disappeared")
-                wait(lambda: entry.queryText().getText(0, -1) == expected,
+                wait(lambda: named(desktop, "Invented editor", pyatspi.ROLE_FRAME), "the editor disappeared")
+                wait(lambda: editor_text() == expected,
                      "XTest did not paste into the previous window")
                 assert clipboard() == expected.encode()
                 assert not frame.getState().contains(pyatspi.STATE_SHOWING)
@@ -594,7 +598,7 @@ def x11_paste(binary):
                      "automatic paste was missing before Alt+Enter")
                 key("alt+Return")
                 wait(lambda: clipboard() == expected.encode(), "Alt+Enter did not copy the citation")
-                assert entry.queryText().getText(0, -1) == expected, "Alt+Enter also pasted into the editor"
+                assert editor_text() == expected, "Alt+Enter also pasted into the editor"
                 print("Alt+Enter copied while the writing field stayed as it was.")
                 assert frame.getState().contains(pyatspi.STATE_SHOWING), "Alt+Enter's copy hid the picker"
                 output("xdotool", "windowactivate", "--sync", editor_window)
@@ -620,7 +624,7 @@ def x11_paste(binary):
                      "the engine did not replace Paste with Copy References")
                 key("Return")
                 wait(lambda: clipboard().startswith(b"@book{Example2026,"), "Return did not copy the BibTeX export")
-                assert entry.queryText().getText(0, -1) == expected, "the share preset pasted into the editor"
+                assert editor_text() == expected, "the share preset pasted into the editor"
                 print("Share references followed citation formats. Return copied BibTeX with automatic paste enabled.")
             finally:
                 if daemon := daemon_pid(environment["XDG_RUNTIME_DIR"]):

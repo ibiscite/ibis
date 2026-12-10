@@ -22,6 +22,7 @@ Work in [GUIDE.md](GUIDE.md). Numbers link to the original scope and evidence.
 - [ ] Qualify the GTK package, desktop launch, citation, update and version ordering. Label the software-center edition clearly. [#2514](https://github.com/ibiscite/ibis/issues/2514) [#2266](https://github.com/ibiscite/ibis/issues/2266) [#47](https://github.com/ibiscite/ibis/issues/47)
 - [ ] Finish native settings, tray/background behavior and recovery after an engine restart. [#2220](https://github.com/ibiscite/ibis/issues/2220) [#2279](https://github.com/ibiscite/ibis/issues/2279) [#2368](https://github.com/ibiscite/ibis/issues/2368)
 - [ ] Verify supported paste paths, desktop permission prompts and explicit copy fallback on Wayland and X11. [#2284](https://github.com/ibiscite/ibis/issues/2284) [#2247](https://github.com/ibiscite/ibis/issues/2247)
+- [ ] One command for the cloud Linux check: build, `check-picker.py` and `shots.py` on the Ubuntu 24.04 host and in an `ubuntu:26.04` container (`--init`, apt over the session proxy with the host CA). Consider baking the container into the cloud environment's setup.
 
 ## Engine
 
