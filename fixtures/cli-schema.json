@@ -25144,7 +25144,7 @@
           },
           "pdfs": {
             "default": false,
-            "description": "Add each reference's PDFs, only those inside its library's folder or\nZotero's storage.",
+            "description": "Add each reference's PDFs: those inside its library's folder or\nZotero's folders, and elsewhere only when the person allows it.",
             "type": "boolean"
           },
           "reference_files": {

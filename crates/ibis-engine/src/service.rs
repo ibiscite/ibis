@@ -605,6 +605,17 @@ impl Engine {
         self.attachment_text_outside_library = allowed;
         self
     }
+    /// Whether attachment files beyond a library's own folder and Zotero's
+    /// folders may be opened, read and packed: by explicit permission, or by
+    /// the person's setting, read now so a change applies at once.
+    pub(crate) fn outside_library(&self) -> bool {
+        self.attachment_text_outside_library
+            || self.online_settings.as_deref().is_some_and(|path| {
+                crate::settings::load(path)
+                    .cites()
+                    .is_ok_and(|saved| saved.device.attachment_text_outside_library)
+            })
+    }
     /// Reuse a session's compiled style when replacing its library.
     pub fn with_formatting(mut self, formatting: Formatting) -> Self {
         self.formatting = formatting;

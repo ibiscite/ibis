@@ -6,9 +6,10 @@
 //! formatter and the `.bib` by the BibTeX export, both through
 //! `CitableFields`, which filters notes, annotations, private links and device
 //! paths from the metadata. BibTeX keeps the person's valid citation keys.
-//! PDFs come only from inside their library's folder or Zotero's storage and
-//! are copied as they are, opened under the PDF reader's rules (a plain local
-//! file, never a link), whatever this computer allows AI apps to read. One plan
+//! PDFs come only from inside their library's folder or Zotero's folders,
+//! unless the person allows files elsewhere on this computer, and are copied
+//! as they are, opened under the PDF reader's rules (a plain local file,
+//! never a link). One plan
 //! serves the preview and the write, so both name the same files and sizes.
 //! Nothing that exists is replaced, and no location appears in the answer.
 use super::reading::Owner;
@@ -421,6 +422,7 @@ impl Engine {
             let cancel = cancel.clone();
             Arc::new(move || cancel.is_cancelled())
         };
+        let outside = self.outside_library();
         let mut found: Vec<Vec<(String, PathBuf)>> = vec![Vec::new(); picks.len()];
         let mut by_file: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
         for (at, (_, pick)) in picks.iter().enumerate() {
@@ -435,7 +437,7 @@ impl Engine {
                         cancel.check()?;
                         if attachment.is_pdf()
                             && !attachment.link_only
-                            && let Ok(Some(path)) = reading.file(&mut zotero, pick.object.id(), &attachment, false)
+                            && let Ok(Some(path)) = reading.file(&mut zotero, pick.object.id(), &attachment, outside)
                         {
                             found[at].push((attachment.key, path));
                         }
@@ -450,7 +452,7 @@ impl Engine {
                 .iter()
                 .map(|&at| (picks[at].1.object.id(), &picks[at].1.fingerprints.full))
                 .collect();
-            let located = ibis_sources::attachment_files(&library, &parents, false, &|| cancel.is_cancelled())
+            let located = ibis_sources::attachment_files(&library, &parents, outside, &|| cancel.is_cancelled())
                 .map_err(|failure| match failure {
                     // The library changed since it was read: try again once it settles.
                     ibis_sources::SourceError::Changing => error(ErrorCode::NotFound),
