@@ -3,8 +3,7 @@
 //! refresh, the first citation and warm formatting, idle CPU and resident
 //! memory. Each case prints one `PERF {json}` line and asserts correctness
 //! only; `scripts/perf.mjs` runs the cases in fresh processes and owns every
-//! limit (docs/architecture.md › Performance checks). Window paint and the
-//! webview are outside this harness.
+//! limit. Window paint is outside this harness.
 #![cfg(not(debug_assertions))]
 // A measurement harness: any surprise should stop it loudly.
 #![allow(clippy::unwrap_used)]

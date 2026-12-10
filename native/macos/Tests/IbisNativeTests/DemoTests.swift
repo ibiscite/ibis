@@ -206,8 +206,9 @@ final class DemoTests: XCTestCase {
         let controller = DemoWindow(session: session, shortcut: { nil }, replace: { _, _ in }, ended: {})
         controller.showWindow(nil)
         defer { controller.close() }
-        // Presenting fills the screen.
-        if let window = controller.window, let area = window.screen?.visibleFrame { window.setFrame(area, display: true) }
+        // Presenting fills the screen. A fixed laptop-sized frame keeps the result the same on
+        // any machine, including a CI runner with a small screen.
+        controller.window?.setFrame(NSRect(x: 0, y: 0, width: 1512, height: 945), display: true)
         session.document.presenting = true
         session.document.scale = .presentation
 
@@ -227,7 +228,9 @@ final class DemoTests: XCTestCase {
         try await eventually { editor.magnification == 2 && !scroller.isHidden }
         session.document.reset(tab)
         // Back at the top; the clip may sit a fraction of a point off a pixel edge.
-        try await eventually { scroller.isHidden && abs(editor.contentView.bounds.origin.y) < 0.5 }
+        try await eventually(observed: "hidden \(scroller.isHidden), top \(editor.contentView.bounds.origin.y)") {
+            scroller.isHidden && abs(editor.contentView.bounds.origin.y) < 0.5
+        }
     }
 
     @MainActor

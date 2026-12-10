@@ -17,7 +17,7 @@ use crate::zotero_local::api::{Transport, TransportError};
 use ibis_core::contract::Fingerprint;
 use ibis_core::zotero::Library;
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 /// The most text one attachment may hold for Ibis to read it.
@@ -100,6 +100,9 @@ pub(crate) struct SearchChildren {
     pub notes: BTreeSet<String>,
     pub note_text: Vec<(String, String)>,
     pub attachments: Vec<(String, String, u64)>,
+    /// Each parent's newest reader time among its attachments (Zotero 9 and
+    /// later), in seconds since 1970.
+    pub read: BTreeMap<String, i64>,
 }
 
 pub(crate) fn search_children(
@@ -111,6 +114,10 @@ pub(crate) fn search_children(
     let _ = visit_children(transport, library, ChildKind::Pdf, cancelled, |parent, data| {
         if pdf(data) {
             found.pdfs.insert(parent.to_owned());
+        }
+        if let Some(time) = last_read(data) {
+            let newest = found.read.entry(parent.to_owned()).or_default();
+            *newest = (*newest).max(time);
         }
         if matches!(
             data.get("linkMode").and_then(Value::as_str),
@@ -132,6 +139,16 @@ pub(crate) fn search_children(
         }
     });
     found
+}
+
+/// An attachment's `lastRead`: seconds since 1970, or a date-time.
+fn last_read(data: &Value) -> Option<i64> {
+    match data.get("lastRead")? {
+        Value::Number(seconds) => seconds.as_i64(),
+        Value::String(time) => super::live::timestamp(time),
+        _ => None,
+    }
+    .filter(|time| *time > 0)
 }
 
 fn pdf(data: &Value) -> bool {
@@ -346,6 +363,27 @@ mod tests {
                 body: body.into_bytes(),
             })
         }
+    }
+
+    #[test]
+    fn a_reader_time_is_seconds_or_a_date_time() {
+        assert_eq!(
+            last_read(&serde_json::json!({"lastRead": 1_780_000_000})),
+            Some(1_780_000_000)
+        );
+        assert_eq!(
+            last_read(&serde_json::json!({"lastRead": "2026-12-10T01:00:00Z"})),
+            Some(1_796_864_400)
+        );
+        for value in [
+            serde_json::json!(null),
+            serde_json::json!(0),
+            serde_json::json!("soon"),
+            serde_json::json!({}),
+        ] {
+            assert_eq!(last_read(&serde_json::json!({"lastRead": value})), None);
+        }
+        assert_eq!(last_read(&serde_json::json!({})), None);
     }
 
     #[test]

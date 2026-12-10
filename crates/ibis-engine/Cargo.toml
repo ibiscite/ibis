@@ -40,7 +40,9 @@ tempfile = "3.27.0"
 getrandom = "0.4"
 # Zotero's document preferences are checked as XML before Ibis writes them back.
 quick-xml = { version = "=0.42.0", features = ["serialize"] }
-ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
+# The system's certificates and, on Windows, its proxy, so online actions work behind
+# a company proxy or TLS inspection.
+ureq = { version = "3.5.2", default-features = false, features = ["rustls", "platform-verifier", "win-system-proxy"] }
 url = "2.5.9"
 md-5 = "0.11"
 html5ever = "0.39.0"

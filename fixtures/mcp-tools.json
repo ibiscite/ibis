@@ -3947,6 +3947,186 @@
   },
   {
     "_meta": {
+      "anthropic/maxResultSizeChars": 11446956
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "See one page of a PDF attachment as an image, to read figures, tables, equations or scanned pages that text misses. pdf_page counts from the start of the file; it is not the printed page.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "attachment": {
+          "description": "An attachment id from attachments.",
+          "type": "string"
+        },
+        "pdf_page": {
+          "description": "The one-based page of the file, as read and find give it.",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "width": {
+          "description": "Pixels wide; 800 when omitted.",
+          "maximum": 1600,
+          "minimum": 200,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "attachment",
+        "pdf_page"
+      ],
+      "type": "object"
+    },
+    "name": "page_image",
+    "outputSchema": {
+      "oneOf": [
+        {
+          "properties": {
+            "attachment": {
+              "type": "string"
+            },
+            "height": {
+              "type": "integer"
+            },
+            "library_notes": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "pdf_page": {
+              "type": "integer"
+            },
+            "provenance": {
+              "type": "string"
+            },
+            "source_health": {
+              "type": "object"
+            },
+            "width": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "attachment",
+            "pdf_page",
+            "width",
+            "height",
+            "provenance",
+            "source_health"
+          ]
+        },
+        {
+          "properties": {
+            "error": {
+              "required": [
+                "code",
+                "message",
+                "recovery",
+                "focus"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "error"
+          ]
+        }
+      ],
+      "type": "object"
+    },
+    "title": "See a PDF page"
+  },
+  {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 22631768
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Get the whole file of an attachment (a PDF, EPUB, web page or other file) by its id, at most 16 MiB. Prefer read, find or page_image when they are enough.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "attachment": {
+          "description": "An attachment id from attachments.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "attachment"
+      ],
+      "type": "object"
+    },
+    "name": "attachment_file",
+    "outputSchema": {
+      "oneOf": [
+        {
+          "properties": {
+            "attachment": {
+              "type": "string"
+            },
+            "bytes": {
+              "type": "integer"
+            },
+            "library_notes": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "media_type": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "provenance": {
+              "type": "string"
+            },
+            "source_health": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "attachment",
+            "name",
+            "media_type",
+            "bytes",
+            "provenance",
+            "source_health"
+          ]
+        },
+        {
+          "properties": {
+            "error": {
+              "required": [
+                "code",
+                "message",
+                "recovery",
+                "focus"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "error"
+          ]
+        }
+      ],
+      "type": "object"
+    },
+    "title": "Get an attachment's file"
+  },
+  {
+    "_meta": {
       "anthropic/maxResultSizeChars": 262144
     },
     "annotations": {

@@ -381,8 +381,8 @@ pub struct ShareRequest {
     pub style: Option<String>,
     #[serde(default)]
     pub output_locale: Option<String>,
-    /// Add each reference's PDFs, only those inside its library's folder or
-    /// Zotero's storage.
+    /// Add each reference's PDFs: those inside its library's folder or
+    /// Zotero's folders, and elsewhere only when the person allows it.
     #[serde(default)]
     pub pdfs: bool,
     /// Add the reference files a reference manager imports: `.bib`, RIS,

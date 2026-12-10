@@ -680,3 +680,28 @@ fn a_source_pack_adds_what_the_last_online_checks_found_and_access_dates() {
         assert!(!text.contains("SECRET") && !text.contains("192.168") && !text.contains("invented-account"));
     }
 }
+
+/// A PDF beyond the library's folder joins a pack only while the person's
+/// setting allows files elsewhere, and leaves again when it is turned off.
+#[test]
+fn a_pdf_elsewhere_is_packed_only_while_the_setting_allows_it() {
+    let fixture = fixture();
+    let settings = fixture.root.join("settings.json");
+    let allow = |on: bool| {
+        std::fs::write(
+            &settings,
+            json!({"schema_version":2, "attachment_text_outside_library":on}).to_string(),
+        )
+        .unwrap();
+    };
+    let engine = fixture.engine.clone().with_online_settings(settings.clone());
+    let fen = json!({"items":[{"by":"key","value":"fen2025clouds"}], "pdfs": true});
+    allow(false);
+    assert_eq!(share(&engine, fen.clone()).unwrap().without_pdf, [0]);
+    allow(true);
+    let packed = share(&engine, fen.clone()).unwrap();
+    assert!(packed.without_pdf.is_empty());
+    assert!(packed.files.iter().any(|file| file.path.starts_with("PDFs/")));
+    allow(false);
+    assert_eq!(share(&engine, fen).unwrap().without_pdf, [0]);
+}
