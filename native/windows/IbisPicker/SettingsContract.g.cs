@@ -76,7 +76,7 @@ internal abstract record SettingsControl {
     }
 }
 internal sealed record SettingsGroup(string? Footer, string Id, SettingsRow[] Rows, string? Title);
-internal enum SettingsNative { OpeningShortcut, PasteAccess, ShortcutPortal, ScreenReading, AiPermission, OnlinePermission, EditorPermission, LoginItem, Updates, AutomaticUpdates, WordPane }
+internal enum SettingsNative { OpeningShortcut, PasteAccess, ShortcutPortal, ScreenReading, AiPermission, OnlinePermission, EditorPermission, LoginItem, Updates, AutomaticUpdates, UpdateChannel, WordPane }
 internal sealed record SettingsOption(string Id, string Label);
 internal sealed record SettingsRow(SettingsBinding Binding, SettingsCapability Capability, SettingsControl Control, SettingsCondition? EnabledWhen, string Help, string HelpLine, SettingsRowId Id, string Label, string[] SearchWords, string? SettingsKey, SettingsPageId? Target);
 internal sealed record SettingsStatusAction(SettingsAction Id, string Label);

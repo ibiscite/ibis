@@ -316,7 +316,7 @@ public sealed partial class PickerWindow
             SubmitAct(new PickerIntentHighlight(chosen));
         long input = inputRevision;
         long source = libraryRevision;
-        Enqueue(engine => Copy(engine, source, input, copyOnly: false, waiting: true, chosen, shownState?.Screen.DeliveryPlan));
+        Enqueue(engine => Copy(engine, source, input, copyOnly: false, chosen, shownState?.Screen.DeliveryPlan, clicked: chosen));
         return true;
     }
     /// <summary>A row's Add or Remove target, at the trailing edge, for the mouse; search keeps the keyboard.</summary>

@@ -710,6 +710,11 @@ settings-updates-install = Install and Relaunch
 settings-updates-automatic = Keep Ibis up to date
 settings-updates-automatic-line = Installs a new version while you are not using Ibis.
 settings-updates-automatic-description = Installs a new version while you are not using Ibis. When this is off, a new version waits until you choose Restart to Update.
+settings-updates-channel = Updates from
+settings-updates-channel-line = Stable gets tested releases; Nightly gets the newest changes.
+settings-updates-channel-description = Stable gets tested releases; Nightly gets the newest changes. Switching to Stable keeps your version until a newer Stable release comes out.
+settings-updates-channel-stable = Stable
+settings-updates-channel-nightly = Nightly
 settings-paste-access-line =
     { $platform ->
         [macos] Lets Ibis press ⌘V in the app you came from.
