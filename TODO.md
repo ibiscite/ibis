@@ -55,6 +55,14 @@ Attachments and sharing, left after #2840.
 - [ ] Mac: offer Secret Gist beside Upload to Zenodo, with its token (scope `gist`) in the Keychain and a note that anyone with the link can read it. Windows and Linux: the same sharing screens. [#1953](https://github.com/ibiscite/ibis/issues/1953)
 - [ ] Give pack uploads (Zenodo, Gist) an engine method so the CLI and JSON-RPC can send them. Read text from EPUB, HTML and plain-text attachments in `.bib` and folder libraries, and explain cloud-only attachment files.
 
+Zotero integrations, not started.
+
+- [ ] Zotero: a Highlights list in each reference's menu in the Mac picker, using the engine's `highlights` method.
+- [ ] Zotero: cite what is selected in Zotero's window, through Better BibTeX's `item.citationkey("selected")`, as an engine method, CLI command and AI-app tool.
+- [ ] Zotero: make a Zotero collection from a manuscript's citations with Zotero 10's write API, additive only, with a before and after diff and Undo.
+- [ ] Zotero: a Wikipedia `{{cite Q}}` citation from a Wikidata QID in a reference's Extra field.
+- [ ] Zotero 10, on a real library: closed reads with the separate full-text database, the PDF chosen when an item has several, EPUB and snapshot open links, base-folder links while Zotero is closed, and recently read ranking after opening a PDF.
+
 Mac work left from the December 2026 test pass.
 
 - [ ] Shortcuts: on ad-hoc builds only Open Ibis Picker runs, because it lives in the picker extension; the actions hosted in the app and their lists come back once builds are Developer ID signed. Moving them into the extension is the other route.

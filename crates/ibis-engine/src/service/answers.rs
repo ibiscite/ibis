@@ -3,8 +3,9 @@
 use super::{
     Cancellation, CheckRequest, CheckResult, CluesRequest, CluesResult, DispatchResult, Engine, EntryResult,
     ExportBibRequest, ExportBibResult, FieldsRequest, FieldsResult, FindInResult, FormatRequest, FormatResult,
-    LibrariesResult, OutlineResult, PageImageResult, ProjectResult, QuoteResult, ReadResult, ReferenceSetRequest,
-    ReferenceSetResult, Reply, SearchResult, ShareResult, StylesResult, ZoteroLinkResult, error, health,
+    HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, ProjectResult, QuoteResult, ReadResult,
+    ReferenceSetRequest, ReferenceSetResult, Reply, SearchResult, ShareResult, StylesResult, ZoteroLinkResult, error,
+    health,
 };
 use crate::Method;
 use crate::outputs::OutputsResult;
@@ -194,6 +195,14 @@ pub(crate) fn entry(engine: &Engine, request: EntryRequest, cancel: &Cancellatio
 
 pub(crate) fn outline(engine: &Engine, request: OutlineRequest, cancel: &Cancellation) -> Checked<OutlineResult> {
     checked(engine.outline(&request, cancel)?, ExitCode::Ok)
+}
+
+pub(crate) fn highlights(
+    engine: &Engine,
+    request: HighlightsRequest,
+    cancel: &Cancellation,
+) -> Checked<HighlightsResult> {
+    checked(engine.highlights(&request, cancel)?, ExitCode::Ok)
 }
 
 pub(crate) fn read(engine: &Engine, request: ReadRequest, cancel: &Cancellation) -> Checked<ReadResult> {

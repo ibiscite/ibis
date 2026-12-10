@@ -293,6 +293,7 @@ pub enum Reply {
     Read(health::Checked<ReadResult>),
     FindIn(health::Checked<FindInResult>),
     Quote(health::Checked<QuoteResult>),
+    Highlights(health::Checked<HighlightsResult>),
     PageImage(health::Checked<PageImageResult>),
     Share(Box<health::Checked<ShareResult>>),
     ExportBib(health::Checked<ExportBibResult>),
@@ -972,13 +973,27 @@ impl Engine {
             hits.truncate(request.limit);
         }
         let status = self.online_status();
+        let zotero = self.zotero_reading_now();
         let flags = |item: &SnapshotObject| {
-            let (LibraryObject::Record(record), Some(status)) = (&item.object, status.as_deref()) else {
+            let LibraryObject::Record(record) = &item.object else {
                 return (Vec::new(), false);
             };
-            let updates = ibis_core::identifier::record_doi(record)
-                .and_then(|doi| crate::online::status::updates(status, &doi))
+            let mut updates = ibis_core::identifier::record_doi(record)
+                .zip(status.as_deref())
+                .and_then(|(doi, status)| crate::online::status::updates(status, &doi))
                 .unwrap_or_default();
+            // Zotero's own retraction mark stands in while Crossref has said
+            // nothing recent, so the flag works offline too.
+            if updates.is_empty() && zotero.as_ref().is_some_and(|zotero| zotero.retracted(&record.id)) {
+                updates.push(crate::online::WorkUpdate {
+                    kind: crate::online::UpdateKind::Retracted,
+                    is_notice: false,
+                    related_doi: None,
+                });
+            }
+            let Some(status) = status.as_deref() else {
+                return (updates, false);
+            };
             let dead = record
                 .csl
                 .get("URL")

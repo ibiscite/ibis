@@ -84,6 +84,8 @@ mod image;
 pub use image::PageImageResult;
 mod file;
 pub use file::AttachmentFile;
+mod highlights;
+pub use highlights::{HighlightEntry, HighlightKind, HighlightsResult, MAX_HIGHLIGHTS};
 mod index;
 pub(crate) use index::{IndexReceipt, index_answer, index_progress_text, index_status_answer};
 

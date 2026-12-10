@@ -32,7 +32,7 @@ fn every_method_refuses_a_field_it_does_not_know() {
         Method::Check => json!({"document":"/synthetic/draft.md","set":"/synthetic/references.json","quotes":true}),
         Method::Verify => json!({"text":"[@one]"}),
         Method::ImportPreflight => json!({"file":"/synthetic/import.ris"}),
-        Method::Outline | Method::IndexPdfs => json!({"item":{"by":"key","value":"one"}}),
+        Method::Outline | Method::IndexPdfs | Method::Highlights => json!({"item":{"by":"key","value":"one"}}),
         Method::Format => json!({"document":"/synthetic/draft.docx","output":"/synthetic/finished.docx","style":"apa"}),
         Method::ReferenceSet => json!({"path":"/synthetic/references.json","edit":{"action":"forget","key":"one"}}),
         Method::Read => json!({"attachment":"att:invented"}),

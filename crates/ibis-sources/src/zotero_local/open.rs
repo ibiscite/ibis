@@ -15,6 +15,17 @@ pub fn pdf_uri(library: Library, attachment: &str, page: Option<NonZeroU32>) -> 
     Some(uri)
 }
 
+/// Opens `attachment` in Zotero's reader at one of its annotations.
+pub fn annotation_uri(library: Library, attachment: &str, annotation: &str) -> Option<String> {
+    if !super::valid_key(annotation) {
+        return None;
+    }
+    Some(format!(
+        "{}?annotation={annotation}",
+        uri("open-pdf", library, attachment)?
+    ))
+}
+
 fn uri(action: &str, library: Library, key: &str) -> Option<String> {
     if !super::valid_key(key) {
         return None;
@@ -49,6 +60,11 @@ mod tests {
             pdf_uri(Library::User, "PDF12345", None).as_deref(),
             Some("zotero://open-pdf/library/items/PDF12345")
         );
+        assert_eq!(
+            annotation_uri(Library::Group(42), "PDF12345", "NOTE1234").as_deref(),
+            Some("zotero://open-pdf/groups/42/items/PDF12345?annotation=NOTE1234")
+        );
+        assert!(annotation_uri(Library::User, "PDF12345", "NOTE&BAD").is_none());
         assert!(item_uri(Library::Group(0), "ABCD1234").is_none());
         assert!(item_uri(Library::User, "ITEM?BAD").is_none());
     }
