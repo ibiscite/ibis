@@ -1,10 +1,11 @@
-"""Capture the shared review states or This Document in GTK under X11.
+"""Capture the shared review states or the Ibis window in GTK under X11.
 
 Run under xvfb-run and dbus-run-session with Openbox, xdotool and ImageMagick's import:
     python3 native/linux/shots.py target/debug/ibis-gtk OUT_DIR
 Each state opens in a fresh, invented profile and is saved as OUT_DIR/{light,dark}/ID.png.
 """
 import argparse
+import http.client
 import importlib.util
 import json
 import os
@@ -15,6 +16,8 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from queue import Empty, Queue
+from threading import Thread
 
 spec = importlib.util.spec_from_file_location("check_picker", Path(__file__).with_name("check-picker.py"))
 check = importlib.util.module_from_spec(spec)
@@ -24,6 +27,8 @@ REVIEW = json.loads((check.ROOT / "fixtures/review-scenarios.json").read_text())
 # Quick Look has no GTK counterpart.
 MAC_ONLY = {"peek"}
 HOME = {"id": "home"}
+HOME_CITED = {"id": "home-cited"}
+CITED_TITLE = "Lantern gardens and the rhythm of imaginary cities"
 
 
 def settle():
@@ -36,16 +41,21 @@ def replace_query(text):
     check.type_text(text) if text else check.key("BackSpace")
 
 
-def open_home_document(binary, environment, app, picker, desktop, document):
+def open_home(binary, environment, app, picker, desktop):
     check.output("gapplication", "action", check.output(binary, "--application-id"), "ibis-window",
                  env=environment)
     window = check.wait(lambda: next((found for found in check.output(
         "xdotool", "search", "--onlyvisible", "--pid", str(app.pid)).split() if found != picker), None),
         "the Ibis Home window did not open")
-    choose = check.say("home-choose-document")
+    cited = check.say("home-cited")
     frame = check.wait(lambda: next((node for node in check.walk(desktop)
-                                    if node.getRole() == pyatspi.ROLE_FRAME and check.named(node, choose)), None),
-                       "the Home document chooser was absent")
+                                    if node.getRole() == pyatspi.ROLE_FRAME and check.named(node, cited)), None),
+                       "the Ibis Home sidebar was absent")
+    return window, frame
+
+
+def open_home_document(frame, document):
+    choose = check.say("home-choose-document")
     check.click(frame, choose)
     check.wait(lambda: check.output("xdotool", "getactivewindow", "getwindowname") == choose.rstrip("…"),
                "the GTK file dialog did not open")
@@ -56,7 +66,52 @@ def open_home_document(binary, environment, app, picker, desktop, document):
     check.click(frame, check.say("home-check-document"))
     finding = check.say("home-check-missing", key="clouds2052")
     check.wait(lambda: check.named(frame, finding), "the check did not report missing citation clouds2052", seconds=30)
-    return window
+
+
+def seed_cited(cli, environment, library):
+    # The virtual desktop has no target editor. Seed a confirmed delivery for
+    # an invented editor on a private connection before GTK reads the profile.
+    with subprocess.Popen([cli, "__picker_stdio"], env=environment, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE) as engine:
+        replies = Queue()
+
+        def read_replies():
+            try:
+                while length := http.client.parse_headers(engine.stdout).get("Content-Length"):
+                    replies.put(json.loads(engine.stdout.read(int(length))))
+            finally:
+                replies.put(None)
+
+        Thread(target=read_replies, daemon=True).start()
+
+        def write(value):
+            body = json.dumps(value).encode("utf-8")
+            engine.stdin.write(f"Content-Length: {len(body)}\r\n\r\n".encode("ascii") + body)
+            engine.stdin.flush()
+
+        def call(turn, method, **params):
+            write(dict(jsonrpc="2.0", id=turn, method=method, params=params))
+            try:
+                reply = replies.get(timeout=10)
+            except Empty:
+                raise AssertionError(f"the cited fixture timed out in {method}") from None
+            assert reply and reply.get("id") == turn and "result" in reply, f"the cited fixture was refused in {method}"
+            return reply["result"]
+
+        try:
+            call(1, "picker/open", app="org.gnome.TextEditor", file=str(library), language="en-US")
+            state = call(2, "picker/act", intent="type", query="lantern gardens")
+            preview = state["screen"].get("preview")
+            assert preview and "Lindqvist" in preview["text"], "the cited fixture did not find Lantern Gardens"
+            call(3, "picker/deliver", ticket=preview["ticket"], content_hash=preview["content_hash"],
+                 intent={"action": "copy"}, delivery="0123456789abcdef0123456789abcdef")
+            write(True)
+            call(4, "settings/read", operation="read")
+            engine.stdin.close()
+            assert engine.wait(timeout=10) == 0, "the cited fixture could not save the delivery"
+        finally:
+            if engine.poll() is None:
+                engine.kill()
 
 
 def capture(binary, scenario, appearance, out):
@@ -76,6 +131,8 @@ def capture(binary, scenario, appearance, out):
             shutil.copyfile(fixtures / document.name, document)
             shutil.copyfile(fixtures / "lanterns.bib", bibliography)
             library = [bibliography]
+        if scenario == HOME_CITED:
+            seed_cited(binary.with_name("ibis"), environment, library[0])
         with subprocess.Popen([binary, *library], env=environment) as app:
             try:
                 window = check.wait(lambda: check.output("xdotool", "search", "--onlyvisible", "--pid", str(app.pid)),
@@ -83,7 +140,15 @@ def capture(binary, scenario, appearance, out):
                 check.output("xdotool", "windowactivate", "--sync", window)
                 desktop = pyatspi.Registry.getDesktop(0)
                 if scenario == HOME:
-                    window = open_home_document(binary, environment, app, window, desktop, document)
+                    window, frame = open_home(binary, environment, app, window, desktop)
+                    open_home_document(frame, document)
+                elif scenario == HOME_CITED:
+                    window, frame = open_home(binary, environment, app, window, desktop)
+                    check.output("xdotool", "windowactivate", "--sync", window)
+                    check.key("ctrl+2")
+                    check.wait(lambda: check.named(frame, CITED_TITLE), "Cited did not show the saved reference")
+                    check.wait(lambda: check.named(frame, check.say("home-export-references")),
+                               "the Cited Export References control was absent")
                 elif scenario.get("library") == "ready":
                     frame = check.wait(lambda: check.named(desktop, "Ibis", pyatspi.ROLE_FRAME), "the picker was absent")
                     check.wait(lambda: (search := check.named(frame, check.say("picker-search-label")))
@@ -134,7 +199,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     scenarios = [scenario for scenario in REVIEW["scenarios"] if scenario["id"] not in MAC_ONLY]
     if args.only:
-        scenarios.append(HOME)
+        scenarios.extend([HOME, HOME_CITED])
         unknown = set(args.only) - {scenario["id"] for scenario in scenarios}
         if unknown:
             parser.error("unknown GTK review states: " + ", ".join(sorted(unknown)))

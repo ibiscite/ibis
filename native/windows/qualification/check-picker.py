@@ -1,6 +1,7 @@
 """Check the unpackaged WinUI picker with the invented BibTeX matrix library."""
 import argparse
 from contextlib import contextmanager
+import ctypes
 import hashlib
 import importlib.util
 import json
@@ -25,6 +26,7 @@ TAB_ORDER = (("Search", "the search field"), ("Results", "the highlighted result
              ("CopyCitation", "the Copy Citation button"))
 TAB, SHIFT, CTRL, ENTER, ESCAPE, BACKSPACE = 0x09, 0x10, 0x11, 0x0D, 0x1B, 0x08
 TITLES = ("A Gazetteer of Invented Harbours", "Lanterns at the Edge of Maps")
+BIBLIOGRAPHY_ACTION = "Deliver Bibliography Entry"
 
 
 class Refused(Exception):
@@ -42,6 +44,7 @@ def load_driver():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app", type=Path, help="path to the staged IbisPicker.exe")
+    parser.add_argument("--bibliography", action="store_true", help="check bibliography delivery with paste turned off")
     args = parser.parse_args()
     if sys.platform != "win32":
         parser.error("the WinUI journey runs in an interactive Windows session")
@@ -64,7 +67,11 @@ def main():
     with tempfile.TemporaryDirectory(prefix="ibis-winui-proof-") as profile:
         environment = dict(os.environ, IBIS_CONFIG_DIR=profile)
         save_fixture(executable.with_name("ibis.exe"), fixture, environment)
-        return run_picker(executable, environment)
+        if args.bibliography:
+            subprocess.run([str(executable.with_name("ibis.exe")), "settings", "set", "paste", "false"],
+                           cwd=executable.parent, env=environment, check=True, capture_output=True,
+                           timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
+        return run_picker(executable, environment, bibliography=args.bibliography)
 
 
 def save_fixture(cli, fixture, environment):
@@ -85,7 +92,7 @@ def save_fixture(cli, fixture, environment):
         raise AssertionError("The engine did not save the invented library")
 
 
-def run_picker(executable, environment):
+def run_picker(executable, environment, *, bibliography=False):
     module = load_driver()
     try:
         driver = module.Windows()
@@ -99,7 +106,7 @@ def run_picker(executable, environment):
             if second.returncode:
                 raise AssertionError(f"The second launch exited with {second.returncode}")
 
-        return exercise_picker(driver, process, automation, reopen)
+        return exercise_picker(driver, process, automation, reopen, bibliography=bibliography)
 
 
 def windows_powershell():
@@ -182,7 +189,7 @@ def picker_snapshot(process, automation):
     return read
 
 
-def exercise_picker(driver, process, automation, reopen):
+def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
     print(f"Launched IbisPicker.exe, PID {process.pid}", flush=True)
     window = None
     last = None
@@ -285,6 +292,20 @@ def exercise_picker(driver, process, automation, reopen):
         wait(matches, f"selection {title} and preview {citation}")
         print(f"UIA selection: {title} | preview: {citation}", flush=True)
 
+    def expect_bibliography_copy(activate, label):
+        sequence = ctypes.windll.user32.GetClipboardSequenceNumber
+        before = sequence()
+        activate()
+        wait(lambda: sequence() != before, f"{label} to write to the clipboard")
+        wait(lambda: focused(snapshot(), ""), f"{label} to return to the empty search")
+        copied = subprocess.run([str(windows_powershell()), "-NoProfile", "-NonInteractive", "-Command",
+                                 "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-Clipboard -Raw"],
+                                check=True, capture_output=True, encoding="utf-8-sig", timeout=10,
+                                creationflags=subprocess.CREATE_NO_WINDOW).stdout.strip()
+        if copied != "Müller, J., & Nuñez, I. (2019). A Gazetteer of Invented Harbours. Invented Press.":
+            raise AssertionError(f"{label} did not copy the expected APA bibliography entry")
+        print(f"Verified {label} copied the APA bibliography entry", flush=True)
+
     first, second = "(Müller & Nuñez, 2019)", "(Vale & Øster, 2024)"
     both = "(Müller & Nuñez, 2019; Vale & Øster, 2024, p. 417)"
     year_only = "(Müller & Nuñez, 2019; 2024, p. 417)"
@@ -308,6 +329,20 @@ def exercise_picker(driver, process, automation, reopen):
             print(f"The picker opened with preview {last['preview']!r}. Choosing APA in the Format menu", flush=True)
             wait(lambda: foreground() and snapshot(action="ChooseApa").get("chosen"), "APA in the Format menu")
         expect_selection(TITLES[0], first, heading="Best matches")
+        if bibliography:
+            expect_bibliography_copy(
+                lambda: wait(lambda: snapshot(action=BIBLIOGRAPHY_ACTION).get("chosen"), "the Commands menu item"),
+                "the Commands menu",
+            )
+            send_checked(lambda: driver.text("invented"), "")
+            expect_selection(TITLES[0], first)
+            send_checked(lambda: press(CTRL, 0x4B), "invented")
+            wait(lambda: focused(snapshot(), ""), "the keyboard command palette")
+            send(lambda: driver.text("deliver bibliography entry"))
+            wait(lambda: snapshot(action="ReadBibliographyPalette").get("chosen"), "the bibliography command in the palette")
+            expect_bibliography_copy(lambda: send(lambda: press(ENTER)), "the keyboard command palette")
+            return 0
+
         send_checked(lambda: press(0x28), "invented")
         expect_selection(TITLES[1], second)
         send_checked(lambda: press(0x26), "invented")

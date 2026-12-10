@@ -200,7 +200,8 @@ internal sealed class PickerEngine : IDisposable
         try
         {
             if (!cancellation.IsCancellationRequested && Stopwatch.GetElapsedTime(started) < CopyGrantBudget &&
-                (!pasting || intent is DeliveryIntentReturn { Shown: DeliveryAction.Paste, Refusal: null }) &&
+                (!pasting || intent is DeliveryIntentReturn { Shown: DeliveryAction.Paste, Refusal: null }
+                    or DeliveryIntentReturnBibliography { Shown: DeliveryAction.Paste, Refusal: null }) &&
                 !string.IsNullOrEmpty(grant.Text) && !grant.Text.Contains('\0'))
                 receipt = write(grant);
             effect = receipt == 0 ? new DeliveryEffectWriteFailed() :

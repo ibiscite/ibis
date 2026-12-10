@@ -459,7 +459,7 @@ enum ReviewState: String, CaseIterable {
             if self == .homeBibliography {
                 do { try await recordReviewCitation(using: engine.separateConnection(), file: panel.store.file) }
                 catch { trace("Could not prepare the invented citation: \(pickerError(error))"); exit(1) }
-                store.showCited(sinceOpening: true)
+                store.showCited(sinceOpening: false)
                 await waitFor("the cited references and their bibliography") {
                     !store.citedReferences.isEmpty && !store.busy && store.bibliography != nil
                 }
@@ -890,7 +890,7 @@ enum ReviewState: String, CaseIterable {
         _ = try await engine.open(PickerOpenRequest(app: "com.apple.TextEdit", appRun: nil, editor: nil, file: file?.path,
             historyDocument: nil, identity: nil, language: .enUS, presentation: nil,
             reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: nil))
-        let state = try await engine.act(.type(query: "lantern"))
+        let state = try await engine.act(.type(query: "lantern gardens"))
         guard let preview = state.screen.preview else { throw CocoaError(.fileReadCorruptFile) }
         _ = try await engine.deliver(PickerDeliverRequest(contentHash: preview.contentHash,
             delivery: UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased(), intent: .copy,
