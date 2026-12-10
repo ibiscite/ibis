@@ -84,7 +84,8 @@ python -B native/windows/qualification/check-cited.py "$bundle/IbisPicker.exe"
 
 This check records an invented citation in a disposable profile through the
 engine and without using the clipboard. It opens Cited, verifies the saved
-reference in All History, and selects Since Opening to verify the empty state.
+reference and styled bibliography in All History, and selects Since Opening to
+verify the empty state.
 Add `--shots target/windows-cited-shots` for both views in light and dark.
 
 ## Windows 10, Windows 11, and NVDA

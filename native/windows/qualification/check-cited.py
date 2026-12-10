@@ -88,7 +88,12 @@ def exercise(app, environment, module, driver, pictures):
             driver.send([(key, False) for key in keys] + [(key, True) for key in reversed(keys)])
             home = show_window(driver, process, "Ibis")
             wait(process, lambda: act(home, "HomeSelectCited").get("selected"), "the native Cited item")
-            wait(process, lambda: read(home, action="HomeCitedState").get("historical"), "the saved citation in All History")
+
+            def full_history():
+                state = read(home, action="HomeCitedState")
+                return state.get("historical") and state.get("bibliography")
+
+            wait(process, full_history, "the saved citation and styled bibliography in All History")
             if pictures is not None:
                 capture_window(home, process.pid, pictures / "home-cited.png")
 
@@ -98,12 +103,12 @@ def exercise(app, environment, module, driver, pictures):
 
             def empty():
                 state = read(home, action="HomeCitedState")
-                return state.get("empty") and not state.get("historical")
+                return state.get("empty") and not state.get("historical") and not state.get("bibliography")
 
             wait(process, empty, "the empty history for this session")
             if pictures is not None:
                 capture_window(home, process.pid, pictures / "home-cited-since-opening.png")
-            print("WinUI Cited showed the saved reference in All History and excluded it from Since Opening.",
+            print("WinUI Cited showed the saved reference and bibliography in All History and cleared both in Since Opening.",
                   flush=True)
 
 

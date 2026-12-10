@@ -49,7 +49,10 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             if ($Action -ceq 'HomeCitedState') {
                 $reference = Find-Named 'Lanterns at the Edge of Maps'
                 $empty = Find-Named 'Recent citations will appear here after you cite.'
+                $bibliography = Find-Id 'CitedBibliographyText'
                 return @{ historical = [bool]($reference -and -not $reference.Current.IsOffscreen)
+                          bibliography = [bool]($bibliography -and -not $bibliography.Current.IsOffscreen -and
+                                                $bibliography.Current.Name -match 'Lanterns at the edge of maps')
                           empty = [bool]($empty -and -not $empty.Current.IsOffscreen) }
             }
 

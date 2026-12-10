@@ -31,7 +31,7 @@
                 <TextBlock x:Name="CitedTitle" Style="{ThemeResource TitleTextBlockStyle}" TextWrapping="Wrap"
                            AutomationProperties.HeadingLevel="Level1" />
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                    <ComboBox x:Name="CitedHistory" SelectionChanged="CitedHistoryChanged">
+                    <ComboBox x:Name="CitedHistory" MinWidth="160" SelectionChanged="CitedHistoryChanged">
                         <ComboBoxItem x:Name="CitedAll" />
                         <ComboBoxItem x:Name="CitedSinceOpening" />
                     </ComboBox>
@@ -110,6 +110,13 @@
                             <TextBlock Text="{Binding Title}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
                         </DataTemplate>
                     </ListView.ItemTemplate>
+                    <ListView.Footer>
+                        <StackPanel x:Name="CitedBibliography" Margin="12,16,12,0" Spacing="8" Visibility="Collapsed">
+                            <TextBlock x:Name="CitedBibliographyHeading" Style="{ThemeResource SubtitleTextBlockStyle}"
+                                       TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" />
+                            <TextBlock x:Name="CitedBibliographyText" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                        </StackPanel>
+                    </ListView.Footer>
                 </ListView>
                 <TextBlock x:Name="CitedMessage" HorizontalAlignment="Center" VerticalAlignment="Center"
                            TextAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"

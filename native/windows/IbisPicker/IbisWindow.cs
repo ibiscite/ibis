@@ -74,6 +74,7 @@ public sealed partial class IbisWindow : Window
         CitedSinceOpening.Content = words.HistorySinceOpening;
         CitedHistory.SelectedItem = CitedAll;
         CitedRefresh.Content = words.Refresh;
+        CitedBibliographyHeading.Text = words.Bibliography;
     });
 
     private async void RetryClicked(object sender, RoutedEventArgs args) => await LoadModelAsync();
@@ -105,6 +106,8 @@ public sealed partial class IbisWindow : Window
     {
         CitedList.ItemsSource = null;
         CitedMessage.Text = "";
+        CitedBibliography.Visibility = Visibility.Collapsed;
+        CitedBibliographyText.Text = "";
         HomeWork work = ReferenceEquals(CitedHistory.SelectedItem, CitedSinceOpening)
             ? new HomeWorkCitedSinceOpening() : new HomeWorkCited();
         if (await JobAsync(client, work) is not HomeResultCited cited)
@@ -112,6 +115,12 @@ public sealed partial class IbisWindow : Window
         citedGroups.Source = cited.Groups;
         CitedList.ItemsSource = citedGroups.View;
         CitedMessage.Text = cited.Groups.Length == 0 ? cited.Message : "";
+        var items = cited.Groups.SelectMany(group => group.References).Select(reference => reference.Item).Distinct().ToArray();
+        if (items.Length > 0 && await JobAsync(client, new HomeWorkReviewBibliography(items)) is HomeResultBibliography bibliography)
+        {
+            CitedBibliographyText.Text = bibliography.Text;
+            CitedBibliography.Visibility = Visibility.Visible;
+        }
     });
 
     private async Task ChooseDocumentAsync()
