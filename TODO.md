@@ -50,6 +50,11 @@ Architecture moves from the December 2026 audit, not started.
 - [ ] One page anchor type for the two page vocabularies (`page_label`/`page_index` in annotations, `pdf_page`/`cite_page` in reading), an Obsidian source adapter and a whole-library read ([0056](docs/decisions/0056-open-layer-for-research-material.md)).
 - [ ] Strip symbols from release binaries (`strip = "symbols"` in both workspaces): the Linux command-line program drops from 63 to 51 MB at no build cost.
 
+Attachments and sharing, left after #2840.
+
+- [ ] Mac: offer Secret Gist beside Upload to Zenodo, with its token (scope `gist`) in the Keychain and a note that anyone with the link can read it. Windows and Linux: the same sharing screens. [#1953](https://github.com/ibiscite/ibis/issues/1953)
+- [ ] Give pack uploads (Zenodo, Gist) an engine method so the CLI and JSON-RPC can send them. Read text from EPUB, HTML and plain-text attachments in `.bib` and folder libraries, and explain cloud-only attachment files.
+
 Zotero integrations, not started.
 
 - [ ] Zotero: a Highlights list in each reference's menu in the Mac picker, using the engine's `highlights` method.

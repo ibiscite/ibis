@@ -1,9 +1,10 @@
-//! A pack sent to a service the person signed in to, as a draft only they
-//! see until they publish it there. The pack is written as a folder in a
+//! A pack sent to a service the person signed in to: a Zenodo draft only
+//! they see until they publish it there, or a secret Gist of its text. The pack is written as a folder in a
 //! private temporary place, uploaded file by file, then removed.
 
 use super::super::*;
 use crate::request::ShareRequest;
+use ibis_core::contract::home::HomeUploadService;
 use std::path::PathBuf;
 
 /// Where a pack went: the draft's page, to open and publish.
@@ -18,18 +19,18 @@ pub struct UploadResult {
 }
 
 impl Engine {
-    /// Make the pack `request` describes and upload it to Zenodo as a draft
-    /// titled `title`. Needs Online actions on; `token` is used for this
-    /// call only and never kept.
-    pub fn share_to_zenodo(
+    /// Make the pack `request` describes and send it to `to` as a draft or
+    /// secret Gist titled `title`. Needs Online actions on; the token is
+    /// used for this call only and never kept.
+    pub fn share_upload(
         &self,
         request: &ShareRequest,
         title: Option<&str>,
-        token: &str,
-        sandbox: bool,
+        to: &HomeUploadService,
         cancel: &Cancellation,
     ) -> Result<UploadResult, EngineError> {
         let http = self.online_http(cancel)?;
+        let gist = matches!(to, HomeUploadService::Gist { .. });
         let staged = tempfile::Builder::new()
             .prefix("ibis-upload-")
             .tempdir()
@@ -40,12 +41,15 @@ impl Engine {
                 &ShareRequest {
                     folder: true,
                     destination: Some(folder.clone()),
+                    // A Gist holds text: no attached files, and no numbers
+                    // that would name files it does not hold.
+                    pdfs: request.pdfs && !gist,
                     ..request.clone()
                 },
                 cancel,
             )?
             .value;
-        // Zenodo keeps no folders: an attached file keeps its own name.
+        // Neither service keeps folders: an attached file keeps its own name.
         let mut files: Vec<(String, PathBuf)> = Vec::new();
         for file in &pack.files {
             let name = file.path.rsplit('/').next().unwrap_or(&file.path).to_owned();
@@ -55,12 +59,6 @@ impl Engine {
             files.push((name, folder.join(&file.path)));
         }
         let list = std::fs::read_to_string(folder.join(super::READING_LIST)).unwrap_or_default();
-        let description = list
-            .find("<ol>")
-            .zip(list.find("</ol>"))
-            .map_or(String::new(), |(start, end)| {
-                list[start..end + "</ol>".len()].to_owned()
-            });
         let title = title
             .map(str::trim)
             .filter(|title| !title.is_empty())
@@ -74,9 +72,27 @@ impl Engine {
                 )
                 .unwrap_or_default()
             });
-        let draft = crate::online::zenodo::draft(&http, token, sandbox, &title, &description, &files, cancel)?;
+        let link = match to {
+            HomeUploadService::Zenodo { token, sandbox } => {
+                let description = list
+                    .find("<ol>")
+                    .zip(list.find("</ol>"))
+                    .map_or(String::new(), |(start, end)| {
+                        list[start..end + "</ol>".len()].to_owned()
+                    });
+                crate::online::zenodo::draft(&http, token, *sandbox, &title, &description, &files, cancel)?.link
+            }
+            HomeUploadService::Gist { token } => {
+                let mut texts = Vec::with_capacity(files.len());
+                for (name, path) in &files {
+                    let text = std::fs::read_to_string(path).map_err(|_| EngineError::new(ErrorCode::Internal))?;
+                    texts.push((name.clone(), text));
+                }
+                crate::online::gist::create(&http, token, &title, &texts, cancel)?
+            }
+        };
         Ok(UploadResult {
-            link: draft.link,
+            link,
             files: files.into_iter().map(|(name, _)| name).collect(),
             pack,
         })

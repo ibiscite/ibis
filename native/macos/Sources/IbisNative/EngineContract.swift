@@ -1385,6 +1385,7 @@ struct HomeStartRequest: Codable, Hashable, Sendable {
 
 enum HomeUploadService: Codable, Hashable, Sendable {
     case zenodo(sandbox: Bool?, token: String)
+    case gist(token: String)
 
     private enum CodingKeys: String, CodingKey {
         case service = "service"
@@ -1396,6 +1397,7 @@ enum HomeUploadService: Codable, Hashable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .service) {
         case "zenodo": self = .zenodo(sandbox: try container.decodeIfPresent(Bool.self, forKey: .sandbox), token: try container.decode(String.self, forKey: .token))
+        case "gist": self = .gist(token: try container.decode(String.self, forKey: .token))
         default: throw DecodingError.dataCorruptedError(forKey: .service, in: container, debugDescription: "Unknown HomeUploadService")
         }
     }
@@ -1406,6 +1408,9 @@ enum HomeUploadService: Codable, Hashable, Sendable {
         case let .zenodo(sandbox, token):
             try container.encode("zenodo", forKey: .service)
             try container.encodeIfPresent(sandbox, forKey: .sandbox)
+            try container.encode(token, forKey: .token)
+        case let .gist(token):
+            try container.encode("gist", forKey: .service)
             try container.encode(token, forKey: .token)
         }
     }
