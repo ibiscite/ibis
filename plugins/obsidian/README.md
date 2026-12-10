@@ -240,7 +240,7 @@ the template runs.
   you name and your local Zotero library, to find what you cite, and reads a
   reference's PDF when you quote from it. A reference
   you look up and apply is written to the first `.bib` file you name, or to
-  Zotero. The plugin itself reads and writes none of them.
+  Zotero. The plugin itself reads and writes none of them: Node's `fs` only checks that each library file you name is there, so one moved file does not stop the rest.
 - **Network, only when you look a reference up.** Choosing **Look up … online**
   asks Ibis to resolve that one identifier with the services Ibis lists under
   Settings › Online: Crossref and DataCite for a DOI, arXiv for an arXiv ID,
