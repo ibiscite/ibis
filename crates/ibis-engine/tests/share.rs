@@ -762,3 +762,19 @@ fn a_numbered_pack_holds_every_attached_file_type_in_reading_list_order() {
             .any(|file| file.path == "Attachments/Fen 2025 - Counting clouds.docx")
     );
 }
+
+#[test]
+fn a_reference_missing_one_of_its_files_is_named_beside_what_was_packed() {
+    let fixture = fixture_with_library(
+        "@book{vale2024two, author={Vale, Tomas}, title={Two files}, year={2024}, \
+         file={:papers/aster.pdf:PDF;:papers/gone.pdf:PDF}}",
+    );
+    let result = share(
+        &fixture.engine,
+        json!({"items":[{"by":"key","value":"vale2024two"}], "pdfs": true}),
+    )
+    .unwrap();
+    assert!(result.without_pdf.is_empty());
+    assert_eq!(result.files_left_out, [0]);
+    assert!(!result.complete());
+}

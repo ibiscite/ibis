@@ -804,6 +804,7 @@
   "library-window-no-physical-page": "cfe75fcdaac2e82d",
   "library-window-passage-changed": "fb271ac4e64161f6",
   "library-window-pdf-damaged": "66c44b3e27e7fc58",
+  "library-window-pdf-locked": "5a1ec9e5f233b6cb",
   "library-window-pdf-missing": "ba21b0a558fe2cb0",
   "library-window-pdf-no-text": "8d3d51ade5741f12",
   "library-window-pdf-not-indexed": "2d851f088ef27f82",

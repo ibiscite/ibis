@@ -2682,6 +2682,7 @@ library-window-pdf-missing = PDFファイルが見つかりません
 library-window-pdf-not-local = PDFをローカルファイルとして読み込めません
 library-window-file-not-pdf = PDFファイルではありません
 library-window-pdf-damaged = PDFが破損しています
+library-window-pdf-locked = PDFにはパスワードが必要です
 library-window-pdf-no-text = このPDFに検索できるテキストがありません。スキャン画像の場合はOCRが必要です。
 library-window-pdf-timed-out = PDFのテキストの読み込みがタイムアウトしました。
 library-window-pdf-outside-library = PDFはライブラリのフォルダの外にあります

@@ -2749,6 +2749,7 @@ library-window-pdf-missing = Falta el archivo PDF
 library-window-pdf-not-local = El PDF no se puede leer como un archivo local
 library-window-file-not-pdf = El archivo no es un PDF
 library-window-pdf-damaged = El PDF está dañado
+library-window-pdf-locked = El PDF necesita una contraseña
 library-window-pdf-no-text = Este PDF no tiene texto para buscar. Puede ser un escaneo que necesite OCR.
 library-window-pdf-timed-out = Se agotó el tiempo de espera al leer el texto del PDF
 library-window-pdf-outside-library = El PDF está fuera de las carpetas de la biblioteca

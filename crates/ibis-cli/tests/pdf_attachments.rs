@@ -341,8 +341,10 @@ fn image_only_pdfs_say_they_have_no_text_to_search() {
 #[test]
 fn share_previews_then_writes_a_pack_and_never_replaces_it() {
     let library = Library::new();
+    // The missing file and the text saved as a PDF are named, not dropped in silence.
     let (status, preview, stderr) = library.run(&["pack", "atlas2026", "--pdfs"]);
-    assert_eq!(status, 0, "{preview}{stderr}");
+    assert_eq!(status, 1, "{preview}{stderr}");
+    assert!(stderr.contains("left out") && stderr.contains("atlas2026"), "{stderr}");
     assert!(preview.contains("Reading list.md\t"), "{preview}");
     assert!(preview.contains("Reading list.txt\t"), "{preview}");
     assert!(
@@ -354,8 +356,12 @@ fn share_previews_then_writes_a_pack_and_never_replaces_it() {
         "{preview}"
     );
     let pack = library.root.join("pack.zip");
-    let written = library.json(&["pack", "atlas2026", "--pdfs", "--to", pack.to_str().unwrap()]);
+    let (status, written, stderr) =
+        library.run(&["pack", "atlas2026", "--pdfs", "--to", pack.to_str().unwrap(), "--json"]);
+    assert_eq!(status, 1, "{stderr}");
+    let written: Value = serde_json::from_str(&written).unwrap();
     assert_eq!(written["data"]["written"], true, "{written}");
+    assert_eq!(written["data"]["files_left_out"], serde_json::json!([0]), "{written}");
     let files = written["data"]["files"].as_array().unwrap();
     assert_eq!(files.len(), 8, "{written}");
     assert!(files.iter().any(|file| file["path"] == "Reading list.md"), "{written}");

@@ -2519,6 +2519,7 @@ library-window-pdf-missing = ملف PDF مفقود
 library-window-pdf-not-local = لا يمكن قراءة PDF كملف محلي
 library-window-file-not-pdf = الملف ليس PDF
 library-window-pdf-damaged = ملف PDF تالف
+library-window-pdf-locked = ملف PDF يحتاج إلى كلمة مرور
 library-window-pdf-no-text = لا نص في ملف PDF هذا للبحث فيه؛ ربما هو مسح ضوئي يحتاج إلى التعرّف الضوئي على الحروف.
 library-window-pdf-timed-out = انتهت مهلة قراءة نص PDF
 library-window-pdf-outside-library = ملف PDF خارج مجلدات المكتبة
