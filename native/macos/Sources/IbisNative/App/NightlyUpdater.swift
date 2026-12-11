@@ -114,17 +114,17 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
     }
 
     private var channel: String {
-        UpdateChannel.chosen(stored: UserDefaults.standard.string(forKey: UpdateChannel.key), feed: feed)
+        FeedChannel.chosen(stored: UserDefaults.standard.string(forKey: FeedChannel.key), feed: feed)
     }
 
     /// Sparkle never installs an older build, so switching to Stable keeps this version until Stable passes it.
     private func setChannel(_ channel: String) {
-        guard UpdateChannel.all.contains(channel) else { return }
-        UserDefaults.standard.set(channel, forKey: UpdateChannel.key)
+        guard FeedChannel.all.contains(channel) else { return }
+        UserDefaults.standard.set(channel, forKey: FeedChannel.key)
         _ = checkNow()
     }
 
-    func feedURLString(for updater: SPUUpdater) -> String? { UpdateChannel.feed(feed, for: channel) }
+    func feedURLString(for updater: SPUUpdater) -> String? { FeedChannel.feed(feed, for: channel) }
 
     func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
         UpdateRelaunch.mark()
