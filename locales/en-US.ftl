@@ -3299,6 +3299,17 @@ cli-authorities-constitution = Constitutional Provisions
 cli-authorities-passim = passim
 cli-authorities-none = No authorities found.
 cli-authorities-untraced = Line { $line }: { $text } names no single earlier authority; add it to the table by hand.
+cli-authorities-untraced-paragraph = Paragraph { $line }: { $text } names no single earlier authority; it is left unmarked, so add it to the table by hand.
+cli-authorities-marked = Wrote the copy with { $marks } table of authorities entries, as Word's Mark Citation writes them.
+cli-authorities-marked-table = The table is where the brief reads [table of authorities]. In Word, select all and press F9 for page numbers.
+cli-authorities-marked-insert = In Word, put the cursor where the table goes and choose References > Insert Table of Authorities.
+cli-authorities-not-word = No copy written: table of authorities fields are Word's, so the brief and the copy must be .docx files.
+cli-authorities-already-marked = No copy written: this brief already has table of authorities entries. Update its table in Word instead.
+cli-authorities-nothing-to-mark = No copy written: no authority was found to mark.
+cli-authorities-unreadable = No copy written: the brief could not be read again as Word wrote it.
+cli-authorities-same-file = No copy written: the copy must be a new file, not the brief itself.
+cli-authorities-output-exists = No copy written: a file is already there. Choose a new name.
+cli-authorities-output-unwritable = No copy written: that folder cannot be written.
 cli-check-near = Did you mean { $keys }?
 cli-check-candidate = Perhaps: { $work }
 cli-check-add = To add { $source } under the cited key: ibis bib add REFS.bib { $key }={ $source }

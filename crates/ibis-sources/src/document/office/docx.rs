@@ -123,7 +123,7 @@ pub fn write(archive: &mut Archive<'_>, plan: &Plan<'_>) -> Result<Vec<u8>, Refu
     let mut frames = Frames::default();
     let mut writer = Writer::new(Vec::with_capacity(body.len() + 4096));
     let inserted = walk(&body, Part::Body, &mut frames, Some((plan, &mut writer)))?;
-    if inserted != plan.edits.citations.len() {
+    if inserted != plan.edits.citations.len() + plan.edits.marks.len() {
         return Err(Refusal::Mismatch);
     }
     let body = String::from_utf8(writer.into_inner()).map_err(|_| Refusal::Damaged)?;
@@ -276,6 +276,14 @@ fn walk(
                                     for piece in &plan.edits.citations[index].runs {
                                         text.push_str(&run_xml(&run, piece));
                                     }
+                                    text.push_str("<w:r>");
+                                    text.push_str(&properties(&run, None));
+                                    text.push_str("<w:t xml:space=\"preserve\">");
+                                }
+                                Segment::Mark(index) => {
+                                    inserted += 1;
+                                    text.push_str("</w:t></w:r>");
+                                    text.push_str(&plan.edits.marks[index].xml);
                                     text.push_str("<w:r>");
                                     text.push_str(&properties(&run, None));
                                     text.push_str("<w:t xml:space=\"preserve\">");
@@ -433,6 +441,14 @@ fn entries(writer: &mut Writer<Vec<u8>>, plan: &Plan<'_>, paragraph: &[Child], r
 }
 
 pub(super) fn bibliography_xml(bibliography: &Bibliography, paragraph: &[Child], run: &[Child]) -> String {
+    if let Some(table) = &bibliography.table {
+        let mut xml = table.clone();
+        // The replaced paragraph's section break stays where it was.
+        if let Some(section) = paragraph.iter().find(|child| child.name == b"w:sectPr") {
+            xml.push_str(&format!("<w:p><w:pPr>{}</w:pPr></w:p>", section.xml));
+        }
+        return xml;
+    }
     let mut xml = String::new();
     for (index, entry) in bibliography.entries.iter().enumerate() {
         // A copied paragraph never repeats a section break, list number or revision.
@@ -476,4 +492,56 @@ pub(super) fn bibliography_xml(bibliography: &Bibliography, paragraph: &[Child],
         xml.push_str(&format!("<w:p><w:pPr>{}</w:pPr></w:p>", section.xml));
     }
     xml
+}
+
+/// Whether the body already has Word table of authorities fields.
+pub(super) fn has_authority_fields(body: &str) -> bool {
+    body.split("<w:instrText").skip(1).any(|piece| {
+        let code = piece.split_once('>').map_or("", |(_, code)| code).trim_start();
+        code.starts_with("TA ") || code.starts_with("TA\\") || code.starts_with("TOA ")
+    })
+}
+
+/// Text inside a field switch's quotes.
+fn quoted(text: &str) -> String {
+    escape(&text.replace('\\', "\\\\").replace('"', "\\\"")).into_owned()
+}
+
+/// A complex field's runs, hidden or shown, with `result` between its
+/// separator and end when it has one.
+fn field(code: &str, hidden: bool, result: Option<&str>, dirty: bool) -> String {
+    let properties = if hidden { "<w:rPr><w:vanish/></w:rPr>" } else { "" };
+    let dirty = if dirty { " w:dirty=\"true\"" } else { "" };
+    let mut xml = format!(
+        "<w:r>{properties}<w:fldChar w:fldCharType=\"begin\"{dirty}/></w:r><w:r>{properties}<w:instrText xml:space=\"preserve\">{code}</w:instrText></w:r>"
+    );
+    if let Some(result) = result {
+        xml.push_str(&format!(
+            "<w:r>{properties}<w:fldChar w:fldCharType=\"separate\"/></w:r><w:r>{properties}<w:t xml:space=\"preserve\">{}</w:t></w:r>",
+            escape(result)
+        ));
+    }
+    xml.push_str(&format!("<w:r>{properties}<w:fldChar w:fldCharType=\"end\"/></w:r>"));
+    xml
+}
+
+/// A `TA` field as Word's Mark Citation writes it: hidden, with the long
+/// citation and category on an authority's first mark and the short
+/// citation alone after that.
+pub(super) fn authority_entry(text: &str, first: Option<u8>) -> String {
+    let text = quoted(text);
+    let code = match first {
+        Some(category) => format!(" TA \\l \"{text}\" \\s \"{text}\" \\c {category} "),
+        None => format!(" TA \\s \"{text}\" "),
+    };
+    field(&code, true, None, false)
+}
+
+/// One category's `TOA` field in a paragraph of its own, with its heading
+/// and "passim" at five or more pages, marked for Word to fill in.
+pub(super) fn table_of_authorities(category: u8, heading: &str) -> String {
+    format!(
+        "<w:p>{}</w:p>",
+        field(&format!(" TOA \\h \\c \"{category}\" \\p "), false, Some(heading), true)
+    )
 }

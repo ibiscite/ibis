@@ -58,14 +58,60 @@ pub struct Authorities {
     pub authorities: Vec<Authority>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub untraced: Vec<Untraced>,
+    /// Places count the body paragraphs of a Word or OpenDocument file
+    /// rather than lines.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub paragraphs: bool,
+    /// With `output`: the marked copy of a Word brief, or why there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy: Option<MarkedCopy>,
 }
 
-/// `authorities`: the table of authorities of a brief written as text.
+/// A copy of a Word brief with Word's own table of authorities fields.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "outcome", rename_all = "kebab-case")]
+pub enum MarkedCopy {
+    Written {
+        /// Entry fields (`TA`) written, one after each traced citation.
+        marks: usize,
+        /// The brief's `[table of authorities]` paragraph now holds the
+        /// table; without one, Word's References > Insert Table of
+        /// Authorities places it.
+        table: bool,
+    },
+    Refused {
+        reason: MarkRefusal,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum MarkRefusal {
+    /// Only Word (`.docx`) briefs, and copies, take the fields.
+    NotWord,
+    /// The brief already has table of authorities fields.
+    AlreadyMarked,
+    /// No authority was traced.
+    NothingToMark,
+    /// The brief could not be read or written again.
+    Unreadable,
+    SameFile,
+    OutputExists,
+    OutputUnwritable,
+}
+
+/// `authorities`: the table of authorities of a brief.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AuthoritiesRequest {
-    /// A brief in Markdown, LaTeX, Typst or plain text; it is never changed.
+    /// A brief in Word, OpenDocument, Markdown, LaTeX, Typst or plain text;
+    /// it is never changed.
     pub document: std::path::PathBuf,
+    /// A new Word file: a copy of a Word brief with Word's table of
+    /// authorities fields after each traced citation. Nothing already there
+    /// is replaced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<std::path::PathBuf>,
 }
 
 /// Briefs larger than this are not read.
@@ -73,25 +119,36 @@ const MAX_TEXT: u64 = 8 << 20;
 
 /// The table of authorities of the brief at `request.document`.
 pub(crate) fn answer(
-    _engine: &crate::Engine,
+    engine: &crate::Engine,
     request: AuthoritiesRequest,
     cancel: &crate::Cancellation,
 ) -> crate::service::answers::Answer<Authorities> {
     use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
     cancel.check()?;
     let path = &request.document;
-    if !path.is_absolute() {
+    if !path.is_absolute() || request.output.as_ref().is_some_and(|output| !output.is_absolute()) {
         return Err(EngineError::new(ErrorCode::BadInput));
     }
-    let metadata =
-        std::fs::metadata(path).map_err(|_| EngineError::because(ErrorCode::NotFound, ErrorReason::MissingFile))?;
-    if !metadata.is_file() || metadata.len() > MAX_TEXT {
-        return Err(EngineError::new(ErrorCode::BadInput));
-    }
-    let text = std::fs::read_to_string(path).map_err(|_| EngineError::new(ErrorCode::BadInput))?;
-    let data = read(text.lines());
+    let data = if ibis_sources::document::Kind::of(path).is_some() {
+        engine.office_authorities(&request, cancel)?
+    } else {
+        let metadata =
+            std::fs::metadata(path).map_err(|_| EngineError::because(ErrorCode::NotFound, ErrorReason::MissingFile))?;
+        if !metadata.is_file() || metadata.len() > MAX_TEXT {
+            return Err(EngineError::new(ErrorCode::BadInput));
+        }
+        let text = std::fs::read_to_string(path).map_err(|_| EngineError::new(ErrorCode::BadInput))?;
+        let mut data = read(text.lines());
+        if request.output.is_some() {
+            data.copy = Some(MarkedCopy::Refused {
+                reason: MarkRefusal::NotWord,
+            });
+        }
+        data
+    };
+    let refused = matches!(data.copy, Some(MarkedCopy::Refused { .. }));
     Ok(crate::service::DispatchResult {
-        exit_code: if data.untraced.is_empty() {
+        exit_code: if data.untraced.is_empty() && !refused {
             ibis_core::contract::ExitCode::Ok
         } else {
             ibis_core::contract::ExitCode::Findings
@@ -317,6 +374,22 @@ fn found_in(line: &str) -> Vec<Found> {
 /// The authorities `text` cites, with `lines` counting from 1. Each item
 /// of `lines` is one line, or one paragraph of a Word document.
 pub fn read<'a>(lines: impl IntoIterator<Item = &'a str>) -> Authorities {
+    trace(lines).0
+}
+
+/// Where a citation that names an authority ends: its line, counting from
+/// 0, the byte after it, and the authority's full citation and kind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Traced {
+    pub line: usize,
+    pub end: usize,
+    pub kind: AuthorityKind,
+    pub text: String,
+}
+
+/// [`read`], with where each traced citation ends.
+pub(crate) fn trace<'a>(lines: impl IntoIterator<Item = &'a str>) -> (Authorities, Vec<Traced>) {
+    let mut traced = Vec::new();
     let mut table: BTreeMap<(AuthorityKind, String), Authority> = BTreeMap::new();
     // Each full case: its volume and reporter, its name and its table entry.
     let mut cases: Vec<(Reported, String, Entry)> = Vec::new();
@@ -338,26 +411,21 @@ pub fn read<'a>(lines: impl IntoIterator<Item = &'a str>) -> Authorities {
     for (index, line) in lines.into_iter().enumerate() {
         let place = index + 1;
         for found in found_in(line) {
-            match found.what {
+            let end = found.end;
+            let named = match found.what {
                 Cite::Full { key, text, name } => {
                     let id = cite(&mut table, AuthorityKind::Cases, &text, place);
                     if !cases.iter().any(|(_, _, known)| *known == id) {
                         cases.push((key, name, id.clone()));
                     }
-                    last = Some(id);
+                    Some(id)
                 }
-                Cite::Other { kind, text } => last = Some(cite(&mut table, kind, &text, place)),
+                Cite::Other { kind, text } => Some(cite(&mut table, kind, &text, place)),
                 Cite::Short { key } => {
                     let named: Vec<_> = cases.iter().filter(|(known, _, _)| *known == key).collect();
-                    if let [(_, _, id)] = named.as_slice() {
-                        let text = table[id].text.clone();
-                        last = Some(cite(&mut table, id.0, &text, place));
-                    } else {
-                        untraced.push(Untraced {
-                            text: line[found.start..found.end].to_owned(),
-                            place,
-                        });
-                        last = None;
+                    match named.as_slice() {
+                        [(_, _, id)] => Some(id.clone()),
+                        _ => None,
                     }
                 }
                 Cite::Supra { name } => {
@@ -365,28 +433,30 @@ pub fn read<'a>(lines: impl IntoIterator<Item = &'a str>) -> Authorities {
                         .iter()
                         .filter(|(_, case, _)| case.split(" v. ").next() == Some(name.as_str()))
                         .collect();
-                    if let [(_, _, id)] = named.as_slice() {
-                        let text = table[id].text.clone();
-                        last = Some(cite(&mut table, id.0, &text, place));
-                    } else {
-                        untraced.push(Untraced {
-                            text: line[found.start..found.end].to_owned(),
-                            place,
-                        });
-                        last = None;
+                    match named.as_slice() {
+                        [(_, _, id)] => Some(id.clone()),
+                        _ => None,
                     }
                 }
-                Cite::Id => match last.clone() {
-                    Some(id) => {
-                        let text = table[&id].text.clone();
-                        cite(&mut table, id.0, &text, place);
-                    }
-                    None => untraced.push(Untraced {
-                        text: line[found.start..found.end].to_owned(),
-                        place,
-                    }),
-                },
-            }
+                Cite::Id => last.clone(),
+            };
+            let Some(id) = named else {
+                untraced.push(Untraced {
+                    text: line[found.start..end].to_owned(),
+                    place,
+                });
+                last = None;
+                continue;
+            };
+            let text = table[&id].text.clone();
+            cite(&mut table, id.0, &text, place);
+            traced.push(Traced {
+                line: index,
+                end,
+                kind: id.0,
+                text,
+            });
+            last = Some(id);
         }
     }
     let authorities = table
@@ -396,7 +466,14 @@ pub fn read<'a>(lines: impl IntoIterator<Item = &'a str>) -> Authorities {
             authority
         })
         .collect();
-    Authorities { authorities, untraced }
+    (
+        Authorities {
+            authorities,
+            untraced,
+            ..Authorities::default()
+        },
+        traced,
+    )
 }
 
 #[cfg(test)]

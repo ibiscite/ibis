@@ -1969,7 +1969,7 @@
             "delimiter": null,
             "exclusive": false,
             "global": false,
-            "help": "A brief in Markdown, LaTeX, Typst or plain text; it is never changed",
+            "help": "A brief in Word, OpenDocument, Markdown, LaTeX, Typst or plain text; it is never changed",
             "hidden": false,
             "ignoreCase": false,
             "index": 1,
@@ -2080,6 +2080,38 @@
             "trailingVarArg": false,
             "valueNames": [
               "NAME[=LIBRARY]"
+            ]
+          },
+          "to": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Write a copy of a Word brief with Word's table of authorities fields",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "to",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--to NEW_DOCX",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "NEW_DOCX"
             ]
           },
           "zotero-group": {

@@ -665,7 +665,7 @@ fn check_report(result: &CheckResult) -> String {
 
 /// The table by kind, each authority with its lines, then what was not traced.
 fn authorities_report(read: &ibis_engine::authorities::Authorities) -> String {
-    use ibis_engine::authorities::AuthorityKind;
+    use ibis_engine::authorities::{AuthorityKind, MarkRefusal, MarkedCopy};
     let mut report = Vec::new();
     let mut kind = None;
     for authority in &read.authorities {
@@ -701,9 +701,39 @@ fn authorities_report(read: &ibis_engine::authorities::Authorities) -> String {
     }
     for untraced in &read.untraced {
         report.push(cli(
-            "cli-authorities-untraced",
+            if read.paragraphs {
+                "cli-authorities-untraced-paragraph"
+            } else {
+                "cli-authorities-untraced"
+            },
             &[("text", &field(&untraced.text)), ("line", &untraced.place.to_string())],
         ));
+    }
+    match &read.copy {
+        None => {}
+        Some(MarkedCopy::Written { marks, table }) => {
+            report.push(cli("cli-authorities-marked", &[("marks", &marks.to_string())]));
+            report.push(cli(
+                if *table {
+                    "cli-authorities-marked-table"
+                } else {
+                    "cli-authorities-marked-insert"
+                },
+                &[],
+            ));
+        }
+        Some(MarkedCopy::Refused { reason }) => report.push(cli(
+            match reason {
+                MarkRefusal::NotWord => "cli-authorities-not-word",
+                MarkRefusal::AlreadyMarked => "cli-authorities-already-marked",
+                MarkRefusal::NothingToMark => "cli-authorities-nothing-to-mark",
+                MarkRefusal::Unreadable => "cli-authorities-unreadable",
+                MarkRefusal::SameFile => "cli-authorities-same-file",
+                MarkRefusal::OutputExists => "cli-authorities-output-exists",
+                MarkRefusal::OutputUnwritable => "cli-authorities-output-unwritable",
+            },
+            &[],
+        )),
     }
     report.join("\n")
 }
