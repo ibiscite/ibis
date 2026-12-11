@@ -921,6 +921,9 @@ public sealed partial class PickerWindow : Window
         string? title = subject is not null && message?.Contains(subject, StringComparison.CurrentCulture) == false ? subject : null;
         // A library screen's body owns its message; the bar would only repeat it.
         SetNoticeBar(LibraryScreen ? null : message, warning ? InfoBarSeverity.Warning : InfoBarSeverity.Informational, action, title);
+        // A tip is a "Did you know?", not news: a neutral bulb instead of the accent-filled info badge.
+        if (notice?.Kind == PickerNoticeKind.Tip)
+            NoticeBar.IconSource = new FontIconSource { Glyph = "\uE82F" };
         NoticeBar.IsClosable = notice is { Dismissible: true }
             && (notice.Prompt is not null || notice.AssistantOutput is not null || notice.Kind == PickerNoticeKind.OnlineResult);
     }
@@ -957,6 +960,7 @@ public sealed partial class PickerWindow : Window
         }
 
         NoticeBar.ActionButton = action;
+        NoticeBar.IconSource = null;
         NoticeBar.IsClosable = false;
         bool changed = NoticeBar.Message != message || NoticeBar.Title != (title ?? "");
         NoticeBar.Message = message;
