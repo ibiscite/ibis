@@ -108,6 +108,9 @@ internal static class EngineMethods
     /// <summary>The settings file, made if missing, and a note when Ibis cannot use it.</summary>
     internal static EngineMethod<SettingsFileRequest, SettingsFile> SettingsFile { get; } =
         new("settings/file", true, EngineContractJson.Default.SettingsFileRequest, EngineContractJson.Default.SettingsFile);
+    /// <summary>Windows and Linux updates: check, download and put a newer build in place.</summary>
+    internal static EngineMethod<UpdatesRequest, UpdatesResult> AppUpdates { get; } =
+        new("app/updates", false, EngineContractJson.Default.UpdatesRequest, EngineContractJson.Default.UpdatesResult);
     /// <summary>Format, locale and local Zotero profile choices for Settings.</summary>
     internal static EngineMethod<SettingsCatalogueRequest, SettingsCatalogueResult> SettingsCatalogue { get; } =
         new("settings/catalogue", true, EngineContractJson.Default.SettingsCatalogueRequest, EngineContractJson.Default.SettingsCatalogueResult);
@@ -139,7 +142,7 @@ internal static class EngineMethods
     internal static EngineMethod<HomeJobRequest, HomeJobState> HomeCancel { get; } =
         new("home/cancel", false, EngineContractJson.Default.HomeJobRequest, EngineContractJson.Default.HomeJobState);
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "picker/capture-policy", "picker/open", "picker/editor-wait", "picker/wait-library", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/pdf-place", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "settings/search", "settings/detail", "settings/file", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "home/model", "home/start", "home/poll", "home/cancel"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "picker/capture-policy", "picker/open", "picker/editor-wait", "picker/wait-library", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/pdf-place", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "home/model", "home/start", "home/poll", "home/cancel"];
 }
 
 // Computed members that shells add in partial records never reach the wire.
@@ -212,6 +215,8 @@ internal static class EngineMethods
 [JsonSerializable(typeof(SystemActionResult))]
 [JsonSerializable(typeof(SystemReferenceChange))]
 [JsonSerializable(typeof(SystemReferenceChanged))]
+[JsonSerializable(typeof(UpdatesRequest))]
+[JsonSerializable(typeof(UpdatesResult))]
 [JsonSerializable(typeof(WelcomeLookupRequest))]
 [JsonSerializable(typeof(WelcomeLookupResult))]
 internal sealed partial class EngineContractJson : JsonSerializerContext;
@@ -5269,6 +5274,32 @@ internal sealed class TextSizeConverter : JsonConverter<TextSize>
         writer.WriteStringValue(Wire(value));
 }
 
+[JsonConverter(typeof(UpdateChannelConverter))]
+public enum UpdateChannel { Stable, Nightly }
+
+internal sealed class UpdateChannelConverter : JsonConverter<UpdateChannel>
+{
+    internal static UpdateChannel? Parse(string? wire) => wire switch
+    {
+        "stable" => UpdateChannel.Stable,
+        "nightly" => UpdateChannel.Nightly,
+        _ => null,
+    };
+
+    internal static string Wire(UpdateChannel value) => value switch
+    {
+        UpdateChannel.Stable => "stable",
+        UpdateChannel.Nightly => "nightly",
+        _ => throw new JsonException($"Unknown UpdateChannel {value}"),
+    };
+
+    public override UpdateChannel Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown UpdateChannel");
+
+    public override void Write(Utf8JsonWriter writer, UpdateChannel value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
 public sealed partial record UpdateFacts(
     [property: JsonPropertyName("staged"), JsonRequired] bool Staged,
     [property: JsonPropertyName("last_failure")] UpdateFailure? LastFailure = null,
@@ -5285,6 +5316,66 @@ public sealed partial record UpdateGrantCheck(
     [property: JsonPropertyName("from_build"), JsonRequired] string FromBuild,
     [property: JsonPropertyName("to_build"), JsonRequired] string ToBuild,
     [property: JsonPropertyName("before")] bool? Before = null);
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(UpdatesRequestRead), "read")]
+[JsonDerivedType(typeof(UpdatesRequestCheck), "check")]
+[JsonDerivedType(typeof(UpdatesRequestInstall), "install")]
+[JsonDerivedType(typeof(UpdatesRequestSetChecks), "set-checks")]
+[JsonDerivedType(typeof(UpdatesRequestSetChannel), "set-channel")]
+public abstract partial record UpdatesRequest;
+public sealed partial record UpdatesRequestRead : UpdatesRequest;
+public sealed partial record UpdatesRequestCheck(
+    [property: JsonPropertyName("now"), JsonRequired] bool Now) : UpdatesRequest;
+public sealed partial record UpdatesRequestInstall : UpdatesRequest;
+public sealed partial record UpdatesRequestSetChecks(
+    [property: JsonPropertyName("on"), JsonRequired] bool On) : UpdatesRequest;
+public sealed partial record UpdatesRequestSetChannel(
+    [property: JsonPropertyName("channel"), JsonRequired] UpdateChannel Channel) : UpdatesRequest;
+
+public sealed partial record UpdatesResult(
+    [property: JsonPropertyName("available"), JsonRequired] bool Available,
+    [property: JsonPropertyName("channel"), JsonRequired] UpdateChannel Channel,
+    [property: JsonPropertyName("checks"), JsonRequired] bool Checks,
+    [property: JsonPropertyName("restart"), JsonRequired] bool Restart,
+    [property: JsonPropertyName("state"), JsonRequired] UpdatesState State,
+    [property: JsonPropertyName("text"), JsonRequired] string Text,
+    [property: JsonPropertyName("checked_at")] ulong? CheckedAt = null,
+    [property: JsonPropertyName("file")] string? File = null,
+    [property: JsonPropertyName("notes")] string? Notes = null,
+    [property: JsonPropertyName("version")] string? Version = null);
+
+[JsonConverter(typeof(UpdatesStateConverter))]
+public enum UpdatesState { Never, Checked, Available, Failed, Ready }
+
+internal sealed class UpdatesStateConverter : JsonConverter<UpdatesState>
+{
+    internal static UpdatesState? Parse(string? wire) => wire switch
+    {
+        "never" => UpdatesState.Never,
+        "checked" => UpdatesState.Checked,
+        "available" => UpdatesState.Available,
+        "failed" => UpdatesState.Failed,
+        "ready" => UpdatesState.Ready,
+        _ => null,
+    };
+
+    internal static string Wire(UpdatesState value) => value switch
+    {
+        UpdatesState.Never => "never",
+        UpdatesState.Checked => "checked",
+        UpdatesState.Available => "available",
+        UpdatesState.Failed => "failed",
+        UpdatesState.Ready => "ready",
+        _ => throw new JsonException($"Unknown UpdatesState {value}"),
+    };
+
+    public override UpdatesState Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown UpdatesState");
+
+    public override void Write(Utf8JsonWriter writer, UpdatesState value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
 
 public sealed partial record WarningCount(
     [property: JsonPropertyName("code"), JsonRequired] string Code,

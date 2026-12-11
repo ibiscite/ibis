@@ -2307,7 +2307,9 @@ impl Platform {
             Capability::PastePermission => matches!(self, Self::MacOS | Self::Linux),
             Capability::PickerAppearance => matches!(self, Self::MacOS | Self::Windows | Self::Linux),
             // GNOME lets only the focused app set the clipboard, so a hidden picker cannot put it back.
-            Capability::ClipboardRestore | Capability::Updates => matches!(self, Self::MacOS),
+            Capability::ClipboardRestore => matches!(self, Self::MacOS),
+            // Sparkle on the Mac; the engine's updater and the system installer on GNOME.
+            Capability::Updates => matches!(self, Self::MacOS | Self::Linux),
             Capability::SettingsFile => true,
             Capability::ScreenReading => matches!(self, Self::MacOS),
             Capability::WordPane => matches!(self, Self::MacOS | Self::Windows),

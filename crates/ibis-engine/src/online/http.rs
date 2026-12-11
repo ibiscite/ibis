@@ -23,7 +23,7 @@ use ureq::{Agent, Body, Proxy, ProxyProtocol, config::Config};
 use url::Url;
 
 const MAX_BODY: u64 = 1024 * 1024;
-pub(super) const REDIRECTS: usize = 5;
+pub(crate) const REDIRECTS: usize = 5;
 
 #[derive(Clone)]
 pub(crate) struct Http {
@@ -250,6 +250,20 @@ pub(super) fn agent(proxy: Option<Proxy>, #[cfg(test)] local: Option<u16>) -> Ag
             #[cfg(test)]
             local,
         },
+    )
+}
+
+/// The updater's agent: the same certificate checks, system proxy and
+/// public-address rule as online actions, and no redirect of its own.
+pub(crate) fn updates_agent() -> Agent {
+    #[cfg(not(test))]
+    let proxy = system_proxy();
+    #[cfg(test)]
+    let proxy = None;
+    agent(
+        proxy,
+        #[cfg(test)]
+        None,
     )
 }
 

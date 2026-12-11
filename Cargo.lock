@@ -1139,6 +1139,7 @@ name = "ibis-engine"
 version = "0.3.13"
 dependencies = [
  "encoding_rs",
+ "flate2",
  "fluent-bundle",
  "fluent-syntax",
  "getrandom 0.4.3",
@@ -1160,6 +1161,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "thiserror",
  "toml",

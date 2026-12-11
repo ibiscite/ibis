@@ -1114,13 +1114,31 @@ settings-updates-checking = 正在检查…
 settings-updates-available = Ibis { $value } 现已推出
 settings-updates-downloading = 正在下载 Ibis { $value }…
 settings-updates-failed = 无法检查。Ibis 稍后会重试。
-settings-updates-ready = Ibis { $value } 已准备就绪
+settings-updates-ready =
+    { $platform ->
+       *[other] Ibis { $value } 已准备就绪
+    }
 settings-updates-check-now = 立即检查
-settings-updates-restart = 重新启动以更新
-settings-updates-install = 安装并重新启动
-settings-updates-automatic = 让 Ibis 保持最新
-settings-updates-automatic-line = 在你不使用 Ibis 时安装新版本。
-settings-updates-automatic-description = 在你不使用 Ibis 时安装新版本。关闭此选项后，新版本会等到你选择“重新启动以更新”时再安装。
+settings-updates-restart =
+    { $platform ->
+       *[other] 重新启动以更新
+    }
+settings-updates-install =
+    { $platform ->
+       *[other] 安装并重新启动
+    }
+settings-updates-automatic =
+    { $platform ->
+       *[other] 让 Ibis 保持最新
+    }
+settings-updates-automatic-line =
+    { $platform ->
+       *[other] 在你不使用 Ibis 时安装新版本。
+    }
+settings-updates-automatic-description =
+    { $platform ->
+       *[other] 在你不使用 Ibis 时安装新版本。关闭此选项后，新版本会等到你选择“重新启动以更新”时再安装。
+    }
 settings-paste-access-line =
     { $platform ->
         [macos] 允许 Ibis 在你来自的应用中按 ⌘V。

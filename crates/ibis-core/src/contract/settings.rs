@@ -955,6 +955,70 @@ pub enum SettingsDetailAction {
     },
 }
 
+/// Where Windows and Linux updates come from. The Mac's Sparkle keeps its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum UpdateChannel {
+    Stable,
+    Nightly,
+}
+
+/// The Windows and Linux updater, asked by the app.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum UpdatesRequest {
+    /// What the last check found, without going online.
+    Read {},
+    /// Look for a newer build. An automatic check is skipped while the last
+    /// one is fresh or checks are off; `now` is the person pressing Check Now.
+    Check { now: bool },
+    /// Download the newer build and check it; Windows also puts it in place.
+    Install {},
+    /// Turn automatic checks on or off.
+    SetChecks { on: bool },
+    /// Take updates from this channel.
+    SetChannel { channel: UpdateChannel },
+}
+
+/// The states Settings declares for its Updates row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum UpdatesState {
+    Never,
+    Checked,
+    Available,
+    Failed,
+    /// Downloaded and checked: Windows restarts into it, Linux opens it in
+    /// the system's installer.
+    Ready,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct UpdatesResult {
+    /// False where this app does not update itself here, such as a local build.
+    pub available: bool,
+    pub state: UpdatesState,
+    /// The newer version, in Available and Ready.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// The status line in the person's words. In Checked, `{IBIS_VALUE}`
+    /// marks where the shell puts the time of `checked_at`.
+    pub text: String,
+    /// Seconds since 1970 of the last check, for the shell to show "Last checked".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checked_at: Option<u64>,
+    /// The release page, for "What's New".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
+    /// Linux: the checked `.deb` to hand to the system installer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// Windows: the new files are in place; restart the app to use them.
+    pub restart: bool,
+    pub checks: bool,
+    pub channel: UpdateChannel,
+}
+
 #[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum SettingsFilePurpose {
