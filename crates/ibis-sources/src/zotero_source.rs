@@ -25,6 +25,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
+    time::Duration,
 };
 use thiserror::Error;
 
@@ -1037,6 +1038,30 @@ impl ZoteroReading {
             let (id, _) = self.libraries.iter().find(|(_, selected)| *selected == library)?;
             Some((id.clone(), highlight))
         }))
+    }
+
+    /// The references selected in Zotero's window, in Zotero's order, through
+    /// Better BibTeX's picker endpoint. Only libraries Ibis reads count; None
+    /// when Zotero or Better BibTeX does not answer.
+    pub fn selected_items(&self, port: u16, deadline: Duration) -> Option<Vec<ItemRef>> {
+        let selected = LiveBbt::on_port(port).selected(deadline).ok()?;
+        Some(
+            selected
+                .into_iter()
+                .filter_map(|item| {
+                    let library = match item.group {
+                        None => Library::User,
+                        Some(id) => Library::Group(u64::try_from(id).ok()?),
+                    };
+                    let (id, _) = self.libraries.iter().find(|(_, read)| *read == library)?;
+                    Some(ItemRef {
+                        library: id.clone(),
+                        key: item.key,
+                    })
+                })
+                .take(crate::zotero_local::bbt::MAX_SELECTED)
+                .collect(),
+        )
     }
 
     fn library(&self, id: &LibraryId) -> Result<Library, ZoteroError> {

@@ -169,3 +169,42 @@ fn an_export_names_the_translator_and_library_and_takes_either_answer_shape() ->
     assert_eq!(live.export(None, &["bad\nkey"], false), Err(BbtError::Malformed));
     Ok(())
 }
+
+#[test]
+fn the_zotero_selection_comes_from_one_cayw_read() -> Result {
+    let picks = json!([
+        {"id": 1, "citationKey": "vale2024", "uri": "http://zotero.org/users/local/AbCd1234/items/ABCD2345", "itemType": "journalArticle"},
+        {"id": 2, "citationKey": "", "uri": "http://zotero.org/groups/42/items/EFGH6789", "itemType": "book"},
+        {"id": 3, "citationKey": "", "uri": "http://zotero.org/users/local/AbCd1234/items/NOTE2345", "itemType": "note", "note": "<p>x</p>"},
+        {"id": 4, "citationKey": "", "uri": "http://example.org/items/ABCD2345"},
+        {"id": 5, "citationKey": "", "uri": "http://zotero.org/users/7/items/bad"}
+    ]);
+    let (port, seen) = zotero(vec![
+        (200, picks.to_string()),
+        (200, String::new()),
+        (404, String::new()),
+    ])?;
+    let bbt = LiveBbt::on_port(port);
+    let selected = bbt.selected(Duration::from_secs(2))?;
+    assert_eq!(
+        selected,
+        [
+            SelectedItem {
+                group: None,
+                key: "ABCD2345".into()
+            },
+            SelectedItem {
+                group: Some(42),
+                key: "EFGH6789".into()
+            },
+        ]
+    );
+    let request = seen.recv()?;
+    assert!(
+        request.starts_with("GET /better-bibtex/cayw?selected=1&format=json HTTP/1.1\r\n"),
+        "{request}"
+    );
+    assert_eq!(bbt.selected(Duration::from_secs(2))?, []);
+    assert_eq!(bbt.selected(Duration::from_secs(2)), Err(BbtError::Unavailable));
+    Ok(())
+}
