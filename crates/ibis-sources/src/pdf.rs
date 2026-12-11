@@ -312,46 +312,6 @@ impl PdfReader {
         Ok(document)
     }
 
-    /// Read a frozen resident PDF and verify its page evidence against those
-    /// same bytes in the extractor child. The caller owns the returned bytes.
-    pub fn read_snapshot(
-        &self,
-        path: &Path,
-        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
-    ) -> Result<(PdfDocument, Vec<u8>), Refusal> {
-        use crate::zotero_local::closed::{ClosedError, with_local_file};
-        let reader = self.clone();
-        let stop = cancelled.clone();
-        let started = Instant::now();
-        let cache_path = path.to_owned();
-        with_local_file(path, cancelled, self.deadline, move |mut file| {
-            let (before, bytes) = whole(&mut file, &|| stop() || started.elapsed() >= reader.deadline)?;
-            let revision = (before.bytes, Some(before.modified));
-            let bytes = Arc::new(bytes);
-            let cached = reader
-                .index
-                .as_ref()
-                .and_then(|index| index.cached_at(&cache_path, before));
-            let document = match cached {
-                Some(document) => document?,
-                None => {
-                    let answer = reader.run(PdfInput::Snapshot(bytes.clone()), Ask::Text, started, &*stop)?;
-                    Self::checked_read(answer, &format!("{revision:?}"), false)?
-                }
-            };
-            if stop() || share_stamp(&mut file)? != before {
-                return Err(Refusal::NotLocal);
-            }
-            Ok((document, Arc::try_unwrap(bytes).map_err(|_| Refusal::Unavailable)?))
-        })
-        .map_err(|error| match error {
-            ClosedError::NotFound => Refusal::Missing,
-            ClosedError::TimedOut | ClosedError::Cancelled => Refusal::TimedOut,
-            _ => Refusal::NotLocal,
-        })?
-        .ok_or(Refusal::Missing)?
-    }
-
     /// Freeze the bounded PDF bytes for an explicitly requested local attachment.
     pub fn attachment_bytes(path: &Path, cancelled: Arc<dyn Fn() -> bool + Send + Sync>) -> Result<Vec<u8>, Refusal> {
         use crate::zotero_local::closed::{ClosedError, with_local_file};
