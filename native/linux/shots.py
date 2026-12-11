@@ -9,6 +9,7 @@ import http.client
 import importlib.util
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -76,12 +77,36 @@ def choose_home_document(frame, document):
     check.wait(lambda: check.named(frame, document.name), f"{document.name} did not appear in This Document")
 
 
-def picture(window, out, appearance, state):
+def picture(window, out, appearance, state, include_popover=False):
     settle()
     path = out / appearance / f"{state}.png"
     path.parent.mkdir(parents=True, exist_ok=True)
-    check.output("import", "-window", window, str(path))
+    if include_popover:
+        # GTK maps the popover separately on X11, over the picker. Capture the
+        # displayed pixels within the picker bounds so the overlay is included.
+        info = check.output("xwininfo", "-id", window)
+        bounds = dict(re.findall(r"^  (Absolute upper-left [XY]|Width|Height):\s+(-?\d+)$", info, re.M))
+        x, y = (int(bounds[f"Absolute upper-left {axis}"]) for axis in "XY")
+        crop = f"{bounds['Width']}x{bounds['Height']}{x:+d}{y:+d}"
+        check.output("import", "-window", "root", "-crop", crop, "+repage", str(path))
+    else:
+        check.output("import", "-window", window, str(path))
     print(f"{appearance}/{state}.png")
+
+
+def open_format_popover(frame, query):
+    check.open_format_control(check.wait(lambda: check.named(frame, "Format, APA"), "no Format control"))
+    label = check.say("palette-search-formats")
+
+    def visible_search():
+        entry = check.named(frame, label)
+        if entry and entry.getState().contains(pyatspi.STATE_SHOWING):
+            return entry
+
+    check.wait(visible_search, "the format popover did not show its search field")
+    check.type_text(query)
+    check.wait(lambda: (entry := visible_search()) and entry.queryText().getText(0, -1) == query,
+               f"the open format popover did not show the query {query!r}")
 
 
 def check_home_document(window, frame, document, out, appearance):
@@ -291,9 +316,9 @@ def capture(binary, scenario, appearance, out):
                         replace_query(query)
                         settle()
                     if "formatQuery" in scenario:
-                        check.open_format_control(check.wait(lambda: check.named(frame, "Format, APA"), "no Format control"))
-                        settle()
-                        check.type_text(scenario["formatQuery"])
+                        open_format_popover(frame, scenario["formatQuery"])
+                        picture(window, out, appearance, scenario["id"], include_popover=True)
+                        return
                     if "actionQuery" in scenario:
                         check.type_text(">" + scenario["actionQuery"])
                 if scenario["id"].startswith("settings"):
