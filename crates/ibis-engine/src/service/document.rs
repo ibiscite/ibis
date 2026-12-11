@@ -209,6 +209,10 @@ pub struct Finding {
     /// For a quotation found on other pages, the printed pages it is on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pages: Vec<String>,
+    /// For a key no library holds: the likely typo, and the references its
+    /// words point to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub help: Option<missing::MissingHelp>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -675,6 +679,7 @@ impl Engine {
                 current: None,
                 problem: problem.kind.into(),
                 pages: Vec::new(),
+                help: None,
             })
             .collect();
         let mut keys = Vec::new();
@@ -723,6 +728,7 @@ impl Engine {
                     current,
                     problem,
                     pages: Vec::new(),
+                    help: None,
                 });
             }
         }
@@ -738,6 +744,7 @@ impl Engine {
                     current: None,
                     problem: Problem::QuoteWithoutLocator,
                     pages: Vec::new(),
+                    help: None,
                 });
             }
         }
@@ -913,6 +920,7 @@ impl Engine {
             scanned.findings.append(&mut findings);
             scanned.findings.sort_by_key(|finding| finding.place);
         }
+        missing::help(&scanned.state, &mut scanned.findings, cancel)?;
         let written = match style {
             Some((style, locale)) => Some(self.written(&scanned, style, locale, cancel)?),
             None => None,
@@ -985,6 +993,7 @@ impl Engine {
                     current: None,
                     problem,
                     pages,
+                    help: None,
                 });
             }
         }
@@ -1024,6 +1033,7 @@ impl Engine {
                 current: None,
                 problem: Problem::CitesEverything,
                 pages: Vec::new(),
+                help: None,
             });
         }
         let mut output = output;
@@ -1187,6 +1197,7 @@ impl Engine {
                             current: None,
                             problem: Problem::NotInSet,
                             pages: Vec::new(),
+                            help: None,
                         });
                     }
                     continue;
@@ -1206,6 +1217,7 @@ impl Engine {
                         current: None,
                         problem,
                         pages: Vec::new(),
+                        help: None,
                     });
                 }
             }
@@ -1319,11 +1331,13 @@ fn by_key(text: &str) -> BTreeMap<String, Value> {
 mod copy;
 mod fields;
 mod format;
+mod missing;
 pub use fields::{
     Field, FieldCite, FieldEdit, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest, FieldsResult,
     KeptField, KeptReason,
 };
 pub use format::{FormatIssue, FormatRefusal, FormatReport, FormatRequest, FormatResult, Issue as FormatIssueKind};
+pub use missing::{MissingHelp, missing_work};
 mod reference_set;
 mod written;
 pub use reference_set::{ReferenceSetEdit, ReferenceSetRequest, ReferenceSetResult, SetOffer};

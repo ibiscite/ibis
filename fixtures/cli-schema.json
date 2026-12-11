@@ -15019,6 +15019,36 @@
             ],
             "type": "object"
           },
+          "ClueCandidate": {
+            "properties": {
+              "authors": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "item": {
+                "$ref": "#/$defs/ItemRef"
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "year": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "item",
+              "authors"
+            ],
+            "type": "object"
+          },
           "DisplayRun": {
             "description": "Output-only passive presentation. The smaller request TextRun contract stays\nindependent of the additional styles a citation processor may produce.",
             "properties": {
@@ -15365,6 +15395,17 @@
                   "null"
                 ]
               },
+              "help": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/MissingHelp"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "For a key no library holds: the likely typo, and the references its\nwords point to."
+              },
               "key": {
                 "type": [
                   "string",
@@ -15553,6 +15594,25 @@
               "id",
               "args"
             ],
+            "type": "object"
+          },
+          "MissingHelp": {
+            "properties": {
+              "candidates": {
+                "description": "References that match the key's words, best first.",
+                "items": {
+                  "$ref": "#/$defs/ClueCandidate"
+                },
+                "type": "array"
+              },
+              "near_keys": {
+                "description": "Library keys within a letter or two, closest first: the likely typo.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
             "type": "object"
           },
           "NoRecoveryReason": {
@@ -33527,6 +33587,17 @@
                   "null"
                 ]
               },
+              "help": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/MissingHelp"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "For a key no library holds: the likely typo, and the references its\nwords point to."
+              },
               "key": {
                 "type": [
                   "string",
@@ -35192,6 +35263,25 @@
               "params",
               "result"
             ],
+            "type": "object"
+          },
+          "MissingHelp": {
+            "properties": {
+              "candidates": {
+                "description": "References that match the key's words, best first.",
+                "items": {
+                  "$ref": "#/$defs/ClueCandidate"
+                },
+                "type": "array"
+              },
+              "near_keys": {
+                "description": "Library keys within a letter or two, closest first: the likely typo.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
             "type": "object"
           },
           "Needs": {

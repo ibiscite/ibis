@@ -317,11 +317,14 @@ impl Work {
         findings
             .into_iter()
             .map(|finding| {
-                let text = self.words.finding(
+                let mut text = self.words.finding(
                     finding.problem,
                     finding.key.as_deref().unwrap_or_default(),
                     finding.current.as_deref(),
                 );
+                if let Some(help) = &finding.help {
+                    text = self.words.missing_help(text, help);
+                }
                 self.finding(document, text, finding.place, finding_kind(finding.problem))
             })
             .collect()
@@ -429,6 +432,20 @@ impl Words {
             _ => "home-check-review",
         };
         self.with(id, &[("key", key), ("current", current.unwrap_or_default())])
+    }
+
+    /// A missing key's finding, with the likely typo and the work its words name.
+    pub(crate) fn missing_help(self, finding: String, help: &crate::MissingHelp) -> String {
+        let mut text = finding;
+        if !help.near_keys.is_empty() {
+            text.push(' ');
+            text.push_str(&self.with("home-check-near", &[("keys", &help.near_keys.join(", "))]));
+        }
+        if let Some(candidate) = help.candidates.first() {
+            text.push(' ');
+            text.push_str(&self.with("home-check-candidate", &[("work", &crate::missing_work(candidate))]));
+        }
+        text
     }
 
     fn link(self, check: &online::LinkCheck) -> Option<String> {

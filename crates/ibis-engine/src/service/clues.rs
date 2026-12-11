@@ -50,7 +50,7 @@ pub struct ClueReference {
     pub decided: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ClueCandidate {
     pub item: ItemRef,
     pub title: Option<String>,
@@ -97,7 +97,7 @@ fn resolve(state: &State, text: &str, cancel: &Cancellation) -> Result<Clue, Eng
     Ok(Clue::Matched { references })
 }
 
-fn match_reference(state: &State, text: &str, cancel: &Cancellation) -> Result<ClueReference, EngineError> {
+pub(super) fn match_reference(state: &State, text: &str, cancel: &Cancellation) -> Result<ClueReference, EngineError> {
     cancel.check()?;
     let request = SearchRequest {
         display: None,

@@ -856,3 +856,38 @@ fn sent_text_is_written_in_a_style_as_one_manuscript() {
         );
     }
 }
+
+#[test]
+fn a_missing_key_suggests_the_likely_typo_and_the_work_its_words_name() {
+    let fixture = Fixture::new(concat!(
+        "@book{okafor2019tidal, title={Tidal Gardens}, author={Okafor, Ada}, year={2019}}\n",
+        "@article{lin-lanterns, title={Lantern Patterns of the Coast}, author={Lin, Mei}, year={2021}}\n",
+    ));
+    let draft = fixture.file(
+        "draft.tex",
+        "\\cite{okafor2019tidl} and \\cite{lin2021lantern}, again \\cite{okafor2019tidl}, \\cite{zzq}.\n",
+    );
+    let read = read(fixture.check(&draft, None));
+    let help = |key: &str| {
+        read.findings
+            .iter()
+            .find(|finding| finding.key.as_deref() == Some(key))
+            .and_then(|finding| finding.help.clone())
+    };
+    let typo = help("okafor2019tidl").unwrap();
+    assert_eq!(typo.near_keys, ["okafor2019tidal"]);
+    assert_eq!(typo.candidates[0].title.as_deref(), Some("Tidal Gardens"));
+    let words = help("lin2021lantern").unwrap();
+    assert!(words.near_keys.is_empty());
+    assert_eq!(
+        words.candidates[0].title.as_deref(),
+        Some("Lantern Patterns of the Coast")
+    );
+    assert!(help("zzq").is_none());
+    assert!(
+        read.findings
+            .iter()
+            .filter(|finding| finding.key.as_deref() == Some("okafor2019tidl"))
+            .all(|finding| finding.help.is_some())
+    );
+}

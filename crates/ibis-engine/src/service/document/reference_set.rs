@@ -409,6 +409,7 @@ impl Engine {
                         current: current.ok().flatten().map(str::to_owned),
                         problem: Problem::ProjectKeyChanged,
                         pages: Vec::new(),
+                        help: None,
                     },
                 );
             } else if from_scan || matches!(found, Err(Problem::Missing)) {

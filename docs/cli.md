@@ -1099,7 +1099,10 @@ It prints one line per problem, at its line and
 column (a Word file's line is the body paragraph), followed by the counts
 and the kind of citation markers it read. Problems are keys no open library holds
 or holds twice, damaged citations, old keys a library has renamed, and
-quotations cited with no page or other locator. With `--set`, it also names keys the [reference set](reference-set.md)
+quotations cited with no page or other locator. A key no library holds comes
+with help when Ibis finds it: keys a letter or two away ("Did you mean
+okafor2019tidal?") and references the key's own words name, such as the
+author and year in `smith2020deep` (`help` in `--json`). Nothing is changed. With `--set`, it also names keys the [reference set](reference-set.md)
 lacks or holds twice, and records that changed since the set was written. The
 report offers to save missing references or forget changed keys. With
 `--quotes`, it looks for each quotation just before a citation in the cited

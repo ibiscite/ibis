@@ -53,14 +53,14 @@ pub use verification::{MAX_VERIFY_BYTES, Verification, VerifyRequest};
 mod share;
 mod shorthand;
 pub use bibfile::*;
-pub use clues::{CluesRequest, CluesResult};
+pub use clues::{ClueCandidate, CluesRequest, CluesResult};
 pub(crate) use document::OnlineDocument;
 pub use document::{
     CheckRequest, CheckResult, Checked as DocumentChecked, ExportRequest, ExportResult, Field, FieldCite, FieldEdit,
     FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest, FieldsResult, Finding, FormatIssue,
     FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult, KeptField, KeptReason, ManuscriptKind,
-    Problem as DocumentProblem, Read as DocumentRead, ReferenceSetEdit, ReferenceSetRequest, ReferenceSetResult,
-    SetOffer, Which,
+    MissingHelp, Problem as DocumentProblem, Read as DocumentRead, ReferenceSetEdit, ReferenceSetRequest,
+    ReferenceSetResult, SetOffer, Which, missing_work,
 };
 pub use ibis_sources::project::{Doubt, EntryRefusal, KeyCheck, ProjectProblem, ProjectRead};
 pub use project::{
