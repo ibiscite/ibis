@@ -97,6 +97,7 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
             no_citations: words.get("home-document-no-citations"),
             review_changes: words.get("home-review-changes"),
             tidy_file: words.get("home-tidy-file"),
+            rename_files: words.get("home-rename-files"),
             show_diff: words.get("home-show-diff"),
             change_added: words.get("home-change-added"),
             change_removed: words.get("home-change-removed"),

@@ -228,6 +228,11 @@ pub enum BibRequest {
         /// Sort entries by key.
         #[serde(default)]
         sort: bool,
+        /// Rename each attached file in the file's folder after its
+        /// reference, `Lee 2026 - An Invented Atlas.pdf`, and point the entry
+        /// at it. Not with `keys`.
+        #[serde(default)]
+        files: bool,
         /// New field values for entries by key, as an online review suggests
         /// them: DOIs, ISBNs, links and fuller names.
         #[serde(default)]

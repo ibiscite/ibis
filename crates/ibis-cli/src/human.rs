@@ -459,6 +459,12 @@ fn bib_notes(change: &BibChange) -> Vec<String> {
             ],
         ));
     }
+    notes.extend(change.files.iter().map(|file| {
+        cli(
+            "cli-bib-file-renamed",
+            &[("from", &field(&file.from)), ("to", &field(&file.to))],
+        )
+    }));
     notes.extend(
         change
             .kept

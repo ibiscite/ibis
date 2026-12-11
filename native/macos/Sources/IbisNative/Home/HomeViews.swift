@@ -473,6 +473,7 @@ private struct HomeCitedView: View {
                     LabeledContent {
                         HStack {
                             Button(words.tidyFile, action: store.tidyLibrary)
+                            Button(words.renameFiles, action: store.renameFiles)
                             Button(words.checkLibrary, action: store.checkLibrary)
                                 .onAppear { store.didShowCheckLibrary?() }
                         }

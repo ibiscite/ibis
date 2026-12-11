@@ -77,6 +77,7 @@ public sealed partial class IbisWindow : Window
         CitedRefresh.Content = words.Refresh;
         CheckLibrary.Content = words.CheckLibrary;
         TidyFile.Content = words.TidyFile;
+        RenameFiles.Content = words.RenameFiles;
         UndoChange.Content = words.Undo;
         LibraryChanges.Header = words.ReviewChanges;
         CitedBibliographyHeading.Text = words.Bibliography;
@@ -191,6 +192,22 @@ public sealed partial class IbisWindow : Window
             LibraryReportNote.Visibility = Visibility.Collapsed;
             LibraryReport.Visibility = Visibility.Visible;
             await PreviewAsync(client, apply => new BibRequestFix(path, Apply: apply, Capitals: true, Journals: true));
+        });
+    }
+
+    /// <summary>Renames the .bib file's attached files after their references, shown first.</summary>
+    private async void RenameFilesClicked(object sender, RoutedEventArgs args)
+    {
+        await RunAsync(async client =>
+        {
+            await ReadCitedLibraryAsync(client);
+            if (citedBibFile is not { } path || model is null)
+                return;
+            ClearLibraryReport();
+            LibraryReportMessage.Text = model.Words.RenameFiles;
+            LibraryReportNote.Visibility = Visibility.Collapsed;
+            LibraryReport.Visibility = Visibility.Visible;
+            await PreviewAsync(client, apply => new BibRequestFix(path, Apply: apply, Files: true));
         });
     }
 
@@ -521,7 +538,7 @@ public sealed partial class IbisWindow : Window
         Findings.Visibility = !cited && Findings.ItemsSource is not null ? Visibility.Visible : Visibility.Collapsed;
         CitedHeader.Visibility = CitedContent.Visibility = cited ? Visibility.Visible : Visibility.Collapsed;
         HomeCheckDocument.IsEnabled = OpenDocumentButton.IsEnabled = CitedHistory.IsEnabled = CitedRefresh.IsEnabled = !busy;
-        CheckLibrary.IsEnabled = TidyFile.IsEnabled = UndoChange.IsEnabled = !busy;
+        CheckLibrary.IsEnabled = TidyFile.IsEnabled = RenameFiles.IsEnabled = UndoChange.IsEnabled = !busy;
         ApplyChanges.IsEnabled = !busy && reviewing is not null;
         Activity.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         Progress.IsActive = busy;

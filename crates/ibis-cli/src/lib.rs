@@ -521,6 +521,7 @@ pub fn command() -> Command {
                          Examples:\n  \
                          ibis bib check refs.bib\n  \
                          ibis bib fix refs.bib --protect-capitals --sort\n  \
+                         ibis bib fix refs.bib --rename-files\n  \
                          ibis bib fix refs.bib --key-style author-year-word --document thesis.tex\n  \
                          ibis bib fix refs.bib --dois --names\n  \
                          ibis bib replace refs.bib --field journal --find '^J\\. ' --replace 'Journal of '\n  \
@@ -549,6 +550,9 @@ pub fn command() -> Command {
                             .arg(Arg::new("protect-capitals").long("protect-capitals").action(ArgAction::SetTrue)
                                 .help("Put capitals a style would lowercase in braces, such as {DNA}"))
                             .arg(Arg::new("sort").long("sort").action(ArgAction::SetTrue).help("Sort entries by key"))
+                            .arg(Arg::new("rename-files").long("rename-files").action(ArgAction::SetTrue)
+                                .conflicts_with("key-style")
+                                .help("Rename attached files in the .bib file's folder after their references, such as Lee 2026 - Title.pdf"))
                             .arg(Arg::new("dois").long("dois").action(ArgAction::SetTrue)
                                 .help("Tidy DOIs, and add ones Crossref finds by exact title and year (online)"))
                             .arg(Arg::new("names").long("names").action(ArgAction::SetTrue)
@@ -2668,6 +2672,7 @@ fn run_method<R: BufRead>(
                     params["journals"] = json!(args.get_flag("journals"));
                     params["capitals"] = json!(args.get_flag("protect-capitals"));
                     params["sort"] = json!(args.get_flag("sort"));
+                    params["files"] = json!(args.get_flag("rename-files"));
                     params["set"] = json!(suggested_fixes(engine, &path, args, &cancel)?);
                 }
                 "replace" => {

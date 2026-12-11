@@ -421,6 +421,7 @@ internal sealed class AppearanceConverter : JsonConverter<Appearance>
 public sealed partial record BibChange(
     [property: JsonPropertyName("changes"), JsonRequired] ChangeSet Changes,
     [property: JsonPropertyName("duplicates")] Duplicate[]? Duplicates = null,
+    [property: JsonPropertyName("files")] RenamedFile[]? Files = null,
     [property: JsonPropertyName("kept")] string[]? Kept = null,
     [property: JsonPropertyName("missing")] string[]? Missing = null,
     [property: JsonPropertyName("renamed")] RenamedKey[]? Renamed = null,
@@ -443,6 +444,7 @@ public sealed partial record BibRequestFix(
     [property: JsonPropertyName("apply")] string? Apply = null,
     [property: JsonPropertyName("capitals")] bool? Capitals = null,
     [property: JsonPropertyName("documents")] string[]? Documents = null,
+    [property: JsonPropertyName("files")] bool? Files = null,
     [property: JsonPropertyName("journals")] bool? Journals = null,
     [property: JsonPropertyName("keys")] KeyPattern? Keys = null,
     [property: JsonPropertyName("set")] EntryFields[]? Set = null,
@@ -482,6 +484,7 @@ public sealed partial record BibResultChecked(
 public sealed partial record BibResultPreview(
     [property: JsonPropertyName("changes"), JsonRequired] ChangeSet Changes,
     [property: JsonPropertyName("duplicates")] Duplicate[]? Duplicates = null,
+    [property: JsonPropertyName("files")] RenamedFile[]? Files = null,
     [property: JsonPropertyName("kept")] string[]? Kept = null,
     [property: JsonPropertyName("missing")] string[]? Missing = null,
     [property: JsonPropertyName("renamed")] RenamedKey[]? Renamed = null,
@@ -490,6 +493,7 @@ public sealed partial record BibResultPreview(
 public sealed partial record BibResultApplied(
     [property: JsonPropertyName("changes"), JsonRequired] ChangeSet Changes,
     [property: JsonPropertyName("duplicates")] Duplicate[]? Duplicates = null,
+    [property: JsonPropertyName("files")] RenamedFile[]? Files = null,
     [property: JsonPropertyName("kept")] string[]? Kept = null,
     [property: JsonPropertyName("missing")] string[]? Missing = null,
     [property: JsonPropertyName("renamed")] RenamedKey[]? Renamed = null,
@@ -1778,6 +1782,7 @@ public sealed partial record HomeWords(
     [property: JsonPropertyName("reference_input"), JsonRequired] string ReferenceInput,
     [property: JsonPropertyName("references_filename"), JsonRequired] string ReferencesFilename,
     [property: JsonPropertyName("refresh"), JsonRequired] string Refresh,
+    [property: JsonPropertyName("rename_files"), JsonRequired] string RenameFiles,
     [property: JsonPropertyName("reveal_file"), JsonRequired] string RevealFile,
     [property: JsonPropertyName("review_changes"), JsonRequired] string ReviewChanges,
     [property: JsonPropertyName("save_bibliography"), JsonRequired] string SaveBibliography,
@@ -3872,6 +3877,11 @@ public sealed partial record ProjectUndoRequest(
 public sealed partial record ProjectUndoResult(
     [property: JsonPropertyName("message"), JsonRequired] string Message,
     [property: JsonPropertyName("undone"), JsonRequired] bool Undone);
+
+public sealed partial record RenamedFile(
+    [property: JsonPropertyName("from"), JsonRequired] string From,
+    [property: JsonPropertyName("key"), JsonRequired] string Key,
+    [property: JsonPropertyName("to"), JsonRequired] string To);
 
 public sealed partial record RenamedKey(
     [property: JsonPropertyName("cited_in"), JsonRequired] string[] CitedIn,

@@ -14194,6 +14194,11 @@
                 },
                 "type": "array"
               },
+              "files": {
+                "default": false,
+                "description": "Rename each attached file in the file's folder after its\nreference, `Lee 2026 - An Invented Atlas.pdf`, and point the entry\nat it. Not with `keys`.",
+                "type": "boolean"
+              },
               "journals": {
                 "default": false,
                 "description": "Give each journal the spelling the file uses most.",
@@ -14422,6 +14427,13 @@
                 "description": "Entries a merge left out as works already in the file.",
                 "items": {
                   "$ref": "#/$defs/Duplicate"
+                },
+                "type": "array"
+              },
+              "files": {
+                "description": "Attached files renamed with the change, and named back by its undo.",
+                "items": {
+                  "$ref": "#/$defs/RenamedFile"
                 },
                 "type": "array"
               },
@@ -14686,6 +14698,26 @@
           "Fingerprint": {
             "pattern": "^[0-9a-f]{64}$",
             "type": "string"
+          },
+          "RenamedFile": {
+            "description": "One attached file renamed, as paths from the library's folder.",
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "from",
+              "to"
+            ],
+            "type": "object"
           },
           "RenamedKey": {
             "properties": {
@@ -31592,6 +31624,13 @@
                 },
                 "type": "array"
               },
+              "files": {
+                "description": "Attached files renamed with the change, and named back by its undo.",
+                "items": {
+                  "$ref": "#/$defs/RenamedFile"
+                },
+                "type": "array"
+              },
               "kept": {
                 "description": "Keys left as they were because a group in a `@comment` lists them.",
                 "items": {
@@ -37568,6 +37607,26 @@
                 "type": "string"
               }
             ]
+          },
+          "RenamedFile": {
+            "description": "One attached file renamed, as paths from the library's folder.",
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "from",
+              "to"
+            ],
+            "type": "object"
           },
           "RenamedKey": {
             "properties": {

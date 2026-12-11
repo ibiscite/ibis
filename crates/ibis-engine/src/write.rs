@@ -4,6 +4,7 @@
 
 pub(crate) mod bib;
 pub mod bibtools;
+mod files;
 mod folder;
 mod key;
 pub(crate) mod project;

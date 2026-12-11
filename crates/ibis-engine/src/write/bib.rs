@@ -140,10 +140,17 @@ pub(crate) fn undo(
     let target = target(path)?;
     let backup = store.latest_backup(&target)?.ok_or(WriteProblem::Changed)?;
     let before = read(&backup)?;
-    if token(&backup, &before, &current) != *expected {
+    let text = token(&backup, &before, &current);
+    if text == *expected {
+        return replace(store, &target, &current, &before, cancel).map(|_| ());
+    }
+    if super::files::token(&text) != *expected {
         return Err(WriteProblem::Changed.into());
     }
-    replace(store, &target, &current, &before, cancel).map(|_| ())
+    let done = super::files::rename(path, &super::files::differences(&current, &before))?;
+    replace(store, &target, &current, &before, cancel)
+        .map(|_| ())
+        .inspect_err(|_| super::files::undo_renames(&done))
 }
 
 /// Remove one appended entry its receipt names, while that entry is as it

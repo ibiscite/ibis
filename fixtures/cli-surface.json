@@ -3626,6 +3626,40 @@
                 "trailingVarArg": false,
                 "valueNames": []
               },
+              "rename-files": {
+                "action": "SetTrue",
+                "allowHyphenValues": false,
+                "allowNegativeNumbers": false,
+                "arity": {
+                  "max": 0,
+                  "min": 0
+                },
+                "conflicts": [
+                  "key-style"
+                ],
+                "default": [
+                  "false"
+                ],
+                "delimiter": null,
+                "exclusive": false,
+                "global": false,
+                "help": "Rename attached files in the .bib file's folder after their references, such as Lee 2026 - Title.pdf",
+                "hidden": false,
+                "ignoreCase": false,
+                "index": null,
+                "last": false,
+                "long": "rename-files",
+                "longAliases": [],
+                "possibleValues": {},
+                "requireEquals": false,
+                "required": false,
+                "short": null,
+                "shortAliases": [],
+                "spelling": "--rename-files",
+                "terminator": null,
+                "trailingVarArg": false,
+                "valueNames": []
+              },
               "sort": {
                 "action": "SetTrue",
                 "allowHyphenValues": false,

@@ -896,6 +896,7 @@ impl Home {
                 journals: false,
                 capitals: false,
                 sort: false,
+                files: false,
                 set: set.clone(),
                 apply,
             });
@@ -927,6 +928,23 @@ impl Home {
             journals: true,
             capitals: true,
             sort: false,
+            files: false,
+            set: Vec::new(),
+            apply,
+        });
+    }
+
+    /// Rename the `.bib`'s attached files after their references, shown first.
+    fn rename_files(self: &Rc<Self>) {
+        let Some(path) = self.bib_file() else { return };
+        self.preview(move |apply| BibRequest::Fix {
+            path: path.clone(),
+            keys: None,
+            documents: Vec::new(),
+            journals: false,
+            capitals: false,
+            sort: false,
+            files: true,
             set: Vec::new(),
             apply,
         });
@@ -1284,6 +1302,12 @@ impl Home {
                 .build();
             self.on_click(&tidy, |home| home.tidy_library());
             row.add_suffix(&tidy);
+            let rename = gtk::Button::builder()
+                .label(&words.rename_files)
+                .valign(gtk::Align::Center)
+                .build();
+            self.on_click(&rename, |home| home.rename_files());
+            row.add_suffix(&rename);
             let check = gtk::Button::builder()
                 .label(&words.check_library)
                 .valign(gtk::Align::Center)

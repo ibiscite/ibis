@@ -51,11 +51,13 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <TextBlock x:Name="CitedLibraryName" VerticalAlignment="Center" TextWrapping="Wrap"
                                IsTextSelectionEnabled="True" />
                     <Button x:Name="TidyFile" Grid.Column="1" Click="TidyFileClicked" />
-                    <Button x:Name="CheckLibrary" Grid.Column="2" Click="CheckLibraryClicked" />
+                    <Button x:Name="RenameFiles" Grid.Column="2" Click="RenameFilesClicked" />
+                    <Button x:Name="CheckLibrary" Grid.Column="3" Click="CheckLibraryClicked" />
                 </Grid>
             </StackPanel>
             <StackPanel Grid.Row="1" Spacing="8">
