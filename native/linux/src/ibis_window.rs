@@ -1211,8 +1211,10 @@ impl Home {
     fn receipt_row(self: &Rc<Self>, words: &ibis_core::contract::home::HomeWords, receipt: &Receipt) -> gtk::Widget {
         let row = adw::ActionRow::builder()
             .title(glib::markup_escape_text(&format!("{} {}", words.applied, receipt.text)).as_str())
+            .css_classes(["ibis-receipt"])
             .build();
-        row.add_prefix(&gtk::Image::from_icon_name("object-select-symbolic"));
+        // A done change reads as done: the success colour, as Windows shows a success InfoBar.
+        row.add_prefix(&gtk::Image::builder().icon_name("object-select-symbolic").css_classes(["success"]).build());
         let undo = gtk::Button::builder()
             .label(&words.undo)
             .valign(gtk::Align::Center)

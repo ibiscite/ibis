@@ -32,6 +32,9 @@ checkbutton.ibis-menu-item { padding: 0 8px; border-radius: 6px; }
 checkbutton.ibis-menu-item:hover { background-color: alpha(currentColor, .07); }
 .ibis-submenu-title { font-weight: bold; }
 
+/* A change receipt in the Ibis window, tinted with the success colour. */
+row.ibis-receipt { background-color: color-mix(in srgb, var(--success-bg-color) 18%, var(--card-bg-color)); }
+
 /* Text size, as Settings saves it: the Mac's 0.85 and 1.5 scales. */
 window.ibis-text-smaller { font-size: 85%; }
 window.ibis-text-larger { font-size: 150%; }
