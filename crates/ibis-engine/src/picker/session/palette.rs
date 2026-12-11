@@ -156,11 +156,12 @@ pub(super) fn pdf_link(
 ) -> Result<String, EngineError> {
     if zotero {
         return Ok(engine
-            .zotero_link(
+            .zotero_link_choosing(
                 &ZoteroLinkRequest {
                     item: ItemSelector::Id(item.clone()),
                     target: ZoteroLinkTarget::Pdf { attachment: None, page },
                 },
+                true,
                 cancel,
             )?
             .value

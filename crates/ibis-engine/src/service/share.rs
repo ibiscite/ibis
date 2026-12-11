@@ -126,10 +126,10 @@ pub(super) struct PackPdf {
 }
 
 impl Engine {
-    /// The one local PDF the person can open from a reference.
+    /// The local PDF the person opens from a reference: its first, in the
+    /// library's order, when it has several.
     pub(crate) fn reference_pdf(&self, item: &ItemRef, cancel: &Cancellation) -> Result<Option<String>, EngineError> {
-        let mut pdfs = self.reference_pdfs(item, Reach::Open, cancel)?;
-        Ok(if pdfs.len() == 1 { pdfs.pop() } else { None })
+        Ok(self.reference_pdfs(item, Reach::Open, cancel)?.into_iter().next())
     }
 
     /// A reference's local PDFs as `file:` links, for `reach`.
@@ -1388,5 +1388,39 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn a_reference_with_several_pdfs_opens_its_first() {
+        let directory = tempfile::tempdir().unwrap();
+        for name in ["main.pdf", "supplement.pdf"] {
+            std::fs::write(directory.path().join(name), "%PDF-1.7\n").unwrap();
+        }
+        let path = directory.path().join("invented.bib");
+        std::fs::write(
+            &path,
+            "@book{two,title={Two},file={:main.pdf:PDF;:supplement.pdf:PDF}}\n",
+        )
+        .unwrap();
+        let engine = Engine::new().unwrap();
+        engine
+            .dispatch(
+                crate::Method::Libraries,
+                &serde_json::json!({"action":"open-file","path":path}),
+                &Cancellation::default(),
+            )
+            .unwrap();
+        let state = engine.state().unwrap();
+        let item = select(
+            state.index.snapshot(),
+            &state.libraries,
+            &ItemSelector::Key("two".into()),
+        )
+        .unwrap()
+        .object
+        .id()
+        .clone();
+        let opened = engine.reference_pdf(&item, &Cancellation::default()).unwrap().unwrap();
+        assert!(opened.ends_with("/main.pdf"), "{opened}");
     }
 }

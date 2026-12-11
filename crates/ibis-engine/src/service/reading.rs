@@ -313,6 +313,17 @@ impl Engine {
         request: &ZoteroLinkRequest,
         cancel: &Cancellation,
     ) -> Result<health::Checked<ZoteroLinkResult>, EngineError> {
+        self.zotero_link_choosing(request, false, cancel)
+    }
+
+    /// [`Self::zotero_link`]; with `first`, a reference with several PDFs
+    /// opens its first, as a double-click in Zotero opens one of them.
+    pub(crate) fn zotero_link_choosing(
+        &self,
+        request: &ZoteroLinkRequest,
+        first: bool,
+        cancel: &Cancellation,
+    ) -> Result<health::Checked<ZoteroLinkResult>, EngineError> {
         use ibis_sources::zotero_local::open::{item_uri, pdf_uri};
         cancel.check()?;
         let state = self.state()?;
@@ -337,7 +348,7 @@ impl Engine {
                 let pdf = pdfs
                     .next()
                     .ok_or_else(|| EngineError::because(ErrorCode::NotFound, ErrorReason::ZoteroPdfMissing))?;
-                if pdfs.next().is_some() {
+                if !first && pdfs.next().is_some() {
                     return Err(EngineError::because(
                         ErrorCode::BadInput,
                         ErrorReason::ZoteroPdfChoiceNeeded,
