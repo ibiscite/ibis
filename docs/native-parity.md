@@ -75,7 +75,7 @@ Track remaining work for native parity. Kept outcomes link to their implementati
 | Keep your own reference order in a formatted citation. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerCommands.swift) | Open | [Kept](../native/linux/src/details.rs) |
 | See why a citation would lose information or cannot be copied in this format. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.xaml.cs) | [Kept](../native/linux/src/main.rs) |
 | Resume an unfinished citation and undo draft edits. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.Citation.cs) | [Kept](../native/linux/src/main.rs) |
-| Redo a citation draft edit. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open | [Kept](../native/linux/src/main.rs) |
+| Redo a citation draft edit. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.Commands.cs) | [Kept](../native/linux/src/main.rs) |
 | Choose Change Last Citation to bring back and revise what you just delivered. | Open | Open | Open |
 | Paste the citation directly into the writing field. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open | [Kept](../native/linux/src/delivery.rs) |
 | See before delivering whether Ibis will paste or copy, and why. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.xaml.cs) | [Kept](../native/linux/src/main.rs) |
