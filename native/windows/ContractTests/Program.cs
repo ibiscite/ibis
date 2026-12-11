@@ -329,7 +329,7 @@ static void CheckInventedLibrary(Dictionary<string, Turn> turns, List<string> fa
     Expect(delivered.Text == "[@lantern; @bridge]", "the delivered text");
     Expect(delivered.Plan.Action == DeliveryAction.Copy, "the delivery copies");
     var receipt = Reply(EngineMethods.PickerDeliveryReceipt, "picker-delivery-receipt.json");
-    // Fluent applies bidirectional isolation to the interpolated app name.
+    // The engine isolates the app name for bidirectional display.
     Expect(receipt.Effect is DeliveryEffectPasteSent && receipt.Text == "Paste sent to \u2068Invented Writer\u2069.",
         "the paste receipt");
     var after = Reply(EngineMethods.PickerAct, "picker-deliver.json", turn: 1);
