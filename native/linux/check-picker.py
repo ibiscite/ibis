@@ -353,16 +353,18 @@ def format_once(frame, citation, reopen, search_label, key_formats, unbracketed)
     assert selected(frame, title), "the format choice changed the reference"
     key("Return")
     wait(lambda: clipboard() == pandoc.encode(), "Return did not copy exact Pandoc bytes")
-    # A copy on Linux keeps the picker open and shows its receipt there.
-    wait(lambda: search.queryText().getText(0, -1) == "" and focused(), "delivery did not clear and refocus Search")
-    assert frame.getState().contains(pyatspi.STATE_SHOWING), "a copy hid the picker"
+    # A copy puts the picker away, as on the Mac; the next summon starts empty.
+    wait(lambda: not frame.getState().contains(pyatspi.STATE_SHOWING), "a copy left the picker open")
+    frame = reopen()
+    search = named(frame, say("picker-search-label"))
+    wait(lambda: search.queryText().getText(0, -1) == "", "delivery did not clear Search")
     type_text("maps of islands")
     wait(lambda: selected(frame, title) and named(frame, "Format, APA") and named(frame, apa),
          "the next citation did not return to APA")
     print(f"Format focus updated the preview. Escape restored Search, {apa} became {pandoc}, and exact copy returned to APA.")
 
 
-def bundled_format(frame, _citation, _reopen, query, format_query):
+def bundled_format(frame, _citation, reopen, query, format_query):
     title = "Shorelines in motion: sediment, memory and the invented coast"
     edition = "Chicago Manual of Style 17th edition (author-date)"
     expected = "(Okafor and Lin 2019)"
@@ -391,6 +393,9 @@ def bundled_format(frame, _citation, _reopen, query, format_query):
     assert selected(frame, title) and search.queryText().getText(0, len(query)) == query
     key("Return")
     wait(lambda: clipboard() == expected.encode(), "the bundled edition did not copy the expected citation")
+    wait(lambda: not frame.getState().contains(pyatspi.STATE_SHOWING), "copying left the picker open")
+    frame = reopen()
+    search = named(frame, say("picker-search-label"))
     wait(lambda: search.queryText().characterCount == 0, "copying did not clear Search")
     type_text(query)
     wait(lambda: named(frame, "Format, APA") and named(frame, "(Okafor & Lin, 2019)"),
@@ -417,7 +422,7 @@ def click(root, label):
     assert actions.doAction(index), f"{label} could not be activated"
 
 
-def bibliography_delivery(frame, citation, _reopen):
+def bibliography_delivery(frame, citation, reopen):
     title = "A Gazetteer of Invented Harbours"
     action = say("picker-deliver-entry")
     expected = citation("muller2019", "--style", "apa", "--bibliography")
@@ -452,9 +457,11 @@ def bibliography_delivery(frame, citation, _reopen):
                                  f"clipboard {observed!r}") from error
         for target in ("text/html", "text/rtf"):
             assert title.encode() in clipboard(target), f"the {source} did not copy the entry as {target}"
+        wait(lambda: not frame.getState().contains(pyatspi.STATE_SHOWING), "copying the bibliography left the picker open")
+        frame = reopen()
         wait(lambda: (search := named(frame, say("picker-search-label")))
              and search.getState().contains(pyatspi.STATE_FOCUSED) and search.queryText().getText(0, -1) == "",
-             "copying the bibliography did not clear and refocus Search")
+             "the next summon did not start with an empty, focused Search")
         print(f"Verified the {source} copied the bibliography in plain text, HTML and RTF.")
 
 
@@ -695,10 +702,10 @@ def x11_paste(binary):
                 wait(lambda: clipboard() == expected.encode(), "Alt+Enter did not copy the citation")
                 assert editor_text() == expected, "Alt+Enter also pasted into the editor"
                 print("Alt+Enter copied while the writing field stayed as it was.")
-                assert frame.getState().contains(pyatspi.STATE_SHOWING), "Alt+Enter's copy hid the picker"
+                # A copy puts the picker away, as on the Mac.
+                wait(lambda: not frame.getState().contains(pyatspi.STATE_SHOWING), "Alt+Enter's copy left the picker open")
                 output("xdotool", "windowactivate", "--sync", editor_window)
                 subprocess.run([binary], env=environment, check=True, timeout=5)
-                # The picker is already showing, so give the summon time to land before any key.
                 time.sleep(1)
                 output("xdotool", "windowactivate", "--sync", window)
                 frame = wait(lambda: (candidate := named(desktop, "Ibis", pyatspi.ROLE_FRAME)) and

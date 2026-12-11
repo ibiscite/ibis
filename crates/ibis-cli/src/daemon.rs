@@ -314,7 +314,6 @@ impl Connection {
 
     /// The daemon closed its end, looked for up to `wait`. Nothing it sent is
     /// consumed; a connection that fails counts as closed.
-    #[cfg(target_os = "windows")]
     fn closed_within(&mut self, wait: Duration) -> bool {
         use std::io::BufRead;
         if self
@@ -460,7 +459,8 @@ pub(super) fn run() -> io::Result<()> {
     endpoint.0.prepare()?;
     std::env::set_current_dir(endpoint.0.runtime_dir())?;
     let _lifetime = endpoint.0.lock("engine")?.ok_or(io::ErrorKind::AlreadyExists)?;
-    #[cfg(target_os = "macos")]
+    // A relay mid-delivery holds the fence; the successor waits for its
+    // paste to end before it takes over the engine's files.
     let delivery_fence = {
         let deadline = Instant::now() + START_TIMEOUT;
         loop {
@@ -474,7 +474,6 @@ pub(super) fn run() -> io::Result<()> {
         }
     };
     let mut listener = endpoint.0.listen()?;
-    #[cfg(target_os = "macos")]
     drop(delivery_fence);
     ibis_engine::identity::use_saved_key(true).map_err(io::Error::other)?;
     #[cfg(unix)]
@@ -622,29 +621,10 @@ fn serve(
     }
 }
 
-/// Start or join the daemon using the normal locks and skew policy. The app
-/// opens its own authenticated socket with the same build identity.
-#[cfg(target_os = "macos")]
-pub fn picker_endpoint() -> io::Result<()> {
-    mac_endpoint(Mode::Picker)
-}
-
-#[cfg(target_os = "macos")]
-pub fn reading_endpoint(language: Language, file: Option<PathBuf>) -> io::Result<()> {
-    mac_endpoint(Mode::Reading(reading::Selection { language, file }))
-}
-
-#[cfg(target_os = "macos")]
-fn mac_endpoint(mode: Mode) -> io::Result<()> {
-    let endpoint = Endpoint::current()?;
-    let _connection = endpoint.connect_or_start(Mode::Rpc)?;
-    let socket = endpoint.0.socket_path();
-    let result = serde_json::json!({
-        "socket": socket,
-        "delivery_lock": socket.with_extension("delivery"),
-        "hello": Hello { build: Build::here().clone(), mode },
-    });
-    serde_json::to_writer(io::stdout().lock(), &result).map_err(io::Error::other)
+/// The warm engine's identity and counters, starting it if none runs: for
+/// people and tests that need to see which engine answers.
+pub fn status() -> io::Result<Status> {
+    Ok(Endpoint::current()?.connect_or_start(Mode::Rpc)?.status)
 }
 
 /// The same Library session on private streams when the daemon is unavailable.
@@ -664,9 +644,45 @@ pub fn reading_stdio(
     .map_err(frame_error)
 }
 
+/// A Library view's stream relayed byte for byte to the warm daemon. `Ok(false)`
+/// means no daemon could be reached, so the caller serves the view itself.
+pub fn library_relay(language: Language, file: Option<PathBuf>) -> io::Result<bool> {
+    let selection = reading::Selection { language, file };
+    let connection = Endpoint::current().and_then(|endpoint| {
+        drop(endpoint.connect_or_start(Mode::Rpc)?);
+        endpoint.open(Mode::Reading(selection), Build::here())
+    });
+    let Connection {
+        framed: Framed { mut reader, mut writer },
+        ..
+    } = match connection {
+        Ok(connection) => connection,
+        // No daemon, a full one, or another build's: the caller opens its own engine.
+        Err(_) => return Ok(false),
+    };
+    std::thread::Builder::new()
+        .name("ibis-library-relay".into())
+        .spawn(move || {
+            // The view closing its end ends the relay; nothing it asked is still owed.
+            let _ = io::copy(&mut io::stdin().lock(), &mut writer);
+            std::process::exit(0);
+        })?;
+    let mut stdout = io::stdout().lock();
+    loop {
+        let chunk = io::BufRead::fill_buf(&mut reader)?;
+        if chunk.is_empty() {
+            return Ok(true);
+        }
+        stdout.write_all(chunk)?;
+        stdout.flush()?;
+        let read = chunk.len();
+        io::BufRead::consume(&mut reader, read);
+    }
+}
+
 /// A picker shell's engine on its standard streams: the warm daemon over its
 /// authenticated socket, holding one picker session from search through Copy,
-/// or, when no daemon can be reached or it is full, an engine of the shell's own.
+/// or, when no daemon of this build can be used, an engine of the shell's own.
 ///
 /// WinUI and GTK perform the desktop write. Their relay holds the delivery
 /// fence until they acknowledge that the write has finished.
@@ -677,10 +693,9 @@ pub fn picker_daemon() -> io::Result<()> {
     });
     match connection {
         Ok((connection, endpoint)) => relay_picker(connection, Some(endpoint)),
-        Err(error) if unavailable(&error) || error.kind() == io::ErrorKind::ResourceBusy => {
-            private_picker(picker::PRIVATE_PROFILE, true)
-        }
-        Err(error) => Err(error),
+        // No daemon, a full one, or another build's that will not drain: the
+        // shell still gets a working picker on an engine of its own.
+        Err(_) => private_picker(picker::PRIVATE_PROFILE, true),
     }
 }
 
@@ -709,7 +724,9 @@ fn relay_picker(mut engine: Connection, fence: Option<Endpoint>) -> io::Result<(
                         // is not forwarded and nothing is copied.
                         None => {
                             let busy = ibis_core::contract::EngineError::new(ibis_core::contract::ErrorCode::Cancelled);
-                            shell.send(&rpc::failure(Some(&id), busy))?;
+                            let busy =
+                                ibis_engine::picker::connection::refusal(ibis_engine::catalogue::language(), busy);
+                            shell.send(&rpc::shell_failure(Some(&id), &busy))?;
                             continue;
                         }
                     },
@@ -746,12 +763,11 @@ fn acknowledgement_while_granted(shell: &mut picker::Pipes, engine: &mut Connect
         if let Some(acknowledged) = shell.acknowledgement_by(until, Duration::from_millis(20))? {
             return Ok(acknowledged);
         }
-        #[cfg(target_os = "windows")]
+        // An engine gone mid-delivery ends the relay, so the shell sees its
+        // engine close and only copies.
         if engine.closed_within(Duration::from_millis(5)) {
             std::process::exit(1);
         }
-        #[cfg(not(target_os = "windows"))]
-        let _ = &engine;
     }
 }
 

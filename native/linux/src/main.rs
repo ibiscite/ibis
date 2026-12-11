@@ -2468,6 +2468,17 @@ impl Picker {
                     } else {
                         DeliveryEffect::WriteFailed {}
                     };
+                    // A copy puts the picker away as on the Mac: the person pastes with Ctrl+V,
+                    // and a notification carries the receipt.
+                    if copied
+                        && !pasting
+                        && let Some(window) = picker.search.root().and_downcast::<gtk::Window>()
+                    {
+                        picker.hide();
+                        window.set_visible(false);
+                        hid = true;
+                        receipt_presentation = picker.presentation.get();
+                    }
                     if copied
                         && pasting
                         && let Some(window) = picker.search.root().and_downcast::<gtk::Window>()

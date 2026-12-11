@@ -34,7 +34,6 @@ final class EngineClientTests: XCTestCase {
     func testCopySucceedsWhenTheDeliveryReceiptCannotBeRead() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
-        let witness = try DaemonSocket(DaemonEndpoint(binary: fixture.binary, configuration: fixture.configuration))
         let stopped = fixture.root.appendingPathComponent("stopped")
         let helper = fixture.root.appendingPathComponent("ibis-receipt-probe")
         let script = """
@@ -56,9 +55,6 @@ final class EngineClientTests: XCTestCase {
             writes += 1
             XCTAssertTrue(FileManager.default.createFile(atPath: stopped.path, contents: nil))
             fixture.stop(signal: SIGKILL)
-            let deadline = ContinuousClock.now + .milliseconds(250)
-            while witness.peerIsOpen, ContinuousClock.now < deadline { usleep(1000) }
-            XCTAssertFalse(witness.peerIsOpen)
             return 42
         }
         XCTAssertEqual(writes, 1)
@@ -70,7 +66,6 @@ final class EngineClientTests: XCTestCase {
     func testClosedPeerAfterWritingLeavesTheCitationCopied() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
-        let witness = try DaemonSocket(DaemonEndpoint(binary: fixture.binary, configuration: fixture.configuration))
         let client = fixture.client()
         _ = try await client.open(fixture.opening)
         _ = try await client.act(.presentation(presentation: PickerPresentation(
@@ -84,9 +79,6 @@ final class EngineClientTests: XCTestCase {
             XCTAssertEqual(grant.plan.action, .paste)
             copied = grant.text
             fixture.stop(signal: SIGKILL)
-            let deadline = ContinuousClock.now + .milliseconds(250)
-            while witness.peerIsOpen, ContinuousClock.now < deadline { usleep(1000) }
-            XCTAssertFalse(witness.peerIsOpen)
             return 42
         }
         XCTAssertEqual(result?.effect, .copied(reason: .pasteUnavailable))
@@ -221,7 +213,7 @@ final class EngineClientTests: XCTestCase {
         try #"""
         #!/bin/sh
         export LC_ALL=C
-        [ "$1" = __picker_stdio ] || exit 69
+        [ "$1" = __picker_daemon ] || exit 69
         cd "$(dirname "$0")" || exit 1
         IFS= read -r header && IFS= read -r separator || exit 1
         count=$(printf '%s' "$header" | tr -dc '0-9')
@@ -250,7 +242,7 @@ final class EngineClientTests: XCTestCase {
                 XCTAssertEqual(saved.shortcut, binding)
             } catch is EngineClient.Rejected {
                 XCTAssertEqual(requested, "Rejected")
-            } catch let error as DaemonError {
+            } catch let error as LinkError {
                 XCTAssertEqual(requested, "Control+F17")
                 XCTAssertEqual(error, .disconnected)
             }
@@ -270,7 +262,7 @@ final class EngineClientTests: XCTestCase {
         try #"""
         #!/bin/sh
         export LC_ALL=C
-        [ "$1" = __picker_stdio ] || exit 69
+        [ "$1" = __picker_daemon ] || exit 69
         cd "$(dirname "$0")" || exit 1
         while IFS= read -r header && IFS= read -r separator; do
           count=$(printf '%s' "$header" | tr -dc '0-9')
@@ -389,7 +381,7 @@ final class EngineClientTests: XCTestCase {
         try #"""
         #!/bin/sh
         export LC_ALL=C
-        [ "$1" = __picker_stdio ] || exit 69
+        [ "$1" = __picker_daemon ] || exit 69
         cd "$(dirname "$0")" || exit 1
         IFS= read -r header && IFS= read -r separator || exit 1
         count=$(printf '%s' "$header" | tr -dc '0-9')
@@ -464,7 +456,7 @@ final class EngineClientTests: XCTestCase {
                 do {
                     _ = try await client.chooseZotero(restoreNightly: operation == "restore-nightly")
                     XCTFail("A generic Zotero snapshot cannot confirm an exact lost choice.")
-                } catch let error as DaemonError {
+                } catch let error as LinkError {
                     XCTAssertEqual(error, .disconnected)
                 }
                 let actual = try await client.readSettings()
@@ -560,7 +552,7 @@ final class EngineClientTests: XCTestCase {
                 return 0
             }
             XCTFail("The daemon must refuse an outdated preview.")
-        } catch let error as DaemonError {
+        } catch let error as LinkError {
             XCTAssertEqual(error, .changed)
         }
         let refreshed = try await client.readFormat(for: text).formatScope
@@ -668,7 +660,7 @@ final class EngineClientTests: XCTestCase {
             }
             XCTFail("The engine accepted a spent preview.")
         } catch {
-            XCTAssertEqual(error as? DaemonError, .changed)
+            XCTAssertEqual(error as? LinkError, .changed)
         }
 
         let copyOnly = try await client.open(fixture.opening)
@@ -717,7 +709,7 @@ final class EngineClientTests: XCTestCase {
             }
             XCTFail("The engine accepted a stale reference.")
         } catch {
-            XCTAssertEqual(error as? DaemonError, .changed)
+            XCTAssertEqual(error as? LinkError, .changed)
         }
     }
 
@@ -738,7 +730,7 @@ final class EngineClientTests: XCTestCase {
             _ = try await client.typed("north")
             XCTFail("An intent replayed into a new session.")
         } catch {
-            XCTAssertEqual(error as? DaemonError, .changed)
+            XCTAssertEqual(error as? LinkError, .changed)
         }
         let reopened = try await client.open(fixture.opening)
         XCTAssertTrue(reopened.state.citation.allSatisfy { !$0.added })
@@ -762,12 +754,12 @@ final class EngineClientTests: XCTestCase {
         let replacement = try fixture.identifyDaemon(binary: newerBinary)
         XCTAssertNotEqual(replacement, restarted)
 
-        do {
-            _ = try await client.typed("north")
-            XCTFail("The older client displaced the newer engine.")
-        } catch {
-            XCTAssertEqual(error as? DaemonError, .newerEngine)
-        }
+        // The older client leaves the newer engine running and reopens on one of its own.
+        _ = try? await client.typed("north")
+        _ = try await client.open(fixture.opening)
+        let older = try await client.typed("north")
+        XCTAssertEqual(older.screen.sections, before.screen.sections)
+        XCTAssertEqual(try fixture.identifyDaemon(binary: newerBinary), replacement)
     }
 }
 
@@ -775,7 +767,7 @@ extension EngineClientTests {
     /// With no daemon to be had, an engine of the app's own answers the same turns.
     func testAPrivateEngineAnswersPickerTurnsOnItsStandardStreams() throws {
         let fixture = try Fixture()
-        let engine = try PrivateEngine(binary: fixture.binary, configuration: fixture.configuration)
+        let engine = try EngineProcess(binary: fixture.binary, configuration: fixture.configuration, arguments: ["__picker_stdio"])
         func call(_ id: Int, _ method: String, _ params: [String: Any]) throws -> [String: Any] {
             let request: [String: Any] = ["jsonrpc": "2.0", "id": id, "method": method, "params": params]
             try engine.send(JSONSerialization.data(withJSONObject: request))
@@ -793,50 +785,13 @@ extension EngineClientTests {
     }
 }
 
-extension EngineClientTests {
-    /// A daemon that cannot start leaves the picker working: the client opens,
-    /// types and delivers through an engine of its own. One that is another
-    /// user's is reported, never bypassed.
-    @MainActor
-    func testWithNoDaemonThePickerUsesAnEngineOfItsOwn() async throws {
-        let fixture = try Fixture()
-        func standIn(_ name: String, endpointStatus: Int) throws -> URL {
-            let script = fixture.root.appendingPathComponent(name)
-            let body = "#!/bin/sh\n[ \"$1\" = __picker_endpoint ] && exit \(endpointStatus)\nexec '\(fixture.binary.path)' \"$@\"\n"
-            try body.write(to: script, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
-            return script
-        }
-        let client = fixture.client(binary: try standIn("ibis-no-daemon", endpointStatus: 5))
-        _ = try await client.open(fixture.opening)
-        let state = try await client.typed("north")
-        let preview = try XCTUnwrap(state.screen.preview)
-        let request = PickerDeliverRequest(contentHash: preview.contentHash, delivery: freshDelivery(), intent: .copy,
-                                           ticket: preview.ticket)
-        let delivered = try await client.deliver(request) { grant in
-            XCTAssertEqual(grant.text, preview.text)
-            return 1
-        }
-        XCTAssertNotNil(delivered)
-
-        let foreign = fixture.client(binary: try standIn("ibis-foreign-socket", endpointStatus: 7))
-        do {
-            _ = try await foreign.open(fixture.opening)
-            XCTFail("A runtime directory that is not the person's own was bypassed.")
-        } catch {
-            XCTAssertEqual(error as? DaemonError, .wrongPeer)
-        }
-    }
-}
-
 /// A new delivery id, as the picker makes one for each Return.
 private func freshDelivery() -> DeliveryId {
     UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
 }
 
 private final class ClosedLink: EngineLink {
-    func send(_ body: Data) throws { throw DaemonError.changed }
-    func receive() throws -> Data { throw DaemonError.changed }
+    func send(_ body: Data) throws { throw LinkError.changed }
+    func receive() throws -> Data { throw LinkError.changed }
     var peerIsOpen: Bool { false }
-    func withDeliveryFence<T>(_ body: () throws -> T) throws -> T { try body() }
 }

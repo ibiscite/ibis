@@ -211,7 +211,7 @@ final class LibraryEngine: @unchecked Sendable {
         let id = search.attachment.id
         do {
             let result: FindResult = try await call("find", Find(attachment: id, query: search.query))
-            guard result.attachment == id else { throw DaemonError.invalidFrame }
+            guard result.attachment == id else { throw LinkError.invalidFrame }
             return LibraryPassages(matches: result.passages.map { LibraryMatch(passage: $0, search: search) },
                                    complete: result.complete)
         } catch let rejection as Rejected where rejection.attachmentChanged {
@@ -365,7 +365,7 @@ final class LibraryEngine: @unchecked Sendable {
         if connection == nil {
             connection = try connect()
         }
-        guard let connection else { throw DaemonError.noEngine }
+        guard let connection else { throw LinkError.noEngine }
         nextID += 1
         let request = Request(id: nextID, method: method, params: params)
         do {
@@ -373,15 +373,15 @@ final class LibraryEngine: @unchecked Sendable {
             let decoder = JSONDecoder()
             while true {
                 let reply = try decoder.decode(Reply<Body>.self, from: connection.receive())
-                guard reply.jsonrpc == "2.0" else { throw DaemonError.invalidFrame }
+                guard reply.jsonrpc == "2.0" else { throw LinkError.invalidFrame }
                 if reply.id == nil, reply.method == "ibis/libraryChanged" { continue }
                 if reply.id == nil, let error = reply.error {
                     self.connection = nil
                     throw error
                 }
-                guard reply.id == nextID else { throw DaemonError.invalidFrame }
+                guard reply.id == nextID else { throw LinkError.invalidFrame }
                 if let error = reply.error { throw error }
-                guard let result = reply.result else { throw DaemonError.invalidFrame }
+                guard let result = reply.result else { throw LinkError.invalidFrame }
                 return result
             }
         } catch let error as Rejected {
@@ -394,13 +394,7 @@ final class LibraryEngine: @unchecked Sendable {
 
     private func connect() throws -> any EngineLink {
         let selection = [PickerWords.language.rawValue] + (file.map { [$0.path] } ?? [])
-        do {
-            let endpoint = try DaemonEndpoint(binary: binary, configuration: configuration,
-                                              arguments: ["__library_endpoint"] + selection)
-            return try DaemonSocket(endpoint)
-        } catch let error as DaemonError where [.noEngine, .disconnected, .atCapacity, .draining].contains(error) {
-            return try PrivateEngine(binary: binary, configuration: configuration,
-                                     arguments: ["__library_stdio"] + selection)
-        }
+        return try EngineProcess(binary: binary, configuration: configuration,
+                                 arguments: ["__library_daemon"] + selection)
     }
 }

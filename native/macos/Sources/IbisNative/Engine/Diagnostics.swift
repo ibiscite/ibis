@@ -52,10 +52,10 @@ enum Diagnostics {
         return Bundle(url: url)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
     }
 
-    /// Why no engine could be reached, as a code: the case of a `DaemonError`,
+    /// Why no engine could be reached, as a code: the case of a `LinkError`,
     /// otherwise the error's domain and number. Never its message, which can name a path.
     static func connectionCode(_ error: any Error) -> String {
-        if let error = error as? DaemonError { return String(describing: error) }
+        if let error = error as? LinkError { return String(describing: error) }
         let error = error as NSError
         return "\(error.domain).\(error.code)"
     }

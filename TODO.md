@@ -3,6 +3,25 @@
 One living list, worked layer by layer from the base up. Tick items as they
 land; add new ones to the layer they belong to. Ideas wait at the bottom.
 
+## Scoreboard
+
+Rough progress toward "every existing feature works on all three systems",
+updated when a milestone lands. A Nightly ships everywhere once each row
+reaches about 90%.
+
+| Area | Done | Next milestone |
+| --- | --- | --- |
+| Engine (shared core) | 85% | One way in for every app; push changes instead of polling |
+| CLI and MCP | 80% | MCP setup checked in real AI apps |
+| Zotero and Better BibTeX | 75% | Edge cases on a real-shaped test profile |
+| Mac app | 80% | Uses the shared relay; old-engine handover fixed |
+| Windows app | 50% | Picker and Settings match the Mac; Ibis window complete |
+| Linux app (GNOME) | 55% | GTK 4.22 and libadwaita 1.9; Wayland only |
+| Word add-in | 55% | Behaves like the picker on Windows and Mac |
+| **Overall** | **65%** | |
+
+_Updated 2026-12-11._
+
 ## 1. Base
 
 - [ ] One way for every app to reach the engine: the shared background engine, reached the same way by the Mac, Windows and Linux apps and the CLI. Drop the private fallback engine and per-app socket code.
@@ -10,13 +29,14 @@ land; add new ones to the layer they belong to. Ideas wait at the bottom.
 - [x] Cut test matrices and property tests; keep citation output, library reading and per-app end-to-end checks.
 - [x] Delete engine code that only tests reached.
 - [ ] Trim app leftovers: the Mac review-state harness, old experiments mixed with new code.
-- [ ] One dev command on every machine (`scripts/dev`): build, start the app with an invented library, and capture the same named screens, so the three systems compare side by side.
+- [x] One dev command on every machine (`scripts/dev.sh build|run|shots`): build, start the app with an invented library, and capture the same named screens, so the three systems compare side by side.
 - [ ] Each app builds from a clean checkout on its OS with one command, and runs one hands-on journey: open the picker, search, cite into a text editor and Word, open Settings.
 
 ## 2. Engine
 
 - [ ] Move remaining app-side logic into the engine so every feature behaves the same on all three systems. Only OS-only features (Spotlight, Shortcuts) stay per app.
 - [ ] Push picker changes to apps instead of polling (the Zotero highlight is polled every 100 ms on Mac and Windows).
+- [ ] Relay hardening (review of the one-way-in change): its own timeout for forward, grant and acknowledgement; the app doing the native write holds the delivery fence through its last effect (a held Word insert today ends after it); an editor request stays on the daemon that issued its id when the picker runs on a private engine.
 - [ ] One write result for project and Zotero writes, like the picker's delivery receipt.
 - [ ] Simplify the concepts behind MCP, the CLI, AI agents, PDF preview and file access, so each is one small layer over the same engine methods.
 
@@ -24,6 +44,7 @@ land; add new ones to the layer they belong to. Ideas wait at the bottom.
 
 - [ ] Zotero and Better BibTeX: test with real-shaped libraries (a test profile, never the maintainer's own data) and edge cases: Zotero closed, BBT missing, group libraries, large libraries, changed keys.
 - [ ] Word add-in: make it behave like the picker (same search, rows, formats and keys). Test on Windows and Mac and note where they differ.
+  - Plan: the pane becomes a fourth picker shell. `ibis word serve` relays `POST /picker` frames to an `ibis __picker_daemon` child per pane, so the engine's picker session (rows, preview, keys, actions, locators) drives the Cite tab. A grant's `word` citation goes into the document through `client.mjs` fields. Then the pane's own search code goes.
 - [ ] Word parity, remaining: caret editing, bibliography editor, delayed updates, Keep or Restore for manual edits, refresh against current libraries, notes, LibreOffice round trips.
 - [ ] Obsidian, editors and RStudio insertion on Windows and Linux as on macOS.
 - [ ] MCP setup in real AI clients.

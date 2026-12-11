@@ -37,7 +37,7 @@ final class DiagnosticsTests: XCTestCase {
     }
 
     func testAConnectionFailureIsACodeNotAMessage() {
-        XCTAssertEqual(Diagnostics.connectionCode(DaemonError.noEngine), "noEngine")
+        XCTAssertEqual(Diagnostics.connectionCode(LinkError.noEngine), "noEngine")
         let error = NSError(domain: NSPOSIXErrorDomain, code: 2,
                             userInfo: [NSLocalizedDescriptionKey: "/Users/someone/Library/ibis.sock is missing"])
         XCTAssertEqual(Diagnostics.connectionCode(error), "NSPOSIXErrorDomain.2")

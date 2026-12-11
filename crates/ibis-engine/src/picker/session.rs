@@ -1945,7 +1945,8 @@ impl PickerSession {
             })
             .collect();
         }
-        self.expanded |= !self.added.is_empty() || (palette.is_none() && !search_empty && !sections.is_empty());
+        // Once rows or commands show, the window stays tall until the picker is put away.
+        self.expanded |= !self.added.is_empty() || (!sections.is_empty() && (palette.is_some() || !search_empty));
         screen.expanded = self.expanded;
         if palette.is_none() {
             screen.addition = self.online.addition(language, &screen.actions);

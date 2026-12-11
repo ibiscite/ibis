@@ -2197,6 +2197,12 @@ fn bibliography_delivery_palette_requires_a_supported_shell_and_preview_entry() 
 #[test]
 fn palette_opens_from_the_key_and_the_optional_prefix() {
     let (_dir, engine) = two_books();
+    let mut first = session(&engine, "apa");
+    let commands = act(&mut first, &engine, json!({"intent":"open-palette"}));
+    assert!(
+        commands.screen.expanded,
+        "commands opened first size the window like results"
+    );
     let mut picker = session(&engine, "apa");
     let result = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
     assert!(result.screen.expanded && result.screen.preview.is_some());

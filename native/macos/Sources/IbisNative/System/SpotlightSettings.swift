@@ -37,7 +37,7 @@ struct SpotlightSettings: View {
     private func load() async {
         do {
             guard case let .spotlightLibraries(libraries) = try await MacSystemActions.running().call(.spotlightLibraries)
-            else { throw DaemonError.invalidFrame }
+            else { throw LinkError.invalidFrame }
             try Task.checkCancellation()
             sources = libraries
             error = nil

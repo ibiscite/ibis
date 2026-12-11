@@ -496,13 +496,7 @@ impl<'a> Connection<'a> {
 
     /// A refusal as the shell receives it, in words of the picker's language.
     pub fn refusal(&self, error: EngineError) -> ShellError {
-        let problem = ibis_core::contract::Problem::from(error);
-        ShellError {
-            code: error.code,
-            reason: error.reason,
-            citation_error: error.citation_error,
-            text: crate::catalogue::message_in(self.language, &problem.info.message, crate::catalogue::Audience::App),
-        }
+        refusal(self.language, error)
     }
 
     /// Wait for the library check the last opening started, so the next
@@ -2413,4 +2407,15 @@ fn answer<M: ShellRow>(
 ) -> Result<Value, EngineError> {
     let reply = handler(decode::<M>(params)?)?;
     serde_json::to_value(reply).map_err(|_| ErrorCode::Internal.into())
+}
+
+/// A refusal as a shell receives it, in words of its language.
+pub fn refusal(language: Language, error: EngineError) -> ShellError {
+    let problem = ibis_core::contract::Problem::from(error);
+    ShellError {
+        code: error.code,
+        reason: error.reason,
+        citation_error: error.citation_error,
+        text: crate::catalogue::message_in(language, &problem.info.message, crate::catalogue::Audience::App),
+    }
 }

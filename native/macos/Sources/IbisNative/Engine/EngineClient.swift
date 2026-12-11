@@ -106,7 +106,7 @@ final class EngineClient: @unchecked Sendable {
 
     func homeJob(_ id: UInt64, cancel: Bool) async throws -> HomeJobState {
         try await onQueue {
-            guard let socket = self.socket else { throw DaemonError.changed }
+            guard let socket = self.socket else { throw LinkError.changed }
             let request = HomeJobRequest(id: id)
             return try cancel
                 ? self.homeTurn(HomeCancelMethod.self, request, on: socket)
@@ -192,14 +192,14 @@ final class EngineClient: @unchecked Sendable {
 
     func practice(_ request: PickerPracticeRequest) async throws -> PickerPracticeResult {
         try await onQueue {
-            guard let socket = self.socket, !self.restoredSession else { throw DaemonError.changed }
+            guard let socket = self.socket, !self.restoredSession else { throw LinkError.changed }
             do {
                 return try self.exchange(PickerPracticeMethod.self, request, on: socket)
             } catch let error as Rejected {
                 throw error
             } catch {
                 self.socket = nil
-                throw DaemonError.changed
+                throw LinkError.changed
             }
         }
     }
@@ -230,14 +230,14 @@ final class EngineClient: @unchecked Sendable {
             // A new connection holds a new, empty session. Connect now, so an
             // engine that must not be replaced says so, then open again.
             _ = try self.connect(restoring: true)
-            throw DaemonError.changed
+            throw LinkError.changed
         }
     }
 
     /// The session as the engine holds it now, with its destination's format scope.
     func readFormat(for opening: PickerOpenRequest) async throws -> PickerState {
         try await onQueue {
-            guard self.lastOpening == opening else { throw DaemonError.changed }
+            guard self.lastOpening == opening else { throw LinkError.changed }
             return try self.read(PickerFormatMethod.self, PickerFormatRequest())
         }
     }
@@ -252,7 +252,7 @@ final class EngineClient: @unchecked Sendable {
 
     func changeFormat(_ request: PickerChangeFormatRequest, for opening: PickerOpenRequest) async throws -> PickerState {
         try await onQueue {
-            guard self.lastOpening == opening else { throw DaemonError.changed }
+            guard self.lastOpening == opening else { throw LinkError.changed }
             do {
                 return try self.exchange(PickerChangeFormatMethod.self, request, on: self.connect(restoring: true))
             } catch let error as Rejected {
@@ -280,7 +280,7 @@ final class EngineClient: @unchecked Sendable {
 
     private func readShown<M: PickerRPC>(_ method: M.Type, _ request: M.Parameters) async throws -> M.Reply {
         try await onQueue {
-            guard let socket = self.socket, !self.restoredSession else { throw DaemonError.changed }
+            guard let socket = self.socket, !self.restoredSession else { throw LinkError.changed }
             do {
                 return try self.exchange(method, request, on: socket)
             } catch let error as Rejected {
@@ -445,10 +445,10 @@ final class EngineClient: @unchecked Sendable {
         paste: @escaping @MainActor @Sendable (PickerDeliverResult) -> UInt32 = { _ in 0 }
     ) async throws -> DeliveryReceipt? {
         try await onQueue {
-            guard let socket = self.socket, !self.restoredSession else { throw DaemonError.changed }
+            guard let socket = self.socket, !self.restoredSession else { throw LinkError.changed }
             let app = self.lastOpening?.app
             do {
-                let facts: PickerDeliveryReceiptRequest? = try socket.withDeliveryFence {
+                let facts = try { () throws -> PickerDeliveryReceiptRequest? in
                     let grant = try self.exchange(PickerDeliverMethod.self, request, on: socket)
                     let receipt = DispatchQueue.main.sync { socket.peerIsOpen ? write(grant) : 0 }
                     let pasting = grant.plan.action == .paste
@@ -467,7 +467,7 @@ final class EngineClient: @unchecked Sendable {
                     }
                     if grant.editor != nil {
                         let completed = try Self.reply(Bool.self, id: self.nextID, from: socket.receive(), decoder: self.decoder)
-                        guard completed else { throw DaemonError.invalidFrame }
+                        guard completed else { throw LinkError.invalidFrame }
                         self.lastOpening = nil
                         return nil
                     }
@@ -505,10 +505,10 @@ final class EngineClient: @unchecked Sendable {
                                                         language: self.lastOpening?.language ?? PickerWords.language,
                                                         targetLabel: grant.plan.targetLabel, wordAutomationDenied: automationDenied,
                                                         wordFallback: wordFallback)
-                }
+                }()
                 guard let facts else { return nil }
                 // Only the words are retryable. The clipboard and paste
-                // effects have ended, and the restart fence has been released.
+                // effects have ended, and the relay has released the restart fence.
                 do {
                     return try self.read(PickerDeliveryReceiptMethod.self, facts, restoring: false)
                 } catch {
@@ -529,7 +529,7 @@ final class EngineClient: @unchecked Sendable {
                 }
             } catch is Rejected {
                 self.deliveries.record(app: app, result: nil)
-                throw DaemonError.changed
+                throw LinkError.changed
             } catch {
                 self.deliveries.record(app: app, result: nil)
                 self.socket = nil
@@ -591,26 +591,7 @@ final class EngineClient: @unchecked Sendable {
 
     private func openLink() throws -> any EngineLink {
         if let socket { return socket }
-        let endpoint: DaemonEndpoint
-        do {
-            endpoint = try DaemonEndpoint(binary: binary, configuration: configuration)
-        } catch DaemonError.noEngine {
-            return try PrivateEngine(binary: binary, configuration: configuration)
-        }
-        do {
-            return try DaemonSocket(endpoint)
-        } catch let error as DaemonError where [.disconnected, .atCapacity, .draining, .differentBuild].contains(error) {
-            // Discovery and the picker handshake use separate connections. Give
-            // the bundled helper one chance to resolve the race, including build skew.
-            Thread.sleep(forTimeInterval: 0.01)
-            do {
-                let replacement = try DaemonEndpoint(binary: binary, configuration: configuration)
-                return try DaemonSocket(replacement)
-            } catch DaemonError.noEngine {
-                // Discovery had succeeded. A failed probe cannot authorize a private engine.
-                throw error
-            }
-        }
+        return try EngineProcess(binary: binary, configuration: configuration, arguments: ["__picker_daemon"])
     }
 
     private func attach(_ connected: any EngineLink, restoring: Bool) throws -> any EngineLink {
@@ -678,9 +659,9 @@ final class EngineClient: @unchecked Sendable {
     private static func reply<T: Decodable>(_ resultType: T.Type, id: UInt64, from frame: Data,
                                              decoder: JSONDecoder) throws -> T {
         let reply = try decoder.decode(Reply<T>.self, from: frame)
-        guard reply.jsonrpc == "2.0", reply.id == id else { throw DaemonError.invalidFrame }
+        guard reply.jsonrpc == "2.0", reply.id == id else { throw LinkError.invalidFrame }
         if let error = reply.error { throw error }
-        guard let result = reply.result else { throw DaemonError.invalidFrame }
+        guard let result = reply.result else { throw LinkError.invalidFrame }
         return result
     }
 }

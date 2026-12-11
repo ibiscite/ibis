@@ -65,13 +65,13 @@ final class ReferenceSpotlight {
                 return
             }
             page = try await self.page(using: actions, offset: next, revision: revision)
-            guard page.revision == revision else { throw DaemonError.changed }
+            guard page.revision == revision else { throw LinkError.changed }
         }
     }
 
     private func page(using actions: MacSystemActions, offset: UInt64, revision: Fingerprint?) async throws -> SpotlightPage {
         guard case let .spotlightPage(page) = try await actions.call(.spotlightPage(offset: offset, revision: revision)) else {
-            throw DaemonError.invalidFrame
+            throw LinkError.invalidFrame
         }
         return page
     }
