@@ -83,13 +83,14 @@ function Top-Heading($doc) {
 }
 
 # The bibliography's heading above its empty paragraph at $range, after a blank line when text
-# comes before it, unless the person wrote a heading just above. Returns the range the heading
+# comes before it, unless the person wrote one with its name just above. Returns the range the heading
 # took, or $null, and leaves $range at the bibliography's paragraph.
 function Add-Heading($doc, [ref]$range, $heading) {
   $paragraph = $range.Value.Paragraphs.Item(1)
   if ($paragraph.OutlineLevel -lt 10) { return $null } # wdOutlineLevelBodyText
   $before = $paragraph.Previous(1)
-  if ($null -ne $before -and $before.OutlineLevel -lt 10) { return $null }
+  # Only a heading with the bibliography's own name counts; a last section's heading does not.
+  if ($null -ne $before -and $before.OutlineLevel -lt 10 -and [string]$before.Range.Text.Trim() -ieq $heading) { return $null }
   $level = Top-Heading $doc
   $start = $range.Value.Start
   $blank = $null -ne $before -and [string]$before.Range.Text.Trim()
@@ -109,6 +110,9 @@ function Add-Placeholder($doc, $request) {
   if ($range.StoryType -ne 1) { throw 'Place the selection in the main text.' }
   $range.Collapse(0) # wdCollapseEnd
   $titled = $null
+  # One Undo takes away the heading and the field together.
+  $undo = $null
+  try { $undo = $doc.Application.UndoRecord; $undo.StartCustomRecord('Ibis') } catch { $undo = $null }
   try {
     if ($request.footnote) {
       $note = $doc.Footnotes.Add($range)
@@ -157,6 +161,8 @@ function Add-Placeholder($doc, $request) {
     if ($note) { $note.Delete() } elseif ($field) { $field.Delete() }
     if ($titled) { $null = $titled.Delete() }
     throw
+  } finally {
+    if ($undo -and $undo.IsRecordingCustomRecord) { $undo.EndCustomRecord() }
   }
 }
 

@@ -277,7 +277,7 @@ end run
 
 -- The bibliography's hanging indent formats its whole paragraph, so it gets a paragraph
 -- of its own after the one holding the caret, under the heading the style names its list
--- by, as in the pane. A heading the person wrote just above stays the only one.
+-- by, as in the pane. A heading with that name just above stays the only one.
 on titleBibliography(d, heading)
   tell application "Microsoft Word"
     set here to paragraph 1 of text object of selection
@@ -290,7 +290,12 @@ on titleBibliography(d, heading)
     set p to selection start of selection
     if p > 0 then
       set prior to paragraph 1 of (create range d start (p - 1) end (p - 1))
-      if outline level of prior is not outline level body text then return
+      if outline level of prior is not outline level body text then
+        -- Only a heading with the list's own name counts; a last section's heading does not.
+        set priorText to content of text object of prior
+        if (length of priorText) > 1 and (priorText ends with return or priorText ends with linefeed) then set priorText to text 1 thru -2 of priorText
+        if priorText = heading then return
+      end if
       if (content of text object of prior) is not in {return, linefeed, ""} then type paragraph selection
     end if
     set titleStart to selection start of selection

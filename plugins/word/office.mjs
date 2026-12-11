@@ -336,17 +336,28 @@ export async function placeholder(context, code, footnote, heading = null) {
   if (!footnote && code.includes("ZOTERO_BIBL")) {
     // The bibliography's hanging indent formats its whole paragraph, so it
     // gets a paragraph of its own after the one holding the cursor.
+    // Read everything first: Word makes one undo step per sync that changes
+    // the document, so the heading and the field go in together.
     let paragraph = selection.paragraphs.getFirst();
     paragraph.load("text,styleBuiltIn");
+    const before = paragraph.getPreviousOrNullObject();
+    before.load("isNullObject,text,styleBuiltIn");
+    const paragraphs = context.document.body.paragraphs;
+    if (heading) paragraphs.load("items/styleBuiltIn");
     await context.sync();
     const own = !paragraph.text.trim();
-    // A heading the person wrote just above the cursor stays the only one.
-    const headed = /^Heading[1-9]$/.test(paragraph.styleBuiltIn) || (own && await headingBefore(context, paragraph));
+    // A bibliography heading the person wrote at or just above the cursor
+    // stays the only one; any other heading, such as a last section's, does not count.
+    const titles = (one) => /^Heading[1-9]$/.test(one.styleBuiltIn) &&
+      one.text.trim().toLocaleLowerCase() === String(heading ?? "").trim().toLocaleLowerCase();
+    const headed = titles(paragraph) || (own && !before.isNullObject && titles(before));
+    // Text before the list's own paragraph gets a blank line above the heading.
+    const textBefore = !own || (!before.isNullObject && Boolean(before.text.trim()));
     if (!own) {
       paragraph = paragraph.insertParagraph("", "After");
       selection = paragraph.getRange("Start");
     }
-    if (heading && !headed) titled = await titleBibliography(context, paragraph, heading);
+    if (heading && !headed) titled = titleBibliography(paragraphs.items, paragraph, heading, textBefore);
   }
   let space = null;
   if (!footnote && !code.includes("ZOTERO_BIBL")) {
@@ -365,30 +376,18 @@ export async function placeholder(context, code, footnote, heading = null) {
   return { id: found[at].id, made: { field, note, space, code, titled } };
 }
 
-async function headingBefore(context, paragraph) {
-  const before = paragraph.getPreviousOrNullObject();
-  before.load("isNullObject,styleBuiltIn");
-  await context.sync();
-  return !before.isNullObject && /^Heading[1-9]$/.test(before.styleBuiltIn);
-}
-
 /**
  * Put the bibliography's heading above its paragraph, at the level of the
  * document's own top sections, after a blank line when text comes before it.
- * Returns the paragraphs made, for `remove`.
+ * Returns the paragraphs made, for `remove`. Changes only: the caller syncs.
  */
-async function titleBibliography(context, paragraph, heading) {
-  const paragraphs = context.document.body.paragraphs;
-  paragraphs.load("items/styleBuiltIn");
-  const before = paragraph.getPreviousOrNullObject();
-  before.load("isNullObject,text");
-  await context.sync();
-  const levels = paragraphs.items.map(({ styleBuiltIn }) => /^Heading([1-9])$/.exec(styleBuiltIn)?.[1]).filter(Boolean).map(Number);
+function titleBibliography(existing, paragraph, heading, textBefore) {
+  const levels = existing.map(({ styleBuiltIn }) => /^Heading([1-9])$/.exec(styleBuiltIn)?.[1]).filter(Boolean).map(Number);
   const level = levels.length ? Math.min(...levels) : 1;
   const title = paragraph.insertParagraph(heading, "Before");
   title.styleBuiltIn = `Heading${level}`;
   const made = [title];
-  if (!before.isNullObject && before.text.trim()) {
+  if (textBefore) {
     const blank = title.insertParagraph("", "Before");
     blank.styleBuiltIn = "Normal";
     made.unshift(blank);

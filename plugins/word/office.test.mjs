@@ -252,7 +252,7 @@ class Word {
             return { expandTo: () => upTo(this.main, this.caret) };
           },
           // Text comes before the caret's empty paragraph, so a new bibliography gets a blank line and a heading.
-          getPreviousOrNullObject: () => ({ load() {}, isNullObject: false, text: "Body text.", styleBuiltIn: "Normal" }),
+          getPreviousOrNullObject: () => ({ load() {}, isNullObject: false, text: "Body text.", styleBuiltIn: "Normal", ...word.before }),
           insertParagraph: (text, where) => this.title(text, where) }) },
           getRange: (where) => ({ where }),
           // A space typed at the caret, which the new field then follows.
@@ -504,6 +504,19 @@ test("citations, a locator edit and a bibliography in Zotero's fields", async ()
   assert.equal(word.texts()[0], "(Vale, 2024, p. 41)");
   assert.equal(JSON.parse(word.main[0].code.slice(" ADDIN ZOTERO_ITEM CSL_CITATION ".length)).citationID, id);
   assert.deepEqual(await run("refresh", {}, document(word.context), ibis), { written: 0, changed: [], kept: [] });
+});
+
+test("a bibliography under a last section's heading gets its own, and one under its own heading does not", async () => {
+  const conclusion = new Word();
+  conclusion.before = { text: "Conclusion", styleBuiltIn: "Heading1" };
+  await apa(conclusion, "insert", { key: "vale2024" });
+  await apa(conclusion, "bibliography", {});
+  assert.ok(conclusion.titles.some(({ text, styleBuiltIn }) => text === "References" && styleBuiltIn === "Heading1"));
+  const titled = new Word();
+  titled.before = { text: "References", styleBuiltIn: "Heading1" };
+  await apa(titled, "insert", { key: "vale2024" });
+  await apa(titled, "bibliography", {});
+  assert.deepEqual(titled.titles ?? [], []);
 });
 
 test("an in-text citation typed against a word gets a space, and none after a space or bracket", async () => {
