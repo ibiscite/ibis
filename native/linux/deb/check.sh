@@ -35,6 +35,10 @@ mapfile -t entries < <(dpkg-query --admindir="$database" -L "$package" |
 test "${#entries[@]}" -eq 1
 desktop="${entries[0]}"
 desktop-file-validate "$installed$desktop"
+id=$(basename "$desktop" .desktop)
+provider="$installed/usr/share/gnome-shell/search-providers/$id.search-provider.ini"
+grep -qx "BusName=$id" "$provider"
+grep -qx "ObjectPath=/${id//.//}/search" "$provider"
 
 # Run the installed command with an invented library in a disposable profile.
 engine="$installed/usr/lib/$package/ibis"
