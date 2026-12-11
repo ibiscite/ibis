@@ -11,6 +11,10 @@ that looks wrong. Note the build (version and commit) at the top.
 A step passes only when the result is visible in the target app (the text
 landed, the field updated, the file changed), not when Ibis says it did.
 
+Don't run the developer test suites (such as `scripts/native-macos.sh test`)
+while the installed app is open. They share the picker, and cites fall back to
+"Copied".
+
 ## 1. Install and first run
 
 1. Download the Nightly from the release page. Install it the way the page
