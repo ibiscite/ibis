@@ -37,7 +37,7 @@ _Updated 2026-12-11._
 - [ ] Move remaining app-side logic into the engine so every feature behaves the same on all three systems. Only OS-only features (Spotlight, Shortcuts) stay per app.
   - First slice: Return in one turn. Today each app runs Enter, reads `deliver`, then sends `picker/deliver` (GTK `next()` Submit branch, Mac PickerStore, WinUI). Let `picker/act` Enter carry the delivery id and intent and answer with the grant when it delivers, as a held turn, so the two-step dance and its retries leave every app.
   - Then: inputs the app queues (search, move, highlight) coalesce in the engine session, not in three app queues.
-- [ ] Push picker changes to apps instead of polling (the Zotero highlight is polled every 100 ms on Mac and Windows).
+- [ ] Push picker changes to apps instead of polling (the Zotero highlight is polled every 100 ms on Mac and Windows, and only while a suggestion read is pending, at most 3 s). A blocking wait call would hold the single-turn queue and delay typing, so this waits for unsolicited frames in the state machine above.
 - [ ] One relay process per app instead of one per connection (the Mac runs five; each idle relay costs about 3 MB private memory).
 - [ ] Relay hardening (review of the one-way-in change): its own timeout for forward, grant and acknowledgement; the app doing the native write holds the delivery fence through its last effect (a held Word insert today ends after it); an editor request stays on the daemon that issued its id when the picker runs on a private engine.
 - [ ] One write result for project and Zotero writes, like the picker's delivery receipt.
