@@ -237,8 +237,11 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                 }
             }
             return @{ open = $true; format = $format.Current.Name; highlight = $highlight; preview = $preview
+                      query = $value.Current.Value; searchFocused = $filter.Current.HasKeyboardFocus
+                      choiceStatus = $(if ($choice) { $choice.Current.ItemStatus })
                       pageFocused = [bool]($page -and $page.Current.HasKeyboardFocus); scrollPercent = $scrollPercent
-                      empty = [bool](Find-PopupId 'FormatNoMatches') }
+                      empty = [bool](Find-PopupId 'FormatNoMatches')
+                      searchError = [bool](Find-PopupId 'FormatSearchError') }
         }
 
         if ($Action) {
