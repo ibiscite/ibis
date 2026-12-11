@@ -20,7 +20,7 @@ first three sections on every system. Build new parts the
 | Windows app | 63% | Settings and the Ibis window match the Mac; Tidy and Check Library tried on a device; updates |
 | Linux app (GNOME) | 70% | Settings and Ibis window match the Mac; paste on Wayland checked; package on 24.04 and 26.04; updates |
 | Word add-in | 70% | Mac: the Ibis buttons gone on a fresh Word start (see Pending); Windows passes in real Word |
-| Collaboration (missing citation, pasted refs, shared .bib, Word handoff) | 40% | Missing citation lands (#2924); the other three not started |
+| Collaboration (missing citation, pasted refs, shared .bib, Word handoff) | 75% | Missing citation with fix buttons (#2924, #2951); a pasted reference becomes its one work; Word handoff Keep/Restore and foreign-field flag (#2940); shared .bib cleanup is `bib check`/`fix`. Device checks left |
 | Settings | 94% | Mac and Windows look checks of the new choices; Repair and Remove Ibis checked on each device |
 | Install, update, uninstall | 72% | Windows and Linux updates tried on a device after the first Nightly that publishes their feeds (Windows updates in place since #2950); Remove Ibis tried on each device |
 | End-to-end user test | 20% | Mac sections 1 to 3 passed; Windows and Ubuntu from scratch; Remove Ibis at the end with the maintainer |
@@ -122,6 +122,6 @@ The Mac app is the general reference, not the final word. Windows and Linux are 
 - More suggestion-row kinds: an identifier on the clipboard, the page of the PDF in front, the paper open in the browser.
 - System search everywhere: a D-Bus activation file so GNOME search works before Ibis starts, per-result icons; macOS Spotlight actions and App Intents; a Windows Command Palette extension; KRunner and Hyprland (Walker, layer-shell) once Linux grows past GNOME.
 - A browse view inspired by Zotero 8's library list, only if it stays smaller than opening Zotero.
-- Writing apps: a Cite as You Write guide for editors, LyX through its lyxpipe, front-app detection on Linux.
+- Writing apps: check the editor recipes in docs/compatibility.md and LyX's server pipe by hand (Mac, Windows named pipe, Flathub LyX); Linux app IDs are from Flathub and common packages, unchecked on a real desktop.
 - Online trial-ID lookup (ClinicalTrials.gov), Wikipedia `archive-url` and `access-date`.
 - GTK 4.16 and later read CSS variables, so the scaled CSS in `native/linux/src/icons.rs` can shrink.

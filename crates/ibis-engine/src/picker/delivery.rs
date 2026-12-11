@@ -179,6 +179,20 @@ pub(super) fn label_word_field(plan: &mut DeliveryPlan, language: Language) {
     plan.short_title = title;
 }
 
+/// Each item's citation key, in citation order; `None` when one has none.
+fn citation_keys(engine: &Engine, items: &[ItemRef]) -> Option<Vec<String>> {
+    let snapshot = engine.snapshot().ok()?;
+    items
+        .iter()
+        .map(|item| match &snapshot.get(item)?.object {
+            ibis_core::contract::LibraryObject::Record(record) => {
+                record.citation_key().ok().flatten().map(str::to_owned)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 pub(super) fn can_write_word(app: &AppId, bound_word_document: bool) -> bool {
     ibis_core::destination::takes_word_fields(app) && (app.system != System::Macos || bound_word_document)
 }
@@ -397,6 +411,25 @@ pub(super) fn deliver(
                 context.shares_references,
             )
         };
+        // LyX makes a real citation from its server pipe; when that is on,
+        // the keys go there and the text is only copied.
+        if plan.action == DeliveryAction::Paste
+            && bibliography.is_none()
+            && context
+                .destination
+                .is_some_and(|(app, _)| ibis_core::destination::is_lyx(app))
+            && let Some(keys) = citation_keys(engine, &items)
+            && crate::lyx::cite(&keys)
+        {
+            plan = self::plan(
+                context.language,
+                context.system,
+                context.target_label.map(str::to_owned),
+                Some(CopyReason::SentToApp),
+                true,
+                false,
+            );
+        }
         let give_back = plan.action == DeliveryAction::Paste
             && context.system == System::Macos
             && saved.is_some_and(|settings| settings.portable.give_back_clipboard());

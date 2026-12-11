@@ -2309,6 +2309,7 @@ picker-paste-refusal =
         [selection-not-shown] Ibis replaces only text it showed you.
         [citation-not-selected] Ibis replaces a citation only when it is selected.
         [prior-paste] { picker-delivery-prior-paste }
+        [sent-to-app] { picker-delivery-sent-to-app }
        *[paste-unavailable] Ibis couldn’t confirm where the text would go.
     }
 picker-delivery-copied =
@@ -2323,6 +2324,7 @@ picker-delivery-copied =
            *[no] Copied. The app runs as administrator. Press { $key } to paste.
         }
         [prior-paste] Copied. { picker-paste-refusal } { picker-delivery-check }
+        [sent-to-app] { picker-delivery-sent-to-app }
        *[refused] Copied. { picker-paste-refusal } Press { $key } to paste.
     }
 picker-delivery-paste-sent =
@@ -2333,6 +2335,11 @@ picker-delivery-paste-sent =
 picker-delivery-paste-sent-generic = Paste sent.
 picker-delivery-clipboard-changed = The clipboard changed. Copy the citation again.
 picker-delivery-prior-paste = A paste may already have been sent.
+picker-delivery-sent-to-app =
+    { $named ->
+        [yes] Cited in { $app }.
+       *[no] Cited in the app.
+    }
 picker-delivery-check =
     { $named ->
         [yes] Check { $app } and press { $key } there only if the citation is missing.

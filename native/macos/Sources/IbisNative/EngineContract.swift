@@ -826,6 +826,7 @@ enum CopyReason: String, Codable, Hashable, Sendable {
     case selectionNotShown = "selection-not-shown"
     case citationNotSelected = "citation-not-selected"
     case priorPaste = "prior-paste"
+    case sentToApp = "sent-to-app"
 }
 
 enum DeliveryAction: String, Codable, Hashable, Sendable {

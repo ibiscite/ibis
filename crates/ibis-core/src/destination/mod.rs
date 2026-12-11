@@ -174,6 +174,9 @@ pub enum CopyReason {
     CitationNotSelected,
     /// A durable claim could already have sent paste for this Return.
     PriorPaste,
+    /// The citation went into the app another way, such as LyX's server
+    /// pipe, which makes a real citation; it is on the clipboard too.
+    SentToApp,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -198,6 +201,14 @@ pub fn takes_word_fields(app: &AppId) -> bool {
     matches!(
         (app.system, app.normalized().as_str()),
         (System::Macos, "com.microsoft.word") | (System::Windows, "winword.exe")
+    )
+}
+
+/// LyX, which takes citations through its server pipe.
+pub fn is_lyx(app: &AppId) -> bool {
+    matches!(
+        (app.system, app.normalized().as_str()),
+        (System::Macos, "org.lyx.lyx") | (System::Windows, "lyx.exe") | (System::Linux, "lyx" | "org.lyx.lyx")
     )
 }
 

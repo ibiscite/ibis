@@ -1,4 +1,5 @@
-//! Resolve evidence in pasted citations without turning it into library records.
+//! Resolve evidence in pasted citations without turning it into library
+//! records, and find the one work a single pasted reference names.
 use super::{Cancellation, DispatchResult, Engine, health};
 use crate::online::{self, RetractionStatus, UpdateKind, WorkUpdate};
 use ibis_core::contract::settings::OnlineService;
@@ -6,7 +7,8 @@ use ibis_core::contract::system_actions::{
     CitationCorrection, CitationReview, CitationReviewRow, CitationReviewStatus,
 };
 use ibis_core::contract::{
-    CitationKeySource, EngineError, ErrorCode, ExitCode, Language, LocatorTerm, Record, TextKind, usable_citation_key,
+    CitationKeySource, EngineError, ErrorCode, ErrorReason, ExitCode, Language, LocatorTerm, Record, TextKind,
+    usable_citation_key,
 };
 use ibis_core::identifier::{Identifier, dois_in, public_doi, record_doi};
 use ibis_core::search::normalize;
@@ -382,28 +384,7 @@ impl Engine {
         let mut online = BTreeMap::new();
         for item in evidence {
             cancel.check()?;
-            let mut result = VerifiedCitation {
-                line: item.line,
-                citation: item
-                    .shown
-                    .chars()
-                    .filter(|ch| !ch.is_control() && !ibis_core::model::is_hidden(*ch))
-                    .take(200)
-                    .collect(),
-                status: VerificationStatus::NotFound,
-                key: None,
-                key_sources: vec![],
-                problems: vec![],
-                source: None,
-                doi: None,
-                retraction: None,
-                updates: Vec::new(),
-                retraction_checked: None,
-                checked: Vec::new(),
-                candidates: Vec::new(),
-                fix: Vec::new(),
-                online_identifier: None,
-            };
+            let mut result = VerifiedCitation::new(&item);
             let mut unknown_doi = false;
             let mut best = 0;
             let mut found: Option<(&Record, Metadata<'_>)> = None;
@@ -681,6 +662,31 @@ impl Engine {
 }
 
 impl VerifiedCitation {
+    fn new(item: &Evidence<'_>) -> Self {
+        Self {
+            line: item.line,
+            citation: item
+                .shown
+                .chars()
+                .filter(|ch| !ch.is_control() && !ibis_core::model::is_hidden(*ch))
+                .take(200)
+                .collect(),
+            status: VerificationStatus::NotFound,
+            key: None,
+            key_sources: vec![],
+            problems: vec![],
+            source: None,
+            doi: None,
+            retraction: None,
+            updates: Vec::new(),
+            retraction_checked: None,
+            checked: Vec::new(),
+            candidates: Vec::new(),
+            fix: Vec::new(),
+            online_identifier: None,
+        }
+    }
+
     fn note_updates(&mut self, status: RetractionStatus, updates: Vec<WorkUpdate>, checked: Option<u64>) {
         let about_this = |kinds: &[UpdateKind]| {
             updates
@@ -704,6 +710,78 @@ impl VerifiedCitation {
         self.updates = updates;
         self.retraction_checked = checked;
     }
+}
+
+/// The longest single reference looked up from pasted text.
+const MAX_REFERENCE: usize = 2048;
+
+/// One pasted reference, as copied from a reference list or a PDF: line
+/// breaks joined and a leading `[12]` or `12.` dropped.
+fn one_reference(text: &str) -> Option<String> {
+    if text.len() > MAX_REFERENCE {
+        return None;
+    }
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let rest = numbered(&line).map_or(line.as_str(), |(_, rest)| rest);
+    reference(rest).is_some().then(|| rest.to_owned())
+}
+
+/// Whether `text` reads as one bibliography entry: an author, a year, then
+/// a title.
+pub(crate) fn is_reference(text: &str) -> bool {
+    one_reference(text).is_some()
+}
+
+/// The work one pasted reference names, as a record to review before
+/// saving: the DOI it gives, when that DOI's work has its title and first
+/// author; otherwise the one work Crossref or OpenAlex holds with its
+/// title, first author and year. Several or none is not found, never a
+/// guess. `None` when the text is not a reference.
+pub(crate) fn pasted_reference(
+    engine: &Engine,
+    text: &str,
+    cancel: &Cancellation,
+) -> Option<Result<Value, EngineError>> {
+    let line = one_reference(text)?;
+    let item = reference(&line)?;
+    let not_found = || EngineError::because(ErrorCode::NotFound, ErrorReason::OnlineNotFound);
+    let disagrees = |problems: &[VerificationProblem]| {
+        problems.iter().any(|problem| {
+            matches!(
+                problem,
+                VerificationProblem::TitleMismatch | VerificationProblem::AuthorMismatch
+            )
+        })
+    };
+    Some((|| {
+        if let Some(doi) = &item.doi {
+            let record = online::lookup_record(engine, &Identifier::new("doi", doi.clone()), cancel)?;
+            let found = Metadata::read(|field| record.get(field), record["DOI"].as_str().and_then(public_doi));
+            // A DOI on someone else's work is a typo; saving that work would be wrong.
+            return if disagrees(&found.problems(&item)) {
+                Err(not_found())
+            } else {
+                Ok(record)
+            };
+        }
+        let title = item.title.ok_or_else(not_found)?;
+        let http = engine.online_http(cancel)?;
+        let mut result = VerifiedCitation::new(&item);
+        engine.search_title(&http, title, &item, &line, &mut result, cancel)?;
+        if result.problems.contains(&VerificationProblem::OnlineUnavailable) {
+            return Err(EngineError::because(
+                ErrorCode::SourceUnavailable,
+                ErrorReason::OnlineOffline,
+            ));
+        }
+        let found = result.doi.filter(|_| {
+            result.status == VerificationStatus::FoundOnline
+                && !disagrees(&result.problems)
+                && !result.problems.contains(&VerificationProblem::YearMismatch)
+        });
+        let doi = found.ok_or_else(not_found)?;
+        online::lookup_record(engine, &Identifier::new("doi", doi), cancel)
+    })())
 }
 
 fn parse_text<'a>(text: &'a str, citations: &mut Vec<Evidence<'a>>, cancel: &Cancellation) -> Result<(), EngineError> {

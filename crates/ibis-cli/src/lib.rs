@@ -971,7 +971,7 @@ pub fn command() -> Command {
                 ),
             Method::Lookup => subcommand.about(about_line(method))
                 .group(clap::ArgGroup::new("lookup-input").args(["identifier", "pdf"]).required(true))
-                .arg(Arg::new("identifier").value_name("REFERENCE").help("An identifier, software (pypi:NAME, cran:NAME, npm:NAME, github:OWNER/REPO, a Zenodo record or a CITATION.cff path), public URL, legal citation, pasted reference, title or search phrase"))
+                .arg(Arg::new("identifier").value_name("REFERENCE").help("An identifier, software (pypi:NAME, cran:NAME, npm:NAME, github:OWNER/REPO, a Zenodo record or a CITATION.cff path), public URL, legal citation, BibTeX, RIS or CSL JSON, a reference copied from a reference list, title or search phrase"))
                 .arg(Arg::new("pdf").long("pdf").value_name("FILE").value_parser(clap::value_parser!(PathBuf))
                     .help("Read the reference from this local PDF"))
                 .arg(Arg::new("style").long("style").value_name("STYLE").help("CSL style ID, default APA")),
