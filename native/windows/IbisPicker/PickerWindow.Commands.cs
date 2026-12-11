@@ -176,13 +176,15 @@ public sealed partial class PickerWindow
             PickerActionId.WordBibliography or PickerActionId.WordRefresh or PickerActionId.WordRestyle => !opening,
             PickerActionId.SortRelevance or PickerActionId.SortYear or PickerActionId.SortDateAdded => Search.IsEnabled && !opening,
             PickerActionId.OpenIbisWindow => !Practicing,
+            PickerActionId.KeyboardHelp => true,
+            PickerActionId.ReferenceList => Search.IsEnabled && !opening && !Practicing,
             PickerActionId.EnableOnlineLookup => !opening,
             // No runner on Windows yet (TODO.md, Windows app). Every command is named, so a new one
             // fails to build until Windows decides.
             PickerActionId.RespondToNotice or PickerActionId.QuickLookPdf or PickerActionId.RowMenu
                 or PickerActionId.Library or PickerActionId.ShareReferences or PickerActionId.VerifyCitations
                 or PickerActionId.OpenReference or PickerActionId.OpenAtPage or PickerActionId.RevealInZotero
-                or PickerActionId.KeyboardHelp or PickerActionId.LargerPicker or PickerActionId.ReferenceList
+                or PickerActionId.LargerPicker
                 or PickerActionId.AllowPaste or PickerActionId.AllowFileAccess or PickerActionId.CitationDetails
                 or PickerActionId.AddReference or PickerActionId.CitedSinceOpening
                 or PickerActionId.ResetPosition => false,
@@ -320,6 +322,13 @@ public sealed partial class PickerWindow
                 break;
             case PickerActionId.OpenIbisWindow:
                 OpenIbisWindow();
+                break;
+            case PickerActionId.ReferenceList:
+                SubmitAct(new PickerIntentReferenceList());
+                break;
+            case PickerActionId.KeyboardHelp:
+                // Every key, where each can also be changed, as Help's Keyboard Shortcuts.
+                ShowSettingsPage(SettingsPageId.Shortcuts);
                 break;
             case PickerActionId.DismissNotice:
                 if (notice is { } dismissed)
