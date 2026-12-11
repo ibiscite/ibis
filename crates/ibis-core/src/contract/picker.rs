@@ -1140,6 +1140,13 @@ pub enum PickerIntent {
     ScreenText {
         lines: Vec<String>,
     },
+    /// The titles of the rows selected in Zotero's items list, as the
+    /// shell's accessibility reads them, for when Better BibTeX cannot name
+    /// the selection. A title names a reference only when exactly one
+    /// reference Ibis reads from Zotero has it.
+    ZoteroRows {
+        titles: Vec<String>,
+    },
     Highlight {
         item: ItemRef,
     },

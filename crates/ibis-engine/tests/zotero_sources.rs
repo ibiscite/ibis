@@ -650,7 +650,25 @@ mod picker {
                 state
             };
 
-            // Without Better BibTeX, nothing is suggested.
+            // Without Better BibTeX, nothing is suggested until the shell
+            // reads the selected rows' titles; an unknown title names nothing.
+            assert!(open_zotero(picker).suggestion.is_none());
+            let mut state = picker.act(PickerIntent::ZoteroRows {
+                titles: vec!["  invented   ATLAS. ".into(), "Not in the library".into()],
+            });
+            let started = Instant::now();
+            while state.suggestion_pending {
+                assert!(started.elapsed() < Duration::from_secs(3));
+                std::thread::sleep(Duration::from_millis(5));
+                state = picker.act(PickerIntent::Presentation {
+                    presentation: PickerPresentation::default(),
+                });
+            }
+            let card = state.suggestion.unwrap();
+            assert_eq!(card.kind, PickerSuggestionKind::ZoteroSelection);
+            assert_eq!(card.title, "Invented atlas");
+            assert_eq!(card.item.key, "SYNTH234");
+            picker.act(PickerIntent::Dismiss);
             assert!(open_zotero(picker).suggestion.is_none());
             picker.act(PickerIntent::Dismiss);
 

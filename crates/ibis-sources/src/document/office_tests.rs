@@ -46,7 +46,9 @@ fn edits(citations: Vec<Edit>, at: Option<usize>, entries: Vec<DocumentEntry>) -
             at,
             entries,
             hanging_indent: true,
+            table: None,
         },
+        marks: vec![],
     }
 }
 
@@ -591,5 +593,64 @@ fn online_links_read_visible_dois_and_hyperlink_targets_locally() {
     assert_eq!(
         online.links.urls.into_iter().collect::<Vec<_>>(),
         ["https://example.invalid/linked"]
+    );
+}
+
+#[test]
+fn word_table_of_authorities_fields_follow_each_cited_authority() {
+    // An invented brief: the case name is italic and split across runs.
+    let original = docx(concat!(
+        r#"<w:p><w:r><w:t>[table of authorities]</w:t></w:r></w:p>"#,
+        r#"<w:p><w:r><w:t xml:space="preserve">See </w:t></w:r><w:r><w:rPr><w:i/></w:rPr><w:t>Vale v. Fen</w:t></w:r>"#,
+        r#"<w:r><w:t xml:space="preserve">, 12 F.3d 340 (2d Cir. 1994). Id. at 341.</w:t></w:r></w:p>"#,
+    ));
+    let text = text(&original).unwrap();
+    assert!(!text.marked);
+    let cited = &text.paragraphs[1];
+    assert_eq!(cited.text, "See Vale v. Fen, 12 F.3d 340 (2d Cir. 1994). Id. at 341.");
+    let full = "Vale v. Fen, 12 F.3d 340 (2d Cir. 1994)";
+    let mark = |at, first| AuthorityMark {
+        paragraph: cited.index,
+        at,
+        text: full.into(),
+        category: 1,
+        first,
+    };
+    let written = mark_authorities(&original, &[mark(44, true), mark(48, false)], &[1]).unwrap();
+    // The visible words do not change; the fields are hidden.
+    let reread = super::text(&written).unwrap();
+    assert!(reread.marked);
+    assert_eq!(reread.paragraphs[1].text, cited.text);
+    let xml = part(&written, "word/document.xml");
+    assert!(
+        xml.contains(r#"<w:instrText xml:space="preserve"> TA \l "Vale v. Fen, 12 F.3d 340 (2d Cir. 1994)" \s "Vale v. Fen, 12 F.3d 340 (2d Cir. 1994)" \c 1 </w:instrText>"#),
+        "{xml}"
+    );
+    assert!(
+        xml.contains(r#"> TA \s "Vale v. Fen, 12 F.3d 340 (2d Cir. 1994)" <"#),
+        "{xml}"
+    );
+    assert!(xml.contains(r#"> TOA \h \c "1" \p <"#), "{xml}");
+    assert!(!xml.contains("[table of authorities]"), "{xml}");
+    // The first mark sits after "(2d Cir. 1994)", the second after "Id.".
+    assert!(xml.find("1994)") < xml.find(r#"\c 1"#), "{xml}");
+    assert!(xml.find(r#"\c 1"#) < xml.find(" at 341."), "{xml}");
+    // A brief already marked is not marked twice; nor is an OpenDocument one.
+    assert_eq!(
+        mark_authorities(&written, &[mark(44, true)], &[]),
+        Err(Refusal::Mismatch)
+    );
+    assert_eq!(
+        mark_authorities(&odt("<text:p>Vale v. Fen</text:p>"), &[mark(4, true)], &[]),
+        Err(Refusal::Unsupported)
+    );
+    // A mark beyond its paragraph or out of order is refused.
+    assert_eq!(
+        mark_authorities(&original, &[mark(400, true)], &[]),
+        Err(Refusal::Mismatch)
+    );
+    assert_eq!(
+        mark_authorities(&original, &[mark(48, true), mark(44, false)], &[]),
+        Err(Refusal::Mismatch)
     );
 }

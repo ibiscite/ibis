@@ -4,7 +4,10 @@
 //! citation markers in the body's paragraphs are read here too, so nothing
 //! but places, keys and short excerpts leaves the child.
 
-use super::{DocumentEntry, Kind, OfficeCited, OfficeIssue, OfficePlace, OfficeProblem, OfficeScan, Part, Refusal};
+use super::{
+    AuthorityMark, BodyParagraph, DocumentEntry, Kind, OfficeCited, OfficeIssue, OfficePlace, OfficeProblem,
+    OfficeScan, OfficeText, Part, Refusal,
+};
 use ibis_core::contract::DisplayRun;
 use ibis_core::syntax::marker::{self, Found};
 
@@ -39,20 +42,34 @@ struct Edit {
     runs: Vec<DisplayRun>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Bibliography {
     /// The body paragraph that reads `[bibliography]`, replaced by the
     /// entries; without one, they follow the body's last paragraph.
     at: Option<usize>,
     entries: Vec<DocumentEntry>,
     hanging_indent: bool,
+    /// Word only: paragraphs, as written, that replace the body paragraph
+    /// reading `[table of authorities]` at `at`, in place of entries.
+    table: Option<String>,
 }
 
+/// Runs, as written, placed after byte `at` of a body paragraph's text,
+/// which must not be its start: Word's table of authorities marks.
 #[derive(Debug, Clone, PartialEq, Eq)]
+struct Mark {
+    paragraph: usize,
+    at: usize,
+    xml: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Edits {
     /// In document order, none overlapping.
     citations: Vec<Edit>,
     bibliography: Bibliography,
+    /// In document order; only with no citations, in Word documents.
+    marks: Vec<Mark>,
 }
 
 /// Every paragraph of the document, the body's first and in order.
@@ -214,9 +231,100 @@ pub(super) fn write(
             at: read.bibliography,
             entries: entries.to_vec(),
             hanging_indent,
+            table: None,
         },
+        marks: Vec::new(),
     };
     apply(bytes, read.scan.kind, &read.paragraphs, &edits)
+}
+
+/// The body's paragraphs as plain text, for readers of a document's own
+/// words, and whether Word table of authorities fields are already there.
+pub(super) fn text(bytes: &[u8]) -> Result<OfficeText, Refusal> {
+    let mut archive = archive::Archive::open(bytes)?;
+    let (kind, paragraphs) = paragraphs(&mut archive)?;
+    let marked = match kind {
+        Kind::Docx => docx::has_authority_fields(&archive.text(docx::BODY)?.ok_or(Refusal::Unsupported)?),
+        Kind::Odt => false,
+    };
+    Ok(OfficeText {
+        kind,
+        paragraphs: paragraphs
+            .into_iter()
+            .enumerate()
+            .filter(|(_, paragraph)| paragraph.part == Part::Body)
+            .map(|(index, paragraph)| BodyParagraph {
+                index,
+                text: paragraph.text,
+            })
+            .collect(),
+        marked,
+    })
+}
+
+/// Word's own names for its table of authorities categories, by number.
+const CATEGORIES: [&str; 7] = [
+    "Cases",
+    "Statutes",
+    "Other Authorities",
+    "Rules",
+    "Treatises",
+    "Regulations",
+    "Constitutional Provisions",
+];
+
+/// A Word brief with a table of authorities entry field (`TA`) after each
+/// authority it cites, as Word's Mark Citation writes them, and, where a
+/// body paragraph reads `[table of authorities]`, a table field (`TOA`)
+/// for each of `table`'s categories in its place. Word fills in the pages
+/// when the fields update. A brief that already has such fields is refused.
+pub(super) fn mark_authorities(bytes: &[u8], marks: &[AuthorityMark], table: &[u8]) -> Result<Vec<u8>, Refusal> {
+    let mut archive = archive::Archive::open(bytes)?;
+    let (kind, paragraphs) = paragraphs(&mut archive)?;
+    if kind != Kind::Docx {
+        return Err(Refusal::Unsupported);
+    }
+    if docx::has_authority_fields(&archive.text(docx::BODY)?.ok_or(Refusal::Unsupported)?) || marks.is_empty() {
+        return Err(Refusal::Mismatch);
+    }
+    let mut seen = [false; 7];
+    for &category in marks.iter().map(|mark| &mark.category).chain(table) {
+        if !(1..=7).contains(&category) {
+            return Err(Refusal::Mismatch);
+        }
+    }
+    let mut tables = String::new();
+    for &category in table {
+        let seen = &mut seen[usize::from(category - 1)];
+        if *seen {
+            return Err(Refusal::Mismatch);
+        }
+        *seen = true;
+        tables.push_str(&docx::table_of_authorities(
+            category,
+            CATEGORIES[usize::from(category - 1)],
+        ));
+    }
+    let placeholder = paragraphs
+        .iter()
+        .position(|paragraph| paragraph.part == Part::Body && paragraph.text.trim() == "[table of authorities]");
+    let edits = Edits {
+        citations: Vec::new(),
+        bibliography: Bibliography {
+            at: placeholder.filter(|_| !table.is_empty()),
+            table: (placeholder.is_some() && !table.is_empty()).then_some(tables),
+            ..Bibliography::default()
+        },
+        marks: marks
+            .iter()
+            .map(|mark| Mark {
+                paragraph: mark.paragraph,
+                at: mark.at,
+                xml: docx::authority_entry(&mark.text, mark.first.then_some(mark.category)),
+            })
+            .collect(),
+    };
+    apply(bytes, kind, &paragraphs, &edits)
 }
 
 /// `bytes` with `edits` applied, each checked against `paragraphs`, which

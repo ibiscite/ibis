@@ -97,6 +97,8 @@ pub struct PickerSession {
     highlight: Option<ItemRef>,
     suggestion_read: Option<SuggestionRead>,
     suggestion_card: Option<SuggestionCard>,
+    /// The format a suggestion over Zotero cites in, once one may be offered.
+    suggestion_format: Option<Option<String>>,
     local_pdfs: Option<row_menu::LocalPdfs>,
     /// The row the person highlighted, until a search moves the highlight.
     chosen: Option<ItemRef>,
@@ -536,17 +538,42 @@ impl PickerSession {
     }
 
     pub(super) fn read_suggestion(&mut self, engine: &Engine, format: Option<String>) -> bool {
-        if self.query.is_empty() {
+        self.suggestion_format = Some(format);
+        self.start_suggestion(engine, Vec::new())
+    }
+
+    fn start_suggestion(&mut self, engine: &Engine, titles: Vec<String>) -> bool {
+        if self.query.is_empty()
+            && let Some(format) = self.suggestion_format.clone()
+        {
             let selection = !self.word_pane();
             self.suggestion_read =
-                SuggestionRead::start(engine, format, self.language, self.choices.details, selection);
+                SuggestionRead::start(engine, format, self.language, self.choices.details, selection, titles);
         }
         self.suggestion_read.is_some()
+    }
+
+    /// Read the suggestion again with the titles of the rows selected in
+    /// Zotero's window, unless a suggestion already shows.
+    pub(super) fn zotero_selected_rows(&mut self, engine: &Engine, titles: Vec<String>) {
+        const MOST: usize = 25;
+        const LONGEST: usize = 2000;
+        let titles: Vec<String> = titles
+            .into_iter()
+            .map(|title| title.trim().to_owned())
+            .filter(|title| !title.is_empty() && title.len() <= LONGEST)
+            .take(MOST)
+            .collect();
+        if titles.is_empty() || self.suggestion_card.is_some() || self.word_pane() {
+            return;
+        }
+        self.start_suggestion(engine, titles);
     }
 
     pub(super) fn clear_suggestion(&mut self) {
         self.suggestion_read = None;
         self.suggestion_card = None;
+        self.suggestion_format = None;
     }
 
     /// Whether the next reply leaves a changed citation unformatted.
@@ -731,6 +758,7 @@ impl PickerSession {
                     return self.act(engine, typed);
                 }
             }
+            ZoteroRows { titles } => self.zotero_selected_rows(engine, titles),
             Type { query } => {
                 if !accepts_query(&query) {
                     return Err(ErrorCode::BadInput.into());

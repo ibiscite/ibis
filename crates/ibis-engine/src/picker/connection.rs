@@ -1770,6 +1770,10 @@ impl<'a> Connection<'a> {
         }
         let intent = match intent {
             PickerIntent::ScreenText { lines } => self.session.screen_text(&lines)?,
+            PickerIntent::ZoteroRows { titles } => {
+                self.session.zotero_selected_rows(&self.engine, titles);
+                None
+            }
             intent => Some(intent),
         };
         // Typing replaces the rows, so it takes up what a check found;

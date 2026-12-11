@@ -2794,6 +2794,7 @@ public sealed partial record PickerHistoryDocument(
 [JsonDerivedType(typeof(PickerIntentRemoveFilter), "remove-filter")]
 [JsonDerivedType(typeof(PickerIntentSort), "sort")]
 [JsonDerivedType(typeof(PickerIntentScreenText), "screen-text")]
+[JsonDerivedType(typeof(PickerIntentZoteroRows), "zotero-rows")]
 [JsonDerivedType(typeof(PickerIntentHighlight), "highlight")]
 [JsonDerivedType(typeof(PickerIntentMove), "move")]
 [JsonDerivedType(typeof(PickerIntentPreview), "preview")]
@@ -2840,6 +2841,8 @@ public sealed partial record PickerIntentSort(
     [property: JsonPropertyName("sort"), JsonRequired] PickerSort Sort) : PickerIntent;
 public sealed partial record PickerIntentScreenText(
     [property: JsonPropertyName("lines"), JsonRequired] string[] Lines) : PickerIntent;
+public sealed partial record PickerIntentZoteroRows(
+    [property: JsonPropertyName("titles"), JsonRequired] string[] Titles) : PickerIntent;
 public sealed partial record PickerIntentHighlight(
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : PickerIntent;
 public sealed partial record PickerIntentMove(

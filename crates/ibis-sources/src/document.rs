@@ -155,6 +155,39 @@ pub struct OfficeScan {
     pub placed: bool,
 }
 
+/// One body paragraph of an office document, as plain text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BodyParagraph {
+    /// Its number among all the document's paragraphs, for [`AuthorityMark`].
+    pub index: usize,
+    pub text: String,
+}
+
+/// An office document's body as plain text, in order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OfficeText {
+    pub kind: Kind,
+    pub paragraphs: Vec<BodyParagraph>,
+    /// Word table of authorities fields are already in the body.
+    pub marked: bool,
+}
+
+/// Where a Word table of authorities entry field goes: after byte `at` of
+/// paragraph `paragraph` (a [`BodyParagraph::index`]), for the authority
+/// whose full citation is `text`, in Word category `category` (1 to 7).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AuthorityMark {
+    pub paragraph: usize,
+    pub at: usize,
+    pub text: String,
+    pub category: u8,
+    /// The authority's first mark, which carries its category.
+    pub first: bool,
+}
+
 /// The bytes of the document at `path`, at most `max` of them.
 pub fn read(path: &Path, max: u64, cancelled: Arc<dyn Fn() -> bool + Send + Sync>) -> Result<Vec<u8>, Refusal> {
     let read = with_local_file(path, cancelled, READ_BUDGET, move |file| {
@@ -205,6 +238,13 @@ pub enum Command {
         entries: Vec<DocumentEntry>,
         hanging_indent: bool,
     },
+    /// Read an office document's body as plain text.
+    OfficeText,
+    /// Write a Word brief again with table of authorities fields.
+    MarkAuthorities {
+        marks: Vec<AuthorityMark>,
+        table: Vec<u8>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -212,6 +252,7 @@ pub enum Command {
 pub enum Answer {
     Scanned(Manuscript),
     Office(OfficeScan),
+    Text(OfficeText),
     /// The new document's length; its bytes follow the answer's line.
     Written(u64),
     Refused(Refusal),
@@ -376,6 +417,36 @@ impl DocumentReader {
         }
     }
 
+    /// An office document's body paragraphs as plain text.
+    pub fn office_text(&self, document: &[u8], cancelled: &dyn Fn() -> bool) -> Result<OfficeText, Refusal> {
+        match self.ask(&Command::OfficeText, document, cancelled)? {
+            (Answer::Text(text), rest) if rest.is_empty() => {
+                let size: usize = text.paragraphs.iter().map(|paragraph| paragraph.text.len()).sum();
+                let ordered = text.paragraphs.windows(2).all(|pair| pair[0].index < pair[1].index);
+                if size > MAX_TEXT_BYTES || !ordered {
+                    return Err(Refusal::Damaged);
+                }
+                Ok(text)
+            }
+            _ => Err(Refusal::Damaged),
+        }
+    }
+
+    /// The Word brief again with a table of authorities entry field at each
+    /// mark and, where the brief asks for it, the table of `table`'s categories.
+    pub fn mark_authorities(
+        &self,
+        document: &[u8],
+        marks: Vec<AuthorityMark>,
+        table: Vec<u8>,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Vec<u8>, Refusal> {
+        match self.ask(&Command::MarkAuthorities { marks, table }, document, cancelled)? {
+            (Answer::Written(length), rest) if rest.len() as u64 == length => Ok(rest),
+            _ => Err(Refusal::Damaged),
+        }
+    }
+
     /// One request, in the child or (tests only) here, and its answer.
     fn ask(
         &self,
@@ -517,6 +588,14 @@ pub mod child {
                 entries,
                 hanging_indent,
             } => match office::write(document, citations, entries, *hanging_indent) {
+                Ok(bytes) => (Answer::Written(bytes.len() as u64), bytes),
+                Err(refusal) => refused(refusal),
+            },
+            Command::OfficeText => match office::text(document) {
+                Ok(text) => (Answer::Text(text), Vec::new()),
+                Err(refusal) => refused(refusal),
+            },
+            Command::MarkAuthorities { marks, table } => match office::mark_authorities(document, marks, table) {
                 Ok(bytes) => (Answer::Written(bytes.len() as u64), bytes),
                 Err(refusal) => refused(refusal),
             },

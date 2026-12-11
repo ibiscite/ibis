@@ -1328,6 +1328,7 @@ fn by_key(text: &str) -> BTreeMap<String, Value> {
         .collect()
 }
 
+mod authorities;
 mod copy;
 mod fields;
 mod format;
