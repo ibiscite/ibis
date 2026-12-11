@@ -4198,6 +4198,7 @@ word-pane-invalid-clue-too-many-references = There are too many references in th
 word-pane-changed = Some citations changed in Word. Refresh the list and try again.
 word-pane-unavailable = Ibis could not answer. Open Ibis, then try again.
 word-pane-no-library = Choose a library in Ibis, then try again.
+word-pane-reconnected = Ibis restarted, so the pane reloaded. Try that again.
 word-pane-word-error = Word could not finish this action.
 word-pane-did-not-finish = Ibis could not update the citations.
 word-pane-empty-left = { $message } An empty citation or bibliography may still be in the document.

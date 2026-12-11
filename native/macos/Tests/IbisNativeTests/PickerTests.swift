@@ -367,11 +367,10 @@ final class PickerTests: XCTestCase {
         let search = try XCTUnwrap(panel.searchField)
         store.type("invented")
         try await eventually { store.settled && store.rows.count == 2 }
-        // Tab adds what is typed and highlighted, as ⇧↩ does, and search keeps the keyboard.
+        // Tab adds what is typed and highlighted and clears the search, which keeps the keyboard.
         try await panel.waitForFocus("search has the keyboard with results") { search.hasFocus }
         try send("\t", key: UInt16(kVK_Tab), flags: [], to: panel)
-        try await eventually { store.settled && store.added.count == 1 }
-        XCTAssertEqual(store.query, "invented")
+        try await eventually { store.settled && store.added.count == 1 && store.query.isEmpty }
         XCTAssertTrue(search.hasFocus)
 
         let replacement = fixture.root.appendingPathComponent("Replacement.csljson")

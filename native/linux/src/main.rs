@@ -2046,16 +2046,15 @@ impl Picker {
             self.search.grab_focus();
             return true;
         }
-        // One press clears the search and any references not yet delivered, so they never leak
-        // into the next citation; the next press hides. Clicking away keeps them to resume.
-        if !self.practice.get() && self.entries.borrow().iter().any(|entry| entry.added) {
+        // Escape clears the search first, then any references not yet delivered, so they never leak
+        // into the next citation, and then hides. Clicking away keeps them to resume.
+        if !self.practice.get() && !self.search.text().is_empty() {
             self.search.set_text("");
-            self.enqueue(Input::Edit(PickerIntent::StartOver));
             self.search.grab_focus();
             return true;
         }
-        if !self.practice.get() && !self.search.text().is_empty() {
-            self.search.set_text("");
+        if !self.practice.get() && self.entries.borrow().iter().any(|entry| entry.added) {
+            self.enqueue(Input::Edit(PickerIntent::StartOver));
             self.search.grab_focus();
             return true;
         }

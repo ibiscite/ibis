@@ -72,6 +72,7 @@ const words = {
 };
 
 const savedView = "ibis-word-view";
+const reconnected = "ibis-word-reconnected";
 const searchDelay = 150;
 
 async function rpc(method, params) {
@@ -88,7 +89,14 @@ async function rpc(method, params) {
     kind = answer.error;
     // Ibis restarted, perhaps updated, since this pane loaded: load it again
     // from the new server rather than show its refusals.
-    if (kind === "restarted") location.reload();
+    if (kind === "restarted") {
+      try {
+        sessionStorage.setItem(reconnected, "1");
+      } catch {
+        // Without storage the pane still reloads, only without the note.
+      }
+      location.reload();
+    }
     if (kind === "library") failure = words.noLibrary;
   } catch {
     // A stopped server can fail before it sends a response.
@@ -1718,6 +1726,15 @@ export function mountPane(page, office, word, host, platform) {
   });
   welcome.hidden = true;
   controls.hidden = false;
+  // The press that found Ibis restarted reloaded the pane instead of acting.
+  try {
+    if (sessionStorage.getItem(reconnected)) {
+      sessionStorage.removeItem(reconnected);
+      tell(words.reconnected, "warning");
+    }
+  } catch {
+    // No storage, no note.
+  }
   const saved = get(readView(page));
   if (saved?.parentElement === tablist && !saved.hidden) tablist.activeid = saved.id;
   if (tablist.activetab) open(tablist.activetab);

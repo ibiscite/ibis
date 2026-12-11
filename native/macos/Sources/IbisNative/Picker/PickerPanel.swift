@@ -654,7 +654,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             if modifiers.isEmpty {
                 if !store.inPalette, !store.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                    store.state?.highlight != nil {
-                    if !event.isARepeat { store.add() }
+                    if !event.isARepeat { store.add(clearing: true) }
                     return true
                 }
                 // Practice and setup have their own controls; AppKit moves among them.

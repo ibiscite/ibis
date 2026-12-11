@@ -421,13 +421,13 @@ public sealed partial class PickerWindow
             Search.Focus(FocusState.Programmatic);
             return true;
         }
-        // Tab in search adds what is typed and highlighted, as on every system and in the Word pane.
-        // With nothing typed it moves to the next control.
+        // Tab in search adds what is typed and highlighted and clears the search, as on every system
+        // and in the Word pane. With nothing typed it moves to the next control.
         if (pressed == "Tab" && inSearch && palette is null && !Practicing && Search.Text.Trim().Length > 0
             && shownState?.Highlight is not null)
         {
             if (!args.KeyStatus.WasKeyDown)
-                SubmitAct(new PickerIntentAdd());
+                SubmitAct(new PickerIntentAdd(), clearSearch: true);
             return true;
         }
         // Shift+F10 or the menu key opens the highlighted row's menu, not the text box's.
@@ -517,12 +517,13 @@ public sealed partial class PickerWindow
             SubmitAct(new PickerIntentMove(pressed == "Up" ? -1 : 1));
             return true;
         }
-        // One press clears the search and any references not yet delivered, so they never leak into
-        // the next citation; the next press hides. Clicking away keeps them to resume.
-        if (pressed == "Escape" && inSearch && !Practicing && shownState?.Citation.Any(entry => entry.Added) == true)
+        // Escape clears the search first, then any references not yet delivered, so they never leak
+        // into the next citation, and then hides. Clicking away keeps them to resume.
+        if (pressed == "Escape" && inSearch && !Practicing && Search.Text.Length == 0 &&
+            shownState?.Citation.Any(entry => entry.Added) == true)
         {
             if (!args.KeyStatus.WasKeyDown)
-                SubmitAct(new PickerIntentStartOver(), clearSearch: true);
+                SubmitAct(new PickerIntentStartOver());
             return true;
         }
         if (pressed == "Escape" && Search.Text.Length == 0)
