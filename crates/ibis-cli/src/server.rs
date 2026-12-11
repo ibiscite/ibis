@@ -25,14 +25,23 @@ enum Access {
 }
 
 impl Access {
-    fn parse(self, name: &str) -> Option<Method> {
-        let method = Method::parse(name).ok()?;
-        (self == Self::Public
-            || matches!(
-                method,
-                Method::Search | Method::Outline | Method::FindIn | Method::Read | Method::Quote | Method::ZoteroLink
-            ))
-        .then_some(method)
+    fn message(self, frame: &Value) -> Message<'_> {
+        match self {
+            Self::Public => rpc::parse_message(frame),
+            Self::Reading => rpc::parse_message_for(frame, |name| {
+                let method = Method::parse(name).ok()?;
+                matches!(
+                    method,
+                    Method::Search
+                        | Method::Outline
+                        | Method::FindIn
+                        | Method::Read
+                        | Method::Quote
+                        | Method::ZoteroLink
+                )
+                .then_some(method)
+            }),
+        }
     }
 }
 
@@ -237,7 +246,7 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
                 for id in finished.try_iter() {
                     active.remove(&id);
                 }
-                let reply = match rpc::parse_message_for(&frame, |name| access.parse(name)) {
+                let reply = match access.message(&frame) {
                     Message::Cancel(id) => {
                         if let Some(cancel) = active.get(&id) {
                             cancel.cancel();

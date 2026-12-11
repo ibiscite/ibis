@@ -175,7 +175,8 @@ impl Endpoint {
         self.open(Mode::Rpc, &Build::of(Some(program)))
     }
 
-    /// Open a reading session scoped to this file or the selected app profile.
+    /// Open the same reading session as the native adapter in cross-platform tests.
+    #[doc(hidden)]
     pub fn connect_reading(&self, program: &Path, language: Language, file: Option<PathBuf>) -> io::Result<Connection> {
         self.0.prepare()?;
         self.open(
