@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { citations, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, unlink } from "./client.mjs";
+import { citations, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, survey, unlink, workKey } from "./client.mjs";
 import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 
@@ -717,15 +717,15 @@ export function mountPane(page, office, word, host, platform) {
   style.addEventListener("change", () => {
     const chosen = newStyle();
     if (!shownStyle) formatIn(chosen);
-    if (!shownStyle || chosen === shownStyle) return;
-    void perform(style, async () => {
+    if (!shownStyle || chosen === shownStyle || busy) return;
+    void allowBulk().then((allowed) => allowed ? perform(style, async () => {
       const result = await withWord((doc) => run("refresh", { style: chosen, defaultStyle: false }, doc, fields));
       await listCitations();
       shownStyle = chosen;
       formatIn(chosen);
       report(result);
       if (!result.changed.length) tell(words.restyled(style.control.value), "info");
-    });
+    }) : showStyle(shownStyle));
   });
 
   const insert = get("insert");
@@ -748,12 +748,13 @@ export function mountPane(page, office, word, host, platform) {
   // The works this document already cites, one click from citing again, as in Zotero's citation dialog.
   function showCited(listed) {
     const counts = new Map();
-    for (const { csl } of listed.flatMap((citation) => citation.items)) {
+    for (const item of listed.flatMap((citation) => citation.items)) {
+      const { csl } = item;
       if (!csl?.title) continue;
       const authors = (csl.author ?? []).map(({ literal, given, family }) =>
         literal || [given, family].filter(Boolean).join(" ")).filter(Boolean);
       const work = { title: csl.title, authors, year: csl.issued?.["date-parts"]?.[0]?.[0] };
-      const key = `${work.title}\u0000${work.year ?? ""}`;
+      const key = workKey(item);
       const seen = counts.get(key);
       if (seen) seen.count += 1;
       else counts.set(key, { work, count: 1 });
@@ -1213,7 +1214,7 @@ export function mountPane(page, office, word, host, platform) {
         return;
       }
       void perform(save, () => write("revise", { field: citation.id, original: citation, revisions }),
-        () => get(toggle.id) ?? get("read"));
+        () => get(toggle.id) ?? get("document-more"));
     });
     row.append(form);
     row.dataset.open = "";
@@ -1235,15 +1236,25 @@ export function mountPane(page, office, word, host, platform) {
     return note;
   }
 
+  // The document's bibliography, once it has one: the main button goes there.
+  let bibliographyField = null;
+  const bibliographyButton = get("bibliography");
+  function showBibliography(id) {
+    bibliographyField = id;
+    bibliographyButton.textContent = id ? words.goToBibliography : words.bibliography;
+  }
+
   async function listCitations() {
-    const listed = await withWord(citations);
+    const { citations: listed, bibliography: shownBibliography } = await withWord(survey);
+    showBibliography(shownBibliography);
+    get("citation-count").textContent = listed.length ? new Intl.NumberFormat(paneLanguage).format(listed.length) : "";
     // Long documents read best under their own headings.
     const { headings, under } = listed.length ? await withWord((doc) => doc.sections()) : { headings: [] };
     showCited(listed);
     await readStyle();
     await readLanguage();
     await readDocumentOptions();
-    unlinkButton.hidden = !canUnlink || !listed.length;
+    unlinkArea.hidden = !canUnlink || !listed.length;
     closeEditor?.();
     const rows = listed.map((citation, index) => {
       const row = element("li", "citation");
@@ -1276,7 +1287,7 @@ export function mountPane(page, office, word, host, platform) {
         const caution = element("div", "caution");
         const note = statusNote(issues.join(" · "));
         const fix = button("subtle", words.fix, () => void perform(fix,
-          () => write("fix", { field: citation.id, original: citation }), () => get(toggle.id) ?? get("read")));
+          () => write("fix", { field: citation.id, original: citation }), () => get(toggle.id) ?? get("document-more")));
         fix.setAttribute("size", "small");
         caution.append(note, fix);
         row.append(caution);
@@ -1300,6 +1311,22 @@ export function mountPane(page, office, word, host, platform) {
     get("document-empty").hidden = Boolean(rows.length);
   }
 
+  // A rewrite of every citation under Track Changes leaves a tracked change
+  // in each; the person says first whether that is wanted.
+  const trackedDialog = get("tracked-dialog");
+  function allowBulk() {
+    return withWord((doc) => doc.tracking()).catch(() => false).then((tracked) => !tracked || new Promise((resolve) => {
+      const answer = (value) => () => {
+        get("tracked-confirm").onclick = get("tracked-cancel").onclick = trackedDialog.onclose = null;
+        trackedDialog.hide();
+        resolve(value);
+      };
+      get("tracked-confirm").onclick = answer(true);
+      get("tracked-cancel").onclick = trackedDialog.onclose = answer(false);
+      trackedDialog.show();
+    }));
+  }
+
   // Zotero keeps the citation language with the style in the document.
   const language = get("language");
   let shownLanguage = "";
@@ -1309,12 +1336,12 @@ export function mountPane(page, office, word, host, platform) {
   }
   language.addEventListener("change", () => {
     const locale = language.value ?? "";
-    if (locale === shownLanguage) return;
-    void perform(language, async () => {
+    if (locale === shownLanguage || busy) return;
+    void allowBulk().then((allowed) => allowed ? perform(language, async () => {
       const result = await withWord((doc) => run("language", { style: newStyle(), locale: locale || null }, doc, fields));
       await listCitations();
       report(result);
-    });
+    }) : readLanguage());
   });
 
   const optionControls = page.querySelectorAll("[data-document-option]");
@@ -1333,7 +1360,7 @@ export function mountPane(page, office, word, host, platform) {
         checkbox.checked = saved;
         return;
       }
-      void perform(checkbox, async () => {
+      void allowBulk().then((allowed) => allowed ? perform(checkbox, async () => {
         try {
           const result = await withWord((doc) => run("document-options", { style: newStyle(), [option]: checked }, doc, fields));
           await listCitations();
@@ -1341,29 +1368,39 @@ export function mountPane(page, office, word, host, platform) {
         } finally {
           checkbox.checked = shownOptions[option] ?? saved;
         }
-      });
+      }) : (checkbox.checked = saved));
     });
   }
+
+  // Document Preferences: style, language and reference options, out of the way until wanted.
+  const preferencesToggle = get("preferences-toggle");
+  preferencesToggle.addEventListener("click", () => {
+    const open = get("preferences").hidden;
+    get("preferences").hidden = !open;
+    preferencesToggle.setAttribute("aria-expanded", String(open));
+    preferencesToggle.querySelector("use").setAttribute("href", `#icon-chevron-${open ? "up" : "down"}`);
+  });
 
   // Field.unlink needs WordApiDesktop 1.4; older Word shows no Unlink.
   const canUnlink = office.context.requirements.isSetSupported("WordApiDesktop", "1.4");
   const unlinkButton = get("unlink");
+  const unlinkArea = get("unlink-area");
   const unlinkDialog = get("unlink-dialog");
   unlinkButton.addEventListener("click", () => unlinkDialog.show());
   get("unlink-cancel").addEventListener("click", () => unlinkDialog.hide());
   get("unlink-confirm").addEventListener("click", () => {
     unlinkDialog.hide();
-    void perform(unlinkButton, async () => {
+    void allowBulk().then((allowed) => allowed && perform(unlinkButton, async () => {
       await withWord(unlink);
       await listCitations();
       tell(words.unlinked);
-    }, () => get("bibliography"));
+    }, () => get("bibliography")));
   });
 
   // The works this document cites, as a file's text on the clipboard. The
   // clipboard takes a promise in the click itself: Safari's web views allow a
   // copy only while the click is still being handled.
-  const exportButton = get("export");
+  const moreActions = get("document-more");
   for (const choice of get("export-menu").querySelectorAll("fluent-menu-item")) {
     choice.addEventListener("click", () => {
       const format = choice.textContent.trim();
@@ -1375,7 +1412,7 @@ export function mountPane(page, office, word, host, platform) {
         const answer = await rpc("records", { records, output: { kind: "preset", name: choice.dataset.format } });
         return answer.text;
       });
-      void perform(exportButton, async () => {
+      void perform(moreActions, async () => {
         try {
           await navigator.clipboard.write([new ClipboardItem({ "text/plain": text.then((value) => new Blob([value], { type: "text/plain" })) })]);
         } catch (error) {
@@ -1388,12 +1425,26 @@ export function mountPane(page, office, word, host, platform) {
     });
   }
 
-  const read = get("read");
-  read.addEventListener("click", () => void perform(read, listCitations));
-  for (const command of ["bibliography", "refresh"]) {
-    const trigger = get(command);
-    trigger.addEventListener("click", () => void perform(trigger, () => write(command)));
+  get("refresh").addEventListener("click", () => void allowBulk().then((allowed) =>
+    allowed && perform(moreActions, () => write("refresh"), () => moreActions)));
+  bibliographyButton.addEventListener("click", () => void perform(bibliographyButton, async () => {
+    if (bibliographyField && await withWord((doc) => doc.reveal(bibliographyField))) return;
+    await write("bibliography");
+  }));
+
+  // The list follows the document: after a quiet moment once the selection
+  // moves, while the Document tab shows and Ibis is not writing.
+  let following = null;
+  function follow() {
+    clearTimeout(following);
+    following = setTimeout(() => {
+      // Not under someone working in the pane, such as editing a citation.
+      if (busy || closeEditor || page.hasFocus() || activeTab?.id !== "tab-document" || page.hidden) return;
+      void listCitations().catch(() => {});
+    }, 2000);
   }
+  office.context.document?.addHandlerAsync?.(office.EventType.DocumentSelectionChanged, follow);
+  page.addEventListener("visibilitychange", follow);
 
   const clueList = get("clue-results");
   const citeAll = get("cite-all");
@@ -1506,7 +1557,7 @@ export function mountPane(page, office, word, host, platform) {
     // The list and its count say what was found.
     if (!found.matches.length) tell(words.noClues);
   }));
-  citeAll.addEventListener("click", () => void perform(citeAll, async () => {
+  citeAll.addEventListener("click", () => void allowBulk().then((allowed) => allowed && perform(citeAll, async () => {
     const selected = selectedClues().map(({ index, picks, references }) => ({
       index,
       references: references.map(({ candidates, locator, prefix }, at) => ({
@@ -1522,7 +1573,7 @@ export function mountPane(page, office, word, host, platform) {
     await listCitations();
     const message = words.cluesCited(selected.length);
     tell(result.changed.length ? `${message} ${words.changed}` : message, result.changed.length ? "warning" : "info");
-  }, () => find));
+  }, () => find)));
 
   function open(tab) {
     if (busy || !tab || tab === activeTab) return;
@@ -1530,7 +1581,7 @@ export function mountPane(page, office, word, host, platform) {
     rememberView(page, tab.id);
     // A note on what just happened belongs to the tab it happened on; a warning stays.
     if (status.getAttribute("intent") === "info") tell("");
-    if (tab.id === "tab-document") void perform(read, listCitations, () => tab);
+    if (tab.id === "tab-document") void perform(moreActions, listCitations, () => tab);
   }
 
   tablist.addEventListener("change", (event) => open(event.detail));

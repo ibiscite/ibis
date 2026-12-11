@@ -165,7 +165,6 @@ function page(value) {
   return value?.trim() ? { term: "page", value: value.trim() } : null;
 }
 
-/** The citation list and the identities the pane may edit. */
 /** The CSL style ID the document's Zotero preferences name, or null for a document without one. */
 export async function documentStyle(doc) {
   const { prefs } = await doc.read();
@@ -173,8 +172,35 @@ export async function documentStyle(doc) {
   return id ? id.replace(/^https?:\/\/www\.zotero\.org\/styles\//, "") : null;
 }
 
-export async function citations(doc) {
+/**
+ * The document's citations, as `citations` lists them, and its first
+ * bibliography field's id, or null when it has none.
+ */
+export async function survey(doc) {
   const { fields } = await doc.read();
+  const bibliography = fields.find(({ code }) => code.trimStart().startsWith("ADDIN ZOTERO_BIBL"));
+  return { citations: listCitations(fields), bibliography: bibliography?.id ?? null };
+}
+
+export async function citations(doc) {
+  return listCitations((await doc.read()).fields);
+}
+
+/**
+ * One cited work's identity, the same however its citations spell it: Ibis's
+ * own reference id, then its DOI, then the Zotero URI it came with, and only
+ * then its title and year.
+ */
+export function workKey({ reference, uri, csl }) {
+  if (reference) return reference;
+  const doi = typeof csl?.DOI === "string" && csl.DOI.trim().toLowerCase().replace(/^https?:\/\/(dx\.)?doi\.org\//, "");
+  if (doi) return `doi:${doi}`;
+  if (uri) return uri;
+  const title = typeof csl?.title === "string" ? csl.title.trim().toLowerCase() : "";
+  return title ? `${title}\u0000${csl.issued?.["date-parts"]?.[0]?.[0] ?? ""}` : null;
+}
+
+function listCitations(fields) {
   return fields.filter(({ code }) => code.trimStart().startsWith("ADDIN ZOTERO_ITEM CSL_CITATION "))
     .map((field) => {
       const data = citationData(field);
@@ -182,6 +208,7 @@ export async function citations(doc) {
         title: typeof item?.itemData?.title === "string" ? item.itemData.title : undefined,
         reference: typeof item?.id === "string" && /^urn:ibis:[a-f0-9]{64}$/.test(item.id)
           ? item.id.replace("urn:ibis:", "id:") : undefined,
+        uri: Array.isArray(item?.uris) && typeof item.uris[0] === "string" ? item.uris[0] : undefined,
         csl: item?.itemData && typeof item.itemData === "object" && !Array.isArray(item.itemData) ? item.itemData : undefined,
         locator: ["string", "number"].includes(typeof item?.locator) ? item.locator : "",
         label: typeof item?.label === "string" ? item.label : "page",
@@ -204,11 +231,11 @@ const LETTERS = { Ø: "O", ø: "o", Æ: "AE", æ: "ae", Œ: "OE", œ: "oe", ß: 
  */
 export function citedRecords(listed) {
   const works = new Map();
-  for (const { csl } of listed.flatMap((citation) => citation.items)) {
+  for (const item of listed.flatMap((citation) => citation.items)) {
+    const { csl } = item;
     if (!csl?.title) continue;
-    const year = csl.issued?.["date-parts"]?.[0]?.[0] ?? "";
-    const key = `${csl.title}\u0000${year}`;
-    if (!works.has(key)) works.set(key, { csl, year });
+    const key = workKey(item);
+    if (!works.has(key)) works.set(key, { csl, year: csl.issued?.["date-parts"]?.[0]?.[0] ?? "" });
   }
   const used = new Set();
   return [...works.values()].map(({ csl, year }) => {

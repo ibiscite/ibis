@@ -27,6 +27,7 @@
     <symbol id="icon-arrow-left" viewBox="0 0 16 16"><path d="M6.85 3.15a.5.5 0 0 1 0 .7L3.21 7.5H13.5a.5.5 0 0 1 0 1H3.2l3.65 3.65a.5.5 0 0 1-.7.7l-4.5-4.5a.5.5 0 0 1 0-.7l4.5-4.5a.5.5 0 0 1 .7 0"/></symbol>
     <symbol id="icon-document-search" viewBox="0 0 16 16"><path d="M4 2.5A1.5 1.5 0 0 1 5.5 1h3.59c.4 0 .78.16 1.06.44l2.41 2.41c.28.28.44.66.44 1.06V7.1a.5.5 0 0 1-1 0V6H9.5A1.5 1.5 0 0 1 8 4.5V2H5.5a.5.5 0 0 0-.5.5v11c0 .28.22.5.5.5h1a.5.5 0 0 1 0 1h-1A1.5 1.5 0 0 1 4 13.5zM9 2.2v2.3c0 .28.22.5.5.5h2.3zM10.5 8a2.5 2.5 0 0 1 2.05 3.93l1.3 1.3a.5.5 0 0 1-.7.71l-1.3-1.3A2.5 2.5 0 1 1 10.5 8m0 1a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3"/></symbol>
     <symbol id="icon-checkmark" viewBox="0 0 16 16"><path d="M13.85 4.15a.5.5 0 0 1 0 .7l-7.5 7.5a.5.5 0 0 1-.7 0l-3.5-3.5a.5.5 0 1 1 .7-.7L6 11.29l7.15-7.14a.5.5 0 0 1 .7 0"/></symbol>
+    <symbol id="icon-more-horizontal" viewBox="0 0 16 16"><path d="M4.5 8a1 1 0 1 1-2 0 1 1 0 0 1 2 0m4.5 0a1 1 0 1 1-2 0 1 1 0 0 1 2 0m3.5 1a1 1 0 1 0 0-2 1 1 0 0 0 0 2"/></symbol>
     <symbol id="icon-add" viewBox="0 0 16 16"><path d="M8 2c.28 0 .5.22.5.5v5h5a.5.5 0 0 1 0 1h-5v5a.5.5 0 0 1-1 0v-5h-5a.5.5 0 0 1 0-1h5v-5c0-.28.22-.5.5-.5"/></symbol>
   </svg>
   <template id="search-box">
@@ -102,18 +103,6 @@
               <div id="picker-notes" class="picker-notes" hidden></div>
               <p id="preview" class="preview" aria-live="polite" hidden></p>
               <div id="locator"></div>
-              <div class="setting">
-                <label id="style-label" for="style">
-                  <svg class="icon" aria-hidden="true"><use href="#icon-text-font"/></svg>
-                  <span data-word="styleForNew"></span>
-                </label>
-                <fluent-dropdown id="style" aria-labelledby="style-label" type="combobox" size="small" value="APA">
-                  <fluent-listbox id="style-options">
-                    <fluent-option value="apa" selected>APA</fluent-option>
-                    <fluent-option freeform hidden></fluent-option>
-                  </fluent-listbox>
-                </fluent-dropdown>
-              </div>
               <div id="options" class="options" hidden>
                 <fluent-text-input id="prefix" control-size="small" autocomplete="off" data-word="prefix"></fluent-text-input>
                 <fluent-text-input id="suffix" control-size="small" autocomplete="off" data-word="suffix"></fluent-text-input>
@@ -145,51 +134,74 @@
         </section>
         <section id="document" class="view" role="tabpanel" aria-labelledby="tab-document" hidden>
           <div class="view-header">
-            <h2 data-word="citations"></h2>
-            <fluent-button id="read" appearance="subtle" icon-only data-label="read" data-tip="read">
-              <svg class="icon" aria-hidden="true"><use href="#icon-refresh"/></svg>
-            </fluent-button>
+            <h2 id="citations-title"><span data-word="citations"></span> <span id="citation-count" class="count"></span></h2>
+            <fluent-menu id="document-menu">
+              <fluent-button slot="trigger" id="document-more" appearance="subtle" icon-only data-label="moreActions" data-tip="moreActions">
+                <svg class="icon" aria-hidden="true"><use href="#icon-more-horizontal"/></svg>
+              </fluent-button>
+              <fluent-menu-list>
+                <fluent-menu-item id="export">
+                  <span data-word="exportCited"></span>
+                  <fluent-menu-list slot="submenu" id="export-menu">
+                    <fluent-menu-item data-format="bibtex">BibTeX</fluent-menu-item>
+                    <fluent-menu-item data-format="ris">RIS</fluent-menu-item>
+                    <fluent-menu-item data-format="csl-json">CSL-JSON</fluent-menu-item>
+                    <fluent-menu-item data-format="reading-list" data-word="readingList"></fluent-menu-item>
+                  </fluent-menu-list>
+                </fluent-menu-item>
+                <fluent-menu-item id="refresh" data-word="refresh"></fluent-menu-item>
+              </fluent-menu-list>
+            </fluent-menu>
           </div>
           <div class="scroller">
-            <ul id="citations" class="rows"></ul>
+            <ul id="citations" class="rows" aria-labelledby="citations-title"></ul>
             <p id="document-empty" class="empty" data-word="noCitations" hidden></p>
           </div>
           <div class="shelf document-shelf">
-            <div class="setting">
-              <label id="language-label" for="language">
-                <svg class="icon" aria-hidden="true"><use href="#icon-language"/></svg>
-                <span data-word="language"></span>
-              </label>
-              <fluent-dropdown id="language" aria-labelledby="language-label" size="small">
-                <fluent-listbox id="language-options">
-                  <fluent-option value="" selected data-word="styleLanguage"></fluent-option>
-                </fluent-listbox>
-              </fluent-dropdown>
-            </div>
-            <div class="setting">
-              <!-- A Fluent checkbox does not show its own text, so each has a label beside it. -->
-              <div class="checkbox-row">
-                <fluent-checkbox data-document-option="includeUrl" id="include-url"></fluent-checkbox>
-                <label for="include-url" data-word="includePaginatedUrls"></label>
+            <!-- Insert Bibliography until the document has one; then it goes there. -->
+            <fluent-button id="bibliography" appearance="primary" data-word="bibliography"></fluent-button>
+            <fluent-button id="preferences-toggle" appearance="subtle" size="small" aria-expanded="false" aria-controls="preferences">
+              <span data-word="documentPreferences"></span>
+              <svg slot="end" class="icon" aria-hidden="true"><use href="#icon-chevron-down"/></svg>
+            </fluent-button>
+            <div id="preferences" class="preferences" hidden>
+              <div class="setting">
+                <label id="style-label" for="style">
+                  <svg class="icon" aria-hidden="true"><use href="#icon-text-font"/></svg>
+                  <span data-word="styleForNew"></span>
+                </label>
+                <fluent-dropdown id="style" aria-labelledby="style-label" type="combobox" size="small" value="APA">
+                  <fluent-listbox id="style-options">
+                    <fluent-option value="apa" selected>APA</fluent-option>
+                    <fluent-option freeform hidden></fluent-option>
+                  </fluent-listbox>
+                </fluent-dropdown>
               </div>
-              <div class="checkbox-row">
-                <fluent-checkbox data-document-option="journalAbbreviations" id="journal-abbreviations"></fluent-checkbox>
-                <label for="journal-abbreviations" data-word="useMedlineAbbreviations"></label>
+              <div class="setting">
+                <label id="language-label" for="language">
+                  <svg class="icon" aria-hidden="true"><use href="#icon-language"/></svg>
+                  <span data-word="language"></span>
+                </label>
+                <fluent-dropdown id="language" aria-labelledby="language-label" size="small">
+                  <fluent-listbox id="language-options">
+                    <fluent-option value="" selected data-word="styleLanguage"></fluent-option>
+                  </fluent-listbox>
+                </fluent-dropdown>
+              </div>
+              <div class="setting">
+                <!-- A Fluent checkbox does not show its own text, so each has a label beside it. -->
+                <div class="checkbox-row">
+                  <fluent-checkbox data-document-option="includeUrl" id="include-url"></fluent-checkbox>
+                  <label for="include-url" data-word="includePaginatedUrls"></label>
+                </div>
+                <div class="checkbox-row">
+                  <fluent-checkbox data-document-option="journalAbbreviations" id="journal-abbreviations"></fluent-checkbox>
+                  <label for="journal-abbreviations" data-word="useMedlineAbbreviations"></label>
+                </div>
               </div>
             </div>
-            <div class="document-actions">
-              <fluent-button id="bibliography" data-word="bibliography"></fluent-button>
-              <fluent-button id="refresh" data-word="refresh"></fluent-button>
-              <fluent-menu id="export-menu">
-                <fluent-menu-button id="export" slot="trigger" data-word="exportCited"></fluent-menu-button>
-                <fluent-menu-list>
-                  <fluent-menu-item data-format="bibtex">BibTeX</fluent-menu-item>
-                  <fluent-menu-item data-format="ris">RIS</fluent-menu-item>
-                  <fluent-menu-item data-format="csl-json">CSL-JSON</fluent-menu-item>
-                  <fluent-menu-item data-format="reading-list" data-word="readingList"></fluent-menu-item>
-                </fluent-menu-list>
-              </fluent-menu>
-              <fluent-button id="unlink" appearance="subtle" data-word="unlink" hidden></fluent-button>
+            <div id="unlink-area" class="unlink-area" hidden>
+              <fluent-button id="unlink" appearance="subtle" data-word="unlink"></fluent-button>
             </div>
           </div>
           <fluent-dialog id="unlink-dialog" type="modal">
@@ -217,6 +229,14 @@
       </div>
     </main>
   </div>
+  <fluent-dialog id="tracked-dialog" type="modal">
+    <fluent-dialog-body>
+      <h2 slot="title" data-word="trackedTitle"></h2>
+      <p data-word="trackedBody"></p>
+      <fluent-button slot="action" id="tracked-cancel" data-word="cancel"></fluent-button>
+      <fluent-button slot="action" id="tracked-confirm" appearance="primary" data-word="trackedConfirm"></fluent-button>
+    </fluent-dialog-body>
+  </fluent-dialog>
   <div id="welcome" class="welcome empty"></div>
 </body>
 </html>
