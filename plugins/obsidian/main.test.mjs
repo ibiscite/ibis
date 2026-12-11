@@ -65,7 +65,19 @@ const obsidian = {
   Setting: class {},
   SuggestModal: Modal,
   Modal,
-  Notice: class { constructor(text) { notices.push(text); } },
+  Notice: class { constructor(text) { notices.push(text); } hide() {} },
+};
+// Obsidian's createFragment, keeping each text and link written into it.
+globalThis.createFragment ??= (fill) => {
+  const fragment = { text: "", links: [], appendText(text) { this.text += text; } };
+  fragment.createEl = (_, { text }) => {
+    const link = { text, addEventListener(_, act) { this.click = () => act({ preventDefault() {} }); } };
+    fragment.text += text;
+    fragment.links.push(link);
+    return link;
+  };
+  fill(fragment);
+  return fragment;
 };
 const load = Module._load;
 // Obsidian on a phone or tablet has none of Node's own modules.
@@ -695,4 +707,82 @@ test("a reference note's Cited in lists the notes citing its key, kept current a
   citing.deleted(file("Drafts/Harbours.md"));
   assert.deepEqual(await citing.notes("okafor2031tidal"), ["Drafts/Bay.md"]);
   assert.deepEqual(await citing.notes("nobody1999"), []);
+});
+
+/** An editor holding `value`, whose transactions apply their changes as one, as CodeMirror does. */
+function editorWith(value) {
+  return {
+    value,
+    getValue() { return this.value; },
+    transaction({ changes }) {
+      const lines = this.value.split("\n");
+      const offset = ({ line, ch }) => lines.slice(0, line).reduce((sum, one) => sum + one.length + 1, 0) + ch;
+      for (const change of [...changes].sort((a, b) => offset(b.from) - offset(a.from))) {
+        this.value = this.value.slice(0, offset(change.from)) + change.text + this.value.slice(offset(change.to));
+      }
+    },
+  };
+}
+
+test("a key a letter away from a library key is offered, written everywhere the note cites it, with Undo", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
+  const { plugin } = await modal({ file: references });
+  const text = "As [@taylr2026, p. 3; @dale2025] and @taylr2026.\nAlso @taylr20266.";
+  const found = await IbisPlugin.written(plugin, text, "Draft.md");
+  assert.deepEqual(IbisPlugin.suggestedKeys(found.help.taylr2026), ["taylor2026"]);
+  assert.deepEqual(IbisPlugin.suggestedKeys(undefined), []);
+  const editor = editorWith(text);
+  notices.length = 0;
+  IbisPlugin.changeKey(editor, "taylr2026", "taylor2026");
+  // A longer key that starts the same is another key, left alone.
+  assert.equal(editor.getValue(), "As [@taylor2026, p. 3; @dale2025] and @taylor2026.\nAlso @taylr20266.");
+  const [said] = notices;
+  assert.match(said.text, /Changed \u2068@taylr2026\u2069 to \u2068@taylor2026\u2069 in this note\. Undo$/);
+  said.links[0].click();
+  assert.equal(editor.getValue(), text);
+  // Undo leaves a note changed since alone.
+  IbisPlugin.changeKey(editor, "taylr2026", "taylor2026");
+  editor.value += " More.";
+  notices.at(-1).links[0].click();
+  assert.match(editor.getValue(), /@taylor2026\.\nAlso @taylr20266\. More\.$/);
+});
+
+test("a key in a note's properties is not changed", () => {
+  const text = "---\ncitekey: taylr2026\nsource: \"@taylr2026\"\n---\nSee @taylr2026.";
+  assert.deepEqual(IbisPlugin.keyPlaces(text, "taylr2026"), [{ line: 4, from: 5, to: 14 }]);
+});
+
+test("Ibis with no library chosen says what to do, not how it failed", { skip: !process.env.IBIS && "IBIS is not set" }, async (t) => {
+  const empty = await mkdtemp(join(tmpdir(), "ibis-no-library-"));
+  const before = process.env.IBIS_CONFIG_DIR;
+  process.env.IBIS_CONFIG_DIR = empty;
+  t.after(async () => {
+    if (before === undefined) delete process.env.IBIS_CONFIG_DIR;
+    else process.env.IBIS_CONFIG_DIR = before;
+    await rm(empty, { recursive: true, force: true });
+  });
+  const { plugin } = await modal({});
+  await assert.rejects(plugin.api.v1.search("anything"), (error) => error.message.startsWith("Ibis: no library is chosen yet."));
+  notices.length = 0;
+  await plugin.onUserEnable();
+  assert.match(notices[0], /^Ibis: no library is chosen yet\./);
+  const { plugin: ready } = await modal({ file: references });
+  notices.length = 0;
+  await ready.onUserEnable();
+  assert.deepEqual(notices, ["Ibis is ready. Type @ in a note to cite."]);
+});
+
+test("a reference note made before, here or by another plugin, is opened instead of a new one", () => {
+  const plugin = new IbisPlugin();
+  plugin.settings = { notes: "References" };
+  const own = { path: "References/vale2024.md", basename: "vale2024" };
+  const property = { path: "Literature/Vale lanterns.md", basename: "Vale lanterns" };
+  const named = { path: "Zotero/@oro2023.md", basename: "@oro2023" };
+  plugin.app.vault.getAbstractFileByPath = (path) => (path === own.path ? own : null);
+  plugin.app.vault.getMarkdownFiles = () => [own, property, named];
+  plugin.app.metadataCache.getFileCache = (file) => (file === property ? { frontmatter: { citekey: "vale2025" } } : null);
+  plugin.app.metadataCache.getFirstLinkpathDest = (link) => (link === "@oro2023" ? named : null);
+  assert.equal(IbisPlugin.existingNote(plugin, "vale2024"), own);
+  assert.equal(IbisPlugin.existingNote(plugin, "vale2025"), property);
+  assert.equal(IbisPlugin.existingNote(plugin, "oro2023"), named);
+  assert.equal(IbisPlugin.existingNote(plugin, "lin2021"), null);
 });
