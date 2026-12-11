@@ -166,9 +166,20 @@ fn picker(library: &std::path::Path, formatting: &Formatting, report: &mut serde
     };
     // As a shell opens it: typing and moving answer with the rows, and the
     // shell then asks for the citation they left pending.
-    turn(
+    let (_, _, mut opening) = turn(
         ibis_engine::ShellMethod::Open,
         json!({"file": library, "app": null, "language": "en-US", "rows_first": true}),
+    );
+    let deadline = Instant::now() + Duration::from_secs(120);
+    while opening["libraries"][0]["condition"] == "loading" && Instant::now() < deadline {
+        (_, _, opening) = turn(
+            ibis_engine::ShellMethod::WaitLibrary,
+            json!({"revision": opening["state"]["revision"]}),
+        );
+    }
+    assert_eq!(
+        opening["libraries"][0]["condition"], "ready",
+        "the picker library must be ready before timing turns"
     );
     let (cpu, _) = process();
     let (mut typing, mut moves, mut previews, mut bytes) = (vec![], vec![], vec![], vec![]);
@@ -189,6 +200,7 @@ fn picker(library: &std::path::Path, formatting: &Formatting, report: &mut serde
         }
     }
     let turns = (typing.len() + moves.len()) as f64;
+    assert!(!previews.is_empty(), "the timed picker turns must request a preview");
     report.insert("picker_type_p50_ms".into(), ms(percentile(typing.clone(), 50)).into());
     report.insert("picker_type_p95_ms".into(), ms(percentile(typing, 95)).into());
     report.insert("picker_move_p50_ms".into(), ms(percentile(moves, 50)).into());
