@@ -151,6 +151,12 @@ pub enum TextAvailability {
     /// Not a plain file on this computer: a link, a network or online-only
     /// file, or one Ibis may not open.
     NotLocal,
+    /// A cloud placeholder (iCloud, OneDrive, Dropbox) whose bytes are not
+    /// on this computer yet.
+    CloudOnly,
+    /// Zotero lists the file but has not downloaded it to this computer, as
+    /// it does with "download files as needed".
+    NotDownloaded,
     /// The file is not a PDF.
     NotPdf,
     /// The PDF is damaged or could not be parsed.
@@ -172,6 +178,7 @@ impl From<Refusal> for TextAvailability {
         match refusal {
             Refusal::Missing => Self::Missing,
             Refusal::NotLocal => Self::NotLocal,
+            Refusal::CloudOnly => Self::CloudOnly,
             Refusal::NotPdf => Self::NotPdf,
             Refusal::TooLarge => Self::TooLarge,
             Refusal::Damaged => Self::Damaged,
@@ -414,6 +421,10 @@ impl Engine {
                 Some(TextState::NotIndexed) => (TextAvailability::NotIndexed, None, None, false),
                 Some(TextState::NoFile) => (TextAvailability::NoFile, None, None, false),
                 Some(TextState::NotYet) => (TextAvailability::NotYet, None, None, false),
+                // Zotero syncing "as needed" lists files it has yet to download.
+                Some(TextState::Refused(Refusal::Missing)) if matches!(owner, Owner::Zotero(..)) => {
+                    (TextAvailability::NotDownloaded, None, None, false)
+                }
                 Some(TextState::Refused(refusal)) => ((*refusal).into(), None, None, false),
             };
             let projected = ibis_core::citable::CitableFields::new(serde_json::Map::from_iter([(

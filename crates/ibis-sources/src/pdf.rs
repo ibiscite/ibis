@@ -111,6 +111,8 @@ pub enum Refusal {
     /// on a network or FUSE mount, an online-only placeholder, or one this
     /// account cannot open.
     NotLocal,
+    /// A cloud placeholder whose bytes are not on this computer yet.
+    CloudOnly,
     /// The file does not start as a PDF does.
     NotPdf,
     /// Over 256 MiB, over 10,000 pages, over 16 MiB of text, or more
@@ -170,9 +172,12 @@ enum PdfInput {
 /// child, mean its answer cannot be trusted.
 fn child_refusal(refusal: Refusal) -> Refusal {
     match refusal {
-        Refusal::Missing | Refusal::NotLocal | Refusal::TimedOut | Refusal::Unavailable | Refusal::Indexing => {
-            Refusal::Damaged
-        }
+        Refusal::Missing
+        | Refusal::NotLocal
+        | Refusal::CloudOnly
+        | Refusal::TimedOut
+        | Refusal::Unavailable
+        | Refusal::Indexing => Refusal::Damaged,
         refusal => refusal,
     }
 }
@@ -324,6 +329,7 @@ impl PdfReader {
         })
         .map_err(|error| match error {
             ClosedError::NotFound => Refusal::Missing,
+            ClosedError::CloudOnly => Refusal::CloudOnly,
             ClosedError::TimedOut | ClosedError::Cancelled => Refusal::TimedOut,
             _ => Refusal::NotLocal,
         })?
@@ -373,6 +379,7 @@ impl PdfReader {
         })
         .map_err(|error| match error {
             ClosedError::NotFound => Refusal::Missing,
+            ClosedError::CloudOnly => Refusal::CloudOnly,
             ClosedError::TimedOut | ClosedError::Cancelled => Refusal::TimedOut,
             _ => Refusal::NotLocal,
         })?
@@ -419,6 +426,7 @@ impl PdfReader {
         })
         .map_err(|error| match error {
             ClosedError::NotFound => Refusal::Missing,
+            ClosedError::CloudOnly => Refusal::CloudOnly,
             ClosedError::TimedOut | ClosedError::Cancelled => Refusal::TimedOut,
             _ => Refusal::NotLocal,
         })?
@@ -624,6 +632,7 @@ impl LocalPdf {
         })
         .map_err(|error| match error {
             ClosedError::NotFound => Refusal::Missing,
+            ClosedError::CloudOnly => Refusal::CloudOnly,
             ClosedError::TimedOut | ClosedError::Cancelled => Refusal::TimedOut,
             _ => Refusal::NotLocal,
         })?

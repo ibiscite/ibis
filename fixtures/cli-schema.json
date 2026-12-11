@@ -21645,6 +21645,16 @@
                 "type": "string"
               },
               {
+                "const": "cloud-only",
+                "description": "A cloud placeholder (iCloud, OneDrive, Dropbox) whose bytes are not\non this computer yet.",
+                "type": "string"
+              },
+              {
+                "const": "not-downloaded",
+                "description": "Zotero lists the file but has not downloaded it to this computer, as\nit does with \"download files as needed\".",
+                "type": "string"
+              },
+              {
                 "const": "not-pdf",
                 "description": "The file is not a PDF.",
                 "type": "string"
@@ -38601,6 +38611,16 @@
               {
                 "const": "not-local",
                 "description": "Not a plain file on this computer: a link, a network or online-only\nfile, or one Ibis may not open.",
+                "type": "string"
+              },
+              {
+                "const": "cloud-only",
+                "description": "A cloud placeholder (iCloud, OneDrive, Dropbox) whose bytes are not\non this computer yet.",
+                "type": "string"
+              },
+              {
+                "const": "not-downloaded",
+                "description": "Zotero lists the file but has not downloaded it to this computer, as\nit does with \"download files as needed\".",
                 "type": "string"
               },
               {
