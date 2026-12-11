@@ -1066,6 +1066,7 @@ palette-back = رجوع
 palette-run = نفّذ
 palette-recent = الأخيرة
 palette-citation = هذا الاستشهاد
+palette-reference = هذا المرجع
 palette-library = هذه المكتبة
 palette-ibis = Ibis
 palette-word = مستند Word هذا
@@ -1128,6 +1129,7 @@ palette-words-quit = خروج إغلاق إيقاف exit close stop
 
 app-tray-settings = الإعدادات…
 settings-about = حول Ibis
+settings-list-search = بحث
 settings-search = ابحث في الإعدادات
 settings-no-results = لا إعدادات تطابق ‘{ $query }’
 about-version = الإصدار { $version }

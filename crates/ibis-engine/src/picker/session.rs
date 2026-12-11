@@ -1974,7 +1974,7 @@ impl PickerSession {
                     .and_then(|action| action.refusal.as_ref())
                     .map(|refusal| refusal.text.clone())
             };
-            sections = palette::sections(&actions, rows, input);
+            sections = palette::sections(&actions, rows, input, language);
             count_label = None;
             PickerPalette { action }
         });
