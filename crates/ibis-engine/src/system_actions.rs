@@ -593,6 +593,52 @@ pub(crate) fn change_spotlight(
     Ok(result)
 }
 
+/// Uninstall and repair, for Settings on every system: the plan, then the same
+/// plan carried out. The work is the `ibis` command's own, run from the
+/// executable serving this engine, so the terminal and Settings never differ.
+pub(crate) fn maintain(request: MaintenanceRequest) -> Result<MaintenanceResult, EngineError> {
+    let program = std::env::current_exe().map_err(|_| EngineError::new(ErrorCode::Internal))?;
+    maintain_with(&program, request)
+}
+
+pub(crate) fn maintain_with(program: &Path, request: MaintenanceRequest) -> Result<MaintenanceResult, EngineError> {
+    let name = match request.action {
+        MaintenanceAction::Uninstall => "uninstall",
+        MaintenanceAction::Repair => "repair",
+    };
+    let run = |flag: &str| -> Result<Vec<MaintenanceStep>, EngineError> {
+        let output = std::process::Command::new(program)
+            .args(["--json", name, flag])
+            .stdin(std::process::Stdio::null())
+            .output()
+            .map_err(|_| EngineError::new(ErrorCode::Internal))?;
+        let reply: serde_json::Value =
+            serde_json::from_slice(&output.stdout).map_err(|_| EngineError::new(ErrorCode::Internal))?;
+        serde_json::from_value(reply["data"]["steps"].clone()).map_err(|_| EngineError::new(ErrorCode::Internal))
+    };
+    let planned = run("--dry-run")?;
+    let plan = Fingerprint::of_bytes(&serde_json::to_vec(&planned).unwrap_or_default());
+    let Some(confirmed) = request.apply else {
+        return Ok(MaintenanceResult {
+            action: request.action,
+            steps: planned,
+            plan,
+            applied: false,
+        });
+    };
+    // What would change has changed since the plan was shown: show it again.
+    if confirmed != plan {
+        return Err(EngineError::new(ErrorCode::BadInput));
+    }
+    let steps = run("--yes")?;
+    Ok(MaintenanceResult {
+        action: request.action,
+        steps,
+        plan,
+        applied: true,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

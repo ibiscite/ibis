@@ -745,6 +745,8 @@ rows! {
         SystemReferenceChange "system/reference-change": ibis_core::contract::system_actions::SystemReferenceChange => SystemReferenceChanged { turn: Change }
         /// Grant or revoke local system indexing of a saved library.
         SpotlightChange "system/spotlight-change": SpotlightChangeRequest => SpotlightChangeResult { turn: Change }
+        /// Uninstall or repair what Ibis added to other apps: the plan, then that plan carried out.
+        Maintenance "system/maintenance": MaintenanceRequest => MaintenanceResult { turn: Change }
         /// Settings rows matching typed words, ranked the same on every system.
         SettingsSearch "settings/search": crate::settings::declaration::SearchRequest => crate::settings::declaration::SearchResult { turn: Read }
         /// Draw one Settings detail using the actions and words owned by the engine.

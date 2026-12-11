@@ -4076,3 +4076,18 @@ fn each_connection_speaks_the_language_its_shell_names() {
     let page = english.call("settings/detail", services);
     assert_eq!(page["groups"][0]["rows"][0]["label"], "Crossref and DataCite");
 }
+
+#[test]
+fn settings_repair_shows_the_plan_and_carries_out_only_that_plan() {
+    let home = Home::new();
+    let mut engine = PrivateEngine::start(&home);
+    let plan = engine.call("system/maintenance", json!({"action":"repair","apply":null}));
+    assert_eq!(plan["applied"], false, "{plan}");
+    assert!(plan["steps"].is_array(), "{plan}");
+    // A plan that is not the one shown is refused, and nothing runs.
+    let stale = engine.reply("system/maintenance", json!({"action":"repair","apply":"0".repeat(64)}));
+    assert!(stale.get("error").is_some(), "{stale}");
+    let done = engine.call("system/maintenance", json!({"action":"repair","apply":plan["plan"]}));
+    assert_eq!(done["applied"], true, "{done}");
+    engine.close();
+}
