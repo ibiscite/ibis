@@ -673,6 +673,14 @@ impl Engine {
     fn state(&self) -> Result<Arc<State>, EngineError> {
         self.shared.state_view()
     }
+    /// One reference from the open libraries; anything else is not found.
+    pub(crate) fn library_record(&self, item: &ItemSelector) -> Result<Record, EngineError> {
+        let state = self.state()?;
+        match &select(state.index.snapshot(), &state.libraries, item)?.object {
+            LibraryObject::Record(record) => Ok(record.clone()),
+            _ => Err(error(ErrorCode::NotFound)),
+        }
+    }
     pub fn snapshot(&self) -> Result<Arc<Snapshot>, EngineError> {
         Ok(self.state()?.index.snapshot().clone())
     }

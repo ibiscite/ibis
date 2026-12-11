@@ -135,7 +135,7 @@ enum PickerDeliveryReceiptMethod: ReconnectableRPC {
     typealias Reply = DeliveryReceipt
 }
 
-/// Check, tidy, merge or extract a .bib file: each write is previewed as one change set, applied when confirmed and undone exactly.
+/// Check, tidy, merge, add to or extract a .bib file: each write is previewed as one change set, applied when confirmed and undone exactly.
 enum BibRunMethod: PickerRPC {
     static let name = "bib/run"
     typealias Parameters = BibRequest
@@ -447,6 +447,7 @@ enum BibRequest: Encodable, Hashable, Sendable {
     case fix(apply: Fingerprint?, capitals: Bool?, documents: [String]?, journals: Bool?, keys: KeyPattern?, path: String, set: [EntryFields]?, sort: Bool?)
     case replace(apply: Fingerprint?, fields: [String], find: String, path: String, replace: String)
     case merge(apply: Fingerprint?, other: String, path: String)
+    case add(apply: Fingerprint?, entries: [CitedAs], path: String)
     case extract(apply: Fingerprint?, document: String, path: String, to: String)
     case undo(path: String, token: Fingerprint)
 
@@ -464,6 +465,7 @@ enum BibRequest: Encodable, Hashable, Sendable {
         case find = "find"
         case replace = "replace"
         case other = "other"
+        case entries = "entries"
         case document = "document"
         case to = "to"
         case token = "token"
@@ -496,6 +498,11 @@ enum BibRequest: Encodable, Hashable, Sendable {
             try container.encode("merge", forKey: .action)
             try container.encodeIfPresent(apply, forKey: .apply)
             try container.encode(other, forKey: .other)
+            try container.encode(path, forKey: .path)
+        case let .add(apply, entries, path):
+            try container.encode("add", forKey: .action)
+            try container.encodeIfPresent(apply, forKey: .apply)
+            try container.encode(entries, forKey: .entries)
             try container.encode(path, forKey: .path)
         case let .extract(apply, document, path, to):
             try container.encode("extract", forKey: .action)
@@ -677,6 +684,11 @@ enum CitationReviewStatus: String, Codable, Hashable, Sendable {
     case mismatch = "mismatch"
     case foundOnline = "found-online"
     case notFound = "not-found"
+}
+
+struct CitedAs: Codable, Hashable, Sendable {
+    let item: ItemSelector
+    let key: String
 }
 
 enum CloudService: String, Codable, Hashable, Sendable {
@@ -1737,6 +1749,37 @@ enum InterfaceLanguage: String, Codable, Hashable, Sendable {
 struct ItemRef: Codable, Hashable, Sendable {
     let key: RecordId
     let library: LibraryId
+}
+
+enum ItemSelector: Codable, Hashable, Sendable {
+    case id(value: ItemRef)
+    case key(value: String)
+
+    private enum CodingKeys: String, CodingKey {
+        case by = "by"
+        case value = "value"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .by) {
+        case "id": self = .id(value: try container.decode(ItemRef.self, forKey: .value))
+        case "key": self = .key(value: try container.decode(String.self, forKey: .value))
+        default: throw DecodingError.dataCorruptedError(forKey: .by, in: container, debugDescription: "Unknown ItemSelector")
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .id(value):
+            try container.encode("id", forKey: .by)
+            try container.encode(value, forKey: .value)
+        case let .key(value):
+            try container.encode("key", forKey: .by)
+            try container.encode(value, forKey: .value)
+        }
+    }
 }
 
 enum KeyModifier: String, Codable, Hashable, Sendable {

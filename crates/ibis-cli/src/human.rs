@@ -716,6 +716,14 @@ fn check_finding(finding: &Finding) -> String {
             let work = field(&ibis_engine::missing_work(candidate));
             line.push_str(&format!("\n\t\t{}", cli("cli-check-candidate", &[("work", &work)])));
         }
+        // A likely typo is fixed in the manuscript; otherwise offer the add.
+        let source = help.candidates.iter().find_map(|candidate| candidate.key.as_deref());
+        if let (true, Some(cited), Some(source)) = (help.near_keys.is_empty(), finding.key.as_deref(), source) {
+            line.push_str(&format!(
+                "\n\t\t{}",
+                cli("cli-check-add", &[("key", &field(cited)), ("source", &field(source))])
+            ));
+        }
     }
     line
 }

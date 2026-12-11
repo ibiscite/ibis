@@ -3288,6 +3288,7 @@ cli-check-too-long = Reading stopped here: the text is too large or too tangled 
 cli-check-missing = No open library has this key
 cli-check-near = Did you mean { $keys }?
 cli-check-candidate = Perhaps: { $work }
+cli-check-add = To add { $source } under the cited key: ibis bib add REFS.bib { $key }={ $source }
 cli-check-ambiguous = Several references answer to this key
 cli-check-duplicate = Its library holds this key twice, so Ibis uses neither
 cli-check-damaged = Its library entry could not be read

@@ -253,6 +253,17 @@ pub enum BibRequest {
         #[serde(default)]
         apply: Option<Fingerprint>,
     },
+    /// Add references from the open libraries under the keys a manuscript
+    /// already cites, so a missing citation resolves without editing the
+    /// manuscript. Existing entries are never changed; a key the file
+    /// already has is refused.
+    Add {
+        path: PathBuf,
+        #[schemars(length(min = 1))]
+        entries: Vec<CitedAs>,
+        #[serde(default)]
+        apply: Option<Fingerprint>,
+    },
     /// Write a `.bib` of only the entries a manuscript cites, sorted by key.
     Extract {
         path: PathBuf,
@@ -263,6 +274,15 @@ pub enum BibRequest {
     },
     /// Restore the file as it was before the change `token` names.
     Undo { path: PathBuf, token: Fingerprint },
+}
+
+/// A library reference to write under the key a manuscript cites it by.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CitedAs {
+    /// The key as the manuscript cites it.
+    pub key: String,
+    pub item: ItemSelector,
 }
 
 pub use ibis_core::contract::change::{EntryFields, PersonName};
