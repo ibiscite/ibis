@@ -10,7 +10,7 @@ final class Fixture {
     let root: URL
     let library: URL
     let configuration: URL
-    private var daemon: DaemonSocket?
+    private var daemon: Int32?
 
     init() throws {
         let package = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -47,17 +47,31 @@ final class Fixture {
         configuration.appendingPathComponent("com.ibiscite.ibis.native/settings.json")
     }
 
+    /// The warm engine's process, started if none runs.
     @discardableResult
     func identifyDaemon(binary: URL? = nil) throws -> Int32 {
-        let connection = try DaemonSocket(DaemonEndpoint(binary: binary ?? self.binary, configuration: configuration))
-        daemon = connection
-        return connection.pid
+        let output = Pipe()
+        let process = Process()
+        process.executableURL = binary ?? self.binary
+        process.arguments = ["__daemon_status"]
+        process.environment = ProcessInfo.processInfo.environment.merging(["IBIS_CONFIG_DIR": configuration.path]) { $1 }
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0,
+              let status = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let pid = (status["pid"] as? NSNumber)?.int32Value else { throw LinkError.noEngine }
+        daemon = pid
+        return pid
     }
 
+    /// The engine is not this test's child, so give it a moment to close its socket.
     func stop(signal: Int32 = SIGTERM) {
         guard let daemon else { return }
-        if daemon.peerIsOpen { _ = kill(daemon.pid, signal) }
         self.daemon = nil
+        if kill(daemon, signal) == 0 { usleep(100_000) }
     }
 
     private static let records = """

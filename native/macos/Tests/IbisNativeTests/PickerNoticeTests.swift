@@ -111,7 +111,7 @@ final class PickerNoticeTests: XCTestCase {
             waitingForReply = true
             var response = reply.makeAsyncIterator()
             _ = await response.next()
-            throw DaemonError.changed
+            throw LinkError.changed
         }, nativePasteDecision: { _, _, _ in IbisPasted })
         defer {
             releaseReply.finish()

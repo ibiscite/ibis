@@ -339,16 +339,14 @@ final class PickerStore: ObservableObject {
         return true
     }
     func dismissClientProblem() { failure = nil }
-    /// An engine that could not be reached gets one way on: quitting, when only
-    /// another Ibis can settle a newer or unverified engine, else trying again.
+    /// An engine that could not be reached gets one way on: trying again.
     /// Screen Recording granted in Settings often takes effect only once Ibis restarts.
     var clientRecovery: (word: PickerWord, perform: () -> Void)? {
         if case .screenRecordingRestart? = failure { return (.restartIbis, ScreenSnip.relaunch) }
-        guard case .operation(let error)? = failure, let daemon = error as? DaemonError else { return nil }
-        switch daemon {
-        case .newerEngine, .wrongPeer: return (.quit, { NSApp.terminate(nil) })
+        guard case .operation(let error)? = failure, let link = error as? LinkError else { return nil }
+        switch link {
         case .changed: return nil
-        case .disconnected, .invalidFrame, .noEngine, .busy, .atCapacity, .draining, .differentBuild:
+        case .disconnected, .invalidFrame, .noEngine:
             return (.tryAgain, { [weak self] in
                 self?.failure = nil
                 self?.reload()
@@ -1236,7 +1234,7 @@ final class PickerStore: ObservableObject {
                 guard opening != nil, !isOpening else { continue }
                 if case .noticeFeedback = intent { continue }
                 referenceListDelivery = nil
-                if error as? DaemonError == .changed, practicing {
+                if error as? LinkError == .changed, practicing {
                     endPractice()
                     failure = .operation(error)
                     return
@@ -1248,7 +1246,7 @@ final class PickerStore: ObservableObject {
                 if let target = intent.detailsTarget { sentDetails[target] = nil }
                 // The engine started a new session: show the citation it took back
                 // rather than one it no longer holds.
-                if error as? DaemonError == .changed, let opening {
+                if error as? LinkError == .changed, let opening {
                     if let editor = opening.editor {
                         panel?.editorRequestEnded(editor)
                         return
@@ -1350,7 +1348,7 @@ final class PickerStore: ObservableObject {
         } catch {
             // The engine has already added the references. Show the accepted
             // turn if restoring the query failed, so a retry cannot add twice.
-            if !Task.isCancelled, opening != nil, !isOpening, error as? DaemonError != .changed {
+            if !Task.isCancelled, opening != nil, !isOpening, error as? LinkError != .changed {
                 apply(added, after: .add)
             }
             throw error
@@ -2074,7 +2072,7 @@ extension PickerDetails {
 }
 
 func pickerError(_ error: Error) -> String {
-    (error as? DaemonError)?.errorDescription
+    (error as? LinkError)?.errorDescription
         ?? (error as? EngineClient.Rejected)?.data.text
         ?? PickerWords.text(.requestFailed)
 }

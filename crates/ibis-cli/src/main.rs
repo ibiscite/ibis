@@ -53,23 +53,27 @@ fn main() -> std::process::ExitCode {
         Ok(termination) => termination,
         Err(_) => return std::process::ExitCode::from(ExitCode::Internal.value()),
     };
-    #[cfg(target_os = "macos")]
-    if arguments.len() == 2 && arguments[1] == "__picker_endpoint" {
-        termination.exit(endpoint_status(ibis::daemon::picker_endpoint()));
+    if arguments.len() == 2 && arguments[1] == "__daemon_status" {
+        let status = match ibis::daemon::status().and_then(|status| {
+            serde_json::to_writer(io::stdout().lock(), &status).map_err(io::Error::other)
+        }) {
+            Ok(()) => ExitCode::Ok.value(),
+            Err(_) => ExitCode::Internal.value(),
+        };
+        #[cfg(unix)]
+        termination.exit(status);
+        #[cfg(not(unix))]
+        return std::process::ExitCode::from(status);
     }
     if let [_, mode, tag, file @ ..] = arguments.as_slice()
         && file.len() <= 1
         && matches!(
             mode.to_str(),
-            Some("__library_stdio" | "__library_endpoint" | "__library_daemon")
+            Some("__library_stdio" | "__library_daemon")
         )
     {
         let language = Language::negotiate(tag.to_str());
         let file = file.first().map(PathBuf::from);
-        #[cfg(target_os = "macos")]
-        if mode == "__library_endpoint" {
-            termination.exit(endpoint_status(ibis::daemon::reading_endpoint(language, file)));
-        }
         if mode == "__library_daemon" {
             let status = match ibis::daemon::library_relay(language, file.clone()) {
                 Ok(true) => ExitCode::Ok.value(),
@@ -150,16 +154,6 @@ fn main() -> std::process::ExitCode {
     termination.exit(status);
     #[cfg(not(unix))]
     std::process::ExitCode::from(status)
-}
-
-#[cfg(target_os = "macos")]
-fn endpoint_status(result: io::Result<()>) -> u8 {
-    match result {
-        Ok(()) => 0,
-        Err(error) if error.kind() == io::ErrorKind::Unsupported => 6,
-        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => 7,
-        Err(_) => 5,
-    }
 }
 
 fn guarded<W: Write>(stdout: W, json: bool, run: impl FnOnce(&mut CommandOutput<W>) -> u8) -> u8 {

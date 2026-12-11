@@ -314,7 +314,6 @@ impl Connection {
 
     /// The daemon closed its end, looked for up to `wait`. Nothing it sent is
     /// consumed; a connection that fails counts as closed.
-    #[cfg(target_os = "windows")]
     fn closed_within(&mut self, wait: Duration) -> bool {
         use std::io::BufRead;
         if self
@@ -460,7 +459,8 @@ pub(super) fn run() -> io::Result<()> {
     endpoint.0.prepare()?;
     std::env::set_current_dir(endpoint.0.runtime_dir())?;
     let _lifetime = endpoint.0.lock("engine")?.ok_or(io::ErrorKind::AlreadyExists)?;
-    #[cfg(target_os = "macos")]
+    // A relay mid-delivery holds the fence; the successor waits for its
+    // paste to end before it takes over the engine's files.
     let delivery_fence = {
         let deadline = Instant::now() + START_TIMEOUT;
         loop {
@@ -474,7 +474,6 @@ pub(super) fn run() -> io::Result<()> {
         }
     };
     let mut listener = endpoint.0.listen()?;
-    #[cfg(target_os = "macos")]
     drop(delivery_fence);
     ibis_engine::identity::use_saved_key(true).map_err(io::Error::other)?;
     #[cfg(unix)]
@@ -622,29 +621,10 @@ fn serve(
     }
 }
 
-/// Start or join the daemon using the normal locks and skew policy. The app
-/// opens its own authenticated socket with the same build identity.
-#[cfg(target_os = "macos")]
-pub fn picker_endpoint() -> io::Result<()> {
-    mac_endpoint(Mode::Picker)
-}
-
-#[cfg(target_os = "macos")]
-pub fn reading_endpoint(language: Language, file: Option<PathBuf>) -> io::Result<()> {
-    mac_endpoint(Mode::Reading(reading::Selection { language, file }))
-}
-
-#[cfg(target_os = "macos")]
-fn mac_endpoint(mode: Mode) -> io::Result<()> {
-    let endpoint = Endpoint::current()?;
-    let _connection = endpoint.connect_or_start(Mode::Rpc)?;
-    let socket = endpoint.0.socket_path();
-    let result = serde_json::json!({
-        "socket": socket,
-        "delivery_lock": socket.with_extension("delivery"),
-        "hello": Hello { build: Build::here().clone(), mode },
-    });
-    serde_json::to_writer(io::stdout().lock(), &result).map_err(io::Error::other)
+/// The warm engine's identity and counters, starting it if none runs: for
+/// people and tests that need to see which engine answers.
+pub fn status() -> io::Result<Status> {
+    Ok(Endpoint::current()?.connect_or_start(Mode::Rpc)?.status)
 }
 
 /// The same Library session on private streams when the daemon is unavailable.
@@ -781,12 +761,11 @@ fn acknowledgement_while_granted(shell: &mut picker::Pipes, engine: &mut Connect
         if let Some(acknowledged) = shell.acknowledgement_by(until, Duration::from_millis(20))? {
             return Ok(acknowledged);
         }
-        #[cfg(target_os = "windows")]
+        // An engine gone mid-delivery ends the relay, so the shell sees its
+        // engine close and only copies.
         if engine.closed_within(Duration::from_millis(5)) {
             std::process::exit(1);
         }
-        #[cfg(not(target_os = "windows"))]
-        let _ = &engine;
     }
 }
 

@@ -1161,62 +1161,6 @@ fn restoring_settings_honors_the_apps_writer_lock_and_clears_disabled_history() 
     assert_eq!(daemon.status().pid, home.connect(Path::new(IBIS)).status().pid);
 }
 
-#[cfg(target_os = "macos")]
-#[test]
-fn picker_releases_a_delivery_whose_acknowledgement_stops_mid_frame() {
-    use std::fs::OpenOptions;
-    use std::os::unix::{fs::OpenOptionsExt, net::UnixStream};
-
-    let home = Home::new();
-    let library = home.library();
-    let endpoint = home.command().arg("__picker_endpoint").output().unwrap();
-    assert!(endpoint.status.success());
-    let endpoint: Value = serde_json::from_slice(&endpoint.stdout).unwrap();
-    let mut wire = UnixStream::connect(endpoint["socket"].as_str().unwrap()).unwrap();
-    wire.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-    let mut reader = BufReader::new(wire.try_clone().unwrap());
-    write_frame(&mut wire, &endpoint["hello"]).unwrap();
-    assert!(read_response_frame(&mut reader).unwrap().unwrap()["ready"].is_object());
-    let mut call = |id, method, params| {
-        write_frame(
-            &mut wire,
-            &json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
-        )
-        .unwrap();
-        let response = read_response_frame(&mut reader).unwrap().unwrap();
-        assert_eq!(response["id"], id);
-        assert!(response["result"].is_object(), "{response}");
-        response["result"].clone()
-    };
-    call(1, "picker/open", json!({"app":null,"file":library,"language":"en-US"}));
-    let state = call(2, "picker/act", json!({"intent":"type","query":"lantern"}));
-    let preview = &state["screen"]["preview"];
-    assert!(preview["ticket"].is_string(), "{state}");
-    let fence = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .mode(0o600)
-        .open(endpoint["delivery_lock"].as_str().unwrap())
-        .unwrap();
-    fence.lock().unwrap();
-    let grant = call(
-        4,
-        "picker/deliver",
-        json!({
-            "ticket":preview["ticket"],"content_hash":preview["content_hash"],"intent":{"action":"copy"},
-            "delivery":"00000000000000000000000000000001"
-        }),
-    );
-    assert_eq!(grant["text"], preview["text"]);
-    let start = std::time::Instant::now();
-    wire.write_all(b"Content-Length: 4\r\n\r\nt").unwrap();
-    assert!(read_response_frame(&mut reader).unwrap().is_none());
-    assert!(start.elapsed() >= std::time::Duration::from_millis(ibis_core::destination::PASTE_DEADLINE_MS));
-    assert!(start.elapsed() < Duration::from_secs(5));
-}
-
 /// An engine a shell started for itself, answering picker turns on its
 /// standard streams as when no daemon can be reached.
 struct PrivateEngine {
@@ -1774,7 +1718,10 @@ fn an_older_picker_beside_a_newer_daemon_opens_its_own_engine() {
     assert!(state.is_object());
     picker.close();
     assert!(daemon.0.try_wait().unwrap().is_none(), "the newer daemon keeps running");
-    assert_eq!(home.connect(Path::new(IBIS)).status().pid, newer);
+    let status = home.command().arg("__daemon_status").output().unwrap();
+    assert!(status.status.success());
+    let status: Value = serde_json::from_slice(&status.stdout).unwrap();
+    assert_eq!(status["pid"], newer);
 }
 
 #[test]

@@ -42,7 +42,7 @@ final class MacSystemActions {
     func verification(_ text: String, file: String? = nil) async throws -> CitationReview {
         let result = try await engine.systemAction(.init(action: .verifyCitations(text: text),
                                                        file: file ?? libraryFile()?.path, language: PickerWords.language))
-        guard case let .citationReview(review) = result else { throw DaemonError.invalidFrame }
+        guard case let .citationReview(review) = result else { throw LinkError.invalidFrame }
         return review
     }
 
@@ -51,17 +51,17 @@ final class MacSystemActions {
     }
 
     func references(_ action: SystemAction) async throws -> [SystemReference] {
-        guard case let .references(references) = try await call(action) else { throw DaemonError.invalidFrame }
+        guard case let .references(references) = try await call(action) else { throw LinkError.invalidFrame }
         return references
     }
 
     func citation(_ action: SystemAction) async throws -> SystemCitation {
-        guard case let .citation(citation) = try await call(action) else { throw DaemonError.invalidFrame }
+        guard case let .citation(citation) = try await call(action) else { throw LinkError.invalidFrame }
         return citation
     }
 
     func text(_ action: SystemAction) async throws -> String {
-        guard case let .text(text) = try await call(action) else { throw DaemonError.invalidFrame }
+        guard case let .text(text) = try await call(action) else { throw LinkError.invalidFrame }
         return text
     }
 

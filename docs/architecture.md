@@ -54,17 +54,20 @@ of `ibis serve --stdio`. It frames requests and reads replies through the CLI pr
 
 ## Warm local engine
 
-The command line, MCP and native Mac picker share a background `ibis daemon` process. A client starts
-it on demand. The public socket protocol uses the same JSON-RPC dispatcher
+The command line, MCP and every native app share a background `ibis daemon` process. A client starts
+it on demand. The apps reach it one way on every OS: they start the bundled
+`ibis __picker_daemon` (or `__library_daemon` for a Library view) on their
+standard streams, which relays frames to the daemon, holds the delivery fence
+and, when no daemon of its own build can be used (none starts, it is full, or
+another build runs it), serves the app from an engine of its own. The public socket protocol uses the same JSON-RPC dispatcher
 and method table as `ibis serve --stdio`. The CLI uses the engine's typed
 replies for its terminal output. Each `ibis mcp` still speaks MCP over stdio
 to its AI app and relays that session to the daemon's existing MCP runtime.
-Each macOS Library view opens its own reading connection to the warm daemon.
+Each Library view opens its own reading connection to the warm daemon.
 It chooses an explicit file or the app profile at opening. The connection uses
 the public search, attachment, passage, quote and Zotero link methods, with a
 separate library snapshot and the view's language. Parsed files are shared
-with other clients. If the daemon is unavailable, the app opens the same
-reading session over private stdio.
+with other clients.
 Native shells call the shell section of the same method table. The engine
 answers each picker connection (`ibis_engine::picker::connection`); the daemon
 and `__picker_stdio` keep only framing, the delivery fence and the
@@ -86,7 +89,6 @@ the opening resumes waits with the read. Choosing another library or closing
 the connection cancels the read; an opening of the same library waits for it.
 Putting the picker away keeps the read, so the next summon takes it up rather
 than starting again, and nothing it read shows until then.
-The WinUI and GTK pickers reach the daemon through `ibis __picker_daemon`.
 Every picker reads and writes the Nightly app's settings folder, the one
 `--app-libraries` reads (`settings::Channel`). A summon of the GTK picker's
 hidden window opens again on its connection, so the warm engine checks the
@@ -155,17 +157,15 @@ named pipe and relays the picker session to the warm engine. The engine checks
 the preview ticket and holds the delivery until the shell acknowledges the
 native write. A relay that can paste holds the delivery fence across that
 turn. A drain for a newer build waits for the acknowledgement or its
-deadline. If the daemon is unreachable or full, the relay serves the shell
+deadline. If no daemon of its build can be used, the relay serves the shell
 with an engine of its own, as `ibis __picker_stdio` does.
 The engine interprets captured app identifiers on the running operating
 system for both format selection and paste policy.
 
 The daemon is meant to be a speed-up, never a requirement.
 `ibis __picker_stdio` is a private engine that answers the same picker turns
-on its standard streams. The Mac shell starts one when no daemon can be
-started (`PrivateEngine` in `Engine/DaemonSocket.swift`). It never stands in
-for a newer engine, or for a runtime directory or socket that is not the
-person's own: those are reported instead. The engine keeps the search and
+on its standard streams; every relay falls back to it. It never connects to
+a runtime directory or socket that is not the person's own. The engine keeps the search and
 highlight in the picker's connection. A summon less than ten minutes after
 the window hides can resume the session. With Recent citations on, picker
 connections save added references and their details to `picker-draft.json`

@@ -123,7 +123,7 @@ struct McpClientQuery: EntityQuery {
     @MainActor
     func suggestedEntities() async throws -> [McpClientEntity] {
         guard case let .mcpClients(clients) = try await MacSystemActions.running().call(.mcpClients) else {
-            throw DaemonError.invalidFrame
+            throw LinkError.invalidFrame
         }
         return clients.map { McpClientEntity(id: $0.id, name: $0.label) }
     }
