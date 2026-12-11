@@ -270,6 +270,7 @@ pub(super) fn share_report(
         ("cli-share-not-in-set", &share.not_in_set),
         ("cli-share-not-in-csv", &share.not_in_csv),
         ("cli-share-without-pdf", &share.without_pdf),
+        ("cli-share-files-left-out", &share.files_left_out),
     ]
     .into_iter()
     .filter(|(_, places)| !places.is_empty())
@@ -349,6 +350,7 @@ fn outline_summary(data: &ibis_engine::OutlineResult) -> String {
                 ibis_engine::TextAvailability::NotLocal => cli("cli-outline-not-local", &[]),
                 ibis_engine::TextAvailability::NotPdf => cli("cli-outline-not-pdf", &[]),
                 ibis_engine::TextAvailability::Damaged => cli("cli-outline-damaged", &[]),
+                ibis_engine::TextAvailability::Locked => cli("cli-outline-locked", &[]),
                 ibis_engine::TextAvailability::NoText => cli("reason-no-pdf-text", &[]),
                 ibis_engine::TextAvailability::Indexing => cli("reason-pdf-indexing", &[]),
                 ibis_engine::TextAvailability::TimedOut => cli("cli-outline-timed-out", &[]),

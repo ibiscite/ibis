@@ -21564,6 +21564,11 @@
                 "type": "string"
               },
               {
+                "const": "locked",
+                "description": "The PDF needs a password to open.",
+                "type": "string"
+              },
+              {
                 "const": "no-text",
                 "description": "The PDF has no searchable text.",
                 "type": "string"
@@ -28135,6 +28140,15 @@
             },
             "type": "array"
           },
+          "files_left_out": {
+            "description": "Places of references with some of their attached files packed, and\nothers left out: missing, outside the library's folders, or not\nplain local files.",
+            "items": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "array"
+          },
           "not_in_bibtex": {
             "description": "References without a usable citation key, which the `.bib` leaves out.",
             "items": {
@@ -32042,6 +32056,15 @@
                 "description": "Each file in the pack, by its place in it, with `/` between folders.",
                 "items": {
                   "$ref": "#/$defs/PackFile"
+                },
+                "type": "array"
+              },
+              "files_left_out": {
+                "description": "Places of references with some of their attached files packed, and\nothers left out: missing, outside the library's folders, or not\nplain local files.",
+                "items": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
                 },
                 "type": "array"
               },
@@ -38417,6 +38440,11 @@
               {
                 "const": "damaged",
                 "description": "The PDF is damaged or could not be parsed.",
+                "type": "string"
+              },
+              {
+                "const": "locked",
+                "description": "The PDF needs a password to open.",
                 "type": "string"
               },
               {

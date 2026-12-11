@@ -62,6 +62,11 @@ pub(crate) fn load(bytes: &[u8]) -> Result<(Document, Vec<ObjectId>), Refusal> {
         ..LoadOptions::default()
     };
     let document = Document::load_mem_with_options(bytes, options).map_err(|_| Refusal::Damaged)?;
+    // A PDF that opens with no password is decrypted as it loads; one that
+    // needs a password keeps its objects locked.
+    if document.trailer.has(b"Encrypt") && document.encryption_state.is_none() {
+        return Err(Refusal::Locked);
+    }
     let pages: Vec<ObjectId> = document.page_iter().take(MAX_PAGES as usize + 1).collect();
     if pages.is_empty() {
         return Err(Refusal::Damaged);

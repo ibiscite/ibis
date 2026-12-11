@@ -2689,7 +2689,7 @@ home-copied = Citation copied.
 home-no-draft = Start a citation in the picker, then choose Share these references.
 home-pack-preview = This pack will contain { $files } files.
 home-pack-saved = Saved a share pack with { $files } files.
-home-pack-omissions = Some references have no local attached file or could not be written in every format.
+home-pack-omissions = Some attached files were left out, or some references could not be written in every format.
 home-library-created = Created a references file.
 home-reference-library = Choose a .bib filename for your references.
 
@@ -3203,7 +3203,8 @@ cli-share-not-in-bibtex = References.bib leaves out what has no usable citation 
 cli-share-not-in-ris = RIS could not safely export these entries: { $keys }
 cli-share-not-in-set = The reference set omits these entries: { $keys }
 cli-share-not-in-csv = The CSV leaves out these entries, which need a type and a title: { $keys }
-cli-share-without-pdf = no PDF inside its library could be added for: { $keys }
+cli-share-without-pdf = no attached file inside its library could be added for: { $keys }
+cli-share-files-left-out = some attached files were left out (missing, outside the library’s folders, or not on this computer) for: { $keys }
 cli-export-bib-written =
     { $count ->
         [one] Wrote 1 entry to { $path }.
@@ -3225,6 +3226,7 @@ cli-outline-missing = no text: no file where the library says
 cli-outline-not-local = no text: not a plain file on this computer, such as a link or an online-only file
 cli-outline-not-pdf = no text: the file is not a PDF
 cli-outline-damaged = no text: the PDF is damaged
+cli-outline-locked = no text: the PDF needs a password to open
 cli-outline-timed-out = no text: reading the PDF reached its time limit
 cli-outline-outside-library = no text: the file is outside the library’s folders; Settings › Libraries can allow it
 cli-read-page = [file page { $page }]
@@ -3476,6 +3478,7 @@ library-window-pdf-missing = PDF file missing
 library-window-pdf-not-local = PDF can’t be read as a local file
 library-window-file-not-pdf = File isn’t a PDF
 library-window-pdf-damaged = PDF is damaged
+library-window-pdf-locked = PDF needs a password
 library-window-pdf-no-text = This PDF has no text to search; it may be a scan that needs OCR.
 library-window-pdf-timed-out = Reading PDF text timed out
 library-window-pdf-outside-library = PDF is outside the library’s folders

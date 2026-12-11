@@ -114,6 +114,7 @@ enum PickerWord {
     case libraryNoPhysicalPage
     case libraryPassageChanged
     case libraryPdfDamaged
+    case libraryPdfLocked
     case libraryPdfMissing
     case libraryPdfNoText
     case libraryPdfNotIndexed
@@ -1093,6 +1094,7 @@ enum PickerWords {
             .libraryNoPhysicalPage: "تعذّر على Ibis تحديد موضع هذا المقطع في ملف PDF.",
             .libraryPassageChanged: "تغيّر ملف PDF هذا أو المقطع. ابحث مجددًا للعثور عليه.",
             .libraryPdfDamaged: "ملف PDF تالف",
+            .libraryPdfLocked: "ملف PDF يحتاج إلى كلمة مرور",
             .libraryPdfMissing: "ملف PDF مفقود",
             .libraryPdfNoText: "لا نص في ملف PDF هذا للبحث فيه؛ ربما هو مسح ضوئي يحتاج إلى التعرّف الضوئي على الحروف.",
             .libraryPdfNotIndexed: "لم يُفهرس نص PDF",
@@ -2008,6 +2010,7 @@ enum PickerWords {
             .libraryNoPhysicalPage: "Ibis couldn’t determine where this passage is in the PDF.",
             .libraryPassageChanged: "This PDF or passage has changed. Search again to find it.",
             .libraryPdfDamaged: "PDF is damaged",
+            .libraryPdfLocked: "PDF needs a password",
             .libraryPdfMissing: "PDF file missing",
             .libraryPdfNoText: "This PDF has no text to search; it may be a scan that needs OCR.",
             .libraryPdfNotIndexed: "PDF text hasn’t been indexed",
@@ -2923,6 +2926,7 @@ enum PickerWords {
             .libraryNoPhysicalPage: "Ibis no pudo determinar dónde se encuentra este pasaje en el PDF.",
             .libraryPassageChanged: "El PDF o el fragmento han cambiado. Vuelve a buscar el fragmento.",
             .libraryPdfDamaged: "El PDF está dañado",
+            .libraryPdfLocked: "El PDF necesita una contraseña",
             .libraryPdfMissing: "Falta el archivo PDF",
             .libraryPdfNoText: "Este PDF no tiene texto para buscar. Puede ser un escaneo que necesite OCR.",
             .libraryPdfNotIndexed: "El texto del PDF no está indexado",
@@ -3838,6 +3842,7 @@ enum PickerWords {
             .libraryNoPhysicalPage: "PDF内でこの一節の位置を特定できませんでした。",
             .libraryPassageChanged: "PDFまたは該当箇所が変更されました。検索し直してください。",
             .libraryPdfDamaged: "PDFが破損しています",
+            .libraryPdfLocked: "PDFにはパスワードが必要です",
             .libraryPdfMissing: "PDFファイルが見つかりません",
             .libraryPdfNoText: "このPDFに検索できるテキストがありません。スキャン画像の場合はOCRが必要です。",
             .libraryPdfNotIndexed: "PDFテキストの索引が未作成",
@@ -4753,6 +4758,7 @@ enum PickerWords {
             .libraryNoPhysicalPage: "Ibis 无法确定此段落在 PDF 中的位置。",
             .libraryPassageChanged: "此 PDF 或段落已更改。请重新搜索以找到它。",
             .libraryPdfDamaged: "PDF 已损坏",
+            .libraryPdfLocked: "PDF 需要密码",
             .libraryPdfMissing: "PDF 文件缺失",
             .libraryPdfNoText: "此 PDF 没有可搜索的文本；它可能是需要 OCR 的扫描件。",
             .libraryPdfNotIndexed: "尚未为 PDF 文本建立索引",
