@@ -833,9 +833,16 @@ pub(crate) fn attachment_path(
         // Keep the containment check under the same policy as the file read.
         #[cfg(target_os = "macos")]
         crate::dataless::disable().map_err(|_| SourceError::Unavailable)?;
-        let resolved = match canonical_path_sync(&path) {
-            Ok(resolved) => resolved,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        let (path, resolved) = match canonical_path_sync(&path) {
+            Ok(resolved) => (path, resolved),
+            // A name typed on one system can reach another composed
+            // differently: `é` as one character or as `e` and an accent.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                match other_composition(&path).and_then(|other| Some((canonical_path_sync(&other).ok()?, other))) {
+                    Some((resolved, other)) => (other, resolved),
+                    None => return Ok(None),
+                }
+            }
             // The attachment's own failure: never worded as the library file's.
             Err(_) => return Err(SourceError::Unavailable),
         };
@@ -846,6 +853,19 @@ pub(crate) fn attachment_path(
         // checks every component without following them.
         Ok(Some(path))
     })
+}
+
+/// `path` composed the other way (NFD when it is NFC, otherwise NFC), when
+/// that differs.
+fn other_composition(path: &Path) -> Option<PathBuf> {
+    use unicode_normalization::{UnicodeNormalization, is_nfc};
+    let text = path.to_str()?;
+    let other: String = if is_nfc(text) {
+        text.nfd().collect()
+    } else {
+        text.nfc().collect()
+    };
+    (other != text).then(|| PathBuf::from(other))
 }
 
 /// Kinds of document the person may open or reveal from a reference. A
@@ -1395,6 +1415,15 @@ mod tests {
         );
         assert!(!path.to_string_lossy().contains("/./") && !path.to_string_lossy().contains("\\.\\"));
         assert!(path.ends_with("older/tides.pdf"));
+    }
+
+    #[test]
+    fn a_name_composed_the_other_way_still_finds_the_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let base = directory.path().to_path_buf();
+        std::fs::write(base.join("cafe\u{301}.pdf"), b"%PDF-1.7\n").unwrap();
+        let found = attachment_path(&base, Path::new("caf\u{e9}.pdf"), false).unwrap();
+        assert!(found.is_some_and(|path| path.is_file()));
     }
 
     #[test]
