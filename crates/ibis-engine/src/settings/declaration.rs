@@ -2335,7 +2335,8 @@ impl Control {
                 "citations-editor-copy",
                 "citations-editor-copied",
             ],
-            Self::Toggle { .. } | Self::Library => Vec::new(),
+            Self::Library => vec!["settings-found-title", "settings-use-found"],
+            Self::Toggle { .. } => Vec::new(),
         }
     }
 }
