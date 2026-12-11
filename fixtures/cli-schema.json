@@ -14890,6 +14890,117 @@
     },
     {
       "contract": 1,
+      "method": "authorities",
+      "needs": "nothing",
+      "network": "offline",
+      "palette": [],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "`authorities`: the table of authorities of a brief written as text.",
+        "properties": {
+          "document": {
+            "description": "A brief in Markdown, LaTeX, Typst or plain text; it is never changed.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document"
+        ],
+        "title": "AuthoritiesRequest",
+        "type": "object"
+      },
+      "result": {
+        "$defs": {
+          "Authority": {
+            "description": "One authority and the places that cite it.",
+            "properties": {
+              "kind": {
+                "$ref": "#/$defs/AuthorityKind"
+              },
+              "passim": {
+                "description": "Five or more places: tables write \"passim\" instead of the list.",
+                "type": "boolean"
+              },
+              "places": {
+                "description": "The lines (paragraphs in Word) that cite it, first to last.",
+                "items": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "text": {
+                "description": "The full citation, without a pin cite, as the table lists it.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "text",
+              "places",
+              "passim"
+            ],
+            "type": "object"
+          },
+          "AuthorityKind": {
+            "description": "Word's default table of authorities categories, in Word's numbering.",
+            "enum": [
+              "cases",
+              "statutes",
+              "other-authorities",
+              "rules",
+              "treatises",
+              "regulations",
+              "constitutional-provisions"
+            ],
+            "type": "string"
+          },
+          "Untraced": {
+            "description": "A short form that names no single earlier authority.",
+            "properties": {
+              "place": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "place"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "authorities": {
+            "description": "In table order: by kind, then alphabetically.",
+            "items": {
+              "$ref": "#/$defs/Authority"
+            },
+            "type": "array"
+          },
+          "untraced": {
+            "items": {
+              "$ref": "#/$defs/Untraced"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "authorities"
+        ],
+        "title": "Authorities",
+        "type": "object"
+      }
+    },
+    {
+      "contract": 1,
       "method": "check",
       "needs": "records",
       "network": "offline",
@@ -30457,6 +30568,7 @@
               "records",
               "project",
               "bib",
+              "authorities",
               "check",
               "verify",
               "import-preview",
@@ -30522,6 +30634,7 @@
               "records",
               "project",
               "bib",
+              "authorities",
               "check",
               "verify",
               "import-preview",
@@ -30713,6 +30826,7 @@
               "records",
               "project",
               "bib",
+              "authorities",
               "check",
               "verify",
               "import-preview",
@@ -31101,6 +31215,72 @@
               "cite_pages_known"
             ],
             "type": "object"
+          },
+          "Authorities": {
+            "properties": {
+              "authorities": {
+                "description": "In table order: by kind, then alphabetically.",
+                "items": {
+                  "$ref": "#/$defs/Authority"
+                },
+                "type": "array"
+              },
+              "untraced": {
+                "items": {
+                  "$ref": "#/$defs/Untraced"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "authorities"
+            ],
+            "type": "object"
+          },
+          "Authority": {
+            "description": "One authority and the places that cite it.",
+            "properties": {
+              "kind": {
+                "$ref": "#/$defs/AuthorityKind"
+              },
+              "passim": {
+                "description": "Five or more places: tables write \"passim\" instead of the list.",
+                "type": "boolean"
+              },
+              "places": {
+                "description": "The lines (paragraphs in Word) that cite it, first to last.",
+                "items": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "text": {
+                "description": "The full citation, without a pin cite, as the table lists it.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "text",
+              "places",
+              "passim"
+            ],
+            "type": "object"
+          },
+          "AuthorityKind": {
+            "description": "Word's default table of authorities categories, in Word's numbering.",
+            "enum": [
+              "cases",
+              "statutes",
+              "other-authorities",
+              "rules",
+              "treatises",
+              "regulations",
+              "constitutional-provisions"
+            ],
+            "type": "string"
           },
           "Availability": {
             "enum": [
@@ -35336,6 +35516,7 @@
               "records",
               "project",
               "bib",
+              "authorities",
               "check",
               "verify",
               "import-preview",
@@ -37890,6 +38071,24 @@
             ],
             "type": "object"
           },
+          "Untraced": {
+            "description": "A short form that names no single earlier authority.",
+            "properties": {
+              "place": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "place"
+            ],
+            "type": "object"
+          },
           "UpdateKind": {
             "enum": [
               "retracted",
@@ -38528,6 +38727,9 @@
           },
           {
             "$ref": "#/$defs/Checked6"
+          },
+          {
+            "$ref": "#/$defs/Authorities"
           },
           {
             "$ref": "#/$defs/Checked8"

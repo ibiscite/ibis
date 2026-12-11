@@ -170,6 +170,7 @@ fn summary_reply(
         Reply::Project(data) => Some(project_report(&data.value)),
         Reply::Bib(data) => Some(bib_report(data, out)),
         Reply::Check(data) => Some(check_report(&data.value)),
+        Reply::Authorities(data) => Some(authorities_report(data)),
         Reply::Entry(data) => match &data.value {
             EntryResult::Entry { text, .. } => Some(text.trim_end().to_owned()),
             EntryResult::Refused { reason } => Some(entry_refusal(*reason)),
@@ -659,6 +660,51 @@ fn check_report(result: &CheckResult) -> String {
         }
         ibis_engine::SetOffer::Forget { key } => cli("cli-set-offer-forget", &[("key", &field(key))]),
     }));
+    report.join("\n")
+}
+
+/// The table by kind, each authority with its lines, then what was not traced.
+fn authorities_report(read: &ibis_engine::authorities::Authorities) -> String {
+    use ibis_engine::authorities::AuthorityKind;
+    let mut report = Vec::new();
+    let mut kind = None;
+    for authority in &read.authorities {
+        if kind != Some(authority.kind) {
+            kind = Some(authority.kind);
+            report.push(cli(
+                match authority.kind {
+                    AuthorityKind::Cases => "cli-authorities-cases",
+                    AuthorityKind::Statutes => "cli-authorities-statutes",
+                    AuthorityKind::OtherAuthorities => "cli-authorities-other",
+                    AuthorityKind::Rules => "cli-authorities-rules",
+                    AuthorityKind::Treatises => "cli-authorities-treatises",
+                    AuthorityKind::Regulations => "cli-authorities-regulations",
+                    AuthorityKind::ConstitutionalProvisions => "cli-authorities-constitution",
+                },
+                &[],
+            ));
+        }
+        let places = if authority.passim {
+            cli("cli-authorities-passim", &[])
+        } else {
+            authority
+                .places
+                .iter()
+                .map(usize::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        report.push(format!("\t{}\t{places}", field(&authority.text)));
+    }
+    if read.authorities.is_empty() {
+        report.push(cli("cli-authorities-none", &[]));
+    }
+    for untraced in &read.untraced {
+        report.push(cli(
+            "cli-authorities-untraced",
+            &[("text", &field(&untraced.text)), ("line", &untraced.place.to_string())],
+        ));
+    }
     report.join("\n")
 }
 

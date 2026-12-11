@@ -718,6 +718,19 @@ pub fn command() -> Command {
             Method::ImportPreflight => subcommand.about(about_line(method))
                 .arg(Arg::new("input").value_name("FILE").value_parser(clap::value_parser!(PathBuf)).required(true)
                     .help("The BibTeX, RIS or EndNote XML file to check")),
+            Method::Authorities => subcommand
+                .about(about_line(method))
+                .after_help(
+                    "Reads full case citations, Id., short forms such as Vale, 512 U.S. at 106, supra, U.S.C. and\n\
+                     C.F.R. sections, federal rules and the Constitution. Cases are listed alphabetically, then\n\
+                     statutes, rules, regulations and constitutional provisions, each with the lines that cite it;\n\
+                     five or more lines read passim. A short form Ibis cannot trace to one full citation is listed\n\
+                     apart and exits 1; nothing is guessed.\n\n\
+                     Example:\n  \
+                     ibis authorities brief.md",
+                )
+                .arg(Arg::new("document").value_name("BRIEF").required(true)
+                    .value_parser(clap::value_parser!(PathBuf)).help("A brief in Markdown, LaTeX, Typst or plain text; it is never changed")),
             Method::Format => subcommand
                 .about(about_line(method))
                 .arg(Arg::new("document").value_name("DOCX_OR_ODT").required(true)
@@ -2765,6 +2778,9 @@ fn run_method<R: BufRead>(
             let file = std::path::absolute(path).map_err(|_| EngineError::new(ErrorCode::BadInput))?;
             json!({"file":file})
         }
+        Method::Authorities => json!({
+            "document": args.get_one::<PathBuf>("document").map(std::path::absolute).transpose().map_err(|_| EngineError::new(ErrorCode::BadInput))?,
+        }),
         Method::Format => json!({
             "document": args.get_one::<PathBuf>("document").map(std::path::absolute).transpose().map_err(|_| EngineError::new(ErrorCode::BadInput))?,
             "output": args.get_one::<PathBuf>("to").map(std::path::absolute).transpose().map_err(|_| EngineError::new(ErrorCode::BadInput))?,

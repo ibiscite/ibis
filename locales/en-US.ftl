@@ -3289,6 +3289,16 @@ cli-check-locator = The braces hold something that is not a locator
 cli-check-scan = The Zotero Scan marker has an invalid item identifier or affix
 cli-check-too-long = Reading stopped here: the text is too large or too tangled to read whole
 cli-check-missing = No open library has this key
+cli-authorities-cases = Cases
+cli-authorities-statutes = Statutes
+cli-authorities-other = Other Authorities
+cli-authorities-rules = Rules
+cli-authorities-treatises = Treatises
+cli-authorities-regulations = Regulations
+cli-authorities-constitution = Constitutional Provisions
+cli-authorities-passim = passim
+cli-authorities-none = No authorities found.
+cli-authorities-untraced = Line { $line }: { $text } names no single earlier authority; add it to the table by hand.
 cli-check-near = Did you mean { $keys }?
 cli-check-candidate = Perhaps: { $work }
 cli-check-add = To add { $source } under the cited key: ibis bib add REFS.bib { $key }={ $source }
