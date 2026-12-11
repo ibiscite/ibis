@@ -88,6 +88,14 @@ jobs:
         run: cargo clippy --lib --bins --locked -- -D warnings
       - if: matrix.part == 'rust'
         run: bash scripts/check.sh quick-tests
+      - name: Upload the checked engine replies
+        if: matrix.part == 'rust' && needs.changes.outputs.mac == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shell-replies-${{ github.run_attempt }}
+          path: target/shell-replies/*.json
+          if-no-files-found: error
+          retention-days: 3
       - if: matrix.part == 'rust' && needs.changes.outputs.windows == 'true'
         uses: actions/setup-dotnet@baa11fbfe1d6520db94683bd5c7a3818018e4309 # v5.1.0
         with:
@@ -114,9 +122,21 @@ jobs:
         with:
           shared-key: mac
           save-if: false
-      # Compiles the app's sources with its tests and runs them, with the
-      # FFI and shell-reply contract tests they decode.
-      - run: bash scripts/native-macos.sh test
+      - name: Build and run the native Mac tests
+        run: bash scripts/native-macos.sh test --skip-shell-replies
+      # The native suite runs in parallel with Quick check. If this attempt's
+      # capture is unavailable at replay time, the script captures locally.
+      - name: Fetch checked engine replies from this attempt
+        id: shell-replies
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shell-replies-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/shell-replies
+      - name: Decode engine replies in the Mac client
+        env:
+          IBIS_SHELL_REPLIES_DIR: ${{ steps.shell-replies.outcome == 'success' && steps.shell-replies.outputs.download-path || '' }}
+        run: bash scripts/native-macos.sh test --replay-shell-replies
       # The packaging steps run only when the build script changes.
       - if: needs.changes.outputs.mac_script == 'true'
         run: bash scripts/native-macos.sh build

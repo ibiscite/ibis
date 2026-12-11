@@ -625,7 +625,7 @@ struct SettingsRowView: View {
             if let url = URL(string: "x-apple.systempreferences:com.apple.Localization-Settings.extension"),
                NSWorkspace.shared.open(url) { break }
             NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/System Settings.app"))
-        case .chooseDefaultFormat, .chooseCitationLocale, .chooseZoteroProfile, .managePinnedStyles,
+        case .chooseDefaultFormat, .chooseDefaultKeyFormat, .chooseCitationLocale, .chooseZoteroProfile, .managePinnedStyles,
              .manageCustomStyles, .manageProjects, .editAppFormats, .openAboutLinks, .viewLicence, .openSourceLicences,
              .importSettings, .exportSettings, .installCli, .copyDiagnostics, .copyVersion, .pauseAi,
              .clearHistory, .clearSearchHistory, .resetPickerKeys, .setUnpaywallEmail,

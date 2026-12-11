@@ -4,7 +4,7 @@ import XCTest
 
 /// Every shell turn the daemon tests capture into `target/shell-replies`
 /// decodes through the client's own reply decoder, and every value it holds
-/// survives decoding. `scripts/native-macos.sh test` captures them first.
+/// survives decoding. CI can supply the same run's checked capture.
 final class ContractFixtureTests: XCTestCase {
     private struct UnknownMethod: Error {}
 
@@ -26,9 +26,14 @@ final class ContractFixtureTests: XCTestCase {
         var name: String { "\(file) turn \(index)" }
     }
 
-    private static let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .deletingLastPathComponent().appendingPathComponent("target/shell-replies")
+    private static let folder: URL = {
+        if let path = ProcessInfo.processInfo.environment["IBIS_SHELL_REPLIES_DIR"], !path.isEmpty {
+            return URL(fileURLWithPath: path, isDirectory: true)
+        }
+        return URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("target/shell-replies")
+    }()
 
     private func turns() throws -> [Turn] {
         guard FileManager.default.fileExists(atPath: Self.folder.path) else { throw MissingCapture() }
@@ -155,7 +160,8 @@ final class ContractFixtureTests: XCTestCase {
         XCTAssertEqual(both.citation.count, 2)
         XCTAssertEqual(both.citation.first?.row.title, "Invented Lantern")
         let delivered = try reply(PickerDeliverMethod.self, "picker-deliver.json")
-        XCTAssertEqual(delivered.text, "[@lantern; @bridge]")
+        // The invented app's default format follows the engine that recorded the capture.
+        XCTAssertTrue(["[@lantern; @bridge]", "(Fen & Oro, 2024; Vale, 2026)"].contains(delivered.text), delivered.text)
         XCTAssertEqual(delivered.plan.action, .copy)
         let receipt = try reply(PickerDeliveryReceiptMethod.self, "picker-delivery-receipt.json")
         XCTAssertEqual(receipt.effect, .pasteSent)

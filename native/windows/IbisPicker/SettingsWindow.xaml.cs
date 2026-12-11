@@ -164,14 +164,19 @@ public sealed partial class SettingsWindow : Window
                 Navigation.FooterMenuItems.Add(item);
             else if (page.Parent is null)
                 Navigation.MenuItems.Add(item);
-            // Keep the frame with its rows when the page is detached from the ScrollViewer.
-            var frame = new Grid();
-            frame.ColumnDefinitions.Add(new ColumnDefinition { MaxWidth = 648 });
-            frame.Children.Add(content);
-            pages[page.Id] = (item, frame);
+            pages[page.Id] = (item, FrameSettingsContent(content));
         }
         Navigation.SelectedItem = lastPage is { } id && pages.TryGetValue(id, out var pageToShow)
             ? pageToShow.Item : Navigation.MenuItems.FirstOrDefault();
+    }
+
+    private static Grid FrameSettingsContent(UIElement content)
+    {
+        // Keep the padded 600-wide column on the left and let it shrink with the viewport.
+        var frame = new Grid();
+        frame.ColumnDefinitions.Add(new ColumnDefinition { MaxWidth = 648 });
+        frame.Children.Add(content);
+        return frame;
     }
 
     private void PageSelected(NavigationView sender, NavigationViewSelectionChangedEventArgs args)

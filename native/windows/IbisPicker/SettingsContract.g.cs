@@ -18,7 +18,7 @@ internal sealed record OnboardingAction(SettingsAction Action, string Button, Se
 internal sealed record OnboardingFeature(OnboardingFeatureId Id, string Line, string Title);
 internal enum OnboardingFeatureId { Shortcut, Library, Offline, AiApps, Peek, Share, Check, Bibliography }
 internal sealed record OnboardingWriting(string? Example, WritingPlace Id, string? Line, bool Office, string Title);
-internal enum SettingsAction { ShowShortcutCard, ChooseLibrary, ReloadLibrary, ChooseZoteroProfile, ChooseDefaultFormat, EditAppFormats, ChooseCitationLocale, OpenIntegrations, OpenPage, ShowScreenAccess, OpenLanguageSettings, PauseAi, ClearHistory, ClearSearchHistory, InstallCli, ManagePinnedStyles, ManageCustomStyles, ManageProjects, OpenOnline, OpenCiting, OpenShortcuts, ResetPickerKeys, ImportSettings, ExportSettings, CopyDiagnostics, CopyVersion, ViewLicence, OpenSourceLicences, OpenAboutLinks, SetUpLogin, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate, OpenSettingsFile, ResetSettings, OpenPicker, SetUpWord, RemoveWord, TryPractice, SetEditorEndpoint, SetUnpaywallEmail }
+internal enum SettingsAction { ShowShortcutCard, ChooseLibrary, ReloadLibrary, ChooseZoteroProfile, ChooseDefaultFormat, ChooseDefaultKeyFormat, EditAppFormats, ChooseCitationLocale, OpenIntegrations, OpenPage, ShowScreenAccess, OpenLanguageSettings, PauseAi, ClearHistory, ClearSearchHistory, InstallCli, ManagePinnedStyles, ManageCustomStyles, ManageProjects, OpenOnline, OpenCiting, OpenShortcuts, ResetPickerKeys, ImportSettings, ExportSettings, CopyDiagnostics, CopyVersion, ViewLicence, OpenSourceLicences, OpenAboutLinks, SetUpLogin, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate, OpenSettingsFile, ResetSettings, OpenPicker, SetUpWord, RemoveWord, TryPractice, SetEditorEndpoint, SetUnpaywallEmail }
 internal abstract record SettingsBinding {
     internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey);
     internal sealed record Preference(SettingsPreference Key) : SettingsBinding {
@@ -547,6 +547,19 @@ internal static partial class SettingsDeclaration {
                             "settings-default-format",
                             [],
                             "output",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.ChooseDefaultKeyFormat),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail("settings-choose", new SettingsDetailTargetDefaultKeyFormat()),
+                            null,
+                            "settings-default-key-format-line",
+                            "settings-default-key-format-line",
+                            SettingsRowId.DefaultKeyFormat,
+                            "settings-default-key-format",
+                            [],
+                            "key_output",
                             null
                         ),
                         new SettingsRow(
@@ -2670,6 +2683,8 @@ internal static partial class SettingsDeclaration {
             ["settings-custom-styles-line"] = "حمّل ملف \u200e.csl مستقلًا لاستخدامه في المنتقي وتثبيته كمفضّل.",
             ["settings-default-format"] = "تنسيق الاستشهاد وقائمة المراجع الافتراضي",
             ["settings-default-format-line"] = "اضبط النمط المعتاد للاستشهادات وقوائم المراجع في المستندات.",
+            ["settings-default-key-format"] = "Default citation key format",
+            ["settings-default-key-format-line"] = "Set the usual way to insert citation keys in LaTeX, Markdown, and other text editors.",
             ["settings-density-words"] = "الصفوف التباعد مضغوط مريح القائمة الحجم rows spacing compact density",
             ["settings-detail-refresh"] = "حدّث",
             ["settings-diagnostics"] = "التشخيص",
@@ -3331,6 +3346,8 @@ internal static partial class SettingsDeclaration {
             ["settings-custom-styles-line"] = "Load an independent .csl file to use it in the picker and pin it as a favourite.",
             ["settings-default-format"] = "Default citation and bibliography format",
             ["settings-default-format-line"] = "Set the usual style for citations and bibliographies in documents.",
+            ["settings-default-key-format"] = "Default citation key format",
+            ["settings-default-key-format-line"] = "Set the usual way to insert citation keys in LaTeX, Markdown, and other text editors.",
             ["settings-density-words"] = "rows spacing compact comfortable list size",
             ["settings-detail-refresh"] = "Refresh",
             ["settings-diagnostics"] = "Diagnostics",
@@ -3992,6 +4009,8 @@ internal static partial class SettingsDeclaration {
             ["settings-custom-styles-line"] = "Carga un archivo .csl independiente para usarlo en el selector y fijarlo como favorito.",
             ["settings-default-format"] = "Formato por omisión de las citas y la bibliografía",
             ["settings-default-format-line"] = "Establece el estilo habitual para citas y bibliografías en documentos.",
+            ["settings-default-key-format"] = "Default citation key format",
+            ["settings-default-key-format-line"] = "Set the usual way to insert citation keys in LaTeX, Markdown, and other text editors.",
             ["settings-density-words"] = "espacio entre filas tamaño de lista compacto y cómodo",
             ["settings-detail-refresh"] = "Actualizar",
             ["settings-diagnostics"] = "Diagnóstico",
@@ -4653,6 +4672,8 @@ internal static partial class SettingsDeclaration {
             ["settings-custom-styles-line"] = "独立した .csl ファイルを読み込むと、ピッカーで使ったり、よく使うスタイルとして固定したりできます。",
             ["settings-default-format"] = "引用と文献リストのデフォルト形式",
             ["settings-default-format-line"] = "書類の引用と文献リストに使う通常のスタイルを設定します。",
+            ["settings-default-key-format"] = "Default citation key format",
+            ["settings-default-key-format-line"] = "Set the usual way to insert citation keys in LaTeX, Markdown, and other text editors.",
             ["settings-density-words"] = "行 間隔 コンパクト ゆったり リスト サイズ",
             ["settings-detail-refresh"] = "更新",
             ["settings-diagnostics"] = "診断情報",
@@ -5314,6 +5335,8 @@ internal static partial class SettingsDeclaration {
             ["settings-custom-styles-line"] = "载入独立的 .csl 文件，以便在选取器中使用并将其固定为常用样式。",
             ["settings-default-format"] = "默认引用和参考文献格式",
             ["settings-default-format-line"] = "设置文稿中引用和参考文献的常用样式。",
+            ["settings-default-key-format"] = "Default citation key format",
+            ["settings-default-key-format-line"] = "Set the usual way to insert citation keys in LaTeX, Markdown, and other text editors.",
             ["settings-density-words"] = "行 间距 紧凑 舒适 列表 大小 rows spacing compact comfortable list size",
             ["settings-detail-refresh"] = "刷新",
             ["settings-diagnostics"] = "诊断",

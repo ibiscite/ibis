@@ -234,6 +234,8 @@ var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
     ["settings-file.json turn 0"] = (id, _) => Request(EngineMethods.SettingsFile, id, new SettingsFileRequest()),
     ["settings-catalogue.json turn 0"] = (id, _) => Request(EngineMethods.SettingsCatalogue, id, new SettingsCatalogueRequestStyles()),
     ["settings-detail.json turn 0"] = (id, _) => Request(EngineMethods.SettingsDetail, id, new SettingsDetailRequest(new SettingsDetailTargetPinnedStyles(), "apa")),
+    ["settings-detail.key-format.json turn 0"] = (id, _) => Request(EngineMethods.SettingsDetail, id,
+        new SettingsDetailRequest(new SettingsDetailTargetDefaultKeyFormat(), "typst")),
     ["settings-licences.json turn 0"] = (id, _) => Request(EngineMethods.SettingsLicences, id, new SettingsLicencesRequestList()),
     ["settings-import.json turn 0"] = (id, sent) => Request(EngineMethods.SettingsImport, id, new SettingsBackupRequest((string)sent["file"]!)),
     ["settings-export.json turn 0"] = (id, sent) => Request(EngineMethods.SettingsExport, id, new SettingsBackupRequest((string)sent["file"]!)),

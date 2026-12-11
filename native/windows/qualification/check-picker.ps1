@@ -257,6 +257,17 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                 $back.SetFocus()
                 return @{ backFocused = $back.Current.HasKeyboardFocus }
             }
+            if ($ReviewQuery.detailChoice) {
+                $name = "Select $([char]0xB7) $($ReviewQuery.detailChoice)"
+                $choice = Find-Named $name ([System.Windows.Automation.ControlType]::Button)
+                $layout = Find-Id 'Layout'
+                if (-not $choice -or -not $layout) { return @{ detailChoiceVisible = $false } }
+                $bounds = $choice.Current.BoundingRectangle
+                $viewport = $layout.Current.BoundingRectangle
+                return @{ detailChoiceVisible = [bool](-not $choice.Current.IsOffscreen -and
+                                                       -not $bounds.IsEmpty -and $viewport.Contains($bounds))
+                          choiceBounds = $bounds.ToString(); viewportBounds = $viewport.ToString() }
+            }
 
             $focused = $a::FocusedElement
             if ($focused -and $focused.Current.ProcessId -ne $Owner) { $focused = $null }

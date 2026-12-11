@@ -4036,6 +4036,7 @@ public sealed partial record SettingsCatalogueResult(
 [JsonDerivedType(typeof(SettingsChangeRequestImportStyle), "import-style")]
 [JsonDerivedType(typeof(SettingsChangeRequestInstallCli), "install-cli")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetDefaultFormat), "set-default-format")]
+[JsonDerivedType(typeof(SettingsChangeRequestSetDefaultKeyFormat), "set-default-key-format")]
 [JsonDerivedType(typeof(SettingsChangeRequestChooseWritingPlaces), "choose-writing-places")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetCitationLocale), "set-citation-locale")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetAppFormat), "set-app-format")]
@@ -4117,6 +4118,8 @@ public sealed partial record SettingsChangeRequestImportStyle(
 public sealed partial record SettingsChangeRequestInstallCli(
     [property: JsonPropertyName("directory")] string? Directory = null) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSetDefaultFormat(
+    [property: JsonPropertyName("format")] string? Format = null) : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestSetDefaultKeyFormat(
     [property: JsonPropertyName("format")] string? Format = null) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestChooseWritingPlaces(
     [property: JsonPropertyName("places"), JsonRequired] WritingPlace[] Places) : SettingsChangeRequest;
@@ -4226,6 +4229,7 @@ public sealed partial record SettingsDetailRow(
 [JsonDerivedType(typeof(SettingsDetailTargetZoteroProfile), "zotero-profile")]
 [JsonDerivedType(typeof(SettingsDetailTargetZoteroGroups), "zotero-groups")]
 [JsonDerivedType(typeof(SettingsDetailTargetDefaultFormat), "default-format")]
+[JsonDerivedType(typeof(SettingsDetailTargetDefaultKeyFormat), "default-key-format")]
 [JsonDerivedType(typeof(SettingsDetailTargetCitationLocale), "citation-locale")]
 [JsonDerivedType(typeof(SettingsDetailTargetPinnedStyles), "pinned-styles")]
 [JsonDerivedType(typeof(SettingsDetailTargetCustomStyles), "custom-styles")]
@@ -4258,6 +4262,7 @@ public sealed partial record SettingsDetailTargetLibrary : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetZoteroProfile : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetZoteroGroups : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetDefaultFormat : SettingsDetailTarget;
+public sealed partial record SettingsDetailTargetDefaultKeyFormat : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetCitationLocale : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetPinnedStyles : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetCustomStyles : SettingsDetailTarget;
@@ -4618,6 +4623,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("build_number")] string? BuildNumber = null,
     [property: JsonPropertyName("citation_locale")] string? CitationLocale = null,
     [property: JsonPropertyName("default_format")] string? DefaultFormat = null,
+    [property: JsonPropertyName("default_key_format")] string? DefaultKeyFormat = null,
     [property: JsonPropertyName("key_refusal")] string? KeyRefusal = null,
     [property: JsonPropertyName("notice")] string? Notice = null,
     [property: JsonPropertyName("previous_nightly_zotero")] PreviousNightlyZotero? PreviousNightlyZotero = null,
@@ -4631,7 +4637,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("zotero_selection")] SettingsZoteroSelection? ZoteroSelection = null);
 
 [JsonConverter(typeof(SettingsRowIdConverter))]
-public enum SettingsRowId { Shortcut, GeneralShortcut, ShortcutSettings, AboutUpdates, AboutDiagnostics, ReloadLibrary, LibraryDetails, ImportPreflight, ZoteroProfile, DefaultFormat, AppFormats, CitationLocale, DoubleClickSends, CommandsInSearch, ShowItemType, PickerSize, RememberSearch, SearchIcon, PickerPlacement, ShortcutPortal, AiPermission, OnlinePermission, EditorPermission, ResetPickerKeys, ImportSettings, ExportSettings, CopyDiagnostics, AboutVersion, AboutLicence, OpenSourceLicences, AboutLinks, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, UpdateChannel, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, SearchLibrary, Accent, InterfaceLanguage, BibliographyFormat, PinnedStyles, CustomStyles, Projects, RecentCitations, LearnSearch, ClearHistory, ClearSearchHistory, ScreenAccess, PauseAi, InstallCli, ConnectionWord, ConnectionLibreOffice, ConnectionEditors, ConnectionAi, ConnectionOnline, ConnectionDoi, ConnectionRetractions, ConnectionLinks, OnlineServices, UnpaywallEmail, PreviewPanel, SmallSurprises, MonochromeMenuBar, ShowTips, ShowCopyReceipt, ShowCopiedText, SettingsFile, ResetSettings, OpenPicker, WordPane, TryPractice, EditorEndpoint, ShowShortcutCard, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
+public enum SettingsRowId { Shortcut, GeneralShortcut, ShortcutSettings, AboutUpdates, AboutDiagnostics, ReloadLibrary, LibraryDetails, ImportPreflight, ZoteroProfile, DefaultFormat, DefaultKeyFormat, AppFormats, CitationLocale, DoubleClickSends, CommandsInSearch, ShowItemType, PickerSize, RememberSearch, SearchIcon, PickerPlacement, ShortcutPortal, AiPermission, OnlinePermission, EditorPermission, ResetPickerKeys, ImportSettings, ExportSettings, CopyDiagnostics, AboutVersion, AboutLicence, OpenSourceLicences, AboutLinks, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, UpdateChannel, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, SearchLibrary, Accent, InterfaceLanguage, BibliographyFormat, PinnedStyles, CustomStyles, Projects, RecentCitations, LearnSearch, ClearHistory, ClearSearchHistory, ScreenAccess, PauseAi, InstallCli, ConnectionWord, ConnectionLibreOffice, ConnectionEditors, ConnectionAi, ConnectionOnline, ConnectionDoi, ConnectionRetractions, ConnectionLinks, OnlineServices, UnpaywallEmail, PreviewPanel, SmallSurprises, MonochromeMenuBar, ShowTips, ShowCopyReceipt, ShowCopiedText, SettingsFile, ResetSettings, OpenPicker, WordPane, TryPractice, EditorEndpoint, ShowShortcutCard, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
 
 internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
 {
@@ -4647,6 +4653,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         "import-preflight" => SettingsRowId.ImportPreflight,
         "zotero-profile" => SettingsRowId.ZoteroProfile,
         "default-format" => SettingsRowId.DefaultFormat,
+        "default-key-format" => SettingsRowId.DefaultKeyFormat,
         "app-formats" => SettingsRowId.AppFormats,
         "citation-locale" => SettingsRowId.CitationLocale,
         "double-click-sends" => SettingsRowId.DoubleClickSends,
@@ -4761,6 +4768,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         SettingsRowId.ImportPreflight => "import-preflight",
         SettingsRowId.ZoteroProfile => "zotero-profile",
         SettingsRowId.DefaultFormat => "default-format",
+        SettingsRowId.DefaultKeyFormat => "default-key-format",
         SettingsRowId.AppFormats => "app-formats",
         SettingsRowId.CitationLocale => "citation-locale",
         SettingsRowId.DoubleClickSends => "double-click-sends",
