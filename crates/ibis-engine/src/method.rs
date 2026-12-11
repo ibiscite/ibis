@@ -500,6 +500,15 @@ rows! {
             palette: [],
             facts: [],
         }
+        /// The clinical trial registration numbers a manuscript gives, each checked against its registry's number format.
+        Trials "trials": crate::trials::TrialsRequest => crate::trials::Trials {
+            answer: crate::trials::answer,
+            reply: Reply::Trials,
+            needs: Nothing,
+            network: Offline,
+            palette: [],
+            facts: [],
+        }
         /// A manuscript's citations checked against the open libraries, a reference set and, when asked, the quoted sources.
         Check "check": CheckRequest => Checked<CheckResult> {
             answer: answers::check,

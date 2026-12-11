@@ -207,13 +207,58 @@ fn location_kind(text: &str) -> LocationKind {
     }
     LocationKind::File
 }
+/// The path of a `file:` link to this computer (`file:///` or
+/// `file://localhost/`), percent-decoded once. A link naming another host
+/// is never a local file.
+fn file_link_path(text: &str) -> Option<String> {
+    let link = url::Url::parse(text).ok()?;
+    if link.scheme() != "file" || link.host_str().is_some_and(|host| !host.is_empty()) || link.query().is_some() {
+        return None;
+    }
+    let path = link.to_file_path().ok()?.into_os_string().into_string().ok()?;
+    (!windows_namespace(&path) && !path.chars().any(char::is_control)).then_some(path)
+}
+
+/// A file field as its library wrote it, in the form [`decode`] reads.
+/// Mendeley writes a Windows path's backslash as `$\backslash$`, and on
+/// other systems a TeX escape such as `\_` stands for the character itself.
+fn unescape(text: &str) -> std::borrow::Cow<'_, str> {
+    let mut text = std::borrow::Cow::Borrowed(text);
+    if text.contains("$\\backslash$") {
+        text = text
+            .replace("$\\backslash$:", "\\:")
+            .replace("$\\backslash$", "\\")
+            .into();
+    }
+    if !cfg!(windows)
+        && !windows_drive(&text)
+        && ["\\_", "\\&", "\\%", "\\#", "\\$"]
+            .iter()
+            .any(|escape| text.contains(escape))
+    {
+        text = text
+            .replace("\\_", "_")
+            .replace("\\&", "&")
+            .replace("\\%", "%")
+            .replace("\\#", "#")
+            .replace("\\$", "$")
+            .into();
+    }
+    text
+}
+
 fn decode(text: &str) -> Option<(String, String, String)> {
-    let text = text.trim();
+    let text = unescape(text.trim());
+    let text = text.as_ref();
     if text.len() > MAX_TOKEN_BYTES || text.chars().any(char::is_control) {
         return None;
     }
     // Recognise URI syntax before colons can be mistaken for MIME separators.
     if direct_uri(text) {
+        if let Some(path) = file_link_path(text) {
+            let kind = mime(&path);
+            return Some((String::new(), path, kind));
+        }
         return matches!(location_kind(text), LocationKind::Online)
             .then(|| (String::new(), text.into(), String::new()));
     }
@@ -228,6 +273,12 @@ fn decode(text: &str) -> Option<(String, String, String)> {
         }
         [path, kind] if is_media_type(kind) => (String::new(), path.trim().to_owned(), normalize_media(kind)),
         _ => return None,
+    };
+    // JabRef and BibDesk may keep a `file:` link inside the field.
+    let location = if direct_uri(&location) {
+        file_link_path(&location)?
+    } else {
+        location
     };
     if location.is_empty() {
         None
@@ -357,7 +408,7 @@ mod tests {
             r"\??\UNC\host\share\x.pdf",
             "/??/UNC/host/share/x.pdf",
             "file://host/share/x.pdf",
-            "FILE:///invented/private.pdf",
+            "file:///invented/query.pdf?x=1",
             r"file:\\host\share\x.pdf",
             "C:invented.pdf",
         ] {
@@ -369,6 +420,37 @@ mod tests {
                     .any(|warning| warning.code == WarningCode::InvalidAttachment)
             );
         }
+    }
+
+    #[test]
+    fn file_links_mendeley_backslashes_and_tex_escapes_name_the_file() {
+        let pdf = |path: &str| Some((String::new(), path.to_owned(), "application/pdf".to_owned()));
+        #[cfg(not(windows))]
+        {
+            assert_eq!(decode("FILE:///invented/a%20b.pdf"), pdf("/invented/a b.pdf"));
+            assert_eq!(
+                decode("file://localhost/invented/c%2520.pdf"),
+                pdf("/invented/c%20.pdf")
+            );
+            assert_eq!(
+                decode(":file\\:///invented/d.pdf:PDF"),
+                Some((String::new(), "/invented/d.pdf".into(), "application/pdf".into()))
+            );
+            assert_eq!(
+                decode("papers/one\\_two \\& three.pdf"),
+                pdf("papers/one_two & three.pdf")
+            );
+            // A plain path keeps a literal percent sign.
+            assert_eq!(decode("papers/50%25.pdf"), pdf("papers/50%25.pdf"));
+        }
+        assert_eq!(
+            decode(":C$\\backslash$:/Users/invented/x.pdf:pdf"),
+            Some((
+                String::new(),
+                "C:/Users/invented/x.pdf".into(),
+                "application/pdf".into()
+            ))
+        );
     }
 
     #[test]

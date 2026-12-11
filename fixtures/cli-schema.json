@@ -15100,6 +15100,151 @@
     },
     {
       "contract": 1,
+      "method": "trials",
+      "needs": "nothing",
+      "network": "offline",
+      "palette": [],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "`trials`: the trial registration numbers a manuscript gives.",
+        "properties": {
+          "document": {
+            "description": "A manuscript in Word, OpenDocument, Markdown, LaTeX, Typst or plain\ntext; it is never changed.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document"
+        ],
+        "title": "TrialsRequest",
+        "type": "object"
+      },
+      "result": {
+        "$defs": {
+          "Registry": {
+            "description": "A WHO primary registry, or ClinicalTrials.gov.",
+            "oneOf": [
+              {
+                "const": "clinical-trials-gov",
+                "description": "ClinicalTrials.gov: NCT and 8 digits.",
+                "type": "string"
+              },
+              {
+                "const": "isrctn",
+                "description": "ISRCTN and 8 digits.",
+                "type": "string"
+              },
+              {
+                "const": "eudract",
+                "description": "EU Clinical Trials Register: EudraCT number, 2004-000123-45.",
+                "type": "string"
+              },
+              {
+                "const": "eu-ct",
+                "description": "EU Clinical Trials Information System: 2023-501234-12-00.",
+                "type": "string"
+              },
+              {
+                "const": "anzctr",
+                "description": "Australian New Zealand Clinical Trials Registry: ACTRN and 14 digits.",
+                "type": "string"
+              },
+              {
+                "const": "drks",
+                "description": "German Clinical Trials Register: DRKS and 8 digits.",
+                "type": "string"
+              },
+              {
+                "const": "umin",
+                "description": "Japan's UMIN-CTR: UMIN and 9 digits.",
+                "type": "string"
+              },
+              {
+                "const": "jrct",
+                "description": "Japan Registry of Clinical Trials: jRCT and 10 characters.",
+                "type": "string"
+              },
+              {
+                "const": "pactr",
+                "description": "Pan African Clinical Trials Registry: PACTR and 15 digits.",
+                "type": "string"
+              },
+              {
+                "const": "ctri",
+                "description": "Clinical Trials Registry - India: CTRI/2020/01/012345.",
+                "type": "string"
+              },
+              {
+                "const": "chictr",
+                "description": "Chinese Clinical Trial Registry: ChiCTR and its number.",
+                "type": "string"
+              },
+              {
+                "const": "kct",
+                "description": "Clinical Research Information Service (Korea): KCT and 7 digits.",
+                "type": "string"
+              }
+            ]
+          },
+          "TrialNumber": {
+            "description": "One registration number as the manuscript writes it.",
+            "properties": {
+              "expected_digits": {
+                "description": "The digits the registry's numbers have, when this one has others.",
+                "format": "uint",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "places": {
+                "description": "The lines (paragraphs in Word) that give it, first to last.",
+                "items": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "registry": {
+                "$ref": "#/$defs/Registry"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "registry",
+              "text",
+              "places"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "paragraphs": {
+            "type": "boolean"
+          },
+          "trials": {
+            "description": "In order of first mention.",
+            "items": {
+              "$ref": "#/$defs/TrialNumber"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "trials"
+        ],
+        "title": "Trials",
+        "type": "object"
+      }
+    },
+    {
+      "contract": 1,
       "method": "check",
       "needs": "records",
       "network": "offline",
@@ -30673,6 +30818,7 @@
               "project",
               "bib",
               "authorities",
+              "trials",
               "check",
               "verify",
               "import-preview",
@@ -30739,6 +30885,7 @@
               "project",
               "bib",
               "authorities",
+              "trials",
               "check",
               "verify",
               "import-preview",
@@ -30931,6 +31078,7 @@
               "project",
               "bib",
               "authorities",
+              "trials",
               "check",
               "verify",
               "import-preview",
@@ -35713,6 +35861,7 @@
               "project",
               "bib",
               "authorities",
+              "trials",
               "check",
               "verify",
               "import-preview",
@@ -37322,6 +37471,71 @@
               }
             ]
           },
+          "Registry": {
+            "description": "A WHO primary registry, or ClinicalTrials.gov.",
+            "oneOf": [
+              {
+                "const": "clinical-trials-gov",
+                "description": "ClinicalTrials.gov: NCT and 8 digits.",
+                "type": "string"
+              },
+              {
+                "const": "isrctn",
+                "description": "ISRCTN and 8 digits.",
+                "type": "string"
+              },
+              {
+                "const": "eudract",
+                "description": "EU Clinical Trials Register: EudraCT number, 2004-000123-45.",
+                "type": "string"
+              },
+              {
+                "const": "eu-ct",
+                "description": "EU Clinical Trials Information System: 2023-501234-12-00.",
+                "type": "string"
+              },
+              {
+                "const": "anzctr",
+                "description": "Australian New Zealand Clinical Trials Registry: ACTRN and 14 digits.",
+                "type": "string"
+              },
+              {
+                "const": "drks",
+                "description": "German Clinical Trials Register: DRKS and 8 digits.",
+                "type": "string"
+              },
+              {
+                "const": "umin",
+                "description": "Japan's UMIN-CTR: UMIN and 9 digits.",
+                "type": "string"
+              },
+              {
+                "const": "jrct",
+                "description": "Japan Registry of Clinical Trials: jRCT and 10 characters.",
+                "type": "string"
+              },
+              {
+                "const": "pactr",
+                "description": "Pan African Clinical Trials Registry: PACTR and 15 digits.",
+                "type": "string"
+              },
+              {
+                "const": "ctri",
+                "description": "Clinical Trials Registry - India: CTRI/2020/01/012345.",
+                "type": "string"
+              },
+              {
+                "const": "chictr",
+                "description": "Chinese Clinical Trial Registry: ChiCTR and its number.",
+                "type": "string"
+              },
+              {
+                "const": "kct",
+                "description": "Clinical Research Information Service (Korea): KCT and 7 digits.",
+                "type": "string"
+              }
+            ]
+          },
           "RenamedKey": {
             "properties": {
               "cited_in": {
@@ -38260,6 +38474,59 @@
             ],
             "type": "object"
           },
+          "TrialNumber": {
+            "description": "One registration number as the manuscript writes it.",
+            "properties": {
+              "expected_digits": {
+                "description": "The digits the registry's numbers have, when this one has others.",
+                "format": "uint",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "places": {
+                "description": "The lines (paragraphs in Word) that give it, first to last.",
+                "items": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "registry": {
+                "$ref": "#/$defs/Registry"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "registry",
+              "text",
+              "places"
+            ],
+            "type": "object"
+          },
+          "Trials": {
+            "properties": {
+              "paragraphs": {
+                "type": "boolean"
+              },
+              "trials": {
+                "description": "In order of first mention.",
+                "items": {
+                  "$ref": "#/$defs/TrialNumber"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "trials"
+            ],
+            "type": "object"
+          },
           "Undone": {
             "additionalProperties": false,
             "properties": {
@@ -38931,6 +39198,9 @@
           },
           {
             "$ref": "#/$defs/Authorities"
+          },
+          {
+            "$ref": "#/$defs/Trials"
           },
           {
             "$ref": "#/$defs/Checked8"

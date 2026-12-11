@@ -12,7 +12,12 @@ ibis search 'RFC 999999' --file fixtures/bookmarks/invented-references.json
 ibis search aurora --source bookmarks=fixtures/bookmarks/invented.html
 ```
 
-`ibis outputs` also lists `url` and `developer`. In search, paste a DOI, PMID,
+`ibis outputs` also lists `url` and `developer`. For Wikipedia, `wikipedia`
+writes a CS1 template (`{{cite journal}}`, `{{cite book}}`, `{{cite news}}` and
+the rest) with each author as `|last1=` and `|first1=`; `wikipedia-ref` wraps
+it in a named `<ref>` to reuse with `<ref name="…" />`; and `wikipedia-sfn`
+writes a short footnote such as `{{sfn|García|2021|p=12}}`, with the cited
+page, for articles that keep their full citations in a bibliography. In search, paste a DOI, PMID,
 PMCID, arXiv ID, ISBN, RFC number, US/EP/WO patent number or public URL. Ibis
 finds matching records in the library and prints public links for unmatched
 identifiers without contacting the resolver. JSON includes these in
@@ -36,7 +41,11 @@ ${title}${?year} (${year})${/}${?link} <${link}>${/}
 After the blank line, `${field}` inserts a CSL field, `${?field}…${/}`
 includes text when the field has a value, and `${?type=book}…${:}…${/}`
 chooses between two branches. `year` comes from `issued`, and `link` picks
-the DOI resolver or public URL. Optional `require` lists fields that every
+the DOI resolver or public URL. `${#author}…${/}` repeats for each name of
+a name list (`${#author:4}` for the first four), with `${n}` counting from 1,
+`${family}`, `${given}`, `${literal}` for an organization and `${name}` for the
+whole name. `${locator-p}`, `${locator-pp}` and `${locator-loc}` give the cited
+page, page range or other place. Optional `require` lists fields that every
 rendered record must have. Choose `plain`, `markdown`, `html`, `wikitext`
 or `latex` escaping for inserted fields. Malformed files are skipped.
 
@@ -112,6 +121,13 @@ Options after a key apply to that key. `--format` uses an ID from `outputs`;
 `cite` tool and the picker's first run do; ask for a key syntax with `--format pandoc`. Bibliography entries use
 `--bibliography` with a style. With no command at a terminal, Ibis prints a
 start guide; without a command in a pipe, it reports a usage error.
+
+Styles that print abbreviated journal titles (Vancouver, AMA, NLM and many
+others) use the journal's MEDLINE abbreviation when a reference has none of its
+own, as Zotero does: "N Engl J Med" for The New England Journal of Medicine.
+The list ships with Ibis (from the NLM Catalog), is found by ISSN or title, and
+leaves out titles that name more than one journal. A reference's own
+abbreviation always wins.
 
 To cite a moment in a video or audio recording, give its key and a timestamp
 such as “12:34” or “1:02:03”. Add the time after the title in
@@ -427,6 +443,12 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | --- | --- |
 | `BRIEF` | A brief in Word, OpenDocument, Markdown, LaTeX, Typst or plain text; it is never changed |
 | `--to NEW_DOCX` | Write a copy of a Word brief with Word's table of authorities fields |
+
+**`ibis trials`**: The clinical trial registration numbers a manuscript gives, each checked against its registry's number format
+
+| Option | Does |
+| --- | --- |
+| `MANUSCRIPT` | A manuscript in Word, OpenDocument, Markdown, LaTeX, Typst or plain text; it is never changed |
 
 **`ibis check`**: Check a manuscript's citations before it builds or is shared, or a library online
 
@@ -1258,6 +1280,21 @@ The brief itself is never changed, nothing already at the new path is replaced,
 untraced short forms stay unmarked, and a brief that already has these fields
 is refused rather than marked twice.
 
+### Trial registration numbers
+
+```sh
+ibis trials manuscript.docx
+```
+
+ICMJE asks a clinical trial report for the trial's registration number in the
+abstract and at the trial's first mention, and journals look it up. `trials`
+lists every number with a registry's own prefix (ClinicalTrials.gov `NCT`,
+ISRCTN, ANZCTR `ACTRN`, DRKS, UMIN, jRCT, PACTR, CTRI, ChiCTR, KCT, EU CT
+numbers, and EudraCT numbers where the text names EudraCT) with the lines or
+Word paragraphs that give it. A number whose registry has a fixed length and
+that has another, such as `NCT0123456`, is named and exits 1. Nothing is looked
+up online.
+
 ### Tidying a .bib file
 
 ```sh
@@ -1332,11 +1369,13 @@ contains the quotation alone. Check the printed page and pass it with
 quote and citation when ready, and `cite_page` reports the PDF's own
 verified printed label, if it gave one.
 
-Ibis opens, reads and packs attachment files inside the `.bib` library’s
-folder, Zotero’s storage folder or Zotero’s base folder by default. To allow
-files anywhere on this computer, turn on **Use attachment files outside library
+Ibis reads and packs attachment files inside the `.bib` library’s folder,
+Zotero’s storage folder or Zotero’s base folder by default. To allow files
+anywhere on this computer, turn on **Read attachment files outside library
 folders** in Settings › Libraries (`attachment_text_outside_library` in the
-settings file). The app, the CLI and AI apps follow it at once.
+settings file). The app, the CLI and AI apps follow it at once. Opening or
+revealing a file yourself from the picker works wherever the file is, when it
+is a document (not an app or script).
 
 Text comes from two places. For a Zotero attachment Zotero indexed, it is the
 text Zotero keeps: while Zotero runs, Ibis asks Zotero for it; while Zotero is
@@ -1467,7 +1506,7 @@ private links and file locations, including paths into named home directories.
 BibTeX preserves valid citation keys exactly as stored. Attached files are copied
 as they are, including anything inside them. They come only from inside the
 `.bib` library's folder, Zotero's storage or Zotero's base folder, or from
-anywhere while **Use attachment files outside library folders** is on in
+anywhere while **Read attachment files outside library folders** is on in
 Settings › Libraries. They are opened as `read` opens them (a regular local
 file, never a link) and at most 256 MiB each. A
 reference the style cannot write, one without a usable citation key for

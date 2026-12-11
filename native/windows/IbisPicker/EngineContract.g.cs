@@ -4037,6 +4037,11 @@ internal sealed class SettingsAttachmentGrantConverter : JsonConverter<SettingsA
         writer.WriteStringValue(Wire(value));
 }
 
+public sealed partial record SettingsBackupFolder(
+    [property: JsonPropertyName("name"), JsonRequired] string Name,
+    [property: JsonPropertyName("offer")] SettingsFolderOffer? Offer = null,
+    [property: JsonPropertyName("problem")] string? Problem = null);
+
 public sealed partial record SettingsBackupRequest(
     [property: JsonPropertyName("file"), JsonRequired] string File);
 
@@ -4109,6 +4114,9 @@ public sealed partial record SettingsCatalogueResult(
 [JsonDerivedType(typeof(SettingsChangeRequestSetZoteroBetterBibtex), "set-zotero-better-bibtex")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetOutsideFiles), "set-outside-files")]
 [JsonDerivedType(typeof(SettingsChangeRequestUndoReset), "undo-reset")]
+[JsonDerivedType(typeof(SettingsChangeRequestSetBackupFolder), "set-backup-folder")]
+[JsonDerivedType(typeof(SettingsChangeRequestApplyFolderBackup), "apply-folder-backup")]
+[JsonDerivedType(typeof(SettingsChangeRequestKeepMySettings), "keep-my-settings")]
 public abstract partial record SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSaveProject(
     [property: JsonPropertyName("format"), JsonRequired] string Format,
@@ -4204,6 +4212,10 @@ public sealed partial record SettingsChangeRequestSetOutsideFiles(
     [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestUndoReset(
     [property: JsonPropertyName("token"), JsonRequired] ulong Token) : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestSetBackupFolder(
+    [property: JsonPropertyName("folder")] string? Folder = null) : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestApplyFolderBackup : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestKeepMySettings : SettingsChangeRequest;
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(SettingsDetailActionNavigate), "navigate")]
@@ -4306,6 +4318,7 @@ public sealed partial record SettingsDetailRow(
 [JsonDerivedType(typeof(SettingsDetailTargetImport), "import")]
 [JsonDerivedType(typeof(SettingsDetailTargetImportPreflight), "import-preflight")]
 [JsonDerivedType(typeof(SettingsDetailTargetExport), "export")]
+[JsonDerivedType(typeof(SettingsDetailTargetBackupFolder), "backup-folder")]
 [JsonDerivedType(typeof(SettingsDetailTargetInstallCli), "install-cli")]
 [JsonDerivedType(typeof(SettingsDetailTargetProjectLicence), "project-licence")]
 [JsonDerivedType(typeof(SettingsDetailTargetLicences), "licences")]
@@ -4343,6 +4356,7 @@ public sealed partial record SettingsDetailTargetImport : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetImportPreflight(
     [property: JsonPropertyName("file")] string? File = null) : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetExport : SettingsDetailTarget;
+public sealed partial record SettingsDetailTargetBackupFolder : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetInstallCli : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetProjectLicence : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetLicences : SettingsDetailTarget;
@@ -4369,7 +4383,7 @@ public sealed partial record SettingsFile(
     [property: JsonPropertyName("note")] string? Note = null);
 
 [JsonConverter(typeof(SettingsFilePurposeConverter))]
-public enum SettingsFilePurpose { ImportSettings, ExportSettings, ImportStyle, ImportPreflight, InstallDirectory }
+public enum SettingsFilePurpose { ImportSettings, ExportSettings, ImportStyle, ImportPreflight, InstallDirectory, BackupFolder }
 
 internal sealed class SettingsFilePurposeConverter : JsonConverter<SettingsFilePurpose>
 {
@@ -4380,6 +4394,7 @@ internal sealed class SettingsFilePurposeConverter : JsonConverter<SettingsFileP
         "import-style" => SettingsFilePurpose.ImportStyle,
         "import-preflight" => SettingsFilePurpose.ImportPreflight,
         "install-directory" => SettingsFilePurpose.InstallDirectory,
+        "backup-folder" => SettingsFilePurpose.BackupFolder,
         _ => null,
     };
 
@@ -4390,6 +4405,7 @@ internal sealed class SettingsFilePurposeConverter : JsonConverter<SettingsFileP
         SettingsFilePurpose.ImportStyle => "import-style",
         SettingsFilePurpose.ImportPreflight => "import-preflight",
         SettingsFilePurpose.InstallDirectory => "install-directory",
+        SettingsFilePurpose.BackupFolder => "backup-folder",
         _ => throw new JsonException($"Unknown SettingsFilePurpose {value}"),
     };
 
@@ -4405,6 +4421,16 @@ public sealed partial record SettingsFileRequest;
 public sealed partial record SettingsFix(
     [property: JsonPropertyName("id"), JsonRequired] PickerFix Id,
     [property: JsonPropertyName("label"), JsonRequired] string Label);
+
+public sealed partial record SettingsFolderChange(
+    [property: JsonPropertyName("from"), JsonRequired] string From,
+    [property: JsonPropertyName("setting"), JsonRequired] string Setting,
+    [property: JsonPropertyName("to"), JsonRequired] string To);
+
+public sealed partial record SettingsFolderOffer(
+    [property: JsonPropertyName("changes"), JsonRequired] SettingsFolderChange[] Changes,
+    [property: JsonPropertyName("saved_at"), JsonRequired] ulong SavedAt,
+    [property: JsonPropertyName("text"), JsonRequired] string Text);
 
 [JsonConverter(typeof(SettingsGrantActorConverter))]
 public enum SettingsGrantActor { Settings, CommandLine }
@@ -4682,6 +4708,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("version"), JsonRequired] string Version,
     [property: JsonPropertyName("version_label"), JsonRequired] string VersionLabel,
     [property: JsonPropertyName("zotero_better_bibtex"), JsonRequired] bool ZoteroBetterBibtex,
+    [property: JsonPropertyName("backup_folder")] SettingsBackupFolder? BackupFolder = null,
     [property: JsonPropertyName("build_commit")] string? BuildCommit = null,
     [property: JsonPropertyName("build_number")] string? BuildNumber = null,
     [property: JsonPropertyName("citation_locale")] string? CitationLocale = null,
@@ -4701,7 +4728,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("zotero_selection")] SettingsZoteroSelection? ZoteroSelection = null);
 
 [JsonConverter(typeof(SettingsRowIdConverter))]
-public enum SettingsRowId { Shortcut, GeneralShortcut, ShortcutSettings, AboutUpdates, AboutDiagnostics, ReloadLibrary, LibraryDetails, ImportPreflight, ZoteroProfile, DefaultFormat, DefaultKeyFormat, AppFormats, CitationLocale, DoubleClickSends, CommandsInSearch, ShowItemType, PickerSize, RememberSearch, SearchIcon, PickerPlacement, ShortcutPortal, AiPermission, OnlinePermission, EditorPermission, ResetPickerKeys, ImportSettings, ExportSettings, CopyDiagnostics, AboutVersion, AboutLicence, OpenSourceLicences, AboutLinks, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, UpdateChannel, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, SearchLibrary, Accent, InterfaceLanguage, BibliographyFormat, PinnedStyles, CustomStyles, Projects, RecentCitations, LearnSearch, ClearHistory, ClearSearchHistory, ScreenAccess, PauseAi, InstallCli, ConnectionWord, ConnectionLibreOffice, ConnectionEditors, ConnectionAi, ConnectionOnline, ConnectionDoi, ConnectionRetractions, ConnectionLinks, OnlineServices, UnpaywallEmail, PreviewPanel, SmallSurprises, MonochromeMenuBar, ShowTips, ShowCopyReceipt, ShowCopiedText, SettingsFile, ResetSettings, OpenPicker, WordPane, TryPractice, EditorEndpoint, ShowShortcutCard, KeyPage, KeyPeek, KeyFormat, KeyWhyFormat, KeyKeepOrder, KeyUndo, KeyRedo, KeyStartOver, KeyReopenLast, KeyDeliverBibliography, KeyReferenceList, KeyCitationDetails, KeyClearSearch, KeySearchFromScreen, KeyRespondToNotice, KeyDismissNotice, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyAddReference, KeyQuickLookPdf, KeySortRelevance, KeySortYear, KeySortDateAdded, KeyCitedSinceOpening, KeyLargerText, KeySmallerText, KeyResetTextSize, KeyLargerPicker, KeyKeepOpen, KeyResetPosition, KeySettings, KeyActions, KeyKeyboardHelp, KeyCopy, KeyPractice, KeyOpenIbisWindow, KeyShareReferences, KeyVerifyCitations, KeyLookupOnline, KeyRetractionCheck, KeyFindFreeCopy, KeyDeadLinkCheck, KeyArchiveLink, KeySaveArchiveLink, KeyCopyOnlineResult, KeyWordBibliography, KeyWordRefresh, KeyWordRestyle }
+public enum SettingsRowId { Shortcut, GeneralShortcut, ShortcutSettings, AboutUpdates, AboutDiagnostics, ReloadLibrary, LibraryDetails, ImportPreflight, ZoteroProfile, DefaultFormat, DefaultKeyFormat, AppFormats, CitationLocale, DoubleClickSends, CommandsInSearch, ShowItemType, PickerSize, RememberSearch, SearchIcon, PickerPlacement, ShortcutPortal, AiPermission, OnlinePermission, EditorPermission, ResetPickerKeys, ImportSettings, ExportSettings, BackupFolder, CopyDiagnostics, AboutVersion, AboutLicence, OpenSourceLicences, AboutLinks, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, UpdateChannel, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, SearchLibrary, Accent, InterfaceLanguage, BibliographyFormat, PinnedStyles, CustomStyles, Projects, RecentCitations, LearnSearch, ClearHistory, ClearSearchHistory, ScreenAccess, PauseAi, InstallCli, ConnectionWord, ConnectionLibreOffice, ConnectionEditors, ConnectionAi, ConnectionOnline, ConnectionDoi, ConnectionRetractions, ConnectionLinks, OnlineServices, UnpaywallEmail, PreviewPanel, SmallSurprises, MonochromeMenuBar, ShowTips, ShowCopyReceipt, ShowCopiedText, SettingsFile, ResetSettings, OpenPicker, WordPane, TryPractice, EditorEndpoint, ShowShortcutCard, KeyPage, KeyPeek, KeyFormat, KeyWhyFormat, KeyKeepOrder, KeyUndo, KeyRedo, KeyStartOver, KeyReopenLast, KeyDeliverBibliography, KeyReferenceList, KeyCitationDetails, KeyClearSearch, KeySearchFromScreen, KeyRespondToNotice, KeyDismissNotice, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyAddReference, KeyQuickLookPdf, KeySortRelevance, KeySortYear, KeySortDateAdded, KeyCitedSinceOpening, KeyLargerText, KeySmallerText, KeyResetTextSize, KeyLargerPicker, KeyKeepOpen, KeyResetPosition, KeySettings, KeyActions, KeyKeyboardHelp, KeyCopy, KeyPractice, KeyOpenIbisWindow, KeyShareReferences, KeyVerifyCitations, KeyLookupOnline, KeyRetractionCheck, KeyFindFreeCopy, KeyDeadLinkCheck, KeyArchiveLink, KeySaveArchiveLink, KeyCopyOnlineResult, KeyWordBibliography, KeyWordRefresh, KeyWordRestyle }
 
 internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
 {
@@ -4734,6 +4761,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         "reset-picker-keys" => SettingsRowId.ResetPickerKeys,
         "import-settings" => SettingsRowId.ImportSettings,
         "export-settings" => SettingsRowId.ExportSettings,
+        "backup-folder" => SettingsRowId.BackupFolder,
         "copy-diagnostics" => SettingsRowId.CopyDiagnostics,
         "about-version" => SettingsRowId.AboutVersion,
         "about-licence" => SettingsRowId.AboutLicence,
@@ -4878,6 +4906,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         SettingsRowId.ResetPickerKeys => "reset-picker-keys",
         SettingsRowId.ImportSettings => "import-settings",
         SettingsRowId.ExportSettings => "export-settings",
+        SettingsRowId.BackupFolder => "backup-folder",
         SettingsRowId.CopyDiagnostics => "copy-diagnostics",
         SettingsRowId.AboutVersion => "about-version",
         SettingsRowId.AboutLicence => "about-licence",

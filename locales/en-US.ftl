@@ -143,7 +143,7 @@ reason-no-attachment-text = Ibis cannot read this attachment’s text: Zotero ha
 reason-no-pdf-text = This PDF has no text to search; it may be a scan that needs OCR.
 reason-pdf-indexing = Ibis is preparing this PDF’s text. Check PDF indexing status, then open the attachment again.
 reason-import-format = Choose a BibTeX, RIS or EndNote XML file.
-reason-attachment-outside-library = This attachment file is outside the library’s folder and Zotero’s folders. To use it, turn on Use attachment files outside library folders in Ibis Settings › Libraries.
+reason-attachment-outside-library = This attachment file is outside the library’s folder and Zotero’s folders. To read or pack it, turn on Read attachment files outside library folders in Ibis Settings › Libraries. You can still open it yourself.
 reason-no-such-pages = This attachment has no text for those pages, or where its pages begin is not known.
     .cli = Run ibis attachments on its reference to see which pages have text, or read without --pages.
     .agent = Use the pages outline gives, or read with offset instead when its pages are not known.
@@ -865,6 +865,29 @@ settings-library-switched = Library switched.
 settings-changed = Changed from default
 settings-settings-files = Settings files
 settings-troubleshooting = Troubleshooting
+settings-backup = Backup and sync
+settings-backup-folder = Backup folder
+settings-backup-folder-line = Keeps a copy of your settings in a folder you choose, such as one in iCloud Drive, Dropbox or OneDrive. Your other computers offer it to you; nothing changes until you say so.
+settings-backup-folder-short = Keep your settings in a synced folder your other computers can use.
+settings-backup-folder-none = Not set
+settings-backup-folder-choose = Choose Folder…
+settings-backup-folder-change = Change Folder…
+settings-backup-folder-stop = Stop
+settings-backup-folder-button = Set Up…
+settings-backup-folder-slow = The backup folder is not answering. Ibis tries again later.
+settings-backup-folder-words = sync cloud icloud dropbox onedrive another computer copy
+settings-backup-from-macos = Newer settings from your Mac
+settings-backup-from-windows = Newer settings from your Windows PC
+settings-backup-from-linux = Newer settings from your Linux computer
+settings-backup-from-other = Newer settings from another computer
+settings-backup-change = { $from } → { $to }
+settings-backup-default = Default
+settings-backup-on = On
+settings-backup-off = Off
+settings-backup-review = Use these settings here?
+settings-backup-review-line = You can undo right after. Keep Mine leaves this computer as it is.
+settings-backup-apply = Apply
+settings-backup-keep-mine = Keep Mine
 settings-import = Import settings
 settings-import-line = Apply portable choices from an Ibis settings backup.
 settings-import-button = Import…
@@ -1110,8 +1133,8 @@ attachment-text-label = Let AI apps read attachment text
 attachment-text-words = attachment full text PDF
 attachment-text-empty = No library is open.
 attachment-text-loading = Reading library choices…
-attachment-text-outside-label = Use attachment files outside library folders
-attachment-text-outside-description = Open, read and pack attachment files a library names anywhere on this computer, not only in its own folder or Zotero’s folders. AI apps you allow can then read them too. Leave this off when you use .bib files from other people.
+attachment-text-outside-label = Read attachment files outside library folders
+attachment-text-outside-description = Read and pack attachment files a library names anywhere on this computer, not only in its own folder or Zotero’s folders. AI apps you allow can then read them too. Opening and revealing a file yourself works wherever it is. Leave this off when you use .bib files from other people.
 settings-search = Search Settings
 settings-no-results = No settings match ‘{ $query }’
 settings-results = Search results
@@ -3313,6 +3336,12 @@ cli-authorities-unreadable = No copy written: the brief could not be read again 
 cli-authorities-same-file = No copy written: the copy must be a new file, not the brief itself.
 cli-authorities-output-exists = No copy written: a file is already there. Choose a new name.
 cli-authorities-output-unwritable = No copy written: that folder cannot be written.
+cli-trials-none = No trial registration numbers found.
+cli-trials-line = line { $places }
+cli-trials-lines = lines { $places }
+cli-trials-paragraph = paragraph { $places }
+cli-trials-paragraphs = paragraphs { $places }
+cli-trials-wrong-length = this registry's numbers have { $digits } digits; check it against the registry
 cli-check-near = Did you mean { $keys }?
 cli-check-candidate = Perhaps: { $work }
 cli-check-add = To add { $source } under the cited key: ibis bib add REFS.bib { $key }={ $source }
@@ -3482,6 +3511,8 @@ picker-row-open-link = Open Link
 picker-row-open-pdf = Open PDF
 picker-row-open-pdf-in-zotero = Open PDF in Zotero
 picker-row-reveal-pdf = Show PDF in Finder
+picker-row-reveal-pdf-windows = Show PDF in File Explorer
+picker-row-reveal-pdf-linux = Show PDF in Folder
 picker-row-show-in-bibdesk = Show in BibDesk
 picker-row-quick-look-pdf = Quick Look PDF
 picker-row-no-local-pdf = This reference has no local PDF to preview.
@@ -4174,6 +4205,12 @@ word-pane-updates-made =
 word-pane-no-updates = No updates needed.
 # Citations whose text the writer edited by hand, which a refresh left alone.
 word-pane-kept-edited = { $count } kept as edited.
+# Citations another reference manager ($app, such as Mendeley or EndNote) put in the document. Ibis does not change them.
+word-pane-other-citations =
+    { $count ->
+        [one] { $count } citation from { $app } stays as it is. Update it in { $app }.
+       *[other] { $count } citations from { $app } stay as they are. Update them in { $app }.
+    }
 
 ## Each language's name in that language, for Settings' Language menu.
 ## Translations leave these out, so every reader finds their own language.

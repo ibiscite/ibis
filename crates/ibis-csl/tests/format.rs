@@ -1553,3 +1553,40 @@ fn every_reference_asking_for_its_entry_writes_a_reference_list() {
         "Morgan, B. (2025). Invented noise. Imaginary Press.\nTaylor, A. (2026). Synthetic signals. Imaginary Press."
     );
 }
+
+#[test]
+fn styles_that_abbreviate_journals_use_the_medline_abbreviation_a_record_lacks() {
+    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let formatter = Formatter::new().unwrap();
+    let (_, mut request) = sample();
+    let article = |extra: serde_json::Value| {
+        let mut csl = json!({"type":"article-journal","title":"Invented lantern trial","author":[{"family":"Taylor","given":"Avery"}],"issued":{"date-parts":[[2026]]},"container-title":"The New England Journal of Medicine","volume":"394","page":"10-19"});
+        csl.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        Snapshot::new(vec![LibraryObject::Record(Record {
+            added_at: None,
+            id: request.items[0].item.clone(),
+            csl: serde_json::from_value(csl).unwrap(),
+            citation_keys: vec![],
+            aliases: vec![],
+            warnings: vec![],
+            identifiers: vec![],
+        })])
+        .unwrap()
+    };
+    request.form = CitationForm::BibliographyOnly;
+    request.output = OutputSpec::Csl {
+        style: "vancouver".into(),
+    };
+    let text = formatter.format(&article(json!({})), &request).unwrap().text;
+    assert!(text.contains("N Engl J Med"), "{text}");
+    // The record's own abbreviation wins.
+    let own = formatter
+        .format(&article(json!({"container-title-short":"NEJM"})), &request)
+        .unwrap()
+        .text;
+    assert!(own.contains("NEJM") && !own.contains("N Engl J Med"), "{own}");
+    // A style that prints full journal titles keeps them.
+    request.output = OutputSpec::Csl { style: "apa".into() };
+    let full = formatter.format(&article(json!({})), &request).unwrap().text;
+    assert!(full.contains("New England Journal of Medicine"), "{full}");
+}

@@ -1,0 +1,5 @@
+name: Wikipedia short footnote (sfn)
+escape: wikitext
+require: author
+
+{{sfn${#author:4}|${?literal}${literal}${:}${family}${/}${/}${?year}|${year}${/}${?locator-p}|p=${locator-p}${/}${?locator-pp}|pp=${locator-pp}${/}${?locator-loc}|loc=${locator-loc}${/}}}

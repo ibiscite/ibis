@@ -177,9 +177,9 @@ export async function documentStyle(doc) {
  * bibliography field's id, or null when it has none.
  */
 export async function survey(doc) {
-  const { fields } = await doc.read();
+  const { fields, others } = await doc.read();
   const bibliography = fields.find(({ code }) => code.trimStart().startsWith("ADDIN ZOTERO_BIBL"));
-  return { citations: listCitations(fields), bibliography: bibliography?.id ?? null };
+  return { citations: listCitations(fields), bibliography: bibliography?.id ?? null, others: others ?? {} };
 }
 
 export async function citations(doc) {

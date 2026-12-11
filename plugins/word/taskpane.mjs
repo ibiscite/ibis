@@ -1311,8 +1311,12 @@ export function mountPane(page, office, word, host, platform) {
   }
 
   async function listCitations() {
-    const { citations: listed, bibliography: shownBibliography } = await withWord(survey);
+    const { citations: listed, bibliography: shownBibliography, others } = await withWord(survey);
     showBibliography(shownBibliography);
+    // Another manager's citations stay as they are: only that app can update them.
+    const otherNotes = Object.entries(others ?? {}).map(([app, count]) => fill("otherCitations", { app, count }));
+    get("other-citations").hidden = !otherNotes.length;
+    get("other-citations").replaceChildren(...otherNotes.map((line) => statusNote(line)));
     get("citation-count").textContent = listed.length ? new Intl.NumberFormat(paneLanguage).format(listed.length) : "";
     // Long documents read best under their own headings.
     const { headings, under } = listed.length ? await withWord((doc) => doc.sections()) : { headings: [] };

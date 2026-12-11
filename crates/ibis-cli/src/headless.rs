@@ -769,6 +769,7 @@ fn absolute_params(method: Method, params: &mut Value) -> Result<(), EngineError
         Method::ImportPreflight => &["file"],
         Method::Format => &["document", "output"],
         Method::Authorities => &["document", "output"],
+        Method::Trials => &["document"],
         Method::ReferenceSet => {
             absolute_fields(&mut params["edit"], &["bibliography"])?;
             &["path"]

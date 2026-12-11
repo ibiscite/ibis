@@ -1,5 +1,6 @@
 use super::*;
 use crate::request::{ItemSelector, ZoteroLinkRequest, ZoteroLinkTarget};
+use crate::service::Reach;
 use ibis_core::contract::diagnostics::ZoteroRead;
 use std::num::NonZeroU32;
 use std::sync::Arc;
@@ -39,11 +40,16 @@ struct Offers {
     pdf: bool,
     page: Option<NonZeroU32>,
     quick_look: bool,
-    /// macOS: a PDF can be shown in Finder.
-    finder: bool,
     /// macOS, and the library is a `.bib` file BibDesk can open.
     bibdesk: bool,
 }
+
+/// Each system's own name for showing a file where it is.
+const REVEAL_PDF: &str = match crate::SYSTEM {
+    ibis_core::destination::System::Macos => "picker-row-reveal-pdf",
+    ibis_core::destination::System::Windows => "picker-row-reveal-pdf-windows",
+    _ => "picker-row-reveal-pdf-linux",
+};
 
 fn commands(row: &PickerRow, record: &Record, offers: Offers) -> impl Iterator<Item = (PickerRowAction, &'static str)> {
     use PickerRowAction::*;
@@ -52,7 +58,6 @@ fn commands(row: &PickerRow, record: &Record, offers: Offers) -> impl Iterator<I
         pdf,
         page,
         quick_look,
-        finder,
         bibdesk,
     } = offers;
     [
@@ -72,7 +77,7 @@ fn commands(row: &PickerRow, record: &Record, offers: Offers) -> impl Iterator<I
         (OpenPdfInZotero, "picker-row-open-pdf-in-zotero", pdf && zotero),
         (OpenAtPage, "palette-open-at-page", pdf && page.is_some()),
         (QuickLookPdf, "picker-row-quick-look-pdf", quick_look),
-        (RevealPdf, "picker-row-reveal-pdf", pdf && finder),
+        (RevealPdf, REVEAL_PDF, pdf),
         (RevealInZotero, "palette-reveal-in-zotero", zotero),
         (
             ShowInBibdesk,
@@ -139,7 +144,7 @@ impl PickerSession {
             Some(ZoteroRead::Live) => true,
             Some(ZoteroRead::Cached) => false,
             Some(ZoteroRead::Closed) => engine
-                .reference_pdfs(item, &Cancellation::default())
+                .reference_pdfs(item, Reach::Read, &Cancellation::default())
                 .is_ok_and(|pdfs| !pdfs.is_empty()),
             None => snapshot.objects().iter().any(|object| {
                 let LibraryObject::Attachment(attachment) = &object.object else {
@@ -171,7 +176,6 @@ impl PickerSession {
         };
         let zotero = self.zotero_rows();
         let bibdesk = self.bibdesk_rows();
-        let finder = crate::SYSTEM == ibis_core::destination::System::Macos;
         let online = self.offered_online(engine);
         let pdfs: std::collections::HashSet<_> = if zotero {
             Default::default()
@@ -207,7 +211,6 @@ impl PickerSession {
                         pdf,
                         page: pdf.then(|| self.row_page(&row.id)).flatten(),
                         quick_look: local,
-                        finder,
                         bibdesk: bibdesk && lookup.is_none(),
                     },
                 ))
@@ -271,7 +274,6 @@ impl PickerSession {
             pdf,
             page,
             quick_look: mac && self.highlight.as_ref() == Some(item),
-            finder: mac,
             bibdesk: self.bibdesk_rows() && lookup.is_none(),
         };
         // The flag's page is offered on its card, not in the row's menu.
@@ -296,7 +298,7 @@ impl PickerSession {
             },
             // Zotero's reader is its own action; this one is the system's PDF app.
             OpenPdf | RevealPdf if zotero || action == RevealPdf => {
-                let Some(uri) = engine.reference_pdfs(item, &cancel)?.into_iter().next() else {
+                let Some(uri) = engine.reference_pdfs(item, Reach::Open, &cancel)?.into_iter().next() else {
                     self.set_remark(crate::catalogue::say(
                         self.language,
                         "picker-row-no-local-pdf-open",
@@ -320,7 +322,7 @@ impl PickerSession {
                 uri: bibdesk_link(row.citation_key.as_deref().ok_or(ErrorCode::NotFound)?),
             },
             QuickLookPdf => {
-                let uris = engine.reference_pdfs(item, &cancel)?;
+                let uris = engine.reference_pdfs(item, Reach::Read, &cancel)?;
                 if uris.is_empty() {
                     if let Some(pdfs) = &mut self.local_pdfs
                         && &pdfs.item == item

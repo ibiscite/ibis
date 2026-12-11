@@ -283,6 +283,7 @@ pub enum Reply {
     Project(health::Checked<ProjectResult>),
     Check(health::Checked<CheckResult>),
     Authorities(crate::authorities::Authorities),
+    Trials(crate::trials::Trials),
     Verify(health::Checked<verification::Verification>),
     PdfIndex(reading::IndexReceipt),
     IndexStatus(IndexProgress),

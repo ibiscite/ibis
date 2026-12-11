@@ -737,6 +737,19 @@ pub fn command() -> Command {
                     .value_parser(clap::value_parser!(PathBuf)).help("A brief in Word, OpenDocument, Markdown, LaTeX, Typst or plain text; it is never changed"))
                 .arg(Arg::new("to").long("to").value_name("NEW_DOCX")
                     .value_parser(clap::value_parser!(PathBuf)).help("Write a copy of a Word brief with Word's table of authorities fields")),
+            Method::Trials => subcommand
+                .about(about_line(method))
+                .after_help(
+                    "Reads registration numbers with their registry's prefix: ClinicalTrials.gov (NCT), ISRCTN,\n\
+                     ANZCTR (ACTRN), DRKS, UMIN, jRCT, PACTR, CTRI, ChiCTR, KCT, EU CT numbers, and EudraCT\n\
+                     numbers where the text names EudraCT. A number whose registry has a fixed length and that\n\
+                     has another is named and exits 1. ICMJE asks for the number in the abstract and at the\n\
+                     trial's first mention.\n\n\
+                     Example:\n  \
+                     ibis trials manuscript.docx",
+                )
+                .arg(Arg::new("document").value_name("MANUSCRIPT").required(true)
+                    .value_parser(clap::value_parser!(PathBuf)).help("A manuscript in Word, OpenDocument, Markdown, LaTeX, Typst or plain text; it is never changed")),
             Method::Format => subcommand
                 .about(about_line(method))
                 .arg(Arg::new("document").value_name("DOCX_OR_ODT").required(true)
@@ -2787,6 +2800,9 @@ fn run_method<R: BufRead>(
         Method::Authorities => json!({
             "document": args.get_one::<PathBuf>("document").map(std::path::absolute).transpose().map_err(|_| EngineError::new(ErrorCode::BadInput))?,
             "output": args.get_one::<PathBuf>("to").map(std::path::absolute).transpose().map_err(|_| EngineError::new(ErrorCode::BadInput))?,
+        }),
+        Method::Trials => json!({
+            "document": args.get_one::<PathBuf>("document").map(std::path::absolute).transpose().map_err(|_| EngineError::new(ErrorCode::BadInput))?,
         }),
         Method::Format => json!({
             "document": args.get_one::<PathBuf>("document").map(std::path::absolute).transpose().map_err(|_| EngineError::new(ErrorCode::BadInput))?,

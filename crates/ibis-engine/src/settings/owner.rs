@@ -716,8 +716,12 @@ impl Owner {
             return work(Err(error));
         }
         let (result, written) = tracking(&self.writes, || work(Ok(&self.path)));
+        let saved = written.last().map(|commit| commit.bytes.clone());
         let _ = finished.send(written);
         let _ = completion.recv();
+        if let Some(saved) = saved {
+            keep_in_folder(saved);
+        }
         result
     }
     pub fn close(&self) {
@@ -740,6 +744,23 @@ impl Drop for Owner {
     fn drop(&mut self) {
         self.close();
     }
+}
+/// After a save, the backup folder gets the new settings, within the file
+/// deadline: a synced folder that stopped answering never holds a change.
+fn keep_in_folder(saved: Vec<u8>) {
+    const NAMED: &[u8] = b"\"backup_folder\"";
+    if !saved.windows(NAMED.len()).any(|window| window == NAMED) {
+        return;
+    }
+    let Ok(settings) = std::str::from_utf8(&saved)
+        .map_err(|_| ())
+        .and_then(|text| settings::parse(text).map_err(|_| ()))
+    else {
+        return;
+    };
+    let _ = crate::settings_backup::within(move || {
+        super::folder::keep(&settings, ibis_core::VERSION, super::folder::now())
+    });
 }
 fn closed() -> SettingsError {
     SettingsError::Unreadable(std::io::Error::other("settings are closing"))
