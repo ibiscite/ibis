@@ -29,12 +29,21 @@ jobs:
       - name: Find changed desktop inputs
         id: native
         run: |
+          # Instructions for running the desktop builds and checks.
+          handbooks=(
+            ":(exclude,literal)native/linux/README.md"
+            ":(exclude,literal)native/linux/deb/README.md"
+            ":(exclude,literal)native/macos/README.md"
+            ":(exclude,literal)native/windows/README.md"
+            ":(exclude,literal)native/windows/package/README.md"
+            ":(exclude,literal)native/windows/qualification/README.md"
+          )
           for entry in mac:macos windows:windows linux:linux; do
             inputs=("native/${entry#*:}/" crates/ locales/ brand/ plugins/ .cargo/
                     Cargo.toml Cargo.lock rust-toolchain.toml .github/workflows/ci.yml)
             if [ "${entry%:*}" = mac ]; then inputs+=(scripts/native-macos.sh); fi
             if [ "${entry%:*}" = linux ]; then inputs+=(fixtures/formatted/citation-review.bib); fi
-            paths=$(git diff --no-renames --name-only HEAD^1 HEAD -- "${inputs[@]}")
+            paths=$(git diff --no-renames --name-only HEAD^1 HEAD -- "${inputs[@]}" "${handbooks[@]}")
             changed=false
             if [ -n "$paths" ]; then changed=true; fi
             echo "${entry%:*}=$changed" >> "$GITHUB_OUTPUT"
@@ -47,6 +56,7 @@ jobs:
   # script tests. Each starts from the dependencies warm-cache.yml built on main.
   quick:
     name: Quick check (${{ matrix.part }})
+    needs: changes
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     strategy:
@@ -78,6 +88,13 @@ jobs:
         run: cargo clippy --lib --bins --locked -- -D warnings
       - if: matrix.part == 'rust'
         run: bash scripts/check.sh quick-tests
+      - if: matrix.part == 'rust' && needs.changes.outputs.windows == 'true'
+        uses: actions/setup-dotnet@baa11fbfe1d6520db94683bd5c7a3818018e4309 # v5.1.0
+        with:
+          dotnet-version: 8.0.x
+      - name: Decode the captured replies in the WinUI client
+        if: matrix.part == 'rust' && needs.changes.outputs.windows == 'true'
+        run: dotnet run --project native/windows/ContractTests/ContractTests.csproj
       - if: matrix.part == 'scripts'
         run: bash scripts/check.sh scripts
 
@@ -119,7 +136,6 @@ jobs:
           shared-key: windows
           save-if: false
       - run: dotnet build native/windows/IbisPicker/IbisPicker.csproj -p:Platform=x64
-      - run: dotnet build native/windows/ContractTests/ContractTests.csproj
       - run: dotnet build native/windows/Probe/Probe.csproj
       - run: cargo fetch --locked
       - run: cargo check --locked -p ibis -p ibis-native-ffi --target x86_64-pc-windows-msvc
@@ -151,8 +167,13 @@ jobs:
             native/linux -> ../../target
           save-if: false
       - run: cargo fetch --locked
-      - run: cargo build --locked -p ibis
+      - name: Capture the engine replies
+        run: cargo test --locked -p ibis --test daemon shell_replies_are_captured_for_the_shells -- --exact
       - run: cargo build --locked --manifest-path native/linux/Cargo.toml
+      - name: Decode the captured replies in GTK
+        run: >-
+          cargo test --locked --manifest-path native/linux/Cargo.toml --bin ibis-gtk
+          engine::tests::captured_shell_replies_decode_into_the_picker_types -- --exact
       - name: Test the GTK first citation and copy fallback
         env:
           LC_ALL: C.UTF-8
