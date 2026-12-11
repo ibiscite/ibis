@@ -20,6 +20,10 @@ public sealed partial class IbisWindow : Window
     private HomeModel? model;
     private HomeDocument? document;
     private string? citedBibFile;
+    // The change Review Changes shows, made with its confirm; then the one Undo restores.
+    private Func<string?, BibRequest>? reviewing;
+    private string? reviewConfirm;
+    private (string Path, string Token)? receipt;
     private bool busy;
     private bool canCancel;
     private bool cancelRequested;
@@ -72,6 +76,8 @@ public sealed partial class IbisWindow : Window
         CitedHistory.SelectedItem = CitedAll;
         CitedRefresh.Content = words.Refresh;
         CheckLibrary.Content = words.CheckLibrary;
+        TidyFile.Content = words.TidyFile;
+        UndoChange.Content = words.Undo;
         LibraryChanges.Header = words.ReviewChanges;
         CitedBibliographyHeading.Text = words.Bibliography;
     });
@@ -168,17 +174,84 @@ public sealed partial class IbisWindow : Window
             FrameworkElementAutomationPeer.CreatePeerForElement(LibraryReportMessage)
                 ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
             if (report.FixesFile is { } path && report.Fixes is { Length: > 0 } fixes)
+                await PreviewAsync(client, apply => new BibRequestFix(path, Apply: apply, Set: fixes));
+        });
+    }
+
+    /// <summary>Tidies the .bib file: journal names and protected capitals, shown first.</summary>
+    private async void TidyFileClicked(object sender, RoutedEventArgs args)
+    {
+        await RunAsync(async client =>
+        {
+            await ReadCitedLibraryAsync(client);
+            if (citedBibFile is not { } path || model is null)
+                return;
+            ClearLibraryReport();
+            LibraryReportMessage.Text = model.Words.TidyFile;
+            LibraryReportNote.Visibility = Visibility.Collapsed;
+            LibraryReport.Visibility = Visibility.Visible;
+            await PreviewAsync(client, apply => new BibRequestFix(path, Apply: apply, Capitals: true, Journals: true));
+        });
+    }
+
+    /// <summary>Asks the engine what a change would do and shows it in Review Changes, unwritten.</summary>
+    private async Task PreviewAsync(PickerEngine client, Func<string?, BibRequest> request)
+    {
+        if (await client.BibAsync(request(null), closing.Token) is not BibResultPreview preview)
+        {
+            ShowProblem(SettingsDeclaration.Text("requestFailed"));
+            return;
+        }
+        // Nothing to change leaves only the summary, with no Apply.
+        bool changes = preview.Changes.Diff.Length > 0;
+        reviewing = changes ? request : null;
+        reviewConfirm = preview.Changes.Confirm;
+        ApplyChanges.Content = preview.Changes.Apply;
+        ApplyChanges.Visibility = changes ? Visibility.Visible : Visibility.Collapsed;
+        DrawLibraryChanges(preview.Changes);
+    }
+
+    private async void ApplyChangesClicked(object sender, RoutedEventArgs args)
+    {
+        if (reviewing is not { } request || model is null)
+            return;
+        await RunAsync(async client =>
+        {
+            var change = request(reviewConfirm);
+            var result = await client.BibAsync(change, closing.Token);
+            ClearLibraryReport();
+            if (result is not BibResultApplied applied)
             {
-                if (await client.PreviewLibraryFixesAsync(path, fixes, closing.Token) is BibResultPreview preview)
-                    DrawLibraryChanges(preview.Changes);
-                else
-                    ShowProblem(SettingsDeclaration.Text("requestFailed"));
+                ShowProblem(SettingsDeclaration.Text("requestFailed"));
+                return;
             }
+            receipt = applied.Undo is { } token && change is BibRequestFix fix ? (fix.Path, token) : null;
+            ChangeReceipt.Message = $"{model.Words.Applied} {applied.Changes.Summary}";
+            UndoChange.Visibility = receipt is null ? Visibility.Collapsed : Visibility.Visible;
+            ChangeReceipt.IsOpen = true;
+        });
+    }
+
+    private async void UndoChangeClicked(object sender, RoutedEventArgs args)
+    {
+        if (receipt is not { } undo)
+            return;
+        await RunAsync(async client =>
+        {
+            if (await client.BibAsync(new BibRequestUndo(undo.Path, undo.Token), closing.Token) is BibResultUndone)
+            {
+                receipt = null;
+                ChangeReceipt.IsOpen = false;
+            }
+            else
+                ShowProblem(SettingsDeclaration.Text("requestFailed"));
         });
     }
 
     private void ClearLibraryReport()
     {
+        reviewing = null;
+        reviewConfirm = null;
         LibraryReport.Visibility = LibraryChanges.Visibility = Visibility.Collapsed;
         LibraryFindings.Children.Clear();
         LibraryChangeRows.Children.Clear();
@@ -448,7 +521,8 @@ public sealed partial class IbisWindow : Window
         Findings.Visibility = !cited && Findings.ItemsSource is not null ? Visibility.Visible : Visibility.Collapsed;
         CitedHeader.Visibility = CitedContent.Visibility = cited ? Visibility.Visible : Visibility.Collapsed;
         HomeCheckDocument.IsEnabled = OpenDocumentButton.IsEnabled = CitedHistory.IsEnabled = CitedRefresh.IsEnabled = !busy;
-        CheckLibrary.IsEnabled = !busy;
+        CheckLibrary.IsEnabled = TidyFile.IsEnabled = UndoChange.IsEnabled = !busy;
+        ApplyChanges.IsEnabled = !busy && reviewing is not null;
         Activity.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         Progress.IsActive = busy;
         CancelButton.Visibility = canCancel ? Visibility.Visible : Visibility.Collapsed;

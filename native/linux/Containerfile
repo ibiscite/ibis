@@ -1,0 +1,15 @@
+# GNOME 50 (GTK 4.22, libadwaita 1.9) for building and checking the Linux app
+# on a host whose GTK is older, such as the Ubuntu 24.04 cloud VMs.
+# scripts/dev.sh builds and uses it on its own. ca.crt may be empty; a
+# proxy that re-signs TLS puts its CA there.
+FROM ubuntu:26.04
+COPY ca.crt /usr/local/share/ca-certificates/extra.crt
+ARG https_proxy
+RUN sed -i 's|http://|https://|g' /etc/apt/sources.list.d/*.sources \
+ && ca=/usr/local/share/ca-certificates/extra.crt \
+ && if [ -s $ca ]; then set -- -o Acquire::https::CAInfo=$ca; else rm $ca; set --; fi \
+ && apt-get "$@" update -qq \
+ && DEBIAN_FRONTEND=noninteractive apt-get "$@" install -y -qq ca-certificates build-essential pkg-config \
+    libgtk-4-dev libadwaita-1-dev libglib2.0-bin dbus-daemon xvfb xauth openbox xdotool xclip x11-utils \
+    at-spi2-core python3-pyatspi imagemagick xcompmgr >/dev/null \
+ && update-ca-certificates >/dev/null && rm -rf /var/lib/apt/lists/*

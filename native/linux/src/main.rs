@@ -11,6 +11,7 @@ mod keys;
 #[allow(dead_code)]
 mod layout_tokens;
 mod portal;
+mod review;
 mod screen_text;
 mod settings;
 mod shortcut;

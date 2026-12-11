@@ -421,6 +421,14 @@ impl Stream {
         self.call::<shell_methods::SystemReferenceChange>(change).map(|_| ())
     }
 
+    /// Check, preview, make or undo a change to a `.bib` file.
+    pub fn bib(
+        &mut self,
+        request: &ibis_engine::request::BibRequest,
+    ) -> io::Result<ibis_engine::write::bibtools::BibResult> {
+        self.call::<shell_methods::Bib>(request)
+    }
+
     /// Start an Ibis window job on this connection.
     pub fn home_start(&mut self, library_file: Option<String>, work: HomeWork) -> io::Result<HomeJobState> {
         self.call::<shell_methods::HomeStart>(&HomeStartRequest {

@@ -85,10 +85,10 @@ to composite the format popover's transparent edges.
 xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- /usr/bin/python3 native/linux/shots.py target/debug/ibis-gtk target/linux-shots
 ```
 
-Cloud sessions run Ubuntu 24.04, whose GTK is too old for the app. Build and
-check there in an Ubuntu 26.04 environment, such as a `debootstrap resolute`
-chroot or an `ubuntu:26.04` container started with `--init`, so exited relays
-are reaped.
+Cloud sessions run Ubuntu 24.04, whose GTK is too old for the app. There
+`scripts/dev.sh build`, `smoke` and `shots` build and check the app in a GNOME 50
+container (`Containerfile`) under Docker, with the host's Rust toolchain and the
+app in `target/gnome50`.
 
 Check the Wayland portal prompts, focus handoff, restored permission and tray
 integration in a GNOME Wayland session with an invented library and a

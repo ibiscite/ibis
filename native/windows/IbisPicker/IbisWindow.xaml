@@ -50,13 +50,20 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <TextBlock x:Name="CitedLibraryName" VerticalAlignment="Center" TextWrapping="Wrap"
                                IsTextSelectionEnabled="True" />
-                    <Button x:Name="CheckLibrary" Grid.Column="1" Click="CheckLibraryClicked" />
+                    <Button x:Name="TidyFile" Grid.Column="1" Click="TidyFileClicked" />
+                    <Button x:Name="CheckLibrary" Grid.Column="2" Click="CheckLibraryClicked" />
                 </Grid>
             </StackPanel>
             <StackPanel Grid.Row="1" Spacing="8">
+                <InfoBar x:Name="ChangeReceipt" Severity="Success" AutomationProperties.LiveSetting="Polite">
+                    <InfoBar.ActionButton>
+                        <Button x:Name="UndoChange" Click="UndoChangeClicked" />
+                    </InfoBar.ActionButton>
+                </InfoBar>
                 <InfoBar x:Name="Problem" Severity="Error" AutomationProperties.LiveSetting="Polite">
                     <InfoBar.ActionButton>
                         <Button x:Name="RetryButton" Click="RetryClicked" Visibility="Collapsed" />
@@ -123,7 +130,11 @@
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             <Expander x:Name="LibraryChanges" HorizontalAlignment="Stretch"
                                       HorizontalContentAlignment="Stretch" Visibility="Collapsed">
-                                <StackPanel x:Name="LibraryChangeRows" Spacing="4" />
+                                <StackPanel Spacing="12">
+                                    <StackPanel x:Name="LibraryChangeRows" Spacing="4" />
+                                    <Button x:Name="ApplyChanges" Click="ApplyChangesClicked"
+                                            Style="{StaticResource AccentButtonStyle}" />
+                                </StackPanel>
                             </Expander>
                         </StackPanel>
                         <TextBlock x:Name="CitedMessage" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"

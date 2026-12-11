@@ -24,7 +24,7 @@ _Updated 2026-12-11._
 
 ## 1. Base
 
-- [ ] One way for every app to reach the engine: the shared background engine, reached the same way by the Mac, Windows and Linux apps and the CLI. Drop the private fallback engine and per-app socket code.
+- [x] One way for every app to reach the engine: every app starts `ibis __picker_daemon` / `__library_daemon`, which relay to the warm engine or fall back to a private one.
 - [x] Delete the process layer: decision records, parity ledger, review-capture CI, Nix, fuzzing.
 - [x] Cut test matrices and property tests; keep citation output, library reading and per-app end-to-end checks.
 - [x] Delete engine code that only tests reached.
@@ -35,7 +35,10 @@ _Updated 2026-12-11._
 ## 2. Engine
 
 - [ ] Move remaining app-side logic into the engine so every feature behaves the same on all three systems. Only OS-only features (Spotlight, Shortcuts) stay per app.
-- [ ] Push picker changes to apps instead of polling (the suggestion row is polled every 100 ms on every system).
+  - Return in one turn (parked): `picker/act` Enter would carry the delivery and answer with the grant as a held turn. It needs a two-shape reply on a held turn, so the relay and every app's delivery code change for about 30 lines saved per app; revisit with the inputs below.
+  - Then: inputs the app queues (search, move, highlight) coalesce in the engine session, not in three app queues.
+- [ ] Push picker changes to apps instead of polling (the suggestion row is polled every 100 ms on every system, only while a suggestion read is pending). A blocking wait call would hold the single-turn queue and delay typing, so this waits for unsolicited frames in the state machine above.
+- [ ] One relay process per app instead of one per connection (the Mac runs five; each idle relay costs about 3 MB private memory).
 - [ ] Relay hardening (review of the one-way-in change): its own timeout for forward, grant and acknowledgement; the app doing the native write holds the delivery fence through its last effect (a held Word insert today ends after it); an editor request stays on the daemon that issued its id when the picker runs on a private engine.
 - [ ] One write result for project and Zotero writes, like the picker's delivery receipt.
 - [ ] Simplify the concepts behind MCP, the CLI, AI agents, PDF preview and file access, so each is one small layer over the same engine methods.
@@ -53,7 +56,7 @@ _Updated 2026-12-11._
 
 The Mac app is the general reference, not the final word. Windows and Linux are early and may be rebuilt. Each app follows its own platform's current guidelines (macOS HIG, Windows 11 Fluent, GNOME HIG and libadwaita) with one shared Ibis identity. Form follows function.
 
-- [ ] Windows: picker, Settings and the Ibis window (Check Library, Tidy File, share packs) matching the Mac; Word pane preferences; tray status; per-user install and updates.
+- [ ] Windows: picker, Settings and the Ibis window (Tidy File and Check Library's Review Changes, Apply and Undo are new and untried on a device) matching the Mac; Word pane preferences; tray status; per-user install and updates.
 - [ ] Linux: picker, Settings and the Ibis window matching the Mac; tray and background behaviour; paste on Wayland and X11; package and desktop launch on Ubuntu 24.04 and 26.04.
 - [ ] Mac: picker empty states, citation details, native Settings rows and library navigation; Developer ID signing before 1.0.
 - [ ] Screenshots of the same states on all three systems, side by side, reviewed by a second model before design changes land.
