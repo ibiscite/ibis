@@ -175,6 +175,10 @@ pub const APPS: &[App] = &[
     // Ulysses' Setapp bundle identifies both builds in its own Info.plist.
     app(Macos, "com.soulmen.ulysses3", "Ulysses", PANDOC, Normal),
     app(Macos, "com.soulmen.ulysses-setapp", "Ulysses", PANDOC, Normal),
+    // LyX: a real citation inset through its server pipe when that is on
+    // (`ibis_engine::lyx`); pasted LaTeX would only be text.
+    app(Macos, "org.lyx.lyx", "LyX", None, Normal),
+    app(Windows, "lyx.exe", "LyX", None, Normal),
     // LaTeX editors: BibLaTeX citations.
     app(Macos, "texshop", "TeXShop", BIBLATEX, Normal),
     app(Windows, "texstudio.exe", "TeXstudio", BIBLATEX, Normal),

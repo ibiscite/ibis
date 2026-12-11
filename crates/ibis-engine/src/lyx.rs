@@ -1,0 +1,184 @@
+//! Citations sent straight into LyX through its LyXServer pipe, as JabRef
+//! and other reference managers do: one `citation-insert` line written to
+//! the pipe LyX reads. LyX makes a real citation inset from it; pasted
+//! LaTeX would only be text. Ibis reads LyX's preferences to find the pipe
+//! and never changes them: with the server off, the citation is copied.
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+/// The line LyX's server runs: insert a citation of `keys` at the cursor.
+pub fn command(keys: &[String]) -> Option<String> {
+    let usable = |key: &String| !key.is_empty() && !key.chars().any(|c| c == ',' || c == ':' || c.is_control());
+    (!keys.is_empty() && keys.iter().all(usable)).then(|| format!("LYXCMD:ibis:citation-insert:{}\n", keys.join(",")))
+}
+
+/// The `\serverpipe` a LyX preferences file sets, with `~` expanded.
+pub fn server_pipe(preferences: &str, home: Option<&Path>) -> Option<PathBuf> {
+    preferences.lines().find_map(|line| {
+        let value = line.trim().strip_prefix("\\serverpipe")?.trim();
+        let value = value
+            .strip_prefix('"')
+            .and_then(|rest| rest.strip_suffix('"'))
+            .unwrap_or(value);
+        if value.is_empty() {
+            return None;
+        }
+        Some(match (value.strip_prefix("~/"), home) {
+            (Some(rest), Some(home)) => home.join(rest),
+            _ => PathBuf::from(value),
+        })
+    })
+}
+
+/// LyX's user folders here, newest version last.
+fn user_dirs(home: &Path) -> Vec<PathBuf> {
+    let (parent, prefix) = if cfg!(target_os = "macos") {
+        (home.join("Library/Application Support"), "LyX-")
+    } else if cfg!(windows) {
+        let Some(appdata) = std::env::var_os("APPDATA") else {
+            return Vec::new();
+        };
+        (PathBuf::from(appdata), "LyX")
+    } else {
+        (home.to_owned(), ".lyx")
+    };
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(&parent)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with(prefix))
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .collect();
+    dirs.sort();
+    dirs
+}
+
+/// The pipes a LyX here may listen on, newest version first: each
+/// preferences file's `\serverpipe`, then the `.lyxpipe` beside it that
+/// LyX's own tools try.
+fn pipes() -> Vec<PathBuf> {
+    let Some(home) = std::env::home_dir() else {
+        return Vec::new();
+    };
+    user_dirs(&home)
+        .into_iter()
+        .rev()
+        .flat_map(|dir| {
+            let preferences = std::fs::read_to_string(dir.join("preferences")).unwrap_or_default();
+            server_pipe(&preferences, Some(&home))
+                .into_iter()
+                .chain([dir.join(".lyxpipe")])
+        })
+        .collect()
+}
+
+/// Send `keys` to the running LyX as one citation. `false` when LyX's
+/// server is off, LyX is not running, or the keys cannot be sent.
+pub fn cite(keys: &[String]) -> bool {
+    let Some(line) = command(keys) else {
+        return false;
+    };
+    pipes().iter().any(|pipe| send(pipe, &line))
+}
+
+#[cfg(unix)]
+fn send(pipe: &Path, line: &str) -> bool {
+    use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
+    let mut input = pipe.as_os_str().to_owned();
+    input.push(".in");
+    let input = PathBuf::from(input);
+    // Only LyX's own pipe: never a regular file someone named like it.
+    if !std::fs::symlink_metadata(&input).is_ok_and(|meta| meta.file_type().is_fifo()) {
+        return false;
+    }
+    // Without a reader (LyX closed) opening fails at once instead of waiting.
+    std::fs::OpenOptions::new()
+        .write(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(&input)
+        .and_then(|mut fifo| fifo.write_all(line.as_bytes()))
+        .is_ok()
+}
+
+#[cfg(windows)]
+fn send(pipe: &Path, line: &str) -> bool {
+    // LyX on Windows listens on `\\.\pipe\NAME.in`.
+    let mut input = pipe.as_os_str().to_owned();
+    input.push(".in");
+    if !pipe.to_string_lossy().starts_with(r"\\.\pipe\") {
+        return false;
+    }
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(PathBuf::from(input))
+        .and_then(|mut fifo| fifo.write_all(line.as_bytes()))
+        .is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_preferences_name_the_pipe_and_keys_become_one_command() {
+        let home = Path::new("/home/invented");
+        let preferences = "\\bind_file \"cua\"\n\\serverpipe \"~/.lyx/lyxpipe\"\n";
+        assert_eq!(server_pipe(preferences, Some(home)), Some(home.join(".lyx/lyxpipe")));
+        assert_eq!(server_pipe("\\serverpipe \"\"\n", Some(home)), None);
+        assert_eq!(
+            command(&["vale2026".into(), "fen2025".into()]).as_deref(),
+            Some("LYXCMD:ibis:citation-insert:vale2026,fen2025\n")
+        );
+        assert_eq!(command(&["a,b".into()]), None);
+        assert_eq!(command(&[]), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_running_lyx_reads_the_line_and_a_closed_one_is_not_waited_for() {
+        let folder = tempfile::tempdir().unwrap();
+        let pipe = folder.path().join("lyxpipe");
+        let input = folder.path().join("lyxpipe.in");
+        assert!(
+            std::process::Command::new("mkfifo")
+                .arg(&input)
+                .status()
+                .unwrap()
+                .success()
+        );
+        // No reader yet: LyX is closed, so nothing waits.
+        assert!(!send(&pipe, "LYXCMD:ibis:citation-insert:a\n"));
+        let reader = std::thread::spawn({
+            let input = input.clone();
+            move || {
+                use std::os::unix::fs::OpenOptionsExt;
+                let mut text = String::new();
+                let mut fifo = std::fs::OpenOptions::new()
+                    .read(true)
+                    .custom_flags(libc::O_NONBLOCK)
+                    .open(&input)
+                    .unwrap();
+                let started = std::time::Instant::now();
+                while !text.ends_with('\n') && started.elapsed() < std::time::Duration::from_secs(5) {
+                    let mut chunk = [0; 64];
+                    if let Ok(read) = std::io::Read::read(&mut fifo, &mut chunk) {
+                        text.push_str(std::str::from_utf8(&chunk[..read]).unwrap());
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                text
+            }
+        });
+        let started = std::time::Instant::now();
+        while !send(&pipe, "LYXCMD:ibis:citation-insert:a\n") {
+            assert!(started.elapsed() < std::time::Duration::from_secs(5));
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(reader.join().unwrap(), "LYXCMD:ibis:citation-insert:a\n");
+        // A regular file with the pipe's name is never written.
+        let fake = folder.path().join("fake");
+        std::fs::write(folder.path().join("fake.in"), "").unwrap();
+        assert!(!send(&fake, "x\n"));
+    }
+}

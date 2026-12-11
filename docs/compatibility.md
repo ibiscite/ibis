@@ -397,6 +397,17 @@ libraries](#a-bib-ibis-keeps-of-your-libraries), or at a Better BibTeX export
 Zotero keeps current. Neither has been checked by hand in
 Zettlr yet.
 
+LyX takes a citation through its LyXServer pipe, as JabRef and Zotero's LyX
+tools use it. Turn the server on in LyX's **Preferences › Paths › LyXServer
+pipe** (for example `~/.lyx/lyxpipe`) and restart LyX. With LyX in front,
+Enter in the picker then sends `citation-insert` with the chosen keys, and LyX
+makes a real citation inset at its cursor; the citation is on the clipboard
+too. Ibis reads the pipe from LyX's preferences, or uses the `.lyxpipe` in
+LyX's user folder, and never changes them. With the server off, or a
+reference without a citation key, the picker pastes the citation as text, as
+in any other app. This is checked against a stand-in pipe; it has not yet been
+checked by hand in LyX.
+
 `fidelity.rs` renders a document through Pandoc 3.1 twice, once from the
 `.bib` and once through the filter, and requires the same text.
 `obsidian.rs` runs the plugin's own tests against the built command with a
