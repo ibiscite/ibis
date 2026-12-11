@@ -846,9 +846,22 @@ export function mountPane(page, office, word, host, platform) {
   const suggestion = get("suggestion");
   const citeSuggestion = get("suggestion-cite");
   let suggestionPoll;
+  // The picker rule: the card takes the highlight and Return only when it was
+  // there as the pane opened or came back into focus, with nothing chosen yet.
+  // A card that arrives later never steals the highlight; typing or moving ends its lead.
+  let freshLook = true;
+  let suggestionLeads = false;
+  function leadSuggestion(leads) {
+    suggestionLeads = leads;
+    suggestion.classList.toggle("leading", leads);
+    results.classList.toggle("suggestion-leads", leads);
+  }
   function showSuggestion(state) {
     const card = state.query ? null : state.suggestion;
     suggestion.hidden = !card;
+    if (freshLook) leadSuggestion(Boolean(card) && !state.citation.length);
+    else if (!card) leadSuggestion(false);
+    freshLook = false;
     if (card) {
       get("suggestion-title").textContent = card.title || words.untitled;
       const excerpt = get("suggestion-excerpt");
@@ -865,7 +878,16 @@ export function mountPane(page, office, word, host, platform) {
       }, 150);
     }
   }
+  query.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") leadSuggestion(false);
+  });
   citeSuggestion.addEventListener("click", () => void perform(citeSuggestion, () => library.act({ intent: "cite-suggestion" }), () => query.control));
+  // Return on a leading card cites it straight into the document.
+  async function insertSuggestion() {
+    leadSuggestion(false);
+    await library.act({ intent: "cite-suggestion" });
+    await insertCitation(null, null, false);
+  }
   const opening = () => ({
     app: officeApp(office, host, platform),
     file: null,
@@ -879,7 +901,9 @@ export function mountPane(page, office, word, host, platform) {
   });
   const cite = pickerSession(opening);
   const library = pickerView(cite, query, results, get("search-empty"), {
-    enter: (clicked) => void perform(insert, () => insertCitation(null, clicked)),
+    enter: (clicked) => void perform(insert, () => (suggestionLeads && !clicked && !query.value && !library.state()?.citation.length
+      ? insertSuggestion()
+      : insertCitation(null, clicked))),
     add: () => addToCitation(),
     shown: showCitation,
   });
@@ -912,9 +936,10 @@ export function mountPane(page, office, word, host, platform) {
   // Return as in the desktop pickers: the engine checks the citation and
   // grants it as Word's citation fields hold it, the pane writes it, then
   // says the write ended. Text before it, such as a quotation, goes in first.
-  async function insertCitation(before, clicked = null) {
-    if (chosenDetails()) await addHighlighted();
-    const state = await library.act({ intent: "enter", seen: clicked ?? library.seen(), clicked, page: null, run_action: false });
+  async function insertCitation(before, clicked = null, withHighlight = true) {
+    if (withHighlight && chosenDetails()) await addHighlighted();
+    const seen = withHighlight ? clicked ?? library.seen() : null;
+    const state = await library.act({ intent: "enter", seen, clicked, page: null, run_action: false });
     // A guess the person has not seen stays up to choose from.
     if (!state.deliver || !state.screen.preview) return;
     const { preview: shown, delivery_plan: plan } = state.screen;
@@ -1614,6 +1639,7 @@ export function mountPane(page, office, word, host, platform) {
   page.defaultView.addEventListener("focus", () => {
     if (busy || query.value || !pdfPanel.hidden || Date.now() - reopened < 2000 || !cite.idle()) return;
     reopened = Date.now();
+    freshLook = true;
     void cite.reopen().then((state) => {
       library.render(state);
       formatIn(shownStyle ?? newStyle());

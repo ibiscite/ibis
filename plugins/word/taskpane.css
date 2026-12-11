@@ -156,6 +156,9 @@ ul { padding: 0; list-style: none; }
   -webkit-line-clamp: 2;
 }
 .suggestion-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+/* Leading, the card holds the highlight Return cites; the row below waits unhighlighted. */
+.suggestion.leading { background: var(--colorNeutralBackground1Selected); outline: var(--strokeWidthThick) solid var(--colorBrandStroke1); outline-offset: -2px; }
+.suggestion-leads .choice[aria-selected="true"] { background: transparent; }
 .getting-started {
   display: grid;
   justify-items: center;
