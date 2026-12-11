@@ -273,10 +273,21 @@ def open_settings_page(settings, name):
 def check_shortcuts(settings, window, out, appearance):
     """Every command can take a key: ones without a key wait under More options."""
     open_settings_page(settings, check.say("settings-shortcuts"))
-    check.wait(lambda: check.named(settings, check.say("settings-more")), "More options was absent")
-    check.wait(lambda: check.named(settings, check.say("picker-why-format")),
-               "Why This Format had no shortcut row")
+    more = check.say("settings-more")
+    why = check.say("picker-why-format")
+    check.wait(lambda: check.named(settings, more), "More options was absent")
+
+    def opened():
+        return any(check.plain(node.name) == more and node.getState().contains(pyatspi.STATE_EXPANDED)
+                   for node in check.walk(settings))
+    assert not opened(), "More options was open before anyone opened it"
     check.output("xdotool", "windowactivate", "--sync", window)
+    picture(window, out, appearance, SETTINGS_SHORTCUTS["id"] + "-closed")
+    # Search finds a row under More options and opens it there.
+    check.type_text(why)
+    check.output("xdotool", "key", "--clearmodifiers", "Return")
+    check.wait(opened, "Searching for a row under More options did not open it")
+    settle()
     picture(window, out, appearance, SETTINGS_SHORTCUTS["id"])
 
 

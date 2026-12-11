@@ -276,7 +276,9 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         WordPane.Changed += Changed;
         window.Closed += (_, _) => WordPane.Changed -= Changed;
         Show();
-        _ = WordPane.RefreshAsync();
+        // Settings builds its pages once, so the state is read again each time the page shows: the pane
+        // server may have stopped since, and a stopped one is restarted or offers Restart.
+        card.Loaded += (_, _) => _ = WordPane.RefreshAsync();
         card.Description = new StackPanel { Spacing = 4, Children = { help, state } };
         card.Content = action;
         return action;

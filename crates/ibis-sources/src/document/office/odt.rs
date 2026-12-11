@@ -483,6 +483,8 @@ fn flush(
                         out.inserted += 1;
                         xml.push_str(&out.runs(&out.plan.edits.citations[index].runs));
                     }
+                    // Word's table of authorities marks have no OpenDocument form.
+                    Segment::Mark(_) => return Err(Refusal::Mismatch),
                 }
             }
             out.raw(&xml)?;

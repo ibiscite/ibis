@@ -473,6 +473,8 @@ impl Selector {
         let label = gtk::Label::builder()
             .label(name)
             .xalign(0.0)
+            // A wrapping label asks only for its narrowest width; it takes the row's, so a short name stays on one line.
+            .hexpand(true)
             .wrap(true)
             .wrap_mode(gtk::pango::WrapMode::WordChar)
             .lines(2)

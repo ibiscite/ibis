@@ -307,6 +307,8 @@ impl Frames {
 pub enum Segment<'a> {
     Text(&'a str),
     Insert(usize),
+    /// `edits.marks[index]`, written as it is.
+    Mark(usize),
 }
 
 /// The checked replacements, by paragraph.
@@ -314,6 +316,8 @@ pub struct Plan<'e> {
     pub edits: &'e Edits,
     /// Each paragraph's edits, as a range of `edits.citations`.
     by_paragraph: std::collections::BTreeMap<usize, std::ops::Range<usize>>,
+    /// Each paragraph's marks, as a range of `edits.marks`.
+    marks: std::collections::BTreeMap<usize, std::ops::Range<usize>>,
 }
 
 impl<'e> Plan<'e> {
@@ -337,13 +341,43 @@ impl<'e> Plan<'e> {
             last = Some((edit.paragraph, edit.end));
             by_paragraph.entry(edit.paragraph).or_insert(index..index).end = index + 1;
         }
+        let mut marks = std::collections::BTreeMap::<usize, std::ops::Range<usize>>::new();
+        let mut last: Option<(usize, usize)> = None;
+        for (index, mark) in edits.marks.iter().enumerate() {
+            let text = &paragraphs.get(mark.paragraph).ok_or(Refusal::Mismatch)?;
+            let fits = text.part == Part::Body
+                && edits.citations.is_empty()
+                && mark.at > 0
+                && mark.at <= text.text.len()
+                && text.text.is_char_boundary(mark.at)
+                && last.is_none_or(|last| last < (mark.paragraph, mark.at))
+                && !mark.xml.is_empty();
+            if !fits {
+                return Err(Refusal::Mismatch);
+            }
+            last = Some((mark.paragraph, mark.at));
+            marks.entry(mark.paragraph).or_insert(index..index).end = index + 1;
+        }
         if let Some(at) = edits.bibliography.at {
             let place = paragraphs.get(at).ok_or(Refusal::Mismatch)?;
-            if place.part != Part::Body || place.text.trim() != "[bibliography]" || by_paragraph.contains_key(&at) {
+            let placeholder = if edits.bibliography.table.is_some() {
+                "[table of authorities]"
+            } else {
+                "[bibliography]"
+            };
+            if place.part != Part::Body
+                || place.text.trim() != placeholder
+                || by_paragraph.contains_key(&at)
+                || marks.contains_key(&at)
+            {
                 return Err(Refusal::Mismatch);
             }
         }
-        Ok(Self { edits, by_paragraph })
+        Ok(Self {
+            edits,
+            by_paragraph,
+            marks,
+        })
     }
 
     fn of(&self, paragraph: usize) -> &'e [Edit] {
@@ -360,6 +394,9 @@ impl<'e> Plan<'e> {
     /// How text `text`, at byte `at` of paragraph `paragraph`, is written;
     /// `None` when no edit touches it.
     pub fn segments<'t>(&self, paragraph: usize, at: usize, text: &'t str) -> Option<Vec<Segment<'t>>> {
+        if let Some(range) = self.marks.get(&paragraph) {
+            return self.marked(range.clone(), at, text);
+        }
         let end = at + text.len();
         let edits = self.of(paragraph);
         if !edits.iter().any(|edit| edit.start < end && edit.end > at) {
@@ -377,6 +414,28 @@ impl<'e> Plan<'e> {
                 segments.push(Segment::Insert(first + offset));
             }
             cursor = cursor.max(edit.end.min(end));
+        }
+        segments.push(Segment::Text(&text[cursor - at..]));
+        segments.retain(|segment| *segment != Segment::Text(""));
+        Some(segments)
+    }
+
+    /// `text` at byte `at` with the marks that fall after its first byte
+    /// and no later than its end; `None` when none do.
+    fn marked<'t>(&self, range: std::ops::Range<usize>, at: usize, text: &'t str) -> Option<Vec<Segment<'t>>> {
+        let end = at + text.len();
+        let mut segments = Vec::new();
+        let mut cursor = at;
+        for index in range {
+            let mark = &self.edits.marks[index];
+            if mark.at > at && mark.at <= end {
+                segments.push(Segment::Text(&text[cursor - at..mark.at - at]));
+                segments.push(Segment::Mark(index));
+                cursor = mark.at;
+            }
+        }
+        if segments.is_empty() {
+            return None;
         }
         segments.push(Segment::Text(&text[cursor - at..]));
         segments.retain(|segment| *segment != Segment::Text(""));
@@ -532,7 +591,9 @@ mod tests {
                 at: None,
                 entries: vec![],
                 hanging_indent: false,
+                table: None,
             },
+            marks: vec![],
         };
         let plan = Plan::new(&paragraphs, &edits).unwrap();
         // "See [@va" | "le20" | "24] now"

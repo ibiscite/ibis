@@ -200,11 +200,25 @@ impl Settings {
             for group in &page.groups {
                 let section = adw::PreferencesGroup::new();
                 let mut drawn = false;
-                if let Some(title) = group.title {
+                // The rarer settings fold into one expander row under the page's everyday ones.
+                let folded = group.collapsed.then(|| {
+                    let fold = adw::ExpanderRow::builder().title(group.title.map(text).unwrap_or_default()).build();
+                    section.add(&fold);
+                    fold
+                });
+                let place = |widget: &gtk::Widget| match &folded {
+                    Some(fold) => fold.add_row(widget),
+                    None => section.add(widget),
+                };
+                if let Some(title) = group.title.filter(|_| folded.is_none()) {
                     section.set_title(text(title));
                 }
                 if let Some(footer) = group.footer {
-                    section.set_description(Some(text(footer)));
+                    match &folded {
+                        // A closed group's line says what it holds, under its title.
+                        Some(fold) => fold.set_subtitle(text(footer)),
+                        None => section.set_description(Some(text(footer))),
+                    }
                 }
                 // One renderer per kind; the engine declares here only the kinds this window draws.
                 for row in &group.rows {
@@ -251,8 +265,8 @@ impl Settings {
                                 header.add_suffix(&press);
                                 header.set_activatable_widget(Some(&press));
                             } else {
-                                section.add(&header);
-                                section.add(&detail.inline(target.clone()));
+                                place(header.upcast_ref());
+                                place(detail.inline(target.clone()).upcast_ref());
                                 targets.push((Hit { page: page.id, row: row.id }, shown.clone(), header));
                                 continue;
                             }
@@ -467,12 +481,12 @@ impl Settings {
                         }
                         Control::Text { .. } => continue,
                     };
-                    section.add(&rendered);
+                    place(rendered.upcast_ref());
                     drawn = true;
                     if matches!(row.control, Control::Library)
                         && let Some(library) = &library
                     {
-                        section.add(&library.problem);
+                        place(library.problem.upcast_ref());
                     }
                     targets.push((
                         Hit {

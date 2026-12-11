@@ -346,8 +346,43 @@ public sealed partial class PickerWindow
     // PreviewKeyDown sees Backspace before the search box handles text editing.
     private void PickerKeyDown(object sender, KeyRoutedEventArgs args)
     {
+        // Alt held alone shows the Alt+number on each visible row; any other key ends the wait. Alt repeats.
+        if (args.Key != VirtualKey.Menu)
+            HoldNumbers(false);
+        else if (!args.KeyStatus.WasKeyDown)
+            HoldNumbers(!PickerKeys.IsDown(VirtualKey.Control) && !PickerKeys.IsDown(VirtualKey.Shift));
         if (RunKey(args))
             args.Handled = true;
+    }
+
+    private void PickerKeyUp(object sender, KeyRoutedEventArgs args)
+    {
+        if (args.Key == VirtualKey.Menu)
+            HoldNumbers(false);
+    }
+
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? numbersTimer;
+
+    /// <summary>
+    /// After half a second of Alt alone, each row Alt+1 to 9 reaches shows its key over the year, as the Mac shows
+    /// Command+number; letting go hides them. A quick Alt+number never flashes them.
+    /// </summary>
+    private void HoldNumbers(bool held)
+    {
+        numbersTimer?.Stop();
+        if (!held)
+        {
+            ShowRowNumbers(false);
+            return;
+        }
+        if (numbersTimer is null)
+        {
+            numbersTimer = dispatcher.CreateTimer();
+            numbersTimer.Interval = TimeSpan.FromMilliseconds(500);
+            numbersTimer.IsRepeating = false;
+            numbersTimer.Tick += (_, _) => ShowRowNumbers(true);
+        }
+        numbersTimer.Start();
     }
 
     /// <summary>Match engine commands and handle the picker's native navigation and dismissal.</summary>
@@ -570,7 +605,7 @@ public sealed partial class PickerWindow
 
         if (effect.Uri is { } uri)
         {
-            if (!await Launcher.LaunchUriAsync(new Uri(uri)))
+            if (!await LaunchAsync(uri))
                 SetStatus(SettingsDeclaration.Text("requestFailed"));
             return;
         }
@@ -795,5 +830,41 @@ public sealed partial class PickerWindow
         AutomationProperties.SetName(noticeAction, label);
         AutomationProperties.SetAcceleratorKey(noticeAction, shown.Command is { } id ? PickerKeys.Shown(Action(id)) ?? "" : "");
         return noticeAction;
+    }
+
+    /// Opens what the engine named. Windows launches no `file:` link, so a
+    /// local file opens in its own app (a `#page=` fragment cannot reach it);
+    /// anything else opens as a link.
+    private static async Task<bool> LaunchAsync(string uri)
+    {
+        var target = new Uri(uri);
+        if (!target.IsFile)
+            return await Launcher.LaunchUriAsync(target);
+        try
+        {
+            return await Launcher.LaunchFileAsync(await Windows.Storage.StorageFile.GetFileFromPathAsync(target.LocalPath));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException
+            or System.Runtime.InteropServices.COMException)
+        {
+            return false;
+        }
+    }
+
+    /// Shows a local file selected in File Explorer.
+    private static bool Reveal(string uri)
+    {
+        var target = new Uri(uri);
+        if (!target.IsFile)
+            return false;
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{target.LocalPath}\""));
+            return true;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
     }
 }

@@ -264,6 +264,21 @@ public sealed partial class PickerWindow
             ApplyAppearance(welcome);
     }
 
+    /// <summary>Settings > Accent, for the picker and its windows.</summary>
+    private void SetAccent(Accent choice)
+    {
+        if (Application.Current is not App app || !app.UseAccent(choice))
+            return;
+        // Theme brushes read the accent again only when the theme changes, so each window flips and back.
+        foreach (var window in new Window?[] { this, settingsWindow, welcomeWindow })
+            if (window?.Content is FrameworkElement root)
+            {
+                var requested = root.RequestedTheme;
+                root.RequestedTheme = root.ActualTheme == ElementTheme.Dark ? ElementTheme.Light : ElementTheme.Dark;
+                root.RequestedTheme = requested;
+            }
+    }
+
     private void ApplyAppearance(Window window)
     {
         if (window.Content is FrameworkElement root)
@@ -288,6 +303,7 @@ public sealed partial class PickerWindow
             return;
         savedSettings = state;
         SetAppearance(state.Preferences.Appearance);
+        SetAccent(state.Preferences.Accent);
         ApplyLook(state.Preferences.TextSize, state.Preferences.Density, state.Preferences.PickerSize);
         if (previewPanel != state.Preferences.PreviewPanel)
         {

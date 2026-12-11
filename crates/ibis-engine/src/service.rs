@@ -282,6 +282,7 @@ pub enum Reply {
     Citation(Box<health::Checked<CitationResult>>),
     Project(health::Checked<ProjectResult>),
     Check(health::Checked<CheckResult>),
+    Authorities(crate::authorities::Authorities),
     Verify(health::Checked<verification::Verification>),
     PdfIndex(reading::IndexReceipt),
     IndexStatus(IndexProgress),

@@ -274,7 +274,7 @@ thread_local! {
 }
 
 /// The name of the desktop entry whose ID or program is `id`.
-fn desktop_name(id: &str) -> Option<String> {
+pub fn desktop_name(id: &str) -> Option<String> {
     if let Some(known) = NAMES.with_borrow(|names| names.get(id).cloned()) {
         return known;
     }

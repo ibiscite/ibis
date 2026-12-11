@@ -84,6 +84,7 @@ public sealed partial class PickerWindow : Window
             active = args.WindowActivationState != WindowActivationState.Deactivated;
             if (!active)
             {
+                HoldNumbers(false);
                 CancelResultAnnouncement();
                 dispatcher.TryEnqueue(HideIfInactive);
             }
@@ -227,6 +228,7 @@ public sealed partial class PickerWindow : Window
         {
             catalog = opened;
             SetAppearance(opened.Appearance);
+            SetAccent(opened.Accent);
             ApplyLook(opened.TextSize, opened.Density, opened.PickerSize);
             previewPanel = opened.PreviewPanel;
             if (summoned || shownState is null)
@@ -522,7 +524,11 @@ public sealed partial class PickerWindow : Window
                         CopyText(copy.Text);
                         break;
                     case PickerRowEffectOpen open:
-                        if (!await Windows.System.Launcher.LaunchUriAsync(new Uri(open.Uri)))
+                        if (!await LaunchAsync(open.Uri))
+                            SetStatus(SettingsDeclaration.Text("requestFailed"));
+                        break;
+                    case PickerRowEffectReveal reveal:
+                        if (!Reveal(reveal.Uri))
                             SetStatus(SettingsDeclaration.Text("requestFailed"));
                         break;
                 }

@@ -104,6 +104,17 @@ enum Content {
     Pdf(PackPdf),
 }
 
+/// Who a reference's files are for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reach {
+    /// Ibis reads them: text, packs, Peek, Quick Look and AI apps. Only
+    /// plain local files inside the library's folders, unless Settings allows
+    /// files elsewhere.
+    Read,
+    /// The person opens or reveals them with the system, wherever they are.
+    Open,
+}
+
 pub(super) struct PackPdf {
     pub(super) path: PathBuf,
     pub(super) key: String,
@@ -115,17 +126,51 @@ pub(super) struct PackPdf {
 }
 
 impl Engine {
-    /// The one local PDF a reference can open under the same rules as a pack.
+    /// The local PDF the person opens from a reference: its first, in the
+    /// library's order, when it has several.
     pub(crate) fn reference_pdf(&self, item: &ItemRef, cancel: &Cancellation) -> Result<Option<String>, EngineError> {
-        let mut pdfs = self.reference_pdfs(item, cancel)?;
-        Ok(if pdfs.len() == 1 { pdfs.pop() } else { None })
+        Ok(self.reference_pdfs(item, Reach::Open, cancel)?.into_iter().next())
     }
 
-    pub(crate) fn reference_pdfs(&self, item: &ItemRef, cancel: &Cancellation) -> Result<Vec<String>, EngineError> {
-        Ok(self
-            .reference_pdf_files(item, cancel)?
+    /// A reference's local PDFs as `file:` links, for `reach`.
+    pub(crate) fn reference_pdfs(
+        &self,
+        item: &ItemRef,
+        reach: Reach,
+        cancel: &Cancellation,
+    ) -> Result<Vec<String>, EngineError> {
+        let paths: Vec<PathBuf> = match reach {
+            Reach::Read => self
+                .reference_pdf_files(item, cancel)?
+                .into_iter()
+                .map(|pdf| pdf.path)
+                .collect(),
+            Reach::Open => {
+                let state = self.state()?;
+                let pick = select(
+                    state.index.snapshot(),
+                    &state.libraries,
+                    &ItemSelector::Id(item.clone()),
+                )?;
+                let mut paths: Vec<PathBuf> = Vec::new();
+                for (_, path, pdf) in self
+                    .attachment_paths(&state, &[(0, pick.clone())], false, true, cancel)?
+                    .into_iter()
+                    .flatten()
+                {
+                    cancel.check()?;
+                    if let Some(path) = pdf.then(|| ibis_sources::openable_file(&path)).flatten()
+                        && !paths.contains(&path)
+                    {
+                        paths.push(path);
+                    }
+                }
+                paths
+            }
+        };
+        Ok(paths
             .into_iter()
-            .filter_map(|pdf| url::Url::from_file_path(pdf.path).ok().map(String::from))
+            .filter_map(|path| url::Url::from_file_path(path).ok().map(String::from))
             .collect())
     }
 
@@ -427,7 +472,49 @@ impl Engine {
             let cancel = cancel.clone();
             Arc::new(move || cancel.is_cancelled())
         };
-        let outside = self.outside_library();
+        let found = self.attachment_paths(state, picks, any, self.outside_library(), cancel)?;
+        let mut sized = Vec::with_capacity(found.len());
+        for paths in found {
+            let mut pdfs: Vec<PackPdf> = Vec::new();
+            for (key, path, pdf) in paths {
+                cancel.check()?;
+                if pdfs.iter().any(|pdf| pdf.path == path) {
+                    continue;
+                }
+                let opened = if pdf {
+                    LocalPdf::open(&path, cancelled.clone())
+                } else {
+                    LocalPdf::open_any(&path, cancelled.clone())
+                };
+                if let Ok(file) = opened {
+                    let extension = extension(&path);
+                    pdfs.push(PackPdf {
+                        path,
+                        key,
+                        stamp: file.stamp(),
+                        extension,
+                        pdf,
+                    });
+                }
+            }
+            sized.push(pdfs);
+        }
+        cancel.check()?;
+        Ok(sized)
+    }
+
+    /// Where each pick's attachments are, as its library names them: the
+    /// key, the path, and whether the library calls it a PDF. `outside`
+    /// allows paths beyond the library's folders.
+    #[allow(clippy::type_complexity, reason = "One list of attachments per pick.")]
+    fn attachment_paths(
+        &self,
+        state: &State,
+        picks: &[(usize, SnapshotObject)],
+        any: bool,
+        outside: bool,
+        cancel: &Cancellation,
+    ) -> Result<Vec<Vec<(String, PathBuf, bool)>>, EngineError> {
         let mut found: Vec<Vec<(String, PathBuf, bool)>> = vec![Vec::new(); picks.len()];
         let mut by_file: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
         for (at, (_, pick)) in picks.iter().enumerate() {
@@ -483,34 +570,8 @@ impl Engine {
                 }
             }
         }
-        let mut sized = Vec::with_capacity(found.len());
-        for paths in found {
-            let mut pdfs: Vec<PackPdf> = Vec::new();
-            for (key, path, pdf) in paths {
-                cancel.check()?;
-                if pdfs.iter().any(|pdf| pdf.path == path) {
-                    continue;
-                }
-                let opened = if pdf {
-                    LocalPdf::open(&path, cancelled.clone())
-                } else {
-                    LocalPdf::open_any(&path, cancelled.clone())
-                };
-                if let Ok(file) = opened {
-                    let extension = extension(&path);
-                    pdfs.push(PackPdf {
-                        path,
-                        key,
-                        stamp: file.stamp(),
-                        extension,
-                        pdf,
-                    });
-                }
-            }
-            sized.push(pdfs);
-        }
         cancel.check()?;
-        Ok(sized)
+        Ok(found)
     }
 }
 
@@ -1263,5 +1324,103 @@ mod tests {
         assert_eq!(extension(Path::new("/invented/README")), "");
         assert_eq!(extension(Path::new("/invented/x.\u{202e}fdp")), "");
         assert_eq!(extension(Path::new("/invented/x.averyverylongone")), "");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_person_opens_a_pdf_anywhere_while_reading_keeps_to_the_library() {
+        let directory = tempfile::tempdir().unwrap();
+        let elsewhere = directory.path().join("elsewhere");
+        let library = directory.path().join("library");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::fs::create_dir_all(&library).unwrap();
+        std::fs::write(elsewhere.join("outside.pdf"), "%PDF-1.7\n").unwrap();
+        std::fs::write(elsewhere.join("tool.sh"), "#!/bin/sh\n").unwrap();
+        // A link inside the library to the outside file, and a field calling a script a PDF.
+        std::os::unix::fs::symlink(elsewhere.join("outside.pdf"), library.join("linked.pdf")).unwrap();
+        let path = library.join("invented.bib");
+        std::fs::write(
+            &path,
+            format!(
+                "@book{{far,title={{Far}},file={{:{}:PDF}}}}\n\
+                 @book{{linked,title={{Linked}},file={{:linked.pdf:PDF}}}}\n\
+                 @book{{tool,title={{Tool}},file={{:{}:PDF}}}}\n",
+                elsewhere.join("outside.pdf").display(),
+                elsewhere.join("tool.sh").display()
+            ),
+        )
+        .unwrap();
+        let engine = Engine::new().unwrap();
+        engine
+            .dispatch(
+                crate::Method::Libraries,
+                &serde_json::json!({"action":"open-file","path":path}),
+                &Cancellation::default(),
+            )
+            .unwrap();
+        let item = |key: &str| {
+            let state = engine.state().unwrap();
+            select(state.index.snapshot(), &state.libraries, &ItemSelector::Key(key.into()))
+                .unwrap()
+                .object
+                .id()
+                .clone()
+        };
+        let cancel = Cancellation::default();
+        let target = url::Url::from_file_path(std::fs::canonicalize(elsewhere.join("outside.pdf")).unwrap())
+            .unwrap()
+            .to_string();
+        for key in ["far", "linked"] {
+            assert_eq!(
+                engine.reference_pdfs(&item(key), Reach::Open, &cancel).unwrap(),
+                std::slice::from_ref(&target)
+            );
+            assert!(
+                engine
+                    .reference_pdfs(&item(key), Reach::Read, &cancel)
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+        assert!(
+            engine
+                .reference_pdfs(&item("tool"), Reach::Open, &cancel)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_reference_with_several_pdfs_opens_its_first() {
+        let directory = tempfile::tempdir().unwrap();
+        for name in ["main.pdf", "supplement.pdf"] {
+            std::fs::write(directory.path().join(name), "%PDF-1.7\n").unwrap();
+        }
+        let path = directory.path().join("invented.bib");
+        std::fs::write(
+            &path,
+            "@book{two,title={Two},file={:main.pdf:PDF;:supplement.pdf:PDF}}\n",
+        )
+        .unwrap();
+        let engine = Engine::new().unwrap();
+        engine
+            .dispatch(
+                crate::Method::Libraries,
+                &serde_json::json!({"action":"open-file","path":path}),
+                &Cancellation::default(),
+            )
+            .unwrap();
+        let state = engine.state().unwrap();
+        let item = select(
+            state.index.snapshot(),
+            &state.libraries,
+            &ItemSelector::Key("two".into()),
+        )
+        .unwrap()
+        .object
+        .id()
+        .clone();
+        let opened = engine.reference_pdf(&item, &Cancellation::default()).unwrap().unwrap();
+        assert!(opened.ends_with("/main.pdf"), "{opened}");
     }
 }

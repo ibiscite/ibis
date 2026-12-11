@@ -17,7 +17,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-type Answer<T> = Result<DispatchResult<T>, EngineError>;
+pub(crate) type Answer<T> = Result<DispatchResult<T>, EngineError>;
 type Checked<T> = Answer<health::Checked<T>>;
 
 pub(crate) fn libraries(engine: &Engine, request: LibrariesRequest, cancel: &Cancellation) -> Checked<LibrariesResult> {

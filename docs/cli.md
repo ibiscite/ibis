@@ -421,6 +421,13 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `BIB_FILE` | The .bib file the write changed |
 | `TOKEN` | The token the write printed |
 
+**`ibis authorities`**: A brief's table of authorities: its cases, statutes, rules and other authorities, with the lines that cite them
+
+| Option | Does |
+| --- | --- |
+| `BRIEF` | A brief in Word, OpenDocument, Markdown, LaTeX, Typst or plain text; it is never changed |
+| `--to NEW_DOCX` | Write a copy of a Word brief with Word's table of authorities fields |
+
 **`ibis check`**: Check a manuscript's citations before it builds or is shared, or a library online
 
 | Option | Does |
@@ -1223,6 +1230,36 @@ file Better BibTeX wrote is not rewritten in Ibis's style while Zotero is
 closed: open Zotero, or pass `--ibis-entries` to write Ibis's own
 entries instead.
 
+### A brief's table of authorities
+
+```sh
+ibis authorities brief.md
+ibis authorities brief.tex --json
+ibis authorities brief.docx --to brief-marked.docx
+```
+
+US court rules (FRAP 28(a)(3) and most state rules) ask each brief for a table
+of authorities: cases in alphabetical order, statutes and other authorities,
+with the pages that cite them. `authorities` reads the brief's own words, since
+briefs are typed rather than cited from a library: full case citations, `Id.`,
+short forms such as `Vale, 512 U.S. at 106`, `supra`, U.S.C. and C.F.R.
+sections, federal rules and the Constitution. It lists each authority with the
+lines that cite it, and "passim" for five lines or more. A short form that names
+no single earlier citation is listed apart and exits 1; Ibis never guesses it.
+Markdown, LaTeX, Typst, plain text, Word and OpenDocument briefs are read; in
+Word and OpenDocument the places are body paragraphs.
+
+Only Word knows the pages, so for a Word brief `--to` writes a copy with Word's
+own table of authorities fields, the ones its Mark Citation command writes: a
+hidden entry field after each citation Ibis traced, and, where a paragraph reads
+`[table of authorities]`, a table field per category (cases first, then
+constitutional provisions, statutes, regulations, rules and other authorities)
+with "passim" at five pages or more. In Word, select all and press F9 to fill in
+the pages; without the paragraph, use References > Insert Table of Authorities.
+The brief itself is never changed, nothing already at the new path is replaced,
+untraced short forms stay unmarked, and a brief that already has these fields
+is refused rather than marked twice.
+
 ### Tidying a .bib file
 
 ```sh
@@ -1297,11 +1334,13 @@ contains the quotation alone. Check the printed page and pass it with
 quote and citation when ready, and `cite_page` reports the PDF's own
 verified printed label, if it gave one.
 
-Ibis opens, reads and packs attachment files inside the `.bib` library’s
-folder, Zotero’s storage folder or Zotero’s base folder by default. To allow
-files anywhere on this computer, turn on **Use attachment files outside library
+Ibis reads and packs attachment files inside the `.bib` library’s folder,
+Zotero’s storage folder or Zotero’s base folder by default. To allow files
+anywhere on this computer, turn on **Read attachment files outside library
 folders** in Settings › Libraries (`attachment_text_outside_library` in the
-settings file). The app, the CLI and AI apps follow it at once.
+settings file). The app, the CLI and AI apps follow it at once. Opening or
+revealing a file yourself from the picker works wherever the file is, when it
+is a document (not an app or script).
 
 Text comes from two places. For a Zotero attachment Zotero indexed, it is the
 text Zotero keeps: while Zotero runs, Ibis asks Zotero for it; while Zotero is
@@ -1432,7 +1471,7 @@ private links and file locations, including paths into named home directories.
 BibTeX preserves valid citation keys exactly as stored. Attached files are copied
 as they are, including anything inside them. They come only from inside the
 `.bib` library's folder, Zotero's storage or Zotero's base folder, or from
-anywhere while **Use attachment files outside library folders** is on in
+anywhere while **Read attachment files outside library folders** is on in
 Settings › Libraries. They are opened as `read` opens them (a regular local
 file, never a link) and at most 256 MiB each. A
 reference the style cannot write, one without a usable citation key for
