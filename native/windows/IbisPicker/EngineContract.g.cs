@@ -421,8 +421,11 @@ internal sealed class AppearanceConverter : JsonConverter<Appearance>
 public sealed partial record BibChange(
     [property: JsonPropertyName("changes"), JsonRequired] ChangeSet Changes,
     [property: JsonPropertyName("duplicates")] Duplicate[]? Duplicates = null,
+    [property: JsonPropertyName("files")] RenamedFile[]? Files = null,
+    [property: JsonPropertyName("free_pdfs")] FreePdf[]? FreePdfs = null,
     [property: JsonPropertyName("kept")] string[]? Kept = null,
     [property: JsonPropertyName("missing")] string[]? Missing = null,
+    [property: JsonPropertyName("not_saved")] string[]? NotSaved = null,
     [property: JsonPropertyName("renamed")] RenamedKey[]? Renamed = null,
     [property: JsonPropertyName("skipped")] Skipped[]? Skipped = null,
     [property: JsonPropertyName("undo")] string? Undo = null);
@@ -443,8 +446,10 @@ public sealed partial record BibRequestFix(
     [property: JsonPropertyName("apply")] string? Apply = null,
     [property: JsonPropertyName("capitals")] bool? Capitals = null,
     [property: JsonPropertyName("documents")] string[]? Documents = null,
+    [property: JsonPropertyName("files")] bool? Files = null,
     [property: JsonPropertyName("journals")] bool? Journals = null,
     [property: JsonPropertyName("keys")] KeyPattern? Keys = null,
+    [property: JsonPropertyName("pdfs")] bool? Pdfs = null,
     [property: JsonPropertyName("set")] EntryFields[]? Set = null,
     [property: JsonPropertyName("sort")] bool? Sort = null) : BibRequest;
 public sealed partial record BibRequestReplace(
@@ -482,16 +487,22 @@ public sealed partial record BibResultChecked(
 public sealed partial record BibResultPreview(
     [property: JsonPropertyName("changes"), JsonRequired] ChangeSet Changes,
     [property: JsonPropertyName("duplicates")] Duplicate[]? Duplicates = null,
+    [property: JsonPropertyName("files")] RenamedFile[]? Files = null,
+    [property: JsonPropertyName("free_pdfs")] FreePdf[]? FreePdfs = null,
     [property: JsonPropertyName("kept")] string[]? Kept = null,
     [property: JsonPropertyName("missing")] string[]? Missing = null,
+    [property: JsonPropertyName("not_saved")] string[]? NotSaved = null,
     [property: JsonPropertyName("renamed")] RenamedKey[]? Renamed = null,
     [property: JsonPropertyName("skipped")] Skipped[]? Skipped = null,
     [property: JsonPropertyName("undo")] string? Undo = null) : BibResult;
 public sealed partial record BibResultApplied(
     [property: JsonPropertyName("changes"), JsonRequired] ChangeSet Changes,
     [property: JsonPropertyName("duplicates")] Duplicate[]? Duplicates = null,
+    [property: JsonPropertyName("files")] RenamedFile[]? Files = null,
+    [property: JsonPropertyName("free_pdfs")] FreePdf[]? FreePdfs = null,
     [property: JsonPropertyName("kept")] string[]? Kept = null,
     [property: JsonPropertyName("missing")] string[]? Missing = null,
+    [property: JsonPropertyName("not_saved")] string[]? NotSaved = null,
     [property: JsonPropertyName("renamed")] RenamedKey[]? Renamed = null,
     [property: JsonPropertyName("skipped")] Skipped[]? Skipped = null,
     [property: JsonPropertyName("undo")] string? Undo = null) : BibResult;
@@ -1476,6 +1487,13 @@ public sealed partial record FoundLibrary(
     [property: JsonPropertyName("found_in"), JsonRequired] string FoundIn,
     [property: JsonPropertyName("name"), JsonRequired] string Name);
 
+public sealed partial record FreePdf(
+    [property: JsonPropertyName("key"), JsonRequired] string Key,
+    [property: JsonPropertyName("to"), JsonRequired] string To,
+    [property: JsonPropertyName("url"), JsonRequired] string Url,
+    [property: JsonPropertyName("license")] string? License = null,
+    [property: JsonPropertyName("version")] string? Version = null);
+
 public sealed partial record HomeAddition(
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
     [property: JsonPropertyName("key"), JsonRequired] string Key);
@@ -1757,6 +1775,7 @@ public sealed partial record HomeWords(
     [property: JsonPropertyName("file_copied"), JsonRequired] string FileCopied,
     [property: JsonPropertyName("finish_document"), JsonRequired] string FinishDocument,
     [property: JsonPropertyName("finished_suffix"), JsonRequired] string FinishedSuffix,
+    [property: JsonPropertyName("free_pdfs"), JsonRequired] string FreePdfs,
     [property: JsonPropertyName("history"), JsonRequired] string History,
     [property: JsonPropertyName("history_all"), JsonRequired] string HistoryAll,
     [property: JsonPropertyName("history_since_opening"), JsonRequired] string HistorySinceOpening,
@@ -1778,6 +1797,7 @@ public sealed partial record HomeWords(
     [property: JsonPropertyName("reference_input"), JsonRequired] string ReferenceInput,
     [property: JsonPropertyName("references_filename"), JsonRequired] string ReferencesFilename,
     [property: JsonPropertyName("refresh"), JsonRequired] string Refresh,
+    [property: JsonPropertyName("rename_files"), JsonRequired] string RenameFiles,
     [property: JsonPropertyName("reveal_file"), JsonRequired] string RevealFile,
     [property: JsonPropertyName("review_changes"), JsonRequired] string ReviewChanges,
     [property: JsonPropertyName("save_bibliography"), JsonRequired] string SaveBibliography,
@@ -2832,6 +2852,7 @@ public sealed partial record PickerHistoryDocument(
 [JsonDerivedType(typeof(PickerIntentPresentation), "presentation")]
 [JsonDerivedType(typeof(PickerIntentNoticeFeedback), "notice-feedback")]
 [JsonDerivedType(typeof(PickerIntentAssistantOutput), "assistant-output")]
+[JsonDerivedType(typeof(PickerIntentSavePdfCopy), "save-pdf-copy")]
 [JsonDerivedType(typeof(PickerIntentDismiss), "dismiss")]
 [JsonDerivedType(typeof(PickerIntentStartOver), "start-over")]
 public abstract partial record PickerIntent;
@@ -2919,6 +2940,9 @@ public sealed partial record PickerIntentAssistantOutput(
     [property: JsonPropertyName("decision"), JsonRequired] PickerOutputDecision Decision,
     [property: JsonPropertyName("id"), JsonRequired] string Id,
     [property: JsonPropertyName("file")] string? File = null) : PickerIntent;
+public sealed partial record PickerIntentSavePdfCopy(
+    [property: JsonPropertyName("destination"), JsonRequired] string Destination,
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : PickerIntent;
 public sealed partial record PickerIntentDismiss : PickerIntent;
 public sealed partial record PickerIntentStartOver : PickerIntent;
 
@@ -3359,7 +3383,7 @@ public sealed partial record PickerRow(
     [property: JsonPropertyName("year")] string? Year = null);
 
 [JsonConverter(typeof(PickerRowActionConverter))]
-public enum PickerRowAction { CopyKey, CopyDoi, CopyBibtex, CopyRis, CopyCslJson, CopyEntry, CopyLink, OpenAtPage, QuickLookPdf, AddLookupBibtex, AddLookupZotero, OpenLink, OpenPdf, OpenPdfInZotero, RevealPdf, RevealInZotero, ShowInBibdesk, OpenFlagged }
+public enum PickerRowAction { CopyKey, CopyDoi, CopyBibtex, CopyRis, CopyCslJson, CopyEntry, CopyLink, OpenAtPage, QuickLookPdf, AddLookupBibtex, AddLookupZotero, OpenLink, OpenPdf, OpenPdfInZotero, RevealPdf, CopyPdfPath, SavePdfCopy, RevealInZotero, ShowInBibdesk, OpenFlagged }
 
 internal sealed class PickerRowActionConverter : JsonConverter<PickerRowAction>
 {
@@ -3380,6 +3404,8 @@ internal sealed class PickerRowActionConverter : JsonConverter<PickerRowAction>
         "open-pdf" => PickerRowAction.OpenPdf,
         "open-pdf-in-zotero" => PickerRowAction.OpenPdfInZotero,
         "reveal-pdf" => PickerRowAction.RevealPdf,
+        "copy-pdf-path" => PickerRowAction.CopyPdfPath,
+        "save-pdf-copy" => PickerRowAction.SavePdfCopy,
         "reveal-in-zotero" => PickerRowAction.RevealInZotero,
         "show-in-bibdesk" => PickerRowAction.ShowInBibdesk,
         "open-flagged" => PickerRowAction.OpenFlagged,
@@ -3403,6 +3429,8 @@ internal sealed class PickerRowActionConverter : JsonConverter<PickerRowAction>
         PickerRowAction.OpenPdf => "open-pdf",
         PickerRowAction.OpenPdfInZotero => "open-pdf-in-zotero",
         PickerRowAction.RevealPdf => "reveal-pdf",
+        PickerRowAction.CopyPdfPath => "copy-pdf-path",
+        PickerRowAction.SavePdfCopy => "save-pdf-copy",
         PickerRowAction.RevealInZotero => "reveal-in-zotero",
         PickerRowAction.ShowInBibdesk => "show-in-bibdesk",
         PickerRowAction.OpenFlagged => "open-flagged",
@@ -3425,6 +3453,7 @@ public sealed partial record PickerRowCommand(
 [JsonDerivedType(typeof(PickerRowEffectOpen), "open")]
 [JsonDerivedType(typeof(PickerRowEffectQuickLook), "quick-look")]
 [JsonDerivedType(typeof(PickerRowEffectReveal), "reveal")]
+[JsonDerivedType(typeof(PickerRowEffectSaveCopy), "save-copy")]
 public abstract partial record PickerRowEffect;
 public sealed partial record PickerRowEffectCopy(
     [property: JsonPropertyName("text"), JsonRequired] string Text) : PickerRowEffect;
@@ -3434,6 +3463,9 @@ public sealed partial record PickerRowEffectQuickLook(
     [property: JsonPropertyName("uris"), JsonRequired] string[] Uris) : PickerRowEffect;
 public sealed partial record PickerRowEffectReveal(
     [property: JsonPropertyName("uri"), JsonRequired] string Uri) : PickerRowEffect;
+public sealed partial record PickerRowEffectSaveCopy(
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("name"), JsonRequired] string Name) : PickerRowEffect;
 
 public sealed partial record PickerRowFlag(
     [property: JsonPropertyName("kind"), JsonRequired] PickerRowFlagKind Kind,
@@ -3860,6 +3892,11 @@ public sealed partial record ProjectUndoRequest(
 public sealed partial record ProjectUndoResult(
     [property: JsonPropertyName("message"), JsonRequired] string Message,
     [property: JsonPropertyName("undone"), JsonRequired] bool Undone);
+
+public sealed partial record RenamedFile(
+    [property: JsonPropertyName("from"), JsonRequired] string From,
+    [property: JsonPropertyName("key"), JsonRequired] string Key,
+    [property: JsonPropertyName("to"), JsonRequired] string To);
 
 public sealed partial record RenamedKey(
     [property: JsonPropertyName("cited_in"), JsonRequired] string[] CitedIn,
@@ -5403,7 +5440,7 @@ public sealed partial record WelcomeLookupResult(
     [property: JsonPropertyName("citation"), JsonRequired] string Citation);
 
 [JsonConverter(typeof(WriteProblemConverter))]
-public enum WriteProblem { UnknownProposal, ProposalUnreadable, StoreUnreadable, NotSaved, TooMany, TooLarge, Decided, Invalid, NoTarget, UnknownLibrary, UnknownReference, LibraryKind, AlreadyInLibrary, NotOpen, Changed, FolderChanged, KeyTaken, NoFreeKey, Damaged, Repeated, Unreadable, BackupFailed, NotWritten, Cancelled, AddingDisabled, ZoteroAuthorization, ZoteroWrite, LookupOff, LookupNotFound, LookupUnavailable, ZoteroReadOnly, StringConflict, KeptByBetterBibtex }
+public enum WriteProblem { UnknownProposal, ProposalUnreadable, StoreUnreadable, NotSaved, TooMany, TooLarge, Decided, Invalid, NoTarget, UnknownLibrary, UnknownReference, LibraryKind, AlreadyInLibrary, NotOpen, Changed, FolderChanged, KeyTaken, NoFreeKey, Damaged, Repeated, Unreadable, BackupFailed, NotWritten, Cancelled, AddingDisabled, ZoteroAuthorization, ZoteroWrite, LookupOff, LookupNotFound, LookupUnavailable, ZoteroReadOnly, StringConflict, KeptByBetterBibtex, NotDownloaded }
 
 internal sealed class WriteProblemConverter : JsonConverter<WriteProblem>
 {
@@ -5442,6 +5479,7 @@ internal sealed class WriteProblemConverter : JsonConverter<WriteProblem>
         "zotero-read-only" => WriteProblem.ZoteroReadOnly,
         "string-conflict" => WriteProblem.StringConflict,
         "kept-by-better-bibtex" => WriteProblem.KeptByBetterBibtex,
+        "not-downloaded" => WriteProblem.NotDownloaded,
         _ => null,
     };
 
@@ -5480,6 +5518,7 @@ internal sealed class WriteProblemConverter : JsonConverter<WriteProblem>
         WriteProblem.ZoteroReadOnly => "zotero-read-only",
         WriteProblem.StringConflict => "string-conflict",
         WriteProblem.KeptByBetterBibtex => "kept-by-better-bibtex",
+        WriteProblem.NotDownloaded => "not-downloaded",
         _ => throw new JsonException($"Unknown WriteProblem {value}"),
     };
 

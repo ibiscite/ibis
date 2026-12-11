@@ -751,6 +751,7 @@ impl PickerSession {
             ConfirmLookup { confirm } => self.confirm_lookup(engine, confirm)?,
             CancelLookupPreview => self.online.cancel_preview(),
             RowAction { item, action } => return self.run_row_action(engine, &item, action),
+            SavePdfCopy { item, destination } => return self.save_pdf_copy(engine, &item, &destination),
             ReopenLast => return Err(ErrorCode::Usage.into()),
             DismissOnlineResult => self.online.dismiss(),
             ScreenText { lines } => {
