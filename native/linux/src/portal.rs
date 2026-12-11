@@ -121,9 +121,10 @@ pub async fn screenshot() -> std::result::Result<String, Failure> {
         let portal = Portal::open().await.map_err(|_| Failure::Unavailable)?;
         let answer = portal
             .request("org.freedesktop.portal.Screenshot", "Screenshot", |token| {
+                // Ibis draws its own area selection over the whole screen:
+                // GNOME's interactive tool took no area in a real test.
                 let mut opts = options(&token);
-                opts.insert("interactive".into(), true.into());
-                opts.insert("modal".into(), true.into());
+                opts.insert("interactive".into(), false.into());
                 ("", opts)
             })
             .await;
@@ -136,7 +137,7 @@ pub async fn screenshot() -> std::result::Result<String, Failure> {
             Err(_) => Err(Failure::Unavailable),
         }
     };
-    // The person may take a while to draw; a portal that never answers is gone.
+    // The first capture may wait on GNOME's permission question.
     glib::future_with_timeout(Duration::from_secs(300), request)
         .await
         .unwrap_or(Err(Failure::Unavailable))

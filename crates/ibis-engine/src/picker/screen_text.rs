@@ -2,6 +2,9 @@ use super::session::QUERY_LIMIT;
 use ibis_core::identifier::public_doi;
 use unicode_normalization::char::is_combining_mark;
 
+/// More lines than a title spans: the area held more than a title.
+const MAX_TITLE_LINES: usize = 6;
+
 pub(super) fn query(lines: &[String]) -> Option<String> {
     // Keep resolver and `doi:` prefixes intact so the same parser as search
     // decides what belongs to the identifier, including balanced parentheses.
@@ -13,6 +16,15 @@ pub(super) fn query(lines: &[String]) -> Option<String> {
         return Some(doi);
     }
 
+    // A large area holds menus, tabs and sidebars around the title: keep
+    // the longest line, the likeliest title, rather than all of them.
+    let longest;
+    let lines = if lines.iter().filter(|line| !line.trim().is_empty()).count() > MAX_TITLE_LINES {
+        longest = lines.iter().max_by_key(|line| line.split_whitespace().count())?.clone();
+        std::slice::from_ref(&longest)
+    } else {
+        lines
+    };
     let mut title = String::new();
     for line in lines {
         let cleaned: String = line
@@ -38,6 +50,8 @@ pub(super) fn query(lines: &[String]) -> Option<String> {
         }
         title.push_str(line);
     }
+    // `word:text` on screen is prose, not search syntax.
+    let title = title.replace(':', ": ");
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
     let end = if title.len() <= QUERY_LIMIT {
         title.len()
@@ -104,6 +118,28 @@ mod tests {
             recognized(&["  Biol- ", "ogy\t of the 🌿 Northern-", "Marsh:  Café  "]).as_deref(),
             Some("Biology of the Northern- Marsh: Café")
         );
+    }
+
+    #[test]
+    fn a_crowded_area_keeps_its_longest_line() {
+        assert_eq!(
+            recognized(&[
+                "File Edit View",
+                "Inbox (3)",
+                "Lantern gardens of the northern marsh and their keepers",
+                "Search:",
+                "Tabs",
+                "12:30",
+                "Settings",
+            ])
+            .as_deref(),
+            Some("Lantern gardens of the northern marsh and their keepers")
+        );
+    }
+
+    #[test]
+    fn colons_on_screen_are_not_search_prefixes() {
+        assert_eq!(recognized(&["Tides:a history"]).as_deref(), Some("Tides: a history"));
     }
 
     #[test]
