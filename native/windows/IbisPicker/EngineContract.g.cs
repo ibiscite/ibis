@@ -1183,7 +1183,7 @@ internal sealed class ErrorCodeConverter : JsonConverter<ErrorCode>
 }
 
 [JsonConverter(typeof(ErrorReasonConverter))]
-public enum ErrorReason { OnlineActionsOff, OnlineService, OnlineNotFound, OnlineInput, OnlinePdf, OnlineZotero, OnlineBib, AiAddingDisabled, AdditionDuplicate, AdditionChanged, ZoteroAddAuthorization, PdfIndexing, ImportFormat, StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, FilePermission, AppMissing, NotIbis, NoAnswer, SettingsReadTimeout, OnlineServiceOff, UnpaywallEmailMissing, OnlineOffline, OnlineLimited, UploadSignIn, NoLibraryChosen, ZoteroSharingOff, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, ZoteroReferenceNeeded, ZoteroPdfMissing, ZoteroPdfChoiceNeeded, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, NoPdfText, AttachmentOutsideLibrary, NoSuchPages, QuoteNotFound, QuoteNeedsPdf, QuoteMultiplePages, PageImagesUnavailable, DestinationExists, DestinationUnwritable, DocumentCitations, NoDocumentCitations, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed }
+public enum ErrorReason { OnlineActionsOff, OnlineService, OnlineNotFound, OnlineInput, OnlinePdf, OnlineZotero, OnlineBib, AiAddingDisabled, AdditionDuplicate, AdditionChanged, ZoteroAddAuthorization, PdfIndexing, ImportFormat, StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, FilePermission, AppMissing, NotIbis, NoAnswer, SettingsReadTimeout, OnlineServiceOff, UnpaywallEmailMissing, OnlineOffline, OnlineLimited, UploadSignIn, NoLibraryChosen, ZoteroSharingOff, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, ZoteroReferenceNeeded, ZoteroPdfMissing, ZoteroPdfChoiceNeeded, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, NoPdfText, AttachmentOutsideLibrary, NoSuchPages, QuoteNotFound, QuoteNeedsPdf, QuoteMultiplePages, PageImagesUnavailable, DestinationExists, DestinationUnwritable, DocumentCitations, NoDocumentCitations, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed, ZoteroWebKeyNeeded, ZoteroWebKeyRefused, ZoteroWebKeyStore, ZoteroWebUnfinished }
 
 internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
 {
@@ -1256,6 +1256,10 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         "source-library-not-found" => ErrorReason.SourceLibraryNotFound,
         "source-permission" => ErrorReason.SourcePermission,
         "source-failed" => ErrorReason.SourceFailed,
+        "zotero-web-key-needed" => ErrorReason.ZoteroWebKeyNeeded,
+        "zotero-web-key-refused" => ErrorReason.ZoteroWebKeyRefused,
+        "zotero-web-key-store" => ErrorReason.ZoteroWebKeyStore,
+        "zotero-web-unfinished" => ErrorReason.ZoteroWebUnfinished,
         _ => null,
     };
 
@@ -1328,6 +1332,10 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         ErrorReason.SourceLibraryNotFound => "source-library-not-found",
         ErrorReason.SourcePermission => "source-permission",
         ErrorReason.SourceFailed => "source-failed",
+        ErrorReason.ZoteroWebKeyNeeded => "zotero-web-key-needed",
+        ErrorReason.ZoteroWebKeyRefused => "zotero-web-key-refused",
+        ErrorReason.ZoteroWebKeyStore => "zotero-web-key-store",
+        ErrorReason.ZoteroWebUnfinished => "zotero-web-unfinished",
         _ => throw new JsonException($"Unknown ErrorReason {value}"),
     };
 
@@ -2030,7 +2038,7 @@ internal sealed class LanguageConverter : JsonConverter<Language>
 }
 
 [JsonConverter(typeof(LibraryKindConverter))]
-public enum LibraryKind { Zotero, File, Endnote, Snapshot, Adapter, Folder }
+public enum LibraryKind { Zotero, File, Endnote, Snapshot, Adapter, Folder, ZoteroWeb }
 
 internal sealed class LibraryKindConverter : JsonConverter<LibraryKind>
 {
@@ -2042,6 +2050,7 @@ internal sealed class LibraryKindConverter : JsonConverter<LibraryKind>
         "snapshot" => LibraryKind.Snapshot,
         "adapter" => LibraryKind.Adapter,
         "folder" => LibraryKind.Folder,
+        "zotero-web" => LibraryKind.ZoteroWeb,
         _ => null,
     };
 
@@ -2053,6 +2062,7 @@ internal sealed class LibraryKindConverter : JsonConverter<LibraryKind>
         LibraryKind.Snapshot => "snapshot",
         LibraryKind.Adapter => "adapter",
         LibraryKind.Folder => "folder",
+        LibraryKind.ZoteroWeb => "zotero-web",
         _ => throw new JsonException($"Unknown LibraryKind {value}"),
     };
 
@@ -4265,6 +4275,9 @@ public sealed partial record SettingsCatalogueResult(
 [JsonDerivedType(typeof(SettingsChangeRequestForgetApp), "forget-app")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetZoteroProfile), "set-zotero-profile")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetZoteroLibrary), "set-zotero-library")]
+[JsonDerivedType(typeof(SettingsChangeRequestSetZoteroWebLibrary), "set-zotero-web-library")]
+[JsonDerivedType(typeof(SettingsChangeRequestForgetZoteroWebKey), "forget-zotero-web-key")]
+[JsonDerivedType(typeof(SettingsChangeRequestEnter), "enter")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetZoteroBetterBibtex), "set-zotero-better-bibtex")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetOutsideFiles), "set-outside-files")]
 [JsonDerivedType(typeof(SettingsChangeRequestUndoReset), "undo-reset")]
@@ -4362,6 +4375,13 @@ public sealed partial record SettingsChangeRequestSetZoteroProfile(
 public sealed partial record SettingsChangeRequestSetZoteroLibrary(
     [property: JsonPropertyName("include"), JsonRequired] bool Include,
     [property: JsonPropertyName("group")] ulong? Group = null) : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestSetZoteroWebLibrary(
+    [property: JsonPropertyName("include"), JsonRequired] bool Include,
+    [property: JsonPropertyName("library"), JsonRequired] string Library) : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestForgetZoteroWebKey : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestEnter(
+    [property: JsonPropertyName("purpose"), JsonRequired] SettingsEntryPurpose Purpose,
+    [property: JsonPropertyName("text"), JsonRequired] string Text) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSetZoteroBetterBibtex(
     [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSetOutsideFiles(
@@ -4421,6 +4441,7 @@ public sealed partial record SettingsDetailChoice(
 [JsonDerivedType(typeof(SettingsDetailControlButton), "button")]
 [JsonDerivedType(typeof(SettingsDetailControlToggle), "toggle")]
 [JsonDerivedType(typeof(SettingsDetailControlChoice), "choice")]
+[JsonDerivedType(typeof(SettingsDetailControlEntry), "entry")]
 public abstract partial record SettingsDetailControl;
 public sealed partial record SettingsDetailControlButton(
     [property: JsonPropertyName("action"), JsonRequired] SettingsDetailAction Action,
@@ -4431,6 +4452,11 @@ public sealed partial record SettingsDetailControlToggle(
 public sealed partial record SettingsDetailControlChoice(
     [property: JsonPropertyName("options"), JsonRequired] SettingsDetailChoice[] Options,
     [property: JsonPropertyName("selected"), JsonRequired] string Selected) : SettingsDetailControl;
+public sealed partial record SettingsDetailControlEntry(
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("placeholder"), JsonRequired] string Placeholder,
+    [property: JsonPropertyName("purpose"), JsonRequired] SettingsEntryPurpose Purpose,
+    [property: JsonPropertyName("secret"), JsonRequired] bool Secret) : SettingsDetailControl;
 
 public sealed partial record SettingsDetailGroup(
     [property: JsonPropertyName("rows"), JsonRequired] SettingsDetailRow[] Rows,
@@ -4459,6 +4485,7 @@ public sealed partial record SettingsDetailRow(
 [JsonDerivedType(typeof(SettingsDetailTargetLibrary), "library")]
 [JsonDerivedType(typeof(SettingsDetailTargetZoteroProfile), "zotero-profile")]
 [JsonDerivedType(typeof(SettingsDetailTargetZoteroGroups), "zotero-groups")]
+[JsonDerivedType(typeof(SettingsDetailTargetZoteroWeb), "zotero-web")]
 [JsonDerivedType(typeof(SettingsDetailTargetDefaultFormat), "default-format")]
 [JsonDerivedType(typeof(SettingsDetailTargetDefaultKeyFormat), "default-key-format")]
 [JsonDerivedType(typeof(SettingsDetailTargetCitationLocale), "citation-locale")]
@@ -4494,6 +4521,7 @@ public abstract partial record SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetLibrary : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetZoteroProfile : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetZoteroGroups : SettingsDetailTarget;
+public sealed partial record SettingsDetailTargetZoteroWeb : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetDefaultFormat : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetDefaultKeyFormat : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetCitationLocale : SettingsDetailTarget;
@@ -4535,6 +4563,30 @@ public sealed partial record SettingsEditorEndpoint(
     [property: JsonPropertyName("on"), JsonRequired] bool On,
     [property: JsonPropertyName("address")] string? Address = null,
     [property: JsonPropertyName("note")] string? Note = null);
+
+[JsonConverter(typeof(SettingsEntryPurposeConverter))]
+public enum SettingsEntryPurpose { ZoteroWebKey }
+
+internal sealed class SettingsEntryPurposeConverter : JsonConverter<SettingsEntryPurpose>
+{
+    internal static SettingsEntryPurpose? Parse(string? wire) => wire switch
+    {
+        "zotero-web-key" => SettingsEntryPurpose.ZoteroWebKey,
+        _ => null,
+    };
+
+    internal static string Wire(SettingsEntryPurpose value) => value switch
+    {
+        SettingsEntryPurpose.ZoteroWebKey => "zotero-web-key",
+        _ => throw new JsonException($"Unknown SettingsEntryPurpose {value}"),
+    };
+
+    public override SettingsEntryPurpose Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown SettingsEntryPurpose");
+
+    public override void Write(Utf8JsonWriter writer, SettingsEntryPurpose value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
 
 public sealed partial record SettingsFile(
     [property: JsonPropertyName("path"), JsonRequired] string Path,
@@ -4887,7 +4939,8 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("unpaywall_email")] string? UnpaywallEmail = null,
     [property: JsonPropertyName("zotero_presence")] ZoteroPresence? ZoteroPresence = null,
     [property: JsonPropertyName("zotero_profile")] string? ZoteroProfile = null,
-    [property: JsonPropertyName("zotero_selection")] SettingsZoteroSelection? ZoteroSelection = null);
+    [property: JsonPropertyName("zotero_selection")] SettingsZoteroSelection? ZoteroSelection = null,
+    [property: JsonPropertyName("zotero_web")] string[]? ZoteroWeb = null);
 
 [JsonConverter(typeof(SettingsRowIdConverter))]
 public enum SettingsRowId { Shortcut, GeneralShortcut, ShortcutSettings, AboutUpdates, AboutDiagnostics, ReloadLibrary, LibraryDetails, ImportPreflight, KeptBib, ZoteroProfile, DefaultFormat, DefaultKeyFormat, AppFormats, CitationLocale, DoubleClickSends, CommandsInSearch, ShowItemType, PickerSize, RememberSearch, SearchIcon, PickerPlacement, ShortcutPortal, AiPermission, OnlinePermission, EditorPermission, ResetPickerKeys, ImportSettings, ExportSettings, BackupFolder, CopyDiagnostics, AboutVersion, AboutLicence, OpenSourceLicences, AboutLinks, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, UpdateChannel, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, SearchLibrary, Accent, InterfaceLanguage, BibliographyFormat, PinnedStyles, CustomStyles, Projects, RecentCitations, LearnSearch, ClearHistory, ClearSearchHistory, ScreenAccess, PauseAi, InstallCli, ConnectionWord, ConnectionLibreOffice, ConnectionEditors, ConnectionAi, ConnectionOnline, ConnectionDoi, ConnectionRetractions, ConnectionLinks, OnlineServices, UnpaywallEmail, PreviewPanel, SmallSurprises, MonochromeMenuBar, ShowTips, ShowCopyReceipt, ShowCopiedText, SettingsFile, ResetSettings, RepairIbis, RemoveIbis, OpenPicker, WordPane, TryPractice, EditorEndpoint, ShowShortcutCard, KeyPage, KeyPeek, KeyFormat, KeyWhyFormat, KeyKeepOrder, KeyUndo, KeyRedo, KeyStartOver, KeyReopenLast, KeyDeliverBibliography, KeyReferenceList, KeyCitationDetails, KeyClearSearch, KeySearchFromScreen, KeyRespondToNotice, KeyDismissNotice, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyAddReference, KeyQuickLookPdf, KeySortRelevance, KeySortYear, KeySortDateAdded, KeyCitedSinceOpening, KeyLargerText, KeySmallerText, KeyResetTextSize, KeyLargerPicker, KeyKeepOpen, KeyResetPosition, KeySettings, KeyActions, KeyKeyboardHelp, KeyCopy, KeyPractice, KeyOpenIbisWindow, KeyShareReferences, KeyVerifyCitations, KeyLookupOnline, KeyRetractionCheck, KeyFindFreeCopy, KeyDeadLinkCheck, KeyArchiveLink, KeySaveArchiveLink, KeyCopyOnlineResult, KeyWordBibliography, KeyWordRefresh, KeyWordRestyle }

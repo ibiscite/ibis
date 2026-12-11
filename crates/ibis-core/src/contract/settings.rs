@@ -816,6 +816,22 @@ pub enum SettingsChangeRequest {
         group: Option<u64>,
         include: bool,
     },
+    /// Read this zotero.org library, or stop; the first one replaces the
+    /// library chosen before, with Undo.
+    SetZoteroWebLibrary {
+        /// `user/ID` or `group/ID`.
+        #[schemars(regex(pattern = r"^(user|group)/[1-9][0-9]{0,18}$"))]
+        library: String,
+        include: bool,
+    },
+    /// Remove the zotero.org key from this computer's password store.
+    ForgetZoteroWebKey {},
+    /// Text typed in an entry, for what the entry is for.
+    Enter {
+        purpose: SettingsEntryPurpose,
+        #[schemars(length(max = 4096))]
+        text: String,
+    },
     SetZoteroBetterBibtex {
         enabled: bool,
     },
@@ -847,6 +863,8 @@ pub enum SettingsDetailTarget {
     Library {},
     ZoteroProfile {},
     ZoteroGroups {},
+    /// zotero.org libraries: the API key, the libraries it reads, and sync.
+    ZoteroWeb {},
     DefaultFormat {},
     DefaultKeyFormat {},
     CitationLocale {},
@@ -914,6 +932,24 @@ pub enum SettingsDetailControl {
         selected: String,
         options: Vec<SettingsDetailChoice>,
     },
+    /// A text field with a button: the shell sends what was typed back as
+    /// `SettingsChangeRequest::Enter` with `purpose`, and clears the field.
+    /// A `secret` field hides what is typed and is never prefilled.
+    Entry {
+        placeholder: String,
+        label: String,
+        secret: bool,
+        purpose: SettingsEntryPurpose,
+    },
+}
+
+/// What text typed in a Settings entry is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum SettingsEntryPurpose {
+    /// A zotero.org API key: checked with zotero.org, then kept in this
+    /// computer's password store, never in the settings file.
+    ZoteroWebKey,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -1127,6 +1163,10 @@ pub struct SettingsResult {
     pub citation_locale: Option<String>,
     pub zotero_profile: Option<String>,
     pub zotero_selection: Option<SettingsZoteroSelection>,
+    /// The zotero.org libraries chosen, as `user/ID` or `group/ID`, when
+    /// zotero.org is the library.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub zotero_web: Vec<String>,
     pub zotero_better_bibtex: bool,
     /// Attachment files outside library folders may be opened, read and packed.
     pub outside_files: bool,

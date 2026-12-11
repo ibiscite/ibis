@@ -623,7 +623,10 @@ impl Engine {
                 None => Owner::Snapshot,
             },
             // Adapters hand Ibis records only.
-            LibraryKind::Snapshot | LibraryKind::Adapter | LibraryKind::Endnote => Owner::Snapshot,
+            // A zotero.org copy holds records only; its files stay with Zotero.
+            LibraryKind::Snapshot | LibraryKind::Adapter | LibraryKind::Endnote | LibraryKind::ZoteroWeb => {
+                Owner::Snapshot
+            }
         })
     }
 

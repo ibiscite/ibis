@@ -54,6 +54,7 @@ mod toggle;
 mod uninstall;
 mod word;
 mod writings;
+mod zotero_web;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OutputMode {
@@ -201,6 +202,19 @@ pub fn command() -> Command {
             .help_heading(LIBRARIES)
             .display_order(1001)
             .help("Read the local Zotero personal library, open or closed"),
+    );
+    root = root.arg(
+        Arg::new("zotero-web")
+            .long("zotero-web")
+            .global(true)
+            .value_name("LIBRARY")
+            .value_parser(|text: &str| text.parse::<ibis_engine::settings::WebLibrary>())
+            .action(ArgAction::Append)
+            .help_heading(LIBRARIES)
+            .display_order(1006)
+            .help(
+                "Read a zotero.org library, user/ID or group/ID, with the key `ibis zotero-web key` saved; repeat for several",
+            ),
     );
     root = root.arg(group.clone()).arg(source.clone()).arg(profile.clone()).arg(
         Arg::new("app-libraries")
@@ -1119,6 +1133,7 @@ pub fn command() -> Command {
         .subcommand(writings::command())
         .subcommand(proposals::command())
         .subcommand(sources::command())
+        .subcommand(zotero_web::command())
         .subcommand(word::command([&file, &group, &source, &profile]))
         .subcommand(obsidian::command())
         .subcommands(uninstall::commands())
@@ -1876,6 +1891,9 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
     if name == "projects" {
         return Ok(Execution::Result(local(writings::run(engine, args, &backend)?), None));
     }
+    if name == "zotero-web" {
+        return Ok(Execution::Result(local(zotero_web::run(&backend, args, input)?), None));
+    }
     if name == "proposals" {
         return Ok(Execution::Result(local(proposals::run(args)?), None));
     }
@@ -2104,7 +2122,8 @@ fn open_libraries_using(
     let mut groups = source_values::<u64>(matches, "zotero-group");
     let mut personal = matches.get_flag("zotero");
     let sources = source_values::<String>(matches, "source");
-    let named = !files.is_empty() || !groups.is_empty() || personal || !sources.is_empty();
+    let mut web = source_values::<ibis_engine::settings::WebLibrary>(matches, "zotero-web");
+    let named = !files.is_empty() || !groups.is_empty() || personal || !sources.is_empty() || !web.is_empty();
     // Named libraries replace the app's; servers read the app's only when asked. A
     // preloaded engine never reads the app's settings, and says so if asked to.
     let asked = matches.get_flag("app-libraries");
@@ -2158,6 +2177,11 @@ fn open_libraries_using(
         for path in &app.files {
             if !files.contains(path) {
                 files.push(path.clone());
+            }
+        }
+        for library in &app.zotero_web {
+            if !web.contains(library) {
+                web.push(*library);
             }
         }
         for library in &app.zotero {
@@ -2272,6 +2296,14 @@ fn open_libraries_using(
                 }
             }
         }
+    }
+    if !web.is_empty() {
+        let params = serde_json::to_value(LibrariesRequest::OpenZoteroWeb {
+            libraries: Some(web),
+            reload: false,
+        })
+        .map_err(|_| EngineError::new(ErrorCode::BadInput))?;
+        dispatch(engine, Method::Libraries, &params, &cancel).map_err(zotero_web::open_failure)?;
     }
     Ok(OpenedLibraries { names, tokens })
 }
