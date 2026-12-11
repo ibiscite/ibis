@@ -1741,7 +1741,16 @@ impl PickerSession {
         // A setting offer waits for a calm moment: the empty picker before typing,
         // with no citation being built, so it never sits over results. A staged
         // update and a crash report are news, not offers, and show whenever no problem does.
-        let calm = input.is_none() && !self.practice && self.added.is_empty() && self.query.trim().is_empty();
+        // Opening Actions over that empty picker keeps the offer, so its commands stay listed.
+        let searched = if self.palette_from_key {
+            &self.palette_source_query
+        } else {
+            &self.query
+        };
+        let calm = (input.is_none() || self.palette_from_key)
+            && !self.practice
+            && self.added.is_empty()
+            && searched.trim().is_empty();
         let offers = self
             .notice_offers
             .iter()
