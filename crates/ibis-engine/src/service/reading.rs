@@ -258,6 +258,56 @@ pub(super) enum Owner {
 }
 
 impl Engine {
+    /// The file page, from 1, that printed page `printed` is on in the PDF the
+    /// person opens from `item`: from the PDF's own page labels, or, when it
+    /// has none, from the offset `places` learned while it was previewed.
+    /// `None` when neither knows; the caller then opens the typed number.
+    pub(crate) fn printed_page(
+        &self,
+        item: &ItemRef,
+        printed: &str,
+        places: Option<&crate::picker::PdfPlaces>,
+        cancel: &Cancellation,
+    ) -> Option<std::num::NonZeroU32> {
+        let printed = printed.trim();
+        let path = self
+            .reference_pdf_paths(item, crate::service::Reach::Open, cancel)
+            .ok()?
+            .into_iter()
+            .next()?;
+        let reader = self.pdf.as_ref()?;
+        let labels = {
+            let cancel = cancel.clone();
+            reader
+                .read(&path, true, Arc::new(move || cancel.is_cancelled()))
+                .ok()
+                .and_then(|document| document.labels)
+                .filter(|labels| labels.iter().any(Option::is_some))
+        };
+        let page = match labels {
+            Some(labels) => {
+                let index = labels.iter().position(|label| {
+                    label
+                        .as_deref()
+                        .is_some_and(|label| label.trim().eq_ignore_ascii_case(printed))
+                })?;
+                i64::try_from(index).ok()? + 1
+            }
+            None => {
+                // The offset belongs to the PDF a preview showed, so only that file uses it.
+                let shown = self.reference_pdf_files(item, cancel).ok()?.into_iter().next()?;
+                if std::fs::canonicalize(&shown.path).ok()? != std::fs::canonicalize(&path).ok()? {
+                    return None;
+                }
+                let offset = places?
+                    .place(&crate::picker::pdf_places::key(item, &shown.key), false)
+                    .offset?;
+                i64::from(printed.parse::<u32>().ok()?) - i64::from(offset)
+            }
+        };
+        std::num::NonZeroU32::new(u32::try_from(page).ok()?)
+    }
+
     /// The native picker may display the first local PDF authorized for Quick Look.
     /// Bind quotation and labels to that exact child, including when there are several.
     pub(crate) fn picker_pdf(
