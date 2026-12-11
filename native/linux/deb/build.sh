@@ -67,6 +67,14 @@ BusName=$id
 ObjectPath=/${id//.//}/search
 Version=2
 PROVIDER
+# D-Bus starts Ibis for a search when it is not running yet.
+service="$stage/usr/share/dbus-1/services/$id.service"
+mkdir -p "$(dirname "$service")"
+cat > "$service" <<SERVICE
+[D-BUS Service]
+Name=$id
+Exec=/usr/bin/$launcher --gapplication-service
+SERVICE
 for crate in gtk4 libadwaita; do
   if ! grep -q "^  $crate " "$notices/THIRD-PARTY-NOTICES.txt"; then
     echo "The package notices must include $crate. Run native/linux/deb/notices.py." >&2

@@ -1,5 +1,5 @@
-//! Find references from GNOME Shell's search. The overview asks over D-Bus
-//! while Ibis runs and gets the command line's search over the libraries
+//! Find references from GNOME Shell's search. The overview asks over D-Bus,
+//! which starts Ibis as a windowless service when it is not running, and gets the command line's search over the libraries
 //! chosen in the app, served by the warm engine. Choosing a result opens the picker on that
 //! reference, so Enter cites it where the person was writing.
 use gtk::gio;
@@ -60,27 +60,30 @@ pub struct Hit {
 type Open = Rc<dyn Fn(String)>;
 
 struct Search {
-    open: Open,
+    app: glib::WeakRef<adw::Application>,
     icon: String,
     /// The hits behind the identifiers handed out, for their details and opening.
     seen: RefCell<HashMap<String, Hit>>,
 }
 
-/// Serve GNOME Shell search on the application's bus connection. `open` shows the
-/// picker searching for the text it is given.
-pub fn serve(app: &adw::Application, open: impl Fn(String) + 'static) {
-    let (Some(connection), Some(base)) = (app.dbus_connection(), app.dbus_object_path()) else {
-        return;
-    };
+thread_local! {
+    /// What choosing a result does, once the app has started.
+    static OPEN: RefCell<Option<Open>> = const { RefCell::new(None) };
+}
+
+/// Answer the overview's search at `{object_path}/search`. GApplication
+/// calls this while it registers on the session bus, before it takes its
+/// name, so a search that starts Ibis finds the object already there.
+pub fn register(app: &adw::Application, connection: &gio::DBusConnection, object_path: &str) {
     let Ok(node) = gio::DBusNodeInfo::for_xml(INTERFACES) else {
         return;
     };
     let search = Rc::new(Search {
-        open: Rc::new(open),
+        app: app.downgrade(),
         icon: app.application_id().map(|id| id.to_string()).unwrap_or_default(),
         seen: RefCell::default(),
     });
-    let path = format!("{}{OBJECT}", base.trim_end_matches('/'));
+    let path = format!("{}{OBJECT}", object_path.trim_end_matches('/'));
     for interface in node.interfaces() {
         let search = Rc::clone(&search);
         let registered = connection
@@ -92,6 +95,17 @@ pub fn serve(app: &adw::Application, open: impl Fn(String) + 'static) {
         if let Err(error) = registered {
             eprintln!("ibis-gtk: system search is unavailable: {error}");
         }
+    }
+}
+
+/// Open the picker on a chosen result's search.
+pub fn on_open(open: impl Fn(String) + 'static) {
+    OPEN.with(|slot| slot.replace(Some(Rc::new(open))));
+}
+
+fn open(query: String) {
+    if let Some(open) = OPEN.with(|slot| slot.borrow().clone()) {
+        open(query);
     }
 }
 
@@ -138,11 +152,11 @@ impl Search {
                 let id = parameters.child_value(0).get::<String>().unwrap_or_default();
                 let query = self.seen.borrow().get(&id).map(|hit| hit.query.clone());
                 invocation.return_value(None);
-                (self.open)(query.unwrap_or(id));
+                open(query.unwrap_or(id));
             }
             (_, "LaunchSearch") => {
                 invocation.return_value(None);
-                (self.open)(terms(0));
+                open(terms(0));
             }
             _ => invocation.return_dbus_error("org.freedesktop.DBus.Error.UnknownMethod", method),
         }
@@ -160,8 +174,11 @@ impl Search {
             return;
         }
         let search = Rc::clone(self);
+        // Ibis started only for this search stays up until it answers.
+        let busy = self.app.upgrade().map(|app| app.hold());
         glib::spawn_future_local(async move {
             let hits = run(&query).await;
+            drop(busy);
             search
                 .seen
                 .borrow_mut()

@@ -43,7 +43,8 @@ these from A/B mock-ups on 2026-11-29.
    split view; built on Windows and Linux after picker parity.
 10. **System search:** “Cite” is one engine command that each system's search
     calls: App Intents and Spotlight on the Mac, App Actions and Windows search
-    once the Store package ships, the GNOME Shell search provider and KRunner.
+    once the Store package ships, the GNOME Shell search provider (D-Bus starts
+    Ibis as a windowless service when it is not running) and KRunner later.
     Launcher plugins come after.
 
 ## Linux paste, packages and shortcut help

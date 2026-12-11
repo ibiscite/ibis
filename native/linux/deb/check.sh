@@ -38,6 +38,7 @@ desktop-file-validate "$installed$desktop"
 id=$(basename "$desktop" .desktop)
 provider="$installed/usr/share/gnome-shell/search-providers/$id.search-provider.ini"
 grep -qx "BusName=$id" "$provider"
+grep -qx "Name=$id" "$installed/usr/share/dbus-1/services/$id.service"
 grep -qx "ObjectPath=/${id//.//}/search" "$provider"
 
 # Run the installed command with an invented library in a disposable profile.
