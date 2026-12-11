@@ -89,9 +89,9 @@ fn outside_attachments_need_the_device_permission_for_outline_read_and_find_in()
         "@book{atlas2026, title={Invented atlas}, file={../papers/atlas.pdf}}",
     )
     .unwrap();
-    let (status, stdout, stderr) = library.run(&["attachments", "atlas2026", "--json"]);
-    assert_ne!(status, 0);
-    assert!(stdout.contains("attachment-outside-library"), "{stdout}{stderr}");
+    let (status, stdout, stderr) = library.run(&["attachments", "atlas2026"]);
+    assert_eq!(status, 0, "{stderr}");
+    assert!(stdout.contains("Settings › Libraries"), "{stdout}{stderr}");
     assert!(!stdout.contains("atlas.pdf"));
     library.allow_outside(true);
     let outline = library.json(&["attachments", "atlas2026"]);
@@ -107,16 +107,11 @@ fn outside_attachments_need_the_device_permission_for_outline_read_and_find_in()
         3
     );
     library.allow_outside(false);
-    for args in [
-        vec!["read", id],
-        vec!["find", id, "lantern"],
-        vec![
-            "call",
-            "attachments",
-            "--params",
-            r#"{"item":{"by":"key","value":"atlas2026"}}"#,
-        ],
-    ] {
+    assert_eq!(
+        library.json(&["attachments", "atlas2026"])["data"]["attachments"][0]["text"],
+        "outside-library"
+    );
+    for args in [vec!["read", id], vec!["find", id, "lantern"]] {
         let (status, stdout, stderr) = library.run(&args);
         assert_ne!(status, 0);
         assert!(stderr.contains("Settings › Libraries"), "{stdout}{stderr}");
@@ -138,10 +133,12 @@ fn a_symlink_inside_the_library_cannot_authorize_an_outside_attachment() {
         "@book{atlas2026, title={Invented atlas}, file={escape.pdf}}",
     )
     .unwrap();
-    let (status, stdout, stderr) = library.run(&["attachments", "atlas2026"]);
-    assert_ne!(status, 0);
-    assert!(stderr.contains("Settings › Libraries"), "{stdout}{stderr}");
-    assert!(!stderr.contains("escape.pdf"));
+    let outline = library.json(&["attachments", "atlas2026"]);
+    assert_eq!(
+        outline["data"]["attachments"][0]["text"], "outside-library",
+        "{outline}"
+    );
+    assert!(!outline.to_string().contains("escape.pdf"));
 }
 
 #[test]
