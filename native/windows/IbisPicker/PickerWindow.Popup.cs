@@ -453,22 +453,16 @@ public sealed partial class PickerWindow
             case NotificationArea.Command.OpenLibrary:
                 OpenSource();
                 break;
-            case NotificationArea.Command.Welcome:
-                ReopenWelcome();
-                break;
             case NotificationArea.Command.IbisWindow:
                 OpenIbisWindow();
                 if (ibisWindow is { } ibis)
                     SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(ibis));
                 break;
-            case NotificationArea.Command.CopyDiagnostics:
-                CopyDiagnosticsFromTray();
-                break;
-            case NotificationArea.Command.About:
-                ShowAbout();
-                break;
             case NotificationArea.Command.Quit:
                 Close();
+                break;
+            case >= NotificationArea.Command.Help when command - NotificationArea.Command.Help < (uint)SettingsDeclaration.Help.Length:
+                RunHelp(SettingsDeclaration.Help[command - NotificationArea.Command.Help]);
                 break;
         }
     }

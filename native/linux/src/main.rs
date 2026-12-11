@@ -217,12 +217,11 @@ impl PickerApplication {
                             window.picker.run_command(PickerActionId::OpenSource);
                         }
                     }
-                    tray::Action::About => app.activate_action("about", None),
+                    tray::Action::Help(command, link) => state.run_help(&app, command, link),
                     tray::Action::IbisWindow => app.activate_action("ibis-window", None),
                     tray::Action::ReviewAiAdditions => {
                         state.show_ibis_window(&app, Vec::new(), Some(HomeSection::AddedByAi));
                     }
-                    tray::Action::CopyDiagnostics => app.activate_action("copy-diagnostics", None),
                     tray::Action::Quit => app.activate_action("quit", None),
                     tray::Action::PauseAi(paused) => {
                         if let Some(window) = state.window.borrow().as_ref() {
@@ -596,6 +595,30 @@ impl PickerApplication {
                 }
             }
         });
+    }
+
+    /// One Help item, as the engine declares Help for every system.
+    fn run_help(self: &Rc<Self>, app: &adw::Application, command: declaration::HelpCommand, link: Option<&str>) {
+        use declaration::HelpCommand::*;
+        let open = |uri: &str| {
+            let parent = self.window.borrow().as_ref().map(|window| window.window.clone().upcast::<gtk::Window>());
+            gtk::UriLauncher::new(uri).launch(parent.as_ref(), gio::Cancellable::NONE, |_| {});
+        };
+        let feedback = |kind| about::feedback(kind);
+        match command {
+            Welcome => app.activate_action("welcome", None),
+            KeyboardShortcuts => {
+                self.show(app, None, None, false);
+                app.activate_action("shortcuts", None);
+            }
+            WhatsNew => open(link.unwrap_or(ibis_engine::about::RELEASES)),
+            ReportProblem => open(&feedback(ibis_core::contract::diagnostics::FeedbackKind::Problem)),
+            SuggestIdea => open(&feedback(ibis_core::contract::diagnostics::FeedbackKind::Idea)),
+            CopyDiagnostics => app.activate_action("copy-diagnostics", None),
+            About => app.activate_action("about", None),
+            // The Demo window is the Mac's; GNOME's Help does not list it.
+            Demo => {}
+        }
     }
 
     /// The Ibis window with the picker's draft, and with references to share or a section to show.

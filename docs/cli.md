@@ -624,6 +624,12 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--config PATH` | Check a chosen Ibis settings file without repairing it or loading its libraries |
 | `--report` | Print the offline diagnostics report the Mac app copies, with no titles, keys or paths |
 
+**`ibis feedback`**: Report a problem or suggest an idea on the public issue page
+
+| Option | Does |
+| --- | --- |
+| `--idea` | Suggest an idea instead of reporting a problem |
+
 **`ibis agents`**: Connect Ibis to the AI apps on this computer, show them, or disconnect them
 
 **`ibis agents setup`**: Add Ibis's MCP server to each AI app found here, after showing what it writes where

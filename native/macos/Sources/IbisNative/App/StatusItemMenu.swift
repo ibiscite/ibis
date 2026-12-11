@@ -35,6 +35,8 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         case pauseAi(Bool)
         case settings
         case about
+        /// An item of the Help submenu, declared by the engine for every system.
+        case help(HelpItem)
         /// The updater's item, with the action its title named when the menu showed it.
         case update(SettingsAction?)
         case quit
@@ -357,6 +359,15 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         if let entry = updateEntry(), entry.action == .restartToUpdate {
             add(entry.title, action: .update(entry.action)).isEnabled = entry.isEnabled
         }
+        menu.addItem(.separator())
+        let help = NSMenu(title: PickerWords.text(.helpMenu))
+        for item in SettingsDeclaration.help {
+            if item.groupStart, !help.items.isEmpty { help.addItem(.separator()) }
+            add(SettingsDeclaration.text(item.label), action: .help(item), to: help)
+        }
+        let helpItem = NSMenuItem(title: PickerWords.text(.helpMenu), action: nil, keyEquivalent: "")
+        helpItem.submenu = help
+        menu.addItem(helpItem)
         menu.addItem(.separator())
         add(PickerWords.text(.quit), action: .quit, key: "q", modifiers: .command)
     }

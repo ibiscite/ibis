@@ -198,6 +198,50 @@ pub enum DeliveryOutcome {
     Failed,
 }
 
+/// What a person sends the project from Help: a problem or an idea.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum FeedbackKind {
+    Problem,
+    Idea,
+}
+
+/// Ask for the public page where a person writes feedback. Only the shell's
+/// system version travels, as a [`Token`]; the engine adds its own version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FeedbackRequest {
+    pub kind: FeedbackKind,
+    /// The system's version as the shell reads it, for systems whose version
+    /// the engine cannot read itself (Windows).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub os_version: Option<Token>,
+}
+
+/// The new-issue page, its form filled with the version and the system and
+/// nothing else, for the shell to open in the browser. The person reads
+/// everything before sending it, and nothing leaves until they do.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FeedbackLink {
+    pub url: String,
+}
+
+/// The new-issue page of `repository` for `kind`, with the issue form's
+/// `version` and `os` fields filled in. Ideas carry the version only.
+pub fn feedback_url(repository: &str, kind: FeedbackKind, version: &str, system: &str) -> String {
+    let template = match kind {
+        FeedbackKind::Problem => "bug_report.yml",
+        FeedbackKind::Idea => "feature_request.yml",
+    };
+    let version = format!("Ibis {version}");
+    let mut fields = vec![("template", template), ("version", version.as_str())];
+    if kind == FeedbackKind::Problem && !system.is_empty() {
+        fields.push(("os", system));
+    }
+    let base = format!("{}/issues/new", repository.trim_end_matches('/'));
+    url::Url::parse_with_params(&base, fields).map_or(base, String::from)
+}
+
 /// The report: typed for tools, and `text` for a person to paste.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct DiagnosticsReport {
@@ -343,5 +387,27 @@ mod tests {
         assert_eq!(method.as_str(), "picker/forms");
         let path: MethodName = serde_json::from_str(r#""/home/someone/notes""#).unwrap();
         assert_eq!(path.as_str(), Token::REDACTED);
+    }
+
+    #[test]
+    fn feedback_opens_the_issue_form_with_only_the_version_and_system() {
+        let repository = "https://github.com/ibiscite/ibis";
+        assert_eq!(
+            feedback_url(
+                repository,
+                FeedbackKind::Problem,
+                "0.4.2-nightly.20261211",
+                "Ubuntu 26.04 LTS (GNOME, wayland)"
+            ),
+            "https://github.com/ibiscite/ibis/issues/new?template=bug_report.yml&version=Ibis+0.4.2-nightly.20261211&os=Ubuntu+26.04+LTS+%28GNOME%2C+wayland%29"
+        );
+        assert_eq!(
+            feedback_url(repository, FeedbackKind::Idea, "0.4.2", "macOS 26.1"),
+            "https://github.com/ibiscite/ibis/issues/new?template=feature_request.yml&version=Ibis+0.4.2"
+        );
+        assert_eq!(
+            feedback_url(repository, FeedbackKind::Problem, "0.4.2", ""),
+            "https://github.com/ibiscite/ibis/issues/new?template=bug_report.yml&version=Ibis+0.4.2"
+        );
     }
 }

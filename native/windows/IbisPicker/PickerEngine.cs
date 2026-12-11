@@ -175,6 +175,9 @@ internal sealed class PickerEngine : IDisposable
     public Task<DiagnosticsReport> DiagnosticsAsync(ShellFacts facts, CancellationToken cancellation) =>
         CallAsync(EngineMethods.DiagnosticsReport, new DiagnosticsRequest(facts), cancellation);
 
+    public Task<FeedbackLink> FeedbackAsync(FeedbackRequest request, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.AppFeedback, request, cancellation);
+
     public Task<HomeModel> ReadHomeAsync(CancellationToken cancellation) =>
         CallAsync(EngineMethods.HomeModel, new HomeReadRequest(interfaceLanguage), cancellation);
 
