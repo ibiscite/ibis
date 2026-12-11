@@ -68,7 +68,7 @@ public sealed partial class SettingsWindow : Window
     }
 
     /// <summary>A row the search finds, and what it brings into view.</summary>
-    private sealed record SearchHit(SettingsPageId Page, string Label, FrameworkElement Card, Control? Focus)
+    private sealed record SearchHit(SettingsPageId Page, string Label, FrameworkElement Card, Control? Focus, Expander? Fold = null)
     {
         public override string ToString() => Label;
     }
@@ -111,7 +111,35 @@ public sealed partial class SettingsWindow : Window
             titles[page.Id] = title;
             foreach (var group in page.Groups)
             {
-                if (group.Title is { } groupTitle)
+                // The rarer settings fold into one expander under the page's everyday ones, as Windows Settings does.
+                Panel target = content;
+                Expander? fold = null;
+                if (group.Collapsed)
+                {
+                    var inner = new StackPanel { Spacing = 4 };
+                    // Its title, and the group's line under it, as Windows Settings writes an expander.
+                    var header = new StackPanel { Padding = new Thickness(0, 8, 0, 8) };
+                    header.Children.Add(new TextBlock { Text = Text(group.Title ?? "settings-more") });
+                    if (group.Footer is { } line)
+                    {
+                        var caption = Themed.SecondaryText("CaptionTextBlockStyle");
+                        caption.Text = Text(line);
+                        caption.TextWrapping = TextWrapping.Wrap;
+                        header.Children.Add(caption);
+                    }
+                    fold = new Expander
+                    {
+                        Header = header,
+                        Content = inner,
+                        HorizontalAlignment = HorizontalAlignment.Stretch,
+                        HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                        Margin = new Thickness(0, 12, 0, 0),
+                    };
+                    AutomationProperties.SetName(fold, Text(group.Title ?? "settings-more"));
+                    content.Children.Add(fold);
+                    target = inner;
+                }
+                else if (group.Title is { } groupTitle)
                 {
                     var subheading = new TextBlock
                     {
@@ -127,16 +155,16 @@ public sealed partial class SettingsWindow : Window
                     if (row.Control is SettingsControl.Detail { Button: null } detail)
                     {
                         var view = DetailContent(detail.Target, inline: true);
-                        content.Children.Add(view);
-                        rows[row.Id] = new SearchHit(page.Id, Text(row.Label), view, null);
+                        target.Children.Add(view);
+                        rows[row.Id] = new SearchHit(page.Id, Text(row.Label), view, null, fold);
                         continue;
                     }
-                    if (Rows.Add(row, content) is not { } rendered)
+                    if (Rows.Add(row, target) is not { } rendered)
                         continue;
 
-                    rows[row.Id] = new SearchHit(page.Id, Text(row.Label), rendered.Card, rendered.Focus);
+                    rows[row.Id] = new SearchHit(page.Id, Text(row.Label), rendered.Card, rendered.Focus, fold);
                 }
-                if (group.Footer is { } footer)
+                if (fold is null && group.Footer is { } footer)
                 {
                     var note = Themed.SecondaryText("CaptionTextBlockStyle");
                     note.Text = Text(footer);
@@ -269,6 +297,9 @@ public sealed partial class SettingsWindow : Window
         if (hit is null || Rows.IsClosed || revision != searchRevision)
             return;
         SelectPage(hit.Page);
+        // A row under More options shows once its expander opens.
+        if (hit.Fold is { } fold)
+            fold.IsExpanded = true;
         if (hit.Card.IsLoaded)
             DispatcherQueue.TryEnqueue(() => Reveal(hit, revision));
         else

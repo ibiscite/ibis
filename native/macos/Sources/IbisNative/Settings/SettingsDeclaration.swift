@@ -254,6 +254,7 @@ enum SettingsControl: Hashable, Sendable {
     case editorEndpoint
 }
 struct SettingsGroup: Hashable, Sendable {
+    let collapsed: Bool
     let footer: String?
     let id: String
     let rows: [SettingsRow]
@@ -315,6 +316,7 @@ enum SettingsDeclaration {
             changedMarker: "settings-changed",
             groups: [
                 SettingsGroup(
+                    collapsed: false,
                     footer: nil,
                     id: "startup",
                     rows: [
@@ -384,6 +386,7 @@ enum SettingsDeclaration {
                     title: "settings-startup"
                 ),
                 SettingsGroup(
+                    collapsed: false,
                     footer: nil,
                     id: "appearance",
                     rows: [
@@ -507,6 +510,7 @@ enum SettingsDeclaration {
                     title: "settings-picker-appearance"
                 ),
                 SettingsGroup(
+                    collapsed: false,
                     footer: nil,
                     id: "updates",
                     rows: [
@@ -590,6 +594,7 @@ enum SettingsDeclaration {
                     title: "settings-updates"
                 ),
                 SettingsGroup(
+                    collapsed: false,
                     footer: nil,
                     id: "privacy",
                     rows: [
@@ -675,6 +680,7 @@ enum SettingsDeclaration {
                     title: "settings-privacy"
                 ),
                 SettingsGroup(
+                    collapsed: false,
                     footer: nil,
                     id: "file",
                     rows: [
@@ -734,6 +740,7 @@ enum SettingsDeclaration {
                     title: "settings-settings-files"
                 ),
                 SettingsGroup(
+                    collapsed: false,
                     footer: nil,
                     id: "troubleshooting",
                     rows: [
@@ -777,6 +784,7 @@ enum SettingsDeclaration {
             changedMarker: "settings-changed",
             groups: [
                 SettingsGroup(
+                    collapsed: false,
                     footer: nil,
                     id: "source",
                     rows: [
@@ -809,37 +817,12 @@ enum SettingsDeclaration {
                             searchWords: [],
                             settingsKey: "library",
                             target: nil
-                        ),
-                        SettingsRow(
-                            binding: .action(key: .openPage),
-                            capability: .always,
-                            control: .detail(button: "import-preflight-choose", target: .importPreflight(file: nil)),
-                            enabledWhen: nil,
-                            help: "import-preflight-help",
-                            helpLine: "import-preflight-help",
-                            id: .importPreflight,
-                            label: "import-preflight-title",
-                            searchWords: [],
-                            settingsKey: nil,
-                            target: nil
-                        ),
-                        SettingsRow(
-                            binding: .action(key: .reloadLibrary),
-                            capability: .always,
-                            control: .action(button: "settings-reload"),
-                            enabledWhen: nil,
-                            help: "settings-library-reload-line",
-                            helpLine: "settings-library-reload-line",
-                            id: .reloadLibrary,
-                            label: "settings-library-reload",
-                            searchWords: [],
-                            settingsKey: "library",
-                            target: nil
                         )
                     ],
                     title: "settings-library-source"
                 ),
                 SettingsGroup(
+                    collapsed: false,
                     footer: nil,
                     id: "online",
                     rows: [
@@ -886,9 +869,36 @@ enum SettingsDeclaration {
                     title: "settings-online-services"
                 ),
                 SettingsGroup(
+                    collapsed: true,
                     footer: nil,
                     id: "more",
                     rows: [
+                        SettingsRow(
+                            binding: .action(key: .openPage),
+                            capability: .always,
+                            control: .detail(button: "import-preflight-choose", target: .importPreflight(file: nil)),
+                            enabledWhen: nil,
+                            help: "import-preflight-help",
+                            helpLine: "import-preflight-help",
+                            id: .importPreflight,
+                            label: "import-preflight-title",
+                            searchWords: [],
+                            settingsKey: nil,
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .action(key: .reloadLibrary),
+                            capability: .always,
+                            control: .action(button: "settings-reload"),
+                            enabledWhen: nil,
+                            help: "settings-library-reload-line",
+                            helpLine: "settings-library-reload-line",
+                            id: .reloadLibrary,
+                            label: "settings-library-reload",
+                            searchWords: [],
+                            settingsKey: "library",
+                            target: nil
+                        ),
                         SettingsRow(
                             binding: .action(key: .chooseZoteroProfile),
                             capability: .always,
@@ -916,6 +926,7 @@ enum SettingsDeclaration {
             changedMarker: "settings-changed",
             groups: [
                 SettingsGroup(
+                    collapsed: false,
                     footer: nil,
                     id: "delivery",
                     rows: [
@@ -963,6 +974,7 @@ enum SettingsDeclaration {
                     title: "general-paste-title"
                 ),
                 SettingsGroup(
+                    collapsed: false,
                     footer: nil,
                     id: "formats",
                     rows: [
@@ -1026,6 +1038,7 @@ enum SettingsDeclaration {
                     title: "settings-citing-formats"
                 ),
                 SettingsGroup(
+                    collapsed: true,
                     footer: nil,
                     id: "row-fields",
                     rows: [
@@ -1124,6 +1137,7 @@ enum SettingsDeclaration {
                     title: "settings-picker-row-fields"
                 ),
                 SettingsGroup(
+                    collapsed: false,
                     footer: nil,
                     id: "behaviour",
                     rows: [
@@ -1170,6 +1184,7 @@ enum SettingsDeclaration {
                     title: "settings-picker-behaviour"
                 ),
                 SettingsGroup(
+                    collapsed: false,
                     footer: nil,
                     id: "writing",
                     rows: [
@@ -1203,6 +1218,7 @@ enum SettingsDeclaration {
                     title: "settings-connection-writing"
                 ),
                 SettingsGroup(
+                    collapsed: true,
                     footer: nil,
                     id: "more",
                     rows: [
@@ -1378,6 +1394,7 @@ enum SettingsDeclaration {
             changedMarker: "settings-changed",
             groups: [
                 SettingsGroup(
+                    collapsed: false,
                     footer: nil,
                     id: "citing",
                     rows: [
@@ -1489,6 +1506,7 @@ enum SettingsDeclaration {
                     title: "settings-keys-citing"
                 ),
                 SettingsGroup(
+                    collapsed: false,
                     footer: nil,
                     id: "navigation",
                     rows: [
@@ -1548,6 +1566,7 @@ enum SettingsDeclaration {
                     title: "settings-keys-navigation"
                 ),
                 SettingsGroup(
+                    collapsed: false,
                     footer: nil,
                     id: "library",
                     rows: [
@@ -1633,6 +1652,7 @@ enum SettingsDeclaration {
                     title: "settings-keys-library"
                 ),
                 SettingsGroup(
+                    collapsed: false,
                     footer: nil,
                     id: "view",
                     rows: [
@@ -1692,6 +1712,7 @@ enum SettingsDeclaration {
                     title: "settings-keys-view"
                 ),
                 SettingsGroup(
+                    collapsed: false,
                     footer: nil,
                     id: "help",
                     rows: [
@@ -1738,6 +1759,7 @@ enum SettingsDeclaration {
                     title: "settings-keys-help"
                 ),
                 SettingsGroup(
+                    collapsed: true,
                     footer: "settings-keys-more-footer",
                     id: "more",
                     rows: [
@@ -2054,6 +2076,7 @@ enum SettingsDeclaration {
             changedMarker: "settings-changed",
             groups: [
                 SettingsGroup(
+                    collapsed: false,
                     footer: nil,
                     id: "ai-apps",
                     rows: [
@@ -2074,6 +2097,7 @@ enum SettingsDeclaration {
                     title: nil
                 ),
                 SettingsGroup(
+                    collapsed: false,
                     footer: nil,
                     id: "pause",
                     rows: [
@@ -2104,6 +2128,7 @@ enum SettingsDeclaration {
             changedMarker: "settings-changed",
             groups: [
                 SettingsGroup(
+                    collapsed: false,
                     footer: nil,
                     id: "application",
                     rows: [
@@ -2124,6 +2149,7 @@ enum SettingsDeclaration {
                     title: nil
                 ),
                 SettingsGroup(
+                    collapsed: false,
                     footer: nil,
                     id: "licences",
                     rows: [
@@ -2157,6 +2183,7 @@ enum SettingsDeclaration {
                     title: "about-licences"
                 ),
                 SettingsGroup(
+                    collapsed: false,
                     footer: nil,
                     id: "links",
                     rows: [
@@ -2187,6 +2214,7 @@ enum SettingsDeclaration {
             changedMarker: "settings-changed",
             groups: [
                 SettingsGroup(
+                    collapsed: false,
                     footer: nil,
                     id: "word",
                     rows: [
@@ -2253,6 +2281,7 @@ enum SettingsDeclaration {
             changedMarker: "settings-changed",
             groups: [
                 SettingsGroup(
+                    collapsed: false,
                     footer: nil,
                     id: "editor",
                     rows: [
@@ -2308,12 +2337,12 @@ enum SettingsDeclaration {
     static let librariesPage = pages[1]
     static let library = pages[1].groups[0].rows[0]
     static let libraryDetails = pages[1].groups[0].rows[1]
-    static let importPreflight = pages[1].groups[0].rows[2]
-    static let reloadLibrary = pages[1].groups[0].rows[3]
     static let onlineActions = pages[1].groups[1].rows[0]
     static let onlineServices = pages[1].groups[1].rows[1]
     static let unpaywallEmail = pages[1].groups[1].rows[2]
-    static let zoteroProfile = pages[1].groups[2].rows[0]
+    static let importPreflight = pages[1].groups[2].rows[0]
+    static let reloadLibrary = pages[1].groups[2].rows[1]
+    static let zoteroProfile = pages[1].groups[2].rows[2]
     static let citingPage = pages[2]
     static let paste = pages[2].groups[0].rows[0]
     static let pasteAccess = pages[2].groups[0].rows[1]

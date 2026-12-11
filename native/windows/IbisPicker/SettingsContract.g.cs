@@ -75,7 +75,7 @@ internal abstract record SettingsControl {
         internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Detail> onDetail, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction, System.Action<EditorEndpoint> onEditorEndpoint) => onEditorEndpoint(this);
     }
 }
-internal sealed record SettingsGroup(string? Footer, string Id, SettingsRow[] Rows, string? Title);
+internal sealed record SettingsGroup(bool Collapsed, string? Footer, string Id, SettingsRow[] Rows, string? Title);
 internal enum SettingsNative { OpeningShortcut, PasteAccess, ShortcutPortal, ScreenReading, AiPermission, OnlinePermission, EditorPermission, LoginItem, Updates, AutomaticUpdates, UpdateChannel, WordPane }
 internal sealed record SettingsOption(string Id, string Label);
 internal sealed record SettingsRow(SettingsBinding Binding, SettingsCapability Capability, SettingsControl Control, SettingsCondition? EnabledWhen, string Help, string HelpLine, SettingsRowId Id, string Label, string[] SearchWords, string? SettingsKey, SettingsPageId? Target);
@@ -89,6 +89,7 @@ internal static partial class SettingsDeclaration {
             "settings-changed",
             [
                 new SettingsGroup(
+                    false,
                     null,
                     "startup",
                     [
@@ -156,6 +157,7 @@ internal static partial class SettingsDeclaration {
             "settings-changed",
             [
                 new SettingsGroup(
+                    false,
                     null,
                     "appearance",
                     [
@@ -266,6 +268,7 @@ internal static partial class SettingsDeclaration {
                     "settings-picker-appearance"
                 ),
                 new SettingsGroup(
+                    true,
                     null,
                     "row-fields",
                     [
@@ -364,6 +367,7 @@ internal static partial class SettingsDeclaration {
                     "settings-picker-row-fields"
                 ),
                 new SettingsGroup(
+                    false,
                     null,
                     "behaviour",
                     [
@@ -397,6 +401,7 @@ internal static partial class SettingsDeclaration {
                     "settings-picker-behaviour"
                 ),
                 new SettingsGroup(
+                    true,
                     null,
                     "more",
                     [
@@ -513,6 +518,7 @@ internal static partial class SettingsDeclaration {
             "settings-changed",
             [
                 new SettingsGroup(
+                    false,
                     null,
                     "delivery",
                     [
@@ -533,6 +539,7 @@ internal static partial class SettingsDeclaration {
                     "general-paste-title"
                 ),
                 new SettingsGroup(
+                    false,
                     null,
                     "formats",
                     [
@@ -596,6 +603,7 @@ internal static partial class SettingsDeclaration {
                     "settings-citing-formats"
                 ),
                 new SettingsGroup(
+                    true,
                     null,
                     "more",
                     [
@@ -672,6 +680,7 @@ internal static partial class SettingsDeclaration {
             "settings-changed",
             [
                 new SettingsGroup(
+                    false,
                     null,
                     "source",
                     [
@@ -706,6 +715,27 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.SearchLibrary),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "settings-library-include-line",
+                            "settings-library-include-line",
+                            SettingsRowId.SearchLibrary,
+                            "settings-library-include",
+                            [],
+                            "search_library",
+                            null
+                        )
+                    ],
+                    "settings-library-source"
+                ),
+                new SettingsGroup(
+                    true,
+                    null,
+                    "more",
+                    [
+                        new SettingsRow(
                             new SettingsBinding.Action(SettingsAction.OpenPage),
                             SettingsCapability.Always,
                             new SettingsControl.Detail(
@@ -722,19 +752,6 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Preference(SettingsPreference.SearchLibrary),
-                            SettingsCapability.Always,
-                            new SettingsControl.Toggle(true),
-                            null,
-                            "settings-library-include-line",
-                            "settings-library-include-line",
-                            SettingsRowId.SearchLibrary,
-                            "settings-library-include",
-                            [],
-                            "search_library",
-                            null
-                        ),
-                        new SettingsRow(
                             new SettingsBinding.Action(SettingsAction.ReloadLibrary),
                             SettingsCapability.Always,
                             new SettingsControl.Action("settings-reload"),
@@ -746,14 +763,7 @@ internal static partial class SettingsDeclaration {
                             [],
                             "library",
                             null
-                        )
-                    ],
-                    "settings-library-source"
-                ),
-                new SettingsGroup(
-                    null,
-                    "more",
-                    [
+                        ),
                         new SettingsRow(
                             new SettingsBinding.Action(SettingsAction.ChooseZoteroProfile),
                             SettingsCapability.Always,
@@ -781,6 +791,7 @@ internal static partial class SettingsDeclaration {
             "settings-changed",
             [
                 new SettingsGroup(
+                    false,
                     null,
                     "writing",
                     [
@@ -827,6 +838,7 @@ internal static partial class SettingsDeclaration {
                     "settings-connection-writing"
                 ),
                 new SettingsGroup(
+                    false,
                     null,
                     "services",
                     [
@@ -870,6 +882,7 @@ internal static partial class SettingsDeclaration {
             "settings-changed",
             [
                 new SettingsGroup(
+                    false,
                     null,
                     "opening",
                     [
@@ -890,6 +903,7 @@ internal static partial class SettingsDeclaration {
                     "settings-keys-opening"
                 ),
                 new SettingsGroup(
+                    false,
                     null,
                     "citing",
                     [
@@ -975,6 +989,7 @@ internal static partial class SettingsDeclaration {
                     "settings-keys-citing"
                 ),
                 new SettingsGroup(
+                    false,
                     null,
                     "navigation",
                     [
@@ -1008,6 +1023,7 @@ internal static partial class SettingsDeclaration {
                     "settings-keys-navigation"
                 ),
                 new SettingsGroup(
+                    false,
                     null,
                     "library",
                     [
@@ -1054,6 +1070,7 @@ internal static partial class SettingsDeclaration {
                     "settings-keys-library"
                 ),
                 new SettingsGroup(
+                    false,
                     null,
                     "view",
                     [
@@ -1113,6 +1130,7 @@ internal static partial class SettingsDeclaration {
                     "settings-keys-view"
                 ),
                 new SettingsGroup(
+                    false,
                     null,
                     "help",
                     [
@@ -1146,6 +1164,7 @@ internal static partial class SettingsDeclaration {
                     "settings-keys-help"
                 ),
                 new SettingsGroup(
+                    true,
                     "settings-keys-more-footer",
                     "more",
                     [
@@ -1423,8 +1442,9 @@ internal static partial class SettingsDeclaration {
             "settings-changed",
             [
                 new SettingsGroup(
+                    false,
                     null,
-                    "permissions",
+                    "access",
                     [
                         new SettingsRow(
                             new SettingsBinding.Native(SettingsNative.AiPermission),
@@ -1465,6 +1485,27 @@ internal static partial class SettingsDeclaration {
                             "editor_endpoint",
                             SettingsPageId.Editors
                         ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.PauseAi),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail(null, new SettingsDetailTargetPauseAi()),
+                            null,
+                            "settings-pause-ai-line",
+                            "settings-pause-ai-line",
+                            SettingsRowId.PauseAi,
+                            "settings-pause-ai",
+                            [],
+                            "pause_ai",
+                            null
+                        )
+                    ],
+                    "settings-permissions-access"
+                ),
+                new SettingsGroup(
+                    false,
+                    null,
+                    "history",
+                    [
                         new SettingsRow(
                             new SettingsBinding.Preference(SettingsPreference.RecentCitations),
                             SettingsCapability.Always,
@@ -1516,22 +1557,9 @@ internal static partial class SettingsDeclaration {
                             [],
                             null,
                             null
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.PauseAi),
-                            SettingsCapability.Always,
-                            new SettingsControl.Detail(null, new SettingsDetailTargetPauseAi()),
-                            null,
-                            "settings-pause-ai-line",
-                            "settings-pause-ai-line",
-                            SettingsRowId.PauseAi,
-                            "settings-pause-ai",
-                            [],
-                            "pause_ai",
-                            null
                         )
                     ],
-                    null
+                    "settings-permissions-history"
                 )
             ],
             SettingsPageId.Permissions,
@@ -1544,6 +1572,7 @@ internal static partial class SettingsDeclaration {
             "settings-changed",
             [
                 new SettingsGroup(
+                    false,
                     null,
                     "file",
                     [
@@ -1603,6 +1632,7 @@ internal static partial class SettingsDeclaration {
                     "settings-settings-files"
                 ),
                 new SettingsGroup(
+                    false,
                     null,
                     "troubleshooting",
                     [
@@ -1634,26 +1664,6 @@ internal static partial class SettingsDeclaration {
                         )
                     ],
                     "settings-troubleshooting"
-                ),
-                new SettingsGroup(
-                    null,
-                    "more",
-                    [
-                        new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.OpenPage),
-                            SettingsCapability.Always,
-                            new SettingsControl.Action("settings-connection-open"),
-                            null,
-                            "citations-editor-line",
-                            "citations-editor-line",
-                            SettingsRowId.EditorPermission,
-                            "settings-editor-title",
-                            [],
-                            null,
-                            SettingsPageId.Editors
-                        )
-                    ],
-                    "settings-more"
                 )
             ],
             SettingsPageId.Advanced,
@@ -1666,6 +1676,7 @@ internal static partial class SettingsDeclaration {
             "settings-changed",
             [
                 new SettingsGroup(
+                    false,
                     null,
                     "application",
                     [
@@ -1686,6 +1697,7 @@ internal static partial class SettingsDeclaration {
                     null
                 ),
                 new SettingsGroup(
+                    false,
                     null,
                     "licences",
                     [
@@ -1719,6 +1731,7 @@ internal static partial class SettingsDeclaration {
                     "about-licences"
                 ),
                 new SettingsGroup(
+                    false,
                     null,
                     "links",
                     [
@@ -1762,6 +1775,7 @@ internal static partial class SettingsDeclaration {
             "settings-changed",
             [
                 new SettingsGroup(
+                    false,
                     null,
                     "word",
                     [
@@ -1841,6 +1855,7 @@ internal static partial class SettingsDeclaration {
             "settings-changed",
             [
                 new SettingsGroup(
+                    false,
                     null,
                     "libreoffice",
                     [
@@ -1871,6 +1886,7 @@ internal static partial class SettingsDeclaration {
             "settings-changed",
             [
                 new SettingsGroup(
+                    false,
                     null,
                     "editor",
                     [
@@ -1901,6 +1917,7 @@ internal static partial class SettingsDeclaration {
             "settings-changed",
             [
                 new SettingsGroup(
+                    false,
                     null,
                     "ai-apps",
                     [
@@ -1931,6 +1948,7 @@ internal static partial class SettingsDeclaration {
             "settings-changed",
             [
                 new SettingsGroup(
+                    false,
                     null,
                     "online",
                     [
@@ -2026,6 +2044,7 @@ internal static partial class SettingsDeclaration {
             "settings-changed",
             [
                 new SettingsGroup(
+                    false,
                     null,
                     "service",
                     [
@@ -2056,6 +2075,7 @@ internal static partial class SettingsDeclaration {
             "settings-changed",
             [
                 new SettingsGroup(
+                    false,
                     null,
                     "service",
                     [
@@ -2086,6 +2106,7 @@ internal static partial class SettingsDeclaration {
             "settings-changed",
             [
                 new SettingsGroup(
+                    false,
                     null,
                     "service",
                     [
@@ -2993,6 +3014,8 @@ internal static partial class SettingsDeclaration {
             ["settings-permission-screen-open"] = "افتح إعدادات تسجيل الشاشة",
             ["settings-permission-words"] = "إذن تسهيلات الاستخدام الخصوصية الأمن السماح الوصول permission accessibility",
             ["settings-permissions"] = "الخصوصية والأذونات",
+            ["settings-permissions-access"] = "Access",
+            ["settings-permissions-history"] = "History",
             ["settings-picker-appearance"] = "المظهر",
             ["settings-picker-behaviour"] = "السلوك",
             ["settings-picker-compact"] = "مضغوط",
@@ -3676,6 +3699,8 @@ internal static partial class SettingsDeclaration {
             ["settings-permission-screen-open"] = "Open Screen Recording Settings",
             ["settings-permission-words"] = "permission accessibility privacy security allow access",
             ["settings-permissions"] = "Privacy and Permissions",
+            ["settings-permissions-access"] = "Access",
+            ["settings-permissions-history"] = "History",
             ["settings-picker-appearance"] = "Appearance",
             ["settings-picker-behaviour"] = "Behaviour",
             ["settings-picker-compact"] = "Compact",
@@ -4359,6 +4384,8 @@ internal static partial class SettingsDeclaration {
             ["settings-permission-screen-open"] = "Abrir ajustes de grabación de pantalla",
             ["settings-permission-words"] = "permiso accesibilidad privacidad seguridad permitir acceso",
             ["settings-permissions"] = "Privacidad y permisos",
+            ["settings-permissions-access"] = "Access",
+            ["settings-permissions-history"] = "History",
             ["settings-picker-appearance"] = "Aspecto",
             ["settings-picker-behaviour"] = "Comportamiento",
             ["settings-picker-compact"] = "Compacto",
@@ -5042,6 +5069,8 @@ internal static partial class SettingsDeclaration {
             ["settings-permission-screen-open"] = "「画面収録とシステムオーディオ録音」設定を開く",
             ["settings-permission-words"] = "権限 アクセシビリティ プライバシー セキュリティ 許可 アクセス",
             ["settings-permissions"] = "プライバシーと権限",
+            ["settings-permissions-access"] = "Access",
+            ["settings-permissions-history"] = "History",
             ["settings-picker-appearance"] = "外観",
             ["settings-picker-behaviour"] = "動作",
             ["settings-picker-compact"] = "コンパクト",
@@ -5725,6 +5754,8 @@ internal static partial class SettingsDeclaration {
             ["settings-permission-screen-open"] = "打开屏幕录制设置",
             ["settings-permission-words"] = "权限 辅助功能 隐私 安全 允许 访问 permission accessibility privacy security allow access",
             ["settings-permissions"] = "隐私与权限",
+            ["settings-permissions-access"] = "Access",
+            ["settings-permissions-history"] = "History",
             ["settings-picker-appearance"] = "外观",
             ["settings-picker-behaviour"] = "行为",
             ["settings-picker-compact"] = "紧凑",

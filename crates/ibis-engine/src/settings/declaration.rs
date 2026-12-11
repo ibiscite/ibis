@@ -34,6 +34,10 @@ pub struct Group {
     pub title: Option<&'static str>,
     /// A line under the group.
     pub footer: Option<&'static str>,
+    /// Shells draw the group closed under its title, as a disclosure the
+    /// person opens: the rarer settings at a page's foot. A search for one
+    /// of its rows opens it.
+    pub collapsed: bool,
     pub rows: Vec<Row>,
 }
 
@@ -879,6 +883,7 @@ const fn group(id: &'static str, title: Option<&'static str>, rows: Vec<Row>) ->
         id,
         title,
         footer: None,
+        collapsed: false,
         rows,
     }
 }
@@ -1033,31 +1038,33 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                         "settings-connection-open",
                         A::OpenPage,
                     ),
-                    action(
-                        R::ImportPreflight,
-                        "import-preflight-title",
-                        "import-preflight-help",
-                        "import-preflight-choose",
-                        A::OpenPage,
-                    ),
                     row(Preference::SearchLibrary),
-                    action(
-                        R::ReloadLibrary,
-                        "settings-library-reload",
-                        "settings-library-reload-line",
-                        // The row names the action; its button needn't repeat it.
-                        "settings-reload",
-                        A::ReloadLibrary,
-                    ),
                 ],
             ),
-            more(vec![action(
-                R::ZoteroProfile,
-                "settings-zotero-profile",
-                "settings-zotero-profile-line",
-                "settings-choose",
-                A::ChooseZoteroProfile,
-            )]),
+            more(vec![
+                action(
+                    R::ImportPreflight,
+                    "import-preflight-title",
+                    "import-preflight-help",
+                    "import-preflight-choose",
+                    A::OpenPage,
+                ),
+                action(
+                    R::ReloadLibrary,
+                    "settings-library-reload",
+                    "settings-library-reload-line",
+                    // The row names the action; its button needn't repeat it.
+                    "settings-reload",
+                    A::ReloadLibrary,
+                ),
+                action(
+                    R::ZoteroProfile,
+                    "settings-zotero-profile",
+                    "settings-zotero-profile-line",
+                    "settings-choose",
+                    A::ChooseZoteroProfile,
+                ),
+            ]),
         ],
         PageId::Citing => vec![
             section(
@@ -1250,85 +1257,93 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
             vec![group("service", None, vec![link(id, PageId::Online, line)])]
         }
         PageId::Shortcuts => shortcut_groups(platform),
-        PageId::Permissions => vec![group(
-            "permissions",
-            None,
-            vec![
-                Row {
-                    target: Some(PageId::Citing),
-                    ..paste_access_row(platform)
-                },
-                Row {
-                    target: Some(PageId::Shortcuts),
-                    ..access_row(
-                        R::ScreenAccess,
-                        "settings-screen-access",
-                        "settings-screen-access-line",
-                        Native::ScreenReading,
-                        SCREEN_ACCESS,
-                        Capability::ScreenReading,
-                    )
-                },
-                access_row(
-                    R::ShortcutPortal,
-                    "settings-permission-portal",
-                    "settings-permission-portal-line",
-                    Native::ShortcutPortal,
-                    PORTAL_ACCESS,
-                    Capability::ShortcutPortal,
-                ),
-                access_row(
-                    R::AiPermission,
-                    "ai-apps-group",
-                    "settings-permission-ai-line",
-                    Native::AiPermission,
-                    AI_ACCESS,
-                    Capability::Always,
-                ),
-                access_row(
-                    R::OnlinePermission,
-                    "settings-online-actions",
-                    "settings-permission-online-line",
-                    Native::OnlinePermission,
-                    ONLINE_ACCESS,
-                    Capability::Always,
-                ),
-                Row {
-                    target: Some(PageId::Editors),
-                    ..access_row(
-                        R::EditorPermission,
-                        "settings-editor-title",
-                        "settings-permission-editor-line",
-                        Native::EditorPermission,
-                        EDITOR_ACCESS,
+        PageId::Permissions => vec![
+            section(
+                "access",
+                "settings-permissions-access",
+                vec![
+                    Row {
+                        target: Some(PageId::Citing),
+                        ..paste_access_row(platform)
+                    },
+                    Row {
+                        target: Some(PageId::Shortcuts),
+                        ..access_row(
+                            R::ScreenAccess,
+                            "settings-screen-access",
+                            "settings-screen-access-line",
+                            Native::ScreenReading,
+                            SCREEN_ACCESS,
+                            Capability::ScreenReading,
+                        )
+                    },
+                    access_row(
+                        R::ShortcutPortal,
+                        "settings-permission-portal",
+                        "settings-permission-portal-line",
+                        Native::ShortcutPortal,
+                        PORTAL_ACCESS,
+                        Capability::ShortcutPortal,
+                    ),
+                    access_row(
+                        R::AiPermission,
+                        "ai-apps-group",
+                        "settings-permission-ai-line",
+                        Native::AiPermission,
+                        AI_ACCESS,
                         Capability::Always,
-                    )
-                },
-                row(Preference::RecentCitations),
-                action(
-                    R::ClearHistory,
-                    "settings-clear-history",
-                    "settings-clear-history-line",
-                    "settings-clear-button",
-                    A::ClearHistory,
-                ),
-                row(Preference::LearnSearch),
-                action(
-                    R::ClearSearchHistory,
-                    "settings-clear-search-history",
-                    "settings-clear-search-history-line",
-                    "settings-clear-button",
-                    A::ClearSearchHistory,
-                ),
-                action(
-                    R::PauseAi,
-                    "settings-pause-ai",
-                    "settings-pause-ai-line",
-                    "settings-pause-ai",
-                    A::PauseAi,
-                ),
-            ],
-        )],
+                    ),
+                    access_row(
+                        R::OnlinePermission,
+                        "settings-online-actions",
+                        "settings-permission-online-line",
+                        Native::OnlinePermission,
+                        ONLINE_ACCESS,
+                        Capability::Always,
+                    ),
+                    Row {
+                        target: Some(PageId::Editors),
+                        ..access_row(
+                            R::EditorPermission,
+                            "settings-editor-title",
+                            "settings-permission-editor-line",
+                            Native::EditorPermission,
+                            EDITOR_ACCESS,
+                            Capability::Always,
+                        )
+                    },
+                    action(
+                        R::PauseAi,
+                        "settings-pause-ai",
+                        "settings-pause-ai-line",
+                        "settings-pause-ai",
+                        A::PauseAi,
+                    ),
+                ],
+            ),
+            section(
+                "history",
+                "settings-permissions-history",
+                vec![
+                    row(Preference::RecentCitations),
+                    action(
+                        R::ClearHistory,
+                        "settings-clear-history",
+                        "settings-clear-history-line",
+                        "settings-clear-button",
+                        A::ClearHistory,
+                    ),
+                    row(Preference::LearnSearch),
+                    action(
+                        R::ClearSearchHistory,
+                        "settings-clear-search-history",
+                        "settings-clear-search-history-line",
+                        "settings-clear-button",
+                        A::ClearSearchHistory,
+                    ),
+                ],
+            ),
+        ],
         PageId::Advanced => vec![
             section(
                 "file",
@@ -1378,11 +1393,6 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                     ),
                 ],
             ),
-            more(vec![link(
-                R::EditorPermission,
-                PageId::Editors,
-                "citations-editor-line",
-            )]),
         ],
         PageId::About => vec![
             group(
@@ -2547,6 +2557,8 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
             .into_iter()
             .filter_map(|mut group| {
                 group.rows.retain(|row| platform.supports(row.capability));
+                // Everyday settings stay open; the rest wait under More options.
+                group.collapsed = matches!(group.id, "more" | "row-fields");
                 for row in &mut group.rows {
                     row.settings_key = settings_key(row, platform);
                     let target = match row.id {
@@ -3196,6 +3208,33 @@ mod tests {
                 row_ids.contains(&RowId::ShortcutPortal),
                 matches!(platform, Platform::Linux)
             );
+        }
+    }
+
+    #[test]
+    fn each_page_opens_on_everyday_settings_and_folds_the_rest() {
+        for platform in Platform::ALL {
+            for page in platform_pages(platform) {
+                let Some(first) = page.groups.first() else { continue };
+                assert!(!first.collapsed, "{platform:?} {:?} opens on a closed group", page.id);
+                let mut closed = false;
+                for group in &page.groups {
+                    assert_eq!(
+                        group.collapsed,
+                        matches!(group.id, "more" | "row-fields"),
+                        "{platform:?} {}",
+                        group.id
+                    );
+                    // A closed group is a disclosure: its title is what the person opens.
+                    assert!(!group.collapsed || group.title.is_some(), "{platform:?} {}", group.id);
+                    if group.id == "more" {
+                        assert!(!closed, "{platform:?} {:?} has two More options", page.id);
+                        closed = true;
+                    } else {
+                        assert!(!closed, "{platform:?} {:?}: {} follows More options", page.id, group.id);
+                    }
+                }
+            }
         }
     }
 }
