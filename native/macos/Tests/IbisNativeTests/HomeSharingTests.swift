@@ -92,7 +92,7 @@ final class HomeSharingTests: XCTestCase {
         let home = try await store(in: fixture, engine: engine, tokens: tokens, openSettings: { openedSettings = true }) { request in
             requests.append(request)
             if case .upload = request.work {
-                let report = HomeReport(citations: nil, files: ["Reading list.html"], findings: [], fixes: nil, fixesFile: nil, link: draft,
+                let report = HomeReport(additions: nil, citations: nil, files: ["Reading list.html"], findings: [], fixes: nil, fixesFile: nil, link: draft,
                                         message: "Made an invented draft.", note: nil, projectAppend: nil, saved: nil)
                 return HomeJobState(cancellable: false, id: 42, openedDocument: nil, result: .report(report: report), running: false, status: "")
             }

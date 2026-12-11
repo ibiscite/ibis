@@ -295,6 +295,7 @@ impl Work {
                 note: None,
                 fixes: Vec::new(),
                 fixes_file: None,
+                additions: None,
                 link: None,
             },
         })
@@ -376,6 +377,7 @@ impl Work {
                 note: None,
                 fixes: Vec::new(),
                 fixes_file: None,
+                additions: None,
                 link: Some(upload.link),
             },
         })

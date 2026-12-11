@@ -50,9 +50,12 @@ pub struct ClueReference {
     pub decided: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ClueCandidate {
     pub item: ItemRef,
+    /// The library's citation key, where it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
     pub title: Option<String>,
     pub authors: Vec<String>,
     pub year: Option<String>,
@@ -97,7 +100,7 @@ fn resolve(state: &State, text: &str, cancel: &Cancellation) -> Result<Clue, Eng
     Ok(Clue::Matched { references })
 }
 
-fn match_reference(state: &State, text: &str, cancel: &Cancellation) -> Result<ClueReference, EngineError> {
+pub(super) fn match_reference(state: &State, text: &str, cancel: &Cancellation) -> Result<ClueReference, EngineError> {
     cancel.check()?;
     let request = SearchRequest {
         display: None,
@@ -139,6 +142,7 @@ fn match_reference(state: &State, text: &str, cancel: &Cancellation) -> Result<C
             let summary = RecordSummary::citable(&CitableFields::for_shared_file(record.csl.to_map()));
             Some(ClueCandidate {
                 item: record.id.clone(),
+                key: record.citation_key().ok().flatten().map(str::to_owned),
                 title: summary.title,
                 authors: summary.authors.into_iter().map(|author| author.name).collect(),
                 year: summary.year,

@@ -392,6 +392,14 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `OTHER_BIB` | The .bib file to add |
 | `--yes` | Write the change without asking |
 
+**`ibis bib add`**: Add library references under the keys a manuscript already cites
+
+| Option | Does |
+| --- | --- |
+| `BIB_FILE` | The .bib file to add to |
+| `CITED=SOURCE…` | The key the manuscript cites, = and the library reference's citation key |
+| `--yes` | Write the change without asking |
+
 **`ibis bib export`**: Write a .bib of chosen references, for Overleaf's Git or Dropbox sync
 
 | Option | Does |
@@ -1099,7 +1107,12 @@ It prints one line per problem, at its line and
 column (a Word file's line is the body paragraph), followed by the counts
 and the kind of citation markers it read. Problems are keys no open library holds
 or holds twice, damaged citations, old keys a library has renamed, and
-quotations cited with no page or other locator. With `--set`, it also names keys the [reference set](reference-set.md)
+quotations cited with no page or other locator. A key no library holds comes
+with help when Ibis finds it: keys a letter or two away ("Did you mean
+okafor2019tidal?") and references the key's own words name, such as the
+author and year in `smith2020deep` (`help` in `--json`). When the key is not
+a typo, the report names the `ibis bib add` command that adds the suggested
+reference under the cited key. Nothing is changed. With `--set`, it also names keys the [reference set](reference-set.md)
 lacks or holds twice, and records that changed since the set was written. The
 report offers to save missing references or forget changed keys. With
 `--quotes`, it looks for each quotation just before a citation in the cited
@@ -1202,6 +1215,7 @@ ibis bib fix refs.bib --key-style author-year-word --document thesis.tex
 ibis bib fix refs.bib --journals --protect-capitals --sort
 ibis bib replace refs.bib --find 'https?://dx\.doi\.org/' --replace 'https://doi.org/' --field url
 ibis bib merge refs.bib other.bib
+ibis bib add refs.bib lin2021lantern=lin-lanterns
 ibis bib export --from library.bib --document main.tex --to references.bib
 ibis bib undo refs.bib TOKEN
 ```
@@ -1218,6 +1232,12 @@ same change set: each entry added, removed, changed or moved, field-level
 before and after, the diff and a `confirm` fingerprint to send back as `apply`.
 A file that changed after the preview is refused. Each write returns an Undo
 token that restores the exact bytes while the file still matches that write.
+
+`add CITED=SOURCE` writes a reference from the open libraries (SOURCE, its
+citation key) as a new entry under CITED, the key a manuscript already cites,
+so a citation typed by hand or pasted from a co-author resolves without
+touching the manuscript. It never changes an existing entry and refuses a key
+the file already has.
 
 `fix --key-style` renames keys to a pattern and names the documents (`--document`)
 that cite each renamed key; keys named in BibDesk or JabRef groups are kept.

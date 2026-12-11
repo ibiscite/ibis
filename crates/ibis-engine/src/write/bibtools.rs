@@ -22,6 +22,8 @@ use std::path::{Path, PathBuf};
 
 /// The longest regular expression `replace` compiles, in bytes of its program.
 const MAX_PATTERN: usize = 1 << 20;
+/// References added in one write.
+const MAX_ADDED: usize = 500;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "kebab-case")]
@@ -618,7 +620,8 @@ impl Engine {
             }
             BibRequest::Fix { path, apply, .. }
             | BibRequest::Replace { path, apply, .. }
-            | BibRequest::Merge { path, apply, .. } => {
+            | BibRequest::Merge { path, apply, .. }
+            | BibRequest::Add { path, apply, .. } => {
                 let path = bib_path(path)?;
                 let before = match bib::read(&path) {
                     Ok(text) => text,
@@ -770,6 +773,35 @@ impl Engine {
                         cited_in: Vec::new(),
                     })
                     .collect();
+            }
+            BibRequest::Add { entries, .. } => {
+                let Ok(file) = BibFile::read(before) else {
+                    return Ok(Err(WriteProblem::Damaged.into()));
+                };
+                if entries.is_empty() || entries.len() > MAX_ADDED {
+                    return Err(bad_input());
+                }
+                let mut added: Vec<String> = Vec::new();
+                let mut texts = Vec::new();
+                for cited in entries {
+                    cancel.check()?;
+                    let key = cited.key.trim();
+                    let lower = key.to_lowercase();
+                    if key.is_empty() || added.contains(&lower) {
+                        return Err(bad_input());
+                    }
+                    // Never a second entry under a key the file already has.
+                    if file.key_taken(key) {
+                        return Ok(Err(WriteProblem::KeyTaken.into()));
+                    }
+                    let record = self.library_record(&cited.item)?;
+                    texts.push(match bib::entry(&file, key, &record.csl.to_map()) {
+                        Ok(text) => text,
+                        Err(error) => return Ok(Err(error)),
+                    });
+                    added.push(lower);
+                }
+                plan.after = file.append(&texts.join("\n\n"));
             }
             BibRequest::Check { .. } | BibRequest::Undo { .. } | BibRequest::Extract { .. } => {
                 return Err(bad_input());
@@ -1128,5 +1160,60 @@ mod tests {
             merged.changes.diff.contains("+@article{lamp2022") && merged.changes.diff.contains("+@article{wick2020")
         );
         assert!(!merged.changes.diff.contains("broken2021"));
+    }
+
+    #[test]
+    fn a_library_reference_is_added_under_the_cited_key_shown_first_with_one_undo() {
+        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let library = dir.path().join("library.bib");
+        let path = dir.path().join("refs.bib");
+        std::fs::write(
+            &library,
+            "@article{lin-lanterns, title={Lantern Patterns of the Coast}, author={Lin, Mei}, year={2021}}\n",
+        )
+        .unwrap_or_else(|error| panic!("{error}"));
+        std::fs::write(&path, FILE).unwrap_or_else(|error| panic!("{error}"));
+        let engine = engine(dir.path());
+        let cancel = Cancellation::default();
+        engine
+            .open_file(&library, &cancel)
+            .unwrap_or_else(|error| panic!("{error:?}"));
+        let add = |key: &str, apply: Option<Fingerprint>| BibRequest::Add {
+            path: path.clone(),
+            entries: vec![crate::request::CitedAs {
+                key: key.into(),
+                item: crate::request::ItemSelector::Key("lin-lanterns".into()),
+            }],
+            apply,
+        };
+        let preview = change(
+            engine
+                .bib(&add("lin2021lantern", None), &cancel)
+                .unwrap_or_else(|error| panic!("{error:?}")),
+        );
+        assert!(preview.changes.diff.contains("+@article{lin2021lantern,"));
+        assert!(preview.changes.diff.contains("Lantern Patterns of the Coast"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap_or_default(), FILE);
+        let applied = change(
+            engine
+                .bib(&add("lin2021lantern", Some(preview.changes.confirm.clone())), &cancel)
+                .unwrap_or_else(|error| panic!("{error:?}")),
+        );
+        let written = std::fs::read_to_string(&path).unwrap_or_default();
+        assert!(written.starts_with(FILE) && written.contains("@article{lin2021lantern,"));
+        // A key the file has is never given a second entry.
+        assert_eq!(
+            engine.bib(&add("lin2021lantern", None), &cancel).ok(),
+            Some(BibResult::Refused {
+                refusal: WriteProblem::KeyTaken,
+                line: None,
+            })
+        );
+        let undo = BibRequest::Undo {
+            path: path.clone(),
+            token: applied.undo.unwrap_or_else(|| panic!("no undo")),
+        };
+        assert!(matches!(engine.bib(&undo, &cancel), Ok(BibResult::Undone {})));
+        assert_eq!(std::fs::read_to_string(&path).unwrap_or_default(), FILE);
     }
 }

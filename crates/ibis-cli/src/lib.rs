@@ -524,6 +524,7 @@ pub fn command() -> Command {
                          ibis bib fix refs.bib --dois --names\n  \
                          ibis bib replace refs.bib --field journal --find '^J\\. ' --replace 'Journal of '\n  \
                          ibis bib merge refs.bib colleague.bib --yes\n  \
+                         ibis bib add refs.bib lin2021lantern=lin-lanterns\n  \
                          ibis bib export --document thesis.tex --file library.bib --to references.bib\n  \
                          ibis bib undo refs.bib TOKEN",
                     )
@@ -568,6 +569,27 @@ pub fn command() -> Command {
                             .about("Add another .bib file's entries, keeping what is the same")
                             .arg(file("The .bib file to add to"))
                             .arg(Arg::new("other").value_name("OTHER_BIB").required(true).help("The .bib file to add"))
+                            .arg(yes()),
+                    )
+                    .subcommand(
+                        Command::new("add")
+                            .about("Add library references under the keys a manuscript already cites")
+                            .after_help(
+                                "Each CITED=SOURCE writes the open libraries' reference SOURCE (its citation key) as a\n\
+                                 new entry under CITED, the key the manuscript uses, so the citation resolves without\n\
+                                 editing the manuscript. Existing entries are never changed; a key the file has is refused.\n\
+                                 ibis check suggests SOURCE for each missing key.\n\n\
+                                 Example:\n  \
+                                 ibis bib add refs.bib lin2021lantern=lin-lanterns",
+                            )
+                            .arg(file("The .bib file to add to"))
+                            .arg(
+                                Arg::new("entries")
+                                    .value_name("CITED=SOURCE")
+                                    .num_args(1..)
+                                    .required(true)
+                                    .help("The key the manuscript cites, = and the library reference's citation key"),
+                            )
                             .arg(yes()),
                     )
                     .subcommand(
@@ -2616,6 +2638,20 @@ fn run_method<R: BufRead>(
                             .ok_or_else(|| needs("--field"))?
                             .collect::<Vec<_>>()
                     );
+                }
+                "add" => {
+                    let entries = args
+                        .get_many::<String>("entries")
+                        .ok_or_else(|| needs("CITED=SOURCE"))?
+                        .map(|pair| {
+                            let (key, source) = pair
+                                .split_once('=')
+                                .filter(|(key, source)| !key.trim().is_empty() && !source.trim().is_empty())?;
+                            Some(json!({"key": key.trim(), "item": {"by": "key", "value": source.trim()}}))
+                        })
+                        .collect::<Option<Vec<_>>>()
+                        .ok_or_else(|| needs("CITED=SOURCE"))?;
+                    params["entries"] = json!(entries);
                 }
                 "merge" => {
                     params["other"] = json!(absolute(&PathBuf::from(other.ok_or_else(|| needs("OTHER.bib"))?))?);

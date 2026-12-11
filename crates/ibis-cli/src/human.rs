@@ -703,7 +703,29 @@ fn check_finding(finding: &Finding) -> String {
         .place
         .map_or_else(|| "-".to_owned(), |place| format!("{}:{}", place.line, place.column));
     let key = finding.key.as_deref().map(field).unwrap_or_default();
-    format!("{place}\t{key}\t{problem}")
+    let mut line = format!("{place}\t{key}\t{problem}");
+    if let Some(help) = &finding.help {
+        if !help.near_keys.is_empty() {
+            let keys: Vec<_> = help.near_keys.iter().map(|key| field(key)).collect();
+            line.push_str(&format!(
+                "\n\t\t{}",
+                cli("cli-check-near", &[("keys", &keys.join(", "))])
+            ));
+        }
+        for candidate in &help.candidates {
+            let work = field(&ibis_engine::missing_work(candidate));
+            line.push_str(&format!("\n\t\t{}", cli("cli-check-candidate", &[("work", &work)])));
+        }
+        // A likely typo is fixed in the manuscript; otherwise offer the add.
+        let source = help.candidates.iter().find_map(|candidate| candidate.key.as_deref());
+        if let (true, Some(cited), Some(source)) = (help.near_keys.is_empty(), finding.key.as_deref(), source) {
+            line.push_str(&format!(
+                "\n\t\t{}",
+                cli("cli-check-add", &[("key", &field(cited)), ("source", &field(source))])
+            ));
+        }
+    }
+    line
 }
 
 fn entry_refusal(reason: EntryRefusal) -> String {

@@ -482,7 +482,7 @@ rows! {
             palette: [],
             facts: [],
         }
-        /// Check a `.bib` file, or fix, replace, merge or extract it with every change shown first and one exact undo.
+        /// Check a `.bib` file, or fix, replace, merge, add to or extract it with every change shown first and one exact undo.
         Bib "bib": BibRequest => crate::write::bibtools::BibResult {
             answer: answers::bib,
             reply: |result| Reply::Bib(Box::new(result)),
@@ -727,7 +727,7 @@ rows! {
         Deliver "picker/deliver": PickerDeliverRequest => PickerDeliverResult { turn: Held }
         /// The receipt for the native effect, in the picker's words.
         DeliveryReceipt "picker/delivery-receipt": PickerDeliveryReceiptRequest => ibis_core::contract::picker::DeliveryReceipt { turn: Read }
-        /// Check, tidy, merge or extract a .bib file: each write is previewed as one change set, applied when confirmed and undone exactly.
+        /// Check, tidy, merge, add to or extract a .bib file: each write is previewed as one change set, applied when confirmed and undone exactly.
         Bib "bib/run": crate::request::BibRequest => crate::write::bibtools::BibResult { turn: Change }
         /// Undo the latest unchanged append to a saved project's bibliography.
         ProjectUndo "picker/project-undo": ProjectUndoRequest => ProjectUndoResult { turn: Change }

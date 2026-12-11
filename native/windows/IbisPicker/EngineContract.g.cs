@@ -72,7 +72,7 @@ internal static class EngineMethods
     /// <summary>The receipt for the native effect, in the picker's words.</summary>
     internal static EngineMethod<PickerDeliveryReceiptRequest, DeliveryReceipt> PickerDeliveryReceipt { get; } =
         new("picker/delivery-receipt", true, EngineContractJson.Default.PickerDeliveryReceiptRequest, EngineContractJson.Default.DeliveryReceipt);
-    /// <summary>Check, tidy, merge or extract a .bib file: each write is previewed as one change set, applied when confirmed and undone exactly.</summary>
+    /// <summary>Check, tidy, merge, add to or extract a .bib file: each write is previewed as one change set, applied when confirmed and undone exactly.</summary>
     internal static EngineMethod<BibRequest, BibResult> BibRun { get; } =
         new("bib/run", false, EngineContractJson.Default.BibRequest, EngineContractJson.Default.BibResult);
     /// <summary>Undo the latest unchanged append to a saved project's bibliography.</summary>
@@ -427,6 +427,7 @@ public sealed partial record BibChange(
 [JsonDerivedType(typeof(BibRequestFix), "fix")]
 [JsonDerivedType(typeof(BibRequestReplace), "replace")]
 [JsonDerivedType(typeof(BibRequestMerge), "merge")]
+[JsonDerivedType(typeof(BibRequestAdd), "add")]
 [JsonDerivedType(typeof(BibRequestExtract), "extract")]
 [JsonDerivedType(typeof(BibRequestUndo), "undo")]
 public abstract partial record BibRequest;
@@ -449,6 +450,10 @@ public sealed partial record BibRequestReplace(
     [property: JsonPropertyName("apply")] string? Apply = null) : BibRequest;
 public sealed partial record BibRequestMerge(
     [property: JsonPropertyName("other"), JsonRequired] string Other,
+    [property: JsonPropertyName("path"), JsonRequired] string Path,
+    [property: JsonPropertyName("apply")] string? Apply = null) : BibRequest;
+public sealed partial record BibRequestAdd(
+    [property: JsonPropertyName("entries"), JsonRequired] CitedAs[] Entries,
     [property: JsonPropertyName("path"), JsonRequired] string Path,
     [property: JsonPropertyName("apply")] string? Apply = null) : BibRequest;
 public sealed partial record BibRequestExtract(
@@ -745,6 +750,10 @@ internal sealed class CitationReviewStatusConverter : JsonConverter<CitationRevi
     public override void Write(Utf8JsonWriter writer, CitationReviewStatus value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
+
+public sealed partial record CitedAs(
+    [property: JsonPropertyName("item"), JsonRequired] ItemSelector Item,
+    [property: JsonPropertyName("key"), JsonRequired] string Key);
 
 [JsonConverter(typeof(CloudServiceConverter))]
 public enum CloudService { IcloudDrive, Dropbox, GoogleDrive, Onedrive, Box, Other }
@@ -1462,6 +1471,14 @@ public sealed partial record FoundLibrary(
     [property: JsonPropertyName("found_in"), JsonRequired] string FoundIn,
     [property: JsonPropertyName("name"), JsonRequired] string Name);
 
+public sealed partial record HomeAddition(
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("key"), JsonRequired] string Key);
+
+public sealed partial record HomeAdditions(
+    [property: JsonPropertyName("entries"), JsonRequired] HomeAddition[] Entries,
+    [property: JsonPropertyName("file"), JsonRequired] string File);
+
 public sealed partial record HomeCitation(
     [property: JsonPropertyName("items"), JsonRequired] ItemRef[] Items,
     [property: JsonPropertyName("place"), JsonRequired] string Place,
@@ -1607,6 +1624,7 @@ public sealed partial record HomeReport(
     [property: JsonPropertyName("files"), JsonRequired] string[] Files,
     [property: JsonPropertyName("findings"), JsonRequired] HomeFinding[] Findings,
     [property: JsonPropertyName("message"), JsonRequired] string Message,
+    [property: JsonPropertyName("additions")] HomeAdditions? Additions = null,
     [property: JsonPropertyName("citations")] HomeCitation[]? Citations = null,
     [property: JsonPropertyName("fixes")] EntryFields[]? Fixes = null,
     [property: JsonPropertyName("fixes_file")] string? FixesFile = null,
@@ -1877,6 +1895,15 @@ internal sealed class InterfaceLanguageConverter : JsonConverter<InterfaceLangua
 public sealed partial record ItemRef(
     [property: JsonPropertyName("key"), JsonRequired] string Key,
     [property: JsonPropertyName("library"), JsonRequired] string Library);
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "by", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(ItemSelectorId), "id")]
+[JsonDerivedType(typeof(ItemSelectorKey), "key")]
+public abstract partial record ItemSelector;
+public sealed partial record ItemSelectorId(
+    [property: JsonPropertyName("value"), JsonRequired] ItemRef Value) : ItemSelector;
+public sealed partial record ItemSelectorKey(
+    [property: JsonPropertyName("value"), JsonRequired] string Value) : ItemSelector;
 
 [JsonConverter(typeof(KeyModifierConverter))]
 public enum KeyModifier { Control, Alt, Shift, Command }
