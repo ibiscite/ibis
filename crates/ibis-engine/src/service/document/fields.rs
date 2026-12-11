@@ -140,6 +140,9 @@ pub struct FieldsAnswer {
     /// client (into a footnote at its place, or out to its note's reference),
     /// then the document is asked again.
     pub notes: bool,
+    /// The heading a new bibliography goes under, as the style's kind of list
+    /// is usually called, in the document's language when Ibis speaks it.
+    pub bibliography_heading: String,
     /// What to write into each field that changes, in document order.
     pub edits: Vec<FieldEdit>,
     /// Fields left as they are, and why.
@@ -561,12 +564,34 @@ fn refresh(
             }
         }
     }
+    let language = prefs
+        .locale
+        .as_deref()
+        .map(|locale| ibis_core::contract::Language::negotiate([locale]));
     Ok(Ok(FieldsAnswer {
+        bibliography_heading: bibliography_heading(Some(&prefs.style), notes, language),
         prefs: prefs.xml,
         notes,
         edits,
         kept,
     }))
+}
+
+/// What a style's list of references is usually called: Works Cited for MLA,
+/// Bibliography for a note style, References otherwise.
+pub(crate) fn bibliography_heading(
+    style: Option<&str>,
+    notes: bool,
+    language: impl Into<Option<ibis_core::contract::Language>>,
+) -> String {
+    let id = if style.is_some_and(|style| style.starts_with("modern-language-association")) {
+        "picker-sample-heading-works-cited"
+    } else if notes {
+        "picker-sample-heading-bibliography"
+    } else {
+        "picker-sample-heading-references"
+    };
+    crate::catalogue::say(language, id, &[])
 }
 
 /// Change an existing field while preserving the references and affixes it carries.

@@ -308,15 +308,23 @@ export async function sections(context) {
  * before it needs one. Returns the field's id and the Word
  * objects made, which `remove` takes away by identity, not by number.
  */
-export async function placeholder(context, code, footnote) {
+export async function placeholder(context, code, footnote, heading = null) {
   let selection = context.document.getSelection();
+  let titled = null;
   if (!footnote && code.includes("ZOTERO_BIBL")) {
     // The bibliography's hanging indent formats its whole paragraph, so it
     // gets a paragraph of its own after the one holding the cursor.
-    const paragraph = selection.paragraphs.getFirst();
-    paragraph.load("text");
+    let paragraph = selection.paragraphs.getFirst();
+    paragraph.load("text,styleBuiltIn");
     await context.sync();
-    if (paragraph.text.trim()) selection = paragraph.insertParagraph("", "After").getRange("Start");
+    const own = !paragraph.text.trim();
+    // A heading the person wrote just above the cursor stays the only one.
+    const headed = /^Heading[1-9]$/.test(paragraph.styleBuiltIn) || (own && await headingBefore(context, paragraph));
+    if (!own) {
+      paragraph = paragraph.insertParagraph("", "After");
+      selection = paragraph.getRange("Start");
+    }
+    if (heading && !headed) titled = await titleBibliography(context, paragraph, heading);
   }
   let space = null;
   if (!footnote && !code.includes("ZOTERO_BIBL")) {
@@ -332,7 +340,40 @@ export async function placeholder(context, code, footnote) {
   await context.sync();
   const at = places.findIndex((place) => place.value === "Equal");
   if (at < 0) throw new Error("Word did not keep the new field.");
-  return { id: found[at].id, made: { field, note, space, code } };
+  return { id: found[at].id, made: { field, note, space, code, titled } };
+}
+
+async function headingBefore(context, paragraph) {
+  const before = paragraph.getPreviousOrNullObject();
+  before.load("isNullObject,styleBuiltIn");
+  await context.sync();
+  return !before.isNullObject && /^Heading[1-9]$/.test(before.styleBuiltIn);
+}
+
+/**
+ * Put the bibliography's heading above its paragraph, at the level of the
+ * document's own top sections, after a blank line when text comes before it.
+ * Returns the paragraphs made, for `remove`.
+ */
+async function titleBibliography(context, paragraph, heading) {
+  const paragraphs = context.document.body.paragraphs;
+  paragraphs.load("items/styleBuiltIn");
+  const before = paragraph.getPreviousOrNullObject();
+  before.load("isNullObject,text");
+  await context.sync();
+  const levels = paragraphs.items.map(({ styleBuiltIn }) => /^Heading([1-9])$/.exec(styleBuiltIn)?.[1]).filter(Boolean).map(Number);
+  const level = levels.length ? Math.min(...levels) : 1;
+  const title = paragraph.insertParagraph(heading, "Before");
+  title.styleBuiltIn = `Heading${level}`;
+  const made = [title];
+  if (!before.isNullObject && before.text.trim()) {
+    const blank = title.insertParagraph("", "Before");
+    blank.styleBuiltIn = "Normal";
+    made.unshift(blank);
+  }
+  // The list itself keeps the body's look, not the heading's.
+  paragraph.styleBuiltIn = "Normal";
+  return made;
 }
 
 /** Take away a placeholder Ibis made, and its footnote, if it still holds only the empty field. */
@@ -346,6 +387,7 @@ export async function remove(context, made) {
   const alone = made.note && made.note.body.text.replace(/^[\s\u0002]+/, "").trim() === made.field.result.text.trim();
   (alone ? made.note : made.field).delete();
   made.space?.delete();
+  for (const paragraph of made.titled ?? []) paragraph.delete();
   await context.sync();
 }
 
@@ -461,8 +503,8 @@ export function document(context) {
       }
       return writeAll(context, now.found, snapshot(now.found), answer, ready.replacements);
     },
-    async placeholder(code, footnote) {
-      const { id, made } = await placeholder(context, code, footnote);
+    async placeholder(code, footnote, heading) {
+      const { id, made } = await placeholder(context, code, footnote, heading);
       placed.set(id, made);
       return id;
     },

@@ -247,10 +247,13 @@ class Word {
         // As in Word, a field or note made at the selection leaves the caret
         // in front of it until Ibis selects past it.
         getSelection: () => { const selection = {
-          paragraphs: { getFirst: () => ({ load() {}, text: "", getRange: (where) => {
+          paragraphs: { getFirst: () => ({ load() {}, text: "", styleBuiltIn: "Normal", getRange: (where) => {
             assert.equal(where, "Start");
             return { expandTo: () => upTo(this.main, this.caret) };
-          } }) },
+          },
+          // Text comes before the caret's empty paragraph, so a new bibliography gets a blank line and a heading.
+          getPreviousOrNullObject: () => ({ load() {}, isNullObject: false, text: "Body text.", styleBuiltIn: "Normal" }),
+          insertParagraph: (text, where) => this.title(text, where) }) },
           getRange: (where) => ({ where }),
           // A space typed at the caret, which the new field then follows.
           insertText: (text, where) => {
@@ -312,6 +315,24 @@ class Word {
   }
   heading(text, level) {
     return this.place({ text, heading: level });
+  }
+  /** A paragraph put before the bibliography's: kept apart, in the order it reads. */
+  title(text, where) {
+    assert.equal(where, "Before");
+    this.titles ??= [];
+    const paragraph = {
+      text,
+      styleBuiltIn: "Normal",
+      insertParagraph: (before, at) => {
+        const made = this.title(before, at);
+        this.titles.splice(this.titles.indexOf(made), 1);
+        this.titles.splice(this.titles.indexOf(paragraph), 0, made);
+        return made;
+      },
+      delete: () => this.titles.splice(this.titles.indexOf(paragraph), 1),
+    };
+    this.titles.push(paragraph);
+    return paragraph;
   }
   place(item) {
     this.main.splice(this.caret, 0, item);
@@ -468,6 +489,8 @@ test("citations, a locator edit and a bibliography in Zotero's fields", async ()
   assert.deepEqual(word.texts().slice(0, 3), ["(Vale, 2024, p. 7)", " ", "(Fen, 2023)"]);
   const [, , , bibliography] = word.main;
   assert.match(bibliography.code, /^ ADDIN ZOTERO_BIBL /);
+  // After a blank line, under a heading at the document's top section level.
+  assert.deepEqual(word.titles.map(({ text, styleBuiltIn }) => [text, styleBuiltIn]), [["", "Normal"], ["References", "Heading1"]]);
   assert.equal(bibliography.result.text.split("\r").length, 2);
   assert.deepEqual(bibliography.result.indents, [[36, -36], [36, -36]]);
   const italic = bibliography.result.runs.filter((run) => run.font.italic).map((run) => run.text.trim());
