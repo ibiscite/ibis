@@ -11,6 +11,7 @@ mod keys;
 #[allow(dead_code)]
 mod layout_tokens;
 mod portal;
+mod receipt;
 mod review;
 mod screen_text;
 mod settings;
@@ -21,6 +22,7 @@ mod application;
 mod tray;
 
 use adw::prelude::*;
+use receipt::Receipt;
 use engine::{Preview, Process, Reply, Row, Stream, Turn, action, row_date};
 use gtk::{gdk, gio, glib, pango};
 use ibis_core::contract::citation::{DisplayTree, Script};
@@ -952,7 +954,10 @@ struct Picker {
     format: Rc<format::Selector>,
     start_over: gio::SimpleAction,
     choose_library: gtk::Button,
-    toast: adw::ToastOverlay,
+    /// The picker's frame, held to the preset's width.
+    frame: adw::Clamp,
+    /// A delivery's receipt, in the action row beside Copy for a few seconds.
+    receipt: Receipt,
     shortcut_status: gtk::Label,
     declaration: OnceCell<Rc<Declaration>>,
     settings: OnceCell<settings::Settings>,
@@ -1147,8 +1152,10 @@ impl Picker {
         copy.set_valign(gtk::Align::Center);
         copy.set_visible(false);
         delivery.append(&format.button);
-        let action_gap = gtk::Box::builder().hexpand(true).build();
-        delivery.append(&action_gap);
+        // The gap holds a delivery's receipt, so a receipt never covers the list or moves a control.
+        let receipt = Receipt::new();
+        receipt.line.set_hexpand(true);
+        delivery.append(&receipt.line);
         delivery.append(&practice_status);
         delivery.append(&copy);
         delivery.append(&practice_button);
@@ -1247,8 +1254,6 @@ impl Picker {
             .tightening_threshold(680)
             .child(&toolbar)
             .build();
-        let toast = adw::ToastOverlay::new();
-        toast.set_child(Some(&clamp));
         let window = adw::ApplicationWindow::builder()
             .application(app)
             .title(if cfg!(feature = "nightly") {
@@ -1257,7 +1262,7 @@ impl Picker {
                 "Ibis"
             })
             .resizable(false)
-            .content(&toast)
+            .content(&clamp)
             .build();
         window.add_action(&start_over);
         let picker = Rc::new(Self {
@@ -1314,7 +1319,8 @@ impl Picker {
             format,
             start_over,
             choose_library,
-            toast,
+            frame: clamp,
+            receipt,
             shortcut_status,
             declaration: OnceCell::new(),
             settings: OnceCell::new(),
@@ -1977,6 +1983,7 @@ impl Picker {
         self.format.dismiss();
         self.close_details();
         self.close_peek();
+        self.receipt.line.set_reveal_child(false);
         self.presentation.set(self.presentation.get().wrapping_add(1));
         self.pending
             .borrow_mut()
@@ -2582,7 +2589,7 @@ impl Picker {
                             }
                             Ok((stream, Err(error))) if error.kind() == io::ErrorKind::InvalidInput => {
                                 if same_presentation {
-                                    picker.toast.add_toast(adw::Toast::new(&error.to_string()));
+                                    picker.receipt.show(&error.to_string(), false);
                                     picker.search_changed();
                                 }
                                 picker.stream.set(Some(stream));
@@ -2604,7 +2611,7 @@ impl Picker {
                     }
                     if let Ok((stream, Ok(receipt))) = ack {
                         if same_presentation && let Some(receipt) = receipt {
-                            picker.toast.add_toast(adw::Toast::new(&receipt.text));
+                            picker.receipt.show(&receipt.text, true);
                             if hid
                                 && !matches!(receipt.effect, DeliveryEffect::PasteSent {})
                                 && let Some(app) = gio::Application::default()
@@ -2893,11 +2900,14 @@ impl Picker {
                                 true
                             }
                         });
-                    picker.toast.add_toast(adw::Toast::new(&word(if copied {
-                        "picker-native-diagnostics-copied"
-                    } else {
-                        "picker-native-request-failed"
-                    })));
+                    picker.receipt.show(
+                        &word(if copied {
+                            "picker-native-diagnostics-copied"
+                        } else {
+                            "picker-native-request-failed"
+                        }),
+                        copied,
+                    );
                     picker.stream.set(Some(stream));
                     picker.next();
                 }
@@ -3905,8 +3915,9 @@ impl Picker {
     /// The engine's height step and the saved size preset, fitted to the display.
     fn fit_frame(&self) {
         use layout_tokens as layout;
-        /// A heading and three compact rows.
-        const LIST_FEWEST: u32 = 28 + 3 * layout::PICKER_COMPACT_ROW;
+        /// A heading over the fewest rows the list keeps, whatever else shows.
+        const LIST_HEADING: u32 = 28;
+        const LIST_FEWEST_ROWS: i32 = 3;
         let Some(window) = self.search.root().and_downcast::<gtk::Window>() else {
             return;
         };
@@ -3932,23 +3943,29 @@ impl Picker {
             .map(|monitor| f64::from(monitor.geometry().height()) - 2.0 * f64::from(layout::PICKER_INSET));
         let height = screen.map_or(f64::from(height) * scale, |screen| (f64::from(height) * scale).min(screen));
         let size = ((f64::from(width) * scale) as i32, height as i32);
-        if let Some(clamp) = self.toast.child().and_downcast::<adw::Clamp>()
-            && clamp.maximum_size() != size.0
-        {
-            clamp.set_maximum_size(size.0);
-            clamp.set_tightening_threshold(size.0);
+        if self.frame.maximum_size() != size.0 {
+            self.frame.set_maximum_size(size.0);
+            self.frame.set_tightening_threshold(size.0);
         }
         // The frame fits its content; only the list scrolls past the height limit.
-        if self.toast.size_request() != (size.0, -1) {
-            self.toast.set_size_request(size.0, -1);
+        if self.frame.size_request() != (size.0, -1) {
+            self.frame.set_size_request(size.0, -1);
         }
         if let Some(list) = self.results.ancestor(gtk::ScrolledWindow::static_type()).and_downcast::<gtk::ScrolledWindow>() {
-            let (_, whole, _, _) = self.toast.measure(gtk::Orientation::Vertical, size.0);
+            let (_, whole, _, _) = self.frame.measure(gtk::Orientation::Vertical, size.0);
             let (_, body, _, _) = list.measure(gtk::Orientation::Vertical, size.0);
             // The preview, a notice and the action row never squeeze the list
             // below a few rows: the frame grows instead, as far as the screen allows.
+            // Rows are measured, since the system font sets their real height.
             let chrome = whole - body;
-            let fewest = (f64::from(LIST_FEWEST) * scale) as i32;
+            let token = (f64::from(layout::PICKER_COMPACT_ROW) * scale) as i32;
+            let row = (0..)
+                .map_while(|index| self.results.row_at_index(index))
+                .filter(|row| row.is_selectable())
+                .map(|row| row.measure(gtk::Orientation::Vertical, size.0).1)
+                .next()
+                .map_or(token, |row| row.max(token));
+            let fewest = (f64::from(LIST_HEADING) * scale) as i32 + LIST_FEWEST_ROWS * row;
             let fewest = screen.map_or(fewest, |screen| fewest.min(screen as i32 - chrome));
             let room = (size.1 - chrome).max(fewest).max(1);
             if list.max_content_height() != room {
