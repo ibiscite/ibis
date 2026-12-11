@@ -86,7 +86,7 @@ struct SettingsDetailContents: View {
         Group {
             if brandMark {
                 aboutHero(row)
-            } else if row.controls.count == 1, case let .button(.openLink(address), _) = row.controls.first,
+            } else if row.controls.count == 1, case let .button(.openLink(address), _, _) = row.controls.first,
                let url = URL(string: address) {
                 Link(destination: url) {
                     LabeledContent {
@@ -96,9 +96,9 @@ struct SettingsDetailContents: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-            } else if row.controls.count == 1, case let .button(action, _) = row.controls.first, action.opensSettingsPage {
+            } else if row.controls.count == 1, case let .button(action, _, _) = row.controls.first, action.opensSettingsPage {
                 SettingsDisclosure(action: { perform(action) }) { rowLabel(row) }
-            } else if case let .button(action, _) = row.controls.first, action.opensSettingsPage {
+            } else if case let .button(action, _, _) = row.controls.first, action.opensSettingsPage {
                 // A row that opens its own page, as System Settings draws one: the whole row
                 // opens it and ends in a chevron; its other buttons (Connect) stay before it.
                 LabeledContent {
@@ -182,8 +182,13 @@ struct SettingsDetailContents: View {
 
     @ViewBuilder private func control(_ control: SettingsDetailControl, label: String) -> some View {
         switch control {
-        case let .button(action, title):
-            Button(title) { perform(action) }
+        case let .button(action, title, main):
+            // Only the page's main action takes the accent, as System Settings marks it.
+            if main {
+                Button(title) { perform(action) }.buttonStyle(.borderedProminent)
+            } else {
+                Button(title) { perform(action) }
+            }
         case let .toggle(action, on):
             Toggle(label, isOn: Binding(get: { on }, set: { _ in
                 if let action { perform(action) }

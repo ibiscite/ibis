@@ -4477,7 +4477,8 @@ public sealed partial record SettingsDetailChoice(
 public abstract partial record SettingsDetailControl;
 public sealed partial record SettingsDetailControlButton(
     [property: JsonPropertyName("action"), JsonRequired] SettingsDetailAction Action,
-    [property: JsonPropertyName("label"), JsonRequired] string Label) : SettingsDetailControl;
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("main"), JsonRequired] bool Main) : SettingsDetailControl;
 public sealed partial record SettingsDetailControlToggle(
     [property: JsonPropertyName("on"), JsonRequired] bool On,
     [property: JsonPropertyName("action")] SettingsDetailAction? Action = null) : SettingsDetailControl;
