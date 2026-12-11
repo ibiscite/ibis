@@ -586,7 +586,7 @@ test("the citation language is kept in the document's preferences and back to th
 
 test("the Document tab's reference options persist in Word and refresh the bibliography", async () => {
   const html = await readFile(new URL("./taskpane.html", import.meta.url), "utf8");
-  const options = [...html.matchAll(/<fluent-checkbox data-document-option="([^"]+)"/g)].map(([, name]) => name);
+  const options = [...html.matchAll(/<fluent-checkbox id="[^"]+" data-document-option="([^"]+)"/g)].map(([, name]) => name);
   assert.deepEqual(options, ["includeUrl", "journalAbbreviations"]);
   const [url, journal] = options;
   const word = new Word();

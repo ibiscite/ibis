@@ -167,8 +167,14 @@
               </fluent-dropdown>
             </div>
             <div class="setting">
-              <fluent-checkbox data-document-option="includeUrl" data-word="includePaginatedUrls"></fluent-checkbox>
-              <fluent-checkbox data-document-option="journalAbbreviations" data-word="useMedlineAbbreviations"></fluent-checkbox>
+              <div class="checkbox-row">
+                <fluent-checkbox id="include-url" data-document-option="includeUrl"></fluent-checkbox>
+                <label for="include-url" data-word="includePaginatedUrls"></label>
+              </div>
+              <div class="checkbox-row">
+                <fluent-checkbox id="journal-abbreviations" data-document-option="journalAbbreviations"></fluent-checkbox>
+                <label for="journal-abbreviations" data-word="useMedlineAbbreviations"></label>
+              </div>
             </div>
             <div class="document-actions">
               <fluent-button id="bibliography" data-word="bibliography"></fluent-button>

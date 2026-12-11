@@ -658,6 +658,12 @@ export function mountPane(page, office, word, host, platform) {
       render,
       highlighted,
       state: () => state,
+      // Adding clears the search in the engine; the box follows so the next reference starts fresh.
+      showQuery(text) {
+        if ((input.value ?? "") === text) return;
+        box.value = text;
+        clear.hidden = !text;
+      },
       // The highlight Return cites only when the rows on screen answer what is typed.
       seen: () => (state && state.query === (input.value ?? "") ? state.highlight : null),
     };
@@ -881,6 +887,7 @@ export function mountPane(page, office, word, host, platform) {
     const item = library.seen() ?? library.state()?.highlight;
     const details = chosenDetails();
     let state = await library.act({ intent: "add" });
+    library.showQuery(state.query ?? "");
     const entry = state.citation.filter((one) => one.added && sameItem(one.row.id, item)).at(-1);
     if (details && entry) {
       state = await library.act({ intent: "details", item, occurrence: entry.occurrence, details: { ...entry.details, ...details } });
