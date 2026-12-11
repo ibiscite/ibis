@@ -2489,6 +2489,7 @@ settings-obsidian-vault-disabled = Installed · Turned off in Obsidian’s commu
 settings-obsidian-reopen = Reopen the vault in Obsidian. If Obsidian asks, turn on community plugins.
 settings-obsidian-failed = Ibis couldn’t change its plugin in this vault. Check that you can save files in the vault’s folder, then try again.
 settings-obsidian-update = Update
+settings-obsidian-none = Ibis found no vaults it can open. Open or create a vault in Obsidian, then turn on Ibis for it in Settings › Citing.
 settings-welcome-obsidian-step = Cite in Obsidian
 settings-welcome-obsidian-line = Turn on Ibis in the vaults you write in.
 settings-welcome-obsidian-more = More vaults are in Settings › Citing.

@@ -2765,6 +2765,7 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "settings-obsidian-reopen",
         "settings-obsidian-failed",
         "settings-obsidian-update",
+        "settings-obsidian-none",
         "settings-welcome-obsidian-step",
         "settings-welcome-obsidian-line",
         "settings-welcome-obsidian-more",

@@ -2905,6 +2905,7 @@ enum SettingsDeclaration {
         "settings-obsidian": .settingsObsidian,
         "settings-obsidian-failed": .settingsObsidianFailed,
         "settings-obsidian-footer": .settingsObsidianFooter,
+        "settings-obsidian-none": .settingsObsidianNone,
         "settings-obsidian-reopen": .settingsObsidianReopen,
         "settings-obsidian-update": .settingsObsidianUpdate,
         "settings-obsidian-vault-disabled": .settingsObsidianVaultDisabled,

@@ -58,6 +58,8 @@ final class ObsidianPane: ObservableObject {
     @Published private(set) var notes: [String: Note] = [:]
     /// Obsidian's own list names a vault; read without opening any vault.
     @Published private(set) var listed = false
+    /// The vault status has answered at least once, so an empty list means none were found.
+    @Published private(set) var checked = false
 
     enum Working: Equatable {
         case vault(String)
@@ -109,6 +111,7 @@ final class ObsidianPane: ObservableObject {
         guard working == nil, runner != nil else { return }
         run(["status"]) { [weak self] outcome in
             guard let self, self.working == nil else { return }
+            self.checked = true
             self.list(outcome)
         }
     }
@@ -140,6 +143,7 @@ final class ObsidianPane: ObservableObject {
         self.vaults = vaults
         self.notes = notes
         listed = !vaults.isEmpty
+        checked = true
     }
 
     private func update(quietly: Bool) {
