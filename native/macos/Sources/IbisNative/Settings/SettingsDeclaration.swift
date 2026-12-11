@@ -172,6 +172,7 @@ enum SettingsAction: String, Hashable, Sendable {
     case reloadLibrary = "reload-library"
     case chooseZoteroProfile = "choose-zotero-profile"
     case chooseDefaultFormat = "choose-default-format"
+    case chooseDefaultKeyFormat = "choose-default-key-format"
     case editAppFormats = "edit-app-formats"
     case chooseCitationLocale = "choose-citation-locale"
     case openIntegrations = "open-integrations"
@@ -976,6 +977,19 @@ enum SettingsDeclaration {
                             label: "settings-default-format",
                             searchWords: [],
                             settingsKey: "output",
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .action(key: .chooseDefaultKeyFormat),
+                            capability: .always,
+                            control: .detail(button: "settings-choose", target: .defaultKeyFormat),
+                            enabledWhen: nil,
+                            help: "settings-default-key-format-line",
+                            helpLine: "settings-default-key-format-line",
+                            id: .defaultKeyFormat,
+                            label: "settings-default-key-format",
+                            searchWords: [],
+                            settingsKey: "key_output",
                             target: nil
                         ),
                         SettingsRow(
@@ -1966,8 +1980,9 @@ enum SettingsDeclaration {
     static let paste = pages[2].groups[0].rows[0]
     static let pasteAccess = pages[2].groups[0].rows[1]
     static let defaultFormat = pages[2].groups[1].rows[0]
-    static let appFormats = pages[2].groups[1].rows[1]
-    static let projects = pages[2].groups[1].rows[2]
+    static let defaultKeyFormat = pages[2].groups[1].rows[1]
+    static let appFormats = pages[2].groups[1].rows[2]
+    static let projects = pages[2].groups[1].rows[3]
     static let rowAuthors = pages[2].groups[2].rows[0]
     static let rowYear = pages[2].groups[2].rows[1]
     static let rowVenue = pages[2].groups[2].rows[2]
@@ -2827,6 +2842,8 @@ enum SettingsDeclaration {
         "settings-custom-styles-line": .settingsCustomStylesLine,
         "settings-default-format": .settingsDefaultFormat,
         "settings-default-format-line": .settingsDefaultFormatLine,
+        "settings-default-key-format": .settingsDefaultKeyFormat,
+        "settings-default-key-format-line": .settingsDefaultKeyFormatLine,
         "settings-density-words": .settingsDensityWords,
         "settings-detail-refresh": .settingsDetailRefresh,
         "settings-diagnostics": .settingsDiagnostics,

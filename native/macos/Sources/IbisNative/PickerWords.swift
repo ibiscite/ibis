@@ -568,6 +568,8 @@ enum PickerWord {
     case settingsCustomStylesLine
     case settingsDefaultFormat
     case settingsDefaultFormatLine
+    case settingsDefaultKeyFormat
+    case settingsDefaultKeyFormatLine
     case settingsDensityWords
     case settingsDetailRefresh
     case settingsDiagnostics
@@ -1507,6 +1509,8 @@ enum PickerWords {
             .settingsCustomStylesLine: "حمّل ملف \u{200e}.csl مستقلًا لاستخدامه في المنتقي وتثبيته كمفضّل.",
             .settingsDefaultFormat: "تنسيق الاستشهاد وقائمة المراجع الافتراضي",
             .settingsDefaultFormatLine: "اضبط النمط المعتاد للاستشهادات وقوائم المراجع في المستندات.",
+            .settingsDefaultKeyFormat: "Default citation key format",
+            .settingsDefaultKeyFormatLine: "Set the usual way to insert citation keys in LaTeX, Markdown, and other text editors.",
             .settingsDensityWords: "الصفوف التباعد مضغوط مريح القائمة الحجم rows spacing compact density",
             .settingsDetailRefresh: "حدّث",
             .settingsDiagnostics: "التشخيص",
@@ -2382,6 +2386,8 @@ enum PickerWords {
             .settingsCustomStylesLine: "Load an independent .csl file to use it in the picker and pin it as a favourite.",
             .settingsDefaultFormat: "Default citation and bibliography format",
             .settingsDefaultFormatLine: "Set the usual style for citations and bibliographies in documents.",
+            .settingsDefaultKeyFormat: "Default citation key format",
+            .settingsDefaultKeyFormatLine: "Set the usual way to insert citation keys in LaTeX, Markdown, and other text editors.",
             .settingsDensityWords: "rows spacing compact comfortable list size",
             .settingsDetailRefresh: "Refresh",
             .settingsDiagnostics: "Diagnostics",
@@ -3257,6 +3263,8 @@ enum PickerWords {
             .settingsCustomStylesLine: "Carga un archivo .csl independiente para usarlo en el selector y fijarlo como favorito.",
             .settingsDefaultFormat: "Formato por omisión de las citas y la bibliografía",
             .settingsDefaultFormatLine: "Establece el estilo habitual para citas y bibliografías en documentos.",
+            .settingsDefaultKeyFormat: "Default citation key format",
+            .settingsDefaultKeyFormatLine: "Set the usual way to insert citation keys in LaTeX, Markdown, and other text editors.",
             .settingsDensityWords: "espacio entre filas tamaño de lista compacto y cómodo",
             .settingsDetailRefresh: "Actualizar",
             .settingsDiagnostics: "Diagnóstico",
@@ -4132,6 +4140,8 @@ enum PickerWords {
             .settingsCustomStylesLine: "独立した .csl ファイルを読み込むと、ピッカーで使ったり、よく使うスタイルとして固定したりできます。",
             .settingsDefaultFormat: "引用と文献リストのデフォルト形式",
             .settingsDefaultFormatLine: "書類の引用と文献リストに使う通常のスタイルを設定します。",
+            .settingsDefaultKeyFormat: "Default citation key format",
+            .settingsDefaultKeyFormatLine: "Set the usual way to insert citation keys in LaTeX, Markdown, and other text editors.",
             .settingsDensityWords: "行 間隔 コンパクト ゆったり リスト サイズ",
             .settingsDetailRefresh: "更新",
             .settingsDiagnostics: "診断情報",
@@ -5007,6 +5017,8 @@ enum PickerWords {
             .settingsCustomStylesLine: "载入独立的 .csl 文件，以便在选取器中使用并将其固定为常用样式。",
             .settingsDefaultFormat: "默认引用和参考文献格式",
             .settingsDefaultFormatLine: "设置文稿中引用和参考文献的常用样式。",
+            .settingsDefaultKeyFormat: "Default citation key format",
+            .settingsDefaultKeyFormatLine: "Set the usual way to insert citation keys in LaTeX, Markdown, and other text editors.",
             .settingsDensityWords: "行 间距 紧凑 舒适 列表 大小 rows spacing compact comfortable list size",
             .settingsDetailRefresh: "刷新",
             .settingsDiagnostics: "诊断",
