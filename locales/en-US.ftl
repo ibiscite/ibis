@@ -2579,6 +2579,7 @@ home-check-everything = Cites the whole bibliography
 home-check-quote-page = Quotation without a page number
 home-check-review = Check the citation for { $key }
 home-check-doi = Invalid DOI for { $key }
+home-check-trial = Trial number { $number } may be missing a digit: this registry’s numbers have { $digits }
 home-check-doi-not-found = Crossref has no record of { $doi }
 home-check-doi-unavailable = Couldn’t check { $doi } with Crossref
 home-check-doi-update = Crossref lists an update for { $doi }: { $update }
