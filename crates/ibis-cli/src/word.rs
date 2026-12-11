@@ -195,6 +195,40 @@ pub(super) fn run(
     }
 }
 
+/// What Ibis set up for Word on this account, for uninstall and repair; none
+/// where Word has no pane.
+#[cfg(any(target_os = "macos", windows))]
+pub(crate) fn setup_state() -> Option<Status> {
+    folder().ok().map(|folder| install::status(&folder))
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+pub(crate) fn setup_state() -> Option<Status> {
+    None
+}
+
+/// Takes the add-in and the certificate's trust out, as `ibis word remove` does.
+#[cfg(any(target_os = "macos", windows))]
+pub(crate) fn take_out() -> Result<(), Failure> {
+    install::remove(&folder()?).map(|_| ())
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+pub(crate) fn take_out() -> Result<(), Failure> {
+    Ok(())
+}
+
+/// Runs setup again, as `ibis word setup` does; the system may ask to trust the certificate.
+#[cfg(any(target_os = "macos", windows))]
+pub(crate) fn set_up_again() -> Result<(), Failure> {
+    install::setup(&folder()?).map(|_| ())
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+pub(crate) fn set_up_again() -> Result<(), Failure> {
+    Ok(())
+}
+
 /// Edits the front Word document: a citation or bibliography at the cursor,
 /// or every field brought up to date. The picker runs `insert --with-app`
 /// with the citation it formatted, and pastes text when nothing was written.
@@ -359,7 +393,7 @@ pub(crate) struct Status {
 
 impl Status {
     #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
-    fn ready(self) -> bool {
+    pub(crate) fn ready(self) -> bool {
         self.certificate && self.trusted && self.add_in && !self.renew && !self.outdated
     }
 

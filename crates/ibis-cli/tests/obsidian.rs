@@ -193,3 +193,71 @@ fn obsidian_setup_installs_updates_and_removes_the_plugin_in_a_vault() {
     );
     assert!(!ok);
 }
+
+/// Runs `ibis --json ARGS` in the test home and returns success and the reply's data.
+fn ibis(home: &TestHome, args: &[&str]) -> (bool, serde_json::Value) {
+    let out = home
+        .command(env!("CARGO_BIN_EXE_ibis"))
+        .arg("--json")
+        .args(args)
+        .output()
+        .unwrap_or_else(|e| panic!("cannot run ibis: {e}"));
+    let answer: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or(serde_json::Value::Null);
+    (out.status.success(), answer["data"].clone())
+}
+
+#[test]
+fn repair_restores_the_plugin_and_uninstall_takes_it_out_after_a_plan() {
+    let home = TestHome::new().unwrap_or_else(|e| panic!("{e}"));
+    let root = home.path().join("obsidian-test");
+    let (notes, profile) = (root.join("Notes"), root.join("profile"));
+    for folder in [&notes, &profile] {
+        std::fs::create_dir_all(folder.join(".obsidian")).unwrap_or_else(|e| panic!("{e}"));
+    }
+    let vault = notes.to_str().unwrap_or_default();
+    let (ok, set) = obsidian(&home, &profile, &["setup", "--vault", vault]);
+    assert!(ok, "{set}");
+    let plugin = notes.join(".obsidian/plugins/ibis");
+    let settings = home.config_dir().join(ibis_engine::settings::PROFILE);
+
+    // A damaged copy is put right; repair leaves a sound one alone.
+    std::fs::write(plugin.join("main.js"), "damaged").unwrap_or_else(|e| panic!("{e}"));
+    let (ok, planned) = ibis(&home, &["repair", "--dry-run"]);
+    assert!(ok, "{planned}");
+    assert_eq!(planned["steps"][0]["kind"], "obsidian");
+    assert_eq!(planned["steps"][0]["outcome"], "planned");
+    let (ok, repaired) = ibis(&home, &["repair", "--yes"]);
+    assert!(ok, "{repaired}");
+    assert_ne!(
+        std::fs::read_to_string(plugin.join("main.js")).unwrap_or_default(),
+        "damaged"
+    );
+    let (_, again) = ibis(&home, &["repair", "--dry-run"]);
+    assert!(
+        again["steps"]
+            .as_array()
+            .is_some_and(|steps| steps.iter().all(|step| step["kind"] != "obsidian")),
+        "{again}"
+    );
+
+    // Without --yes and with no one to ask, nothing changes.
+    let (ok, _) = ibis(&home, &["uninstall"]);
+    assert!(!ok);
+    assert!(plugin.join("main.js").is_file());
+
+    let (ok, removed) = ibis(&home, &["uninstall", "--yes"]);
+    assert!(ok, "{removed}");
+    let step = removed["steps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|step| step["kind"] == "obsidian");
+    assert_eq!(
+        step.map(|step| step["outcome"].clone()),
+        Some(serde_json::json!("done")),
+        "{removed}"
+    );
+    assert!(!plugin.join("main.js").is_file());
+    // Ibis's own settings stay for a reinstall.
+    assert!(settings.is_dir());
+}
