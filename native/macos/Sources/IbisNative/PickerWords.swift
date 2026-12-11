@@ -461,6 +461,8 @@ enum PickerWord {
     case generalShowTipsLabel
     case generalSmallSurprisesDescription
     case generalSmallSurprisesLabel
+    case homeOpen
+    case homeShareReferences
     case importPreflightChoose
     case importPreflightHelp
     case importPreflightTitle
@@ -489,11 +491,18 @@ enum PickerWord {
     case paletteActionsTitle
     case palettePeek
     case paletteWordsChooseSource
+    case pickerAddReference
     case pickerChangeFormat
     case pickerChooseLibraryMenu
+    case pickerCitationDetails
+    case pickerCitedSinceOpening
     case pickerClearSearch
+    case pickerDeliverEntry
     case pickerFindSourceUnnamed
     case pickerKeepMyOrder
+    case pickerKeepOpen
+    case pickerKeyboardHelp
+    case pickerLargerPicker
     case pickerLibraryRegion
     case pickerNativeCopyCitation
     case pickerNativeDensity
@@ -504,6 +513,10 @@ enum PickerWord {
     case pickerNativeOpen
     case pickerNativeOpenSource
     case pickerNativePasteCopyMode
+    case pickerNativePasteReferenceList
+    case pickerNativeRedo
+    case pickerNativeResetPosition
+    case pickerNativeSearchFromScreen
     case pickerNativeSettingsGiveBack
     case pickerNativeSettingsGiveBackDescription
     case pickerNativeSettingsGiveBackLine
@@ -517,10 +530,23 @@ enum PickerWord {
     case pickerNativeTextLarger
     case pickerNativeTextReset
     case pickerNativeTextSmaller
+    case pickerOnlineArchive
+    case pickerOnlineCopy
+    case pickerOnlineDeadLink
+    case pickerOnlineFreeCopy
+    case pickerOnlineLookup
+    case pickerOnlineRetraction
+    case pickerOnlineSave
     case pickerReloadLibrary
+    case pickerReopenLast
+    case pickerRowQuickLookPdf
     case pickerSearchPlaceholder
+    case pickerSortDateAdded
+    case pickerSortRelevance
+    case pickerSortYear
     case pickerUndo
     case pickerUseZotero
+    case pickerWhyFormat
     case settingsAboutAppName
     case settingsAboutCreator
     case settingsAboutLicence
@@ -612,6 +638,7 @@ enum PickerWord {
     case settingsKeysCiting
     case settingsKeysHelp
     case settingsKeysLibrary
+    case settingsKeysMoreFooter
     case settingsKeysNavigation
     case settingsKeysView
     case settingsLearnSearch
@@ -881,6 +908,7 @@ enum PickerWord {
     case shortcutsActionTextSize
     case shortcutsDescription
     case shortcutsUseDefault
+    case verifyCommand
 }
 
 enum PickerWords {
@@ -1405,6 +1433,8 @@ enum PickerWords {
             .generalShowTipsLabel: "اعرض النصائح",
             .generalSmallSurprisesDescription: "اعرض ملاحظة قصيرة حين تبلغ إنجازًا.",
             .generalSmallSurprisesLabel: "مفاجآت صغيرة",
+            .homeOpen: "افتح نافذة Ibis",
+            .homeShareReferences: "شارك هذه المراجع",
             .importPreflightChoose: "اختر ملف الاستيراد",
             .importPreflightHelp: "اعرف أي المدخلات يستطيع Ibis استيرادها من ملف BibTeX أو RIS أو EndNote XML.",
             .importPreflightTitle: "افحص ملف الاستيراد",
@@ -1433,11 +1463,18 @@ enum PickerWords {
             .paletteActionsTitle: "الأوامر",
             .palettePeek: "ألقِ نظرة على المرجع",
             .paletteWordsChooseSource: "مكتبة ملف افتح بدّل غيّر library file bib zotero open switch change",
+            .pickerAddReference: "أضف مرجعًا…",
             .pickerChangeFormat: "غيّر التنسيق…",
             .pickerChooseLibraryMenu: "اختر مكتبة…",
+            .pickerCitationDetails: "تفاصيل الاستشهاد",
+            .pickerCitedSinceOpening: "ما استُشهد به منذ الفتح",
             .pickerClearSearch: "امسح البحث",
+            .pickerDeliverEntry: "سلّم مدخل قائمة المراجع",
             .pickerFindSourceUnnamed: "ابحث…",
             .pickerKeepMyOrder: "حافظ على ترتيبي",
+            .pickerKeepOpen: "أبقِ النافذة مفتوحة",
+            .pickerKeyboardHelp: "اختصارات لوحة المفاتيح",
+            .pickerLargerPicker: "منتقٍ أكبر",
             .pickerLibraryRegion: "المكتبة",
             .pickerNativeCopyCitation: "انسخ الاستشهاد",
             .pickerNativeDensity: "كثافة الصفوف",
@@ -1448,6 +1485,10 @@ enum PickerWords {
             .pickerNativeOpen: "افتح Ibis",
             .pickerNativeOpenSource: "افتح المصدر",
             .pickerNativePasteCopyMode: "ينسخ Ibis الاستشهادات. اضغط ⌘V للصق.",
+            .pickerNativePasteReferenceList: "الصق قائمة المراجع",
+            .pickerNativeRedo: "إعادة",
+            .pickerNativeResetPosition: "أعد ضبط موضع المنتقي",
+            .pickerNativeSearchFromScreen: "ابحث من الشاشة",
             .pickerNativeSettingsGiveBack: "استعد الحافظة بعد اللصق",
             .pickerNativeSettingsGiveBackDescription: "بعد ثانية من اللصق، يعيد Ibis ما كنت قد نسخته، حين يسمح macOS لـ Ibis بقراءة الحافظة دون أن يسأل. لا تُعاد كلمات المرور، ولا ما يعدّه تطبيقٌ نسخًا خاصًا، ولا النص المنسوخ داخل Ibis. قد يحصل تطبيقٌ بطيء في قراءة اللصق على نسختك السابقة بدلًا منه.",
             .pickerNativeSettingsGiveBackLine: "يعيد ما كنت قد نسخته، بعد ثانية من اللصق.",
@@ -1461,10 +1502,23 @@ enum PickerWords {
             .pickerNativeTextLarger: "نص أكبر",
             .pickerNativeTextReset: "حجم النص الافتراضي",
             .pickerNativeTextSmaller: "نص أصغر",
+            .pickerOnlineArchive: "ابحث عن لقطة في Wayback",
+            .pickerOnlineCopy: "انسخ النتيجة من الإنترنت",
+            .pickerOnlineDeadLink: "افحص الرابط",
+            .pickerOnlineFreeCopy: "Find Free Copy",
+            .pickerOnlineLookup: "ابحث على الإنترنت",
+            .pickerOnlineRetraction: "تحقّق من سحب أو تصحيح",
+            .pickerOnlineSave: "اطلب لقطة عامة في Wayback",
             .pickerReloadLibrary: "أعد تحميل المكتبة",
+            .pickerReopenLast: "غيّر آخر استشهاد",
+            .pickerRowQuickLookPdf: "نظرة سريعة على PDF",
             .pickerSearchPlaceholder: "ابحث في المراجع…",
+            .pickerSortDateAdded: "تاريخ الإضافة",
+            .pickerSortRelevance: "الصلة",
+            .pickerSortYear: "السنة",
             .pickerUndo: "تراجع",
             .pickerUseZotero: "استخدم Zotero",
+            .pickerWhyFormat: "لماذا هذا التنسيق؟",
             .settingsAboutAppName: "Ibis",
             .settingsAboutCreator: "أنشأه Diyanko Bhowmik",
             .settingsAboutLicence: "ترخيص Ibis",
@@ -1556,6 +1610,7 @@ enum PickerWords {
             .settingsKeysCiting: "الاستشهاد",
             .settingsKeysHelp: "المساعدة والأوامر",
             .settingsKeysLibrary: "المكتبة",
+            .settingsKeysMoreFooter: "Commands without a key are always in Actions. Give one a key if you use it often.",
             .settingsKeysNavigation: "التنقل",
             .settingsKeysView: "العرض",
             .settingsLearnSearch: "تعلّم مما أستشهد به",
@@ -1825,6 +1880,7 @@ enum PickerWords {
             .shortcutsActionTextSize: "كبّر النص أو صغّره",
             .shortcutsDescription: "انقر الاختصار، ثم اكتب اختصارًا جديدًا. يلغي Esc.",
             .shortcutsUseDefault: "استخدم الافتراضي",
+            .verifyCommand: "تحقّق من الاستشهادات",
         ],
         .enUS: [
             .about: "About Ibis",
@@ -2285,6 +2341,8 @@ enum PickerWords {
             .generalShowTipsLabel: "Show tips",
             .generalSmallSurprisesDescription: "Show a short note when you reach a milestone.",
             .generalSmallSurprisesLabel: "Small surprises",
+            .homeOpen: "Open Ibis Window",
+            .homeShareReferences: "Share these references",
             .importPreflightChoose: "Choose Import File",
             .importPreflightHelp: "See which entries Ibis can import from a BibTeX, RIS or EndNote XML file.",
             .importPreflightTitle: "Check Import File",
@@ -2313,11 +2371,18 @@ enum PickerWords {
             .paletteActionsTitle: "Commands",
             .palettePeek: "Peek at Reference",
             .paletteWordsChooseSource: "library file bib zotero open switch change",
+            .pickerAddReference: "Add Reference…",
             .pickerChangeFormat: "Change Format…",
             .pickerChooseLibraryMenu: "Choose Library…",
+            .pickerCitationDetails: "Citation Details",
+            .pickerCitedSinceOpening: "Cited Since Opening",
             .pickerClearSearch: "Clear Search",
+            .pickerDeliverEntry: "Deliver Bibliography Entry",
             .pickerFindSourceUnnamed: "Find…",
             .pickerKeepMyOrder: "Keep My Order",
+            .pickerKeepOpen: "Keep Window Open",
+            .pickerKeyboardHelp: "Keyboard Shortcuts",
+            .pickerLargerPicker: "Larger Picker",
             .pickerLibraryRegion: "Library",
             .pickerNativeCopyCitation: "Copy Citation",
             .pickerNativeDensity: "Row density",
@@ -2328,6 +2393,10 @@ enum PickerWords {
             .pickerNativeOpen: "Open Ibis",
             .pickerNativeOpenSource: "Open Source",
             .pickerNativePasteCopyMode: "Ibis copies citations. Press ⌘V to paste.",
+            .pickerNativePasteReferenceList: "Paste Reference List",
+            .pickerNativeRedo: "Redo",
+            .pickerNativeResetPosition: "Reset Picker Position",
+            .pickerNativeSearchFromScreen: "Search from Screen",
             .pickerNativeSettingsGiveBack: "Restore the clipboard after pasting",
             .pickerNativeSettingsGiveBackDescription: "A second after a paste, Ibis puts back what you had copied, when macOS lets Ibis read the clipboard without asking. Passwords, copies an app marks as private and text copied in Ibis are not put back. An app that is slow to read a paste could get your earlier copy instead.",
             .pickerNativeSettingsGiveBackLine: "Puts back what you had copied, a second after a paste.",
@@ -2341,10 +2410,23 @@ enum PickerWords {
             .pickerNativeTextLarger: "Larger Text",
             .pickerNativeTextReset: "Default Text Size",
             .pickerNativeTextSmaller: "Smaller Text",
+            .pickerOnlineArchive: "Find Wayback Snapshot",
+            .pickerOnlineCopy: "Copy Online Result",
+            .pickerOnlineDeadLink: "Check Link",
+            .pickerOnlineFreeCopy: "Find Free Copy",
+            .pickerOnlineLookup: "Look up online",
+            .pickerOnlineRetraction: "Check for Retraction or Correction",
+            .pickerOnlineSave: "Request a Public Wayback Snapshot",
             .pickerReloadLibrary: "Reload Library",
+            .pickerReopenLast: "Change Last Citation",
+            .pickerRowQuickLookPdf: "Quick Look PDF",
             .pickerSearchPlaceholder: "Search references…",
+            .pickerSortDateAdded: "Date Added",
+            .pickerSortRelevance: "Relevance",
+            .pickerSortYear: "Year",
             .pickerUndo: "Undo",
             .pickerUseZotero: "Use Zotero",
+            .pickerWhyFormat: "Why this format?",
             .settingsAboutAppName: "Ibis",
             .settingsAboutCreator: "Created by Diyanko Bhowmik",
             .settingsAboutLicence: "Ibis licence",
@@ -2436,6 +2518,7 @@ enum PickerWords {
             .settingsKeysCiting: "Citing",
             .settingsKeysHelp: "Help and commands",
             .settingsKeysLibrary: "Library",
+            .settingsKeysMoreFooter: "Commands without a key are always in Actions. Give one a key if you use it often.",
             .settingsKeysNavigation: "Navigation",
             .settingsKeysView: "View",
             .settingsLearnSearch: "Learn from what I cite",
@@ -2705,6 +2788,7 @@ enum PickerWords {
             .shortcutsActionTextSize: "Make text larger or smaller",
             .shortcutsDescription: "Click the shortcut, then type a new one. Esc cancels.",
             .shortcutsUseDefault: "Use Default",
+            .verifyCommand: "Check Citations",
         ],
         .es: [
             .about: "Acerca de Ibis",
@@ -3165,6 +3249,8 @@ enum PickerWords {
             .generalShowTipsLabel: "Mostrar consejos",
             .generalSmallSurprisesDescription: "Muestra una nota breve cuando alcances un hito.",
             .generalSmallSurprisesLabel: "Pequeñas sorpresas",
+            .homeOpen: "Abrir la ventana de Ibis",
+            .homeShareReferences: "Compartir estas referencias",
             .importPreflightChoose: "Elegir archivo para importar",
             .importPreflightHelp: "Comprueba qué entradas puede importar Ibis de un archivo BibTeX, RIS o EndNote XML.",
             .importPreflightTitle: "Comprobar el archivo que se va a importar",
@@ -3193,11 +3279,18 @@ enum PickerWords {
             .paletteActionsTitle: "Comandos",
             .palettePeek: "Mostrar la vista rápida de la referencia",
             .paletteWordsChooseSource: "biblioteca archivo bib Zotero abrir cambiar elegir",
+            .pickerAddReference: "Añadir referencia…",
             .pickerChangeFormat: "Cambiar formato…",
             .pickerChooseLibraryMenu: "Elegir biblioteca…",
+            .pickerCitationDetails: "Detalles de la cita",
+            .pickerCitedSinceOpening: "Referencias citadas desde que se abrió Ibis",
             .pickerClearSearch: "Borrar búsqueda",
+            .pickerDeliverEntry: "Pegar o copiar entrada bibliográfica",
             .pickerFindSourceUnnamed: "Localizar…",
             .pickerKeepMyOrder: "Respetar mi orden",
+            .pickerKeepOpen: "Mantener la ventana abierta",
+            .pickerKeyboardHelp: "Atajos de teclado",
+            .pickerLargerPicker: "Selector más grande",
             .pickerLibraryRegion: "Biblioteca",
             .pickerNativeCopyCitation: "Copiar cita",
             .pickerNativeDensity: "Densidad de las filas",
@@ -3208,6 +3301,10 @@ enum PickerWords {
             .pickerNativeOpen: "Abrir Ibis",
             .pickerNativeOpenSource: "Abrir la fuente",
             .pickerNativePasteCopyMode: "Ibis copia las citas. Pulsa ⌘V para pegarlas.",
+            .pickerNativePasteReferenceList: "Pegar lista de referencias",
+            .pickerNativeRedo: "Rehacer",
+            .pickerNativeResetPosition: "Restablecer posición del selector",
+            .pickerNativeSearchFromScreen: "Buscar texto de la pantalla",
             .pickerNativeSettingsGiveBack: "Restaurar el portapapeles después de pegar",
             .pickerNativeSettingsGiveBackDescription: "Un segundo después de pegar, Ibis restaura lo que habías copiado si macOS le permite leer el portapapeles sin preguntar. Se excluyen las contraseñas, el contenido que otras apps marcan como privado y el texto copiado en Ibis. Si una app tarda en leer el portapapeles, podría recibir el contenido anterior.",
             .pickerNativeSettingsGiveBackLine: "Recupera el contenido anterior del portapapeles un segundo después de pegar.",
@@ -3221,10 +3318,23 @@ enum PickerWords {
             .pickerNativeTextLarger: "Texto más grande",
             .pickerNativeTextReset: "Tamaño de texto por omisión",
             .pickerNativeTextSmaller: "Texto más pequeño",
+            .pickerOnlineArchive: "Buscar una copia en Wayback Machine",
+            .pickerOnlineCopy: "Copiar resultado en línea",
+            .pickerOnlineDeadLink: "Ver enlace",
+            .pickerOnlineFreeCopy: "Find Free Copy",
+            .pickerOnlineLookup: "Buscar en línea",
+            .pickerOnlineRetraction: "Comprobar si ha habido una retractación o corrección",
+            .pickerOnlineSave: "Solicitar una copia pública en Wayback Machine",
             .pickerReloadLibrary: "Volver a cargar la biblioteca",
+            .pickerReopenLast: "Cambiar la última cita",
+            .pickerRowQuickLookPdf: "Ver PDF en Vista rápida",
             .pickerSearchPlaceholder: "Buscar referencias…",
+            .pickerSortDateAdded: "Fecha de incorporación",
+            .pickerSortRelevance: "Relevancia",
+            .pickerSortYear: "Año",
             .pickerUndo: "Deshacer",
             .pickerUseZotero: "Usar Zotero",
+            .pickerWhyFormat: "¿Por qué este formato?",
             .settingsAboutAppName: "Ibis",
             .settingsAboutCreator: "Creado por Diyanko Bhowmik",
             .settingsAboutLicence: "Licencia de Ibis",
@@ -3316,6 +3426,7 @@ enum PickerWords {
             .settingsKeysCiting: "Citar",
             .settingsKeysHelp: "Ayuda y comandos",
             .settingsKeysLibrary: "Biblioteca",
+            .settingsKeysMoreFooter: "Commands without a key are always in Actions. Give one a key if you use it often.",
             .settingsKeysNavigation: "Navegación",
             .settingsKeysView: "Vista",
             .settingsLearnSearch: "Aprender de mis citas",
@@ -3585,6 +3696,7 @@ enum PickerWords {
             .shortcutsActionTextSize: "Agrandar o reducir el texto",
             .shortcutsDescription: "Haz clic en el atajo y pulsa la nueva combinación. Pulsa Esc para cancelar.",
             .shortcutsUseDefault: "Usar valor por omisión",
+            .verifyCommand: "Comprobar citas",
         ],
         .ja: [
             .about: "Ibisについて",
@@ -4045,6 +4157,8 @@ enum PickerWords {
             .generalShowTipsLabel: "ヒントを表示",
             .generalSmallSurprisesDescription: "引用数などの節目に短いお知らせを表示します。",
             .generalSmallSurprisesLabel: "小さなサプライズ",
+            .homeOpen: "Ibisのウインドウを開く",
+            .homeShareReferences: "これらの参考文献を共有",
             .importPreflightChoose: "読み込むファイルを選択",
             .importPreflightHelp: "BibTeX、RIS、EndNote XMLのファイルから読み込める項目を確認します。",
             .importPreflightTitle: "読み込みファイルを確認",
@@ -4073,11 +4187,18 @@ enum PickerWords {
             .paletteActionsTitle: "コマンド",
             .palettePeek: "参考文献をプレビュー",
             .paletteWordsChooseSource: "ライブラリ ファイル bib Zotero 開く 切り替え 変更",
+            .pickerAddReference: "参考文献を追加…",
             .pickerChangeFormat: "形式を変更…",
             .pickerChooseLibraryMenu: "ライブラリを選択…",
+            .pickerCitationDetails: "引用の詳細",
+            .pickerCitedSinceOpening: "起動後の引用",
             .pickerClearSearch: "検索内容を消去",
+            .pickerDeliverEntry: "文献リストの項目を出力",
             .pickerFindSourceUnnamed: "場所を探す…",
             .pickerKeepMyOrder: "指定した順序を保持",
+            .pickerKeepOpen: "ウインドウを開いたままにする",
+            .pickerKeyboardHelp: "キーボードショートカット",
+            .pickerLargerPicker: "ピッカーを大きくする",
             .pickerLibraryRegion: "ライブラリ",
             .pickerNativeCopyCitation: "引用をコピー",
             .pickerNativeDensity: "行の間隔",
@@ -4088,6 +4209,10 @@ enum PickerWords {
             .pickerNativeOpen: "Ibisを開く",
             .pickerNativeOpenSource: "出典を開く",
             .pickerNativePasteCopyMode: "Ibisが引用をコピーします。⌘Vでペーストしてください。",
+            .pickerNativePasteReferenceList: "文献リストをペースト",
+            .pickerNativeRedo: "やり直す",
+            .pickerNativeResetPosition: "ピッカーの位置をリセット",
+            .pickerNativeSearchFromScreen: "画面から検索",
             .pickerNativeSettingsGiveBack: "ペースト後にクリップボードを復元",
             .pickerNativeSettingsGiveBackDescription: "macOSで確認を求めずにクリップボードを読み込める場合、Ibisはペーストの1秒後に元の内容を戻します。パスワード、アプリが非公開にした内容、Ibis内でコピーしたテキストは復元しません。読み込みに時間がかかるアプリでは、以前コピーした内容がペーストされることがあります。",
             .pickerNativeSettingsGiveBackLine: "ペーストの1秒後にクリップボードの内容を戻します。",
@@ -4101,10 +4226,23 @@ enum PickerWords {
             .pickerNativeTextLarger: "文字を大きくする",
             .pickerNativeTextReset: "デフォルトの文字サイズ",
             .pickerNativeTextSmaller: "文字を小さくする",
+            .pickerOnlineArchive: "Wayback Machineのスナップショットを探す",
+            .pickerOnlineCopy: "オンライン照会の結果をコピー",
+            .pickerOnlineDeadLink: "リンクを確認",
+            .pickerOnlineFreeCopy: "Find Free Copy",
+            .pickerOnlineLookup: "オンラインで照会",
+            .pickerOnlineRetraction: "撤回や訂正を確認",
+            .pickerOnlineSave: "Wayback Machineに公開スナップショットを作成するよう依頼",
             .pickerReloadLibrary: "ライブラリを再読み込み",
+            .pickerReopenLast: "最後の引用を変更",
+            .pickerRowQuickLookPdf: "PDFをクイックルック",
             .pickerSearchPlaceholder: "参考文献を検索…",
+            .pickerSortDateAdded: "追加日",
+            .pickerSortRelevance: "関連度",
+            .pickerSortYear: "年",
             .pickerUndo: "取り消す",
             .pickerUseZotero: "Zoteroを使用",
+            .pickerWhyFormat: "この形式が選ばれた理由",
             .settingsAboutAppName: "Ibis",
             .settingsAboutCreator: "開発者：Diyanko Bhowmik",
             .settingsAboutLicence: "Ibisライセンス",
@@ -4196,6 +4334,7 @@ enum PickerWords {
             .settingsKeysCiting: "引用",
             .settingsKeysHelp: "ヘルプとコマンド",
             .settingsKeysLibrary: "ライブラリ",
+            .settingsKeysMoreFooter: "Commands without a key are always in Actions. Give one a key if you use it often.",
             .settingsKeysNavigation: "ナビゲーション",
             .settingsKeysView: "表示",
             .settingsLearnSearch: "引用履歴を検索に反映",
@@ -4465,6 +4604,7 @@ enum PickerWords {
             .shortcutsActionTextSize: "テキストを大きくまたは小さくする",
             .shortcutsDescription: "ショートカットをクリックして、新しいキーを入力します。Escキーでキャンセルできます。",
             .shortcutsUseDefault: "デフォルトを使用",
+            .verifyCommand: "引用を確認",
         ],
         .zhHans: [
             .about: "关于 Ibis",
@@ -4925,6 +5065,8 @@ enum PickerWords {
             .generalShowTipsLabel: "显示提示",
             .generalSmallSurprisesDescription: "达到里程碑时显示一条简短提示。",
             .generalSmallSurprisesLabel: "小惊喜",
+            .homeOpen: "打开 Ibis 窗口",
+            .homeShareReferences: "共享这些参考文献",
             .importPreflightChoose: "选择导入文件",
             .importPreflightHelp: "查看 Ibis 可以从 BibTeX、RIS 或 EndNote XML 文件中导入哪些条目。",
             .importPreflightTitle: "检查导入文件",
@@ -4953,11 +5095,18 @@ enum PickerWords {
             .paletteActionsTitle: "命令",
             .palettePeek: "速览参考文献",
             .paletteWordsChooseSource: "文献库 文件 切换 更改 打开 library file bib zotero open switch change",
+            .pickerAddReference: "添加参考文献…",
             .pickerChangeFormat: "更改格式…",
             .pickerChooseLibraryMenu: "选择文献库…",
+            .pickerCitationDetails: "引用详细信息",
+            .pickerCitedSinceOpening: "打开后引用的文献",
             .pickerClearSearch: "清除搜索",
+            .pickerDeliverEntry: "粘贴或拷贝参考文献条目",
             .pickerFindSourceUnnamed: "查找…",
             .pickerKeepMyOrder: "保持我的顺序",
+            .pickerKeepOpen: "保持窗口打开",
+            .pickerKeyboardHelp: "键盘快捷键",
+            .pickerLargerPicker: "更大的选取器",
             .pickerLibraryRegion: "文献库",
             .pickerNativeCopyCitation: "拷贝引用",
             .pickerNativeDensity: "行密度",
@@ -4968,6 +5117,10 @@ enum PickerWords {
             .pickerNativeOpen: "打开 Ibis",
             .pickerNativeOpenSource: "打开来源",
             .pickerNativePasteCopyMode: "Ibis 会拷贝引用。按 ⌘V 粘贴。",
+            .pickerNativePasteReferenceList: "粘贴参考文献列表",
+            .pickerNativeRedo: "重做",
+            .pickerNativeResetPosition: "重置选取器位置",
+            .pickerNativeSearchFromScreen: "从屏幕搜索",
             .pickerNativeSettingsGiveBack: "粘贴后恢复剪贴板",
             .pickerNativeSettingsGiveBackDescription: "粘贴一秒后，如果 macOS 允许 Ibis 无需询问即可读取剪贴板，Ibis 会恢复你之前拷贝的内容。密码、应用标记为私密的拷贝以及在 Ibis 中拷贝的文本不会被恢复。读取粘贴内容较慢的应用可能会得到你之前拷贝的内容。",
             .pickerNativeSettingsGiveBackLine: "粘贴一秒后恢复你之前拷贝的内容。",
@@ -4981,10 +5134,23 @@ enum PickerWords {
             .pickerNativeTextLarger: "放大文字",
             .pickerNativeTextReset: "默认文字大小",
             .pickerNativeTextSmaller: "缩小文字",
+            .pickerOnlineArchive: "查找 Wayback 快照",
+            .pickerOnlineCopy: "拷贝在线结果",
+            .pickerOnlineDeadLink: "检查链接",
+            .pickerOnlineFreeCopy: "Find Free Copy",
+            .pickerOnlineLookup: "在线查询",
+            .pickerOnlineRetraction: "检查撤稿或更正",
+            .pickerOnlineSave: "请求公开的 Wayback 快照",
             .pickerReloadLibrary: "重新载入文献库",
+            .pickerReopenLast: "更改上一条引用",
+            .pickerRowQuickLookPdf: "快速查看 PDF",
             .pickerSearchPlaceholder: "搜索参考文献…",
+            .pickerSortDateAdded: "添加日期",
+            .pickerSortRelevance: "相关性",
+            .pickerSortYear: "年份",
             .pickerUndo: "撤销",
             .pickerUseZotero: "使用 Zotero",
+            .pickerWhyFormat: "为什么是这种格式？",
             .settingsAboutAppName: "Ibis",
             .settingsAboutCreator: "由 Diyanko Bhowmik 创建",
             .settingsAboutLicence: "Ibis 许可证",
@@ -5076,6 +5242,7 @@ enum PickerWords {
             .settingsKeysCiting: "引用",
             .settingsKeysHelp: "帮助与命令",
             .settingsKeysLibrary: "文献库",
+            .settingsKeysMoreFooter: "Commands without a key are always in Actions. Give one a key if you use it often.",
             .settingsKeysNavigation: "导航",
             .settingsKeysView: "显示",
             .settingsLearnSearch: "从我的引用中学习",
@@ -5345,6 +5512,7 @@ enum PickerWords {
             .shortcutsActionTextSize: "放大或缩小文字",
             .shortcutsDescription: "点按快捷键，然后输入新的快捷键。按 Esc 取消。",
             .shortcutsUseDefault: "使用默认",
+            .verifyCommand: "检查引用",
         ],
     ]
 }

@@ -2270,7 +2270,8 @@ fn palette_opens_from_the_key_and_the_optional_prefix() {
             .screen
             .keys
             .iter()
-            .any(|row| row.keys.iter().any(|key| key.key == "/"))
+            .any(|row| row.keys.iter().any(|key| key.key == "/" || key.key == "?")),
+        "the help names the key that lists every key"
     );
     let closed = act(&mut picker, &engine, json!({"intent":"close-palette"}));
     assert_eq!(closed.query, result.query);

@@ -435,7 +435,7 @@ pub fn change_settings(
             LibrarySetting::Zotero(choice)
         }
         SettingsChangeRequest::SetKey { command, binding } => {
-            if !crate::keys::rebindable(command) {
+            if !crate::keys::rebindable(command, crate::SYSTEM) {
                 return Err(ErrorCode::BadInput.into());
             }
             let (saved, refusal) = owner
@@ -1010,7 +1010,7 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
                 .iter()
                 .map(crate::keys::Binding::chord)
                 .collect(),
-            custom: crate::keys::rebindable(command) && custom.contains_key(&command),
+            custom: crate::keys::rebindable(command, crate::SYSTEM) && custom.contains_key(&command),
         })
         .collect();
     let app_formats: Vec<_> = settings

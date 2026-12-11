@@ -245,6 +245,8 @@ pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static s
         Actions if mac => &["Command+k"],
         Actions => &["Control+k"],
         KeyboardHelp if mac => &["Command+/"],
+        // GNOME's own shortcut for an app's Keyboard Shortcuts window.
+        KeyboardHelp if linux => &["Control+?"],
         KeyboardHelp => &["Control+/"],
         WhyFormat | RespondToNotice | DismissNotice | AllowPaste | AllowFileAccess | LocateLibrary | KeepOrder
         | StartOver | Library | Practice | OpenReference | OpenAtPage | RevealInZotero | LookupOnline
@@ -337,9 +339,32 @@ pub const fn label_id(command: PickerActionId) -> &'static str {
     }
 }
 
-/// Whether Settings offers a shortcut editor for the command.
-pub const fn rebindable(command: PickerActionId) -> bool {
-    SettingsRowId::key(command).is_some()
+/// Whether the picker on `system` offers the command and can run it from a
+/// key, so a key given to it does something there.
+pub const fn available(command: PickerActionId, system: System) -> bool {
+    use PickerActionId::*;
+    let mac = matches!(system, System::Macos);
+    let windows = matches!(system, System::Windows);
+    let linux = matches!(system, System::Linux);
+    match command {
+        OpenIbisWindow | ShareReferences | VerifyCitations | CitationDetails | AddReference | QuickLookPdf
+        | SortRelevance | SortYear | SortDateAdded | CitedSinceOpening | ResetPosition | LargerPicker
+        | ReferenceList => mac,
+        KeepOpen | RespondToNotice | DismissNotice => mac || windows,
+        KeyboardHelp => mac || linux,
+        WordBibliography | WordRefresh | WordRestyle => windows,
+        // The highlighted row's own commands and a notice's buttons act on
+        // what is in front of the person, so they keep their buttons only.
+        Library | AllowPaste | AllowFileAccess | EnableOnlineLookup | AddLookupBibtex | AddLookupZotero
+        | UndoLookup | OpenReference | OpenAtPage | RevealInZotero => false,
+        _ => true,
+    }
+}
+
+/// Whether Settings offers a shortcut editor for the command on `system`.
+/// Return, Tab, Shift+Tab and the row menu key keep their keys everywhere.
+pub const fn rebindable(command: PickerActionId, system: System) -> bool {
+    SettingsRowId::key(command).is_some() && available(command, system)
 }
 
 /// Why the engine refuses a custom key.
@@ -375,6 +400,20 @@ fn reserved(binding: &Binding, system: System) -> bool {
             "Alt+Backspace",
             "Command+Left",
             "Command+Right",
+            "Command+`",
+            "Shift+Command+q",
+            "Control+Command+q",
+            "Control+Command+f",
+            "Control+Command+Space",
+            "Alt+Command+d",
+            "Alt+Command+Escape",
+            "Shift+Command+3",
+            "Shift+Command+4",
+            "Shift+Command+5",
+            "Control+Up",
+            "Control+Down",
+            "Control+Left",
+            "Control+Right",
         ]
         .contains(&text.as_str()),
         _ => {
@@ -394,8 +433,12 @@ fn reserved(binding: &Binding, system: System) -> bool {
                     "Control+Left",
                     "Control+Right",
                     "Control+Escape",
+                    "Alt+Escape",
+                    "Control+Shift+Escape",
                 ]
                 .contains(&text.as_str())
+                // GNOME's run dialog, overview and window keys.
+                || (system == System::Linux && ["Alt+F1", "Alt+F2", "Alt+F7", "Alt+F8", "Alt+F10", "Alt+`"].contains(&text.as_str()))
         }
     }
 }
@@ -416,7 +459,7 @@ pub fn effective(
         let defaults = defaults(command, system);
         let primary = custom
             .get(&command)
-            .filter(|_| rebindable(command))
+            .filter(|_| rebindable(command, system))
             .and_then(|key| Binding::parse(key))
             .or_else(|| defaults.first().and_then(|key| Binding::parse(key)));
         let aliases = defaults.iter().skip(1).filter_map(|key| Binding::parse(key));
@@ -452,8 +495,8 @@ pub fn check(
     Ok(binding.to_string())
 }
 
-/// Picker commands with default or configurable shortcuts.
-pub const COMMANDS: [PickerActionId; 32] = {
+/// Picker commands with default keys or a key a person may give them.
+pub const COMMANDS: [PickerActionId; 54] = {
     use PickerActionId::*;
     [
         FocusFooter,
@@ -462,32 +505,54 @@ pub const COMMANDS: [PickerActionId; 32] = {
         CitationDetails,
         AddReference,
         Peek,
+        QuickLookPdf,
         Format,
+        WhyFormat,
         KeepOrder,
         Undo,
         Redo,
         StartOver,
         ReopenLast,
+        DeliverBibliography,
+        ReferenceList,
         RowMenu,
         ClearSearch,
         SearchFromScreen,
         RespondToNotice,
         DismissNotice,
-        Library,
         OpenSource,
         OpenIbisWindow,
+        ShareReferences,
+        VerifyCitations,
         LocateLibrary,
         ChooseLibrary,
         Reload,
+        SortRelevance,
+        SortYear,
+        SortDateAdded,
+        CitedSinceOpening,
         LargerText,
         SmallerText,
         ResetTextSize,
+        LargerPicker,
+        KeepOpen,
+        ResetPosition,
         Settings,
         Actions,
         KeyboardHelp,
         Copy,
         Deliver,
         Practice,
+        LookupOnline,
+        RetractionCheck,
+        FindFreeCopy,
+        DeadLinkCheck,
+        ArchiveLink,
+        SaveArchiveLink,
+        CopyOnlineResult,
+        WordBibliography,
+        WordRefresh,
+        WordRestyle,
     ]
 };
 
@@ -727,5 +792,71 @@ mod tests {
             [Binding::parse("Return").unwrap()]
         );
         assert!(keys[&Target::Command(PickerActionId::StartOver)].is_empty());
+    }
+
+    #[test]
+    fn a_command_without_a_default_takes_a_key_where_its_system_runs_it() {
+        use PickerActionId::*;
+        for system in SYSTEMS {
+            assert!(defaults(WhyFormat, system).is_empty());
+            let custom = BTreeMap::from([(WhyFormat, "Control+Shift+w".to_owned())]);
+            assert_eq!(
+                check(
+                    Target::Command(WhyFormat),
+                    "Control+Shift+w",
+                    system,
+                    None,
+                    &BTreeMap::new()
+                ),
+                Ok("Control+Shift+w".into()),
+                "{system:?}"
+            );
+            assert_eq!(
+                picker_keys(system, None, &custom)[&WhyFormat],
+                [Binding::parse("Control+Shift+w").unwrap()],
+                "{system:?}"
+            );
+            // A key given to one command is taken for every other.
+            assert_eq!(
+                check(Target::Command(Practice), "Control+Shift+w", system, None, &custom),
+                Err(Refusal::Taken(Target::Command(WhyFormat)))
+            );
+            // Return, Tab and the row's own commands keep their keys or buttons.
+            for fixed in [Deliver, Toggle, FocusFooter, RowMenu, OpenReference, AllowPaste] {
+                assert!(!rebindable(fixed, system), "{system:?} {fixed:?}");
+            }
+        }
+        // A key is offered only where the picker can run the command.
+        assert!(rebindable(SortYear, System::Macos) && !rebindable(SortYear, System::Linux));
+        assert!(rebindable(WordRefresh, System::Windows) && !rebindable(WordRefresh, System::Macos));
+        let sorted = BTreeMap::from([(SortYear, "Control+Shift+w".to_owned())]);
+        assert!(picker_keys(System::Linux, None, &sorted)[&SortYear].is_empty());
+    }
+
+    #[test]
+    fn each_system_keeps_the_keys_its_desktop_owns() {
+        let none = BTreeMap::new();
+        let peek = Target::Command(PickerActionId::Peek);
+        for (system, keys) in [
+            (
+                System::Macos,
+                &["Shift+Command+4", "Command+`", "Control+Left", "Control+Command+q"][..],
+            ),
+            (System::Windows, &["Control+Shift+Escape", "Alt+Escape", "Alt+Tab"][..]),
+            (
+                System::Linux,
+                &["Alt+F2", "Alt+F1", "Alt+`", "Control+Shift+Escape"][..],
+            ),
+        ] {
+            for key in keys {
+                assert_eq!(
+                    check(peek, key, system, None, &none),
+                    Err(Refusal::System),
+                    "{system:?} {key}"
+                );
+            }
+        }
+        // GNOME's run dialog key is free on Windows.
+        assert_eq!(check(peek, "Alt+F2", System::Windows, None, &none), Ok("Alt+F2".into()));
     }
 }

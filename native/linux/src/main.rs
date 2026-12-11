@@ -3086,28 +3086,31 @@ impl Picker {
                 .map(|action| action.label.clone()),
         );
         self.show_screen_tool();
+        // Escape's steps stay with Escape, and the keys in `keys::ACTIONS` are the app's.
+        // Every other command a person may give a key runs from that key here.
+        let escape = Binding::parse("Escape");
         self.action_keys.replace(
-            // Escape's steps stay with Escape, and the keys in `keys::ACTIONS` are the app's.
-            [
-                PickerActionId::Page,
-                PickerActionId::Toggle,
-                PickerActionId::Undo,
-                PickerActionId::Redo,
-                PickerActionId::KeepOrder,
-                PickerActionId::StartOver,
-                PickerActionId::ReopenLast,
-                PickerActionId::Format,
-                PickerActionId::Reload,
-                PickerActionId::LocateLibrary,
-                PickerActionId::SearchFromScreen,
-            ]
-            .into_iter()
-            .filter_map(|id| {
-                action(&state.screen, id)
-                    .filter(|action| action.enabled)
-                    .map(|action| (id, action.keys.iter().map(Binding::from).collect()))
-            })
-            .collect(),
+            state
+                .screen
+                .actions
+                .iter()
+                .filter(|action| action.enabled)
+                .filter(|action| {
+                    action.id == PickerActionId::Toggle
+                        || (ibis_engine::keys::rebindable(action.id, ibis_core::destination::System::Linux)
+                            && action.id != PickerActionId::Copy
+                            && !keys::ACTIONS.iter().any(|(id, _)| *id == action.id))
+                })
+                .map(|action| {
+                    let keys = action
+                        .keys
+                        .iter()
+                        .map(Binding::from)
+                        .filter(|key| Some(key) != escape.as_ref())
+                        .collect();
+                    (action.id, keys)
+                })
+                .collect(),
         );
         self.submit_keys.replace(
             action(&state.screen, PickerActionId::Deliver)
@@ -3756,6 +3759,8 @@ impl Picker {
             }
             Peek => self.toggle_peek(),
             Format => self.format.button.popup(),
+            WhyFormat => self.perform_palette_effect(PickerPaletteEffect { action: WhyFormat, uri: None }),
+            Practice => self.enqueue(Input::StartPractice),
             ClearSearch => self.search.set_text(""),
             ChooseLibrary => self.open_chooser(false),
             LocateLibrary => self.open_chooser(true),
