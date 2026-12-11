@@ -225,7 +225,7 @@ impl Selector {
                     search,
                     move || {
                         if search.is_mapped() {
-                            search.grab_focus();
+                            search.grab_focus_without_selecting();
                         }
                     }
                 ));

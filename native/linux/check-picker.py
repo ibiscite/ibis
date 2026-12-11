@@ -228,6 +228,9 @@ def single_result(frame, citation, _reopen):
     _, row = next(result_rows(frame, ("Synthetic signals",)))
     assert row.childCount == 0, "the list item repeats its name in child labels"
     wait(lambda: named(frame, expected), "the engine citation preview was not visible")
+    # The first results arrive after typing; they must not select the query, or the next key replaces it.
+    search = named(frame, say("picker-search-label"))
+    assert search.queryText().getNSelections() == 0, "the first results selected what was typed"
 
     key("ctrl+a")
     type_text("zz-no-such-reference")

@@ -2028,7 +2028,7 @@ impl Picker {
         }
         if self.palette.borrow().is_some() {
             self.enqueue(Input::Edit(PickerIntent::ClosePalette));
-            self.search.grab_focus();
+            self.search.grab_focus_without_selecting();
             return true;
         }
         if !self.search.has_focus()
@@ -2667,7 +2667,7 @@ impl Picker {
                             picker.search_changed();
                         }
                         if copied && same_presentation {
-                            picker.search.grab_focus();
+                            picker.search.grab_focus_without_selecting();
                         }
                     }
                     if let Ok((stream, Ok(receipt))) = ack {
@@ -2810,7 +2810,7 @@ impl Picker {
                         {
                             picker.choose_library.grab_focus();
                         } else if choosing_library || summoning {
-                            picker.search.grab_focus();
+                            picker.search.grab_focus_without_selecting();
                         }
                     }
                     // A warm engine decides what an opening resumes, an old search or none.
@@ -3162,6 +3162,12 @@ impl Picker {
                 if let Some(action) = other {
                     button.set_label(&action.label);
                     button.set_sensitive(action.enabled);
+                }
+                // A status page has one suggested pill: the engine's primary way out, such as Look Up Online.
+                if other.is_some_and(|action| Some(action.id) == primary) {
+                    button.add_css_class("suggested-action");
+                } else {
+                    button.remove_css_class("suggested-action");
                 }
             }
         }
@@ -3705,7 +3711,7 @@ impl Picker {
                 self,
                 move |_| {
                     picker.menu.popdown();
-                    picker.search.grab_focus();
+                    picker.search.grab_focus_without_selecting();
                     picker.run_command(command);
                 }
             ));
@@ -3805,7 +3811,7 @@ impl Picker {
         if let Some(command) = notice.command {
             self.run_command(command);
         }
-        self.search.grab_focus();
+        self.search.grab_focus_without_selecting();
     }
 
     fn dismiss_notice(self: &Rc<Self>) {
@@ -3825,7 +3831,7 @@ impl Picker {
                 feedback: NoticeFeedback::Dismissed,
             }));
         }
-        self.search.grab_focus();
+        self.search.grab_focus_without_selecting();
     }
 
     fn review_assistant_output(
@@ -4318,7 +4324,7 @@ impl Picker {
             popup.unparent();
         }
         if !self.closed.get() && self.search.is_mapped() {
-            self.search.grab_focus();
+            self.search.grab_focus_without_selecting();
         }
         true
     }
@@ -4340,7 +4346,7 @@ impl Picker {
                 if picker.details_popup.borrow().as_ref() == Some(popup) {
                     picker.details_popup.take();
                     if picker.search.is_mapped() {
-                        picker.search.grab_focus();
+                        picker.search.grab_focus_without_selecting();
                     }
                 }
                 if popup.parent().is_some() {
