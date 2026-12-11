@@ -625,7 +625,7 @@ fn library_reading_reopens_its_own_selection_on_the_warm_engine() {
     let outside_item = json!({"item":{"by":"key","value":"outside"}});
     let refused = rpc(&mut outside, Method::Outline, &outside_item);
     assert_eq!(
-        refused["error"]["data"]["reason"], "attachment-outside-library",
+        refused["result"]["attachments"][0]["text"], "outside-library",
         "{refused}"
     );
     choose(&file, true);

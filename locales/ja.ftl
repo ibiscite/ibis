@@ -2684,6 +2684,7 @@ library-window-file-not-pdf = PDFファイルではありません
 library-window-pdf-damaged = PDFが破損しています
 library-window-pdf-no-text = このPDFに検索できるテキストがありません。スキャン画像の場合はOCRが必要です。
 library-window-pdf-timed-out = PDFのテキストの読み込みがタイムアウトしました。
+library-window-pdf-outside-library = PDFはライブラリのフォルダの外にあります
 library-window-passage-changed = PDFまたは該当箇所が変更されました。検索し直してください。
 library-window-reference-changed = この参考文献が変更されました。ピッカーで探して、もう一度開いてください。
 library-window-no-physical-page = PDF内でこの一節の位置を特定できませんでした。

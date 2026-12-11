@@ -460,6 +460,10 @@ fn outline(data: &Map<String, Value>) -> Vec<String> {
             Some("damaged") => "no text: the PDF is damaged".to_owned(),
             Some("no-text") => ibis_engine::catalogue::text("reason-no-pdf-text", None, &[]).unwrap_or_default(),
             Some("timed-out") => "no text: reading the PDF took too long".to_owned(),
+            Some("outside-library") => {
+                "no text: the file is outside the library's folders; the person can allow it in Ibis Settings › Libraries"
+                    .to_owned()
+            }
             _ => "no text: Ibis cannot read this file yet".to_owned(),
         });
         if attachment["text"] == "available" && attachment["cite_pages_known"] != true {

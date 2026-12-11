@@ -482,3 +482,29 @@ fn a_quotation_across_pages_the_reader_numbers_cites_the_first_page_without_both
         "Found on PDF page 2. Check the printed page before citing."
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_file_outside_the_library_folder_is_listed_beside_the_others() {
+    use std::os::unix::fs::PermissionsExt;
+    let elsewhere = tempfile::tempdir().unwrap();
+    let outside = elsewhere.path().join("outside.pdf");
+    std::fs::write(&outside, "%PDF-1.7\n").unwrap();
+    let (engine, directory, _) = engine_with(&format!(
+        "@book{{atlas,title={{Invented atlas}},file={{:atlas.pdf:PDF;:{}:PDF}}}}\n",
+        outside.display()
+    ));
+    std::fs::write(directory.path().join("atlas.pdf"), "%PDF-1.7\n").unwrap();
+    engine.reload_files(None, &Cancellation::default()).unwrap();
+    let program = directory.path().join("invented-ibis");
+    std::fs::write(
+        &program,
+        "#!/bin/sh\ncat >/dev/null\nprintf '{\"read\":{\"pages\":1,\"labels\":[\"7\"],\"text\":[\"Invented lantern.\"]}}'\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let engine = engine.with_pdf_reader(program);
+    let found = outline(&engine, "atlas").unwrap();
+    let texts: Vec<_> = found.attachments.iter().map(|attachment| attachment.text).collect();
+    assert_eq!(texts, [TextAvailability::Available, TextAvailability::OutsideLibrary]);
+}
