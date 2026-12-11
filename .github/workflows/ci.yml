@@ -56,6 +56,7 @@ jobs:
   # script tests. Each starts from the dependencies warm-cache.yml built on main.
   quick:
     name: Quick check (${{ matrix.part }})
+    needs: changes
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     strategy:
@@ -87,6 +88,13 @@ jobs:
         run: cargo clippy --lib --bins --locked -- -D warnings
       - if: matrix.part == 'rust'
         run: bash scripts/check.sh quick-tests
+      - if: matrix.part == 'rust' && needs.changes.outputs.windows == 'true'
+        uses: actions/setup-dotnet@baa11fbfe1d6520db94683bd5c7a3818018e4309 # v5.1.0
+        with:
+          dotnet-version: 8.0.x
+      - name: Decode the captured replies in the WinUI client
+        if: matrix.part == 'rust' && needs.changes.outputs.windows == 'true'
+        run: dotnet run --project native/windows/ContractTests/ContractTests.csproj
       - if: matrix.part == 'scripts'
         run: bash scripts/check.sh scripts
 
@@ -128,7 +136,6 @@ jobs:
           shared-key: windows
           save-if: false
       - run: dotnet build native/windows/IbisPicker/IbisPicker.csproj -p:Platform=x64
-      - run: dotnet build native/windows/ContractTests/ContractTests.csproj
       - run: dotnet build native/windows/Probe/Probe.csproj
       - run: cargo fetch --locked
       - run: cargo check --locked -p ibis -p ibis-native-ffi --target x86_64-pc-windows-msvc

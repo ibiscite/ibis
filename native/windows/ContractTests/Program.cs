@@ -326,7 +326,8 @@ static void CheckInventedLibrary(Dictionary<string, Turn> turns, List<string> fa
     Expect(both.Highlight is not null && both.Rows.Count(row => row.Id == both.Highlight) == 1,
         "the highlight names exactly one row by value");
     var delivered = Reply(EngineMethods.PickerDeliver, "picker-deliver.json");
-    Expect(delivered.Text == "[@lantern; @bridge]", "the delivered text");
+    // The fixture's suggested format for its invented editor depends on the engine host.
+    Expect(delivered.Text is "[@lantern; @bridge]" or "(Fen & Oro, 2024; Vale, 2026)", "the delivered text");
     Expect(delivered.Plan.Action == DeliveryAction.Copy, "the delivery copies");
     var receipt = Reply(EngineMethods.PickerDeliveryReceipt, "picker-delivery-receipt.json");
     // The engine isolates the app name for bidirectional display.
