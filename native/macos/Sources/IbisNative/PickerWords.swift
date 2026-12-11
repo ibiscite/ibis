@@ -556,6 +556,11 @@ enum PickerWord {
     case pickerUndo
     case pickerUseZotero
     case pickerWhyFormat
+    case pickerWordBibliography
+    case pickerWordDone
+    case pickerWordNotDone
+    case pickerWordRefresh
+    case pickerWordRestyle
     case settingsAboutAppName
     case settingsAboutCreator
     case settingsAboutLicence
@@ -1536,6 +1541,11 @@ enum PickerWords {
             .pickerUndo: "تراجع",
             .pickerUseZotero: "استخدم Zotero",
             .pickerWhyFormat: "لماذا هذا التنسيق؟",
+            .pickerWordBibliography: "أدرج قائمة المراجع",
+            .pickerWordDone: "Done in Word.",
+            .pickerWordNotDone: "Word did not do it.",
+            .pickerWordRefresh: "حدّث الاستشهادات",
+            .pickerWordRestyle: "غيّر نمط المستند",
             .settingsAboutAppName: "Ibis",
             .settingsAboutCreator: "أنشأه Diyanko Bhowmik",
             .settingsAboutLicence: "ترخيص Ibis",
@@ -2452,6 +2462,11 @@ enum PickerWords {
             .pickerUndo: "Undo",
             .pickerUseZotero: "Use Zotero",
             .pickerWhyFormat: "Why this format?",
+            .pickerWordBibliography: "Insert Bibliography",
+            .pickerWordDone: "Done in Word.",
+            .pickerWordNotDone: "Word did not do it.",
+            .pickerWordRefresh: "Update Citations",
+            .pickerWordRestyle: "Restyle Document",
             .settingsAboutAppName: "Ibis",
             .settingsAboutCreator: "Created by Diyanko Bhowmik",
             .settingsAboutLicence: "Ibis licence",
@@ -3368,6 +3383,11 @@ enum PickerWords {
             .pickerUndo: "Deshacer",
             .pickerUseZotero: "Usar Zotero",
             .pickerWhyFormat: "¿Por qué este formato?",
+            .pickerWordBibliography: "Insertar bibliografía",
+            .pickerWordDone: "Done in Word.",
+            .pickerWordNotDone: "Word did not do it.",
+            .pickerWordRefresh: "Actualizar citas",
+            .pickerWordRestyle: "Cambiar el estilo del documento",
             .settingsAboutAppName: "Ibis",
             .settingsAboutCreator: "Creado por Diyanko Bhowmik",
             .settingsAboutLicence: "Licencia de Ibis",
@@ -4284,6 +4304,11 @@ enum PickerWords {
             .pickerUndo: "取り消す",
             .pickerUseZotero: "Zoteroを使用",
             .pickerWhyFormat: "この形式が選ばれた理由",
+            .pickerWordBibliography: "文献リストを挿入",
+            .pickerWordDone: "Done in Word.",
+            .pickerWordNotDone: "Word did not do it.",
+            .pickerWordRefresh: "引用を更新",
+            .pickerWordRestyle: "書類の引用スタイルを変更",
             .settingsAboutAppName: "Ibis",
             .settingsAboutCreator: "開発者：Diyanko Bhowmik",
             .settingsAboutLicence: "Ibisライセンス",
@@ -5200,6 +5225,11 @@ enum PickerWords {
             .pickerUndo: "撤销",
             .pickerUseZotero: "使用 Zotero",
             .pickerWhyFormat: "为什么是这种格式？",
+            .pickerWordBibliography: "插入参考文献表",
+            .pickerWordDone: "Done in Word.",
+            .pickerWordNotDone: "Word did not do it.",
+            .pickerWordRefresh: "更新引用",
+            .pickerWordRestyle: "更改文稿样式",
             .settingsAboutAppName: "Ibis",
             .settingsAboutCreator: "由 Diyanko Bhowmik 创建",
             .settingsAboutLicence: "Ibis 许可证",

@@ -2051,6 +2051,45 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
+                            binding: .pickerKey(command: .wordBibliography),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyWordBibliography,
+                            label: "picker-word-bibliography",
+                            searchWords: ["settings-key-words"],
+                            settingsKey: "keys.word-bibliography.macos",
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .pickerKey(command: .wordRefresh),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyWordRefresh,
+                            label: "picker-word-refresh",
+                            searchWords: ["settings-key-words"],
+                            settingsKey: "keys.word-refresh.macos",
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .pickerKey(command: .wordRestyle),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyWordRestyle,
+                            label: "picker-word-restyle",
+                            searchWords: ["settings-key-words"],
+                            settingsKey: "keys.word-restyle.macos",
+                            target: nil
+                        ),
+                        SettingsRow(
                             binding: .pickerKey(command: .largerPicker),
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
@@ -2515,14 +2554,17 @@ enum SettingsDeclaration {
     static let keyArchiveLink = pages[3].groups[5].rows[12]
     static let keySaveArchiveLink = pages[3].groups[5].rows[13]
     static let keyCopyOnlineResult = pages[3].groups[5].rows[14]
-    static let keyLargerPicker = pages[3].groups[5].rows[15]
-    static let keyKeepOpen = pages[3].groups[5].rows[16]
-    static let keyResetPosition = pages[3].groups[5].rows[17]
-    static let keyOpenIbisWindow = pages[3].groups[5].rows[18]
-    static let keyShareReferences = pages[3].groups[5].rows[19]
-    static let keyVerifyCitations = pages[3].groups[5].rows[20]
-    static let keyPractice = pages[3].groups[5].rows[21]
-    static let resetPickerKeys = pages[3].groups[5].rows[22]
+    static let keyWordBibliography = pages[3].groups[5].rows[15]
+    static let keyWordRefresh = pages[3].groups[5].rows[16]
+    static let keyWordRestyle = pages[3].groups[5].rows[17]
+    static let keyLargerPicker = pages[3].groups[5].rows[18]
+    static let keyKeepOpen = pages[3].groups[5].rows[19]
+    static let keyResetPosition = pages[3].groups[5].rows[20]
+    static let keyOpenIbisWindow = pages[3].groups[5].rows[21]
+    static let keyShareReferences = pages[3].groups[5].rows[22]
+    static let keyVerifyCitations = pages[3].groups[5].rows[23]
+    static let keyPractice = pages[3].groups[5].rows[24]
+    static let resetPickerKeys = pages[3].groups[5].rows[25]
     static let aiPage = pages[4]
     static let aiApps = pages[4].groups[0].rows[0]
     static let pauseAi = pages[4].groups[1].rows[0]
@@ -3395,6 +3437,11 @@ enum SettingsDeclaration {
         "picker-undo": .pickerUndo,
         "picker-use-zotero": .pickerUseZotero,
         "picker-why-format": .pickerWhyFormat,
+        "picker-word-bibliography": .pickerWordBibliography,
+        "picker-word-done": .pickerWordDone,
+        "picker-word-not-done": .pickerWordNotDone,
+        "picker-word-refresh": .pickerWordRefresh,
+        "picker-word-restyle": .pickerWordRestyle,
         "settings-about-app-name": .settingsAboutAppName,
         "settings-about-creator": .settingsAboutCreator,
         "settings-about-licence": .settingsAboutLicence,

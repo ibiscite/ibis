@@ -129,7 +129,10 @@ extension PickerStore {
                 return copyText(notice.text)
             }
         case .wordBibliography, .wordRefresh, .wordRestyle:
-            return false
+            // The command works on Word's document, so the picker gives Word back the keyboard.
+            let format = state?.format
+            dismiss()
+            WordPane.shared.document(command, format: format) { NoticeHUD.shared.show($0) }
         case .copy: deliver(copyOnly: true)
         case .deliverBibliography: deliverBibliography()
         case .deliver: deliver()

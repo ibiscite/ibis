@@ -141,8 +141,8 @@ impl ScreenInput<'_> {
             && !self.practice
             && self.presentation.zotero_presence == Some(ZoteroPresence::Absent)
             && !self.presentation.has_previous_zotero;
-        // The Mac shell has no document binding for these commands.
-        let in_word = cfg!(windows)
+        // Word's own scripting reaches the front document on Windows and the Mac.
+        let in_word = cfg!(any(windows, target_os = "macos"))
             && self.target_app.is_some_and(|id| {
                 ibis_core::destination::takes_word_fields(&ibis_core::destination::AppId {
                     system: crate::SYSTEM,

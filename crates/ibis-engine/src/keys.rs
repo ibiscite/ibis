@@ -352,7 +352,7 @@ pub const fn available(command: PickerActionId, system: System) -> bool {
         | ReferenceList => mac,
         KeepOpen | RespondToNotice | DismissNotice => mac || windows,
         KeyboardHelp => mac || linux,
-        WordBibliography | WordRefresh | WordRestyle => windows,
+        WordBibliography | WordRefresh | WordRestyle => windows || mac,
         // The highlighted row's own commands and a notice's buttons act on
         // what is in front of the person, so they keep their buttons only.
         Library | AllowPaste | AllowFileAccess | EnableOnlineLookup | AddLookupBibtex | AddLookupZotero
@@ -828,7 +828,8 @@ mod tests {
         }
         // A key is offered only where the picker can run the command.
         assert!(rebindable(SortYear, System::Macos) && !rebindable(SortYear, System::Linux));
-        assert!(rebindable(WordRefresh, System::Windows) && !rebindable(WordRefresh, System::Macos));
+        assert!(rebindable(WordRefresh, System::Windows) && rebindable(WordRefresh, System::Macos));
+        assert!(!rebindable(WordRefresh, System::Linux));
         let sorted = BTreeMap::from([(SortYear, "Control+Shift+w".to_owned())]);
         assert!(picker_keys(System::Linux, None, &sorted)[&SortYear].is_empty());
     }

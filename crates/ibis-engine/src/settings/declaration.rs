@@ -3026,6 +3026,8 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "settings-install-cli-failed",
         "settings-reset-page-confirm",
         "settings-cancel",
+        "picker-word-done",
+        "picker-word-not-done",
         "settings-permission-screen-open",
         "settings-library-path",
         "settings-library-details",

@@ -250,6 +250,24 @@ final class WordPane: ObservableObject {
         let errors: Data
     }
 
+    /// A picker command on the front Word document, as on Windows. A bibliography in a
+    /// document with no style yet, and a restyle, use the picker's format. Answers with
+    /// the command's own report, or its sentence when it fails.
+    func document(_ command: PickerActionId, format: String?, report: @escaping @MainActor (String) -> Void) {
+        var arguments = ["word", command == .wordBibliography ? "bibliography" : "refresh"]
+        if command != .wordRefresh, let format { arguments += ["--style", format] }
+        run(arguments) { outcome in
+            if outcome.status != 0 {
+                report(Self.message(outcome.errors) ?? SettingsDeclaration.text("picker-word-not-done"))
+                return
+            }
+            let said = String(decoding: outcome.output, as: UTF8.self)
+                .split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }.joined(separator: " ")
+            report(said.isEmpty ? SettingsDeclaration.text("picker-word-done") : said)
+        }
+    }
+
     /// Runs the bundled command off the main thread and answers on it.
     private func run(_ arguments: [String], answer: @escaping @MainActor (Outcome) -> Void) {
         guard let binary else { return }
