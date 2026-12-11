@@ -23,6 +23,7 @@ enum LibraryAttachmentText: String, Hashable, Sendable {
     case notLocal = "not-local"
     case notPdf = "not-pdf"
     case damaged
+    case locked
     case noText = "no-text"
     case timedOut = "timed-out"
     case outsideLibrary = "outside-library"
@@ -42,6 +43,7 @@ enum LibraryAttachmentText: String, Hashable, Sendable {
         case .notLocal: word = .libraryPdfNotLocal
         case .notPdf: word = .libraryFileNotPdf
         case .damaged: word = .libraryPdfDamaged
+        case .locked: word = .libraryPdfLocked
         case .noText: word = .libraryPdfNoText
         case .timedOut: word = .libraryPdfTimedOut
         case .outsideLibrary: word = .libraryPdfOutsideLibrary

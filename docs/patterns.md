@@ -16,7 +16,7 @@ system and what Ibis does today.
 | System search | Spotlight items and App Intents | Windows search or Command Palette extension | Search provider over D-Bus, activatable before the app runs | GNOME done; Mac and Windows on the ideas list |
 | Settings | One window, sidebar of panes, controls from the system (SwiftUI `Form`) | Settings page with `SettingsCard` and `SettingsExpander` (WinUI community toolkit look) | `AdwPreferencesDialog` with pages and groups | All three, from one engine declaration |
 | First run | A short welcome that asks for permissions only when needed, with a way to skip | Same | Same | Welcome on all three |
-| Updates | Sparkle-style check in Settings with a channel picker | MSIX or an installer that updates itself (winget for discovery) | Distribution package or Flatpak; the app does not update itself | Mac only; Windows and Linux missing |
+| Updates | Sparkle-style check in Settings with a channel picker | MSIX or an installer that updates itself (winget for discovery) | Distribution package or Flatpak; the app does not update itself | Mac (Sparkle); Windows and GNOME: Ibis checks GitHub and says when a version is out; Windows swaps in the checked files and relaunches, GNOME hands the checked `.deb` to App Center or Software |
 | Uninstall and reset | Drag to Bin plus a Reset in Settings; remove what the app added to other apps first | Settings > Apps runs the uninstaller | Package manager | Word Remove and Reset All exist; one Remove Ibis in Settings and `ibis uninstall` missing |
 | Office add-in | Task pane add-in from a manifest; ribbon buttons on Home and the tab that fits (References); sideloaded add-ins open once from Add-ins > Developer Add-ins | Same | n/a | Done; first-open help in Settings |
 | Accessibility | Every control labelled, keyboard reachable, announcements for results | Same with UI Automation names | Same with AT-SPI | Partly checked |
@@ -162,6 +162,23 @@ essential lives only in a tooltip.
 - A little warmth is welcome where nothing is at stake: receipts, moments and
   tips may smile (the bird, a small fact). Problems and confirmations stay
   plain.
+
+### Files
+
+| Action | macOS 26 | Windows 11 | GNOME 50 |
+| --- | --- | --- | --- |
+| Show a file | "Show in Finder" (`NSWorkspace.activateFileViewerSelecting`) | "Show in File Explorer" (`explorer /select,`) | "Show in Folder" (`GtkFileLauncher.open_containing_folder`) |
+| Open a file | Default app (`NSWorkspace.open`) | Default app (`Launcher.LaunchFileAsync`) | Default app (`GtkFileLauncher.launch`) |
+| Save a copy | `NSSavePanel` sheet, the system asks before replacing | The common Save dialog (`IFileSaveDialog`), which asks before replacing | `GtkFileDialog.save`, the portal asks before replacing |
+
+- The person's own Open, Show and Copy work on their files wherever they are.
+  AI apps and packs read only inside library folders unless the setting allows
+  more, and never get a path.
+- A saved copy takes the reference's name (`Lee 2026 - An Invented Atlas.pdf`)
+  and replaces a file only when the person chose that file.
+- Renaming, moving or downloading files for a `.bib` library shows the change
+  first, does all of it or none, and has Undo. Undo leaves a file the person
+  has changed since. Files Zotero keeps are Zotero's: Ibis never writes there.
 
 ### Settings
 

@@ -134,6 +134,8 @@ refusal-backup-failed = تعذّرت كتابة نسخة احتياطية من �
     .app = تحقّق من أن Ibis يستطيع الكتابة في مجلد إعداداته وأن في القرص مساحة حرة، ثم حاول مجددًا.
 refusal-not-written = تعذّرت كتابة الملف؛ لم يتغيّر شيء.
     .app = تحقّق من أن ملف المكتبة قابل للكتابة وأن في القرص مساحة حرة، ثم حاول مجددًا.
+refusal-not-downloaded = تعذّر تنزيل أيٍّ من ملفات PDF المجانية؛ لم يتغيّر شيء.
+    .app = قد تعرض المواقع ملف PDF في صفحتها فقط. افتح رابط المرجع لتحفظه بنفسك.
 refusal-adding-disabled = { reason-ai-adding-disabled }
 refusal-zotero-authorization = { reason-zotero-add-authorization }
 refusal-zotero-write = { reason-online-zotero }
@@ -775,6 +777,9 @@ picker-row-open-pdf-in-zotero = افتح PDF في Zotero
 picker-row-reveal-pdf = اعرض PDF في Finder
 picker-row-reveal-pdf-windows = اعرض PDF في مستكشف الملفات
 picker-row-reveal-pdf-linux = اعرض PDF في المجلد
+picker-row-copy-pdf-path = انسخ مسار PDF
+picker-row-save-pdf-copy = احفظ PDF باسم…
+picker-row-pdf-copy-saved = حُفظت نسخة من PDF.
 picker-row-show-in-bibdesk = اعرض في BibDesk
 picker-row-quick-look-pdf = نظرة سريعة على PDF
 picker-row-no-local-pdf = لا يوجد لهذا المرجع ملف PDF محلي لمعاينته.
@@ -1260,13 +1265,31 @@ settings-updates-available = Ibis { $value } متاح
 settings-updates-downloading = يجري تنزيل Ibis { $value }…
 settings-updates-failed = تعذّر الفحص. سيحاول Ibis مجددًا لاحقًا.
 # $value is the new version, such as 0.5.
-settings-updates-ready = Ibis { $value } جاهز
+settings-updates-ready =
+    { $platform ->
+       *[other] Ibis { $value } جاهز
+    }
 settings-updates-check-now = افحص الآن
-settings-updates-restart = أعد التشغيل للتحديث
-settings-updates-install = ثبّت وأعد التشغيل
-settings-updates-automatic = أبقِ Ibis محدّثًا
-settings-updates-automatic-line = يثبّت إصدارًا جديدًا حين لا تستخدم Ibis.
-settings-updates-automatic-description = يثبّت إصدارًا جديدًا حين لا تستخدم Ibis. حين يكون هذا معطّلًا، ينتظر الإصدار الجديد حتى تختار «أعد التشغيل للتحديث».
+settings-updates-restart =
+    { $platform ->
+       *[other] أعد التشغيل للتحديث
+    }
+settings-updates-install =
+    { $platform ->
+       *[other] ثبّت وأعد التشغيل
+    }
+settings-updates-automatic =
+    { $platform ->
+       *[other] أبقِ Ibis محدّثًا
+    }
+settings-updates-automatic-line =
+    { $platform ->
+       *[other] يثبّت إصدارًا جديدًا حين لا تستخدم Ibis.
+    }
+settings-updates-automatic-description =
+    { $platform ->
+       *[other] يثبّت إصدارًا جديدًا حين لا تستخدم Ibis. حين يكون هذا معطّلًا، ينتظر الإصدار الجديد حتى تختار «أعد التشغيل للتحديث».
+    }
 settings-paste-access-line =
     { $platform ->
         [macos] يتيح لـ Ibis ضغط ⌘V في التطبيق الذي أتيت منه.
@@ -2474,6 +2497,7 @@ library-window-pdf-missing = ملف PDF مفقود
 library-window-pdf-not-local = لا يمكن قراءة PDF كملف محلي
 library-window-file-not-pdf = الملف ليس PDF
 library-window-pdf-damaged = ملف PDF تالف
+library-window-pdf-locked = ملف PDF يحتاج إلى كلمة مرور
 library-window-pdf-no-text = لا نص في ملف PDF هذا للبحث فيه؛ ربما هو مسح ضوئي يحتاج إلى التعرّف الضوئي على الحروف.
 library-window-pdf-timed-out = انتهت مهلة قراءة نص PDF
 library-window-pdf-outside-library = ملف PDF خارج مجلدات المكتبة

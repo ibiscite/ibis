@@ -34,6 +34,7 @@ HOME_TIDY = {"id": "home-tidy"}
 SETTINGS_CITATION_HISTORY = {"id": "settings-citation-history", "library": "ready"}
 SETTINGS_SHORTCUTS = {"id": "settings-shortcuts", "library": "ready"}
 SETTINGS_BACKUP = {"id": "settings-backup-folder", "library": "ready"}
+SETTINGS_UPDATES = {"id": "settings-updates", "library": "ready"}
 CITED_TITLE = "Lantern gardens and the rhythm of imaginary cities"
 # One journal spelled two ways and a capital a style would lowercase: Tidy File changes two entries.
 UNTIDY = """@article{vale2024paper,
@@ -308,8 +309,17 @@ def seed_backup_folder(ibis, environment, profile):
 def check_backup_folder(settings, window, out, appearance):
     """The other computer's settings wait for review and nothing changes on its own."""
     open_settings_page(settings, check.say("settings-advanced-title"))
-    label = check.say("settings-backup-folder-button")
     # The row sits at the foot of Advanced, below the fold: press its button through AT-SPI.
+    press_button(settings, check.say("settings-backup-folder-button"))
+    apply = check.say("settings-backup-apply")
+    check.wait(lambda: check.named(settings, apply), "the other computer's settings were not offered")
+    assert check.named(settings, check.say("settings-backup-keep-mine")), "Keep Mine was absent"
+    settle()
+    picture(window, out, appearance, SETTINGS_BACKUP["id"])
+
+
+def press_button(settings, label):
+    """Press the button showing `label`, wherever it sits on the page."""
     def button():
         for node in check.walk(settings):
             if check.plain(node.name) == label and node.getRole() == pyatspi.ROLE_LABEL:
@@ -317,14 +327,21 @@ def check_backup_folder(settings, window, out, appearance):
                 if parent is not None and parent.getRoleName() in ("push button", "button"):
                     return parent
         return None
-    found = check.wait(button, "Backup folder had no Set Up button")
+    found = check.wait(button, f"{label} was absent")
     action = found.queryAction()
     action.doAction(next((i for i in range(action.nActions) if action.getName(i) == "click"), 0))
-    apply = check.say("settings-backup-apply")
-    check.wait(lambda: check.named(settings, apply), "the other computer's settings were not offered")
-    assert check.named(settings, check.say("settings-backup-keep-mine")), "Keep Mine was absent"
+
+
+def check_updates(settings, window, out, appearance):
+    """A release build checks on request and says what it found; nothing installs."""
+    open_settings_page(settings, check.say("settings-general"))
+    press_button(settings, check.say("settings-updates-check-now"))
+    done = [check.say("settings-updates-failed")]
+    check.wait(lambda: any(check.named(settings, text) for text in done)
+               or any(check.plain(node.name).startswith("Last checked") for node in check.walk(settings)),
+               "Check Now did not finish")
     settle()
-    picture(window, out, appearance, SETTINGS_BACKUP["id"])
+    picture(window, out, appearance, SETTINGS_UPDATES["id"])
 
 
 def check_citation_history(settings, cited, window, out, appearance):
@@ -360,6 +377,34 @@ def check_citation_history(settings, cited, window, out, appearance):
     assert toggle.getState().contains(pyatspi.STATE_CHECKED), "Clear turned recording off"
     assert check.named(cited, check.say("home-no-citations")), "Cited did not stay empty"
     print("The accessible Clear button removed saved citations and kept Citation history enabled.")
+
+    # A Privacy row that sums up a page shows its state and opens that page.
+    online = check.say("settings-online-actions")
+    row = next((node for node in check.walk(settings)
+                if check.plain(node.name) == online and node.getState().contains(pyatspi.STATE_SHOWING)), None)
+    while row is not None and row.getRole() != pyatspi.ROLE_LIST_ITEM:
+        row = row.parent
+    assert row is not None, "Online actions had no row"
+    assert any(check.plain(node.name) == check.say("settings-state-off") for node in check.walk(row)), \
+        "Online actions did not say Off"
+    # GTK gives an activatable row no accessible action, so press it with the pointer, as a person does.
+    pause = check.say("settings-pause-ai")
+
+    def opened():
+        return not any(check.plain(node.name) == pause and node.getState().contains(pyatspi.STATE_SHOWING)
+                       for node in check.walk(settings))
+
+    for _ in range(3):
+        box = row.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+        check.output("xdotool", "windowactivate", "--sync", window)
+        settle()
+        check.output("xdotool", "mousemove", "--window", window, str(box.x + box.width // 2),
+                     str(box.y + box.height // 2), "click", "1")
+        settle()
+        if opened():
+            break
+    assert opened(), "Online actions did not open its page"
+    print("Online actions said Off and opened its page.")
 
 
 def check_tidy(window, frame, desktop, library, out, appearance):
@@ -474,13 +519,15 @@ def capture(binary, scenario, appearance, out):
                     window = check.wait(lambda: [found for found in check.output(
                         "xdotool", "search", "--onlyvisible", "--pid", str(app.pid), "--name", f"^{title}$").split()
                         if found != picker], "Settings did not open")[-1]
-                    if scenario in (SETTINGS_CITATION_HISTORY, SETTINGS_SHORTCUTS, SETTINGS_BACKUP):
+                    if scenario in (SETTINGS_CITATION_HISTORY, SETTINGS_SHORTCUTS, SETTINGS_BACKUP, SETTINGS_UPDATES):
                         settings = check.wait(lambda: check.named(desktop, title, pyatspi.ROLE_FRAME),
                                               "Settings was absent from AT-SPI")
                         if scenario == SETTINGS_SHORTCUTS:
                             check_shortcuts(settings, window, out, appearance)
                         elif scenario == SETTINGS_BACKUP:
                             check_backup_folder(settings, window, out, appearance)
+                        elif scenario == SETTINGS_UPDATES:
+                            check_updates(settings, window, out, appearance)
                         else:
                             check_citation_history(settings, frame, window, out, appearance)
                         return
@@ -505,7 +552,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     scenarios = [scenario for scenario in REVIEW["scenarios"] if scenario["id"] not in MAC_ONLY]
     if args.only:
-        scenarios.extend([HOME, HOME_CITED, HOME_TIDY, SETTINGS_CITATION_HISTORY, SETTINGS_SHORTCUTS, SETTINGS_BACKUP])
+        scenarios.extend([HOME, HOME_CITED, HOME_TIDY, SETTINGS_CITATION_HISTORY, SETTINGS_SHORTCUTS, SETTINGS_BACKUP,
+                          SETTINGS_UPDATES])
         unknown = set(args.only) - {scenario["id"] for scenario in scenarios}
         if unknown:
             parser.error("unknown GTK review states: " + ", ".join(sorted(unknown)))

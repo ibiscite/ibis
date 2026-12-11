@@ -62,6 +62,7 @@ pub enum SettingsRowId {
     ReloadLibrary,
     LibraryDetails,
     ImportPreflight,
+    KeptBib,
     ZoteroProfile,
     DefaultFormat,
     DefaultKeyFormat,
@@ -714,6 +715,11 @@ pub enum SettingsChangeRequest {
         file: String,
     },
     ChooseZotero {},
+    /// Keep a `.bib` of the open libraries at this absolute path, current
+    /// as they change; none stops. An existing file must be one Ibis wrote.
+    KeepBib {
+        file: Option<String>,
+    },
     CreateFile {
         file: String,
     },
@@ -861,6 +867,8 @@ pub enum SettingsDetailTarget {
     ImportPreflight {
         file: Option<String>,
     },
+    /// The `.bib` Ibis keeps of the open libraries: its file and last write.
+    KeptBib {},
     Export {},
     /// Keep a copy in a synced folder, and review copies other computers keep there.
     BackupFolder {},
@@ -955,6 +963,70 @@ pub enum SettingsDetailAction {
     },
 }
 
+/// Where Windows and Linux updates come from. The Mac's Sparkle keeps its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum UpdateChannel {
+    Stable,
+    Nightly,
+}
+
+/// The Windows and Linux updater, asked by the app.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum UpdatesRequest {
+    /// What the last check found, without going online.
+    Read {},
+    /// Look for a newer build. An automatic check is skipped while the last
+    /// one is fresh or checks are off; `now` is the person pressing Check Now.
+    Check { now: bool },
+    /// Download the newer build and check it; Windows also puts it in place.
+    Install {},
+    /// Turn automatic checks on or off.
+    SetChecks { on: bool },
+    /// Take updates from this channel.
+    SetChannel { channel: UpdateChannel },
+}
+
+/// The states Settings declares for its Updates row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum UpdatesState {
+    Never,
+    Checked,
+    Available,
+    Failed,
+    /// Downloaded and checked: Windows restarts into it, Linux opens it in
+    /// the system's installer.
+    Ready,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct UpdatesResult {
+    /// False where this app does not update itself here, such as a local build.
+    pub available: bool,
+    pub state: UpdatesState,
+    /// The newer version, in Available and Ready.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// The status line in the person's words. In Checked, `{IBIS_VALUE}`
+    /// marks where the shell puts the time of `checked_at`.
+    pub text: String,
+    /// Seconds since 1970 of the last check, for the shell to show "Last checked".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checked_at: Option<u64>,
+    /// The release page, for "What's New".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
+    /// Linux: the checked `.deb` to hand to the system installer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// Windows: the new files are in place; restart the app to use them.
+    pub restart: bool,
+    pub checks: bool,
+    pub channel: UpdateChannel,
+}
+
 #[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum SettingsFilePurpose {
@@ -963,6 +1035,8 @@ pub enum SettingsFilePurpose {
     ImportStyle,
     ImportPreflight,
     InstallDirectory,
+    /// Where Ibis keeps a `.bib` of the open libraries: a save panel for a `.bib`.
+    KeptBib,
     /// A folder for the settings copy: shells open a folder chooser and send
     /// `SetBackupFolder` with the chosen folder.
     BackupFolder,
@@ -1028,6 +1102,12 @@ pub struct SettingsFolderChange {
     pub to: String,
 }
 
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SettingsRowState {
+    pub row: SettingsRowId,
+    pub text: String,
+}
+
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SettingsResult {
     /// The most recent confirmed picker deliveries in this engine.
@@ -1067,8 +1147,16 @@ pub struct SettingsResult {
     pub editor_endpoint: SettingsEditorEndpoint,
     /// The online services switched on.
     pub online_services: Vec<OnlineService>,
+    /// A short state word, such as On or Off, for rows that open a page of
+    /// their own. A detail row without a button that has a word here is a
+    /// link: it shows the word, dimmed, with a chevron, and opens its detail.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub row_states: Vec<SettingsRowState>,
     /// The email sent to Unpaywall, if one is set.
     pub unpaywall_email: Option<String>,
+    /// The `.bib` Ibis keeps of the open libraries, if one is chosen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_bib: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zotero_presence: Option<ZoteroPresence>,
     #[serde(skip_serializing_if = "Option::is_none")]

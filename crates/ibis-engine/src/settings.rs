@@ -627,13 +627,23 @@ pub struct Device {
     pub zotero_profile: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zotero_better_bibtex: Option<bool>,
+    /// A `.bib` of the open libraries that Ibis keeps current, for apps that
+    /// read one file (`crate::kept`); absent means none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kept_bib: Option<std::path::PathBuf>,
     /// The editor endpoint; absent means off (decision 0008).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub editor_endpoint: Option<EditorEndpoint>,
-    /// Whether Ibis checks GitHub for updates (ADR 0019). `None` means the
-    /// person has not been asked yet; nothing is checked until they say yes.
+    /// Whether Ibis checks GitHub for updates (ADR 0019). On the Mac `None`
+    /// means Sparkle has not asked yet. Windows and Linux follow the row's
+    /// default, on: Ibis says when a new version is out and installs nothing
+    /// until the person presses Install.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub update_checks: Option<bool>,
+    /// The channel Windows and Linux take updates from; `None` is the
+    /// channel this build came from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub update_channel: Option<ibis_core::contract::settings::UpdateChannel>,
     /// Frames explicitly dragged by the person, indexed by display.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub picker_windows: BTreeMap<String, PickerWindow>,

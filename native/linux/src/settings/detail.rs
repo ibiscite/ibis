@@ -326,12 +326,15 @@ impl Content {
             });
             return;
         }
-        let importing = !matches!(purpose, SettingsFilePurpose::ExportSettings);
+        let kept = matches!(purpose, SettingsFilePurpose::KeptBib);
+        let importing = !matches!(purpose, SettingsFilePurpose::ExportSettings) && !kept;
         let style = matches!(purpose, SettingsFilePurpose::ImportStyle);
         let preflight = matches!(purpose, SettingsFilePurpose::ImportPreflight);
         let dialog = gtk::FileDialog::builder()
             .modal(true)
-            .title(word(if preflight {
+            .title(word(if kept {
+                "settings-kept-bib-choose"
+            } else if preflight {
                 "import-preflight-choose"
             } else if style {
                 "settings-custom-style-load"
@@ -342,7 +345,10 @@ impl Content {
             }))
             .build();
         let filter = gtk::FileFilter::new();
-        if preflight {
+        if kept {
+            filter.add_suffix("bib");
+            dialog.set_initial_name(Some("Library.bib"));
+        } else if preflight {
             for suffix in ["bib", "bibtex", "biblatex", "ris", "xml"] {
                 filter.add_suffix(suffix);
             }
@@ -360,6 +366,16 @@ impl Content {
             {
                 if preflight {
                     content.host.open(Target::ImportPreflight { file: Some(file) });
+                    return;
+                }
+                if kept {
+                    content.write(false, true, move |stream| {
+                        stream
+                            .change_settings(&ibis_core::contract::settings::SettingsChangeRequest::KeepBib {
+                                file: Some(file),
+                            })
+                            .map(|_| None)
+                    });
                     return;
                 }
                 content.write(false, importing, move |stream| {

@@ -380,6 +380,9 @@ refusal-backup-failed = A backup of the file could not be written; nothing was c
     .app = Check that Ibis can write to its settings folder and that there is free disk space, then try again.
 refusal-not-written = The file could not be written; nothing was changed.
     .app = Check that the library file is writable and that there is free disk space, then try again.
+refusal-not-downloaded = None of the free PDFs could be downloaded; nothing was changed.
+    .cli = The sites may show the PDF only on their web page. Open the reference's link to save it yourself.
+    .app = The sites may show the PDF only on their web page. Open the reference's link to save it yourself.
 refusal-adding-disabled = { reason-ai-adding-disabled }
 refusal-zotero-authorization = { reason-zotero-add-authorization }
 refusal-zotero-write = { reason-online-zotero }
@@ -706,13 +709,44 @@ settings-updates-available = Ibis { $value } is available
 settings-updates-downloading = Downloading Ibis { $value }…
 settings-updates-failed = Couldn’t check. Ibis tries again later.
 # $value is the new version, such as 0.5.
-settings-updates-ready = Ibis { $value } is ready
+settings-updates-ready =
+    { $platform ->
+        [linux] Ibis { $value } is downloaded. Finish installing it in the installer.
+       *[other] Ibis { $value } is ready
+    }
 settings-updates-check-now = Check Now
-settings-updates-restart = Restart to Update
-settings-updates-install = Install and Relaunch
-settings-updates-automatic = Keep Ibis up to date
-settings-updates-automatic-line = Installs a new version while you are not using Ibis.
-settings-updates-automatic-description = Installs a new version while you are not using Ibis. When this is off, a new version waits until you choose Restart to Update.
+settings-updates-restart =
+    { $platform ->
+        [linux] Open Installer
+       *[other] Restart to Update
+    }
+settings-updates-install =
+    { $platform ->
+        [linux] Install Update
+       *[other] Install and Relaunch
+    }
+settings-updates-automatic =
+    { $platform ->
+        [macos] Keep Ibis up to date
+       *[other] Check for new versions
+    }
+settings-updates-automatic-line =
+    { $platform ->
+        [macos] Installs a new version while you are not using Ibis.
+       *[other] Ibis tells you when a new version is out.
+    }
+settings-updates-automatic-description =
+    { $platform ->
+        [macos] Installs a new version while you are not using Ibis. When this is off, a new version waits until you choose Restart to Update.
+       *[other] Ibis asks GitHub a few times a day and tells you when a new version is out. Nothing downloads or installs until you press Install.
+    }
+settings-updates-damaged = The download didn’t match what the release lists, so Ibis removed it. Try again later.
+settings-updates-folder-locked = Ibis can’t write to its own folder. Get the new version from its release page.
+settings-updates-io = Couldn’t save the update. Check there is free space, then try again.
+settings-updates-whats-new = What’s New
+# A desktop notification. $value is the new version, such as 0.5.
+updates-available-title = Ibis { $value } is available
+updates-available-body = Open Settings to install it.
 settings-updates-channel = Updates from
 settings-updates-channel-line = Stable gets tested releases; Nightly gets the newest changes.
 settings-updates-channel-description = Stable gets tested releases; Nightly gets the newest changes. Switching to Stable keeps your version until a newer Stable release comes out.
@@ -857,6 +891,10 @@ settings-permission-editor-unavailable = Enabled · listener unavailable
 settings-permission-citing = Review Pasting
 settings-permission-on = Allowed
 settings-permission-off = Off
+# Short state words beside a row that opens a page of its own.
+settings-state-on = On
+settings-state-off = Off
+settings-state-paused = Paused
 settings-reset-page = Reset This Page
 settings-reset-page-line = Restore the defaults for the settings on this page.
 settings-page-reset-done = Page reset.
@@ -2346,6 +2384,27 @@ verify-incomplete = Some citations could not be read or checked
 pdf-index-queued = PDFs · { $queued } queued, { $known } already queued or indexed, { $unavailable } unavailable.
 pdf-index-status = PDF indexing · { $waiting } waiting, { $ready } ready, { $failed } failed.
 pdf-index-ocr = Recognized { $page } of { $total } pages in the current PDF.
+settings-kept-bib = Keep a .bib of Your Libraries
+settings-kept-bib-line = One .bib that Zettlr, Typst and LaTeX editors read, rewritten as your libraries change.
+settings-kept-bib-help = Ibis writes every reference that has a citation key, sorted by key, and rewrites the file when your libraries change. Apps that read a .bib, such as Zettlr, Typst, VS Code and Neovim, then see the same references as the picker.
+settings-kept-bib-none = No file chosen
+settings-kept-bib-choose = Choose File…
+settings-kept-bib-change = Change…
+settings-kept-bib-waiting = Ibis writes it the next time the picker opens.
+settings-kept-bib-written = { $references ->
+    [one] 1 reference
+   *[other] { $references } references
+}{ $left ->
+    [0] {""}
+    [one] {" "}· 1 without a citation key left out
+   *[other] {" "}· { $left } without a citation key left out
+}
+settings-kept-bib-not-ours = Not written: this .bib was not made by Ibis. Choose a new file.
+settings-kept-bib-open-zotero = Waiting for Zotero: Better BibTeX wrote this file, so open Zotero to update it.
+settings-kept-bib-unwritable = Not written: Ibis can’t write to this folder.
+settings-kept-bib-failed = Not written. Ibis tries again when your libraries change.
+settings-kept-bib-stop = Stop Keeping
+settings-kept-bib-stop-line = The file stays where it is; Ibis stops rewriting it.
 import-preflight-title = Check Import File
 import-preflight-help = See which entries Ibis can import from a BibTeX, RIS or EndNote XML file.
 import-preflight-choose = Choose Import File
@@ -2498,6 +2557,8 @@ home-place-paragraph = Paragraph { $line }
 home-place-line = Line { $line }
 home-review-changes = Review Changes
 home-tidy-file = Tidy References File…
+home-rename-files = Rename Attached Files…
+home-free-pdfs = Get Free PDFs…
 home-show-diff = Show Diff
 home-change-added = Added
 home-change-removed = Removed
@@ -2638,7 +2699,7 @@ home-copied = Citation copied.
 home-no-draft = Start a citation in the picker, then choose Share these references.
 home-pack-preview = This pack will contain { $files } files.
 home-pack-saved = Saved a share pack with { $files } files.
-home-pack-omissions = Some references have no local attached file or could not be written in every format.
+home-pack-omissions = Some attached files were left out, or some references could not be written in every format.
 home-library-created = Created a references file.
 home-reference-library = Choose a .bib filename for your references.
 
@@ -3152,7 +3213,8 @@ cli-share-not-in-bibtex = References.bib leaves out what has no usable citation 
 cli-share-not-in-ris = RIS could not safely export these entries: { $keys }
 cli-share-not-in-set = The reference set omits these entries: { $keys }
 cli-share-not-in-csv = The CSV leaves out these entries, which need a type and a title: { $keys }
-cli-share-without-pdf = no PDF inside its library could be added for: { $keys }
+cli-share-without-pdf = no attached file inside its library could be added for: { $keys }
+cli-share-files-left-out = some attached files were left out (missing, outside the library’s folders, or not on this computer) for: { $keys }
 cli-export-bib-written =
     { $count ->
         [one] Wrote 1 entry to { $path }.
@@ -3174,6 +3236,7 @@ cli-outline-missing = no text: no file where the library says
 cli-outline-not-local = no text: not a plain file on this computer, such as a link or an online-only file
 cli-outline-not-pdf = no text: the file is not a PDF
 cli-outline-damaged = no text: the PDF is damaged
+cli-outline-locked = no text: the PDF needs a password to open
 cli-outline-timed-out = no text: reading the PDF reached its time limit
 cli-outline-outside-library = no text: the file is outside the library’s folders; Settings › Libraries can allow it
 cli-read-page = [file page { $page }]
@@ -3425,6 +3488,7 @@ library-window-pdf-missing = PDF file missing
 library-window-pdf-not-local = PDF can’t be read as a local file
 library-window-file-not-pdf = File isn’t a PDF
 library-window-pdf-damaged = PDF is damaged
+library-window-pdf-locked = PDF needs a password
 library-window-pdf-no-text = This PDF has no text to search; it may be a scan that needs OCR.
 library-window-pdf-timed-out = Reading PDF text timed out
 library-window-pdf-outside-library = PDF is outside the library’s folders
@@ -3493,6 +3557,9 @@ picker-row-open-pdf-in-zotero = Open PDF in Zotero
 picker-row-reveal-pdf = Show PDF in Finder
 picker-row-reveal-pdf-windows = Show PDF in File Explorer
 picker-row-reveal-pdf-linux = Show PDF in Folder
+picker-row-copy-pdf-path = Copy PDF Path
+picker-row-save-pdf-copy = Save PDF As…
+picker-row-pdf-copy-saved = Saved a copy of the PDF.
 picker-row-show-in-bibdesk = Show in BibDesk
 picker-row-quick-look-pdf = Quick Look PDF
 picker-row-no-local-pdf = This reference has no local PDF to preview.
@@ -3887,6 +3954,9 @@ cli-bib-applied = Wrote { $name }. To undo: ibis bib undo { $name } { $undo }
 cli-bib-undone = The file is as it was before the change.
 cli-bib-renamed = { $key } becomes { $new }.
 cli-bib-renamed-cited = { $key } becomes { $new }; change its citations in { $documents }.
+cli-bib-file-renamed = The file { $from } becomes { $to }.
+cli-bib-free-pdf = { $key }: a free PDF ({ $version }) from { $url } is saved as { $to }.
+cli-bib-not-saved = { $key }: the free PDF could not be downloaded; open the reference's link to save it yourself.
 cli-bib-kept = { $key } keeps its key: a group in a @comment block lists it.
 cli-bib-duplicate = { $key } is left out: the file already has this work as { $existing }.
 cli-bib-missing = { $key } is cited but the file has no entry for it.

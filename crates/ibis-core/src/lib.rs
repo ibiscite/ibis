@@ -84,6 +84,32 @@ const BUILD_MARK: [u8; BUILD_LEN] = {
     mark
 };
 
+/// The release build number, the time a release run started (such as
+/// 20261211120000), from `IBIS_BUNDLE_VERSION`. It rises across Stable and
+/// Nightly, so an updater compares it; a local build has none and is never
+/// offered an update.
+pub const BUILD_STAMP: Option<u64> = match option_env!("IBIS_BUNDLE_VERSION") {
+    Some(stamp) => parse_stamp(stamp.as_bytes()),
+    None => None,
+};
+
+const fn parse_stamp(digits: &[u8]) -> Option<u64> {
+    if digits.is_empty() || digits.len() > 18 {
+        return None;
+    }
+    let mut value = 0u64;
+    let mut at = 0;
+    while at < digits.len() {
+        let digit = digits[at];
+        if !digit.is_ascii_digit() {
+            return None;
+        }
+        value = value * 10 + (digit - b'0') as u64;
+        at += 1;
+    }
+    Some(value)
+}
+
 /// The version this build reports. A nightly sets `IBIS_VERSION` at build time
 /// to its own version and commit, such as `0.2.8-nightly.20261102120000+abc1234`.
 /// It is read out of [`BUILD_MARK`], so wherever it is used the binary holds

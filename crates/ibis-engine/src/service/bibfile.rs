@@ -24,13 +24,17 @@ const BBT_LINE: &str = "% Zotero entries written by Better BibTeX, with its sett
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ExportBibRequest {
-    /// The references. Omit with `document`.
+    /// The references. Omit with `document` or `library`.
     #[serde(default)]
     #[schemars(length(min = 1, max = 100000))]
     pub items: Vec<ItemSelector>,
     /// An absolute manuscript path: use the keys it cites.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub document: Option<PathBuf>,
+    /// Every reference in the open libraries, in place of `items` and
+    /// `document`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub library: bool,
     /// The `.bib` file to keep, as an absolute path in a folder that exists.
     /// An existing file is replaced only if Ibis wrote it. Omitted, nothing
     /// is written and the BibTeX comes back in the answer.
@@ -92,7 +96,8 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<health::Checked<ExportBibResult>, EngineError> {
         cancel.check()?;
-        if request.document.is_some() != request.items.is_empty() {
+        let chosen = [request.document.is_some(), !request.items.is_empty(), request.library];
+        if chosen.into_iter().filter(|given| *given).count() != 1 {
             return Err(error(ErrorCode::BadInput));
         }
         let destination = request.destination.as_deref().map(keep_path).transpose()?;
@@ -104,6 +109,17 @@ impl Engine {
                 .map(|found| ItemSelector::Id(found.item.clone()))
                 .collect();
             (scanned.state, Cow::Owned(selectors))
+        } else if request.library {
+            let state = self.state()?;
+            let selectors = state
+                .index
+                .snapshot()
+                .objects()
+                .iter()
+                .filter(|object| matches!(object.object, LibraryObject::Record(_)))
+                .map(|object| ItemSelector::Id(object.object.id().clone()))
+                .collect();
+            (state, Cow::Owned(selectors))
         } else {
             (self.state()?, Cow::Borrowed(request.items.as_slice()))
         };
@@ -424,7 +440,7 @@ fn written_dialect(path: &Path) -> Option<BibDialect> {
 
 /// An absolute path in a folder that exists. A file already there is allowed:
 /// whether it may be replaced is decided at the write.
-fn keep_path(path: &Path) -> Result<PathBuf, EngineError> {
+pub(crate) fn keep_path(path: &Path) -> Result<PathBuf, EngineError> {
     let invalid = || EngineError::because(ErrorCode::BadInput, ErrorReason::DestinationUnwritable);
     let name = path.file_name().ok_or_else(invalid)?;
     if !path.is_absolute() {
@@ -439,7 +455,7 @@ fn keep_path(path: &Path) -> Result<PathBuf, EngineError> {
 }
 
 /// Write `bytes` to `path` unless it already holds them. True when it wrote.
-fn keep(path: &Path, bytes: &[u8]) -> Result<bool, EngineError> {
+pub(crate) fn keep(path: &Path, bytes: &[u8]) -> Result<bool, EngineError> {
     let refused = || EngineError::because(ErrorCode::BadInput, ErrorReason::DestinationExists);
     match std::fs::symlink_metadata(path) {
         Ok(meta) if !meta.is_file() => return Err(refused()),

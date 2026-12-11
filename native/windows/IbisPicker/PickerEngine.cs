@@ -150,6 +150,11 @@ internal sealed class PickerEngine : IDisposable
             ? CallAsync(EngineMethods.SettingsAi, new SettingsAiRequest(), cancellation)
             : CallAsync(EngineMethods.SettingsAiChange, request, cancellation);
 
+    /// <summary>The updater: an install downloads the new version, so it may take minutes.</summary>
+    public Task<UpdatesResult> UpdatesAsync(UpdatesRequest request, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.AppUpdates, request, cancellation,
+            request is UpdatesRequestInstall ? TimeSpan.FromMinutes(30) : TimeSpan.FromSeconds(30));
+
     public Task<SettingsFile> SettingsFileAsync(CancellationToken cancellation) =>
         CallAsync(EngineMethods.SettingsFile, new SettingsFileRequest(), cancellation);
 
@@ -237,10 +242,10 @@ internal sealed class PickerEngine : IDisposable
     }
 
     private async Task<TReply> CallAsync<TParams, TReply>(EngineMethod<TParams, TReply> method, TParams parameters,
-        CancellationToken cancellation)
+        CancellationToken cancellation, TimeSpan? limit = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        deadline.CancelAfter(TimeSpan.FromSeconds(20));
+        deadline.CancelAfter(limit ?? TimeSpan.FromSeconds(20));
         // Closing the child also unblocks a redirected pipe read on Windows.
         using var abort = deadline.Token.Register(Stop);
 

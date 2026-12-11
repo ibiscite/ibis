@@ -80,6 +80,11 @@ pub struct ShareResult {
     /// not on this computer or over 256 MiB.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub without_pdf: Vec<usize>,
+    /// Places of references with some of their attached files packed, and
+    /// others left out: missing, outside the library's folders, or not
+    /// plain local files.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files_left_out: Vec<usize>,
 }
 impl ShareResult {
     /// Every reference is in every file it was asked for.
@@ -90,6 +95,7 @@ impl ShareResult {
             && self.not_in_set.is_empty()
             && self.not_in_csv.is_empty()
             && self.without_pdf.is_empty()
+            && self.files_left_out.is_empty()
     }
 }
 
@@ -139,7 +145,54 @@ impl Engine {
         reach: Reach,
         cancel: &Cancellation,
     ) -> Result<Vec<String>, EngineError> {
-        let paths: Vec<PathBuf> = match reach {
+        Ok(self
+            .reference_pdf_paths(item, reach, cancel)?
+            .into_iter()
+            .filter_map(|path| url::Url::from_file_path(path).ok().map(String::from))
+            .collect())
+    }
+
+    /// Save a copy of the PDF the person opens from `item` at `destination`,
+    /// a path they chose in a save dialog, which asked before replacing a
+    /// file there. The copy is written beside it first, so a failed copy
+    /// leaves any file there as it was.
+    pub(crate) fn save_pdf_copy(
+        &self,
+        item: &ItemRef,
+        destination: &Path,
+        cancel: &Cancellation,
+    ) -> Result<(), EngineError> {
+        let source = self
+            .reference_pdf_paths(item, Reach::Open, cancel)?
+            .into_iter()
+            .next()
+            .ok_or_else(|| error(ErrorCode::NotFound))?;
+        let destination = replaceable_path(destination)?;
+        // Saving over the PDF itself leaves it as it is.
+        if std::fs::canonicalize(&destination).is_ok_and(|existing| existing == source) {
+            return Ok(());
+        }
+        let parent = destination.parent().ok_or_else(|| error(ErrorCode::Internal))?;
+        let mut staged = tempfile::NamedTempFile::new_in(parent).map_err(|failure| written(&failure))?;
+        let mut original = std::fs::File::open(&source).map_err(|_| error(ErrorCode::SourceUnavailable))?;
+        cancel.check()?;
+        std::io::copy(&mut original, staged.as_file_mut()).map_err(|failure| written(&failure))?;
+        staged.as_file().sync_all().map_err(|failure| written(&failure))?;
+        cancel.check()?;
+        staged
+            .persist(&destination)
+            .map_err(|failure| destination_error(&destination, &failure.error))?;
+        Ok(())
+    }
+
+    /// A reference's local PDFs, for `reach`.
+    pub(crate) fn reference_pdf_paths(
+        &self,
+        item: &ItemRef,
+        reach: Reach,
+        cancel: &Cancellation,
+    ) -> Result<Vec<PathBuf>, EngineError> {
+        Ok(match reach {
             Reach::Read => self
                 .reference_pdf_files(item, cancel)?
                 .into_iter()
@@ -156,7 +209,7 @@ impl Engine {
                 for (_, path, pdf) in self
                     .attachment_paths(&state, &[(0, pick.clone())], false, true, cancel)?
                     .into_iter()
-                    .flatten()
+                    .flat_map(|(_, found)| found)
                 {
                     cancel.check()?;
                     if let Some(path) = pdf.then(|| ibis_sources::openable_file(&path)).flatten()
@@ -167,11 +220,7 @@ impl Engine {
                 }
                 paths
             }
-        };
-        Ok(paths
-            .into_iter()
-            .filter_map(|path| url::Url::from_file_path(path).ok().map(String::from))
-            .collect())
+        })
     }
 
     pub(super) fn reference_pdf_files(
@@ -188,7 +237,7 @@ impl Engine {
         Ok(self
             .pdfs(&state, &[(0, pick.clone())], false, cancel)?
             .into_iter()
-            .flatten()
+            .flat_map(|(_, pdfs)| pdfs)
             .collect())
     }
 
@@ -370,9 +419,16 @@ impl Engine {
         let without_pdf: Vec<usize> = found
             .iter()
             .zip(&picks)
-            .filter(|(files, _)| files.is_empty())
+            .filter(|((_, files), _)| files.is_empty())
             .map(|(_, (index, _))| *index)
             .collect();
+        let files_left_out: Vec<usize> = found
+            .iter()
+            .zip(&picks)
+            .filter(|((expected, files), _)| !files.is_empty() && files.len() < *expected)
+            .map(|(_, (index, _))| *index)
+            .collect();
+        let found: Vec<Vec<PackPdf>> = found.into_iter().map(|(_, files)| files).collect();
         let data = request.reference_files;
         let (bibtex, not_in_ris, not_in_csv) = if data {
             (bibtex, not_in_ris, not_in_csv)
@@ -440,6 +496,7 @@ impl Engine {
             not_in_set: if data { place(&in_set) } else { Vec::new() },
             not_in_csv,
             without_pdf,
+            files_left_out,
         };
         ensure_budget(&result)?;
         if let Some(destination) = &destination {
@@ -467,18 +524,20 @@ impl Engine {
         picks: &[(usize, SnapshotObject)],
         any: bool,
         cancel: &Cancellation,
-    ) -> Result<Vec<Vec<PackPdf>>, EngineError> {
+    ) -> Result<Vec<(usize, Vec<PackPdf>)>, EngineError> {
         let cancelled: Arc<dyn Fn() -> bool + Send + Sync> = {
             let cancel = cancel.clone();
             Arc::new(move || cancel.is_cancelled())
         };
         let found = self.attachment_paths(state, picks, any, self.outside_library(), cancel)?;
         let mut sized = Vec::with_capacity(found.len());
-        for paths in found {
+        for (mut expected, paths) in found {
             let mut pdfs: Vec<PackPdf> = Vec::new();
             for (key, path, pdf) in paths {
                 cancel.check()?;
+                // Two attachments naming one file pack it once.
                 if pdfs.iter().any(|pdf| pdf.path == path) {
+                    expected = expected.saturating_sub(1);
                     continue;
                 }
                 let opened = if pdf {
@@ -497,15 +556,15 @@ impl Engine {
                     });
                 }
             }
-            sized.push(pdfs);
+            sized.push((expected, pdfs));
         }
         cancel.check()?;
         Ok(sized)
     }
 
     /// Where each pick's attachments are, as its library names them: the
-    /// key, the path, and whether the library calls it a PDF. `outside`
-    /// allows paths beyond the library's folders.
+    /// key, the path, and whether the library calls it a PDF; and how many
+    /// files it names. `outside` allows paths beyond the library's folders.
     #[allow(clippy::type_complexity, reason = "One list of attachments per pick.")]
     fn attachment_paths(
         &self,
@@ -514,8 +573,8 @@ impl Engine {
         any: bool,
         outside: bool,
         cancel: &Cancellation,
-    ) -> Result<Vec<Vec<(String, PathBuf, bool)>>, EngineError> {
-        let mut found: Vec<Vec<(String, PathBuf, bool)>> = vec![Vec::new(); picks.len()];
+    ) -> Result<Vec<(usize, Vec<(String, PathBuf, bool)>)>, EngineError> {
+        let mut found: Vec<(usize, Vec<(String, PathBuf, bool)>)> = vec![(0, Vec::new()); picks.len()];
         let mut by_file: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
         for (at, (_, pick)) in picks.iter().enumerate() {
             cancel.check()?;
@@ -527,12 +586,13 @@ impl Engine {
                     let mut zotero = ibis_sources::zotero_source::LocalZotero::on_port(*port);
                     for attachment in self.listed(state, &owner, pick).unwrap_or_default() {
                         cancel.check()?;
-                        if (any || attachment.is_pdf())
-                            && !attachment.link_only
-                            && let Ok(Some(path)) = reading.file(&mut zotero, pick.object.id(), &attachment, outside)
-                        {
+                        if !(any || attachment.is_pdf()) || attachment.link_only {
+                            continue;
+                        }
+                        found[at].0 += 1;
+                        if let Ok(Some(path)) = reading.file(&mut zotero, pick.object.id(), &attachment, outside) {
                             let pdf = attachment.is_pdf();
-                            found[at].push((attachment.key, path, pdf));
+                            found[at].1.push((attachment.key, path, pdf));
                         }
                     }
                 }
@@ -561,11 +621,12 @@ impl Engine {
                         (attachment.key, pdf)
                     })
                     .collect();
+                found[at].0 = kept.len();
                 for (key, file) in attachments {
                     if let Some(&(_, pdf)) = kept.iter().find(|(kept, _)| *kept == key)
                         && let Ok(Some(path)) = file
                     {
-                        found[at].push((key, path, pdf));
+                        found[at].1.push((key, path, pdf));
                     }
                 }
             }
@@ -969,6 +1030,17 @@ fn escape(out: &mut String, text: &str) {
     }
 }
 
+/// A plain name for a copy of `record`'s file at `path`:
+/// `Aster 2026 - Title.pdf`, keeping the file's own extension.
+pub(crate) fn reference_file_name(record: &ibis_core::contract::Record, path: &Path) -> String {
+    let stem = pdf_stem(&CitableFields::for_shared_file(record.csl.to_map()));
+    let stem = if stem.is_empty() { "Reference".to_owned() } else { stem };
+    match extension(path).as_str() {
+        "" => stem,
+        extension => format!("{stem}.{extension}"),
+    }
+}
+
 /// `Aster 2026 - Title`: the first author's or editor's family name, the
 /// year and the title, as a name every system accepts.
 fn pdf_stem(fields: &CitableFields) -> String {
@@ -1123,6 +1195,31 @@ pub(super) fn written(failure: &std::io::Error) -> EngineError {
 }
 
 pub(crate) fn destination_path(path: &Path) -> Result<PathBuf, EngineError> {
+    let path = chosen_path(path)?;
+    if path.symlink_metadata().is_ok() {
+        return Err(EngineError::because(
+            ErrorCode::BadInput,
+            ErrorReason::DestinationExists,
+        ));
+    }
+    Ok(path)
+}
+
+/// [`destination_path`] where a file may already be: the person chose to
+/// replace it. A link or folder there is still refused.
+fn replaceable_path(path: &Path) -> Result<PathBuf, EngineError> {
+    let path = chosen_path(path)?;
+    match path.symlink_metadata() {
+        Ok(found) if !found.is_file() => Err(EngineError::because(
+            ErrorCode::BadInput,
+            ErrorReason::DestinationExists,
+        )),
+        _ => Ok(path),
+    }
+}
+
+/// An absolute path a save dialog gave, in its real folder.
+fn chosen_path(path: &Path) -> Result<PathBuf, EngineError> {
     let invalid = || EngineError::because(ErrorCode::BadInput, ErrorReason::DestinationUnwritable);
     let name = path.file_name().ok_or_else(invalid)?;
     if !path.is_absolute() {
@@ -1134,14 +1231,7 @@ pub(crate) fn destination_path(path: &Path) -> Result<PathBuf, EngineError> {
     }
     let parent = path.parent().ok_or_else(invalid)?;
     let parent = parent.canonicalize().map_err(|failure| written(&failure))?;
-    let path = parent.join(name);
-    if path.symlink_metadata().is_ok() {
-        return Err(EngineError::because(
-            ErrorCode::BadInput,
-            ErrorReason::DestinationExists,
-        ));
-    }
-    Ok(path)
+    Ok(parent.join(name))
 }
 
 #[cfg(windows)]
@@ -1388,6 +1478,56 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn a_saved_copy_takes_a_plain_name_and_replaces_only_what_the_person_chose() {
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::write(directory.path().join("x1.pdf"), "%PDF-1.7\ninvented\n").unwrap();
+        let path = directory.path().join("invented.bib");
+        std::fs::write(
+            &path,
+            "@book{lee,author={Lee, Ada},title={An Invented: Atlas},year={2026},file={:x1.pdf:PDF}}\n",
+        )
+        .unwrap();
+        let engine = Engine::new().unwrap();
+        engine
+            .dispatch(
+                crate::Method::Libraries,
+                &serde_json::json!({"action":"open-file","path":path}),
+                &Cancellation::default(),
+            )
+            .unwrap();
+        let state = engine.state().unwrap();
+        let pick = select(
+            state.index.snapshot(),
+            &state.libraries,
+            &ItemSelector::Key("lee".into()),
+        )
+        .unwrap();
+        let LibraryObject::Record(record) = &pick.object else {
+            panic!("a record")
+        };
+        assert_eq!(
+            reference_file_name(record, Path::new("/invented/x1.PDF")),
+            "Lee 2026 - An Invented Atlas.pdf"
+        );
+        let item = pick.object.id().clone();
+        let copies = directory.path().join("copies");
+        std::fs::create_dir(&copies).unwrap();
+        let copy = copies.join("Lee 2026 - An Invented Atlas.pdf");
+        std::fs::write(&copy, "older").unwrap();
+        engine.save_pdf_copy(&item, &copy, &Cancellation::default()).unwrap();
+        assert_eq!(std::fs::read(&copy).unwrap(), b"%PDF-1.7\ninvented\n");
+        // Saving over the PDF itself changes nothing.
+        engine
+            .save_pdf_copy(&item, &directory.path().join("x1.pdf"), &Cancellation::default())
+            .unwrap();
+        assert_eq!(
+            std::fs::read(directory.path().join("x1.pdf")).unwrap(),
+            b"%PDF-1.7\ninvented\n"
+        );
+        assert_eq!(std::fs::read_dir(&copies).unwrap().count(), 1);
     }
 
     #[test]

@@ -62,6 +62,17 @@ pub struct Row {
     pub target: Option<PageId>,
 }
 
+/// Rows that sum up a page of their own. Where a shell draws one as a
+/// detail row without a button, it shows the row's state word from the
+/// settings result, dimmed, with a chevron. A press opens the row's target
+/// page where the shell has it, and its detail otherwise.
+pub const LINK_ROWS: [RowId; 4] = [
+    RowId::AiPermission,
+    RowId::OnlinePermission,
+    RowId::EditorPermission,
+    RowId::PauseAi,
+];
+
 /// What a row draws. Each shell has one renderer per kind.
 #[derive(Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
@@ -1066,6 +1077,13 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
             ),
             more(vec![
                 action(
+                    R::KeptBib,
+                    "settings-kept-bib",
+                    "settings-kept-bib-line",
+                    "settings-connection-open",
+                    A::OpenPage,
+                ),
+                action(
                     R::ImportPreflight,
                     "import-preflight-title",
                     "import-preflight-help",
@@ -1300,14 +1318,17 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                             Capability::ScreenReading,
                         )
                     },
-                    access_row(
-                        R::ShortcutPortal,
-                        "settings-permission-portal",
-                        "settings-permission-portal-line",
-                        Native::ShortcutPortal,
-                        PORTAL_ACCESS,
-                        Capability::ShortcutPortal,
-                    ),
+                    Row {
+                        target: Some(PageId::Shortcuts),
+                        ..access_row(
+                            R::ShortcutPortal,
+                            "settings-permission-portal",
+                            "settings-permission-portal-line",
+                            Native::ShortcutPortal,
+                            PORTAL_ACCESS,
+                            Capability::ShortcutPortal,
+                        )
+                    },
                     access_row(
                         R::AiPermission,
                         "ai-apps-group",
@@ -1316,14 +1337,17 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                         AI_ACCESS,
                         Capability::Always,
                     ),
-                    access_row(
-                        R::OnlinePermission,
-                        "settings-online-actions",
-                        "settings-permission-online-line",
-                        Native::OnlinePermission,
-                        ONLINE_ACCESS,
-                        Capability::Always,
-                    ),
+                    Row {
+                        target: Some(PageId::Online),
+                        ..access_row(
+                            R::OnlinePermission,
+                            "settings-online-actions",
+                            "settings-permission-online-line",
+                            Native::OnlinePermission,
+                            ONLINE_ACCESS,
+                            Capability::Always,
+                        )
+                    },
                     Row {
                         target: Some(PageId::Editors),
                         ..access_row(
@@ -2336,7 +2360,9 @@ impl Platform {
             Capability::PastePermission => matches!(self, Self::MacOS | Self::Linux),
             Capability::PickerAppearance => matches!(self, Self::MacOS | Self::Windows | Self::Linux),
             // GNOME lets only the focused app set the clipboard, so a hidden picker cannot put it back.
-            Capability::ClipboardRestore | Capability::Updates => matches!(self, Self::MacOS),
+            Capability::ClipboardRestore => matches!(self, Self::MacOS),
+            // Sparkle on the Mac; the engine's updater elsewhere (in place on Windows, the system installer on GNOME).
+            Capability::Updates => true,
             Capability::SettingsFile => true,
             Capability::ScreenReading => matches!(self, Self::MacOS),
             Capability::WordPane => matches!(self, Self::MacOS | Self::Windows),
@@ -2634,6 +2660,7 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                     let target = match row.id {
                         RowId::LibraryDetails => Detail::Library {},
                         RowId::ImportPreflight => Detail::ImportPreflight { file: None },
+                        RowId::KeptBib => Detail::KeptBib {},
                         RowId::ZoteroProfile => Detail::ZoteroProfile {},
                         RowId::DefaultFormat => Detail::DefaultFormat {},
                         RowId::DefaultKeyFormat => Detail::DefaultKeyFormat {},

@@ -23,7 +23,7 @@ use ureq::{Agent, Body, Proxy, ProxyProtocol, config::Config};
 use url::Url;
 
 const MAX_BODY: u64 = 1024 * 1024;
-pub(super) const REDIRECTS: usize = 5;
+pub(crate) const REDIRECTS: usize = 5;
 
 #[derive(Clone)]
 pub(crate) struct Http {
@@ -203,6 +203,27 @@ impl Http {
         request.call().map_err(unreached)
     }
 
+    /// Fetch a file the person asked to save: [`Http::get`] with time for a large one.
+    pub(super) fn download(&self, url: &Url) -> Result<Response<Body>, EngineError> {
+        #[cfg(test)]
+        let local = self.local.as_ref().map(|local| {
+            let mut local = local.clone();
+            local.set_path(url.path());
+            local.set_query(url.query());
+            local
+        });
+        #[cfg(test)]
+        let url = local.as_ref().unwrap_or(url);
+        self.agent
+            .get(url.as_str())
+            .header("Accept", "application/pdf")
+            .config()
+            .timeout_global(Some(Duration::from_secs(300)))
+            .build()
+            .call()
+            .map_err(unreached)
+    }
+
     pub(super) fn probe(&self, url: &Url, get: bool, remaining: Duration) -> Result<Response<Body>, EngineError> {
         self.require(OnlineService::Websites)?;
         let request = if get {
@@ -250,6 +271,20 @@ pub(super) fn agent(proxy: Option<Proxy>, #[cfg(test)] local: Option<u16>) -> Ag
             #[cfg(test)]
             local,
         },
+    )
+}
+
+/// The updater's agent: the same certificate checks, system proxy and
+/// public-address rule as online actions, and no redirect of its own.
+pub(crate) fn updates_agent() -> Agent {
+    #[cfg(not(test))]
+    let proxy = system_proxy();
+    #[cfg(test)]
+    let proxy = None;
+    agent(
+        proxy,
+        #[cfg(test)]
+        None,
     )
 }
 

@@ -263,6 +263,8 @@ refusal-backup-failed = ファイルのバックアップを書き込めませ�
     .app = Ibisが設定フォルダに書き込めるか、空きディスク容量があるか確認してから、もう一度お試しください。
 refusal-not-written = ファイルに書き込めませんでした。何も変更されませんでした。
     .app = ライブラリファイルが書き込み可能で、ディスクの空き容量があることを確認してから、もう一度お試しください。
+refusal-not-downloaded = 無料のPDFを1件もダウンロードできませんでした。何も変更されませんでした。
+    .app = サイトによってはWebページ上でしかPDFを表示しません。文献のリンクを開いて自分で保存してください。
 refusal-adding-disabled = { reason-ai-adding-disabled }
 refusal-zotero-authorization = { reason-zotero-add-authorization }
 refusal-zotero-write = { reason-online-zotero }
@@ -579,13 +581,31 @@ settings-updates-available = Ibis { $value } を利用できます
 settings-updates-downloading = Ibis { $value } をダウンロード中…
 settings-updates-failed = 確認できませんでした。あとで自動的に再試行します。
 # $value is the new version, such as 0.5.
-settings-updates-ready = Ibis { $value } の準備ができました
+settings-updates-ready =
+    { $platform ->
+       *[other] Ibis { $value } の準備ができました
+    }
 settings-updates-check-now = 今すぐ確認
-settings-updates-restart = 再起動してアップデート
-settings-updates-install = インストールして開き直す
-settings-updates-automatic = Ibisを最新の状態に保つ
-settings-updates-automatic-line = Ibisを使っていないときに新しいバージョンをインストールします。
-settings-updates-automatic-description = Ibisを使っていないときに新しいバージョンをインストールします。オフの場合は、「再起動してアップデート」を選ぶまでインストールしません。
+settings-updates-restart =
+    { $platform ->
+       *[other] 再起動してアップデート
+    }
+settings-updates-install =
+    { $platform ->
+       *[other] インストールして開き直す
+    }
+settings-updates-automatic =
+    { $platform ->
+       *[other] Ibisを最新の状態に保つ
+    }
+settings-updates-automatic-line =
+    { $platform ->
+       *[other] Ibisを使っていないときに新しいバージョンをインストールします。
+    }
+settings-updates-automatic-description =
+    { $platform ->
+       *[other] Ibisを使っていないときに新しいバージョンをインストールします。オフの場合は、「再起動してアップデート」を選ぶまでインストールしません。
+    }
 settings-paste-access-line =
     { $platform ->
         [macos] 元のアプリで Ibis が ⌘V を押せるようにします。
@@ -2637,6 +2657,7 @@ library-window-pdf-missing = PDFファイルが見つかりません
 library-window-pdf-not-local = PDFをローカルファイルとして読み込めません
 library-window-file-not-pdf = PDFファイルではありません
 library-window-pdf-damaged = PDFが破損しています
+library-window-pdf-locked = PDFにはパスワードが必要です
 library-window-pdf-no-text = このPDFに検索できるテキストがありません。スキャン画像の場合はOCRが必要です。
 library-window-pdf-timed-out = PDFのテキストの読み込みがタイムアウトしました。
 library-window-pdf-outside-library = PDFはライブラリのフォルダの外にあります
@@ -2695,6 +2716,9 @@ picker-row-open-pdf-in-zotero = ZoteroでPDFを開く
 picker-row-reveal-pdf = FinderでPDFを表示
 picker-row-reveal-pdf-windows = エクスプローラーでPDFを表示
 picker-row-reveal-pdf-linux = フォルダでPDFを表示
+picker-row-copy-pdf-path = PDFのパスをコピー
+picker-row-save-pdf-copy = PDFを別名で保存…
+picker-row-pdf-copy-saved = PDFのコピーを保存しました。
 picker-row-show-in-bibdesk = BibDeskで表示
 picker-row-quick-look-pdf = PDFをクイックルック
 picker-row-no-local-pdf = この参考文献にはプレビュー用のローカルPDFがありません。

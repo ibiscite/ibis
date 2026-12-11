@@ -1333,6 +1333,7 @@ mod copy;
 mod fields;
 mod format;
 mod missing;
+pub(crate) use fields::bibliography_heading;
 pub use fields::{
     Field, FieldCite, FieldEdit, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest, FieldsResult,
     KeptField, KeptReason,

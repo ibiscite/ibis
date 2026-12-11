@@ -458,6 +458,7 @@ fn outline(data: &Map<String, Value>) -> Vec<String> {
             Some("not-local") => "no text: not a plain file on this computer".to_owned(),
             Some("not-pdf") => "no text: the file is not a PDF".to_owned(),
             Some("damaged") => "no text: the PDF is damaged".to_owned(),
+            Some("locked") => "no text: the PDF needs a password to open".to_owned(),
             Some("no-text") => ibis_engine::catalogue::text("reason-no-pdf-text", None, &[]).unwrap_or_default(),
             Some("timed-out") => "no text: reading the PDF took too long".to_owned(),
             Some("outside-library") => {

@@ -11,10 +11,21 @@ internal static class LibraryFilePicker
     private const uint FileSystemPath = 0x80058000;
     private const uint PickFolders = 0x20;
 
-    private sealed record NewFile(string Title, string Name, string Format);
+    private sealed record NewFile(string Title, string Name, string Format, bool AskToReplace = false);
 
     internal static string? SaveNew(Window owner, string extension, string title, string filename, string format) =>
         Pick(owner, [extension], null, true, null, new NewFile(title, filename, format));
+
+    /// Where to save a copy of a file, suggesting `filename`. The dialog asks
+    /// before replacing a file there.
+    internal static string? SaveCopy(Window owner, string filename)
+    {
+        string extension = Path.GetExtension(filename).TrimStart('.');
+        if (extension.Length == 0)
+            extension = "pdf";
+        return Pick(owner, [extension], null, true, null,
+            new NewFile("", filename, extension.ToUpperInvariant(), AskToReplace: true));
+    }
 
     internal static string? Pick(Window owner, string[] extensions, string? missing, bool save = false, string? button = null) =>
         Pick(owner, extensions, missing, save, button, null);
@@ -29,9 +40,13 @@ internal static class LibraryFilePicker
             options |= ForceFileSystem | DontAddToRecent;
             if (newFile is not null)
             {
-                // The engine creates the file and reports an existing destination.
-                options = (options | NoTestFileCreate) & ~OverwritePrompt;
-                dialog.SetTitle(newFile.Title);
+                // The engine creates the file and reports an existing destination,
+                // unless the dialog itself asks before replacing one.
+                options = newFile.AskToReplace
+                    ? options | NoTestFileCreate | OverwritePrompt
+                    : (options | NoTestFileCreate) & ~OverwritePrompt;
+                if (newFile.Title.Length != 0)
+                    dialog.SetTitle(newFile.Title);
                 dialog.SetFileName(newFile.Name);
             }
             else

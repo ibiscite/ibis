@@ -751,6 +751,7 @@ impl PickerSession {
             ConfirmLookup { confirm } => self.confirm_lookup(engine, confirm)?,
             CancelLookupPreview => self.online.cancel_preview(),
             RowAction { item, action } => return self.run_row_action(engine, &item, action),
+            SavePdfCopy { item, destination } => return self.save_pdf_copy(engine, &item, &destination),
             ReopenLast => return Err(ErrorCode::Usage.into()),
             DismissOnlineResult => self.online.dismiss(),
             ScreenText { lines } => {
@@ -2129,16 +2130,7 @@ fn format_sample(output: &OutputSpec, note: bool, entry: bool, language: Languag
         OutputSpec::Csl { style } => Some(style.as_str()),
         _ => None,
     };
-    let heading = entry.then(|| {
-        let id = if style.is_some_and(|style| style.starts_with("modern-language-association")) {
-            "picker-sample-heading-works-cited"
-        } else if note {
-            "picker-sample-heading-bibliography"
-        } else {
-            "picker-sample-heading-references"
-        };
-        crate::catalogue::say(language, id, &[])
-    });
+    let heading = entry.then(|| crate::service::bibliography_heading(style, note, language));
     PickerFormatSample {
         before: crate::catalogue::say(language, "picker-sample-sentence", &[]),
         after: crate::catalogue::say(language, "picker-sample-sentence-end", &[]),

@@ -114,6 +114,7 @@ enum PickerWord {
     case libraryNoPhysicalPage
     case libraryPassageChanged
     case libraryPdfDamaged
+    case libraryPdfLocked
     case libraryPdfMissing
     case libraryPdfNoText
     case libraryPdfNotIndexed
@@ -638,6 +639,8 @@ enum PickerWord {
     case settingsItemType
     case settingsItemTypeLine
     case settingsItemTypeWords
+    case settingsKeptBib
+    case settingsKeptBibLine
     case settingsKeyHelp
     case settingsKeyLine
     case settingsKeyNoticeAction
@@ -1072,6 +1075,7 @@ enum PickerWords {
             .libraryNoPhysicalPage: "تعذّر على Ibis تحديد موضع هذا المقطع في ملف PDF.",
             .libraryPassageChanged: "تغيّر ملف PDF هذا أو المقطع. ابحث مجددًا للعثور عليه.",
             .libraryPdfDamaged: "ملف PDF تالف",
+            .libraryPdfLocked: "ملف PDF يحتاج إلى كلمة مرور",
             .libraryPdfMissing: "ملف PDF مفقود",
             .libraryPdfNoText: "لا نص في ملف PDF هذا للبحث فيه؛ ربما هو مسح ضوئي يحتاج إلى التعرّف الضوئي على الحروف.",
             .libraryPdfNotIndexed: "لم يُفهرس نص PDF",
@@ -1596,6 +1600,8 @@ enum PickerWords {
             .settingsItemType: "اعرض نوع العنصر",
             .settingsItemTypeLine: "اعرض أيقونة لنوع كل مرجع بجانب عنوانه.",
             .settingsItemTypeWords: "أيقونة كتاب مقال نوع حقول الصف icon book article type",
+            .settingsKeptBib: "Keep a .bib of Your Libraries",
+            .settingsKeptBibLine: "One .bib that Zettlr, Typst and LaTeX editors read, rewritten as your libraries change.",
             .settingsKeyHelp: "اضغط تركيبة مفاتيح جديدة لتغييره، أو أعِده إلى الافتراضي. يرفض Ibis تركيبة يستخدمها النظام أو مفتاح آخر في Ibis.",
             .settingsKeyLine: "يعمل حين يكون المنتقي مفتوحًا.",
             .settingsKeyNoticeAction: "إجراء الإشعار",
@@ -1966,6 +1972,7 @@ enum PickerWords {
             .libraryNoPhysicalPage: "Ibis couldn’t determine where this passage is in the PDF.",
             .libraryPassageChanged: "This PDF or passage has changed. Search again to find it.",
             .libraryPdfDamaged: "PDF is damaged",
+            .libraryPdfLocked: "PDF needs a password",
             .libraryPdfMissing: "PDF file missing",
             .libraryPdfNoText: "This PDF has no text to search; it may be a scan that needs OCR.",
             .libraryPdfNotIndexed: "PDF text hasn’t been indexed",
@@ -2490,6 +2497,8 @@ enum PickerWords {
             .settingsItemType: "Show item type",
             .settingsItemTypeLine: "Show an icon for each reference’s type beside its title.",
             .settingsItemTypeWords: "icon book article kind type row fields",
+            .settingsKeptBib: "Keep a .bib of Your Libraries",
+            .settingsKeptBibLine: "One .bib that Zettlr, Typst and LaTeX editors read, rewritten as your libraries change.",
             .settingsKeyHelp: "Press a new key combination to change it, or reset it to the default. Ibis refuses a combination the system or another Ibis key already uses.",
             .settingsKeyLine: "Works while the picker is open.",
             .settingsKeyNoticeAction: "Notice Action",
@@ -2860,6 +2869,7 @@ enum PickerWords {
             .libraryNoPhysicalPage: "Ibis no pudo determinar dónde se encuentra este pasaje en el PDF.",
             .libraryPassageChanged: "El PDF o el fragmento han cambiado. Vuelve a buscar el fragmento.",
             .libraryPdfDamaged: "El PDF está dañado",
+            .libraryPdfLocked: "El PDF necesita una contraseña",
             .libraryPdfMissing: "Falta el archivo PDF",
             .libraryPdfNoText: "Este PDF no tiene texto para buscar. Puede ser un escaneo que necesite OCR.",
             .libraryPdfNotIndexed: "El texto del PDF no está indexado",
@@ -3384,6 +3394,8 @@ enum PickerWords {
             .settingsItemType: "Mostrar tipo de elemento",
             .settingsItemTypeLine: "Muestra un icono junto al título para identificar el tipo de referencia.",
             .settingsItemTypeWords: "icono libro artículo tipo fila campos",
+            .settingsKeptBib: "Keep a .bib of Your Libraries",
+            .settingsKeptBibLine: "One .bib that Zettlr, Typst and LaTeX editors read, rewritten as your libraries change.",
             .settingsKeyHelp: "Pulsa una combinación de teclas para cambiar el atajo o restablece el valor por omisión. Ibis no acepta combinaciones que ya usa el sistema u otro atajo de Ibis.",
             .settingsKeyLine: "Funciona mientras el selector está abierto.",
             .settingsKeyNoticeAction: "Acción del aviso",
@@ -3754,6 +3766,7 @@ enum PickerWords {
             .libraryNoPhysicalPage: "PDF内でこの一節の位置を特定できませんでした。",
             .libraryPassageChanged: "PDFまたは該当箇所が変更されました。検索し直してください。",
             .libraryPdfDamaged: "PDFが破損しています",
+            .libraryPdfLocked: "PDFにはパスワードが必要です",
             .libraryPdfMissing: "PDFファイルが見つかりません",
             .libraryPdfNoText: "このPDFに検索できるテキストがありません。スキャン画像の場合はOCRが必要です。",
             .libraryPdfNotIndexed: "PDFテキストの索引が未作成",
@@ -4278,6 +4291,8 @@ enum PickerWords {
             .settingsItemType: "文献の種類を表示",
             .settingsItemTypeLine: "タイトルの横に参考文献の種類を示すアイコンを表示します。",
             .settingsItemTypeWords: "アイコン 書籍 論文 種類 行 フィールド",
+            .settingsKeptBib: "Keep a .bib of Your Libraries",
+            .settingsKeptBibLine: "One .bib that Zettlr, Typst and LaTeX editors read, rewritten as your libraries change.",
             .settingsKeyHelp: "新しいキーの組み合わせを押すと変更できます。デフォルトに戻すこともできます。システムやIbisがすでに使っている組み合わせは設定できません。",
             .settingsKeyLine: "ピッカーを開いている間に使えます。",
             .settingsKeyNoticeAction: "通知のアクション",
@@ -4648,6 +4663,7 @@ enum PickerWords {
             .libraryNoPhysicalPage: "Ibis 无法确定此段落在 PDF 中的位置。",
             .libraryPassageChanged: "此 PDF 或段落已更改。请重新搜索以找到它。",
             .libraryPdfDamaged: "PDF 已损坏",
+            .libraryPdfLocked: "PDF 需要密码",
             .libraryPdfMissing: "PDF 文件缺失",
             .libraryPdfNoText: "此 PDF 没有可搜索的文本；它可能是需要 OCR 的扫描件。",
             .libraryPdfNotIndexed: "尚未为 PDF 文本建立索引",
@@ -5172,6 +5188,8 @@ enum PickerWords {
             .settingsItemType: "显示条目类型",
             .settingsItemTypeLine: "在每条参考文献的标题旁显示其类型图标。",
             .settingsItemTypeWords: "图标 书籍 文章 类型 行 字段 icon book article kind type row fields",
+            .settingsKeptBib: "Keep a .bib of Your Libraries",
+            .settingsKeptBibLine: "One .bib that Zettlr, Typst and LaTeX editors read, rewritten as your libraries change.",
             .settingsKeyHelp: "按下新的组合键进行更改，或将其恢复为默认值。如果系统或 Ibis 的其他按键已使用某个组合，Ibis 会拒绝它。",
             .settingsKeyLine: "在选取器打开时有效。",
             .settingsKeyNoticeAction: "通知操作",

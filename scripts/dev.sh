@@ -40,6 +40,7 @@ gnome() {
   fi
   docker run --rm --init --network host -e HTTPS_PROXY -e https_proxy="${HTTPS_PROXY:-}" -e LC_ALL=C.UTF-8 \
     -e CARGO_TARGET_DIR=/work/target/gnome50 -e CARGO_PROFILE_DEV_DEBUG=0 \
+    ${IBIS_BUNDLE_VERSION:+-e IBIS_BUNDLE_VERSION} \
     ${SSL_CERT_FILE:+-e CARGO_HTTP_CAINFO=/etc/ssl/certs/ca-certificates.crt} \
     -v "${CARGO_HOME:-$HOME/.cargo}:/root/.cargo" -v "${RUSTUP_HOME:-$HOME/.rustup}:/root/.rustup" \
     -v "$PWD:/work" -w /work ibis-gnome50 "$@"

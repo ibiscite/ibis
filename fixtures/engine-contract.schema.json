@@ -2885,6 +2885,11 @@
           "description": "Better BibTeX rewrites this `.bib` from Zotero, so an added entry would be lost.",
           "type": "string",
           "const": "kept-by-better-bibtex"
+        },
+        {
+          "description": "None of the free PDFs a change would save could be downloaded.",
+          "type": "string",
+          "const": "not-downloaded"
         }
       ]
     },

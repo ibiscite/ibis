@@ -1842,6 +1842,11 @@ fn shell_replies_are_captured_for_the_shells() {
         shell_turn(engine, "picker/hello", json!({"language":"en-US"})),
     ));
     transcripts.push(("settings-file", shell_turn(engine, "settings/file", json!({}))));
+    // Reading the updater never goes online; a local build is never offered one.
+    transcripts.push((
+        "app-updates",
+        shell_turn(engine, "app/updates", json!({"kind": "read"})),
+    ));
     // A sorting preview: one change set for the Review Changes view, nothing written.
     let sorting = shell_turn(engine, "bib/run", json!({"action":"fix","path":library,"sort":true}));
     assert_eq!(reply(&sorting)["result"]["outcome"], "preview");

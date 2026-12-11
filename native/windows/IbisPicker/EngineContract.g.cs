@@ -108,6 +108,9 @@ internal static class EngineMethods
     /// <summary>The settings file, made if missing, and a note when Ibis cannot use it.</summary>
     internal static EngineMethod<SettingsFileRequest, SettingsFile> SettingsFile { get; } =
         new("settings/file", true, EngineContractJson.Default.SettingsFileRequest, EngineContractJson.Default.SettingsFile);
+    /// <summary>Windows and Linux updates: check, download and put a newer build in place.</summary>
+    internal static EngineMethod<UpdatesRequest, UpdatesResult> AppUpdates { get; } =
+        new("app/updates", false, EngineContractJson.Default.UpdatesRequest, EngineContractJson.Default.UpdatesResult);
     /// <summary>Format, locale and local Zotero profile choices for Settings.</summary>
     internal static EngineMethod<SettingsCatalogueRequest, SettingsCatalogueResult> SettingsCatalogue { get; } =
         new("settings/catalogue", true, EngineContractJson.Default.SettingsCatalogueRequest, EngineContractJson.Default.SettingsCatalogueResult);
@@ -139,7 +142,7 @@ internal static class EngineMethods
     internal static EngineMethod<HomeJobRequest, HomeJobState> HomeCancel { get; } =
         new("home/cancel", false, EngineContractJson.Default.HomeJobRequest, EngineContractJson.Default.HomeJobState);
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "picker/capture-policy", "picker/open", "picker/editor-wait", "picker/wait-library", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/pdf-place", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "settings/search", "settings/detail", "settings/file", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "home/model", "home/start", "home/poll", "home/cancel"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "picker/capture-policy", "picker/open", "picker/editor-wait", "picker/wait-library", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/pdf-place", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "home/model", "home/start", "home/poll", "home/cancel"];
 }
 
 // Computed members that shells add in partial records never reach the wire.
@@ -212,6 +215,8 @@ internal static class EngineMethods
 [JsonSerializable(typeof(SystemActionResult))]
 [JsonSerializable(typeof(SystemReferenceChange))]
 [JsonSerializable(typeof(SystemReferenceChanged))]
+[JsonSerializable(typeof(UpdatesRequest))]
+[JsonSerializable(typeof(UpdatesResult))]
 [JsonSerializable(typeof(WelcomeLookupRequest))]
 [JsonSerializable(typeof(WelcomeLookupResult))]
 internal sealed partial class EngineContractJson : JsonSerializerContext;
@@ -416,8 +421,11 @@ internal sealed class AppearanceConverter : JsonConverter<Appearance>
 public sealed partial record BibChange(
     [property: JsonPropertyName("changes"), JsonRequired] ChangeSet Changes,
     [property: JsonPropertyName("duplicates")] Duplicate[]? Duplicates = null,
+    [property: JsonPropertyName("files")] RenamedFile[]? Files = null,
+    [property: JsonPropertyName("free_pdfs")] FreePdf[]? FreePdfs = null,
     [property: JsonPropertyName("kept")] string[]? Kept = null,
     [property: JsonPropertyName("missing")] string[]? Missing = null,
+    [property: JsonPropertyName("not_saved")] string[]? NotSaved = null,
     [property: JsonPropertyName("renamed")] RenamedKey[]? Renamed = null,
     [property: JsonPropertyName("skipped")] Skipped[]? Skipped = null,
     [property: JsonPropertyName("undo")] string? Undo = null);
@@ -438,8 +446,10 @@ public sealed partial record BibRequestFix(
     [property: JsonPropertyName("apply")] string? Apply = null,
     [property: JsonPropertyName("capitals")] bool? Capitals = null,
     [property: JsonPropertyName("documents")] string[]? Documents = null,
+    [property: JsonPropertyName("files")] bool? Files = null,
     [property: JsonPropertyName("journals")] bool? Journals = null,
     [property: JsonPropertyName("keys")] KeyPattern? Keys = null,
+    [property: JsonPropertyName("pdfs")] bool? Pdfs = null,
     [property: JsonPropertyName("set")] EntryFields[]? Set = null,
     [property: JsonPropertyName("sort")] bool? Sort = null) : BibRequest;
 public sealed partial record BibRequestReplace(
@@ -477,16 +487,22 @@ public sealed partial record BibResultChecked(
 public sealed partial record BibResultPreview(
     [property: JsonPropertyName("changes"), JsonRequired] ChangeSet Changes,
     [property: JsonPropertyName("duplicates")] Duplicate[]? Duplicates = null,
+    [property: JsonPropertyName("files")] RenamedFile[]? Files = null,
+    [property: JsonPropertyName("free_pdfs")] FreePdf[]? FreePdfs = null,
     [property: JsonPropertyName("kept")] string[]? Kept = null,
     [property: JsonPropertyName("missing")] string[]? Missing = null,
+    [property: JsonPropertyName("not_saved")] string[]? NotSaved = null,
     [property: JsonPropertyName("renamed")] RenamedKey[]? Renamed = null,
     [property: JsonPropertyName("skipped")] Skipped[]? Skipped = null,
     [property: JsonPropertyName("undo")] string? Undo = null) : BibResult;
 public sealed partial record BibResultApplied(
     [property: JsonPropertyName("changes"), JsonRequired] ChangeSet Changes,
     [property: JsonPropertyName("duplicates")] Duplicate[]? Duplicates = null,
+    [property: JsonPropertyName("files")] RenamedFile[]? Files = null,
+    [property: JsonPropertyName("free_pdfs")] FreePdf[]? FreePdfs = null,
     [property: JsonPropertyName("kept")] string[]? Kept = null,
     [property: JsonPropertyName("missing")] string[]? Missing = null,
+    [property: JsonPropertyName("not_saved")] string[]? NotSaved = null,
     [property: JsonPropertyName("renamed")] RenamedKey[]? Renamed = null,
     [property: JsonPropertyName("skipped")] Skipped[]? Skipped = null,
     [property: JsonPropertyName("undo")] string? Undo = null) : BibResult;
@@ -1471,6 +1487,13 @@ public sealed partial record FoundLibrary(
     [property: JsonPropertyName("found_in"), JsonRequired] string FoundIn,
     [property: JsonPropertyName("name"), JsonRequired] string Name);
 
+public sealed partial record FreePdf(
+    [property: JsonPropertyName("key"), JsonRequired] string Key,
+    [property: JsonPropertyName("to"), JsonRequired] string To,
+    [property: JsonPropertyName("url"), JsonRequired] string Url,
+    [property: JsonPropertyName("license")] string? License = null,
+    [property: JsonPropertyName("version")] string? Version = null);
+
 public sealed partial record HomeAddition(
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
     [property: JsonPropertyName("key"), JsonRequired] string Key);
@@ -1752,6 +1775,7 @@ public sealed partial record HomeWords(
     [property: JsonPropertyName("file_copied"), JsonRequired] string FileCopied,
     [property: JsonPropertyName("finish_document"), JsonRequired] string FinishDocument,
     [property: JsonPropertyName("finished_suffix"), JsonRequired] string FinishedSuffix,
+    [property: JsonPropertyName("free_pdfs"), JsonRequired] string FreePdfs,
     [property: JsonPropertyName("history"), JsonRequired] string History,
     [property: JsonPropertyName("history_all"), JsonRequired] string HistoryAll,
     [property: JsonPropertyName("history_since_opening"), JsonRequired] string HistorySinceOpening,
@@ -1773,6 +1797,7 @@ public sealed partial record HomeWords(
     [property: JsonPropertyName("reference_input"), JsonRequired] string ReferenceInput,
     [property: JsonPropertyName("references_filename"), JsonRequired] string ReferencesFilename,
     [property: JsonPropertyName("refresh"), JsonRequired] string Refresh,
+    [property: JsonPropertyName("rename_files"), JsonRequired] string RenameFiles,
     [property: JsonPropertyName("reveal_file"), JsonRequired] string RevealFile,
     [property: JsonPropertyName("review_changes"), JsonRequired] string ReviewChanges,
     [property: JsonPropertyName("save_bibliography"), JsonRequired] string SaveBibliography,
@@ -2827,6 +2852,7 @@ public sealed partial record PickerHistoryDocument(
 [JsonDerivedType(typeof(PickerIntentPresentation), "presentation")]
 [JsonDerivedType(typeof(PickerIntentNoticeFeedback), "notice-feedback")]
 [JsonDerivedType(typeof(PickerIntentAssistantOutput), "assistant-output")]
+[JsonDerivedType(typeof(PickerIntentSavePdfCopy), "save-pdf-copy")]
 [JsonDerivedType(typeof(PickerIntentDismiss), "dismiss")]
 [JsonDerivedType(typeof(PickerIntentStartOver), "start-over")]
 public abstract partial record PickerIntent;
@@ -2914,6 +2940,9 @@ public sealed partial record PickerIntentAssistantOutput(
     [property: JsonPropertyName("decision"), JsonRequired] PickerOutputDecision Decision,
     [property: JsonPropertyName("id"), JsonRequired] string Id,
     [property: JsonPropertyName("file")] string? File = null) : PickerIntent;
+public sealed partial record PickerIntentSavePdfCopy(
+    [property: JsonPropertyName("destination"), JsonRequired] string Destination,
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : PickerIntent;
 public sealed partial record PickerIntentDismiss : PickerIntent;
 public sealed partial record PickerIntentStartOver : PickerIntent;
 
@@ -3354,7 +3383,7 @@ public sealed partial record PickerRow(
     [property: JsonPropertyName("year")] string? Year = null);
 
 [JsonConverter(typeof(PickerRowActionConverter))]
-public enum PickerRowAction { CopyKey, CopyDoi, CopyBibtex, CopyRis, CopyCslJson, CopyEntry, CopyLink, OpenAtPage, QuickLookPdf, AddLookupBibtex, AddLookupZotero, OpenLink, OpenPdf, OpenPdfInZotero, RevealPdf, RevealInZotero, ShowInBibdesk, OpenFlagged }
+public enum PickerRowAction { CopyKey, CopyDoi, CopyBibtex, CopyRis, CopyCslJson, CopyEntry, CopyLink, OpenAtPage, QuickLookPdf, AddLookupBibtex, AddLookupZotero, OpenLink, OpenPdf, OpenPdfInZotero, RevealPdf, CopyPdfPath, SavePdfCopy, RevealInZotero, ShowInBibdesk, OpenFlagged }
 
 internal sealed class PickerRowActionConverter : JsonConverter<PickerRowAction>
 {
@@ -3375,6 +3404,8 @@ internal sealed class PickerRowActionConverter : JsonConverter<PickerRowAction>
         "open-pdf" => PickerRowAction.OpenPdf,
         "open-pdf-in-zotero" => PickerRowAction.OpenPdfInZotero,
         "reveal-pdf" => PickerRowAction.RevealPdf,
+        "copy-pdf-path" => PickerRowAction.CopyPdfPath,
+        "save-pdf-copy" => PickerRowAction.SavePdfCopy,
         "reveal-in-zotero" => PickerRowAction.RevealInZotero,
         "show-in-bibdesk" => PickerRowAction.ShowInBibdesk,
         "open-flagged" => PickerRowAction.OpenFlagged,
@@ -3398,6 +3429,8 @@ internal sealed class PickerRowActionConverter : JsonConverter<PickerRowAction>
         PickerRowAction.OpenPdf => "open-pdf",
         PickerRowAction.OpenPdfInZotero => "open-pdf-in-zotero",
         PickerRowAction.RevealPdf => "reveal-pdf",
+        PickerRowAction.CopyPdfPath => "copy-pdf-path",
+        PickerRowAction.SavePdfCopy => "save-pdf-copy",
         PickerRowAction.RevealInZotero => "reveal-in-zotero",
         PickerRowAction.ShowInBibdesk => "show-in-bibdesk",
         PickerRowAction.OpenFlagged => "open-flagged",
@@ -3420,6 +3453,7 @@ public sealed partial record PickerRowCommand(
 [JsonDerivedType(typeof(PickerRowEffectOpen), "open")]
 [JsonDerivedType(typeof(PickerRowEffectQuickLook), "quick-look")]
 [JsonDerivedType(typeof(PickerRowEffectReveal), "reveal")]
+[JsonDerivedType(typeof(PickerRowEffectSaveCopy), "save-copy")]
 public abstract partial record PickerRowEffect;
 public sealed partial record PickerRowEffectCopy(
     [property: JsonPropertyName("text"), JsonRequired] string Text) : PickerRowEffect;
@@ -3429,6 +3463,9 @@ public sealed partial record PickerRowEffectQuickLook(
     [property: JsonPropertyName("uris"), JsonRequired] string[] Uris) : PickerRowEffect;
 public sealed partial record PickerRowEffectReveal(
     [property: JsonPropertyName("uri"), JsonRequired] string Uri) : PickerRowEffect;
+public sealed partial record PickerRowEffectSaveCopy(
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("name"), JsonRequired] string Name) : PickerRowEffect;
 
 public sealed partial record PickerRowFlag(
     [property: JsonPropertyName("kind"), JsonRequired] PickerRowFlagKind Kind,
@@ -3856,6 +3893,11 @@ public sealed partial record ProjectUndoResult(
     [property: JsonPropertyName("message"), JsonRequired] string Message,
     [property: JsonPropertyName("undone"), JsonRequired] bool Undone);
 
+public sealed partial record RenamedFile(
+    [property: JsonPropertyName("from"), JsonRequired] string From,
+    [property: JsonPropertyName("key"), JsonRequired] string Key,
+    [property: JsonPropertyName("to"), JsonRequired] string To);
+
 public sealed partial record RenamedKey(
     [property: JsonPropertyName("cited_in"), JsonRequired] string[] CitedIn,
     [property: JsonPropertyName("key"), JsonRequired] string Key,
@@ -4082,6 +4124,7 @@ public sealed partial record SettingsCatalogueResult(
 [JsonDerivedType(typeof(SettingsChangeRequestSetAppDelivery), "set-app-delivery")]
 [JsonDerivedType(typeof(SettingsChangeRequestChooseFile), "choose-file")]
 [JsonDerivedType(typeof(SettingsChangeRequestChooseZotero), "choose-zotero")]
+[JsonDerivedType(typeof(SettingsChangeRequestKeepBib), "keep-bib")]
 [JsonDerivedType(typeof(SettingsChangeRequestCreateFile), "create-file")]
 [JsonDerivedType(typeof(SettingsChangeRequestRestoreNightly), "restore-nightly")]
 [JsonDerivedType(typeof(SettingsChangeRequestResetAll), "reset-all")]
@@ -4143,6 +4186,8 @@ public sealed partial record SettingsChangeRequestSetAppDelivery(
 public sealed partial record SettingsChangeRequestChooseFile(
     [property: JsonPropertyName("file"), JsonRequired] string File) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestChooseZotero : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestKeepBib(
+    [property: JsonPropertyName("file")] string? File = null) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestCreateFile(
     [property: JsonPropertyName("file"), JsonRequired] string File) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestRestoreNightly : SettingsChangeRequest;
@@ -4317,6 +4362,7 @@ public sealed partial record SettingsDetailRow(
 [JsonDerivedType(typeof(SettingsDetailTargetAssistant), "assistant")]
 [JsonDerivedType(typeof(SettingsDetailTargetImport), "import")]
 [JsonDerivedType(typeof(SettingsDetailTargetImportPreflight), "import-preflight")]
+[JsonDerivedType(typeof(SettingsDetailTargetKeptBib), "kept-bib")]
 [JsonDerivedType(typeof(SettingsDetailTargetExport), "export")]
 [JsonDerivedType(typeof(SettingsDetailTargetBackupFolder), "backup-folder")]
 [JsonDerivedType(typeof(SettingsDetailTargetInstallCli), "install-cli")]
@@ -4355,6 +4401,7 @@ public sealed partial record SettingsDetailTargetAssistant(
 public sealed partial record SettingsDetailTargetImport : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetImportPreflight(
     [property: JsonPropertyName("file")] string? File = null) : SettingsDetailTarget;
+public sealed partial record SettingsDetailTargetKeptBib : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetExport : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetBackupFolder : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetInstallCli : SettingsDetailTarget;
@@ -4383,7 +4430,7 @@ public sealed partial record SettingsFile(
     [property: JsonPropertyName("note")] string? Note = null);
 
 [JsonConverter(typeof(SettingsFilePurposeConverter))]
-public enum SettingsFilePurpose { ImportSettings, ExportSettings, ImportStyle, ImportPreflight, InstallDirectory, BackupFolder }
+public enum SettingsFilePurpose { ImportSettings, ExportSettings, ImportStyle, ImportPreflight, InstallDirectory, KeptBib, BackupFolder }
 
 internal sealed class SettingsFilePurposeConverter : JsonConverter<SettingsFilePurpose>
 {
@@ -4394,6 +4441,7 @@ internal sealed class SettingsFilePurposeConverter : JsonConverter<SettingsFileP
         "import-style" => SettingsFilePurpose.ImportStyle,
         "import-preflight" => SettingsFilePurpose.ImportPreflight,
         "install-directory" => SettingsFilePurpose.InstallDirectory,
+        "kept-bib" => SettingsFilePurpose.KeptBib,
         "backup-folder" => SettingsFilePurpose.BackupFolder,
         _ => null,
     };
@@ -4405,6 +4453,7 @@ internal sealed class SettingsFilePurposeConverter : JsonConverter<SettingsFileP
         SettingsFilePurpose.ImportStyle => "import-style",
         SettingsFilePurpose.ImportPreflight => "import-preflight",
         SettingsFilePurpose.InstallDirectory => "install-directory",
+        SettingsFilePurpose.KeptBib => "kept-bib",
         SettingsFilePurpose.BackupFolder => "backup-folder",
         _ => throw new JsonException($"Unknown SettingsFilePurpose {value}"),
     };
@@ -4715,12 +4764,14 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("default_format")] string? DefaultFormat = null,
     [property: JsonPropertyName("default_key_format")] string? DefaultKeyFormat = null,
     [property: JsonPropertyName("found_libraries")] FoundLibrary[]? FoundLibraries = null,
+    [property: JsonPropertyName("kept_bib")] string? KeptBib = null,
     [property: JsonPropertyName("key_refusal")] string? KeyRefusal = null,
     [property: JsonPropertyName("notice")] string? Notice = null,
     [property: JsonPropertyName("previous_nightly_zotero")] PreviousNightlyZotero? PreviousNightlyZotero = null,
     [property: JsonPropertyName("projects")] SettingsProject[]? Projects = null,
     [property: JsonPropertyName("recent_picker_citations")] PickerRecentCitation[]? RecentPickerCitations = null,
     [property: JsonPropertyName("reset_undo")] SettingsUndo? ResetUndo = null,
+    [property: JsonPropertyName("row_states")] SettingsRowState[]? RowStates = null,
     [property: JsonPropertyName("shortcut")] string? Shortcut = null,
     [property: JsonPropertyName("unpaywall_email")] string? UnpaywallEmail = null,
     [property: JsonPropertyName("zotero_presence")] ZoteroPresence? ZoteroPresence = null,
@@ -4728,7 +4779,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("zotero_selection")] SettingsZoteroSelection? ZoteroSelection = null);
 
 [JsonConverter(typeof(SettingsRowIdConverter))]
-public enum SettingsRowId { Shortcut, GeneralShortcut, ShortcutSettings, AboutUpdates, AboutDiagnostics, ReloadLibrary, LibraryDetails, ImportPreflight, ZoteroProfile, DefaultFormat, DefaultKeyFormat, AppFormats, CitationLocale, DoubleClickSends, CommandsInSearch, ShowItemType, PickerSize, RememberSearch, SearchIcon, PickerPlacement, ShortcutPortal, AiPermission, OnlinePermission, EditorPermission, ResetPickerKeys, ImportSettings, ExportSettings, BackupFolder, CopyDiagnostics, AboutVersion, AboutLicence, OpenSourceLicences, AboutLinks, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, UpdateChannel, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, SearchLibrary, Accent, InterfaceLanguage, BibliographyFormat, PinnedStyles, CustomStyles, Projects, RecentCitations, LearnSearch, ClearHistory, ClearSearchHistory, ScreenAccess, PauseAi, InstallCli, ConnectionWord, ConnectionLibreOffice, ConnectionEditors, ConnectionAi, ConnectionOnline, ConnectionDoi, ConnectionRetractions, ConnectionLinks, OnlineServices, UnpaywallEmail, PreviewPanel, SmallSurprises, MonochromeMenuBar, ShowTips, ShowCopyReceipt, ShowCopiedText, SettingsFile, ResetSettings, OpenPicker, WordPane, TryPractice, EditorEndpoint, ShowShortcutCard, KeyPage, KeyPeek, KeyFormat, KeyWhyFormat, KeyKeepOrder, KeyUndo, KeyRedo, KeyStartOver, KeyReopenLast, KeyDeliverBibliography, KeyReferenceList, KeyCitationDetails, KeyClearSearch, KeySearchFromScreen, KeyRespondToNotice, KeyDismissNotice, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyAddReference, KeyQuickLookPdf, KeySortRelevance, KeySortYear, KeySortDateAdded, KeyCitedSinceOpening, KeyLargerText, KeySmallerText, KeyResetTextSize, KeyLargerPicker, KeyKeepOpen, KeyResetPosition, KeySettings, KeyActions, KeyKeyboardHelp, KeyCopy, KeyPractice, KeyOpenIbisWindow, KeyShareReferences, KeyVerifyCitations, KeyLookupOnline, KeyRetractionCheck, KeyFindFreeCopy, KeyDeadLinkCheck, KeyArchiveLink, KeySaveArchiveLink, KeyCopyOnlineResult, KeyWordBibliography, KeyWordRefresh, KeyWordRestyle }
+public enum SettingsRowId { Shortcut, GeneralShortcut, ShortcutSettings, AboutUpdates, AboutDiagnostics, ReloadLibrary, LibraryDetails, ImportPreflight, KeptBib, ZoteroProfile, DefaultFormat, DefaultKeyFormat, AppFormats, CitationLocale, DoubleClickSends, CommandsInSearch, ShowItemType, PickerSize, RememberSearch, SearchIcon, PickerPlacement, ShortcutPortal, AiPermission, OnlinePermission, EditorPermission, ResetPickerKeys, ImportSettings, ExportSettings, BackupFolder, CopyDiagnostics, AboutVersion, AboutLicence, OpenSourceLicences, AboutLinks, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, UpdateChannel, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, SearchLibrary, Accent, InterfaceLanguage, BibliographyFormat, PinnedStyles, CustomStyles, Projects, RecentCitations, LearnSearch, ClearHistory, ClearSearchHistory, ScreenAccess, PauseAi, InstallCli, ConnectionWord, ConnectionLibreOffice, ConnectionEditors, ConnectionAi, ConnectionOnline, ConnectionDoi, ConnectionRetractions, ConnectionLinks, OnlineServices, UnpaywallEmail, PreviewPanel, SmallSurprises, MonochromeMenuBar, ShowTips, ShowCopyReceipt, ShowCopiedText, SettingsFile, ResetSettings, OpenPicker, WordPane, TryPractice, EditorEndpoint, ShowShortcutCard, KeyPage, KeyPeek, KeyFormat, KeyWhyFormat, KeyKeepOrder, KeyUndo, KeyRedo, KeyStartOver, KeyReopenLast, KeyDeliverBibliography, KeyReferenceList, KeyCitationDetails, KeyClearSearch, KeySearchFromScreen, KeyRespondToNotice, KeyDismissNotice, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyAddReference, KeyQuickLookPdf, KeySortRelevance, KeySortYear, KeySortDateAdded, KeyCitedSinceOpening, KeyLargerText, KeySmallerText, KeyResetTextSize, KeyLargerPicker, KeyKeepOpen, KeyResetPosition, KeySettings, KeyActions, KeyKeyboardHelp, KeyCopy, KeyPractice, KeyOpenIbisWindow, KeyShareReferences, KeyVerifyCitations, KeyLookupOnline, KeyRetractionCheck, KeyFindFreeCopy, KeyDeadLinkCheck, KeyArchiveLink, KeySaveArchiveLink, KeyCopyOnlineResult, KeyWordBibliography, KeyWordRefresh, KeyWordRestyle }
 
 internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
 {
@@ -4742,6 +4793,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         "reload-library" => SettingsRowId.ReloadLibrary,
         "library-details" => SettingsRowId.LibraryDetails,
         "import-preflight" => SettingsRowId.ImportPreflight,
+        "kept-bib" => SettingsRowId.KeptBib,
         "zotero-profile" => SettingsRowId.ZoteroProfile,
         "default-format" => SettingsRowId.DefaultFormat,
         "default-key-format" => SettingsRowId.DefaultKeyFormat,
@@ -4887,6 +4939,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         SettingsRowId.ReloadLibrary => "reload-library",
         SettingsRowId.LibraryDetails => "library-details",
         SettingsRowId.ImportPreflight => "import-preflight",
+        SettingsRowId.KeptBib => "kept-bib",
         SettingsRowId.ZoteroProfile => "zotero-profile",
         SettingsRowId.DefaultFormat => "default-format",
         SettingsRowId.DefaultKeyFormat => "default-key-format",
@@ -5028,6 +5081,10 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
     public override void Write(Utf8JsonWriter writer, SettingsRowId value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
+
+public sealed partial record SettingsRowState(
+    [property: JsonPropertyName("row"), JsonRequired] SettingsRowId Row,
+    [property: JsonPropertyName("text"), JsonRequired] string Text);
 
 public sealed partial record SettingsSearchRequest(
     [property: JsonPropertyName("query"), JsonRequired] string Query);
@@ -5269,6 +5326,32 @@ internal sealed class TextSizeConverter : JsonConverter<TextSize>
         writer.WriteStringValue(Wire(value));
 }
 
+[JsonConverter(typeof(UpdateChannelConverter))]
+public enum UpdateChannel { Stable, Nightly }
+
+internal sealed class UpdateChannelConverter : JsonConverter<UpdateChannel>
+{
+    internal static UpdateChannel? Parse(string? wire) => wire switch
+    {
+        "stable" => UpdateChannel.Stable,
+        "nightly" => UpdateChannel.Nightly,
+        _ => null,
+    };
+
+    internal static string Wire(UpdateChannel value) => value switch
+    {
+        UpdateChannel.Stable => "stable",
+        UpdateChannel.Nightly => "nightly",
+        _ => throw new JsonException($"Unknown UpdateChannel {value}"),
+    };
+
+    public override UpdateChannel Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown UpdateChannel");
+
+    public override void Write(Utf8JsonWriter writer, UpdateChannel value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
 public sealed partial record UpdateFacts(
     [property: JsonPropertyName("staged"), JsonRequired] bool Staged,
     [property: JsonPropertyName("last_failure")] UpdateFailure? LastFailure = null,
@@ -5286,6 +5369,66 @@ public sealed partial record UpdateGrantCheck(
     [property: JsonPropertyName("to_build"), JsonRequired] string ToBuild,
     [property: JsonPropertyName("before")] bool? Before = null);
 
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(UpdatesRequestRead), "read")]
+[JsonDerivedType(typeof(UpdatesRequestCheck), "check")]
+[JsonDerivedType(typeof(UpdatesRequestInstall), "install")]
+[JsonDerivedType(typeof(UpdatesRequestSetChecks), "set-checks")]
+[JsonDerivedType(typeof(UpdatesRequestSetChannel), "set-channel")]
+public abstract partial record UpdatesRequest;
+public sealed partial record UpdatesRequestRead : UpdatesRequest;
+public sealed partial record UpdatesRequestCheck(
+    [property: JsonPropertyName("now"), JsonRequired] bool Now) : UpdatesRequest;
+public sealed partial record UpdatesRequestInstall : UpdatesRequest;
+public sealed partial record UpdatesRequestSetChecks(
+    [property: JsonPropertyName("on"), JsonRequired] bool On) : UpdatesRequest;
+public sealed partial record UpdatesRequestSetChannel(
+    [property: JsonPropertyName("channel"), JsonRequired] UpdateChannel Channel) : UpdatesRequest;
+
+public sealed partial record UpdatesResult(
+    [property: JsonPropertyName("available"), JsonRequired] bool Available,
+    [property: JsonPropertyName("channel"), JsonRequired] UpdateChannel Channel,
+    [property: JsonPropertyName("checks"), JsonRequired] bool Checks,
+    [property: JsonPropertyName("restart"), JsonRequired] bool Restart,
+    [property: JsonPropertyName("state"), JsonRequired] UpdatesState State,
+    [property: JsonPropertyName("text"), JsonRequired] string Text,
+    [property: JsonPropertyName("checked_at")] ulong? CheckedAt = null,
+    [property: JsonPropertyName("file")] string? File = null,
+    [property: JsonPropertyName("notes")] string? Notes = null,
+    [property: JsonPropertyName("version")] string? Version = null);
+
+[JsonConverter(typeof(UpdatesStateConverter))]
+public enum UpdatesState { Never, Checked, Available, Failed, Ready }
+
+internal sealed class UpdatesStateConverter : JsonConverter<UpdatesState>
+{
+    internal static UpdatesState? Parse(string? wire) => wire switch
+    {
+        "never" => UpdatesState.Never,
+        "checked" => UpdatesState.Checked,
+        "available" => UpdatesState.Available,
+        "failed" => UpdatesState.Failed,
+        "ready" => UpdatesState.Ready,
+        _ => null,
+    };
+
+    internal static string Wire(UpdatesState value) => value switch
+    {
+        UpdatesState.Never => "never",
+        UpdatesState.Checked => "checked",
+        UpdatesState.Available => "available",
+        UpdatesState.Failed => "failed",
+        UpdatesState.Ready => "ready",
+        _ => throw new JsonException($"Unknown UpdatesState {value}"),
+    };
+
+    public override UpdatesState Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown UpdatesState");
+
+    public override void Write(Utf8JsonWriter writer, UpdatesState value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
 public sealed partial record WarningCount(
     [property: JsonPropertyName("code"), JsonRequired] string Code,
     [property: JsonPropertyName("count"), JsonRequired] ulong Count);
@@ -5297,7 +5440,7 @@ public sealed partial record WelcomeLookupResult(
     [property: JsonPropertyName("citation"), JsonRequired] string Citation);
 
 [JsonConverter(typeof(WriteProblemConverter))]
-public enum WriteProblem { UnknownProposal, ProposalUnreadable, StoreUnreadable, NotSaved, TooMany, TooLarge, Decided, Invalid, NoTarget, UnknownLibrary, UnknownReference, LibraryKind, AlreadyInLibrary, NotOpen, Changed, FolderChanged, KeyTaken, NoFreeKey, Damaged, Repeated, Unreadable, BackupFailed, NotWritten, Cancelled, AddingDisabled, ZoteroAuthorization, ZoteroWrite, LookupOff, LookupNotFound, LookupUnavailable, ZoteroReadOnly, StringConflict, KeptByBetterBibtex }
+public enum WriteProblem { UnknownProposal, ProposalUnreadable, StoreUnreadable, NotSaved, TooMany, TooLarge, Decided, Invalid, NoTarget, UnknownLibrary, UnknownReference, LibraryKind, AlreadyInLibrary, NotOpen, Changed, FolderChanged, KeyTaken, NoFreeKey, Damaged, Repeated, Unreadable, BackupFailed, NotWritten, Cancelled, AddingDisabled, ZoteroAuthorization, ZoteroWrite, LookupOff, LookupNotFound, LookupUnavailable, ZoteroReadOnly, StringConflict, KeptByBetterBibtex, NotDownloaded }
 
 internal sealed class WriteProblemConverter : JsonConverter<WriteProblem>
 {
@@ -5336,6 +5479,7 @@ internal sealed class WriteProblemConverter : JsonConverter<WriteProblem>
         "zotero-read-only" => WriteProblem.ZoteroReadOnly,
         "string-conflict" => WriteProblem.StringConflict,
         "kept-by-better-bibtex" => WriteProblem.KeptByBetterBibtex,
+        "not-downloaded" => WriteProblem.NotDownloaded,
         _ => null,
     };
 
@@ -5374,6 +5518,7 @@ internal sealed class WriteProblemConverter : JsonConverter<WriteProblem>
         WriteProblem.ZoteroReadOnly => "zotero-read-only",
         WriteProblem.StringConflict => "string-conflict",
         WriteProblem.KeptByBetterBibtex => "kept-by-better-bibtex",
+        WriteProblem.NotDownloaded => "not-downloaded",
         _ => throw new JsonException($"Unknown WriteProblem {value}"),
     };
 

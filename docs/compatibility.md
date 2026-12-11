@@ -277,6 +277,17 @@ references in Zotero instead, or let Ibis keep a `.bib` of its own with
 `ibis bib export`. Ibis finds the exports in Zotero's preferences file, so
 a new export counts once Zotero has saved that file.
 
+### A .bib Ibis keeps of your libraries
+
+To keep one `.bib` of every library Ibis opens, choose a file in **Settings ›
+Libraries › More options › Keep a .bib of Your Libraries**, or run
+`ibis bib export --all --to FILE`. Ibis writes every reference that has a
+citation key, sorted by key, and rewrites the file after a picker turn finds
+the libraries changed. It never writes over a `.bib` it did not write, and a
+file that is already current is left untouched, so a synced folder sees no
+edit. Zettlr, Typst, VS Code, Neovim, Emacs and Pandoc can read that file. A
+Zotero reference needs a citation key, which Better BibTeX gives it.
+
 ## Editors (Cite as You Write)
 
 In **Settings › General**, turn on **Cite from your editor**. Use **Copy
@@ -335,8 +346,9 @@ Zettlr, Typora, iA Writer, Logseq and Ulysses have no plugin interface for
 Ibis. The Ibis picker pastes Pandoc keys into each of them, and into Logseq a
 `[[@key]]` page link, the page name Logseq's Zotero import gives a reference
 (see [Writing apps](#writing-apps)). Zettlr's own `@` completion reads a `.bib` or
-CSL-JSON file: point it at one that `ibis bib export` writes, or at a Better
-BibTeX export Zotero keeps current. Neither has been checked by hand in
+CSL-JSON file: point it at [the `.bib` Ibis keeps of your
+libraries](#a-bib-ibis-keeps-of-your-libraries), or at a Better BibTeX export
+Zotero keeps current. Neither has been checked by hand in
 Zettlr yet.
 
 `fidelity.rs` renders a document through Pandoc 3.1 twice, once from the

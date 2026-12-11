@@ -270,6 +270,8 @@ refusal-backup-failed = No se pudo escribir una copia de seguridad del archivo. 
     .app = Comprueba que Ibis pueda escribir en su carpeta de ajustes y que haya espacio libre en el disco. Después, vuelve a intentarlo.
 refusal-not-written = No se pudo escribir el archivo. No se cambió nada.
     .app = Comprueba que se pueda escribir en el archivo de la biblioteca y que haya espacio libre en el disco y vuelve a intentarlo.
+refusal-not-downloaded = No se pudo descargar ninguno de los PDF gratuitos. No se cambió nada.
+    .app = Puede que los sitios muestren el PDF solo en su página web. Abre el enlace de la referencia para guardarlo tú.
 refusal-adding-disabled = { reason-ai-adding-disabled }
 refusal-zotero-authorization = { reason-zotero-add-authorization }
 refusal-zotero-write = { reason-online-zotero }
@@ -588,13 +590,31 @@ settings-updates-available = Ibis { $value } está disponible
 settings-updates-downloading = Descargando Ibis { $value }…
 settings-updates-failed = No se han podido buscar actualizaciones. Ibis volverá a intentarlo más tarde.
 # $value is the new version, such as 0.5.
-settings-updates-ready = Ibis { $value } está listo
+settings-updates-ready =
+    { $platform ->
+       *[other] Ibis { $value } está listo
+    }
 settings-updates-check-now = Buscar ahora
-settings-updates-restart = Reiniciar para actualizar
-settings-updates-install = Instalar y volver a abrir
-settings-updates-automatic = Mantener Ibis actualizado
-settings-updates-automatic-line = Instala una nueva versión mientras no estás usando Ibis.
-settings-updates-automatic-description = Instala las versiones nuevas mientras no usas Ibis. Si desactivas esta opción, la versión quedará pendiente hasta que elijas «Reiniciar para actualizar».
+settings-updates-restart =
+    { $platform ->
+       *[other] Reiniciar para actualizar
+    }
+settings-updates-install =
+    { $platform ->
+       *[other] Instalar y volver a abrir
+    }
+settings-updates-automatic =
+    { $platform ->
+       *[other] Mantener Ibis actualizado
+    }
+settings-updates-automatic-line =
+    { $platform ->
+       *[other] Instala una nueva versión mientras no estás usando Ibis.
+    }
+settings-updates-automatic-description =
+    { $platform ->
+       *[other] Instala las versiones nuevas mientras no usas Ibis. Si desactivas esta opción, la versión quedará pendiente hasta que elijas «Reiniciar para actualizar».
+    }
 settings-paste-access-line =
     { $platform ->
         [macos] Permite a Ibis pulsar ⌘V en la app anterior.
@@ -2704,6 +2724,7 @@ library-window-pdf-missing = Falta el archivo PDF
 library-window-pdf-not-local = El PDF no se puede leer como un archivo local
 library-window-file-not-pdf = El archivo no es un PDF
 library-window-pdf-damaged = El PDF está dañado
+library-window-pdf-locked = El PDF necesita una contraseña
 library-window-pdf-no-text = Este PDF no tiene texto para buscar. Puede ser un escaneo que necesite OCR.
 library-window-pdf-timed-out = Se agotó el tiempo de espera al leer el texto del PDF
 library-window-pdf-outside-library = El PDF está fuera de las carpetas de la biblioteca
@@ -2764,6 +2785,9 @@ picker-row-open-pdf-in-zotero = Abrir PDF en Zotero
 picker-row-reveal-pdf = Mostrar PDF en el Finder
 picker-row-reveal-pdf-windows = Mostrar PDF en el Explorador de archivos
 picker-row-reveal-pdf-linux = Mostrar PDF en la carpeta
+picker-row-copy-pdf-path = Copiar ruta del PDF
+picker-row-save-pdf-copy = Guardar PDF como…
+picker-row-pdf-copy-saved = Se guardó una copia del PDF.
 picker-row-show-in-bibdesk = Mostrar en BibDesk
 picker-row-quick-look-pdf = Ver PDF en Vista rápida
 picker-row-no-local-pdf = Esta referencia no tiene un PDF local que se pueda previsualizar.

@@ -2839,6 +2839,41 @@
           "export": {
             "aliases": [],
             "arguments": {
+              "all": {
+                "action": "SetTrue",
+                "allowHyphenValues": false,
+                "allowNegativeNumbers": false,
+                "arity": {
+                  "max": 0,
+                  "min": 0
+                },
+                "conflicts": [
+                  "document",
+                  "from"
+                ],
+                "default": [
+                  "false"
+                ],
+                "delimiter": null,
+                "exclusive": false,
+                "global": false,
+                "help": "Every reference in the open libraries, as Settings › Libraries › Keep a .bib does",
+                "hidden": false,
+                "ignoreCase": false,
+                "index": null,
+                "last": false,
+                "long": "all",
+                "longAliases": [],
+                "possibleValues": {},
+                "requireEquals": false,
+                "required": false,
+                "short": null,
+                "shortAliases": [],
+                "spelling": "--all",
+                "terminator": null,
+                "trailingVarArg": false,
+                "valueNames": []
+              },
               "biblatex": {
                 "action": "SetTrue",
                 "allowHyphenValues": false,
@@ -3077,6 +3112,7 @@
                   "min": 1
                 },
                 "conflicts": [
+                  "all",
                   "document",
                   "from",
                   "keys-from"
@@ -3113,6 +3149,7 @@
                   "min": 1
                 },
                 "conflicts": [
+                  "all",
                   "document",
                   "from"
                 ],
@@ -3442,6 +3479,41 @@
                   "PATH"
                 ]
               },
+              "free-pdfs": {
+                "action": "SetTrue",
+                "allowHyphenValues": false,
+                "allowNegativeNumbers": false,
+                "arity": {
+                  "max": 0,
+                  "min": 0
+                },
+                "conflicts": [
+                  "key-style",
+                  "rename-files"
+                ],
+                "default": [
+                  "false"
+                ],
+                "delimiter": null,
+                "exclusive": false,
+                "global": false,
+                "help": "Save free PDFs Unpaywall finds for entries without a file beside the .bib, and attach them (online)",
+                "hidden": false,
+                "ignoreCase": false,
+                "index": null,
+                "last": false,
+                "long": "free-pdfs",
+                "longAliases": [],
+                "possibleValues": {},
+                "requireEquals": false,
+                "required": false,
+                "short": null,
+                "shortAliases": [],
+                "spelling": "--free-pdfs",
+                "terminator": null,
+                "trailingVarArg": false,
+                "valueNames": []
+              },
               "help": {
                 "action": "Help",
                 "allowHyphenValues": false,
@@ -3622,6 +3694,40 @@
                 "short": null,
                 "shortAliases": [],
                 "spelling": "--protect-capitals",
+                "terminator": null,
+                "trailingVarArg": false,
+                "valueNames": []
+              },
+              "rename-files": {
+                "action": "SetTrue",
+                "allowHyphenValues": false,
+                "allowNegativeNumbers": false,
+                "arity": {
+                  "max": 0,
+                  "min": 0
+                },
+                "conflicts": [
+                  "key-style"
+                ],
+                "default": [
+                  "false"
+                ],
+                "delimiter": null,
+                "exclusive": false,
+                "global": false,
+                "help": "Rename attached files in the .bib file's folder after their references, such as Lee 2026 - Title.pdf",
+                "hidden": false,
+                "ignoreCase": false,
+                "index": null,
+                "last": false,
+                "long": "rename-files",
+                "longAliases": [],
+                "possibleValues": {},
+                "requireEquals": false,
+                "required": false,
+                "short": null,
+                "shortAliases": [],
+                "spelling": "--rename-files",
                 "terminator": null,
                 "trailingVarArg": false,
                 "valueNames": []

@@ -259,3 +259,27 @@ fn text_drawn_by_form_xobjects_is_read_once() {
         Some(vec!["Page words.\nStamped words.\nWrapped words.".to_owned()])
     );
 }
+
+#[test]
+fn a_pdf_that_needs_a_password_is_locked_and_one_with_none_reads() {
+    use lopdf::encryption::{EncryptionState, EncryptionVersion, Permissions};
+    let protect = |user_password: &str| {
+        let mut document = Document::load_mem(&invented_pdf(&["Invented lantern."], None)).unwrap();
+        let id = lopdf::Object::string_literal("invented-id");
+        document.trailer.set("ID", vec![id.clone(), id]);
+        let state = EncryptionState::try_from(EncryptionVersion::V2 {
+            document: &document,
+            owner_password: "invented-owner",
+            user_password,
+            key_length: 128,
+            permissions: Permissions::all(),
+        })
+        .unwrap();
+        document.encrypt(&state).unwrap();
+        let mut bytes = Vec::new();
+        document.save_to(&mut bytes).unwrap();
+        bytes
+    };
+    assert_eq!(extract(&protect("invented-user"), false).err(), Some(Refusal::Locked));
+    assert!(extract(&protect(""), false).is_ok());
+}

@@ -178,6 +178,7 @@ impl PickerApplication {
             glib::ControlFlow::Continue
         });
         self.wait_for_editors(app);
+        settings::updates::watch(app);
         let state = Rc::downgrade(self);
         let application = app.downgrade();
         glib::spawn_future_local(async move {
@@ -297,6 +298,9 @@ impl PickerApplication {
                     window
                         .picker
                         .show_settings(&window.window, state.shortcut_status.borrow().as_deref());
+                    if let Some(settings) = window.picker.settings.get() {
+                        settings.set_live_shortcut(state.live_shortcut.borrow().as_deref());
+                    }
                 }
             }
         ));
@@ -784,6 +788,9 @@ impl PickerApplication {
         }
         if let Some(window) = self.window.borrow().as_ref() {
             window.set_shortcut_status(Some(&status));
+            if let Some(settings) = window.picker.settings.get() {
+                settings.set_live_shortcut(shortcut.as_deref());
+            }
             if let Some(welcome) = window.picker.welcome.get() {
                 welcome.set_shortcut(shortcut.as_deref(), Some(&status));
             }
@@ -3583,7 +3590,10 @@ impl Picker {
             #[weak(rename_to = picker)]
             self,
             move |popover| {
-                popover.unparent();
+                // A menu item closes the menu before it runs its action, and the
+                // actions live on the row: unparent once the action has run.
+                let popover = popover.clone();
+                glib::idle_add_local_once(move || popover.unparent());
                 picker.search.grab_focus_without_selecting();
             }
         ));
@@ -3591,7 +3601,7 @@ impl Picker {
     }
 
     /// Copy what a row command made, or open its PDF or Zotero item.
-    fn perform_row_effect(&self, effect: PickerRowEffect) {
+    fn perform_row_effect(self: &Rc<Self>, effect: PickerRowEffect) {
         let done = match effect {
             PickerRowEffect::Copy { text } => {
                 self.search.clipboard().set_text(&text);
@@ -3614,6 +3624,20 @@ impl Picker {
                         }
                     },
                 );
+                true
+            }
+            // The save dialog asks before replacing a file; the engine then copies.
+            PickerRowEffect::SaveCopy { item, name } => {
+                let dialog = gtk::FileDialog::builder().initial_name(name).build();
+                let window = self.search.root().and_downcast::<gtk::Window>();
+                let picker = Rc::downgrade(self);
+                dialog.save(window.as_ref(), gio::Cancellable::NONE, move |chosen| {
+                    let destination =
+                        chosen.ok().and_then(|file| file.path()).and_then(|path| path.into_os_string().into_string().ok());
+                    if let (Some(picker), Some(destination)) = (picker.upgrade(), destination) {
+                        picker.enqueue(Input::Edit(PickerIntent::SavePdfCopy { item, destination }));
+                    }
+                });
                 true
             }
             // macOS only: the engine does not offer Quick Look on Linux.

@@ -171,15 +171,24 @@ public sealed partial class SettingsWindow
                         }
                         break;
                     case SettingsDetailActionPickFile picker:
-                        bool importing = picker.Purpose != SettingsFilePurpose.ExportSettings;
+                        bool kept = picker.Purpose == SettingsFilePurpose.KeptBib;
+                        bool importing = picker.Purpose != SettingsFilePurpose.ExportSettings && !kept;
                         bool style = picker.Purpose == SettingsFilePurpose.ImportStyle;
                         bool preflight = picker.Purpose == SettingsFilePurpose.ImportPreflight;
-                        string[] extensions = preflight ? ["bib", "bibtex", "biblatex", "ris", "xml"] : [style ? "csl" : "json"];
+                        string[] extensions = kept || preflight
+                            ? (kept ? ["bib"] : ["bib", "bibtex", "biblatex", "ris", "xml"])
+                            : [style ? "csl" : "json"];
                         if (LibraryFilePicker.Pick(this, extensions, null, save: !importing,
-                            button: Text(preflight ? "import-preflight-choose" : style ? "settings-custom-style-load" :
+                            button: Text(kept ? "settings-kept-bib-choose" : preflight ? "import-preflight-choose" :
+                                style ? "settings-custom-style-load" :
                                 importing ? "settings-import-button" : "settings-export-button")) is { } file)
                         {
-                            if (preflight)
+                            if (kept)
+                            {
+                                confirmSaved(await engine.ChangeSettingsAsync(new SettingsChangeRequestKeepBib(file), CancellationToken.None));
+                                await Load();
+                            }
+                            else if (preflight)
                             {
                                 ShowDetail(new SettingsDetailTargetImportPreflight(file));
                             }

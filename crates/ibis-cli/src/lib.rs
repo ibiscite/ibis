@@ -521,6 +521,8 @@ pub fn command() -> Command {
                          Examples:\n  \
                          ibis bib check refs.bib\n  \
                          ibis bib fix refs.bib --protect-capitals --sort\n  \
+                         ibis bib fix refs.bib --rename-files\n  \
+                         ibis bib fix refs.bib --free-pdfs\n  \
                          ibis bib fix refs.bib --key-style author-year-word --document thesis.tex\n  \
                          ibis bib fix refs.bib --dois --names\n  \
                          ibis bib replace refs.bib --field journal --find '^J\\. ' --replace 'Journal of '\n  \
@@ -549,6 +551,12 @@ pub fn command() -> Command {
                             .arg(Arg::new("protect-capitals").long("protect-capitals").action(ArgAction::SetTrue)
                                 .help("Put capitals a style would lowercase in braces, such as {DNA}"))
                             .arg(Arg::new("sort").long("sort").action(ArgAction::SetTrue).help("Sort entries by key"))
+                            .arg(Arg::new("rename-files").long("rename-files").action(ArgAction::SetTrue)
+                                .conflicts_with("key-style")
+                                .help("Rename attached files in the .bib file's folder after their references, such as Lee 2026 - Title.pdf"))
+                            .arg(Arg::new("free-pdfs").long("free-pdfs").action(ArgAction::SetTrue)
+                                .conflicts_with_all(["key-style", "rename-files"])
+                                .help("Save free PDFs Unpaywall finds for entries without a file beside the .bib, and attach them (online)"))
                             .arg(Arg::new("dois").long("dois").action(ArgAction::SetTrue)
                                 .help("Tidy DOIs, and add ones Crossref finds by exact title and year (online)"))
                             .arg(Arg::new("names").long("names").action(ArgAction::SetTrue)
@@ -597,7 +605,7 @@ pub fn command() -> Command {
                         Command::new("export")
                             .about("Write a .bib of chosen references, for Overleaf's Git or Dropbox sync")
                             .after_help(
-                                "References come from the open libraries by KEY, --keys-from or --document, or from a\n\
+                                "References come from the open libraries by KEY, --keys-from, --document or --all, or from a\n\
                                  .bib file with --from, keeping what a manuscript cites (--document).\n\
                                  From open libraries, entries are sorted by citation key and keep the key the library\n\
                                  gives them, so the same references always give the same file. Running again changes\n\
@@ -610,17 +618,25 @@ pub fn command() -> Command {
                                  Examples:\n  \
                                  ibis bib export --document paper.tex --file library.bib --to ~/Overleaf/paper/refs.bib\n  \
                                  ibis bib export vale2024lanterns fen2023clouds | pbcopy\n  \
+                                 ibis bib export --all --zotero --to ~/Documents/library.bib\n  \
                                  ibis bib export --from library.bib --document thesis.tex --to references.bib --yes",
                             )
                             .arg(
                                 Arg::new("keys")
                                     .value_name("KEY")
                                     .num_args(1..)
-                                    .required_unless_present_any(["keys-from", "document"])
-                                    .conflicts_with_all(["keys-from", "document", "from"])
+                                    .required_unless_present_any(["keys-from", "document", "all"])
+                                    .conflicts_with_all(["keys-from", "document", "from", "all"])
                                     .help("Citation keys of the references"),
                             )
-                            .arg(keys_from.conflicts_with("from"))
+                            .arg(keys_from.conflicts_with_all(["from", "all"]))
+                            .arg(
+                                Arg::new("all")
+                                    .long("all")
+                                    .action(ArgAction::SetTrue)
+                                    .conflicts_with_all(["document", "from"])
+                                    .help("Every reference in the open libraries, as Settings › Libraries › Keep a .bib does"),
+                            )
                             .arg(
                                 Arg::new("document")
                                     .long("document")
@@ -2668,6 +2684,8 @@ fn run_method<R: BufRead>(
                     params["journals"] = json!(args.get_flag("journals"));
                     params["capitals"] = json!(args.get_flag("protect-capitals"));
                     params["sort"] = json!(args.get_flag("sort"));
+                    params["files"] = json!(args.get_flag("rename-files"));
+                    params["pdfs"] = json!(args.get_flag("free-pdfs"));
                     params["set"] = json!(suggested_fixes(engine, &path, args, &cancel)?);
                 }
                 "replace" => {
@@ -2983,6 +3001,8 @@ fn run_method<R: BufRead>(
             }
             if let Some(document) = document {
                 params["document"] = json!(document);
+            } else if args.get_flag("all") {
+                params["library"] = json!(true);
             } else {
                 params["items"] = json!(
                     keys.iter()

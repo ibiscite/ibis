@@ -78,6 +78,8 @@ fn commands(row: &PickerRow, record: &Record, offers: Offers) -> impl Iterator<I
         (OpenAtPage, "palette-open-at-page", pdf && page.is_some()),
         (QuickLookPdf, "picker-row-quick-look-pdf", quick_look),
         (RevealPdf, REVEAL_PDF, pdf),
+        (CopyPdfPath, "picker-row-copy-pdf-path", pdf),
+        (SavePdfCopy, "picker-row-save-pdf-copy", pdf),
         (RevealInZotero, "palette-reveal-in-zotero", zotero),
         (
             ShowInBibdesk,
@@ -297,8 +299,12 @@ impl PickerSession {
                 uri: flagged.ok_or(ErrorCode::NotFound)?,
             },
             // Zotero's reader is its own action; this one is the system's PDF app.
-            OpenPdf | RevealPdf if zotero || action == RevealPdf => {
-                let Some(uri) = engine.reference_pdfs(item, Reach::Open, &cancel)?.into_iter().next() else {
+            OpenPdf | RevealPdf | CopyPdfPath | SavePdfCopy if zotero || action != OpenPdf => {
+                let Some(path) = engine
+                    .reference_pdf_paths(item, Reach::Open, &cancel)?
+                    .into_iter()
+                    .next()
+                else {
                     self.set_remark(crate::catalogue::say(
                         self.language,
                         "picker-row-no-local-pdf-open",
@@ -306,10 +312,21 @@ impl PickerSession {
                     ));
                     return Ok(self.state(engine));
                 };
-                if action == RevealPdf {
-                    PickerRowEffect::Reveal { uri }
-                } else {
-                    PickerRowEffect::Open { uri }
+                let uri = || {
+                    url::Url::from_file_path(&path)
+                        .map(String::from)
+                        .map_err(|()| EngineError::from(ErrorCode::NotFound))
+                };
+                match action {
+                    RevealPdf => PickerRowEffect::Reveal { uri: uri()? },
+                    CopyPdfPath => PickerRowEffect::Copy {
+                        text: path.to_str().ok_or(ErrorCode::NotFound)?.to_owned(),
+                    },
+                    SavePdfCopy => PickerRowEffect::SaveCopy {
+                        item: item.clone(),
+                        name: crate::service::reference_file_name(record, &path),
+                    },
+                    _ => PickerRowEffect::Open { uri: uri()? },
                 }
             }
             OpenPdfInZotero => PickerRowEffect::Open {
@@ -390,8 +407,9 @@ impl PickerSession {
                         )
                         .map(|entry| entry.content.text)
                     }
-                    OpenPdf | OpenPdfInZotero | OpenAtPage | OpenLink | QuickLookPdf | RevealPdf | RevealInZotero
-                    | ShowInBibdesk | AddLookupBibtex | AddLookupZotero | OpenFlagged => {
+                    OpenPdf | OpenPdfInZotero | OpenAtPage | OpenLink | QuickLookPdf | RevealPdf | CopyPdfPath
+                    | SavePdfCopy | RevealInZotero | ShowInBibdesk | AddLookupBibtex | AddLookupZotero
+                    | OpenFlagged => {
                         unreachable!()
                     }
                 }
@@ -402,6 +420,21 @@ impl PickerSession {
         let mut state = self.state(engine);
         state.row_effect = Some(effect);
         Ok(state)
+    }
+
+    /// Save a copy of the row's PDF where the person chose, and say so.
+    pub(super) fn save_pdf_copy(
+        &mut self,
+        engine: &Engine,
+        item: &ItemRef,
+        destination: &str,
+    ) -> Result<PickerState, EngineError> {
+        if self.practice || !self.opening.ready() {
+            return Err(ErrorCode::Usage.into());
+        }
+        engine.save_pdf_copy(item, std::path::Path::new(destination), &Cancellation::default())?;
+        self.set_remark(crate::catalogue::say(self.language, "picker-row-pdf-copy-saved", &[]));
+        Ok(self.state(engine))
     }
 }
 

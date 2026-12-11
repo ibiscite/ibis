@@ -166,7 +166,7 @@ final class StagedUpdate {
 
 /// Stable or Nightly. A build's feed address names its own channel, which is the
 /// default until the person picks the other in Settings.
-enum UpdateChannel {
+enum FeedChannel {
     static let key = "updateChannel"
     static let all = ["stable", "nightly"]
 
