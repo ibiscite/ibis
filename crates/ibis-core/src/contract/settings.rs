@@ -905,6 +905,9 @@ pub enum SettingsDetailControl {
     Button {
         label: String,
         action: SettingsDetailAction,
+        /// The page's one main action, which takes the accent colour; every
+        /// other button stays plain.
+        main: bool,
     },
     Toggle {
         on: bool,

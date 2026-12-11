@@ -21,7 +21,7 @@ first three sections on every system. Build new parts the
 | Linux app (GNOME) | 70% | Settings and Ibis window match the Mac; paste on Wayland checked; package on 24.04 and 26.04; updates |
 | Word add-in | 70% | Mac: the Ibis buttons gone on a fresh Word start (see Pending); Windows passes in real Word |
 | Collaboration (missing citation, pasted refs, shared .bib, Word handoff) | 40% | Missing citation lands (#2924); the other three not started |
-| Settings | 92% | Mac and Windows look checks of the new choices; Repair and Remove Ibis checked on each device |
+| Settings | 94% | Mac and Windows look checks of the new choices; Repair and Remove Ibis checked on each device |
 | Install, update, uninstall | 72% | Windows and Linux updates tried on a device after the first Nightly that publishes their feeds (Windows updates in place since #2950); Remove Ibis tried on each device |
 | End-to-end user test | 20% | Mac sections 1 to 3 passed; Windows and Ubuntu from scratch; Remove Ibis at the end with the maintainer |
 | **Overall** | **74%** | |
@@ -102,7 +102,6 @@ The Mac app is the general reference, not the final word. Windows and Linux are 
 ## 5. Experience
 
 - [ ] Onboarding, settings and OS permissions: fast and obvious for keyboard and pointer users alike, on every system.
-- [ ] Settings, the rest of the design review: accent only on a page's main action.
 - [ ] Accessibility: VoiceOver, Narrator/NVDA and Orca; text input including Japanese IME.
 - [ ] Welcome's five pages captured on a real Mac, Windows and Ubuntu (built, GNOME checked in the container only).
 - [ ] Ibis window visuals on all three: Library start page, document report, findings with their next action, Review Changes sized to its list.
