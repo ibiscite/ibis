@@ -888,9 +888,11 @@ export function mountPane(page, office, word, host, platform) {
   function showSuggestion(state) {
     const card = state.query ? null : state.suggestion;
     suggestion.hidden = !card;
-    if (freshLook) leadSuggestion(Boolean(card) && !state.citation.length);
+    // The highlighted row is in the citation unadded; only a reference the person added keeps the card back.
+    if (freshLook) leadSuggestion(Boolean(card) && !state.citation.some((entry) => entry.added));
     else if (!card) leadSuggestion(false);
-    freshLook = false;
+    // Zotero's highlight often arrives a moment after the first state, so the look stays fresh until it does.
+    if (!state.suggestion_pending) freshLook = false;
     if (card) {
       get("suggestion-title").textContent = card.title || words.untitled;
       const excerpt = get("suggestion-excerpt");
@@ -908,7 +910,10 @@ export function mountPane(page, office, word, host, platform) {
     }
   }
   query.addEventListener("keydown", (event) => {
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") leadSuggestion(false);
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      freshLook = false;
+      leadSuggestion(false);
+    }
   });
   citeSuggestion.addEventListener("click", () => void perform(citeSuggestion, () => library.act({ intent: "cite-suggestion" }), () => query.control));
   // Return on a leading card cites it straight into the document.
@@ -930,7 +935,7 @@ export function mountPane(page, office, word, host, platform) {
   });
   const cite = pickerSession(opening);
   const library = pickerView(cite, query, results, get("search-empty"), {
-    enter: (clicked) => void perform(insert, () => (suggestionLeads && !clicked && !query.value && !library.state()?.citation.length
+    enter: (clicked) => void perform(insert, () => (suggestionLeads && !clicked && !query.value && !library.state()?.citation.some((entry) => entry.added)
       ? insertSuggestion()
       : insertCitation(null, clicked))),
     add: () => addToCitation(),
