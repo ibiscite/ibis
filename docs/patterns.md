@@ -69,34 +69,46 @@ place and lifetime, each with its own system's component.
 | Kind | Example | Weight | Place | Leaves | How often |
 | --- | --- | --- | --- | --- | --- |
 | Receipt | "Pasted (Okafor & Lin, 2019)" | Low, success mark only | Near the action; outside the app if the panel closed | After 3 s, or at once if the panel closes | Every time |
-| Undo receipt | "Removed Okafor & Lin. Undo" | Low | Same as receipt | After 6 s or the next action | Every time |
+| Undo receipt | "Removed Okafor & Lin. Undo" | Low | Same as receipt | After 6 s or the next action; the timer pauses on hover, focus or press, and the Undo key keeps working after it fades | Every time |
 | Field hint | "Page numbers look like 12 or 12-15" | Low, secondary text | Under the field | When fixed | After the person stops typing, never before |
 | Problem | "Can't find the library “Thesis”." | High, the one primary button | Where the results would be | When fixed | While true |
 | Status | "Zotero is closed. Showing your last read." | Medium, neutral or warning | A band at the top of the content | When no longer true; no close button | While true |
 | Confirmation | "Apply 2 changes to refs.bib?" | High, modal | A sheet or dialog on its window | On an answer | Only for what Undo can't reverse |
-| Offer | "Start Ibis when you log in, so the shortcut always works." | Low, accent only on the yes | The empty picker, before typing | On an answer, on typing, or for good after 3 showings | One per opening, never two openings in a row |
+| Offer | "Start Ibis when you log in, so the shortcut always works." | Low, accent only on the yes | The empty picker, before typing (a setting offer); a staged update or crash report shows whenever no problem does | On an answer, on typing, or for good after 3 showings | One per opening, never two openings in a row |
 | Tip | "Hold Option to see each row's key." | Lowest | The empty picker, before typing | On typing, on using the feature, or after 3 showings | At most one a day; off in Settings |
 | Moment | "Your 100th citation. The bird approves." | Lowest | Inside the receipt | With the receipt | Rare, only after a success |
 
-Tooltips are not messages: every icon-only control has one with its name and
-key, and nothing essential lives only in a tooltip.
+Tooltips are not messages: every icon-only control has one with its name, and
+its key when it has one, in the system's own pattern (on GNOME every header-bar
+control has one). Icon buttons have accessible names, and the same commands sit
+in the labelled Actions menu, which works by keyboard and touch. Nothing
+essential lives only in a tooltip.
 
 #### Rules
 
-- **One message at a time per surface.** When two apply, the higher in the table
-  wins in this order: Problem, Status, Undo receipt, Receipt, Offer, Tip, Moment.
-- **Never in the way of the task.** A message never takes keyboard focus, never
-  becomes the Return target, never covers the list, and never moves what the
-  person is about to click. In the small picker it takes a reserved band.
-- **Offers and tips only in a calm moment:** the empty picker before typing.
-  Never over results, an empty search, an error or a confirmation. Typing hides
-  them at once. A shown offer that gets no answer comes back at most three
-  times, then never.
+- **One transient message at a time per surface.** When two apply, the higher in
+  the table wins: Problem, Status, Undo receipt, Receipt, Offer, Tip, Moment. A
+  standing status never hides Undo, a field error sits by its field, and a
+  partial failure sits beside the usable results; results are replaced only
+  when none are usable.
+- **Never in the way of the task.** A passive message never takes keyboard
+  focus, never becomes the Return target, never covers the list, and never moves
+  what the person is about to click. In the small picker it takes a reserved
+  band. A confirmation is the exception: the system's dialog owns focus, gives
+  it back on dismissal, and Escape is Cancel (on GNOME, Cancel comes before the
+  affirmative button and the default response is set on its own).
+- **Setting offers and tips only in a calm moment:** the empty picker before
+  typing, with no citation being built. Never over results, an error or a
+  confirmation. Typing hides them at once. A tip about what is on screen comes
+  first, then an offer, then the daily tip. A shown offer that gets no answer
+  comes back at most three times, then never.
 - **Ask for a permission only when it is needed.** The system's permission
   prompts (Accessibility, Screen Recording, Automation, file access) are asked
   for at the moment a feature needs them, with one line on why, one button that
   opens the right place, and Ibis carrying on by itself once it is granted.
-  Welcome is the only place that asks ahead, because the person chose setup.
+  Welcome asks for nothing: its practice citation lands in Welcome itself. On a
+  denial or a cancelled portal, keep the citation and offer Copy; resume a
+  waiting paste only after checking the destination again.
 - **Undo beats confirm.** Anything reversible happens at once with Undo. A
   confirmation is only for what can't be reversed or touches another person's
   file, and its buttons say the verb ("Apply 2 Changes", "Delete Library"),
@@ -106,8 +118,21 @@ key, and nothing essential lives only in a tooltip.
   The accent marks only the one way forward.
 - **Leaves by itself when it can.** A state message clears when the state ends;
   no one has to close a message about a problem that is gone.
-- **Every message is spoken once** to screen readers, at the urgency of its kind
-  (polite for receipts, tips and offers; assertive for problems).
+- **Routine success stays inline.** A paste receipt lives in the picker's own
+  line or the Mac's pill; say "Pasted" only when the destination confirmed it.
+  A known failure keeps the draft and says "Couldn't paste" with Copy Citation
+  (and Retry where safe). System notifications are only for what still needs
+  attention after the picker has closed.
+- **Reversible means really reversible.** Call something undoable only while
+  Ibis can restore it exactly.
+- **Every message is spoken once** to screen readers, deduplicated across
+  redraws, at the urgency of its kind (polite for receipts, tips, offers and
+  state changes; assertive only for a failure that needs action now). A native
+  dialog announces itself through focus.
+- **Keys go to the text field first.** While an input method is composing
+  (Japanese, Chinese), Up, Down, Return and Escape belong to it; picker commands
+  run only on keys the field left unhandled. Escape closes an open menu before
+  the picker.
 
 #### By system
 
@@ -260,10 +285,16 @@ Yaru build) on GNOME 50. Shared window sizes stay in the generated layout tokens
    menus) uses the system's transient material: Liquid Glass, Acrylic, the
    solid libadwaita popover. A window that stays (Settings, the Ibis window)
    uses the long-lived one: the Mac's window background, Mica, the solid
-   window. Never glass on glass.
+   window. Never glass on glass, and never glass behind reading content: the
+   results list and Peek's text sit on a standard background; glass is for
+   controls, navigation, menus and popovers, and gives way to the system's
+   Reduce Transparency and Increase Contrast.
 9. **Text size scales everything together.** Smaller and Larger multiply text,
    rows, the search field and icons in controls by the same factor (0.85, 1.5),
-   and the window grows to fit; nothing else changes.
+   and the window grows to fit; nothing else changes. The system's own text
+   scaling (up to 225 % on Windows) is followed too: rows have minimum heights
+   and wrap rather than clip, trailing row buttons move into the Actions menu
+   when narrow, and the picker never outgrows the work area; it scrolls.
 10. **Motion is short and only fades or unfolds:** 120 to 240 ms, the system's
     easing, off with Reduce Motion. Nothing moves the layout.
 
