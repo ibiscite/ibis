@@ -3684,6 +3684,12 @@ enum SettingsAttachmentGrant: String, Codable, Hashable, Sendable {
     case remember = "remember"
 }
 
+struct SettingsBackupFolder: Codable, Hashable, Sendable {
+    let name: String
+    let offer: SettingsFolderOffer?
+    let problem: String?
+}
+
 struct SettingsBackupRequest: Codable, Hashable, Sendable {
     let file: String
 }
@@ -3776,6 +3782,9 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     case setZoteroBetterBibtex(enabled: Bool)
     case setOutsideFiles(enabled: Bool)
     case undoReset(token: UInt64)
+    case setBackupFolder(folder: String?)
+    case applyFolderBackup
+    case keepMySettings
 
     private enum CodingKeys: String, CodingKey {
         case operation = "operation"
@@ -3810,6 +3819,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case group = "group"
         case include = "include"
         case token = "token"
+        case folder = "folder"
     }
 
     init(from decoder: Decoder) throws {
@@ -3856,6 +3866,9 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case "set-zotero-better-bibtex": self = .setZoteroBetterBibtex(enabled: try container.decode(Bool.self, forKey: .enabled))
         case "set-outside-files": self = .setOutsideFiles(enabled: try container.decode(Bool.self, forKey: .enabled))
         case "undo-reset": self = .undoReset(token: try container.decode(UInt64.self, forKey: .token))
+        case "set-backup-folder": self = .setBackupFolder(folder: try container.decodeIfPresent(String.self, forKey: .folder))
+        case "apply-folder-backup": self = .applyFolderBackup
+        case "keep-my-settings": self = .keepMySettings
         default: throw DecodingError.dataCorruptedError(forKey: .operation, in: container, debugDescription: "Unknown SettingsChangeRequest")
         }
     }
@@ -3998,6 +4011,13 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case let .undoReset(token):
             try container.encode("undo-reset", forKey: .operation)
             try container.encode(token, forKey: .token)
+        case let .setBackupFolder(folder):
+            try container.encode("set-backup-folder", forKey: .operation)
+            try container.encodeIfPresent(folder, forKey: .folder)
+        case .applyFolderBackup:
+            try container.encode("apply-folder-backup", forKey: .operation)
+        case .keepMySettings:
+            try container.encode("keep-my-settings", forKey: .operation)
         }
     }
 }
@@ -4205,6 +4225,7 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
     case `import`
     case importPreflight(file: String?)
     case export
+    case backupFolder
     case installCli
     case projectLicence
     case licences
@@ -4248,6 +4269,7 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
         case "import": self = .`import`
         case "import-preflight": self = .importPreflight(file: try container.decodeIfPresent(String.self, forKey: .file))
         case "export": self = .export
+        case "backup-folder": self = .backupFolder
         case "install-cli": self = .installCli
         case "project-licence": self = .projectLicence
         case "licences": self = .licences
@@ -4309,6 +4331,8 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
             try container.encodeIfPresent(file, forKey: .file)
         case .export:
             try container.encode("export", forKey: .kind)
+        case .backupFolder:
+            try container.encode("backup-folder", forKey: .kind)
         case .installCli:
             try container.encode("install-cli", forKey: .kind)
         case .projectLicence:
@@ -4359,6 +4383,7 @@ enum SettingsFilePurpose: String, Codable, Hashable, Sendable {
     case importStyle = "import-style"
     case importPreflight = "import-preflight"
     case installDirectory = "install-directory"
+    case backupFolder = "backup-folder"
 }
 
 struct SettingsFileRequest: Codable, Hashable, Sendable {
@@ -4367,6 +4392,24 @@ struct SettingsFileRequest: Codable, Hashable, Sendable {
 struct SettingsFix: Codable, Hashable, Sendable {
     let id: PickerFix
     let label: String
+}
+
+struct SettingsFolderChange: Codable, Hashable, Sendable {
+    let from: String
+    let setting: String
+    let to: String
+}
+
+struct SettingsFolderOffer: Codable, Hashable, Sendable {
+    let changes: [SettingsFolderChange]
+    let savedAt: UInt64
+    let text: String
+
+    enum CodingKeys: String, CodingKey {
+        case changes = "changes"
+        case savedAt = "saved_at"
+        case text = "text"
+    }
 }
 
 enum SettingsGrantActor: String, Codable, Hashable, Sendable {
@@ -4598,6 +4641,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let aboutLinks: [AboutLink]
     let appDeliveries: [AppDelivery]
     let appFormats: [SettingsAppFormat]
+    let backupFolder: SettingsBackupFolder?
     let buildChannel: String
     let buildCommit: String?
     let buildNumber: String?
@@ -4636,6 +4680,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case aboutLinks = "about_links"
         case appDeliveries = "app_deliveries"
         case appFormats = "app_formats"
+        case backupFolder = "backup_folder"
         case buildChannel = "build_channel"
         case buildCommit = "build_commit"
         case buildNumber = "build_number"
@@ -4700,6 +4745,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case resetPickerKeys = "reset-picker-keys"
     case importSettings = "import-settings"
     case exportSettings = "export-settings"
+    case backupFolder = "backup-folder"
     case copyDiagnostics = "copy-diagnostics"
     case aboutVersion = "about-version"
     case aboutLicence = "about-licence"

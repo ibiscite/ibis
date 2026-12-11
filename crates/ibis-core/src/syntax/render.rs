@@ -106,7 +106,7 @@ static KEY_TEMPLATES: LazyLock<BTreeMap<&str, KeyTemplate>> = LazyLock::new(|| {
 
 fn key_template(caps: &SyntaxCapabilities, picks: &[Pick<'_>]) -> Option<DisplayTree> {
     let template = KEY_TEMPLATES.get(caps.id)?;
-    if !matches!(caps.id, "keys" | "jupyter")
+    if !matches!(caps.id, "keys" | "jupyter" | "wiki-link")
         && picks.iter().any(|pick| {
             pick.form != Normal
                 || pick.suppress

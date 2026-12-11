@@ -150,6 +150,9 @@ public sealed partial class SettingsWindow
                     case SettingsDetailActionChange change:
                         var saved = await engine.ChangeSettingsAsync(change.Request, CancellationToken.None);
                         confirmSaved(saved);
+                        // Applying another computer's settings can be undone right after.
+                        if (change.Request is SettingsChangeRequestApplyFolderBackup && saved.ResetUndo is { } undo)
+                            Rows.ShowUndo(undo);
                         if (change.ReturnToParent && view.IsLoaded)
                             PopDetail();
                         else
@@ -158,6 +161,14 @@ public sealed partial class SettingsWindow
                     case SettingsDetailActionAgent agent:
                         var reply = await engine.AiSettingsAsync(agent.Request, CancellationToken.None);
                         await Load(notice: reply.Outcome);
+                        break;
+                    case SettingsDetailActionPickFile { Purpose: SettingsFilePurpose.BackupFolder }:
+                        if (LibraryFilePicker.PickFolder(this, Text("settings-choose")) is { } folder)
+                        {
+                            var chosen = await engine.ChangeSettingsAsync(new SettingsChangeRequestSetBackupFolder(folder), CancellationToken.None);
+                            confirmSaved(chosen);
+                            await Load(notice: chosen.Notice);
+                        }
                         break;
                     case SettingsDetailActionPickFile picker:
                         bool importing = picker.Purpose != SettingsFilePurpose.ExportSettings;

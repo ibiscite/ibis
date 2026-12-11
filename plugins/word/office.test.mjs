@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { promisify } from "node:util";
 import { citations, citedRecords, citeClues, documentLanguage, documentOptions, fields, findClues, run, survey, unlink, workKey } from "./client.mjs";
-import { document, textDocument } from "./office.mjs";
+import { document, otherManagers, textDocument } from "./office.mjs";
 
 const LIBRARY = `@book{vale2024, author = {Vale, Avery}, title = {Lanterns of the North}, year = {2024}, publisher = {Imaginary Press}}
 @article{fen2023, author = {Fen, Rowan}, title = {Clouds over invented hills}, journal = {Journal of Made-up Weather}, shortjournal = {J Made-up Weather}, year = {2023}, volume = {4}, pages = {1--9}, url = {https://example.org/clouds}}
@@ -247,10 +247,13 @@ class Word {
         // As in Word, a field or note made at the selection leaves the caret
         // in front of it until Ibis selects past it.
         getSelection: () => { const selection = {
-          paragraphs: { getFirst: () => ({ load() {}, text: "", getRange: (where) => {
+          paragraphs: { getFirst: () => ({ load() {}, text: "", styleBuiltIn: "Normal", getRange: (where) => {
             assert.equal(where, "Start");
             return { expandTo: () => upTo(this.main, this.caret) };
-          } }) },
+          },
+          // Text comes before the caret's empty paragraph, so a new bibliography gets a blank line and a heading.
+          getPreviousOrNullObject: () => ({ load() {}, isNullObject: false, text: "Body text.", styleBuiltIn: "Normal" }),
+          insertParagraph: (text, where) => this.title(text, where) }) },
           getRange: (where) => ({ where }),
           // A space typed at the caret, which the new field then follows.
           insertText: (text, where) => {
@@ -312,6 +315,24 @@ class Word {
   }
   heading(text, level) {
     return this.place({ text, heading: level });
+  }
+  /** A paragraph put before the bibliography's: kept apart, in the order it reads. */
+  title(text, where) {
+    assert.equal(where, "Before");
+    this.titles ??= [];
+    const paragraph = {
+      text,
+      styleBuiltIn: "Normal",
+      insertParagraph: (before, at) => {
+        const made = this.title(before, at);
+        this.titles.splice(this.titles.indexOf(made), 1);
+        this.titles.splice(this.titles.indexOf(paragraph), 0, made);
+        return made;
+      },
+      delete: () => this.titles.splice(this.titles.indexOf(paragraph), 1),
+    };
+    this.titles.push(paragraph);
+    return paragraph;
   }
   place(item) {
     this.main.splice(this.caret, 0, item);
@@ -468,6 +489,8 @@ test("citations, a locator edit and a bibliography in Zotero's fields", async ()
   assert.deepEqual(word.texts().slice(0, 3), ["(Vale, 2024, p. 7)", " ", "(Fen, 2023)"]);
   const [, , , bibliography] = word.main;
   assert.match(bibliography.code, /^ ADDIN ZOTERO_BIBL /);
+  // After a blank line, under a heading at the document's top section level.
+  assert.deepEqual(word.titles.map(({ text, styleBuiltIn }) => [text, styleBuiltIn]), [["", "Normal"], ["References", "Heading1"]]);
   assert.equal(bibliography.result.text.split("\r").length, 2);
   assert.deepEqual(bibliography.result.indents, [[36, -36], [36, -36]]);
   const italic = bibliography.result.runs.filter((run) => run.font.italic).map((run) => run.text.trim());
@@ -878,4 +901,18 @@ test("PowerPoint keeps no record of a citation it could not place", async () => 
   slides.refuse = true;
   await assert.rejects(run("insert", { style: "apa", key: "vale2024" }, slides.doc(), ibis), /Click where the citation goes/);
   assert.equal(slides.values["ibis-fields"], undefined);
+});
+
+test("other reference managers' citations are counted by app and left alone", () => {
+  assert.deepEqual(
+    otherManagers([
+      " ADDIN ZOTERO_ITEM CSL_CITATION {} ",
+      " ADDIN CSL_CITATION {\"citationItems\":[]}",
+      " ADDIN CSL_CITATION {} ",
+      " ADDIN EN.CITE <EndNote></EndNote>",
+      " ADDIN EN.REFLIST ",
+      " HYPERLINK \"https://example.org\" ",
+    ]),
+    { Mendeley: 2, EndNote: 1 },
+  );
 });

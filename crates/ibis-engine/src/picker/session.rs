@@ -2116,16 +2116,7 @@ fn format_sample(output: &OutputSpec, note: bool, entry: bool, language: Languag
         OutputSpec::Csl { style } => Some(style.as_str()),
         _ => None,
     };
-    let heading = entry.then(|| {
-        let id = if style.is_some_and(|style| style.starts_with("modern-language-association")) {
-            "picker-sample-heading-works-cited"
-        } else if note {
-            "picker-sample-heading-bibliography"
-        } else {
-            "picker-sample-heading-references"
-        };
-        crate::catalogue::say(language, id, &[])
-    });
+    let heading = entry.then(|| crate::service::bibliography_heading(style, note, language));
     PickerFormatSample {
         before: crate::catalogue::say(language, "picker-sample-sentence", &[]),
         after: crate::catalogue::say(language, "picker-sample-sentence-end", &[]),

@@ -120,8 +120,8 @@ export async function desktop(adapter) {
         if (snapshot.name !== name) throw new Error("Another document came to the front; nothing more was changed.");
         return snapshot;
       },
-      placeholder(code, footnote) {
-        const id = adapter.placeholder(name, code, footnote);
+      placeholder(code, footnote, heading) {
+        const id = adapter.placeholder(name, code, footnote, heading);
         placed.set(id, code);
         return id;
       },
@@ -177,9 +177,9 @@ export async function documentStyle(doc) {
  * bibliography field's id, or null when it has none.
  */
 export async function survey(doc) {
-  const { fields } = await doc.read();
+  const { fields, others } = await doc.read();
   const bibliography = fields.find(({ code }) => code.trimStart().startsWith("ADDIN ZOTERO_BIBL"));
-  return { citations: listCitations(fields), bibliography: bibliography?.id ?? null };
+  return { citations: listCitations(fields), bibliography: bibliography?.id ?? null, others: others ?? {} };
 }
 
 export async function citations(doc) {
@@ -344,8 +344,11 @@ export async function run(command, values, doc, ibis) {
   if (command === "insert" || command === "bibliography") {
     // Ask for nothing Ibis would refuse before touching the document.
     const cites = command === "insert" ? cite(values) : null;
-    const notes = command === "insert" && (await ask(ibis, request(app, snapshot, style))).notes;
-    const id = await doc.placeholder(command === "insert" ? PLACEHOLDER : BIBLIOGRAPHY, notes);
+    const first = await ask(ibis, request(app, snapshot, style));
+    const notes = command === "insert" && first.notes;
+    // A new bibliography goes under a heading of its own, as the style names its list.
+    const heading = command === "bibliography" ? first.bibliography_heading : null;
+    const id = await doc.placeholder(command === "insert" ? PLACEHOLDER : BIBLIOGRAPHY, notes, heading);
     try {
       const next = await doc.read();
       const existing = next.fields.filter((field) => field.id !== id);

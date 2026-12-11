@@ -21,6 +21,8 @@ pub struct Template {
     escape: Escaping,
     required: Vec<String>,
     body: Vec<Part>,
+    /// The body writes the cited place, so a locator is not lost.
+    locators: bool,
 }
 
 enum Part {
@@ -32,7 +34,18 @@ enum Part {
         yes: Vec<Part>,
         no: Vec<Part>,
     },
+    /// Once for each name of a name list, at most `limit` of them.
+    Each {
+        field: String,
+        limit: Option<usize>,
+        body: Vec<Part>,
+    },
 }
+
+/// Fields a template can use for the cited place: `locator-p` for one page,
+/// `locator-pp` for a page range and `locator-loc` for anything else, the
+/// way Wikipedia's short footnotes take them.
+const LOCATOR_FIELDS: [&str; 3] = ["locator-p", "locator-pp", "locator-loc"];
 
 impl Template {
     /// Header with name, escaping and optional required fields, then the body.
@@ -66,12 +79,16 @@ impl Template {
         if lines.next().is_some() || !required.iter().all(|name| field_name(name)) {
             return None;
         }
+        let locators = LOCATOR_FIELDS
+            .iter()
+            .any(|field| body.contains(&format!("{{{field}}}")));
         let (body, end) = parse_parts(&mut body.trim_end_matches('\n'), 0)?;
         (end.is_empty() && !body.is_empty()).then(|| Self {
             name: name.into(),
             escape,
             required,
             body,
+            locators,
         })
     }
 
@@ -93,12 +110,15 @@ impl Template {
         for (index, (item, record)) in request.items.iter().zip(checked).enumerate() {
             let rendered = record.and_then(|record| {
                 let fields = project_fields(record.csl.to_map());
-                let value = |name: &str| field(&fields, name);
+                let value = |name: &str| match name {
+                    "locator-p" | "locator-pp" | "locator-loc" => locator(item.locator.as_ref(), name),
+                    _ => field(&fields, name),
+                };
                 if self.required.iter().any(|name| value(name).is_empty()) {
                     return Err(CitationError::MissingDetails);
                 }
                 let mut rendered = String::new();
-                render(&self.body, &value, self.escape, &mut rendered)?;
+                render(&self.body, &value, &fields, self.escape, &mut rendered)?;
                 if rendered.trim().is_empty() {
                     return Err(CitationError::MissingDetails);
                 }
@@ -117,7 +137,7 @@ impl Template {
                 }
             };
             for (field, present) in [
-                (LossField::Locator, item.locator.is_some()),
+                (LossField::Locator, item.locator.is_some() && !self.locators),
                 (LossField::Prefix, !item.prefix.is_empty()),
                 (LossField::Suffix, !item.suffix.is_empty()),
                 (LossField::AuthorSuppression, item.suppress_author),
@@ -162,7 +182,7 @@ fn field_name(name: &str) -> bool {
 
 /// Read a section and return the token that closed it.
 fn parse_parts(source: &mut &str, depth: usize) -> Option<(Vec<Part>, &'static str)> {
-    if depth > 8 {
+    if depth > 16 {
         return None;
     }
     let mut parts = Vec::new();
@@ -175,6 +195,24 @@ fn parse_parts(source: &mut &str, depth: usize) -> Option<(Vec<Part>, &'static s
         match token {
             ":" => return Some((parts, ":")),
             "/" => return Some((parts, "/")),
+            _ if token.starts_with('#') => {
+                let (name, limit) = match token[1..].split_once(':') {
+                    Some((name, limit)) => (name, Some(limit.parse::<usize>().ok().filter(|limit| *limit > 0)?)),
+                    None => (&token[1..], None),
+                };
+                if !field_name(name) {
+                    return None;
+                }
+                let (body, end) = parse_parts(source, depth + 1)?;
+                if end != "/" {
+                    return None;
+                }
+                parts.push(Part::Each {
+                    field: name.into(),
+                    limit,
+                    body,
+                });
+            }
             _ if token.starts_with('?') => {
                 let test = &token[1..];
                 let (name, equals) = test
@@ -293,7 +331,8 @@ fn field(fields: &CitableFields, name: &str) -> String {
 
 fn render(
     parts: &[Part],
-    value: &impl Fn(&str) -> String,
+    value: &dyn Fn(&str) -> String,
+    fields: &CitableFields,
     escape: Escaping,
     output: &mut String,
 ) -> Result<(), CitationError> {
@@ -304,7 +343,15 @@ fn render(
             Part::If { field, equals, yes, no } => {
                 let text = value(field);
                 let condition = equals.as_ref().map_or(!text.is_empty(), |expected| text == *expected);
-                render(if condition { yes } else { no }, value, escape, output)?;
+                render(if condition { yes } else { no }, value, fields, escape, output)?;
+            }
+            Part::Each { field, limit, body } => {
+                let names = fields.plain().get(field.as_str()).and_then(Value::as_array);
+                let names = names.into_iter().flatten().filter_map(Value::as_object);
+                for (index, name) in names.take(limit.unwrap_or(usize::MAX)).enumerate() {
+                    let scoped = |part: &str| name_part(name, index, part).unwrap_or_else(|| value(part));
+                    render(body, &scoped, fields, escape, output)?;
+                }
             }
         }
         if output.len() > MAX_OUTPUT_BYTES {
@@ -312,6 +359,66 @@ fn render(
         }
     }
     Ok(())
+}
+
+/// Inside `${#author}`: `n` counts names from 1; `family` has its particle,
+/// `given` its suffix; `literal` is an organization's name; `name` is the
+/// whole name. Other fields are the record's.
+fn name_part(name: &serde_json::Map<String, Value>, index: usize, part: &str) -> Option<String> {
+    let get = |key: &str| name.get(key).and_then(Value::as_str).map(str::trim).unwrap_or("");
+    let join = |parts: &[&str], separator: &str| {
+        parts
+            .iter()
+            .filter(|part| !part.is_empty())
+            .copied()
+            .collect::<Vec<_>>()
+            .join(separator)
+    };
+    Some(match part {
+        "n" => (index + 1).to_string(),
+        "literal" => get("literal").to_owned(),
+        "family" => join(&[get("non-dropping-particle"), get("family")], " "),
+        "given" => join(
+            &[&join(&[get("given"), get("dropping-particle")], " "), get("suffix")],
+            ", ",
+        ),
+        "name" if !get("literal").is_empty() => get("literal").to_owned(),
+        "name" => join(
+            &[
+                get("given"),
+                get("dropping-particle"),
+                get("non-dropping-particle"),
+                get("family"),
+                get("suffix"),
+            ],
+            " ",
+        ),
+        _ => return None,
+    })
+}
+
+/// The cited place in the field `name` asks for: one page, a page range,
+/// or any other locator with its label.
+fn locator(locator: Option<&Locator>, name: &str) -> String {
+    let Some(locator) = locator else {
+        return String::new();
+    };
+    let value = locator.value.trim();
+    let range = value.contains(['-', '\u{2013}', ',', '&']);
+    match (name, locator.term) {
+        ("locator-p", LocatorTerm::Page) if !range => value.to_owned(),
+        ("locator-pp", LocatorTerm::Page) if range => value.to_owned(),
+        ("locator-loc", LocatorTerm::Page) => String::new(),
+        ("locator-loc", term) => {
+            let label = crate::locator::short_label(term);
+            if label.is_empty() {
+                value.to_owned()
+            } else {
+                format!("{label} {value}")
+            }
+        }
+        _ => String::new(),
+    }
 }
 
 fn escaped(escaping: Escaping, field: &str, value: &str) -> String {
@@ -335,21 +442,52 @@ fn escaped(escaping: Escaping, field: &str, value: &str) -> String {
             }
             escaped
         }
-        Escaping::Wikitext => {
+        // A link stays a link: only what would end it or the template is encoded.
+        Escaping::Wikitext if matches!(field, "URL" | "link") => {
             let mut escaped = String::new();
             for ch in value.chars() {
+                match ch {
+                    ' ' => escaped.push_str("%20"),
+                    '|' => escaped.push_str("%7C"),
+                    '[' => escaped.push_str("%5B"),
+                    ']' => escaped.push_str("%5D"),
+                    '{' => escaped.push_str("%7B"),
+                    '}' => escaped.push_str("%7D"),
+                    '<' => escaped.push_str("%3C"),
+                    '>' => escaped.push_str("%3E"),
+                    '"' => escaped.push_str("%22"),
+                    '\r' | '\n' => {}
+                    _ => escaped.push(ch),
+                }
+            }
+            escaped
+        }
+        // Only what wikitext would read as markup is written as an entity, so
+        // "Women's health" and "R&D" stay as editors type them.
+        Escaping::Wikitext => {
+            let chars: Vec<char> = value.chars().collect();
+            let signature = value.contains("~~~");
+            let mut escaped = String::new();
+            for (index, &ch) in chars.iter().enumerate() {
+                let previous = index.checked_sub(1).map(|before| chars[before]);
+                let entity = || {
+                    let rest: String = chars[index + 1..].iter().take(12).collect();
+                    rest.split_once(';').is_some_and(|(name, _)| {
+                        !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '#')
+                    })
+                };
                 escaped.push_str(match ch {
-                    '&' => "&amp;",
                     '<' => "&lt;",
                     '>' => "&gt;",
-                    '\'' => "&#39;",
                     '[' => "&#91;",
                     ']' => "&#93;",
                     '{' => "&#123;",
                     '}' => "&#125;",
                     '|' => "&#124;",
-                    '=' => "&#61;",
-                    '_' => "&#95;",
+                    '&' if entity() => "&amp;",
+                    '\'' if previous == Some('\'') => "&#39;",
+                    '_' if previous == Some('_') => "&#95;",
+                    '~' if signature => "&#126;",
                     '\r' | '\n' => " ",
                     _ => {
                         escaped.push(ch);

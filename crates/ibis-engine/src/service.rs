@@ -55,6 +55,7 @@ mod shorthand;
 pub use bibfile::*;
 pub use clues::{ClueCandidate, CluesRequest, CluesResult};
 pub(crate) use document::OnlineDocument;
+pub(crate) use document::bibliography_heading;
 pub use document::{
     CheckRequest, CheckResult, Checked as DocumentChecked, ExportRequest, ExportResult, Field, FieldCite, FieldEdit,
     FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest, FieldsResult, Finding, FormatIssue,
@@ -283,6 +284,7 @@ pub enum Reply {
     Project(health::Checked<ProjectResult>),
     Check(health::Checked<CheckResult>),
     Authorities(crate::authorities::Authorities),
+    Trials(crate::trials::Trials),
     Verify(health::Checked<verification::Verification>),
     PdfIndex(reading::IndexReceipt),
     IndexStatus(IndexProgress),

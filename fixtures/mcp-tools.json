@@ -375,12 +375,15 @@
             "ascii-doc",
             "jupyter",
             "jekyll-scholar",
+            "wiki-link",
             "cayw-json",
             "keys",
             "developer",
             "markdown-link",
             "url",
-            "wikipedia"
+            "wikipedia",
+            "wikipedia-ref",
+            "wikipedia-sfn"
           ],
           "type": "string"
         },
