@@ -84,6 +84,7 @@ public sealed partial class PickerWindow : Window
             active = args.WindowActivationState != WindowActivationState.Deactivated;
             if (!active)
             {
+                HoldNumbers(false);
                 CancelResultAnnouncement();
                 dispatcher.TryEnqueue(HideIfInactive);
             }

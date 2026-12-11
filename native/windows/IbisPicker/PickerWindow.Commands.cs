@@ -1,3 +1,4 @@
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -322,8 +323,43 @@ public sealed partial class PickerWindow
     // PreviewKeyDown sees Backspace before the search box handles text editing.
     private void PickerKeyDown(object sender, KeyRoutedEventArgs args)
     {
+        // Alt held alone shows the Alt+number on each visible row; any other key ends the wait. Alt repeats.
+        if (args.Key != VirtualKey.Menu)
+            HoldNumbers(false);
+        else if (!args.KeyStatus.WasKeyDown)
+            HoldNumbers(!PickerKeys.IsDown(VirtualKey.Control) && !PickerKeys.IsDown(VirtualKey.Shift));
         if (RunKey(args))
             args.Handled = true;
+    }
+
+    private void PickerKeyUp(object sender, KeyRoutedEventArgs args)
+    {
+        if (args.Key == VirtualKey.Menu)
+            HoldNumbers(false);
+    }
+
+    private DispatcherQueueTimer? numbersTimer;
+
+    /// <summary>
+    /// After half a second of Alt alone, each row Alt+1 to 9 reaches shows its key over the year, as the Mac shows
+    /// Command+number; letting go hides them. A quick Alt+number never flashes them.
+    /// </summary>
+    private void HoldNumbers(bool held)
+    {
+        numbersTimer?.Stop();
+        if (!held)
+        {
+            ShowRowNumbers(false);
+            return;
+        }
+        if (numbersTimer is null)
+        {
+            numbersTimer = dispatcher.CreateTimer();
+            numbersTimer.Interval = TimeSpan.FromMilliseconds(500);
+            numbersTimer.IsRepeating = false;
+            numbersTimer.Tick += (_, _) => ShowRowNumbers(true);
+        }
+        numbersTimer.Start();
     }
 
     /// <summary>Match engine commands and handle the picker's native navigation and dismissal.</summary>

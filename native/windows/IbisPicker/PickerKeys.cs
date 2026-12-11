@@ -86,7 +86,7 @@ internal static class PickerKeys
         or VirtualKey.LeftMenu or VirtualKey.RightMenu or VirtualKey.LeftWindows or VirtualKey.RightWindows
         or VirtualKey.CapitalLock;
 
-    private static bool IsDown(VirtualKey key) =>
+    internal static bool IsDown(VirtualKey key) =>
         Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);
 
     private static string? Name(VirtualKey key, uint scanCode, bool shift)
