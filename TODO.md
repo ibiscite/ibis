@@ -28,6 +28,17 @@ first three sections on every system. Build new parts the
 
 _Updated 2026-12-11._
 
+## 0. Tooling (make every change faster and safer)
+
+Rethink order, each a small PR; delete what nothing uses as each lands.
+
+- [x] `scripts/dev.sh verify`: the checks that cover the diff, plus the device checks still owed. GUIDE has the feature recipe.
+- [ ] Integrations in the engine: Word setup, Obsidian plugin, AI app entries, uninstall and repair become engine methods with one plan, apply and receipt shape. The CLI, MCP and the three Settings windows call the same typed method instead of each app running the CLI and reading its JSON by hand. Settings gets Remove, Reset and Repair on top.
+- [ ] Every app handles each generated case without a catch-all (settings actions, picker commands), so a new case fails to build until all three handle it.
+- [ ] CLI flags for plain methods come from the method rows; hand-written commands only where the terminal needs its own words. Each MCP tool names the row it calls.
+- [ ] One `scripts/dev.sh` for every machine and task (build, run, shots, smoke, verify, check, package); fold `check.sh`, `native-macos.sh` entry points and one-off scripts into it or delete them.
+- [ ] Release: one packaging script per system that CI and a local machine run the same way; the workflow only calls it. Still released by hand.
+
 ## 1. Base
 
 - [x] One way for every app to reach the engine: every app starts `ibis __picker_daemon` / `__library_daemon`, which relay to the warm engine or fall back to a private one.

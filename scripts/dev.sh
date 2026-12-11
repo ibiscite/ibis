@@ -5,6 +5,7 @@
 #   scripts/dev.sh run [LIBRARY]
 #   scripts/dev.sh shots [OUT_DIR] [STATE_ID...]
 #   scripts/dev.sh smoke    build, then open the picker, search and cite for real
+#   scripts/dev.sh verify [BASE] [--dry-run]   run the checks that cover what changed
 # Screens land in OUT_DIR/{light,dark}/ID.png with the same IDs on every
 # system (fixtures/review-scenarios.json), so they compare side by side.
 # On Linux with GTK older than 4.22, the app builds and runs its checks in a
@@ -14,6 +15,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 command=${1:-}
 shift || true
+if [[ $command == verify ]]; then exec "${PYTHON:-python3}" scripts/verify.py "$@"; fi
 library=fixtures/website/sample.bib
 
 case "$(uname -s)" in
@@ -85,5 +87,5 @@ case "$system:$command" in
   windows:smoke) "$0" build
     exec python native/windows/qualification/check-picker.py "$windows_app" ;;
 
-  *) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+  *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

@@ -29,11 +29,24 @@ Release notes come from the titles.
 After a contract change, regenerate the Swift and C# bindings with
 `node scripts/gen.mjs`.
 
+## Add or change a feature
+
+1. Declare it once in the engine: a method row in `crates/ibis-engine/src/method.rs`,
+   a setting or action in `crates/ibis-engine/src/settings/declaration.rs`, words
+   in `locales/en-US.ftl`.
+2. `node scripts/gen.mjs` regenerates the Swift, C# and Rust bindings, the CLI
+   reference and the settings pages.
+3. Build each app: the compiler names every place that must handle the new case.
+   Keep platform code to what only that system can do ([patterns](docs/patterns.md)).
+4. `scripts/dev.sh verify` runs the checks that cover what changed and lists
+   what still needs a real machine. A change is done when those pass and the
+   listed device checks are done or handed to a device lane.
+
 ## Test
 
-`bash scripts/check.sh` runs format, Clippy and the Rust tests;
-`cargo nextest run -p CRATE FILTER` runs one. Test the changed path with
-invented data, never a real library.
+`scripts/dev.sh verify` picks the checks from the diff. `bash scripts/check.sh`
+runs format, Clippy and every Rust test; `cargo nextest run -p CRATE FILTER`
+runs one. Test the changed path with invented data, never a real library.
 
 On a pull request, Quick check runs the Rust tests and script checks on
 Linux. A desktop app builds in CI only when its own `native/` folder changes.
