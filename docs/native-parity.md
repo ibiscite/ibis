@@ -12,10 +12,10 @@ Open includes outcomes that still need work or evidence. Follow the [native desk
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Install, update and open Ibis | 20 | 6 | 3 | 12 | 11 |
 | Connect and find references | 22 | 6 | 3 | 12 | 11 |
-| Build and deliver a citation | 31 | 9 | 3 | 19 | 14 |
-| Adjust and maintain Ibis | 15 | 2 | 6 | 13 | 11 |
+| Build and deliver a citation | 31 | 10 | 3 | 18 | 14 |
+| Adjust and maintain Ibis | 15 | 2 | 7 | 12 | 11 |
 | Use Ibis with other tools | 10 | 6 | 3 | 4 | 4 |
-| All workflows | 98 | 29 | 18 | 60 | 51 |
+| All workflows | 98 | 30 | 19 | 58 | 51 |
 
 ## Install, update and open Ibis
 
@@ -78,7 +78,7 @@ Open includes outcomes that still need work or evidence. Follow the [native desk
 | Preview a highlighted format choice in the format menu. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerFormatMenu.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.Formats.cs) | [Kept](../native/linux/src/format.rs) |
 | Choose a one-off Share references preset and copy the references. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerCommands.swift) | Open | [Kept](../native/linux/src/format.rs) |
 | Copy a key citation for Pandoc, LaTeX, Typst or another supported syntax. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.xaml.cs) | [Kept](../native/linux/src/main.rs) |
-| Copy a formatted citation or full reference entry with links and styling where supported. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.Commands.cs) | Open. The development picker copies plain text. |
+| Copy a formatted citation or full reference entry with links and styling where supported. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.Commands.cs) | Open. Wayland Commands and palette delivered plain text, HTML and RTF for a bibliography entry with italics. Rich citation delivery and links still need evidence. |
 | Copy Zotero markers for the RTF/ODF Scan add-on. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open | Open |
 | Put several references in one citation, repeat a source and change its order. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open | Open. GTK adds, removes and reorders references. The engine still deduplicates repeated sources. |
 | Feel a trackpad tick when adding a reference to a citation. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Dropped. The trackpad tick applies to macOS. | Dropped. The trackpad tick applies to macOS. |
@@ -90,7 +90,7 @@ Open includes outcomes that still need work or evidence. Follow the [native desk
 | Resume an unfinished citation and undo draft edits. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.Citation.cs) | [Kept](../native/linux/src/main.rs) |
 | Redo a citation draft edit. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.Commands.cs) | [Kept](../native/linux/src/main.rs) |
 | Choose Change Last Citation to bring back and revise what you just delivered. | Open | Open | Open |
-| Paste the citation directly into the writing field. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open | [Kept](../native/linux/src/delivery.rs) |
+| Paste the citation directly into the writing field. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | [Kept](../native/windows/qualification/README.md) | [Kept](../native/linux/src/delivery.rs) |
 | See before delivering whether Ibis will paste or copy, and why. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.xaml.cs) | [Kept](../native/linux/src/main.rs) |
 | Choose whether Ibis may paste and grant permission when the desktop requires it. | [Kept](../native/macos/Sources/IbisNative/Setup/PermissionHelper.swift) | Open | [Kept](../native/linux/src/settings.rs) |
 | Remember a different paste choice for the current writing app. | Open | Open | Open |
@@ -109,7 +109,7 @@ Open includes outcomes that still need work or evidence. Follow the [native desk
 
 | Outcome | macOS | Windows | Linux |
 | --- | --- | --- | --- |
-| Find a setting by typing its name and jump directly to it. | [Kept](../native/macos/Sources/IbisNative/Settings/SettingsSearch.swift) | Open | Open |
+| Find a setting by typing its name and jump directly to it. | Open. Search finds the result. At both tested widths, Return from the search field did not open it, and opening it from the outline left the target control offscreen. | [Kept](../native/windows/qualification/check-settings-search.py) | Open. Keyboard search reached the exact control at normal width. The narrow layout can hide the search field or the results. |
 | Use the picker with keys, including moving to results and delivering without a mouse. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerCommands.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.xaml.cs) | [Kept](../native/linux/src/main.rs) |
 | Find picker actions and learn their keys inside Ibis. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerCommands.swift) | Open | Open. Redo is in the command palette and Settings shows its fixed shortcut. Full command coverage remains open. |
 | Hear the focused reference and new picker notices with a screen reader. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerAnnouncement.swift) | Open | [Kept](../native/linux/src/main.rs) |

@@ -299,7 +299,7 @@
           "outcome": "Copy a formatted citation or full reference entry with links and styling where supported.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
           "windows": {"state": "kept", "path": "native/windows/IbisPicker/PickerWindow.Commands.cs"},
-          "linux": {"state": "open", "note": "The development picker copies plain text."}
+          "linux": {"state": "open", "note": "Wayland Commands and palette delivered plain text, HTML and RTF for a bibliography entry with italics. Rich citation delivery and links still need evidence."}
         },
         {
           "outcome": "Copy Zotero markers for the RTF/ODF Scan add-on.",
@@ -370,7 +370,7 @@
         {
           "outcome": "Paste the citation directly into the writing field.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
-          "windows": {"state": "open"},
+          "windows": {"state": "kept", "path": "native/windows/qualification/README.md"},
           "linux": {"state": "kept", "path": "native/linux/src/delivery.rs"}
         },
         {
@@ -458,9 +458,9 @@
       "outcomes": [
         {
           "outcome": "Find a setting by typing its name and jump directly to it.",
-          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Settings/SettingsSearch.swift"},
-          "windows": {"state": "open"},
-          "linux": {"state": "open"}
+          "macos": {"state": "open", "note": "Search finds the result. At both tested widths, Return from the search field did not open it, and opening it from the outline left the target control offscreen."},
+          "windows": {"state": "kept", "path": "native/windows/qualification/check-settings-search.py"},
+          "linux": {"state": "open", "note": "Keyboard search reached the exact control at normal width. The narrow layout can hide the search field or the results."}
         },
         {
           "outcome": "Use the picker with keys, including moving to results and delivering without a mouse.",

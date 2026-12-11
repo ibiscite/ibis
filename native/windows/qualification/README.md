@@ -229,8 +229,18 @@ sent that exact text through the clipboard into a disposable Notepad document.
 Restarting the picker and engine reopened the saved library. Package
 installation and launch from the Start menu still need a separate run.
 
+On the same physical desktop at WinUI commit `20a35bfe`, a fresh profile
+accepted the invented library through Welcome and the native file chooser.
+From an empty Notepad document, the opening shortcut focused search.
+The key `vale2024lanterns` found the reference and Return pasted exactly
+`(Vale, 2024)` in APA and restored editor focus. With automatic paste off,
+Copy Citation left a second document empty until Ctrl+V inserted the same
+text. A new Ibis process retained the chosen library.
+([#2888](https://github.com/ibiscite/ibis/pull/2888))
+
 1. Launch the staged app with a fresh profile and confirm Welcome opens.
    Use **Choose Library…** to select the staged `sample.bib` and finish Welcome.
+   If a menu opens, choose **Choose a Library File…** first.
    Reopen Ibis in the signed-in test session. The picker
    should come forward with search ready to type. Tab should move from search
    to the highlighted result, the citation, Format, Actions and Copy Citation,
