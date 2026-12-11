@@ -195,7 +195,8 @@ final class ObsidianPaneTests: XCTestCase {
 
         let defaults = TestDefaults()
         let pane = ObsidianPane(profile: profile, defaults: defaults)
-        pane.start(binary: fixture.binary)
+        // The command reads the test's own settings, never the machine's vaults.
+        pane.start(binary: fixture.binary, environment: ["IBIS_CONFIG_DIR": fixture.configuration.path])
         XCTAssertNil(pane.working, "a fresh install reads no vault at launch")
         pane.look()
         XCTAssertTrue(pane.listed, "Obsidian's own list names the vault")
