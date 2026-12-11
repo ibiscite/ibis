@@ -3086,28 +3086,31 @@ impl Picker {
                 .map(|action| action.label.clone()),
         );
         self.show_screen_tool();
+        // Escape's steps stay with Escape, and the keys in `keys::ACTIONS` are the app's.
+        // Every other command a person may give a key runs from that key here.
+        let escape = Binding::parse("Escape");
         self.action_keys.replace(
-            // Escape's steps stay with Escape, and the keys in `keys::ACTIONS` are the app's.
-            [
-                PickerActionId::Page,
-                PickerActionId::Toggle,
-                PickerActionId::Undo,
-                PickerActionId::Redo,
-                PickerActionId::KeepOrder,
-                PickerActionId::StartOver,
-                PickerActionId::ReopenLast,
-                PickerActionId::Format,
-                PickerActionId::Reload,
-                PickerActionId::LocateLibrary,
-                PickerActionId::SearchFromScreen,
-            ]
-            .into_iter()
-            .filter_map(|id| {
-                action(&state.screen, id)
-                    .filter(|action| action.enabled)
-                    .map(|action| (id, action.keys.iter().map(Binding::from).collect()))
-            })
-            .collect(),
+            state
+                .screen
+                .actions
+                .iter()
+                .filter(|action| action.enabled)
+                .filter(|action| {
+                    action.id == PickerActionId::Toggle
+                        || (ibis_engine::keys::rebindable(action.id, ibis_core::destination::System::Linux)
+                            && action.id != PickerActionId::Copy
+                            && !keys::ACTIONS.iter().any(|(id, _)| *id == action.id))
+                })
+                .map(|action| {
+                    let keys = action
+                        .keys
+                        .iter()
+                        .map(Binding::from)
+                        .filter(|key| Some(key) != escape.as_ref())
+                        .collect();
+                    (action.id, keys)
+                })
+                .collect(),
         );
         self.submit_keys.replace(
             action(&state.screen, PickerActionId::Deliver)
@@ -3756,6 +3759,8 @@ impl Picker {
             }
             Peek => self.toggle_peek(),
             Format => self.format.button.popup(),
+            WhyFormat => self.perform_palette_effect(PickerPaletteEffect { action: WhyFormat, uri: None }),
+            Practice => self.enqueue(Input::StartPractice),
             ClearSearch => self.search.set_text(""),
             ChooseLibrary => self.open_chooser(false),
             LocateLibrary => self.open_chooser(true),
@@ -3900,6 +3905,8 @@ impl Picker {
     /// The engine's height step and the saved size preset, fitted to the display.
     fn fit_frame(&self) {
         use layout_tokens as layout;
+        /// A heading and three compact rows.
+        const LIST_FEWEST: u32 = 28 + 3 * layout::PICKER_COMPACT_ROW;
         let Some(window) = self.search.root().and_downcast::<gtk::Window>() else {
             return;
         };
@@ -3919,13 +3926,11 @@ impl Picker {
             _ if self.tall.get() => layout::PICKER_RESULTS_HEIGHT,
             _ => layout::PICKER_EMPTY_HEIGHT,
         };
-        let mut height = f64::from(height) * scale;
-        if let Some(monitor) = window
+        let screen = window
             .surface()
             .and_then(|surface| surface.display().monitor_at_surface(&surface))
-        {
-            height = height.min(f64::from(monitor.geometry().height()) - 2.0 * f64::from(layout::PICKER_INSET));
-        }
+            .map(|monitor| f64::from(monitor.geometry().height()) - 2.0 * f64::from(layout::PICKER_INSET));
+        let height = screen.map_or(f64::from(height) * scale, |screen| (f64::from(height) * scale).min(screen));
         let size = ((f64::from(width) * scale) as i32, height as i32);
         if let Some(clamp) = self.toast.child().and_downcast::<adw::Clamp>()
             && clamp.maximum_size() != size.0
@@ -3940,7 +3945,12 @@ impl Picker {
         if let Some(list) = self.results.ancestor(gtk::ScrolledWindow::static_type()).and_downcast::<gtk::ScrolledWindow>() {
             let (_, whole, _, _) = self.toast.measure(gtk::Orientation::Vertical, size.0);
             let (_, body, _, _) = list.measure(gtk::Orientation::Vertical, size.0);
-            let room = (size.1 - (whole - body)).max(1);
+            // The preview, a notice and the action row never squeeze the list
+            // below a few rows: the frame grows instead, as far as the screen allows.
+            let chrome = whole - body;
+            let fewest = (f64::from(LIST_FEWEST) * scale) as i32;
+            let fewest = screen.map_or(fewest, |screen| fewest.min(screen as i32 - chrome));
+            let room = (size.1 - chrome).max(fewest).max(1);
             if list.max_content_height() != room {
                 list.set_max_content_height(room);
             }

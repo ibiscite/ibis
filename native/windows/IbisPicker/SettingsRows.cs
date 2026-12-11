@@ -33,6 +33,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     private MenuFlyoutItem? chooseZotero;
     private MenuFlyoutItem? restoreZotero;
     private MenuFlyoutItem? reload;
+    private StackPanel? foundPanel;
+    private readonly List<(string File, SettingsCard Card, Button Use)> foundRows = [];
     private ZoteroPresence? zotero;
     private bool previousZotero;
     private bool editable;
@@ -81,6 +83,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
         Control? focus = null;
         InfoBar? warning = null;
+        bool library = false;
         var key = (row.Binding as SettingsBinding.Preference)?.Key;
         if (row.SettingsKey is { } fileKey)
         {
@@ -147,7 +150,11 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                 };
                 focus = OpeningControls(card, label, helpLine);
             },
-            onLibrary: _ => card.Content = focus = LibraryButton(card),
+            onLibrary: _ =>
+            {
+                card.Content = focus = LibraryButton(card);
+                library = true;
+            },
             onDetail: detail =>
             {
                 if (detail.Button is { } buttonLabel && ShowDetail is { } show)
@@ -188,6 +195,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         parent.Children.Add(card);
         if (warning is not null)
             parent.Children.Add(warning);
+        if (library)
+            parent.Children.Add(FoundPanel());
         return new RenderedRow(card, focus);
     }
 
@@ -203,7 +212,9 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         SettingsAction? actionKey = null;
         action.Click += async (_, _) =>
         {
-            if (actionKey == SettingsAction.SetUpWord)
+            if (actionKey == SettingsAction.SetUpWord && WordPane.State is "stopped" or "port-busy")
+                await WordPane.RestartAsync();
+            else if (actionKey == SettingsAction.SetUpWord)
                 await WordPane.SetUpAsync();
             else if (actionKey == SettingsAction.RemoveWord)
                 await WordPane.RemoveAsync();
@@ -494,6 +505,55 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         return libraryAction;
     }
 
+    /// <summary>Libraries other reference managers have open (JabRef), under the library row in
+    /// Welcome and Settings, each one click away. The engine fills them on a discovery read.</summary>
+    private StackPanel FoundPanel()
+    {
+        var heading = new TextBlock
+        {
+            Text = Text("settings-found-title"),
+            Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
+            Margin = new Thickness(1, 12, 0, 4),
+        };
+        AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
+        return foundPanel = new StackPanel { Spacing = 4, Visibility = Visibility.Collapsed, Children = { heading } };
+    }
+
+    /// <summary>One row per found library with Use; the chosen one leaves the list.</summary>
+    private void ShowFound()
+    {
+        if (foundPanel is not { } panel)
+            return;
+        if (saved?.FoundLibraries is { } found)
+        {
+            foreach (var (_, card, _) in foundRows)
+                panel.Children.Remove(card);
+            foundRows.Clear();
+            foreach (var library in found)
+            {
+                string label = Text("settings-use-found");
+                var use = new Button { Content = label };
+                AutomationProperties.SetName(use, $"{label} {library.Name}");
+                string file = library.File;
+                use.Click += (_, _) => SubmitLibrary(new SettingsChangeRequestChooseFile(file));
+                var card = new SettingsCard { Header = library.Name, Description = library.FoundIn, Content = use };
+                ToolTipService.SetToolTip(card, file);
+                panel.Children.Add(card);
+                foundRows.Add((file, card, use));
+            }
+        }
+        string? chosen = saved?.Libraries.FirstOrDefault()?.File;
+        bool shown = false;
+        foreach (var (file, card, use) in foundRows)
+        {
+            bool visible = !string.Equals(file, chosen, StringComparison.OrdinalIgnoreCase);
+            card.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            use.IsEnabled = connected && editable && !choosing;
+            shown |= visible;
+        }
+        panel.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private MenuFlyoutItem AddChoice(string word, Action choose)
     {
         var item = new MenuFlyoutItem { Text = Text(word) };
@@ -614,6 +674,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             reload.Text = fix.Label;
             AutomationProperties.SetName(reload, fix.Label);
         }
+        ShowFound();
     }
 
     internal void Complete(SettingsChangeRequest request, string? problem)

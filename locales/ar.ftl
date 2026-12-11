@@ -2002,7 +2002,6 @@ word-pane-author-omitted = المؤلف محذوف
 word-pane-in-citation = في هذا الاستشهاد
 word-pane-remove = أزل { $title }
 word-pane-citations = الاستشهادات
-word-pane-read = حدّث
 word-pane-no-citations = لا استشهادات بعد.
 word-pane-empty-citation = استشهاد فارغ
 word-pane-manual = معدّل يدويًا

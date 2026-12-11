@@ -675,7 +675,7 @@ settings-word = Ibis pane in Word
 settings-word-line = Optional: a panel beside your document that lists its citations.
 settings-word-help = Ibis makes a certificate that only this computer uses, asks you to trust it, and adds the Ibis pane to Word. Citations are kept in Zotero’s own format, so Zotero can update them too.
 settings-word-words = word microsoft office add-in addin pane plugin bibliography fields zotero docx
-settings-word-ready = Ready · In Word, click Ibis on the Home tab
+settings-word-ready = Ready · In Word, click Ibis on the Home tab. If it isn’t there, open it once from Add-ins › Developer Add-ins.
 settings-word-needed = Not set up
 settings-word-working = Setting up · Confirm the security prompt, which may be behind this window
 settings-word-removing = Removing · Confirm the security prompt, which may be behind this window
@@ -833,6 +833,8 @@ settings-keys-navigation = Navigation
 settings-keys-library = Library
 settings-keys-view = View
 settings-keys-help = Help and commands
+settings-keys-word = Word
+settings-keys-more-footer = Commands without a key are always in Actions. Give one a key if you use it often.
 settings-reset-picker-keys = Reset all picker keys
 settings-reset-picker-keys-line = Restore the default keys for all picker commands on this computer.
 settings-reset-keys-button = Reset Picker Keys
@@ -2489,6 +2491,7 @@ settings-obsidian-vault-disabled = Installed · Turned off in Obsidian’s commu
 settings-obsidian-reopen = Reopen the vault in Obsidian. If Obsidian asks, turn on community plugins.
 settings-obsidian-failed = Ibis couldn’t change its plugin in this vault. Check that you can save files in the vault’s folder, then try again.
 settings-obsidian-update = Update
+settings-obsidian-none = Ibis found no vaults it can open. Open or create a vault in Obsidian, then turn on Ibis for it in Settings › Citing.
 settings-welcome-obsidian-step = Cite in Obsidian
 settings-welcome-obsidian-line = Turn on Ibis in the vaults you write in.
 settings-welcome-obsidian-more = More vaults are in Settings › Citing.
@@ -3609,6 +3612,13 @@ picker-native-reference-list-detail =
         [one] The reference you cited in { $app } since Ibis opened
        *[other] The { $count } references you cited in { $app } since Ibis opened
     }
+picker-native-paste-reference-bibtex = Paste BibTeX of Cited References
+picker-native-copy-reference-bibtex = Copy BibTeX of Cited References
+picker-native-reference-bibtex-detail =
+    { $count ->
+        [one] BibTeX for the reference you cited in { $app } since Ibis opened, for your .bib file
+       *[other] BibTeX for the { $count } references you cited in { $app } since Ibis opened, for your .bib file
+    }
 picker-native-format-preview = Preview
 picker-native-format-preview-unavailable = No preview available
 picker-why-format = Why this format?
@@ -4056,7 +4066,6 @@ word-pane-author-omitted = author omitted
 word-pane-in-citation = In This Citation
 word-pane-remove = Remove { $title }
 word-pane-citations = Citations
-word-pane-read = Refresh
 word-pane-no-citations = No citations yet.
 word-pane-empty-citation = Empty citation
 word-pane-manual = Edited by hand
@@ -4067,6 +4076,12 @@ word-pane-swap = Swap
 word-pane-cancel = Cancel
 word-pane-save = Save
 word-pane-bibliography = Insert Bibliography
+word-pane-go-to-bibliography = Go to Bibliography
+word-pane-document-preferences = Document Preferences
+word-pane-more-actions = More actions
+word-pane-tracked-title = Track Changes is on
+word-pane-tracked-body = Ibis will update the citations in this document, and Word will record each update as a tracked change.
+word-pane-tracked-confirm = Update Anyway
 word-pane-refresh = Refresh All Citations
 word-pane-language = Citation language
 word-pane-style-language = Style’s language

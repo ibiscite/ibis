@@ -400,7 +400,7 @@ fn report(status: &Status, json: bool, output: &mut impl Write) -> Result<(), Fa
         .and_then(|()| match (status.ready(), status.word) {
             (true, _) => writeln!(
                 output,
-                "Restart Word if it is open, then click Ibis on the Home tab."
+                "Restart Word if it is open, then click Ibis on the Home tab. If it isn't there, open it once from Add-ins > Developer Add-ins."
             ),
             (false, false) => writeln!(output, "Install Word, open it once, then run ibis word setup."),
             (false, true) => writeln!(output, "Run ibis word setup to finish."),

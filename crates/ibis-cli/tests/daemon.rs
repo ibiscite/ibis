@@ -2887,7 +2887,7 @@ fn reference_list_uses_acknowledged_citations_in_this_app_run() {
     ] {
         assert_eq!(action_label(&open(&mut client, app, '1')), "Copy Reference List");
         let keys = act(&mut client, json!({"intent":"use-format","id":"pandoc"}));
-        assert!(action_label(&keys).is_null());
+        assert_eq!(action_label(&keys), "Copy BibTeX of Cited References");
         let state = act(&mut client, json!({"intent":"use-format","id":"apa"}));
         assert_eq!(action_label(&state), "Copy Reference List");
         assert!(state["screen"]["reference_list"]["detail"].is_string());
@@ -2910,6 +2910,16 @@ fn reference_list_uses_acknowledged_citations_in_this_app_run() {
         assert!(result["rtf"].as_str().unwrap().contains("Invented Press"));
         ack(&mut client, true);
     }
+    // Citation keys get the BibTeX of what was cited, for the project's .bib.
+    open(&mut client, editor, '1');
+    act(&mut client, json!({"intent":"use-format","id":"pandoc"}));
+    let state = act(&mut client, json!({"intent":"reference-list"}));
+    let text = state["screen"]["preview"]["text"].as_str().unwrap();
+    assert!(text.starts_with("@book{quill"), "{text}");
+    assert!(!text.contains("vale"), "{text}");
+    let undone = act(&mut client, json!({"intent":"undo"}));
+    assert_eq!(action_label(&undone), "Copy BibTeX of Cited References");
+    assert!(undone["screen"]["preview"].is_null(), "{undone}");
     open(&mut client, None, '1');
     assert!(action_label(&act(&mut client, json!({"intent":"use-format","id":"apa"}))).is_null());
     client.close();

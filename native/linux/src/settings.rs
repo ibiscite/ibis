@@ -13,7 +13,6 @@ use ibis_core::contract::picker::{PickerActionId, PickerFix};
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsDetailTarget, SettingsEditorEndpoint, SettingsFile, SettingsResult,
 };
-use ibis_core::destination::System;
 use ibis_engine::catalogue;
 use ibis_engine::settings::declaration::{Action, Binding, Control, Declaration, Hit, Row};
 use std::cell::{Cell, RefCell};
@@ -359,33 +358,6 @@ impl Settings {
                         shown.clone(),
                         rendered,
                     ));
-                    if matches!(
-                        row.binding,
-                        Binding::PickerKey {
-                            command: PickerActionId::Undo
-                        }
-                    ) {
-                        let redo = PickerActionId::Redo;
-                        let keys = ibis_engine::keys::default_chords(redo, System::Linux);
-                        if !keys.is_empty() {
-                            let row = adw::ActionRow::builder()
-                                .title(word(ibis_engine::keys::label_id(redo)))
-                                .build();
-                            for binding in keys.iter().filter_map(crate::keys::accelerator) {
-                                // A fixed key reads as text, as GTK writes keys in menus.
-                                let shown = gtk::accelerator_parse(&binding)
-                                    .map(|(key, modifiers)| gtk::accelerator_get_label(key, modifiers).to_string())
-                                    .unwrap_or(binding);
-                                let shortcut = gtk::Label::builder()
-                                    .label(shown)
-                                    .valign(gtk::Align::Center)
-                                    .css_classes(["dim-label"])
-                                    .build();
-                                row.add_suffix(&shortcut);
-                            }
-                            section.add(&row);
-                        }
-                    }
                 }
                 // A heading over rows this window does not draw would stand alone.
                 if drawn {

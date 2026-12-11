@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import OSLog
 import ServiceManagement
 
 enum LoginItemStatus: Equatable {
@@ -54,12 +55,33 @@ final class LoginItem: ObservableObject {
         } else {
             guard status == .on || status == .needsApproval else { return }
         }
-        if enabled { try? register() }
-        else { try? unregister() }
-        // The actual state also accounts for races and an outstanding approval.
-        status = LoginItemStatus(readStatus())
-        refused = enabled ? status != .on && status != .needsApproval : status != .off
+        var failed = false
+        do {
+            if enabled { try register() } else { try unregister() }
+        } catch {
+            failed = true
+            Self.log.error("Open at Login \(enabled ? "on" : "off", privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+        }
+        settle(enabled, failed: failed, retries: failed ? 0 : 3)
     }
+
+    /// The actual state also accounts for races and an outstanding approval. macOS can
+    /// report the old state for a moment after a change, so a change that did not throw
+    /// is read again before the switch shows it as refused.
+    private func settle(_ enabled: Bool, failed: Bool, retries: Int) {
+        status = LoginItemStatus(readStatus())
+        let reached = enabled ? status == .on || status == .needsApproval : status == .off
+        guard !reached, retries > 0 else {
+            refused = !reached
+            return
+        }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            self?.settle(enabled, failed: failed, retries: retries - 1)
+        }
+    }
+
+    private static let log = Logger(subsystem: "org.ibiscite.ibis", category: "login-item")
 
     /// Open at Login is on by default: a fresh install registers once, before Welcome
     /// shows, so closing Welcome early still leaves it on. macOS holds the choice after

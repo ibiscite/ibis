@@ -283,6 +283,8 @@ private struct WelcomeView: View {
                 WelcomeForm {
                     if showsOffice { office }
                     if obsidian.shows { obsidianSetup }
+                    // Obsidian's list names vaults Ibis can't open: say so rather than leave the page blank.
+                    else if obsidian.listed { obsidianEmpty }
                 }
                 .onAppear { obsidian.refresh() }
             }
@@ -445,6 +447,8 @@ private struct WelcomeView: View {
                 } label: {
                     Text(text(declaration.login))
                 }
+                // When macOS refuses or waits for approval, say so, as Settings does.
+                LoginItemNotice(item: loginItem)
             }
         } footer: {
             Text([text("settings-welcome-shortcut-change"),
@@ -547,6 +551,18 @@ private struct WelcomeView: View {
             // When some vaults wait in Settings, that line takes the footer's place, so it fits.
             Text(PickerWords.text(obsidian.vaults.count > limit ? .settingsWelcomeObsidianMore : .settingsObsidianFooter))
                 .foregroundStyle(supportingInk)
+        }
+    }
+
+    private var obsidianEmpty: some View {
+        Section {
+            if obsidian.checked {
+                Text(PickerWords.text(.settingsObsidianNone)).foregroundStyle(supportingInk)
+            } else {
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity)
+            }
+        } header: {
+            if showsOffice { Text(PickerWords.text(.settingsObsidian)) }
         }
     }
 

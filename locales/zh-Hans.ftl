@@ -1832,7 +1832,6 @@ word-pane-author-omitted = 已省略作者
 word-pane-in-citation = 此引用中
 word-pane-remove = 移除 { $title }
 word-pane-citations = 引用
-word-pane-read = 刷新
 word-pane-no-citations = 尚无引用。
 word-pane-empty-citation = 空引用
 word-pane-manual = 已手动编辑

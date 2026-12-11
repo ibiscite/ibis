@@ -479,6 +479,17 @@ export function document(context) {
     },
     convert: (notes) => convert(context, notes),
     sections: () => sections(context),
+    // Whether Word records changes now, so a rewrite of every citation would
+    // show as tracked changes. Word without WordApi 1.4 cannot say: false.
+    async tracking() {
+      try {
+        context.document.load("changeTrackingMode");
+        await context.sync();
+        return Boolean(context.document.changeTrackingMode) && context.document.changeTrackingMode !== "Off";
+      } catch {
+        return false;
+      }
+    },
     // Text typed at the cursor, as a quotation before its citation; never over a selection.
     async type(text) {
       const selection = context.document.getSelection();
@@ -591,5 +602,6 @@ export function textDocument(office, { rows = false, nowhere, unsaved, around = 
     },
     sections: async () => ({ headings: [], under: [] }),
     reveal: async () => false,
+    tracking: async () => false,
   };
 }

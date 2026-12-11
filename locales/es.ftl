@@ -3372,7 +3372,6 @@ word-pane-author-omitted = autor omitido
 word-pane-in-citation = En esta cita
 word-pane-remove = Quitar { $title }
 word-pane-citations = Citas
-word-pane-read = Actualizar
 word-pane-no-citations = Aún no hay citas.
 word-pane-empty-citation = Cita vacía
 word-pane-manual = Editada a mano

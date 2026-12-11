@@ -36,6 +36,15 @@ fn tidy(mut details: PickerDetails) -> PickerDetails {
     details
 }
 
+/// The format a reference list for citation keys is delivered in.
+const REFERENCE_LIST_RECORDS: &str = "bibtex";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReferenceListKind {
+    Bibliography,
+    Bibtex,
+}
+
 #[derive(Clone)]
 struct Added {
     occurrence: u64,
@@ -570,14 +579,28 @@ impl PickerSession {
         let list = self.app_reference_list()?;
         if !self.opening.ready()
             || self.scope.as_ref().is_some_and(|scope| scope.requires_bibliography)
-            || !self.format().as_deref().and_then(outputs::find).is_some_and(|format| {
-                matches!(format.output, OutputSpec::Csl { .. })
-                    && format.forms.contains(&CitationForm::BibliographyOnly)
-            })
+            || self.reference_list_kind().is_none()
         {
             return None;
         }
         list.in_library(engine)
+    }
+
+    /// What the reference list holds in the current format: a style's
+    /// bibliography, or, for citation keys (LaTeX, Typst, Pandoc), the BibTeX
+    /// of the keys cited, ready for the project's .bib.
+    fn reference_list_kind(&self) -> Option<ReferenceListKind> {
+        let format = self.format();
+        let format = format.as_deref().and_then(outputs::find)?;
+        match format.output {
+            OutputSpec::Csl { .. } if format.forms.contains(&CitationForm::BibliographyOnly) => {
+                Some(ReferenceListKind::Bibliography)
+            }
+            OutputSpec::Key { .. } if !format.exports_records && !format.zotero_items && format.id != "cayw-json" => {
+                Some(ReferenceListKind::Bibtex)
+            }
+            _ => None,
+        }
     }
 
     pub fn scope(&self) -> Option<&PickerFormatScope> {
@@ -924,7 +947,8 @@ impl PickerSession {
             }
             ReferenceList => {
                 let list = self.reference_list(engine).ok_or(ErrorCode::BadInput)?;
-                self.save_undo();
+                let kind = self.reference_list_kind().ok_or(ErrorCode::BadInput)?;
+                self.save_selection_undo(Some(self.held.clone()));
                 self.query.clear();
                 self.palette_from_key = false;
                 self.palette_feedback = None;
@@ -941,11 +965,15 @@ impl PickerSession {
                         (
                             row,
                             PickerDetails {
-                                form: Some(CitationForm::BibliographyOnly),
+                                form: (kind == ReferenceListKind::Bibliography)
+                                    .then_some(CitationForm::BibliographyOnly),
                                 ..PickerDetails::default()
                             },
                         )
                     });
+                if kind == ReferenceListKind::Bibtex {
+                    self.held = Some(REFERENCE_LIST_RECORDS.into());
+                }
                 self.replace_added(rows);
                 self.keep_order = false;
                 self.prepared_reference_list = Some(list.epoch);
@@ -1802,6 +1830,7 @@ impl PickerSession {
             practice: self.practice,
             presentation: &self.presentation,
             delivery_plan,
+            reference_list_bibtex: self.reference_list_kind() == Some(ReferenceListKind::Bibtex),
             reference_list: self.reference_list(engine).map(|list| {
                 let plan = super::delivery::plan(
                     language,

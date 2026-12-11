@@ -14,6 +14,8 @@ pub(super) struct ScreenInput<'a> {
     pub presentation: &'a PickerPresentation,
     pub delivery_plan: DeliveryPlan,
     pub reference_list: Option<(usize, DeliveryPlan)>,
+    /// The reference list holds BibTeX for citation keys, not a bibliography.
+    pub reference_list_bibtex: bool,
     pub target_app: Option<&'a str>,
     pub query: &'a str,
     pub has_rows: bool,
@@ -124,14 +126,15 @@ impl ScreenInput<'_> {
         let dismissible = self.notice.is_some_and(|notice| notice.dismissible);
         let can_clear = !self.query.trim().is_empty();
         let has_reference_list = self.reference_list.is_some();
-        let reference_list_label = if self
+        let pastes = self
             .reference_list
             .as_ref()
-            .is_some_and(|(_, plan)| plan.action == DeliveryAction::Paste)
-        {
-            w(crate::keys::label_id(ReferenceList))
-        } else {
-            w("picker-native-copy-reference-list")
+            .is_some_and(|(_, plan)| plan.action == DeliveryAction::Paste);
+        let reference_list_label = match (self.reference_list_bibtex, pastes) {
+            (false, true) => w(crate::keys::label_id(ReferenceList)),
+            (false, false) => w("picker-native-copy-reference-list"),
+            (true, true) => w("picker-native-paste-reference-bibtex"),
+            (true, false) => w("picker-native-copy-reference-bibtex"),
         };
         let can_practice = self.library.is_none()
             && !editor
@@ -276,7 +279,12 @@ impl ScreenInput<'_> {
                 .or(self.target_app)
                 .filter(|_| self.query.trim().is_empty() && !self.palette)
                 .and_then(|app| {
-                    crate::catalogue::count_with(lang, "picker-native-reference-list-detail", *count, &[("app", app)])
+                    let detail = if self.reference_list_bibtex {
+                        "picker-native-reference-bibtex-detail"
+                    } else {
+                        "picker-native-reference-list-detail"
+                    };
+                    crate::catalogue::count_with(lang, detail, *count, &[("app", app)])
                 }),
             plan: plan.clone(),
         });

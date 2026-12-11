@@ -5,7 +5,7 @@ use ibis_core::contract::picker::{KeyModifier, PickerActionId, PickerKeyChord};
 use ibis_engine::keys::Binding;
 
 /// Engine commands this picker runs from a key, and the application action each runs.
-pub const ACTIONS: [(PickerActionId, &str); 8] = [
+pub const ACTIONS: [(PickerActionId, &str); 9] = [
     (PickerActionId::Actions, "app.actions"),
     (PickerActionId::Peek, "app.peek"),
     (PickerActionId::LargerText, "app.larger-text"),
@@ -14,6 +14,7 @@ pub const ACTIONS: [(PickerActionId, &str); 8] = [
     (PickerActionId::Settings, "app.settings"),
     (PickerActionId::Copy, "app.copy"),
     (PickerActionId::ChooseLibrary, "app.choose-library"),
+    (PickerActionId::KeyboardHelp, "app.shortcuts"),
 ];
 
 /// Keys that only modify another wait for the key they modify.
