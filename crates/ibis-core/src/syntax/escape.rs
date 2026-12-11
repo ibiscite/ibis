@@ -260,9 +260,13 @@ pub(crate) fn key_fits(escaping: Escaping, key: &str) -> bool {
         Escaping::Context => &['[', ']', '=', '%', '#', '\\', '~', '^', '$', '&', '|', '(', ')'],
         Escaping::Liquid => &['%', '"', '\''],
         Escaping::Org => &[';', '[', ']', ',', '"', '\\', '='],
+        // Logseq and Obsidian end a page link at a bracket, and read `|` as
+        // an alias, `#` as a heading and `^` as a block.
+        Escaping::WikiLink => &['[', ']', '|', '#', '^'],
         _ => &[],
     };
     !key.contains(forbidden)
+        && !(escaping == Escaping::WikiLink && (key.contains(char::is_whitespace) || key.contains(char::is_control)))
         && !(escaping == Escaping::Liquid && key.starts_with('-'))
         && !(escaping == Escaping::Context && (key == "*" || key.contains("::")))
 }

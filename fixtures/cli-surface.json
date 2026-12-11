@@ -5804,6 +5804,11 @@
                 "help": "Vancouver",
                 "hidden": false
               },
+              "wiki-link": {
+                "aliases": [],
+                "help": "Wiki link",
+                "hidden": false
+              },
               "wikipedia": {
                 "aliases": [],
                 "help": "Wikipedia citation",
@@ -11902,6 +11907,11 @@
                     "help": "Vancouver",
                     "hidden": false
                   },
+                  "wiki-link": {
+                    "aliases": [],
+                    "help": "Wiki link",
+                    "hidden": false
+                  },
                   "wikipedia": {
                     "aliases": [],
                     "help": "Wikipedia citation",
@@ -12615,6 +12625,11 @@
                   "vancouver-nlm": {
                     "aliases": [],
                     "help": "Vancouver",
+                    "hidden": false
+                  },
+                  "wiki-link": {
+                    "aliases": [],
+                    "help": "Wiki link",
                     "hidden": false
                   },
                   "wikipedia": {
