@@ -280,7 +280,7 @@
         {
           "outcome": "Preview a highlighted format choice in the format menu.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerFormatMenu.swift"},
-          "windows": {"state": "open"},
+          "windows": {"state": "kept", "path": "native/windows/IbisPicker/PickerWindow.Formats.cs"},
           "linux": {"state": "kept", "path": "native/linux/src/format.rs"}
         },
         {
