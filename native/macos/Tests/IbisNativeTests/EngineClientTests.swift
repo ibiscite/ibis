@@ -785,6 +785,11 @@ extension EngineClientTests {
     }
 }
 
+/// A new delivery id, as the picker makes one for each Return.
+private func freshDelivery() -> DeliveryId {
+    UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+}
+
 private final class ClosedLink: EngineLink {
     func send(_ body: Data) throws { throw LinkError.changed }
     func receive() throws -> Data { throw LinkError.changed }
