@@ -59,13 +59,27 @@ fn main() -> std::process::ExitCode {
     }
     if let [_, mode, tag, file @ ..] = arguments.as_slice()
         && file.len() <= 1
-        && matches!(mode.to_str(), Some("__library_stdio" | "__library_endpoint"))
+        && matches!(
+            mode.to_str(),
+            Some("__library_stdio" | "__library_endpoint" | "__library_daemon")
+        )
     {
         let language = Language::negotiate(tag.to_str());
         let file = file.first().map(PathBuf::from);
         #[cfg(target_os = "macos")]
         if mode == "__library_endpoint" {
             termination.exit(endpoint_status(ibis::daemon::reading_endpoint(language, file)));
+        }
+        if mode == "__library_daemon" {
+            let status = match ibis::daemon::library_relay(language, file.clone()) {
+                Ok(true) => ExitCode::Ok.value(),
+                Ok(false) => guarded(io::stdout(), false, |output| stdio::run_library(language, file, output)),
+                Err(_) => ExitCode::Internal.value(),
+            };
+            #[cfg(unix)]
+            termination.exit(status);
+            #[cfg(not(unix))]
+            return std::process::ExitCode::from(status);
         }
         if mode == "__library_stdio" {
             let status = guarded(io::stdout(), false, |output| stdio::run_library(language, file, output));

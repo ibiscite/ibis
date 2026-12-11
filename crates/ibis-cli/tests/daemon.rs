@@ -657,6 +657,25 @@ fn library_reading_reopens_its_own_selection_on_the_warm_engine() {
     assert_eq!(reply(&mut output)["result"]["notice"], quoted["result"]["notice"]);
     drop(input);
     assert!(private.0.wait().unwrap().success());
+
+    // The apps' one way in: the same view relayed to the running daemon.
+    let loads = home.connect(program).status().library_loads;
+    let mut relayed = Process(
+        home.command()
+            .args(["__library_daemon", "en-US"])
+            .arg(&file)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut input = relayed.0.stdin.take().unwrap();
+    request(&mut input, Method::Quote, &quote);
+    let mut output = BufReader::new(relayed.0.stdout.take().unwrap());
+    assert_eq!(reply(&mut output)["result"]["notice"], quoted["result"]["notice"]);
+    drop(input);
+    assert!(relayed.0.wait().unwrap().success());
+    assert_eq!(home.connect(program).status().library_loads, loads);
 }
 
 #[cfg(windows)]

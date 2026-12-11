@@ -664,6 +664,42 @@ pub fn reading_stdio(
     .map_err(frame_error)
 }
 
+/// A Library view's stream relayed byte for byte to the warm daemon. `Ok(false)`
+/// means no daemon could be reached, so the caller serves the view itself.
+pub fn library_relay(language: Language, file: Option<PathBuf>) -> io::Result<bool> {
+    let selection = reading::Selection { language, file };
+    let connection = Endpoint::current().and_then(|endpoint| {
+        drop(endpoint.connect_or_start(Mode::Rpc)?);
+        endpoint.open(Mode::Reading(selection), Build::here())
+    });
+    let Connection {
+        framed: Framed { mut reader, mut writer },
+        ..
+    } = match connection {
+        Ok(connection) => connection,
+        Err(error) if unavailable(&error) || error.kind() == io::ErrorKind::ResourceBusy => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    std::thread::Builder::new()
+        .name("ibis-library-relay".into())
+        .spawn(move || {
+            // The view closing its end ends the relay; nothing it asked is still owed.
+            let _ = io::copy(&mut io::stdin().lock(), &mut writer);
+            std::process::exit(0);
+        })?;
+    let mut stdout = io::stdout().lock();
+    loop {
+        let chunk = io::BufRead::fill_buf(&mut reader)?;
+        if chunk.is_empty() {
+            return Ok(true);
+        }
+        stdout.write_all(chunk)?;
+        stdout.flush()?;
+        let read = chunk.len();
+        io::BufRead::consume(&mut reader, read);
+    }
+}
+
 /// A picker shell's engine on its standard streams: the warm daemon over its
 /// authenticated socket, holding one picker session from search through Copy,
 /// or, when no daemon can be reached or it is full, an engine of the shell's own.
