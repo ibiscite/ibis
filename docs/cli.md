@@ -435,6 +435,12 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `BRIEF` | A brief in Word, OpenDocument, Markdown, LaTeX, Typst or plain text; it is never changed |
 | `--to NEW_DOCX` | Write a copy of a Word brief with Word's table of authorities fields |
 
+**`ibis trials`**: The clinical trial registration numbers a manuscript gives, each checked against its registry's number format
+
+| Option | Does |
+| --- | --- |
+| `MANUSCRIPT` | A manuscript in Word, OpenDocument, Markdown, LaTeX, Typst or plain text; it is never changed |
+
 **`ibis check`**: Check a manuscript's citations before it builds or is shared, or a library online
 
 | Option | Does |
@@ -1264,6 +1270,21 @@ the pages; without the paragraph, use References > Insert Table of Authorities.
 The brief itself is never changed, nothing already at the new path is replaced,
 untraced short forms stay unmarked, and a brief that already has these fields
 is refused rather than marked twice.
+
+### Trial registration numbers
+
+```sh
+ibis trials manuscript.docx
+```
+
+ICMJE asks a clinical trial report for the trial's registration number in the
+abstract and at the trial's first mention, and journals look it up. `trials`
+lists every number with a registry's own prefix (ClinicalTrials.gov `NCT`,
+ISRCTN, ANZCTR `ACTRN`, DRKS, UMIN, jRCT, PACTR, CTRI, ChiCTR, KCT, EU CT
+numbers, and EudraCT numbers where the text names EudraCT) with the lines or
+Word paragraphs that give it. A number whose registry has a fixed length and
+that has another, such as `NCT0123456`, is named and exits 1. Nothing is looked
+up online.
 
 ### Tidying a .bib file
 
