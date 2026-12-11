@@ -3113,6 +3113,13 @@ impl Picker {
                 self.choose_library.set_label(&action.label);
                 self.locating.set(action.id == PickerActionId::LocateLibrary);
             }
+            // The screen's one fix is the suggested pill, as GNOME marks a status page's main action.
+            let primary = empty.and_then(|empty| empty.primary.as_ref()).map(|primary| primary.id);
+            if choose.is_some_and(|choose| Some(choose.id) == primary) {
+                self.choose_library.add_css_class("suggested-action");
+            } else {
+                self.choose_library.remove_css_class("suggested-action");
+            }
             // The engine's other choices, as on the Mac: Choose beside Locate, Open Library, Clear Search.
             let mut others = offered
                 .iter()

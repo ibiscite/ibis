@@ -78,8 +78,8 @@ Spotlight, Raycast, PowerToys Command Palette and GNOME Search agree on these.
 
 ### Windows and sizes
 
-- Smallest clickable thing: the system's standard control (macOS 28 pt
-  regular, Windows 32 px, GNOME 34 px). Icon-only buttons keep that size too.
+- Smallest clickable thing: see [Design rules](#design-rules). Icon-only
+  buttons keep that size too.
 - Button order in dialogs: macOS and GNOME put the default button last (right);
   Windows `ContentDialog` puts the primary button first (left) and Close last.
 - Materials: macOS Liquid Glass for the panel; Windows Mica for windows and
@@ -130,6 +130,103 @@ Sources: [GNOME HIG toasts](https://developer.gnome.org/hig/patterns/feedback/to
 [SettingsCard](https://learn.microsoft.com/dotnet/communitytoolkit/windows/settingscontrols/settingscard),
 [Raycast action panel](https://manual.raycast.com/action-panel),
 [PowerToys Command Palette](https://learn.microsoft.com/windows/powertoys/command-palette/overview).
+
+## Design rules
+
+A proportion system, so sizes come from rules and each system's own scale
+instead of one-off numbers. Every value below is the system's default, measured
+or taken from its guideline: AppKit and the HIG on macOS 26, the WinUI 3 theme
+resources and Fluent 2 on Windows 11, the libadwaita 1.9 stylesheet (Ubuntu's
+Yaru build) on GNOME 50. Shared window sizes stay in the generated layout tokens
+([layout.md](design/layout.md)); this section says how each app fills them.
+
+### The scale
+
+| Rule | macOS 26 | Windows 11 | GNOME 50 |
+| --- | --- | --- | --- |
+| Spacing steps | 4 pt grid: 4, 8, 12, 16, 24 | 4 epx grid: 4, 8, 12, 16, 24, 32 | 6 px rhythm: 6, 12, 18, 24 |
+| Body text | 13 pt SF Pro | 14 epx Segoe UI Variable (Body) | 11 pt Adwaita Sans (`.body`) |
+| Small text | 11 pt (callout 12) | 12 epx (Caption) | 82 % (`.caption`) |
+| Headings | Title 3 15, Title 2 17, Title 1 22 | Subtitle 20, Title 28 | `.title-4` 118 %, `.title-2` 136 %, `.title-1` 181 % |
+| Picker search text | body × 1.4 (18 pt) | 18 epx | 18 px |
+| Row title / byline | 13 semibold / 11 | 14 BodyStrong / 13 | 14 px semibold / 13 px |
+| Standard control | regular 24 pt; the picker uses large 28 pt | 32 epx (buttons, text boxes, combo boxes) | 34 px (buttons, entries) |
+| Search field | 28 pt frameless line, as Spotlight | 40 epx `TextBox` | 40 px entry in the header bar (47 px) |
+| Smallest target | 28 × 28 pt (never under 20) | 32 × 32 epx with a mouse, 40 × 40 for touch | 34 × 34 px |
+| Icon in a control | SF Symbol at the control's text style, `.medium` scale | Segoe Fluent Icons 16 in a 32 button | Symbolic 16 px |
+| Icon in a list's lead column | 20 pt | 20 epx | 16 px (24 px for an app icon) |
+| Corners | window 16 (picker panel 22), controls capsule or 8, nested shapes concentric | window and overlays 8, controls and list items 4 | window 15, cards and boxed lists 12, buttons and entries 9 (Ubuntu) |
+| Hairlines | 1 px separator colour | 1 epx `DividerStrokeColorDefault` | 1 px `--border-color` |
+
+### Rules that follow from the scale
+
+1. **Use the step, not a number.** A new gap, size or radius picks the nearest
+   step of its own system. Two neighbours share one radius and one gap.
+2. **Concentric corners.** A shape inside a rounded shape takes the outer radius
+   minus the inset between them (the Mac's Liquid Glass rule; Fluent's
+   "progressively rounded"; libadwaita's 12 card holding 9 buttons).
+3. **Accessories match their field.** An icon inside or beside the search field
+   is drawn at the field's text size and weight, not the body size, and its
+   button is at least the smallest target. The leading glyph and the trailing
+   tools are one optical size.
+4. **One icon family per system, named by meaning.** SF Symbols on the Mac,
+   Segoe Fluent Icons on Windows, the Adwaita symbolic set on GNOME. One meaning
+   keeps one glyph across a system; the three systems' glyphs for a meaning are
+   listed in the icon table below.
+5. **Text never shrinks below the system's small size** (11 pt, 12 epx, 82 %),
+   and secondary text uses the system's secondary colour, never a typed grey.
+6. **One accent per surface.** The primary action and the selection carry the
+   accent; everything else is neutral. Status uses the system's status colours
+   (success, warning, error), never the accent.
+7. **Accent and theme.** Every system follows its accent by default. Settings >
+   Accent > Ibis switches all three to Ibis Scarlet: `#C23A1C` fills with white
+   text in both modes, `#F2552F` for accent text and rings in dark. The flat bird
+   is always scarlet; nothing else is scarlet unless the person chose it.
+8. **Materials by lifetime.** A panel that comes and goes (the picker, Peek,
+   menus) uses the system's transient material: Liquid Glass, Acrylic, the
+   solid libadwaita popover. A window that stays (Settings, the Ibis window)
+   uses the long-lived one: the Mac's window background, Mica, the solid
+   window. Never glass on glass.
+9. **Text size scales everything together.** Smaller and Larger multiply text,
+   rows, the search field and icons in controls by the same factor (0.85, 1.5),
+   and the window grows to fit; nothing else changes.
+10. **Motion is short and only fades or unfolds:** 120 to 240 ms, the system's
+    easing, off with Reduce Motion. Nothing moves the layout.
+
+### Icons by meaning
+
+| Meaning | macOS (SF Symbols) | Windows (Segoe Fluent Icons) | GNOME (symbolic) |
+| --- | --- | --- | --- |
+| Search | `magnifyingglass` | `E721` Search | `system-search` |
+| Read text from the screen | `text.viewfinder` | `EE6F` | `applets-screenshooter` |
+| Choose a library | `books.vertical` | `E8F1` Library | `accessories-dictionary` |
+| Add to the citation | `plus` | `E710` Add | `list-add` |
+| Remove from the citation | `minus` | `E738` Remove | `list-remove` |
+| Cited (in the citation) | `checkmark` | `E73E` CheckMark | `object-select` |
+| Peek (details beside) | `eye` (`eye.fill` while open) | `E8A1` Preview | `view-dual` |
+| Open the PDF | `doc.richtext` | `EA90` PDF | `x-office-document` |
+| Drag the attached file out | `paperclip` | `E723` Attach | `mail-attachment` |
+| Actions | `ellipsis.circle` | `E712` More | `view-more` |
+| Settings | `gearshape` | `E713` Setting | `preferences-system` |
+| Undo | `arrow.uturn.backward` | `E7A7` Undo | `edit-undo` |
+| Done (receipt) | `checkmark.circle.fill` in green | `E930` Completed, success colour | `object-select` with `.success` |
+
+### Row buttons
+
+A result row shows up to three quiet buttons at its end, on hover and on the
+highlighted row, in a space kept for them so nothing moves:
+
+- **Add / Remove** (plus, minus): put the reference in the citation being built,
+  or take it out, without delivering yet (Shift+Return). This is how one
+  citation holds several references.
+- **Peek** (eye): show the reference's details and PDF beside the picker
+  (Cmd+Y, Alt+P).
+- **Drag the file** (paperclip, Mac today): drag the attached PDF into another
+  app, such as a mail or a chat.
+
+Each keeps its key and its place in Actions, so the buttons are a mouse
+shortcut, never the only way. They are not configurable: a row is a fixed
+grid and the same three meanings everywhere teach faster than a choice would.
 
 ## How to use this
 
