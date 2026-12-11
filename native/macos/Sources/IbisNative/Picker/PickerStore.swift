@@ -36,6 +36,8 @@ final class PickerStore: ObservableObject {
     }
     @Published private(set) var practicing = false
     @Published private(set) var practiceResult: PickerPracticeResult?
+    /// A practice citation finished: Welcome's Try it page shows it where it would land.
+    var practiceCompleted: ((String) -> Void)?
     @Published private(set) var isOpening = false
     /// The opening's library is still being read: its loading card shows until it is.
     @Published private(set) var libraryLoading = false
@@ -981,6 +983,7 @@ final class PickerStore: ObservableObject {
                 if query == submitted {
                     practiceResult = reply
                     apply(reply.state)
+                    if let citation = reply.completed { practiceCompleted?(citation) }
                 }
             } catch {
                 guard !Task.isCancelled else { return }

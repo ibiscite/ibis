@@ -5,6 +5,7 @@ import XCTest
 
 final class WelcomeTests: XCTestCase {
     func testOptionalSetupKeepsEveryAction() {
+        XCTAssertEqual(SettingsDeclaration.onboarding.steps.map(\.id), [.hello, .library, .practice, .writing, .tour])
         let actions = SettingsDeclaration.onboarding.optional.map(\.action)
         XCTAssertEqual(actions, [.allowPaste, .setUpLogin, .setUpWord, .openIntegrations, .tryPractice, .showShortcutCard])
     }
@@ -18,12 +19,15 @@ final class WelcomeTests: XCTestCase {
             return 0
         })
         defer { store.dismiss() }
+        var landed: String?
+        store.practiceCompleted = { landed = $0 }
         store.presentPractice()
         try await eventually { store.settled && store.practicing }
         store.type("shannon")
         try await eventually { store.settled && store.practiceResult?.preview != nil }
         store.deliver()
         try await eventually { store.practiceResult?.completed?.contains("[Sample]") == true }
+        XCTAssertEqual(landed, store.practiceResult?.completed, "Welcome's Try it page gets the citation")
     }
 
     /// First run is the engine's fact that no library is saved, so a chosen library ends it.
@@ -41,7 +45,7 @@ final class WelcomeTests: XCTestCase {
         var applied = 0
         let welcome = WelcomeWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(),
                                     libraries: LibrarySources(), updates: nil,
-                                    chooseLibrary: { _, _ in }, openPicker: {}, tryPractice: {}) { _ in applied += 1 }
+                                    chooseLibrary: { _, _ in }, tryPractice: {}) { _ in applied += 1 }
         welcome.showWindow(nil)
         defer { welcome.close() }
         try await eventually { welcome.loadForReview() }
@@ -56,35 +60,7 @@ final class WelcomeTests: XCTestCase {
         XCTAssertFalse(window.isVisible, "Escape closes the welcome")
     }
 
-    /// Continuing past the paste step answers it, allowed or not: a later paste
-    /// copies without asking macOS again. Going back answers nothing.
-    @MainActor
-    func testContinuingPastThePasteStepKeepsLaterPastesFromAsking() async throws {
-        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
-        _ = NSApplication.shared
-        let fixture = try Fixture()
-        try fixture.identifyDaemon()
-        let engine = fixture.client()
-        var requests = 0
-        let permissions = PermissionHelper(defaults: TestDefaults(), granted: { false }, listed: { false }, requestAccess: { requests += 1 })
-        let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
-        let welcome = WelcomeWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(),
-                                    libraries: LibrarySources(), updates: nil,
-                                    chooseLibrary: { _, _ in }, openPicker: {}, tryPractice: {},
-                                    permissions: permissions) { _ in }
-        defer { welcome.close() }
-
-        welcome.showStepForReview(.paste)
-        welcome.showStepForReview(.shortcut)
-        XCTAssertFalse(permissions.asked, "going back is not an answer")
-        welcome.showStepForReview(.paste)
-        welcome.showStepForReview(.office)
-        XCTAssertTrue(permissions.asked)
-        permissions.showAtPaste()
-        XCTAssertEqual(requests, 0, "a paste after Welcome copies and says so")
-    }
-
-    /// The shortcut step records in the Welcome window as Settings does.
+    /// The Try it page records the shortcut in the Welcome window as Settings does.
     @MainActor
     func testTheShortcutStepRecordsEveryKey() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
@@ -95,7 +71,7 @@ final class WelcomeTests: XCTestCase {
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
         let welcome = WelcomeWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(),
                                     libraries: LibrarySources(), updates: nil,
-                                    chooseLibrary: { _, _ in }, openPicker: {}, tryPractice: {}) { _ in }
+                                    chooseLibrary: { _, _ in }, tryPractice: {}) { _ in }
         let window = try XCTUnwrap(welcome.window)
 
         shortcuts.beginRecording()

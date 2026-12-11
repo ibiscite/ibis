@@ -36,12 +36,11 @@ enum ReviewState: String, CaseIterable {
     case settingsUpdatesReady = "settings-updates-ready"
     case welcomeWriting = "welcome-writing"
     case welcomeLibrary = "welcome-library"
-    case welcomeShortcut = "welcome-shortcut"
+    case welcomePractice = "welcome-practice"
+    case welcomeLanded = "welcome-landed"
     case welcomeRecording = "welcome-recording"
-    case welcomePaste = "welcome-paste"
     case welcomeOffice = "welcome-office"
-    case welcomeFeatures = "welcome-features"
-    case welcomeReady = "welcome-ready"
+    case welcomeTour = "welcome-tour"
 
     case empty, chosen, palette, welcome
     case formatPopover = "format-popover"
@@ -174,7 +173,7 @@ enum ReviewState: String, CaseIterable {
 
     private var showsWelcome: Bool {
         switch self {
-        case .welcome, .welcomeWriting, .welcomeLibrary, .welcomeShortcut, .welcomeRecording, .welcomePaste, .welcomeOffice, .welcomeObsidian, .welcomeFeatures, .welcomeReady: true
+        case .welcome, .welcomeLibrary, .welcomePractice, .welcomeLanded, .welcomeRecording, .welcomeWriting, .welcomeOffice, .welcomeObsidian, .welcomeTour: true
         default: false
         }
     }
@@ -185,7 +184,7 @@ enum ReviewState: String, CaseIterable {
         }
         switch self {
         case .choose, .practice, .permission, .permissionGuide,
-             .welcome, .welcomeWriting, .welcomeLibrary, .welcomeShortcut, .welcomeRecording, .welcomePaste, .welcomeOffice, .welcomeObsidian, .welcomeFeatures, .welcomeReady,
+             .welcome, .welcomeLibrary, .welcomePractice, .welcomeLanded, .welcomeRecording, .welcomeWriting, .welcomeOffice, .welcomeObsidian, .welcomeTour,
              .demoLatex, .demoMarkdown, .demoWord, .demoAi, .demoAiEnd, .demoPicker, .demoTour, .demoPresentation, .demoCheck, .demoShare, .demoOutput, .demoIntro, .demoSlide, .demoFit, .demoWordWays,
              .demoNotes, .demoReveal: return .none
         case .missingLibrary: return .missing
@@ -533,12 +532,12 @@ enum ReviewState: String, CaseIterable {
             let welcome = welcome()
             welcome.showWindow(nil)
             if self == .welcomeLibrary { welcome.selectSampleForReview() }
-            if self == .welcomeWriting { welcome.chooseWritingForReview() }
-            if self == .welcomeShortcut || self == .welcomeRecording { welcome.showStepForReview(.shortcut) }
-            if self == .welcomePaste { welcome.showStepForReview(.paste) }
-            if self == .welcomeOffice || self == .welcomeObsidian { welcome.showStepForReview(.office) }
-            if self == .welcomeFeatures { welcome.chooseWritingForReview(); welcome.showStepForReview(.features) }
-            if self == .welcomeReady { welcome.showStepForReview(.ready) }
+            if self == .welcomePractice || self == .welcomeRecording { welcome.showStepForReview(.practice) }
+            if self == .welcomeLanded { welcome.showLandedForReview() }
+            if self == .welcomeWriting || self == .welcomeOffice || self == .welcomeObsidian {
+                welcome.chooseWritingForReview(office: self == .welcomeOffice)
+            }
+            if self == .welcomeTour { welcome.showStepForReview(.tour) }
             guard let window = welcome.window else { return }
             if let area = screen?.visibleFrame {
                 window.setFrameOrigin(NSPoint(x: area.midX - window.frame.width / 2,
