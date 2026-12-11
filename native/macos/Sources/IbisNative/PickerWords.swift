@@ -588,6 +588,7 @@ enum PickerWord {
     case settingsFileLine
     case settingsFileOpen
     case settingsFormatDefault
+    case settingsFoundTitle
     case settingsGeneral
     case settingsImport
     case settingsImportButton
@@ -765,6 +766,7 @@ enum PickerWord {
     case settingsUpdatesReady
     case settingsUpdatesRestart
     case settingsUpdatesWords
+    case settingsUseFound
     case settingsViewLicence
     case settingsViewLicences
     case settingsWelcomeAppsLine
@@ -1530,6 +1532,7 @@ enum PickerWords {
             .settingsFileLine: "كل إعداد موجود في ملف نصي واحد يمكنك تعديله.",
             .settingsFileOpen: "افتح ملف الإعدادات",
             .settingsFormatDefault: "التنسيق المقترح",
+            .settingsFoundTitle: "Found on This Computer",
             .settingsGeneral: "عام",
             .settingsImport: "استورد الإعدادات",
             .settingsImportButton: "استورد…",
@@ -1707,6 +1710,7 @@ enum PickerWords {
             .settingsUpdatesReady: "Ibis {IBIS_VALUE} جاهز",
             .settingsUpdatesRestart: "أعد التشغيل للتحديث",
             .settingsUpdatesWords: "تحديث ترقية إصدار جديد ليلي update upgrade version release nightly",
+            .settingsUseFound: "Use",
             .settingsViewLicence: "اعرض الترخيص",
             .settingsViewLicences: "اعرض تراخيص المصادر المفتوحة",
             .settingsWelcomeAppsLine: "أضف Ibis إلى التطبيقات التي تكتب فيها.",
@@ -2408,6 +2412,7 @@ enum PickerWords {
             .settingsFileLine: "Every setting lives in one text file you can edit.",
             .settingsFileOpen: "Open Settings File",
             .settingsFormatDefault: "Suggested format",
+            .settingsFoundTitle: "Found on This Computer",
             .settingsGeneral: "General",
             .settingsImport: "Import settings",
             .settingsImportButton: "Import…",
@@ -2585,6 +2590,7 @@ enum PickerWords {
             .settingsUpdatesReady: "Ibis {IBIS_VALUE} is ready",
             .settingsUpdatesRestart: "Restart to Update",
             .settingsUpdatesWords: "update upgrade version new release nightly",
+            .settingsUseFound: "Use",
             .settingsViewLicence: "View Licence",
             .settingsViewLicences: "View Open Source Licences",
             .settingsWelcomeAppsLine: "Add Ibis to the apps you write in.",
@@ -3286,6 +3292,7 @@ enum PickerWords {
             .settingsFileLine: "Todos los ajustes se guardan en un archivo de texto que puedes editar.",
             .settingsFileOpen: "Abrir archivo de ajustes",
             .settingsFormatDefault: "Formato sugerido",
+            .settingsFoundTitle: "Found on This Computer",
             .settingsGeneral: "General",
             .settingsImport: "Importar ajustes",
             .settingsImportButton: "Importar…",
@@ -3463,6 +3470,7 @@ enum PickerWords {
             .settingsUpdatesReady: "Ibis {IBIS_VALUE} está listo",
             .settingsUpdatesRestart: "Reiniciar para actualizar",
             .settingsUpdatesWords: "actualizar actualización versión nueva lanzamiento Nightly compilación nocturna",
+            .settingsUseFound: "Use",
             .settingsViewLicence: "Ver licencia",
             .settingsViewLicences: "Ver licencias de código abierto",
             .settingsWelcomeAppsLine: "Añade Ibis a las apps en las que escribes.",
@@ -4164,6 +4172,7 @@ enum PickerWords {
             .settingsFileLine: "すべての設定は、編集できる1つのテキストファイルに保存されています。",
             .settingsFileOpen: "設定ファイルを開く",
             .settingsFormatDefault: "おすすめの形式",
+            .settingsFoundTitle: "Found on This Computer",
             .settingsGeneral: "一般",
             .settingsImport: "設定を読み込む",
             .settingsImportButton: "読み込む…",
@@ -4341,6 +4350,7 @@ enum PickerWords {
             .settingsUpdatesReady: "Ibis {IBIS_VALUE} の準備ができました",
             .settingsUpdatesRestart: "再起動してアップデート",
             .settingsUpdatesWords: "アップデート 更新 バージョン リリース Nightly",
+            .settingsUseFound: "Use",
             .settingsViewLicence: "ライセンスを表示",
             .settingsViewLicences: "オープンソースライセンスを表示",
             .settingsWelcomeAppsLine: "執筆に使うアプリにIbisを追加します。",
@@ -5042,6 +5052,7 @@ enum PickerWords {
             .settingsFileLine: "所有设置都保存在一个可以编辑的文本文件中。",
             .settingsFileOpen: "打开设置文件",
             .settingsFormatDefault: "建议格式",
+            .settingsFoundTitle: "Found on This Computer",
             .settingsGeneral: "通用",
             .settingsImport: "导入设置",
             .settingsImportButton: "导入…",
@@ -5219,6 +5230,7 @@ enum PickerWords {
             .settingsUpdatesReady: "Ibis {IBIS_VALUE} 已准备就绪",
             .settingsUpdatesRestart: "重新启动以更新",
             .settingsUpdatesWords: "更新 升级 版本 新版本 发布 update upgrade version new release nightly",
+            .settingsUseFound: "Use",
             .settingsViewLicence: "查看许可证",
             .settingsViewLicences: "查看开源许可证",
             .settingsWelcomeAppsLine: "将 Ibis 添加到你写作的应用。",
