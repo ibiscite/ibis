@@ -1968,10 +1968,7 @@ impl PickerSession {
                     .and_then(|action| action.refusal.as_ref())
                     .map(|refusal| refusal.text.clone())
             };
-            sections = vec![PickerSection {
-                kind: PickerSectionKind::Best,
-                rows,
-            }];
+            sections = palette::sections(&actions, rows, input);
             count_label = None;
             PickerPalette { action }
         });
@@ -1984,6 +1981,7 @@ impl PickerSession {
                 0,
                 PickerSection {
                     kind: PickerSectionKind::Chosen,
+                    title: None,
                     rows: self.chosen_rows().cloned().collect(),
                 },
             );

@@ -3379,6 +3379,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
 struct PickerSection: Codable, Hashable, Sendable {
     let kind: PickerSectionKind
     let rows: [PickerRow]
+    let title: String?
 }
 
 enum PickerSectionKind: String, Codable, Hashable, Sendable {

@@ -655,6 +655,7 @@ enum PickerWord {
     case settingsLearnSearchLine
     case settingsLibraries
     case settingsLibraryDetails
+    case settingsLibraryDetailsDescription
     case settingsLibraryPath
     case settingsLibraryReload
     case settingsLibraryReloadLine
@@ -1626,6 +1627,7 @@ enum PickerWords {
             .settingsLearnSearchLine: "استخدم الاستشهادات على هذا الحاسوب لترتيب نتائج البحث المتساوية في الصلة.",
             .settingsLibraries: "المكتبات",
             .settingsLibraryDetails: "تفاصيل المكتبة",
+            .settingsLibraryDetailsDescription: "What each library holds, and how to fix one Ibis can’t read.",
             .settingsLibraryPath: "المسار",
             .settingsLibraryReload: "أعد تحميل المكتبة",
             .settingsLibraryReloadLine: "اقرأ أحدث المراجع من مكتبتك.",
@@ -2533,6 +2535,7 @@ enum PickerWords {
             .settingsLearnSearchLine: "Use citations on this computer to order equally relevant search results.",
             .settingsLibraries: "Libraries",
             .settingsLibraryDetails: "Library details",
+            .settingsLibraryDetailsDescription: "What each library holds, and how to fix one Ibis can’t read.",
             .settingsLibraryPath: "Path",
             .settingsLibraryReload: "Reload Library",
             .settingsLibraryReloadLine: "Read the latest references from your library.",
@@ -3440,6 +3443,7 @@ enum PickerWords {
             .settingsLearnSearchLine: "Usa tus citas en este equipo para ordenar los resultados de búsqueda que tengan la misma relevancia.",
             .settingsLibraries: "Bibliotecas",
             .settingsLibraryDetails: "Detalles de la biblioteca",
+            .settingsLibraryDetailsDescription: "What each library holds, and how to fix one Ibis can’t read.",
             .settingsLibraryPath: "Ruta",
             .settingsLibraryReload: "Volver a cargar la biblioteca",
             .settingsLibraryReloadLine: "Lee las últimas referencias de tu biblioteca.",
@@ -4347,6 +4351,7 @@ enum PickerWords {
             .settingsLearnSearchLine: "検索語との関連度が同じ場合、このコンピュータの引用履歴を使って検索結果を並べ替えます。",
             .settingsLibraries: "ライブラリ",
             .settingsLibraryDetails: "ライブラリの詳細情報",
+            .settingsLibraryDetailsDescription: "What each library holds, and how to fix one Ibis can’t read.",
             .settingsLibraryPath: "パス",
             .settingsLibraryReload: "ライブラリを再読み込み",
             .settingsLibraryReloadLine: "ライブラリから最新の参考文献を読み込みます。",
@@ -5254,6 +5259,7 @@ enum PickerWords {
             .settingsLearnSearchLine: "使用这台电脑上的引用，为相关性相同的搜索结果排序。",
             .settingsLibraries: "文献库",
             .settingsLibraryDetails: "文献库详细信息",
+            .settingsLibraryDetailsDescription: "What each library holds, and how to fix one Ibis can’t read.",
             .settingsLibraryPath: "路径",
             .settingsLibraryReload: "重新载入文献库",
             .settingsLibraryReloadLine: "从你的文献库读取最新的参考文献。",

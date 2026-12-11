@@ -510,7 +510,12 @@ def capture(binary, scenario, appearance, out):
                         picture(window, out, appearance, scenario["id"], include_popover=True)
                         return
                     if "actionQuery" in scenario:
-                        check.type_text(">" + scenario["actionQuery"])
+                        # Commands open on their key over the highlighted reference, as people browse them.
+                        check.key("ctrl+k")
+                        settle()
+                        if scenario["actionQuery"]:
+                            check.type_text(scenario["actionQuery"])
+                            settle()
                 if scenario["id"].startswith("settings"):
                     check.output("gapplication", "action", check.output(binary, "--application-id"), "settings",
                                  env=environment)

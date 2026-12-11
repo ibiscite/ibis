@@ -924,7 +924,7 @@ struct Picker {
     locators: RefCell<Vec<PickerLocator>>,
     forms: RefCell<Vec<PickerForm>>,
     offered_forms: RefCell<Vec<ibis_core::contract::CitationForm>>,
-    section_heads: RefCell<Vec<(usize, PickerSectionKind)>>,
+    section_heads: RefCell<Vec<SectionHead>>,
     /// The rows drawn with the citation's check, with their locators.
     marked: RefCell<Vec<(ItemRef, Option<String>)>>,
     /// The result count screen readers last heard.
@@ -1191,8 +1191,8 @@ impl Picker {
             band.set_margin_start(16);
             band.set_margin_end(16);
         }
-        hint.set_margin_top(4);
-        hint.set_margin_bottom(4);
+        hint.set_margin_top(8);
+        hint.set_margin_bottom(8);
         let suggestion = suggestion::SuggestionRow::new();
         content.append(&suggestion.row);
         content.append(&divider(suggestion.row.upcast_ref()));
@@ -1454,8 +1454,8 @@ impl Picker {
                     .section_heads
                     .borrow()
                     .iter()
-                    .find(|(index, _)| Some(*index) == usize::try_from(row.index()).ok())
-                    .map(|(_, kind)| section_header(*kind, picker.palette.borrow().is_some()));
+                    .find(|(index, ..)| Some(*index) == usize::try_from(row.index()).ok())
+                    .map(|(_, kind, title)| section_header(*kind, title.as_deref(), picker.palette.borrow().is_some()));
                 row.set_header(heading.as_ref());
             }
         ));
@@ -3390,7 +3390,12 @@ impl Picker {
         }
 
         let changed_notice = notice.as_deref().filter(|text| self.status.text() != *text);
-        let hint = state.reads_as.as_deref().filter(|text| Some(*text) != notice.as_deref());
+        // A command's refusal already shows under its name, so the band does not repeat it.
+        let hint = state
+            .reads_as
+            .as_deref()
+            .filter(|text| Some(*text) != notice.as_deref())
+            .filter(|text| !palette || !self.rows.borrow().iter().any(|row| row.bylines.iter().any(|line| line == text)));
         let changed_hint = hint.filter(|text| self.hint.text() != *text);
         if self.hint.text() != hint.unwrap_or_default() {
             self.hint.set_text(hint.unwrap_or_default());
@@ -4569,19 +4574,22 @@ impl Picker {
     }
 }
 
-fn section_rows(sections: Vec<PickerSection>) -> (Vec<Row>, Vec<(usize, PickerSectionKind)>) {
+type SectionHead = (usize, PickerSectionKind, Option<String>);
+
+fn section_rows(sections: Vec<PickerSection>) -> (Vec<Row>, Vec<SectionHead>) {
     let mut rows = Vec::new();
     let mut heads = Vec::new();
     for section in sections.into_iter().filter(|section| !section.rows.is_empty()) {
-        heads.push((rows.len(), section.kind));
+        heads.push((rows.len(), section.kind, section.title));
         rows.extend(section.rows);
     }
     (rows, heads)
 }
 
-fn section_header(kind: PickerSectionKind, palette: bool) -> gtk::Label {
-    // The command palette lists actions, not matches.
+fn section_header(kind: PickerSectionKind, title: Option<&str>, palette: bool) -> gtk::Label {
+    // The engine names a command group; otherwise the palette lists actions, not matches.
     let label = match kind {
+        _ if title.is_some() => title.unwrap_or_default().to_owned(),
         _ if palette => word("palette-actions-title"),
         PickerSectionKind::Chosen => word("picker-chosen-references"),
         PickerSectionKind::Best => word("picker-best-matches"),
@@ -4704,6 +4712,15 @@ fn make_row(row: &Row, palette: bool, added: bool, note: Option<&str>) -> gtk::L
         .margin_start(12)
         .margin_end(12)
         .build();
+    // A command shows what it does at a glance, as GNOME menus and Builder's palette do.
+    if let Some(command) = row.command.filter(|_| palette) {
+        let icon = gtk::Image::builder()
+            .icon_name(icons::command_icon(command))
+            .accessible_role(gtk::AccessibleRole::Presentation)
+            .css_classes(["dim-label"])
+            .build();
+        content.append(&icon);
+    }
     content.append(&text);
     content.append(&trailing);
     // Alt+number's keycap, laid over the year while Alt is held, so nothing in the row moves.

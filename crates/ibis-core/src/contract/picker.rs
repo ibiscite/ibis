@@ -351,6 +351,10 @@ pub enum PickerSectionKind {
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerSection {
     pub kind: PickerSectionKind,
+    /// A heading the engine words itself, such as a command group's name.
+    /// Without one, shells name the section by its kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     pub rows: Vec<PickerRow>,
 }
 

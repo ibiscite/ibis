@@ -162,6 +162,7 @@ impl Online {
         };
         found.sections = vec![PickerSection {
             kind: PickerSectionKind::Best,
+            title: None,
             rows: vec![row.clone()],
         }];
         found.segments = vec![super::super::PickerSegment {
