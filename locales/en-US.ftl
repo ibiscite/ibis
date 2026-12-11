@@ -735,7 +735,7 @@ settings-updates-automatic-line =
 settings-updates-automatic-description =
     { $platform ->
         [macos] Installs a new version while you are not using Ibis. When this is off, a new version waits until you choose Restart to Update.
-       *[other] Ibis asks GitHub a few times a day and tells you when a new version is out. Nothing downloads or installs until you choose Install Update.
+       *[other] Ibis asks GitHub a few times a day and tells you when a new version is out. Nothing downloads or installs until you press Install.
     }
 settings-updates-damaged = The download didn’t match what the release lists, so Ibis removed it. Try again later.
 settings-updates-folder-locked = Ibis can’t write to its own folder. Get the new version from its release page.
@@ -888,6 +888,10 @@ settings-permission-editor-unavailable = Enabled · listener unavailable
 settings-permission-citing = Review Pasting
 settings-permission-on = Allowed
 settings-permission-off = Off
+# Short state words beside a row that opens a page of its own.
+settings-state-on = On
+settings-state-off = Off
+settings-state-paused = Paused
 settings-reset-page = Reset This Page
 settings-reset-page-line = Restore the defaults for the settings on this page.
 settings-page-reset-done = Page reset.

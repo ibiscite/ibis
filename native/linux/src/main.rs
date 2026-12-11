@@ -298,6 +298,9 @@ impl PickerApplication {
                     window
                         .picker
                         .show_settings(&window.window, state.shortcut_status.borrow().as_deref());
+                    if let Some(settings) = window.picker.settings.get() {
+                        settings.set_live_shortcut(state.live_shortcut.borrow().as_deref());
+                    }
                 }
             }
         ));
@@ -782,6 +785,9 @@ impl PickerApplication {
         }
         if let Some(window) = self.window.borrow().as_ref() {
             window.set_shortcut_status(Some(&status));
+            if let Some(settings) = window.picker.settings.get() {
+                settings.set_live_shortcut(shortcut.as_deref());
+            }
             if let Some(welcome) = window.picker.welcome.get() {
                 welcome.set_shortcut(shortcut.as_deref(), Some(&status));
             }

@@ -4734,6 +4734,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("projects")] SettingsProject[]? Projects = null,
     [property: JsonPropertyName("recent_picker_citations")] PickerRecentCitation[]? RecentPickerCitations = null,
     [property: JsonPropertyName("reset_undo")] SettingsUndo? ResetUndo = null,
+    [property: JsonPropertyName("row_states")] SettingsRowState[]? RowStates = null,
     [property: JsonPropertyName("shortcut")] string? Shortcut = null,
     [property: JsonPropertyName("unpaywall_email")] string? UnpaywallEmail = null,
     [property: JsonPropertyName("zotero_presence")] ZoteroPresence? ZoteroPresence = null,
@@ -5043,6 +5044,10 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
     public override void Write(Utf8JsonWriter writer, SettingsRowId value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
+
+public sealed partial record SettingsRowState(
+    [property: JsonPropertyName("row"), JsonRequired] SettingsRowId Row,
+    [property: JsonPropertyName("text"), JsonRequired] string Text);
 
 public sealed partial record SettingsSearchRequest(
     [property: JsonPropertyName("query"), JsonRequired] string Query);
