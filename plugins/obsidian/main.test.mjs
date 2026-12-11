@@ -178,6 +178,8 @@ test("a DOI no library has is looked up, shown, added on yes, and found again", 
   ]);
   assert.equal(calls[1][1].destination.path, references);
   assert.equal(opened.inputEl.value, "nowhere2026");
+  assert.equal(notices.at(-1).text, "Added \u2068@nowhere2026\u2069 to \u2068references.bib\u2069. Undo");
+  notices.length = 0;
 });
 
 test("words typed from a reference's PDF go in quoted, cited with their printed page", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
@@ -785,4 +787,50 @@ test("a reference note made before, here or by another plugin, is opened instead
   assert.equal(IbisPlugin.existingNote(plugin, "vale2025"), property);
   assert.equal(IbisPlugin.existingNote(plugin, "oro2023"), named);
   assert.equal(IbisPlugin.existingNote(plugin, "lin2021"), null);
+});
+
+test("with no library named, a looked-up reference goes into the Ibis app's library, shown first, with Undo", { skip: !process.env.IBIS && "IBIS is not set" }, async (t) => {
+  const config = await mkdtemp(join(tmpdir(), "ibis-app-library-"));
+  const library = join(config, "My References.bib");
+  await copyFile(references, library);
+  const before = await readFile(library, "utf8");
+  // The Ibis app's choice, as its Welcome saves it after making a new file.
+  const profile = join(config, process.platform === "darwin" ? "com.ibiscite.ibis.native" : "com.ibiscite.ibis.nightly");
+  execFileSync("mkdir", ["-p", profile]);
+  await writeFile(join(profile, "settings.json"), JSON.stringify({ schema_version: 2, library: { bibtex: library } }));
+  const was = process.env.IBIS_CONFIG_DIR;
+  process.env.IBIS_CONFIG_DIR = config;
+  t.after(async () => {
+    if (was === undefined) delete process.env.IBIS_CONFIG_DIR;
+    else process.env.IBIS_CONFIG_DIR = was;
+    await rm(config, { recursive: true, force: true });
+  });
+  const { opened, plugin } = await modal({});
+  const found = await opened.getSuggestions("10.5555/nowhere.2026");
+  assert.deepEqual(found, [{ lookup: "10.5555/nowhere.2026" }]);
+  // Only the lookup is stood in for, so nothing reaches the network; the addition is Ibis's own.
+  const call = plugin.engine.call.bind(plugin.engine);
+  const record = { DOI: "10.5555/nowhere.2026", title: "Nowhere Harbour", type: "article-journal", author: [{ family: "Lin", given: "Wen" }], issued: { "date-parts": [[2025]] } };
+  plugin.engine.call = (method, params, ticket) => (method === "lookup" ? Promise.resolve({ record, citation: "Lin (2025)" }) : call(method, params, ticket));
+  const open = Modal.prototype.open;
+  let title = null;
+  Modal.prototype.open = function () {
+    if (this.preview?.contents) {
+      title = this.library;
+      this.done(true);
+    }
+  };
+  opened.inputEl.dispatchEvent = () => {};
+  notices.length = 0;
+  await opened.onChooseSuggestion(found[0]);
+  Modal.prototype.open = open;
+  assert.equal(title, "My References.bib");
+  assert.match(await readFile(library, "utf8"), /@article\{lin2025,/);
+  assert.equal(opened.inputEl.value, "lin2025");
+  const [added] = notices;
+  assert.equal(added.text, "Added \u2068@lin2025\u2069 to \u2068My References.bib\u2069. Undo");
+  await added.links[0].click();
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(await readFile(library, "utf8"), before);
+  assert.equal(notices.at(-1), "Removed \u2068@lin2025\u2069 again.");
 });

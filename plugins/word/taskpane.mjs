@@ -871,6 +871,9 @@ export function mountPane(page, office, word, host, platform) {
     const said = [...state.status.map(({ text: line }) => line), ...(state.screen.preview?.warnings ?? []).map(({ text: line }) => line),
       state.screen.notice?.text];
     notes.replaceChildren(...[...new Set(said)].filter(Boolean).map((line) => statusNote(line)));
+    // A reference just added from a lookup can be taken out again, as in the desktop pickers.
+    const undo = state.screen.notice?.command === "undo-lookup" && state.screen.actions.find(({ id, enabled }) => id === "undo-lookup" && enabled);
+    if (undo) notes.append(button(null, undo.label, () => void library.act({ intent: "online", command: "undo-lookup" }).catch(showError)));
     notes.hidden = !notes.childElementCount;
     insert.disabled = !state.citation.length;
     addButton.disabled = !highlighted;

@@ -505,7 +505,11 @@ impl Engine {
         }
     }
 
-    fn add_destination(&self, settings: &Path, library: Option<&LibraryId>) -> Result<Destination, WriteError> {
+    pub(crate) fn add_destination(
+        &self,
+        settings: &Path,
+        library: Option<&LibraryId>,
+    ) -> Result<Destination, WriteError> {
         let libraries = self.libraries().map_err(|_| WriteProblem::NoTarget)?.libraries;
         let id = library
             .cloned()
