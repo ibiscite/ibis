@@ -12,7 +12,7 @@ Settings › General › Pasting restores what was copied before.
 The Nightly and the next release speak English only until the interface
 wording is frozen for the first numbered release; German and Arabic, which
 0.3.13 still has, return then
-([0073](decisions/0073-milestones-and-zotero-documents.md)). Citations keep their
+. Citations keep their
 style’s language, and text in any script or direction displays as written.
 
 ## Platforms: tested and targeted
@@ -22,7 +22,7 @@ behaviour on another desktop.
 
 The native builds target macOS 26 and 27, Windows 10 22H2 and Windows 11,
 and GNOME 50 on Ubuntu 26.04 LTS. Other Linux distributions with GTK 4.22,
-libadwaita 1.9 and Ubuntu 26.04's glibc or newer may work. See [0074](decisions/0074-latest-os-first.md) for the support policy.
+libadwaita 1.9 and Ubuntu 26.04's glibc or newer may work. See 0074 for the support policy.
 
 | Platform | Current native build | Evidence |
 | --- | --- | --- |
@@ -64,7 +64,7 @@ December 2026 local Nightly qualification used the shipped sample.
 ## Installation blocks
 
 Use packages from the [official releases](https://github.com/ibiscite/ibis/releases).
-The [Nix flake](nix.md) provides the command line on Linux and macOS.
+The Nix flake provides the command line on Linux and macOS.
 
 Operating-system signing and updater signatures are separate; see
 [code signing](code-signing.md).
@@ -136,7 +136,7 @@ Pandoc's YAML `references` are not read; export as Better CSL JSON instead.
 ### A folder of PDFs
 
 With no reference manager, a folder of PDFs is a library
-([0061](decisions/0061-a-folder-of-pdfs-and-one-resolve.md)). Keep it once with
+. Keep it once with
 `ibis sources keep --file FOLDER`: Ibis reads each PDF's own details (its
 title, authors, journal, date and DOI as the file states them, in a separate
 process) and appends one entry per PDF to `ibis-references.bib` in the folder,
@@ -261,8 +261,7 @@ For LaTeX, Pandoc or Overleaf, a Zotero user can have the Better BibTeX
 plugin rewrite a `.bib` whenever the library changes. In Zotero, export the
 library or a collection as **Better BibLaTeX** (biblatex and Biber) or
 **Better BibTeX** (natbib and pdfLaTeX) and tick **Keep updated**. Ibis
-never installs the plugin or sets up the export
-([0079](decisions/0079-established-tools.md)); it shows where things stand in
+never installs the plugin or sets up the export; it shows where things stand in
 **Settings › Libraries**, in the Zotero library's details:
 
 | Keep a .bib current | Meaning |
@@ -288,7 +287,7 @@ and press Enter to send it in the editor's format.
 Escape closes the picker and cancels the request.
 
 The address works on this computer. Turning the switch off and back on
-creates a new address. [Supported formats and options](parity.md#better-bibtex-cite-as-you-write).
+creates a new address. Supported formats and options.
 
 | Client | Status |
 | --- | --- |

@@ -9,97 +9,42 @@ tools, and Ubuntu needs `libgtk-4-dev` and `libadwaita-1-dev`.
 
 ## Develop
 
-Start a small branch from `origin/main` and open one pull request. A small
-fix needs only the PR. Title PRs in [Conventional Commits](https://www.conventionalcommits.org/)
-style (`feat:`, `fix:`, `docs:`, `chore:`); release notes are generated from them. Keep planned work in [TODO](TODO.md) and public bug
-reports in [GitHub Issues](https://github.com/ibiscite/ibis/issues).
-Enable squash auto-merge once **Checks** passes.
+Work is listed layer by layer in [TODO](TODO.md). Public bug reports go to
+[GitHub Issues](https://github.com/ibiscite/ibis/issues).
+
+Commit to a branch, open a pull request titled in
+[Conventional Commits](https://www.conventionalcommits.org/) style
+(`feat:`, `fix:`, `chore:`), turn on squash auto-merge and keep going.
+Release notes come from the titles.
 
 - CLI: `cargo run -p ibis -- --help`.
 - Mac: `bash scripts/native-macos.sh build` or `bash scripts/native-macos.sh test`.
 - Windows: `dotnet build native/windows/IbisPicker/IbisPicker.csproj -p:Platform=x64`.
-- Linux: `cargo build --locked --manifest-path native/linux/Cargo.toml`.
+- Linux: `cargo build --locked --manifest-path native/linux/Cargo.toml`, then
+  `xvfb-run -a dbus-run-session -- python3 native/linux/check-picker.py target/debug/ibis-gtk`.
 - Website: `node website/build.mjs`.
+
+After a contract change, regenerate the Swift and C# bindings with
+`node scripts/gen.mjs`.
 
 ## Test
 
-Run `bash scripts/check.sh` for format, Clippy, nextest and script tests
-when the machine is free; Quick check runs them on every PR.
-For a focused Rust test, run `cargo nextest run -p CRATE FILTER`.
-Regenerate shared bindings with `node scripts/gen.mjs` after a contract change.
-Run the changed path with invented data and rerun the smallest failing case. Quick check runs on Linux. A PR that touches a native folder
-also builds that app on its own system. **Checks** requires all selected jobs
-to pass. Release also runs the longer test suite before publishing.
-When GitHub cancels a job that no runner picked up, **Retry** re-runs it.
+`bash scripts/check.sh` runs format, Clippy and the Rust tests;
+`cargo nextest run -p CRATE FILTER` runs one. Test the changed path with
+invented data, never a real library.
 
-A desktop job runs only when its app's own folder changes; the Linux job
-also checks Welcome, citation paste and copy on X11. Engine changes are
-checked on the real desktops by each lane after it pulls main.
+On a pull request, Quick check runs the Rust tests and script checks on
+Linux. A desktop app builds in CI only when its own `native/` folder changes.
+Engine changes are checked by hand on the real Mac, Windows and Ubuntu
+desktops: open the picker, search, cite into a text editor and Word, open
+Settings. Compare the same screens on all three systems side by side.
 
-### Review native workflows
+## Machines
 
-Start with an outcome in the [parity ledger](docs/native-parity.md). Use the
-same invented fixture, starting state, and expected result across platforms.
-Compare each app's controls with its [native design guide](docs/design.md).
-Exercise the normal keyboard and pointer paths, including focus on return
-and recovery when delivery or a library is unavailable.
-
-Record the app revision, OS and desktop session, fixture or
-[review scenario](fixtures/review-scenarios.json), and exact observed result
-in the PR or platform qualification notes. Compare affected app screens
-side by side in light and dark. Label hosted runs and runs on the real
-desktops so the evidence can be reused for the right acceptance check.
-
-## Parallel lanes
-
-One agent on the Mac owns `native/macos`, one on the Predator owns
-`native/windows`, and one on Ubuntu owns `native/linux`. Each uses its
-own branch and checkout, tests locally, and lands small PRs. Any lane can
-change the shared engine or contract in its own small PR. Land it first and
-have the lanes pull main. GitHub is the only handoff.
-The Windows lane starts at [docs/windows.md](docs/windows.md).
-
-### Sharing one machine
-
-Several agents often share one Mac. Each Rust checkout grows to 10–20 GB of
-build output, about a third incremental data and a quarter integration-test
-binaries, and parallel full builds drive the machine into swap. So on a
-shared machine:
-
-- Work in one worktree per task at `.worktrees/TOPIC`. Subagents read or edit
-  there; never give them a worktree of their own.
-- Iterate with the narrowest test, `cargo nextest run -p CRATE FILTER`
-  (seconds, against minutes for a crate's whole suite). Before the PR run
-  `cargo fmt --all` and `cargo clippy -p CRATE --all-targets`. Quick check runs
-  the full suite.
-- Rebase on `origin/main` right before you push, and again when Checks fails
-  in code you did not touch.
-- Give work that needs no Mac app (engine, CLI, docs, website) to a
-  cloud session; it builds as on Ubuntu above and hands off through GitHub.
-- Run `bash scripts/sweep.sh --install` once per machine and checkout. Every
-  few hours it removes merged, clean and idle worktrees, clears build output
-  from checkouts idle for 3 days, keeps each `target/` under 20 GB and drops
-  day-old `ibis-*` scratch and 3-day-old screenshots and clips in `.local/`
-  (notes stay). It also runs when a Claude session starts here.
-  Claude sessions cap Cargo at three build jobs and nextest at four test
-  threads (`.claude/settings.json`), so three sessions fit in 16 GB.
-
-Windows and Linux Nightlies can ship after the
-[first-citation check](docs/compatibility.md#first-citation-check).
-The [parity ledger](docs/native-parity.md) tracks shared workflows and optional
-platform features. For each Windows or Linux change, capture the affected
-screens on all three systems and show them side by side in the PR. In **Actions →
-Native review captures**, choose **Run workflow** and the branch to capture.
-The Mac and GTK jobs default to the checked **This Document** view (`home`).
-Use the state IDs accepted by `scripts/native-macos.sh shots --only` and
-`native/linux/shots.py --only` for other views. Download `mac-review` and
-`gtk-review` from the run summary. Run `scripts/native-macos.sh shots` on a Mac
-for OCR-based contrast measurements. Before maintainer
-review, use an available reviewer such as Claude Haiku or Codex Terra to
-review every affected screen and layer. Fix findings and repeat until a
-review finds nothing new. Each PR names the root cause, fixes it at its
-owner (engine, contract or design tokens where applicable), and adds a test
-that would catch it coming back.
+The Mac session reaches the Predator (Windows) and the Ubuntu box over SSH.
+Cloud sessions handle engine, CLI and docs work and the Linux app under X11.
+On a shared machine, keep one worktree per task at `.worktrees/TOPIC` and run
+`bash scripts/sweep.sh --install` once so old build output is cleared.
 
 ## Release
 

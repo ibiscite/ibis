@@ -56,7 +56,7 @@ so updating is a copy. One meaning, one glyph. A glyph Phosphor lacks is drawn o
 its 256-unit grid at Regular weight (16-unit stroke, round caps and joins,
 outlined to a fill). The build writes `website/shared/icon-art.ts`; never edit it
 by hand. `Icon` draws 16 px in controls and menus and 20 px in a list's lead
-column ([decision 0053](../docs/decisions/0053-window-grid-and-icons.md)). The
+column. The
 Ibis bird and logos remain our artwork and never stand in an icon's place.
 
 ## Changing the brand

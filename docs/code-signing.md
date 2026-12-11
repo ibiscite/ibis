@@ -83,7 +83,7 @@ That claim requires two signed builds in the same installed channel: grant
 permission on N, update through Ibis to N+1, relaunch and paste into an invented
 blank document without another grant. Record OS, versions/source SHAs and
 outcomes. Equal requirements or a fresh install cannot replace this check.
-Paid signing and outstanding qualification are in [the roadmap](roadmap.md).
+Paid signing and outstanding qualification are in the roadmap.
 
 ## Native Mac Nightly updates
 

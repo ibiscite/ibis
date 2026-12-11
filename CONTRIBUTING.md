@@ -11,4 +11,4 @@ records, document text, clipboard contents, file paths and screenshots of privat
 Report vulnerabilities through the [private channels in the security policy](SECURITY.md).
 
 Ibis development is led by the maintainer and their agents. Outside pull requests
-and code contributions are not accepted. See [decision 0075](docs/decisions/0075-solo-project.md).
+and code contributions are not accepted.

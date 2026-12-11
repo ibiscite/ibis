@@ -78,7 +78,7 @@ Formatted citations are static text. Keys need a matching bibliography in
 your document's tools, or the [Pandoc and Quarto filter](plugins/pandoc/README.md),
 which fills one in from your library. Obsidian has its own
 [plugin](plugins/obsidian/README.md). [Writing-app limits](docs/compatibility.md#writing-apps)
-and [citation features](docs/parity.md) explain the differences.
+and citation features explain the differences.
 
 ## Use with Zotero
 
@@ -129,7 +129,7 @@ Report vulnerabilities through the [private channels in the security policy](SEC
 
 Ibis is a solo project. The maintainer and their AI agents write it.
 Report public bugs through [GitHub Issues](https://github.com/ibiscite/ibis/issues). For development, see [GUIDE.md](GUIDE.md).
-Future work lives in [the roadmap](docs/roadmap.md).
+Future work lives in the roadmap.
 
 ## License
 
