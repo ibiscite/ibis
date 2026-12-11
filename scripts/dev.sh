@@ -4,6 +4,7 @@
 #   scripts/dev.sh build
 #   scripts/dev.sh run [LIBRARY]
 #   scripts/dev.sh shots [OUT_DIR] [STATE_ID...]
+#   scripts/dev.sh smoke    build, then open the picker, search and cite for real
 # Screens land in OUT_DIR/{light,dark}/ID.png with the same IDs on every
 # system (fixtures/review-scenarios.json), so they compare side by side.
 set -euo pipefail
@@ -29,6 +30,8 @@ case "$system:$command" in
   mac:shots) out=${1:-.local/shots/mac}; shift || true
     only=(); for id in "$@"; do only+=(--only "$id"); done
     exec bash scripts/native-macos.sh shots "$out" "${only[@]}" ;;
+  mac:smoke) bash scripts/native-macos.sh build
+    exec python3 scripts/smoke-native.py --app target/native-macos/Ibis.app --output .local/smoke/mac.json ;;
 
   linux:build)
     cargo build --locked -p ibis
@@ -36,6 +39,8 @@ case "$system:$command" in
   linux:run) exec target/debug/ibis-gtk "${1:-$library}" ;;
   linux:shots) out=${1:-.local/shots/linux}; shift || true
     exec xvfb-run -a dbus-run-session -- "${PYTHON:-python3}" native/linux/shots.py target/debug/ibis-gtk "$out" ${1:+--only "$@"} ;;
+  linux:smoke) "$0" build
+    exec xvfb-run -a dbus-run-session -- "${PYTHON:-python3}" native/linux/check-picker.py target/debug/ibis-gtk --first-citation ;;
 
   windows:build)
     cargo build --locked -p ibis -p ibis-native-ffi
@@ -44,6 +49,8 @@ case "$system:$command" in
   windows:run) IBIS_CONFIG_DIR="$bundle/profile" exec "$windows_app" ;;
   windows:shots) out=${1:-.local/shots/windows}; shift || true
     exec python native/windows/qualification/shots.py "$windows_app" "$out" ${1:+--only "$@"} ;;
+  windows:smoke) "$0" build
+    exec python native/windows/qualification/check-picker.py "$windows_app" ;;
 
-  *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+  *) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
