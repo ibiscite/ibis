@@ -229,3 +229,20 @@ fn a_manuscript_with_no_library_named_is_checked_against_its_own_bib() {
     );
     assert!(!stdout.contains("atlas2026"), "{stdout}");
 }
+
+#[test]
+fn verify_reads_a_reference_list_named_by_its_file() {
+    let project = Project::new();
+    project.write(
+        "list.txt",
+        "Lee, A. (2026). An invented atlas.\nGhost, A. (2020). Nobody wrote this.\n",
+    );
+    let (status, stdout, stderr) = project.run(&["verify", "list.txt"]);
+    assert_eq!(status, 1, "{stdout}{stderr}");
+    assert!(stdout.contains("Found in the library (@atlas2026)"), "{stdout}");
+    assert!(stdout.contains("2 · Ghost"), "{stdout}");
+    std::fs::write(project.home.path().join("draft.docx"), b"PK\x03\x04\xff\xfe").unwrap();
+    let (status, _, stderr) = project.run(&["verify", "draft.docx"]);
+    assert_ne!(status, 0);
+    assert!(stderr.contains("ibis check draft.docx"), "{stderr}");
+}

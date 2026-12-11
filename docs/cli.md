@@ -468,7 +468,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 
 | Option | Does |
 | --- | --- |
-| `TEXT` | Citations or a reference list. Omit to read stdin. |
+| `TEXT` | Citations or a reference list, or a text file that holds one. Omit to read stdin. |
 | `--online` | Resolve DOIs and check retractions when Online actions is enabled; with no library chosen, check online only |
 | `--search` | With --online: also search Crossref, then OpenAlex, by title |
 

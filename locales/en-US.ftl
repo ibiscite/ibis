@@ -3133,6 +3133,7 @@ cli-key-option-repeated = --{ $flag } is given twice for '{ $key }'.
 cli-locator-unreadable = --locator '{ $locator }' is not a locator Ibis reads; write it like "p. 12", "ch. 3" or "12-14".
 cli-method-unknown = there is no method '{ $method }'; choose one of: { $names }
 cli-style-unknown = there is no style '{ $style }'; list the styles with: ibis styles
+cli-verify-not-text = '{ $path }' is not a text file; to check a Word or OpenDocument manuscript, use: ibis check { $path }
 cli-style-unknown-close = there is no style '{ $style }'; did you mean { $choices }? See more with: ibis styles { $style }
 cli-locale-unknown = there is no locale '{ $locale }'; list them with: ibis styles --locales
 cli-params-help = --params must be the JSON parameters of { $method }; see: ibis schema { $method }

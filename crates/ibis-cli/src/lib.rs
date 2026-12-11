@@ -728,7 +728,7 @@ pub fn command() -> Command {
                     .conflicts_with("document").help("With --online: check this one DOI, or link for links")),
             Method::Verify => subcommand
                 .about(about_line(method))
-                .arg(Arg::new("text").value_name("TEXT").help("Citations or a reference list. Omit to read stdin."))
+                .arg(Arg::new("text").value_name("TEXT").help("Citations or a reference list, or a text file that holds one. Omit to read stdin."))
                 .arg(Arg::new("online").long("online").action(ArgAction::SetTrue)
                     .help("Resolve DOIs and check retractions when Online actions is enabled; with no library chosen, check online only"))
                 .arg(Arg::new("search").long("search").action(ArgAction::SetTrue).requires("online")
@@ -2804,6 +2804,22 @@ fn run_method<R: BufRead>(
         }
         Method::Verify => {
             let text = match args.get_one::<String>("text") {
+                // A file name reads that file: a reference list kept as text.
+                Some(name) if !name.contains('\n') && Path::new(name).is_file() => {
+                    let mut bytes = Vec::new();
+                    std::fs::File::open(name)
+                        .and_then(|file| {
+                            file.take((ibis_engine::MAX_VERIFY_BYTES + 1) as u64)
+                                .read_to_end(&mut bytes)
+                        })
+                        .map_err(|_| EngineError::new(ErrorCode::BadInput))?;
+                    String::from_utf8(bytes).map_err(|_| {
+                        Failure::new(
+                            ErrorCode::BadInput,
+                            cli("cli-verify-not-text", &[("path", &human::field(name))]),
+                        )
+                    })?
+                }
                 Some(text) => text.clone(),
                 None => {
                     let mut text = String::new();
