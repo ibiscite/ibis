@@ -1,4 +1,3 @@
-using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -338,7 +337,7 @@ public sealed partial class PickerWindow
             HoldNumbers(false);
     }
 
-    private DispatcherQueueTimer? numbersTimer;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? numbersTimer;
 
     /// <summary>
     /// After half a second of Alt alone, each row Alt+1 to 9 reaches shows its key over the year, as the Mac shows
