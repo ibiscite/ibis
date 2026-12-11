@@ -1738,9 +1738,13 @@ impl PickerSession {
         };
         let reload = library_notice(PickerProblemKind::LibraryRefreshFailed);
         let warnings = library_notice(PickerProblemKind::LibraryWarnings);
+        // Ibis's own offers wait for a calm moment: the empty picker before typing,
+        // with no citation being built. They never sit over results or a problem.
+        let calm = input.is_none() && !self.practice && self.added.is_empty() && self.query.trim().is_empty();
         let offers = self
             .notice_offers
             .iter()
+            .filter(|_| calm)
             .filter_map(|prompt| {
                 let text = match prompt {
                     NoticePrompt::OpenAtLogin if self.notice_completed_deliveries >= 3 => {
@@ -1757,7 +1761,7 @@ impl PickerSession {
             // Each crash's report is offered until it is answered.
             .chain(
                 self.notice_crash_report
-                    .filter(|written| self.notice_memory.crash_report_is_new(*written))
+                    .filter(|written| calm && self.notice_memory.crash_report_is_new(*written))
                     .map(|_| {
                         let text = crate::catalogue::say(language, "picker-native-notice-crash", &[]);
                         (

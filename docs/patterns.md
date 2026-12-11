@@ -47,22 +47,96 @@ Spotlight, Raycast, PowerToys Command Palette and GNOME Search agree on these.
 - The panel keeps a fixed size; only the list scrolls. A band that appears
   (a notice, the preview) never squeezes the list below three rows.
 
-### Feedback
+### Messages
 
-| Message | macOS 26 | Windows 11 | GNOME 50 |
+Every message spends the person's attention, so each one has to earn it. Three
+questions decide how a message looks, where it goes and how long it stays:
+
+1. **Who started it?** The person (a result of what they just did), the world
+   (Zotero closed, a file moved) or Ibis (a tip, an offer). Results of the
+   person's own action may be immediate and close to the action. Things Ibis
+   wants to say wait for a calm moment.
+2. **What is lost if it is missed?** Nothing (a tip), a little (a receipt), or
+   the task (a library that can't be read). Prominence follows the loss, never
+   the message's importance to Ibis.
+3. **Is it about now or about a state?** An event fades; a state stays exactly
+   as long as it is true and then leaves by itself.
+
+From those, each message is one of nine kinds. The engine names the kind
+(`PickerNoticeKind` in the picker), so all three apps give it the same weight,
+place and lifetime, each with its own system's component.
+
+| Kind | Example | Weight | Place | Leaves | How often |
+| --- | --- | --- | --- | --- | --- |
+| Receipt | "Pasted (Okafor & Lin, 2019)" | Low, success mark only | Near the action; outside the app if the panel closed | After 3 s, or at once if the panel closes | Every time |
+| Undo receipt | "Removed Okafor & Lin. Undo" | Low | Same as receipt | After 6 s or the next action | Every time |
+| Field hint | "Page numbers look like 12 or 12-15" | Low, secondary text | Under the field | When fixed | After the person stops typing, never before |
+| Problem | "Can't find the library “Thesis”." | High, the one primary button | Where the results would be | When fixed | While true |
+| Status | "Zotero is closed. Showing your last read." | Medium, neutral or warning | A band at the top of the content | When no longer true; no close button | While true |
+| Confirmation | "Apply 2 changes to refs.bib?" | High, modal | A sheet or dialog on its window | On an answer | Only for what Undo can't reverse |
+| Offer | "Start Ibis when you log in, so the shortcut always works." | Low, accent only on the yes | The empty picker, before typing | On an answer, on typing, or for good after 3 showings | One per opening, never two openings in a row |
+| Tip | "Hold Option to see each row's key." | Lowest | The empty picker, before typing | On typing, on using the feature, or after 3 showings | At most one a day; off in Settings |
+| Moment | "Your 100th citation. The bird approves." | Lowest | Inside the receipt | With the receipt | Rare, only after a success |
+
+Tooltips are not messages: every icon-only control has one with its name and
+key, and nothing essential lives only in a tooltip.
+
+#### Rules
+
+- **One message at a time per surface.** When two apply, the higher in the table
+  wins in this order: Problem, Status, Undo receipt, Receipt, Offer, Tip, Moment.
+- **Never in the way of the task.** A message never takes keyboard focus, never
+  becomes the Return target, never covers the list, and never moves what the
+  person is about to click. In the small picker it takes a reserved band.
+- **Offers and tips only in a calm moment:** the empty picker before typing.
+  Never over results, an empty search, an error or a confirmation. Typing hides
+  them at once. A shown offer that gets no answer comes back at most three
+  times, then never.
+- **Ask for a permission only when it is needed.** The system's permission
+  prompts (Accessibility, Screen Recording, Automation, file access) are asked
+  for at the moment a feature needs them, with one line on why, one button that
+  opens the right place, and Ibis carrying on by itself once it is granted.
+  Welcome is the only place that asks ahead, because the person chose setup.
+- **Undo beats confirm.** Anything reversible happens at once with Undo. A
+  confirmation is only for what can't be reversed or touches another person's
+  file, and its buttons say the verb ("Apply 2 Changes", "Delete Library"),
+  never OK or Yes. A destructive button never is the default.
+- **Status colours mean status.** Green only for done, yellow only for needs a
+  look, red only for failed. Offers, tips and status that is fine stay neutral.
+  The accent marks only the one way forward.
+- **Leaves by itself when it can.** A state message clears when the state ends;
+  no one has to close a message about a problem that is gone.
+- **Every message is spoken once** to screen readers, at the urgency of its kind
+  (polite for receipts, tips and offers; assertive for problems).
+
+#### By system
+
+| Kind | macOS 26 | Windows 11 | GNOME 50 |
 | --- | --- | --- | --- |
-| Something just happened ("Copied") | Small HUD pill near the top, 3 s | Inside the picker: a line in the action row; picker put away: an app notification | Normal window: `AdwToast`; the small picker: a line in the action row; picker put away: a notification |
-| An ongoing state ("Zotero is closed") | Inline banner in the window | `InfoBar` (Informational or Warning), not closable while true | `AdwBanner` at the top of the content |
-| A change with Undo | Receipt row with Undo, and Edit > Undo | Success `InfoBar` with an Undo button | Success-tinted row with Undo; `AdwToast` with Undo for quick edits |
-| An error that stops the task | Sheet alert | `ContentDialog` | `AdwAlertDialog` |
-| A one-time tip | Popover (TipKit look) | `TeachingTip`, rarely, a few words | `GtkPopover` |
+| Receipt | Glass HUD pill under the menu bar when the panel closed; a line in the action row while it is open | A line in the action row; an app notification when the picker is put away | A line in the action row (`Receipt`); `AdwToast` in normal windows; a notification when put away |
+| Undo receipt | Receipt line with an Undo button; Edit > Undo | `InfoBar` (Success) with Undo, or the action-row line | Action-row line with Undo; `AdwToast` with Undo in windows |
+| Field hint | Secondary text under the field | `TextBox` description text | Row subtitle or `.error` label under the entry |
+| Problem | `ContentUnavailableView` look in the list area, one prominent button | Centred empty-state panel, one `AccentButtonStyle` button | `AdwStatusPage` look, one `.pill.suggested-action` |
+| Status | Inline banner at the top of the content | `InfoBar` Informational or Warning, not closable while true | `AdwBanner`, one button, no close |
+| Confirmation | Sheet on its window (`.confirmationDialog` / alert) | `ContentDialog`, primary first | `AdwAlertDialog`, default last |
+| Offer | One line: a text, an accent "Turn On", a close button | One line in the same band; `TeachingTip` style only in Settings | One line: label, flat accent button, close |
+| Tip | TipKit look: title, one line, close | `TeachingTip` look, inline in the picker | Plain row with a dim bulb, close |
+| Moment | Inside the receipt pill | Inside the receipt line | Inside the receipt line |
 
-- A message never covers what the person is working on. In a small panel it
-  takes a reserved band, not an overlay.
-- A receipt never outlives its panel: a put-away panel shows no old toast when
-  it reopens.
-- Screen readers hear every message once (NSAccessibility announcement, UIA
-  `LiveSetting`, GTK `announce`).
+#### Words
+
+- Say what happened, then what to do: "Can't find the library “Thesis”. It may
+  have moved." with **Find File…**. No "Error:", no codes in the sentence (codes
+  go under Details), no blame, no exclamation marks.
+- Name things as the person sees them: the library's or document's own name, in
+  quotes; the app's display name, never its ID.
+- An offer leads with the gain, not the setting: "Start Ibis when you log in, so
+  the shortcut always works" rather than "Enable Open at Login?".
+- Buttons are verbs that say what happens ("Turn On", "Find File…", "Look Up
+  Online"). The way out is "Not Now" for offers, "Cancel" for confirmations.
+- A little warmth is welcome where nothing is at stake: receipts, moments and
+  tips may smile (the bird, a small fact). Problems and confirmations stay
+  plain.
 
 ### Settings
 

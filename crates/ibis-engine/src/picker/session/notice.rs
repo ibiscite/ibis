@@ -423,7 +423,10 @@ impl NoticeMemory {
             self.previous_opening_offered = true;
         }
         if matches!(feedback, NoticeFeedback::Shown) {
-            if is_tip(prompt) && !self.is_retired(prompt) {
+            // A tip, or an offer of a setting, that has gone unanswered three times stops
+            // asking. An update or a crash report is about a new event each time.
+            let fades = is_tip(prompt) || prompt == NoticePrompt::OpenAtLogin;
+            if fades && !self.is_retired(prompt) {
                 let count = self.tips_shown.entry(prompt_id(prompt)).or_default();
                 *count += 1;
                 if *count == 3 {
@@ -513,6 +516,21 @@ mod tests {
         assert_eq!(second.choose(restart(), "", &memory), None);
         let mut third = NoticeOpening::begin(&mut memory);
         assert_eq!(third.choose(restart(), "", &memory), Some("restart"));
+    }
+
+    #[test]
+    fn an_unanswered_setting_offer_stops_after_three_showings() {
+        let mut memory = NoticeMemory::default();
+        for _ in 0..2 {
+            memory.record(OpenAtLogin, NoticeFeedback::Shown, None);
+            memory.record(RestartToUpdate, NoticeFeedback::Shown, None);
+        }
+        assert!(!memory.is_retired(OpenAtLogin));
+        memory.record(OpenAtLogin, NoticeFeedback::Shown, None);
+        memory.record(RestartToUpdate, NoticeFeedback::Shown, None);
+        assert!(memory.is_retired(OpenAtLogin));
+        // An update is a new event each time, so its offer never fades by count.
+        assert!(!memory.is_retired(RestartToUpdate));
     }
 
     #[test]
