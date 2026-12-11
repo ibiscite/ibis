@@ -139,8 +139,10 @@ fn main() -> ExitCode {
         }
     });
     // A service stays a while after its last search, so the overview's
-    // follow-up calls find it running.
-    app.set_inactivity_timeout(30_000);
+    // follow-up calls find it running. A normal launch quits as before.
+    if service {
+        app.set_inactivity_timeout(30_000);
+    }
     let mut arguments = vec!["ibis-gtk".to_string()];
     arguments.extend(file);
     if service {
