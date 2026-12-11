@@ -254,13 +254,14 @@ final class PickerScreenTests: XCTestCase {
         XCTAssertNotNil(store.screen?.preview, "A retained draft still shows its formatted citation at no matches.")
         XCTAssertEqual(store.citation.filter(\.added).count, 2)
 
-        store.offerNotices([.openAtLogin], completedDeliveries: 3)
+        // A staged update shows beside a draft; a setting offer would wait for the empty picker.
+        store.offerNotices([.restartToUpdate], completedDeliveries: 3)
         store.type("")
-        try await eventually { store.settled && store.engineNotice?.prompt == .openAtLogin }
+        try await eventually { store.settled && store.engineNotice?.prompt == .restartToUpdate }
         let notice = try XCTUnwrap(store.engineNotice)
         XCTAssertTrue(holding().isSuperset(of: Set(store.noticeCommands.map(PickerControl.notice))))
         store.dismissNotice(notice)
-        try await eventually { store.settled && store.engineNotice?.prompt != .openAtLogin }
+        try await eventually { store.settled && store.engineNotice?.prompt != .restartToUpdate }
         XCTAssertTrue(holding().isDisjoint(with: [.notice(.dismissNotice), .notice(.respondToNotice)]))
     }
 

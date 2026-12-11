@@ -339,14 +339,29 @@ impl NoticeOpening {
         if let Some(notice) = candidates.problem.or(candidates.copy).or(candidates.resumed).or(remark) {
             return Some(notice);
         }
-        if let Some((prompt, notice)) = candidates.tip
-            && (matches!(
+        // A tip about what is on screen (a page, an identifier to add, Actions) comes
+        // first; then an offer, which is rare and stops after three showings; then
+        // the daily tip, which comes back tomorrow.
+        let contextual = |prompt: NoticePrompt| {
+            matches!(
                 prompt,
                 NoticePrompt::PageTip | NoticePrompt::AddTip | NoticePrompt::ActionsTip
-            ) || query.trim().is_empty())
-            && (self.selected_tip == Some(prompt) || self.can_teach(memory) && !memory.is_retired(prompt))
-        {
-            self.selected_tip = Some(prompt);
+            )
+        };
+        let (contextual_tip, daily_tip) = match candidates.tip {
+            Some(tip) if contextual(tip.0) => (Some(tip), None),
+            tip => (None, tip),
+        };
+        let teach = |tip: Option<(NoticePrompt, T)>, this: &mut Self| {
+            let (prompt, notice) = tip?;
+            ((contextual(prompt) || query.trim().is_empty())
+                && (this.selected_tip == Some(prompt) || this.can_teach(memory) && !memory.is_retired(prompt)))
+            .then(|| {
+                this.selected_tip = Some(prompt);
+                notice
+            })
+        };
+        if let Some(notice) = teach(contextual_tip, self) {
             return Some(notice);
         }
         if self.can_offer {
@@ -358,7 +373,7 @@ impl NoticeOpening {
                 return Some(notice);
             }
         }
-        None
+        teach(daily_tip, self)
     }
 }
 

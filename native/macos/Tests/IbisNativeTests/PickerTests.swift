@@ -1184,7 +1184,7 @@ final class PickerTests: XCTestCase {
             })
             store.pinnedDestination = ("TextEdit", IbisPasted)
             store.performNoticeOffer = { _ in }
-            store.offerNotices([.openAtLogin], completedDeliveries: 3)
+            store.offerNotices([.restartToUpdate], completedDeliveries: 3)
             let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
             panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
             panel.summon()
@@ -1192,9 +1192,10 @@ final class PickerTests: XCTestCase {
             let trail = FocusTrail.record(panel)
             defer { trail.stop(panel) }
             try await eventually { store.libraryReady && store.settled }
+            // A staged update shows whatever is typed, so the typing comes back after the notice.
             store.type("lanter")
             try await eventually {
-                store.libraryReady && store.settled && store.engineNotice?.prompt == .openAtLogin
+                store.libraryReady && store.settled && store.engineNotice?.prompt == .restartToUpdate
                     && store.anchors[.noticeAction(.respondToNotice)] != nil
                     && store.anchors[.noticeAction(.dismissNotice)] != nil
             }
@@ -1218,7 +1219,7 @@ final class PickerTests: XCTestCase {
                 try send(" ", key: UInt16(kVK_Space), to: panel)
             }
             try await panel.waitForFocus("search returns after notice action \(command), pressed \(pressed)") {
-                store.settled && store.engineNotice?.prompt != .openAtLogin && search.hasFocus
+                store.settled && store.engineNotice?.prompt != .restartToUpdate && search.hasFocus
             }
 
             try send("n", key: UInt16(kVK_ANSI_N), to: panel)

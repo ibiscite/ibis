@@ -31,9 +31,7 @@ final class PickerNoticeTests: XCTestCase {
 
             store.offerNotices([prompt], completedDeliveries: 3)
             store.present(app: fixture.opening.app)
-            try await eventually { store.libraryReady && store.settled }
-            // The empty search can reserve the notice line for a teaching tip.
-            store.type("lantern")
+            // Offers show in the empty picker, ahead of the daily tip.
             try await eventually { store.libraryReady && store.settled && store.engineNotice?.prompt == prompt }
 
             XCTAssertEqual(store.noticeCommands, [.respondToNotice, .dismissNotice])
