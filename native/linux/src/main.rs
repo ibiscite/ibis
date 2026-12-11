@@ -3559,8 +3559,24 @@ impl Picker {
             PickerRowEffect::Open { uri } => {
                 gio::AppInfo::launch_default_for_uri(&uri, None::<&gio::AppLaunchContext>).is_ok()
             }
-            // Finder only: the engine offers neither on Linux.
-            PickerRowEffect::QuickLook { .. } | PickerRowEffect::Reveal { .. } => false,
+            // The file manager selects the file, through the portal when sandboxed.
+            PickerRowEffect::Reveal { uri } => {
+                let status = self.status.clone();
+                let window = self.search.root().and_downcast::<gtk::Window>();
+                gtk::FileLauncher::new(Some(&gio::File::for_uri(&uri))).open_containing_folder(
+                    window.as_ref(),
+                    gio::Cancellable::NONE,
+                    move |result| {
+                        if result.is_err() {
+                            status.set_text(&word("picker-native-request-failed"));
+                            status.set_visible(true);
+                        }
+                    },
+                );
+                true
+            }
+            // macOS only: the engine does not offer Quick Look on Linux.
+            PickerRowEffect::QuickLook { .. } => false,
         };
         if !done {
             self.set_status(&word("picker-native-request-failed"));

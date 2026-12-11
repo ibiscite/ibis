@@ -564,7 +564,7 @@ public sealed partial class PickerWindow
 
         if (effect.Uri is { } uri)
         {
-            if (!await Launcher.LaunchUriAsync(new Uri(uri)))
+            if (!await LaunchAsync(uri))
                 SetStatus(SettingsDeclaration.Text("requestFailed"));
             return;
         }
@@ -789,5 +789,41 @@ public sealed partial class PickerWindow
         AutomationProperties.SetName(noticeAction, label);
         AutomationProperties.SetAcceleratorKey(noticeAction, shown.Command is { } id ? PickerKeys.Shown(Action(id)) ?? "" : "");
         return noticeAction;
+    }
+
+    /// Opens what the engine named. Windows launches no `file:` link, so a
+    /// local file opens in its own app (a `#page=` fragment cannot reach it);
+    /// anything else opens as a link.
+    private static async Task<bool> LaunchAsync(string uri)
+    {
+        var target = new Uri(uri);
+        if (!target.IsFile)
+            return await Launcher.LaunchUriAsync(target);
+        try
+        {
+            return await Launcher.LaunchFileAsync(await Windows.Storage.StorageFile.GetFileFromPathAsync(target.LocalPath));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException
+            or System.Runtime.InteropServices.COMException)
+        {
+            return false;
+        }
+    }
+
+    /// Shows a local file selected in File Explorer.
+    private static bool Reveal(string uri)
+    {
+        var target = new Uri(uri);
+        if (!target.IsFile)
+            return false;
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{target.LocalPath}\""));
+            return true;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
     }
 }
