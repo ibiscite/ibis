@@ -2273,6 +2273,15 @@ impl Picker {
                     PickerActionId::Redo => Turn::Edit(PickerIntent::Redo),
                     PickerActionId::StartOver if self.start_over.is_enabled() => Turn::Edit(PickerIntent::StartOver),
                     PickerActionId::ReopenLast => Turn::Edit(PickerIntent::ReopenLast),
+                    PickerActionId::SortRelevance => Turn::Edit(PickerIntent::Sort {
+                        sort: ibis_core::contract::picker::PickerSort::Relevance,
+                    }),
+                    PickerActionId::SortYear => Turn::Edit(PickerIntent::Sort {
+                        sort: ibis_core::contract::picker::PickerSort::Year,
+                    }),
+                    PickerActionId::SortDateAdded => Turn::Edit(PickerIntent::Sort {
+                        sort: ibis_core::contract::picker::PickerSort::DateAdded,
+                    }),
                     PickerActionId::KeepOrder => {
                         let Some(on) = self.ordering.get() else { continue };
                         Turn::Edit(PickerIntent::KeepOrder { on: !on })
@@ -3762,7 +3771,9 @@ impl Picker {
         match command {
             LookupOnline | RetractionCheck | FindFreeCopy | DeadLinkCheck | ArchiveLink | SaveArchiveLink
             | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult => self.enqueue(Input::Online(command)),
-            Page | Toggle | Undo | Redo | KeepOrder | StartOver | ReopenLast => self.enqueue(Input::Command(command)),
+            Page | Toggle | Undo | Redo | KeepOrder | StartOver | ReopenLast | SortRelevance | SortYear | SortDateAdded => {
+                self.enqueue(Input::Command(command))
+            }
             DeliverBibliography => {
                 if let Some(input) = self.bibliography_submission() {
                     self.enqueue(input);
@@ -3814,8 +3825,7 @@ impl Picker {
             RespondToNotice | DismissNotice | QuickLookPdf | Library | VerifyCitations | OpenReference | OpenAtPage
             | RevealInZotero | Settings | Actions | KeyboardHelp | LargerPicker | Copy | Deliver | ReferenceList
             | FocusFooter | AllowPaste | AllowFileAccess | WordBibliography | WordRefresh | WordRestyle
-            | CitationDetails | SortRelevance | SortYear | SortDateAdded | AddReference | CitedSinceOpening
-            | KeepOpen | ResetPosition => {}
+            | CitationDetails | AddReference | CitedSinceOpening | KeepOpen | ResetPosition => {}
         }
     }
 

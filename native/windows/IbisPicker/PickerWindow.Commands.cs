@@ -174,16 +174,18 @@ public sealed partial class PickerWindow
                 or PickerActionId.ArchiveLink or PickerActionId.SaveArchiveLink or PickerActionId.AddLookupBibtex
                 or PickerActionId.AddLookupZotero or PickerActionId.UndoLookup or PickerActionId.CopyOnlineResult => !opening,
             PickerActionId.WordBibliography or PickerActionId.WordRefresh or PickerActionId.WordRestyle => !opening,
+            PickerActionId.SortRelevance or PickerActionId.SortYear or PickerActionId.SortDateAdded => Search.IsEnabled && !opening,
+            PickerActionId.OpenIbisWindow => !Practicing,
+            PickerActionId.EnableOnlineLookup => !opening,
             // No runner on Windows yet (TODO.md, Windows app). Every command is named, so a new one
             // fails to build until Windows decides.
             PickerActionId.RespondToNotice or PickerActionId.QuickLookPdf or PickerActionId.RowMenu
-                or PickerActionId.Library or PickerActionId.OpenIbisWindow or PickerActionId.ShareReferences
-                or PickerActionId.VerifyCitations or PickerActionId.OpenReference or PickerActionId.OpenAtPage
-                or PickerActionId.RevealInZotero or PickerActionId.KeyboardHelp or PickerActionId.LargerPicker
-                or PickerActionId.ReferenceList or PickerActionId.AllowPaste or PickerActionId.AllowFileAccess
-                or PickerActionId.EnableOnlineLookup or PickerActionId.CitationDetails
-                or PickerActionId.SortRelevance or PickerActionId.SortYear or PickerActionId.SortDateAdded
-                or PickerActionId.AddReference or PickerActionId.CitedSinceOpening or PickerActionId.ResetPosition => false,
+                or PickerActionId.Library or PickerActionId.ShareReferences or PickerActionId.VerifyCitations
+                or PickerActionId.OpenReference or PickerActionId.OpenAtPage or PickerActionId.RevealInZotero
+                or PickerActionId.KeyboardHelp or PickerActionId.LargerPicker or PickerActionId.ReferenceList
+                or PickerActionId.AllowPaste or PickerActionId.AllowFileAccess or PickerActionId.CitationDetails
+                or PickerActionId.AddReference or PickerActionId.CitedSinceOpening
+                or PickerActionId.ResetPosition => false,
         };
     }
 
@@ -296,6 +298,7 @@ public sealed partial class PickerWindow
             case PickerActionId.AddLookupBibtex:
             case PickerActionId.AddLookupZotero:
             case PickerActionId.UndoLookup:
+            case PickerActionId.EnableOnlineLookup:
                 SubmitAct(new PickerIntentOnline(id));
                 break;
             case PickerActionId.CopyOnlineResult:
@@ -305,6 +308,18 @@ public sealed partial class PickerWindow
                     data.SetText(result.Text);
                     Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
                 }
+                break;
+            case PickerActionId.SortRelevance:
+                SubmitAct(new PickerIntentSort(PickerSort.Relevance));
+                break;
+            case PickerActionId.SortYear:
+                SubmitAct(new PickerIntentSort(PickerSort.Year));
+                break;
+            case PickerActionId.SortDateAdded:
+                SubmitAct(new PickerIntentSort(PickerSort.DateAdded));
+                break;
+            case PickerActionId.OpenIbisWindow:
+                OpenIbisWindow();
                 break;
             case PickerActionId.DismissNotice:
                 if (notice is { } dismissed)
