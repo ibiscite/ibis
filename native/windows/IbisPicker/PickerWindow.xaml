@@ -36,6 +36,21 @@
                         VerticalAlignment="Center"
                         IsHitTestVisible="False"
                         AutomationProperties.AccessibilityView="Raw" />
+            <!-- Small tools at the end of the empty search; they fade once typing starts, where Clear appears. -->
+            <StackPanel x:Name="SearchTools" Orientation="Horizontal" Spacing="2" Margin="0,0,4,0"
+                        HorizontalAlignment="Right" VerticalAlignment="Center">
+                <StackPanel.OpacityTransition>
+                    <ScalarTransition Duration="0:0:0.15" />
+                </StackPanel.OpacityTransition>
+                <Button x:Name="ScreenSearchTool" Width="32" Height="32" Padding="0"
+                        Style="{StaticResource SubtleButtonStyle}" Click="SearchToolClicked">
+                    <FontIcon Glyph="&#xEE6F;" FontSize="16" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </Button>
+                <Button x:Name="LibraryTool" Width="32" Height="32" Padding="0"
+                        Style="{StaticResource SubtleButtonStyle}" Click="SearchToolClicked">
+                    <FontIcon Glyph="&#xE8F1;" FontSize="16" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </Button>
+            </StackPanel>
         </Grid>
         <StackPanel Grid.Row="1">
             <TextBlock x:Name="ReadsAs" Margin="58,0,16,8" Visibility="Collapsed"

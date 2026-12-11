@@ -338,6 +338,7 @@ public sealed partial class PickerWindow : Window
             return;
 
         inputQuery = Search.Text;
+        ShowSearchTools();
         CancelResultAnnouncement();
         if (!highlightCardHidden)
         {
