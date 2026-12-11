@@ -1003,6 +1003,10 @@ final class PickerTests: XCTestCase {
         try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
         try await eventually { store.settled && store.query.isEmpty }
         XCTAssertTrue(panel.pickerIsOpen)
+        // Then the reference not yet delivered, so it never reaches the next citation.
+        try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
+        try await eventually { store.settled && store.added.isEmpty }
+        XCTAssertTrue(panel.pickerIsOpen)
         try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
         XCTAssertFalse(panel.pickerIsOpen)
     }
