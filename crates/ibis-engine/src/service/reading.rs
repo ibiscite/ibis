@@ -685,7 +685,10 @@ impl Engine {
             _ if attachment.link_only => Ok(TextState::NoFile),
             Owner::File(library) => match self.pdf.as_ref().filter(|_| attachment.is_pdf()) {
                 Some(reader) => file_text(reader, library, parent, attachment, self.outside_library(), cancel),
-                None => Ok(TextState::NotYet),
+                None => match ReadableKind::of(&attachment.media_type) {
+                    Some(kind) => self.other_file_text(kind, library, parent, attachment, cancel),
+                    None => Ok(TextState::NotYet),
+                },
             },
             Owner::Snapshot => Ok(TextState::NotYet),
         }?;
@@ -896,6 +899,98 @@ fn file_text(
     };
     cancel.check()?;
     Ok(text)
+}
+
+/// A kind of file other than a PDF whose words Ibis reads in a file library.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReadableKind {
+    Plain,
+    Office,
+    Markup(ibis_sources::document::Markup),
+}
+
+impl ReadableKind {
+    fn of(media_type: &str) -> Option<Self> {
+        use ibis_sources::document::Markup;
+        Some(match media_type.trim().to_ascii_lowercase().as_str() {
+            "text/plain" | "text/markdown" => Self::Plain,
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            | "application/vnd.oasis.opendocument.text" => Self::Office,
+            "text/html" | "application/xhtml+xml" => Self::Markup(Markup::Html),
+            "application/epub+zip" => Self::Markup(Markup::Epub),
+            _ => return None,
+        })
+    }
+}
+
+impl Engine {
+    /// The words of a plain text, Word, OpenDocument, web page or e-book
+    /// attachment of a file library. Only the document child parses; plain
+    /// text is read as it is. Without the child those wait, as before.
+    fn other_file_text(
+        &self,
+        kind: ReadableKind,
+        library: &std::path::Path,
+        parent: &SnapshotObject,
+        attachment: &SourceAttachment,
+        cancel: &Cancellation,
+    ) -> Result<TextState, EngineError> {
+        use ibis_sources::document::{self, MAX_OFFICE_BYTES, Refusal as Why};
+        let reader = self.documents.as_ref();
+        if reader.is_none() && kind != ReadableKind::Plain {
+            return Ok(TextState::NotYet);
+        }
+        let Some(path) = file_attachment(library, parent, attachment, self.outside_library(), cancel)? else {
+            return Ok(TextState::Refused(Refusal::Missing));
+        };
+        let refused = |why: Why| {
+            TextState::Refused(match why {
+                Why::Missing => Refusal::Missing,
+                Why::NotLocal => Refusal::NotLocal,
+                Why::TimedOut => Refusal::TimedOut,
+                Why::TooLarge => Refusal::TooLarge,
+                Why::Unavailable => Refusal::Unavailable,
+                _ => Refusal::Damaged,
+            })
+        };
+        let cancelled = {
+            let cancel = cancel.clone();
+            Arc::new(move || cancel.is_cancelled())
+        };
+        let bytes = match document::read(&path, MAX_OFFICE_BYTES, cancelled.clone()) {
+            Ok(bytes) => bytes,
+            Err(why) => return Ok(refused(why)),
+        };
+        cancel.check()?;
+        let words = match (kind, reader) {
+            (ReadableKind::Plain, _) => String::from_utf8(bytes.clone())
+                .map(|text| text.trim_start_matches('\u{feff}').to_owned())
+                .map_err(|_| Why::NotText),
+            (ReadableKind::Office, Some(reader)) => reader.office_text(&bytes, &*cancelled).map(|text| {
+                text.paragraphs
+                    .into_iter()
+                    .map(|paragraph| paragraph.text)
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            }),
+            (ReadableKind::Markup(markup), Some(reader)) => reader
+                .markup_text(&bytes, markup, &*cancelled)
+                .map(|sections| sections.join("\n\n")),
+            (_, None) => return Ok(TextState::NotYet),
+        };
+        cancel.check()?;
+        Ok(match words {
+            Ok(words) if words.trim().is_empty() => TextState::Refused(Refusal::NoText),
+            Ok(words) => TextState::Text(DocumentText {
+                revision: ibis_core::contract::Fingerprint::of_bytes(&bytes),
+                body: Body::Whole(words),
+                indexed_pages: None,
+                total_pages: None,
+                cite_pages: None,
+            }),
+            Err(why) => refused(why),
+        })
+    }
 }
 
 fn file_attachment(

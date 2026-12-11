@@ -368,7 +368,11 @@ fn mime(path: &str) -> String {
         Some("pdf") => "application/pdf",
         Some("html" | "htm") => "text/html",
         Some("epub") => "application/epub+zip",
+        Some("xhtml") => "application/xhtml+xml",
         Some("txt") => "text/plain",
+        Some("md" | "markdown") => "text/markdown",
+        Some("docx") => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        Some("odt") => "application/vnd.oasis.opendocument.text",
         _ => "application/octet-stream",
     }
     .into()

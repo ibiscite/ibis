@@ -281,7 +281,7 @@ fn outline(engine: &Engine, key: &str) -> Result<OutlineResult, EngineError> {
 #[test]
 fn a_files_pdf_is_read_by_the_child_and_only_while_the_file_holds_the_reference() {
     use std::os::unix::fs::PermissionsExt;
-    let (engine, directory, path) = engine_with("@book{atlas,title={Invented atlas},file={atlas.pdf;notes.txt}}\n");
+    let (engine, directory, path) = engine_with("@book{atlas,title={Invented atlas},file={atlas.pdf;notes.key}}\n");
     // A stand-in for `ibis __extract-pdf`, answering for a one-page PDF.
     let program = directory.path().join("invented-ibis");
     std::fs::write(
@@ -301,7 +301,7 @@ fn a_files_pdf_is_read_by_the_child_and_only_while_the_file_holds_the_reference(
     let pdf = &found.attachments[0];
     assert_eq!(pdf.text, TextAvailability::Available);
     assert!(pdf.pages_known && pdf.cite_pages_known && pdf.pages == Some(1));
-    // Only PDFs are handed to the reader.
+    // A kind of file Ibis does not read waits.
     assert_eq!(found.attachments[1].text, TextAvailability::NotYet);
     let request = FindInRequest {
         attachment: pdf.id.clone(),
@@ -575,4 +575,46 @@ fn a_printed_page_opens_on_the_file_page_its_label_or_a_learned_offset_names() {
         .unwrap();
     assert_eq!(page(&plain, "345", Some(&places)), Some(1));
     assert_eq!(page(&plain, "300", Some(&places)), None);
+}
+
+#[test]
+fn a_bib_librarys_web_page_and_text_notes_are_read_and_searchable() {
+    let (engine, directory, _) =
+        engine_with("@book{atlas,title={Invented atlas},file={:page.html:text/html;notes.txt;deck.key}}\n");
+    std::fs::write(
+        directory.path().join("page.html"),
+        "<html><head><script>hidden()</script></head><body><p>Lanterns &amp; tides.</p></body></html>",
+    )
+    .unwrap();
+    std::fs::write(directory.path().join("notes.txt"), "Invented field notes.").unwrap();
+    std::fs::write(directory.path().join("deck.key"), "not read").unwrap();
+    engine.reload_files(None, &Cancellation::default()).unwrap();
+    let engine = engine.with_documents_in_process();
+    let found = outline(&engine, "atlas").unwrap();
+    let texts: Vec<_> = found.attachments.iter().map(|attachment| attachment.text).collect();
+    assert_eq!(
+        texts,
+        [
+            TextAvailability::Available,
+            TextAvailability::Available,
+            TextAvailability::NotYet
+        ]
+    );
+    let passages = |attachment: usize, query: &str| {
+        engine
+            .find_in(
+                &FindInRequest {
+                    attachment: found.attachments[attachment].id.clone(),
+                    query: query.into(),
+                },
+                &Cancellation::default(),
+            )
+            .unwrap()
+            .value
+            .passages
+            .len()
+    };
+    assert_eq!(passages(0, "lanterns & tides"), 1);
+    assert_eq!(passages(0, "hidden"), 0);
+    assert_eq!(passages(1, "field notes"), 1);
 }
