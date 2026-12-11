@@ -176,7 +176,7 @@ struct PickerView: View {
         .padding(.horizontal, scale.inset)
     }
 
-    private func highlightCard(_ highlight: PickerHighlight) -> some View {
+    private func highlightCard(_ highlight: PickerSuggestion) -> some View {
         VStack(alignment: .leading, spacing: scale.tightSpacing) {
             Text(highlight.excerpt).macTextStyle(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                 .measured("highlight")
@@ -185,7 +185,7 @@ struct PickerView: View {
                 Text([highlight.page, highlight.citation].compactMap { $0 }.joined(separator: " · "))
                     .macTextStyle(.caption).foregroundStyle(.secondary).lineLimit(1)
                 Spacer()
-                Button(highlight.actionLabel) { store.send(.citeHighlight) }
+                Button(highlight.actionLabel) { store.send(.citeSuggestion) }
                     .buttonStyle(.bordered)
                     .controlSize(scale.cardControlSize)
             }

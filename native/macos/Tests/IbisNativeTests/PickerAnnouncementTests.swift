@@ -184,7 +184,7 @@ final class PickerAnnouncementTests: XCTestCase {
                         rowMenus: [], scopeSuggestions: nil, searchPrompt: "",
                         sections: [PickerSection(kind: .best, rows: [lantern, bridge])],
                         showActionRow: true, shownPreview: nil, sort: .relevance, sortOptions: [], tokens: []), status: [],
-                    zoteroHighlight: nil, zoteroHighlightPending: false)
+                    suggestion: nil, suggestionPending: false)
     }
 
     private func entry(_ row: PickerRow, added: Bool = true, note: String? = nil) -> PickerEntry {

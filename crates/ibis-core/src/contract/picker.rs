@@ -1168,8 +1168,8 @@ pub enum PickerIntent {
         item: ItemRef,
         action: PickerRowAction,
     },
-    /// Add the Zotero highlight's reference and page using the card's format.
-    CiteHighlight,
+    /// Cite what the suggestion row offers, using the row's format.
+    CiteSuggestion,
     /// Add a listed reference, or remove it if it is already in the citation.
     Toggle {
         item: ItemRef,
@@ -1278,8 +1278,22 @@ pub struct PickerEnterPage {
     pub locator: Locator,
 }
 
+/// Where the picker's one suggestion row came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum PickerSuggestionKind {
+    /// A passage highlighted in Zotero's reader in the last ten minutes.
+    ZoteroHighlight,
+    /// The references selected in Zotero's window.
+    ZoteroSelection,
+}
+
+/// The one suggestion row the picker offers above the results when the app
+/// in front gives a clue. Typing hides it.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct PickerHighlight {
+pub struct PickerSuggestion {
+    pub kind: PickerSuggestionKind,
+    /// The first reference the suggestion cites.
     pub item: ItemRef,
     pub title: String,
     pub page: Option<String>,
@@ -1304,9 +1318,9 @@ pub struct PickerState {
     /// than one: worded by the engine, which knows each language's plurals.
     pub added_label: Option<String>,
     pub highlight: Option<ItemRef>,
-    pub zotero_highlight: Option<PickerHighlight>,
-    /// The opening started a highlight read that can appear in a later state.
-    pub zotero_highlight_pending: bool,
+    pub suggestion: Option<PickerSuggestion>,
+    /// The opening started a suggestion read that can appear in a later state.
+    pub suggestion_pending: bool,
     /// A search hint or the words for the command that just ran.
     pub reads_as: Option<String>,
     /// The citation Return delivers, in order.

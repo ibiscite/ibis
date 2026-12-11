@@ -14,7 +14,9 @@
 //! runs, Better BibTeX's JSON-RPC endpoint on Zotero's own loopback port gives
 //! the keys it serves for any library. Only the read-only methods
 //! `user.groups` and `item.citationkey` are called, with no proxy and no
-//! redirect (maintainer decision on #1231).
+//! redirect (maintainer decision on #1231). The picker's suggestion also asks
+//! Better BibTeX's CAYW endpoint which items are selected in Zotero's window
+//! (`selected=1`), which reads the selection and opens no window.
 //!
 //! Keys are passed on as found: the shared mapper validates them and refuses
 //! key output where they disagree with Zotero's own key or Extra. Any error,
@@ -168,6 +170,17 @@ pub struct LiveBbt {
     port: u16,
 }
 
+/// An item selected in Zotero's window: its library (`None` for the
+/// personal library, else the group's ID) and its item key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SelectedItem {
+    pub group: Option<i64>,
+    pub key: String,
+}
+
+/// At most this many selected items become one suggestion.
+pub const MAX_SELECTED: usize = 50;
+
 impl Default for LiveBbt {
     fn default() -> Self {
         LiveBbt { port: DEFAULT_PORT }
@@ -281,9 +294,43 @@ impl LiveBbt {
         }
     }
 
-    /// `missing` is the error for a Better BibTeX that lacks `method`.
-    fn call_until(&self, method: &str, params: Value, until: Instant, missing: BbtError) -> Result<Value, BbtError> {
-        let body = json!({"jsonrpc": "2.0", "method": method, "params": params, "id": 1}).to_string();
+    /// The regular items selected in Zotero's window, in Zotero's order,
+    /// through `GET /better-bibtex/cayw?selected=1&format=json`. Notes,
+    /// attachments and anything past [`MAX_SELECTED`] are left out.
+    pub fn selected(&self, deadline: Duration) -> Result<Vec<SelectedItem>, BbtError> {
+        let request = format!(
+            "GET /better-bibtex/cayw?selected=1&format=json HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n\
+             User-Agent: Ibis/{}\r\nAccept: application/json\r\nAccept-Encoding: identity\r\n\
+             Connection: close\r\n\r\n",
+            self.port,
+            env!("CARGO_PKG_VERSION"),
+        );
+        let response = self.exchange(&request, Instant::now() + deadline.min(DEADLINE))?;
+        match response.status {
+            200 => {}
+            404 => return Err(BbtError::Unavailable),
+            _ => return Err(BbtError::Malformed),
+        }
+        // Nothing selected is an empty answer.
+        if response.body.iter().all(u8::is_ascii_whitespace) {
+            return Ok(Vec::new());
+        }
+        let picks: Vec<Value> = serde_json::from_slice(&response.body).map_err(|_| BbtError::Malformed)?;
+        Ok(picks
+            .iter()
+            .filter(|pick| pick.get("note").is_none_or(Value::is_null))
+            .filter(|pick| {
+                !matches!(
+                    pick.get("itemType").and_then(Value::as_str),
+                    Some("note" | "attachment" | "annotation")
+                )
+            })
+            .filter_map(|pick| selected_item(pick.get("uri")?.as_str()?))
+            .take(MAX_SELECTED)
+            .collect())
+    }
+
+    fn exchange(&self, request: &str, until: Instant) -> Result<crate::zotero_local::api::Response, BbtError> {
         let address = SocketAddr::from((Ipv4Addr::LOCALHOST, self.port));
         let mut stream =
             TcpStream::connect_timeout(&address, CONNECT_TIMEOUT).map_err(|_| TransportError::Unreachable)?;
@@ -293,6 +340,17 @@ impl LiveBbt {
         stream
             .set_write_timeout(Some(IO_TIMEOUT))
             .map_err(|_| TransportError::Unreachable)?;
+        stream.write_all(request.as_bytes()).map_err(io_error)?;
+        Ok(read_response(ResponseReader {
+            stream,
+            until,
+            bytes_left: None,
+        })?)
+    }
+
+    /// `missing` is the error for a Better BibTeX that lacks `method`.
+    fn call_until(&self, method: &str, params: Value, until: Instant, missing: BbtError) -> Result<Value, BbtError> {
+        let body = json!({"jsonrpc": "2.0", "method": method, "params": params, "id": 1}).to_string();
         let request = format!(
             "POST /better-bibtex/json-rpc HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nUser-Agent: Ibis/{}\r\n\
              Content-Type: application/json\r\nAccept: application/json\r\nAccept-Encoding: identity\r\n\
@@ -301,12 +359,7 @@ impl LiveBbt {
             env!("CARGO_PKG_VERSION"),
             body.len()
         );
-        stream.write_all(request.as_bytes()).map_err(io_error)?;
-        let response = read_response(ResponseReader {
-            stream,
-            until: until.min(Instant::now() + DEADLINE),
-            bytes_left: None,
-        })?;
+        let response = self.exchange(&request, until.min(Instant::now() + DEADLINE))?;
         // Zotero answers 404 when Better BibTeX is not installed. Anything but
         // 200 (including a redirect, which is never followed) is not an answer.
         match response.status {
@@ -325,6 +378,27 @@ impl LiveBbt {
         }
         answer.get_mut("result").map(Value::take).ok_or(BbtError::Malformed)
     }
+}
+
+/// Zotero's item URI: `http://zotero.org/users/{local/ID or ID}/items/KEY` in
+/// the personal library, `http://zotero.org/groups/ID/items/KEY` in a group.
+fn selected_item(uri: &str) -> Option<SelectedItem> {
+    let path = uri
+        .strip_prefix("http://zotero.org/")
+        .or_else(|| uri.strip_prefix("https://zotero.org/"))?;
+    let (library, key) = path.rsplit_once("/items/")?;
+    if !item_key_shape(key) {
+        return None;
+    }
+    let group = match library.split_once('/')? {
+        ("users", _) => None,
+        ("groups", id) => Some(id.parse().ok()?),
+        _ => return None,
+    };
+    Some(SelectedItem {
+        group,
+        key: key.to_owned(),
+    })
 }
 
 #[cfg(test)]

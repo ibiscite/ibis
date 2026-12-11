@@ -489,17 +489,17 @@ mod picker {
 
         shared.connect(|picker| {
             let (_, opened) = picker.open_with(json!({"language":"en-US", "app":editor.id}));
-            assert!(opened.zotero_highlight.is_none() && !opened.zotero_highlight_pending);
+            assert!(opened.suggestion.is_none() && !opened.suggestion_pending);
             let typed = picker.act(PickerIntent::Type { query: "atlas".into() });
             assert!(picker.deliver(&typed));
             let open_zotero = |picker: &mut Picker<'_>| {
                 let (ready, opened) = picker.open_with(json!({"language":"en-US", "app":zotero}));
-                assert!(ready && opened.zotero_highlight_pending && opened.zotero_highlight.is_none());
+                assert!(ready && opened.suggestion_pending && opened.suggestion.is_none());
                 opened
             };
             let await_highlight = |picker: &mut Picker<'_>, mut state: PickerState| {
                 let started = Instant::now();
-                while state.zotero_highlight_pending {
+                while state.suggestion_pending {
                     assert!(started.elapsed() < Duration::from_secs(3));
                     std::thread::sleep(Duration::from_millis(5));
                     state = picker.act(PickerIntent::Presentation {
@@ -533,10 +533,10 @@ mod picker {
             });
             picker.act(PickerIntent::Dismiss);
             let (ready, resumed) = picker.open_with(json!({"language":"en-US", "app":zotero, "resume":true}));
-            assert!(ready && resumed.zotero_highlight_pending);
+            assert!(ready && resumed.suggestion_pending);
             assert_eq!(resumed.citation[0].row.id, previous);
             let state = await_highlight(picker, resumed);
-            let card = state.zotero_highlight.unwrap();
+            let card = state.suggestion.unwrap();
             assert_eq!(card.title, "Invented atlas");
             assert_eq!(card.excerpt, EXCERPT);
             assert_eq!(card.page.as_deref(), Some("p. 42"));
@@ -544,7 +544,7 @@ mod picker {
             assert!(shared.server.requests.lock().unwrap().iter().all(|request| {
                 !request.contains("/groups/7/items?itemType=annotation") && !request.contains("/users/0/groups?")
             }));
-            let added = picker.act(PickerIntent::CiteHighlight);
+            let added = picker.act(PickerIntent::CiteSuggestion);
             assert_eq!(added.format.as_deref(), Some("apa"));
             assert!(added.format_held && added.can_undo);
             assert_eq!(added.citation.len(), 1);
@@ -582,14 +582,14 @@ mod picker {
 
             annotate(11, Some("42"));
             let opened = open_zotero(picker);
-            assert!(await_highlight(picker, opened).zotero_highlight.is_none());
+            assert!(await_highlight(picker, opened).suggestion.is_none());
             for page in [None, Some("   "), Some("4\n2")] {
                 annotate(0, page);
                 let opened = open_zotero(picker);
-                assert!(await_highlight(picker, opened).zotero_highlight.is_none());
+                assert!(await_highlight(picker, opened).suggestion.is_none());
                 assert!(
                     picker
-                        .act(PickerIntent::CiteHighlight)
+                        .act(PickerIntent::CiteSuggestion)
                         .citation
                         .iter()
                         .all(|entry| !entry.added)
@@ -606,8 +606,8 @@ mod picker {
                 let _ = open_zotero(picker);
                 let searched = picker.act(intent);
                 assert_eq!(searched.query, query);
-                assert!(searched.zotero_highlight.is_none() && !searched.zotero_highlight_pending);
-                assert!(picker.act(PickerIntent::ClearSearch).zotero_highlight.is_none());
+                assert!(searched.suggestion.is_none() && !searched.suggestion_pending);
+                assert!(picker.act(PickerIntent::ClearSearch).suggestion.is_none());
             }
             picker.act(PickerIntent::Dismiss);
             *shared.server.group_highlight.lock().unwrap() = None;
@@ -620,7 +620,86 @@ mod picker {
                 .unwrap();
             // The group has the same item key as the personal library.
             let opened = open_zotero(picker);
-            assert!(await_highlight(picker, opened).zotero_highlight.is_none());
+            assert!(await_highlight(picker, opened).suggestion.is_none());
+        });
+    }
+
+    #[test]
+    fn picker_offers_the_references_selected_in_zotero() {
+        use ibis_core::contract::picker::PickerSuggestionKind;
+        let zotero = match ibis_engine::SYSTEM {
+            ibis_core::destination::System::Macos => "org.zotero.zotero",
+            ibis_core::destination::System::Windows => "zotero.exe",
+            _ => "zotero",
+        };
+        let pick = |key: &str| json!({"uri": format!("http://zotero.org/users/local/abcd1234/items/{key}"), "itemType":"book"});
+        let shared = Shared::new();
+        *shared.server.added.lock().unwrap() = Some(super::harbour());
+        shared.connect(|picker| {
+            let open_zotero = |picker: &mut Picker<'_>| {
+                let (ready, mut state) = picker.open_with(json!({"language":"en-US", "app":zotero}));
+                assert!(ready);
+                let started = Instant::now();
+                while state.suggestion_pending {
+                    assert!(started.elapsed() < Duration::from_secs(3));
+                    std::thread::sleep(Duration::from_millis(5));
+                    state = picker.act(PickerIntent::Presentation {
+                        presentation: PickerPresentation::default(),
+                    });
+                }
+                state
+            };
+
+            // Without Better BibTeX, nothing is suggested.
+            assert!(open_zotero(picker).suggestion.is_none());
+            picker.act(PickerIntent::Dismiss);
+
+            *shared.server.better_bibtex_selection.lock().unwrap() = Some(json!([pick("SYNTH234")]));
+            let card = open_zotero(picker).suggestion.unwrap();
+            assert_eq!(card.kind, PickerSuggestionKind::ZoteroSelection);
+            assert_eq!(card.title, "Invented atlas");
+            assert_eq!(card.page, None);
+            assert_eq!(card.action_label, "Cite Selection");
+            let cited = picker.act(PickerIntent::CiteSuggestion);
+            assert_eq!(cited.citation.len(), 1);
+            assert_eq!(cited.citation[0].row.id, card.item);
+            assert_eq!(cited.citation[0].details.locator, None);
+            picker.act(PickerIntent::Dismiss);
+
+            // Notes, unknown libraries and repeats are left out; Zotero's order stays.
+            *shared.server.better_bibtex_selection.lock().unwrap() = Some(json!([
+                pick("SYNTH567"),
+                {"uri":"http://zotero.org/users/local/abcd1234/items/NOTE0001","itemType":"note"},
+                {"uri":"http://zotero.org/groups/4242/items/SYNTH234","itemType":"book"},
+                pick("SYNTH234"),
+                pick("SYNTH567"),
+            ]));
+            let state = open_zotero(picker);
+            let card = state.suggestion.unwrap();
+            assert_eq!(card.title, "2 references selected in Zotero");
+            assert_eq!(card.excerpt, "Invented harbour charts · Invented atlas");
+            let cited = picker.act(PickerIntent::CiteSuggestion);
+            let keys: Vec<_> = cited.citation.iter().map(|entry| entry.row.id.key.as_str()).collect();
+            assert_eq!(keys, ["SYNTH567", "SYNTH234"]);
+            assert!(cited.can_undo);
+            assert!(picker.act(PickerIntent::Undo).citation == state.citation);
+
+            // Typing hides the suggestion.
+            let searched = picker.act(PickerIntent::Type { query: "atlas".into() });
+            assert!(searched.suggestion.is_none() && !searched.suggestion_pending);
+            picker.act(PickerIntent::StartOver);
+            picker.act(PickerIntent::Dismiss);
+
+            // A recent highlight comes before the selection.
+            let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap();
+            let minute = ibis_core::contract::utc_minute(now.as_millis().try_into().unwrap());
+            *shared.server.highlight.lock().unwrap() = Some(json!({
+                "itemType":"annotation", "annotationType":"highlight", "parentItem":"PDFA0001",
+                "annotationPageLabel":"7", "annotationText":"Invented passage.",
+                "dateModified":format!("{}:00Z", minute.trim_end_matches('Z')),
+            }));
+            let card = open_zotero(picker).suggestion.unwrap();
+            assert_eq!(card.kind, PickerSuggestionKind::ZoteroHighlight);
         });
     }
 

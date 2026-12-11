@@ -3409,6 +3409,14 @@ picker-native-resumed-minutes =
     }
 picker-native-format = Format
 picker-native-cite-highlight = Cite This Page
+# The suggestion row's action when references are selected in Zotero.
+picker-native-cite-selection = Cite Selection
+# The suggestion row's title when several references are selected in Zotero.
+picker-suggestion-zotero-selection =
+    { $count ->
+        [one] 1 reference selected in Zotero
+       *[other] { $count } references selected in Zotero
+    }
 picker-native-format-value = Format, { $format }
 picker-native-search-hint = Search by anything in your library.
 picker-type-for-actions = Type > for actions
