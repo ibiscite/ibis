@@ -1,0 +1,202 @@
+"""Check WinUI Settings search with the keyboard in both navigation layouts."""
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from time import monotonic, sleep
+
+from shots import DOCUMENT_TITLE, REVIEW, capture_window, check, review_document, show_window, wait
+
+
+DOWN, SPACE = 0x28, 0x20
+AUTHORS = "Show authors"
+LANGUAGE = "Interface language"
+WORD_FIELDS = "Editable citations in Word"
+NO_MATCH = "zzibisqualificationzz"
+
+
+def setting(cli, env, *args):
+    return subprocess.run([str(cli), "settings", *args], cwd=cli.parent, env=env, check=True,
+                          capture_output=True, text=True, timeout=10,
+                          creationflags=subprocess.CREATE_NO_WINDOW).stdout.strip()
+
+
+def exercise(app, env, module, driver, pictures):
+    with check.open_picker(app, env, module, driver) as (process, automation):
+        read = check.picker_snapshot(process, automation)
+        window = show_window(driver, process, "Ibis Picker")
+
+        def require_foreground():
+            if driver.foreground() != window or driver.owner(window) != process.pid:
+                raise check.Refused(f"Ibis lost the foreground during {phase}")
+
+        def press(*keys):
+            require_foreground()
+            driver.send([(key, False) for key in keys] + [(key, True) for key in reversed(keys)])
+
+        def state(**options):
+            if options.get("page") or options.get("back"):
+                require_foreground()
+            return read(window, action="SettingsSearch", reviewQuery=options)
+
+        def tab_to(predicate, description):
+            seen = []
+            for _ in range(18):
+                current = state()
+                if predicate(current):
+                    return
+                seen.append((current.get("focusId"), current.get("focus")))
+                press(check.TAB)
+                sleep(.03)
+            raise AssertionError(f"Tab could not reach {description}; saw {seen}")
+
+        def focus_search():
+            if layout == "narrow" and not state().get("searchVisible"):
+                tab_to(lambda s: s.get("focusId") == "TogglePaneButton", "the navigation toggle")
+                press(check.ENTER)
+            tab_to(lambda s: s.get("searchFocused"), "Search Settings")
+
+        def type_query(query):
+            press(check.CTRL, 0x41)
+            require_foreground()
+            start = monotonic()
+            driver.text(query)
+            return start
+
+        def find_hit(label):
+            focus_search()
+            started = type_query(label.lower())
+            wait(process, lambda: state(suggestion=label).get("suggestion"), label, interval=.01)
+            results_ms = (monotonic() - started) * 1000
+            started = monotonic()
+            press(DOWN)
+            press(check.ENTER)
+            return results_ms, started
+
+        def submit_query(label):
+            focus_search()
+            press(check.CTRL, 0x41)
+            press(check.BACKSPACE)
+            type_query(label.lower())
+            wait(process, lambda: state(suggestion=label).get("suggestion"), label)
+            press(check.ENTER)
+
+        def stays_on_page(page, suggestion):
+            wait(process, lambda: state().get("page") == page, page, interval=.01)
+            until = monotonic() + 1.4
+            while monotonic() < until:
+                current = state(suggestion=suggestion)
+                if current.get("transient"):
+                    continue
+                if current.get("page") != page or current.get("suggestion"):
+                    raise AssertionError(f"Expected {page} with search dismissed; observed {current}")
+                sleep(.02)
+
+        for layout in ("wide", "narrow"):
+            phase = f"opening {layout} Settings"
+            wait(process, lambda: read(window).get("focus") == "Search", "picker search focus")
+            press(check.CTRL, 0xBC)  # Ctrl+comma
+            window = show_window(driver, process, "Ibis Settings")
+            if layout == "narrow":
+                driver.resize(window, 600)
+            opened = wait(process, lambda: (s if (s := state()).get("page") and
+                                            s.get("paneToggle") == (layout == "narrow") else None),
+                          f"{layout} Settings layout")
+            if pictures:
+                capture_window(window, process.pid, pictures / f"{layout}.png")
+
+            focus_search()
+            type_query(NO_MATCH)
+            no_match = f"No settings match ‘\u2068{NO_MATCH}\u2069’"
+            wait(process, lambda: state(suggestion=no_match).get("suggestion"), "the no-matches suggestion")
+            press(check.ENTER)
+            if state().get("page") != opened["page"]:
+                raise AssertionError("Submitting a query with no matches changed the Settings page")
+
+            before = monotonic()
+            state(suggestion=AUTHORS, target=AUTHORS)
+            uia_ms = (monotonic() - before) * 1000
+            results_ms, started = find_hit(AUTHORS)
+            hit = wait(process, lambda: (s if (s := state(target=AUTHORS)).get("page") == "Picker" and
+                                         s.get("targetFocused") else None),
+                       "exact Show authors toggle focus on Picker", interval=.01)
+            focus_ms = (monotonic() - started) * 1000
+            print(f"{layout}: no matches kept {opened['page']}; Show authors focused its toggle; "
+                  f"typing to result {results_ms:.0f} ms, Down/Enter to focus {focus_ms:.0f} ms, "
+                  f"one UIA snapshot {uia_ms:.0f} ms", flush=True)
+
+            if layout == "wide":
+                phase = "selecting Libraries after submitting search"
+                submit_query(LANGUAGE)
+                if not state(page="Libraries").get("selected"):
+                    raise AssertionError("WinUI did not select Libraries")
+                stays_on_page("Libraries", LANGUAGE)
+
+                phase = "searching for Editable citations in Word"
+                find_hit(WORD_FIELDS)
+                wait(process, lambda: state().get("page") == "Microsoft Word", "the Microsoft Word subpage")
+                phase = "invoking Back after submitting search"
+                submit_query(WORD_FIELDS)
+                if not state(back=True).get("backFocused"):
+                    raise AssertionError("WinUI did not focus the Back button")
+                press(check.ENTER)
+                stays_on_page("Connections", WORD_FIELDS)
+                print("Later native category selection and Back stayed on Libraries and Connections", flush=True)
+                state(page="General")
+            else:
+                phase = "saving Show authors"
+                if hit["toggle"] != "On":
+                    raise AssertionError(f"Unexpected initial Show authors state: {hit}")
+                press(SPACE)
+                cli = app.with_name("ibis.exe")
+                wait(process, lambda: setting(cli, env, "get", "row_authors") == "false",
+                     "Show authors to persist as false in the disposable profile")
+                print("Keyboard toggled Show authors off and the engine read back false", flush=True)
+
+            phase = f"closing {layout} Settings"
+            press(check.ESCAPE)
+            wait(process, lambda: window not in driver.windows(), "Settings to close")
+            window = show_window(driver, process, "Ibis Picker")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("app", type=Path, help="path to the staged IbisPicker.exe")
+    parser.add_argument("--shots", type=Path, help="save wide and narrow Settings in light and dark")
+    args = parser.parse_args()
+    if sys.platform != "win32":
+        parser.error("the WinUI journey runs in an interactive Windows session")
+    app = args.app.resolve()
+    cli = app.with_name("ibis.exe")
+    if app.name != "IbisPicker.exe" or not app.is_file() or not cli.is_file():
+        parser.error("pass the staged IbisPicker.exe with its engine beside it")
+
+    system = sys.getwindowsversion()
+    print(f"Windows {system.major}.{system.minor} build {system.build}", flush=True)
+    for path in (app, app.with_suffix(".dll"), cli):
+        print(f"{path.name} sha256 {hashlib.sha256(path.read_bytes()).hexdigest()}", flush=True)
+    check.require_picker_closed()
+    module = check.load_driver()
+    driver = module.Windows()
+    with review_document() as document:
+        for theme in ("light", "dark") if args.shots else ("light",):
+            print(f"{theme} Settings search", flush=True)
+            with tempfile.TemporaryDirectory(prefix="ibis-winui-settings-search-") as profile:
+                env = dict(os.environ, IBIS_CONFIG_DIR=profile)
+                env.pop("IBIS_PSEUDO_LANGUAGE", None)
+                for key, value in (("appearance", theme), ("interface_language", "en-US"),
+                                   ("paste", "false"), ("row_authors", "true")):
+                    setting(cli, env, "set", key, value)
+                check.save_fixture(cli, check.ROOT / REVIEW["fixture"], env)
+                show_window(driver, document, DOCUMENT_TITLE)
+                exercise(app, env, module, driver, args.shots.resolve() / theme if args.shots else None)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (AssertionError, check.Refused, RuntimeError, OSError, subprocess.SubprocessError) as error:
+        sys.exit(f"Windows Settings search check failed: {error}")

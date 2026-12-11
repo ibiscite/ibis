@@ -18,7 +18,7 @@ namespace IbisPicker;
 /// </summary>
 public sealed partial class SettingsWindow : Window
 {
-    private readonly Dictionary<SettingsPageId, (NavigationViewItem Item, StackPanel Content)> pages = [];
+    private readonly Dictionary<SettingsPageId, (NavigationViewItem Item, Grid Content)> pages = [];
     private readonly Dictionary<SettingsRowId, SearchHit> rows = [];
     private readonly Func<string, Task<SettingsHit[]?>> search;
     private readonly Func<Task<bool>> copyDiagnostics;
@@ -26,6 +26,7 @@ public sealed partial class SettingsWindow : Window
     private readonly Action<PickerFix> repairLibrary;
     private readonly Dictionary<SettingsPageId, string> titles = [];
     private static SettingsPageId? lastPage;
+    private NavigationViewItem? displayedPageItem;
     private long searchRevision;
     internal SettingsRows Rows { get; }
 
@@ -93,7 +94,11 @@ public sealed partial class SettingsWindow : Window
     {
         Rows.Navigate = ShowPage;
         Rows.ShowDetail = ShowDetail;
-        Navigation.BackRequested += (_, _) => PopDetail();
+        Navigation.BackRequested += (_, _) =>
+        {
+            DismissSearch();
+            PopDetail();
+        };
         foreach (var page in SettingsDeclaration.Pages)
         {
             string title = Text(page.Title);
@@ -159,7 +164,11 @@ public sealed partial class SettingsWindow : Window
                 Navigation.FooterMenuItems.Add(item);
             else if (page.Parent is null)
                 Navigation.MenuItems.Add(item);
-            pages[page.Id] = (item, content);
+            // Keep the frame with its rows when the page is detached from the ScrollViewer.
+            var frame = new Grid();
+            frame.ColumnDefinitions.Add(new ColumnDefinition { MaxWidth = 648 });
+            frame.Children.Add(content);
+            pages[page.Id] = (item, frame);
         }
         Navigation.SelectedItem = lastPage is { } id && pages.TryGetValue(id, out var pageToShow)
             ? pageToShow.Item : Navigation.MenuItems.FirstOrDefault();
@@ -167,17 +176,27 @@ public sealed partial class SettingsWindow : Window
 
     private void PageSelected(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
-        if (args.SelectedItem is NavigationViewItem { Tag: SettingsPageId id })
+        // SelectPage already displayed the page for its own selection, which may be reported later.
+        if (args.SelectedItem is NavigationViewItem { Tag: SettingsPageId id } item &&
+            ReferenceEquals(item, sender.SelectedItem) && item != displayedPageItem)
+        {
+            DismissSearch();
             DisplayPage(id);
+        }
     }
 
     private void ShowPage(SettingsPageId id)
     {
-        if (!pages.TryGetValue(id, out var page))
+        DismissSearch();
+        SelectPage(id);
+    }
+
+    private void SelectPage(SettingsPageId id)
+    {
+        if (!pages.ContainsKey(id))
             return;
-        var parent = SettingsDeclaration.Pages.First(p => p.Id == id).Parent;
-        Navigation.SelectedItem = parent is null ? page.Item : pages[parent.Value].Item;
         DisplayPage(id);
+        Navigation.SelectedItem = displayedPageItem;
     }
 
     private void DisplayPage(SettingsPageId id)
@@ -185,20 +204,20 @@ public sealed partial class SettingsWindow : Window
         detailPath.Clear();
         activePage = id;
         var parent = SettingsDeclaration.Pages.First(p => p.Id == id).Parent;
+        displayedPageItem = pages[parent ?? id].Item;
         Navigation.IsBackEnabled = parent is not null;
         Navigation.IsBackButtonVisible = parent is null ? NavigationViewBackButtonVisible.Collapsed : NavigationViewBackButtonVisible.Visible;
         lastPage = parent ?? id;
         PageTitle.Text = titles[id];
-        // A capped star column fills up to 600 plus insets and keeps to the left, as Windows Settings does.
-        var content = pages[id].Content;
-        if (content.Parent is not Grid frame)
-        {
-            frame = new Grid();
-            frame.ColumnDefinitions.Add(new ColumnDefinition { MaxWidth = 648 });
-            frame.Children.Add(content);
-        }
-        Layout.Content = frame;
+        Layout.Content = pages[id].Content;
         Layout.ChangeView(null, 0, null, disableAnimation: true);
+    }
+
+    private void DismissSearch()
+    {
+        ++searchRevision;
+        SearchBox.ItemsSource = null;
+        SearchBox.IsSuggestionListOpen = false;
     }
 
     /// <summary>The engine ranks the rows a search finds, the same way on every system.</summary>
@@ -244,7 +263,7 @@ public sealed partial class SettingsWindow : Window
         // Only the latest search moves the page and the keyboard.
         if (hit is null || Rows.IsClosed || revision != searchRevision)
             return;
-        ShowPage(hit.Page);
+        SelectPage(hit.Page);
         if (hit.Card.IsLoaded)
             DispatcherQueue.TryEnqueue(() => Reveal(hit, revision));
         else

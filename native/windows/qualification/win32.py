@@ -83,6 +83,8 @@ class Windows:
                 (user32.SetForegroundWindow, [HWND], wintypes.BOOL),
                 (user32.SetWindowPos, [HWND, HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, UINT], wintypes.BOOL),
                 (user32.GetWindowRect, [HWND, ctypes.POINTER(wintypes.RECT)], wintypes.BOOL),
+                (user32.GetDpiForWindow, [HWND], UINT),
+                (user32.SetThreadDpiAwarenessContext, [wintypes.HANDLE], wintypes.HANDLE),
                 (user32.GetCursorPos, [ctypes.POINTER(wintypes.POINT)], wintypes.BOOL),
                 (user32.SetCursorPos, [ctypes.c_int, ctypes.c_int], wintypes.BOOL),
                 (user32.WindowFromPoint, [wintypes.POINT], HWND),
@@ -123,6 +125,21 @@ class Windows:
 
     def foreground(self):
         return self.user32.GetForegroundWindow()
+
+    def resize(self, window, width):
+        previous = self.user32.SetThreadDpiAwarenessContext(wintypes.HANDLE(-4))  # PER_MONITOR_AWARE_V2
+        if not previous:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            rect = wintypes.RECT()
+            dpi = self.user32.GetDpiForWindow(window)
+            if not dpi or not self.user32.GetWindowRect(window, ctypes.byref(rect)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            flags = 0x0016  # SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOZORDER
+            if not self.user32.SetWindowPos(window, None, 0, 0, round(width * dpi / 96), rect.bottom - rect.top, flags):
+                raise ctypes.WinError(ctypes.get_last_error())
+        finally:
+            self.user32.SetThreadDpiAwarenessContext(previous)
 
     def bring_forward(self, window):
         if self.user32.SetForegroundWindow(window) or self.foreground() == window:

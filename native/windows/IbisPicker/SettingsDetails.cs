@@ -21,6 +21,7 @@ public sealed partial class SettingsWindow
 
     private void ShowDetail(SettingsDetailTarget target)
     {
+        DismissSearch();
         detailPath.Push(target);
         DisplayDetail();
     }
@@ -36,7 +37,7 @@ public sealed partial class SettingsWindow
         }
         else if (SettingsDeclaration.Pages.First(page => page.Id == activePage).Parent is { } parent)
         {
-            ShowPage(parent);
+            SelectPage(parent);
         }
     }
 
