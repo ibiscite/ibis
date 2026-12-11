@@ -3,6 +3,25 @@
 One living list, worked layer by layer from the base up. Tick items as they
 land; add new ones to the layer they belong to. Ideas wait at the bottom.
 
+## Scoreboard
+
+Rough progress toward "every existing feature works on all three systems",
+updated when a milestone lands. A Nightly ships everywhere once each row
+reaches about 90%.
+
+| Area | Done | Next milestone |
+| --- | --- | --- |
+| Engine (shared core) | 85% | One way in for every app; push changes instead of polling |
+| CLI and MCP | 80% | MCP setup checked in real AI apps |
+| Zotero and Better BibTeX | 75% | Edge cases on a real-shaped test profile |
+| Mac app | 80% | Uses the shared relay; old-engine handover fixed |
+| Windows app | 50% | Picker and Settings match the Mac; Ibis window complete |
+| Linux app (GNOME) | 55% | GTK 4.22 and libadwaita 1.9; Wayland only |
+| Word add-in | 55% | Behaves like the picker on Windows and Mac |
+| **Overall** | **65%** | |
+
+_Updated 2026-12-11._
+
 ## 1. Base
 
 - [ ] One way for every app to reach the engine: the shared background engine, reached the same way by the Mac, Windows and Linux apps and the CLI. Drop the private fallback engine and per-app socket code.
