@@ -961,7 +961,20 @@ final class PickerTests: XCTestCase {
             store.formatMenuOpen && search.hasFocus && search.stringValue.isEmpty
         }
         store.searchInput("chicago")
-        try await eventually { store.formatMode?.menu?.groups.isEmpty == false && search.stringValue == "chicago" }
+        let mode = try XCTUnwrap(store.formatMode)
+        try await eventually { mode.preview?.citation != nil && search.stringValue == "chicago" }
+        let formats = try XCTUnwrap(mode.menu).groups.flatMap(\.formats)
+        let first = try XCTUnwrap(formats.first)
+        let second = try XCTUnwrap(formats.dropFirst().first)
+        let firstCitation = try XCTUnwrap(mode.preview?.citation?.text)
+        XCTAssertEqual(mode.selection, first.id)
+
+        try send("\u{f701}", key: UInt16(kVK_DownArrow), to: panel)
+        try await eventually { mode.selection == second.id && mode.preview?.sample != nil }
+        XCTAssertNotEqual(mode.preview?.citation?.text, firstCitation)
+        XCTAssertTrue(search.hasFocus)
+        try send("\u{f700}", key: UInt16(kVK_UpArrow), to: panel)
+        try await eventually { mode.selection == first.id && mode.preview?.citation?.text == firstCitation }
         XCTAssertEqual(store.query, "north")
         try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
         try await panel.waitForFocus("Escape closes the format chooser and restores search") {
