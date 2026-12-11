@@ -141,6 +141,10 @@ def capture(executable, scenario, theme, output, module, driver, document):
                     wait(process, lambda: read(window, settingsPage="General").get("settings"), "General settings")
 
             picture = output / theme / f"{identifier}.png"
+            # A window can lose the foreground while its page loads; bring it back to capture it.
+            if driver.foreground() != window:
+                driver.bring_forward(window)
+                wait(process, lambda: driver.foreground() == window, f"{identifier} back in the foreground")
             capture_window(window, process.pid, picture)
             print(f"{theme}/{identifier}.png", flush=True)
 
