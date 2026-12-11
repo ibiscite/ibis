@@ -204,6 +204,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                     // Drawn by their own controls: the Word pane, the editor switch and the email field.
                     SettingsAction.SetUpWord or SettingsAction.RemoveWord or SettingsAction.SetEditorEndpoint
                         or SettingsAction.SetUnpaywallEmail => null,
+                    // Only the Mac app is kept out of Word's folder.
+                    SettingsAction.RevealWordAddIn => null,
                     // The engine declares no such action row for Windows.
                     SettingsAction.ShowShortcutCard or SettingsAction.ChooseLibrary
                         or SettingsAction.ChooseZoteroProfile or SettingsAction.ChooseDefaultFormat

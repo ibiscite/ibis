@@ -740,6 +740,7 @@ struct SettingsRowView: View {
         case .setEditorEndpoint: model.setEditorEndpoint(model.saved?.editorEndpoint.on != true)
         case .setUpWord: word.setUp()
         case .removeWord: word.remove()
+        case .revealWordAddIn: word.revealBlockedAddIn()
         case .reloadLibrary: fixLibrary(.reloadLibrary)
         case .openPage: if let target = row.target { model.choose(target) }
         case .openIntegrations: model.choose(row.target ?? .ai)

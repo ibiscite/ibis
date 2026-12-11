@@ -39,12 +39,20 @@ final class WordPane: ObservableObject {
             guard let self, !self.busy else { return }
             // An older add-in: macOS keeps the command out of Word's container, so the app
             // places the fresh manifest itself, then reads the state again.
-            if !self.placedAddIn, Self.placeNewerAddIn(from: result.output) {
+            if !self.placedAddIn {
                 self.placedAddIn = true
-                self.refresh()
-                return
+                switch Self.placeNewerAddIn(from: result.output) {
+                case .placed:
+                    self.refresh()
+                    return
+                case let .blocked(files):
+                    self.blockedAddIn = files
+                case .current:
+                    self.blockedAddIn = []
+                }
             }
             var state = Self.state(from: result.output)
+            if !self.blockedAddIn.isEmpty, state == "ready" || state == "outdated" { state = "refresh-blocked" }
             // A server of the app's own that is still starting is not stopped.
             if state == "stopped" {
                 if self.server?.isRunning == true { state = "ready" } else { self.startServer() }
@@ -117,26 +125,69 @@ final class WordPane: ObservableObject {
         return outcome?["outcome"] as? String == "written" ? .written : .unconfirmed
     }
 
-    /// Set once a refresh placed the add-in, so a copy macOS refuses is not retried in a loop.
+    /// Set once a refresh tried to place the add-in, so a copy macOS refuses is not retried in a loop.
     private var placedAddIn = false
+    /// The new manifest, then each older copy macOS kept the app from replacing.
+    private(set) var blockedAddIn: [URL] = []
 
-    /// Copies the manifest `ibis word status` names over each add-in file it lists that differs.
-    /// The app compares them itself: macOS can keep the command from reading Word's container.
-    private static func placeNewerAddIn(from output: Data) -> Bool {
+    private enum Placement { case current, placed, blocked([URL]) }
+    private static let log = Logger(subsystem: "org.ibiscite.ibis", category: "word")
+
+    /// Copies the manifest `ibis word status` names over each copy of the add-in that Word,
+    /// PowerPoint or Excel keeps, where one is there and differs. The app compares them itself:
+    /// macOS can keep the command from reading those apps' containers.
+    private static func placeNewerAddIn(from output: Data) -> Placement {
         guard let status = try? JSONSerialization.jsonObject(with: output) as? [String: Any],
               let manifest = status["manifest"] as? String,
-              let targets = status["add_in_files"] as? [String], !targets.isEmpty,
-              let xml = FileManager.default.contents(atPath: manifest) else { return false }
+              let targets = status["add_in_files"] as? [String] else {
+            log.notice("Word add-in: status named no copies to check")
+            return .current
+        }
+        guard let xml = FileManager.default.contents(atPath: manifest) else {
+            log.error("Word add-in: could not read the new manifest")
+            return .current
+        }
         var placed = false
-        for target in targets where FileManager.default.contents(atPath: target) != xml {
+        var blocked: [URL] = []
+        for target in targets {
+            let url = URL(fileURLWithPath: target)
+            guard FileManager.default.fileExists(atPath: target) else {
+                log.info("Word add-in: no copy at \(target, privacy: .public)")
+                continue
+            }
+            // An unreadable copy counts as older: it is replaced rather than trusted.
+            let existing = FileManager.default.contents(atPath: target)
+            if existing == xml {
+                log.info("Word add-in: current at \(target, privacy: .public)")
+                continue
+            }
+            log.notice("Word add-in: \(existing == nil ? "unreadable" : "older", privacy: .public) at \(target, privacy: .public)")
             do {
-                try xml.write(to: URL(fileURLWithPath: target), options: .atomic)
+                try xml.write(to: url, options: .atomic)
                 placed = true
+                log.notice("Word add-in: replaced \(target, privacy: .public)")
             } catch {
-                Logger(subsystem: "org.ibiscite.ibis", category: "word").error("Could not update the Word add-in: \(error.localizedDescription, privacy: .public)")
+                // A temporary file beside it can be refused where the file itself is not.
+                do {
+                    let handle = try FileHandle(forWritingTo: url)
+                    try handle.truncate(atOffset: 0)
+                    try handle.write(contentsOf: xml)
+                    try handle.close()
+                    placed = true
+                    log.notice("Word add-in: overwrote \(target, privacy: .public)")
+                } catch let second {
+                    blocked.append(url)
+                    log.error("Word add-in: could not replace \(target, privacy: .public): \(error.localizedDescription, privacy: .public); \(second.localizedDescription, privacy: .public)")
+                }
             }
         }
-        return placed
+        if !blocked.isEmpty { return .blocked([URL(fileURLWithPath: manifest)] + blocked) }
+        return placed ? .placed : .current
+    }
+
+    /// Shows the new add-in file and each older copy in Finder, for the person to copy over.
+    func revealBlockedAddIn() {
+        NSWorkspace.shared.activateFileViewerSelecting(blockedAddIn)
     }
 
     private static func state(from output: Data) -> String {

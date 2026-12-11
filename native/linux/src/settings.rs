@@ -417,6 +417,7 @@ impl Settings {
                                 | Action::OpenPicker
                                 | Action::SetUpWord
                                 | Action::RemoveWord
+                                | Action::RevealWordAddIn
                                 | Action::TryPractice => continue,
                             };
                             let shown = action_row(row, &declaration.words);

@@ -18,7 +18,7 @@ internal sealed record OnboardingAction(SettingsAction Action, string Button, Se
 internal sealed record OnboardingFeature(OnboardingFeatureId Id, string Line, string Title);
 internal enum OnboardingFeatureId { Shortcut, Library, Offline, AiApps, Peek, Share, Check, Bibliography }
 internal sealed record OnboardingWriting(string? Example, WritingPlace Id, string? Line, bool Office, string Title);
-internal enum SettingsAction { ShowShortcutCard, ChooseLibrary, ReloadLibrary, ChooseZoteroProfile, ChooseDefaultFormat, ChooseDefaultKeyFormat, EditAppFormats, ChooseCitationLocale, OpenIntegrations, OpenPage, ShowScreenAccess, OpenLanguageSettings, PauseAi, ClearHistory, ClearSearchHistory, InstallCli, ManagePinnedStyles, ManageCustomStyles, ManageProjects, OpenOnline, OpenCiting, OpenShortcuts, ResetPickerKeys, ImportSettings, ExportSettings, CopyDiagnostics, CopyVersion, ViewLicence, OpenSourceLicences, OpenAboutLinks, SetUpLogin, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate, OpenSettingsFile, ResetSettings, RepairIbis, RemoveIbis, OpenPicker, SetUpWord, RemoveWord, TryPractice, SetEditorEndpoint, SetUnpaywallEmail }
+internal enum SettingsAction { ShowShortcutCard, ChooseLibrary, ReloadLibrary, ChooseZoteroProfile, ChooseDefaultFormat, ChooseDefaultKeyFormat, EditAppFormats, ChooseCitationLocale, OpenIntegrations, OpenPage, ShowScreenAccess, OpenLanguageSettings, PauseAi, ClearHistory, ClearSearchHistory, InstallCli, ManagePinnedStyles, ManageCustomStyles, ManageProjects, OpenOnline, OpenCiting, OpenShortcuts, ResetPickerKeys, ImportSettings, ExportSettings, CopyDiagnostics, CopyVersion, ViewLicence, OpenSourceLicences, OpenAboutLinks, SetUpLogin, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate, OpenSettingsFile, ResetSettings, RepairIbis, RemoveIbis, OpenPicker, SetUpWord, RemoveWord, RevealWordAddIn, TryPractice, SetEditorEndpoint, SetUnpaywallEmail }
 internal abstract record SettingsBinding {
     internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey);
     internal sealed record Preference(SettingsPreference Key) : SettingsBinding {
@@ -1876,6 +1876,11 @@ internal static partial class SettingsDeclaration {
                                         new SettingsStatusAction(SettingsAction.SetUpWord, "settings-word-update"),
                                         "outdated",
                                         "settings-word-outdated"
+                                    ),
+                                    new SettingsStatusState(
+                                        new SettingsStatusAction(SettingsAction.RevealWordAddIn, "settings-word-show-files"),
+                                        "refresh-blocked",
+                                        "settings-word-refresh-blocked"
                                     )
                                 ]
                             ),
@@ -2595,6 +2600,11 @@ internal static partial class SettingsDeclaration {
                                 new SettingsStatusAction(SettingsAction.SetUpWord, "settings-word-update"),
                                 "outdated",
                                 "settings-word-outdated"
+                            ),
+                            new SettingsStatusState(
+                                new SettingsStatusAction(SettingsAction.RevealWordAddIn, "settings-word-show-files"),
+                                "refresh-blocked",
+                                "settings-word-refresh-blocked"
                             )
                         ]
                     ),
@@ -3273,11 +3283,13 @@ internal static partial class SettingsDeclaration {
             ["settings-word-outdated"] = "في Word لوحة Ibis أقدم",
             ["settings-word-port-busy"] = "برنامج آخر يستخدم المنفذ 37477 الذي تحتاجه لوحة Ibis · أنهِه، ثم حاول مجددًا",
             ["settings-word-ready"] = "جاهزة · في Word، انقر Ibis في علامة التبويب «الصفحة الرئيسية»",
+            ["settings-word-refresh-blocked"] = "Word needs the add-in refreshed · macOS kept Ibis from replacing Word’s older copy. Copy the new file over the old one, then restart Word.",
             ["settings-word-remove"] = "أزل",
             ["settings-word-removing"] = "تجري الإزالة · أكّد نافذة الأمان، وقد تكون خلف هذه النافذة",
             ["settings-word-renew"] = "جدّد…",
             ["settings-word-restart"] = "أعد التشغيل",
             ["settings-word-set-up"] = "أعِدّ Word…",
+            ["settings-word-show-files"] = "Show Files",
             ["settings-word-stopped"] = "متوقفة · لا تستطيع لوحة Ibis في Word الوصول إلى Ibis",
             ["settings-word-title"] = "Microsoft Word",
             ["settings-word-try-again"] = "حاول مجددًا",
@@ -3974,11 +3986,13 @@ internal static partial class SettingsDeclaration {
             ["settings-word-outdated"] = "Word has an older Ibis pane",
             ["settings-word-port-busy"] = "Another program is using port 37477, which the Ibis pane needs · Quit it, then try again",
             ["settings-word-ready"] = "Ready · In Word, click Ibis on the Home tab. If it isn’t there, open it once from Add-ins › Developer Add-ins.",
+            ["settings-word-refresh-blocked"] = "Word needs the add-in refreshed · macOS kept Ibis from replacing Word’s older copy. Copy the new file over the old one, then restart Word.",
             ["settings-word-remove"] = "Remove",
             ["settings-word-removing"] = "Removing · Confirm the security prompt, which may be behind this window",
             ["settings-word-renew"] = "Renew…",
             ["settings-word-restart"] = "Restart",
             ["settings-word-set-up"] = "Set Up Word…",
+            ["settings-word-show-files"] = "Show Files",
             ["settings-word-stopped"] = "Stopped · The Ibis pane in Word can’t reach Ibis",
             ["settings-word-title"] = "Microsoft Word",
             ["settings-word-try-again"] = "Try Again",
@@ -4675,11 +4689,13 @@ internal static partial class SettingsDeclaration {
             ["settings-word-outdated"] = "Word tiene una versión anterior del panel de Ibis",
             ["settings-word-port-busy"] = "Otro programa está usando el puerto 37477, que necesita el panel de Ibis. Ciérralo e inténtalo de nuevo.",
             ["settings-word-ready"] = "Listo · En Word, haz clic en Ibis en la pestaña Inicio",
+            ["settings-word-refresh-blocked"] = "Word needs the add-in refreshed · macOS kept Ibis from replacing Word’s older copy. Copy the new file over the old one, then restart Word.",
             ["settings-word-remove"] = "Quitar",
             ["settings-word-removing"] = "Eliminando · Confirma el aviso de seguridad, que podría estar detrás de esta ventana",
             ["settings-word-renew"] = "Renovar…",
             ["settings-word-restart"] = "Reanudar",
             ["settings-word-set-up"] = "Configurar Word…",
+            ["settings-word-show-files"] = "Show Files",
             ["settings-word-stopped"] = "Detenido · El panel de Ibis en Word no puede conectarse a Ibis",
             ["settings-word-title"] = "Microsoft Word",
             ["settings-word-try-again"] = "Volver a intentar",
@@ -5376,11 +5392,13 @@ internal static partial class SettingsDeclaration {
             ["settings-word-outdated"] = "Wordに古いIbis作業ウインドウがあります",
             ["settings-word-port-busy"] = "Ibis作業ウインドウに必要なポート 37477を別のプログラムが使っています。終了してから、もう一度お試しください。",
             ["settings-word-ready"] = "準備完了 · Wordの「ホーム」タブでIbisをクリック",
+            ["settings-word-refresh-blocked"] = "Word needs the add-in refreshed · macOS kept Ibis from replacing Word’s older copy. Copy the new file over the old one, then restart Word.",
             ["settings-word-remove"] = "削除",
             ["settings-word-removing"] = "削除中 · セキュリティの確認画面で許可してください。このウインドウの背後に表示されている場合があります。",
             ["settings-word-renew"] = "更新…",
             ["settings-word-restart"] = "再起動",
             ["settings-word-set-up"] = "Wordアドインを設定…",
+            ["settings-word-show-files"] = "Show Files",
             ["settings-word-stopped"] = "停止中 · WordのIbis作業ウインドウからIbisに接続できません",
             ["settings-word-title"] = "Microsoft Word",
             ["settings-word-try-again"] = "再試行",
@@ -6077,11 +6095,13 @@ internal static partial class SettingsDeclaration {
             ["settings-word-outdated"] = "Word 中的 Ibis 窗格版本较旧",
             ["settings-word-port-busy"] = "端口 37477 已被占用，Ibis 窗格需要它 · 请退出占用该端口的程序后重试",
             ["settings-word-ready"] = "就绪 · 在 Word 中，点按“开始”选项卡上的 Ibis",
+            ["settings-word-refresh-blocked"] = "Word needs the add-in refreshed · macOS kept Ibis from replacing Word’s older copy. Copy the new file over the old one, then restart Word.",
             ["settings-word-remove"] = "移除",
             ["settings-word-removing"] = "正在移除 · 请确认安全提示，它可能在此窗口后面",
             ["settings-word-renew"] = "续期…",
             ["settings-word-restart"] = "重新启动",
             ["settings-word-set-up"] = "设置 Word…",
+            ["settings-word-show-files"] = "Show Files",
             ["settings-word-stopped"] = "已停止 · Word 中的 Ibis 窗格无法连接到 Ibis",
             ["settings-word-title"] = "Microsoft Word",
             ["settings-word-try-again"] = "重试",

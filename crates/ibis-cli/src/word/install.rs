@@ -53,9 +53,10 @@ pub(super) fn setup(directory: &Path) -> Result<Status, Failure> {
     Ok(status(directory))
 }
 
-/// The fresh manifest and Word's copies of the add-in, when there are any.
-/// macOS can keep this command from reading Word's container, so the Mac app
-/// compares them and replaces an older copy itself (it holds the access).
+/// The fresh manifest and where Word, PowerPoint and Excel keep a copy of the
+/// add-in. macOS can keep this command from even seeing into their containers,
+/// so the Mac app checks each place itself and replaces an older copy (it holds
+/// the access); a place with no copy stays empty.
 #[cfg(target_os = "macos")]
 pub(super) fn add_in_copies(directory: &Path) -> Option<(PathBuf, Vec<PathBuf>)> {
     let manifest = certificate::write_manifest(directory).ok()?;
@@ -63,9 +64,8 @@ pub(super) fn add_in_copies(directory: &Path) -> Option<(PathBuf, Vec<PathBuf>)>
         .chain(ALSO)
         .filter_map(container_documents)
         .map(|documents| documents.join("wef").join("ibis-word.xml"))
-        .filter(|target| target.is_file())
         .collect::<Vec<_>>();
-    (!targets.is_empty()).then_some((manifest, targets))
+    Some((manifest, targets))
 }
 
 /// Brings an older installed add-in up to the one this Ibis serves, quietly:

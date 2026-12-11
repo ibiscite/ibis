@@ -209,6 +209,7 @@ enum SettingsAction: String, Hashable, Sendable {
     case openPicker = "open-picker"
     case setUpWord = "set-up-word"
     case removeWord = "remove-word"
+    case revealWordAddIn = "reveal-word-add-in"
     case tryPractice = "try-practice"
     case setEditorEndpoint = "set-editor-endpoint"
     case setUnpaywallEmail = "set-unpaywall-email"
@@ -2317,6 +2318,11 @@ enum SettingsDeclaration {
                                         action: SettingsStatusAction(id: .setUpWord, label: "settings-word-update"),
                                         id: "outdated",
                                         text: "settings-word-outdated"
+                                    ),
+                                    SettingsStatusState(
+                                        action: SettingsStatusAction(id: .revealWordAddIn, label: "settings-word-show-files"),
+                                        id: "refresh-blocked",
+                                        text: "settings-word-refresh-blocked"
                                     )
                                 ]
                             ),
@@ -2906,6 +2912,11 @@ enum SettingsDeclaration {
                                 action: SettingsStatusAction(id: .setUpWord, label: "settings-word-update"),
                                 id: "outdated",
                                 text: "settings-word-outdated"
+                            ),
+                            SettingsStatusState(
+                                action: SettingsStatusAction(id: .revealWordAddIn, label: "settings-word-show-files"),
+                                id: "refresh-blocked",
+                                text: "settings-word-refresh-blocked"
                             )
                         ]
                     ),
@@ -3637,11 +3648,13 @@ enum SettingsDeclaration {
         "settings-word-outdated": .settingsWordOutdated,
         "settings-word-port-busy": .settingsWordPortBusy,
         "settings-word-ready": .settingsWordReady,
+        "settings-word-refresh-blocked": .settingsWordRefreshBlocked,
         "settings-word-remove": .settingsWordRemove,
         "settings-word-removing": .settingsWordRemoving,
         "settings-word-renew": .settingsWordRenew,
         "settings-word-restart": .settingsWordRestart,
         "settings-word-set-up": .settingsWordSetUp,
+        "settings-word-show-files": .settingsWordShowFiles,
         "settings-word-stopped": .settingsWordStopped,
         "settings-word-title": .settingsWordTitle,
         "settings-word-try-again": .settingsWordTryAgain,

@@ -906,11 +906,13 @@ enum PickerWord {
     case settingsWordOutdated
     case settingsWordPortBusy
     case settingsWordReady
+    case settingsWordRefreshBlocked
     case settingsWordRemove
     case settingsWordRemoving
     case settingsWordRenew
     case settingsWordRestart
     case settingsWordSetUp
+    case settingsWordShowFiles
     case settingsWordStopped
     case settingsWordTitle
     case settingsWordTryAgain
@@ -1896,11 +1898,13 @@ enum PickerWords {
             .settingsWordOutdated: "في Word لوحة Ibis أقدم",
             .settingsWordPortBusy: "برنامج آخر يستخدم المنفذ 37477 الذي تحتاجه لوحة Ibis · أنهِه، ثم حاول مجددًا",
             .settingsWordReady: "جاهزة · في Word، انقر Ibis في علامة التبويب «الصفحة الرئيسية»",
+            .settingsWordRefreshBlocked: "Word needs the add-in refreshed · macOS kept Ibis from replacing Word’s older copy. Copy the new file over the old one, then restart Word.",
             .settingsWordRemove: "أزل",
             .settingsWordRemoving: "تجري الإزالة · أكّد نافذة الأمان، وقد تكون خلف هذه النافذة",
             .settingsWordRenew: "جدّد…",
             .settingsWordRestart: "أعد التشغيل",
             .settingsWordSetUp: "أعِدّ Word…",
+            .settingsWordShowFiles: "Show Files",
             .settingsWordStopped: "متوقفة · لا تستطيع لوحة Ibis في Word الوصول إلى Ibis",
             .settingsWordTitle: "Microsoft Word",
             .settingsWordTryAgain: "حاول مجددًا",
@@ -2822,11 +2826,13 @@ enum PickerWords {
             .settingsWordOutdated: "Word has an older Ibis pane",
             .settingsWordPortBusy: "Another program is using port 37477, which the Ibis pane needs · Quit it, then try again",
             .settingsWordReady: "Ready · In Word, click Ibis on the Home tab. If it isn’t there, open it once from Add-ins › Developer Add-ins.",
+            .settingsWordRefreshBlocked: "Word needs the add-in refreshed · macOS kept Ibis from replacing Word’s older copy. Copy the new file over the old one, then restart Word.",
             .settingsWordRemove: "Remove",
             .settingsWordRemoving: "Removing · Confirm the security prompt, which may be behind this window",
             .settingsWordRenew: "Renew…",
             .settingsWordRestart: "Restart",
             .settingsWordSetUp: "Set Up Word…",
+            .settingsWordShowFiles: "Show Files",
             .settingsWordStopped: "Stopped · The Ibis pane in Word can’t reach Ibis",
             .settingsWordTitle: "Microsoft Word",
             .settingsWordTryAgain: "Try Again",
@@ -3748,11 +3754,13 @@ enum PickerWords {
             .settingsWordOutdated: "Word tiene una versión anterior del panel de Ibis",
             .settingsWordPortBusy: "Otro programa está usando el puerto 37477, que necesita el panel de Ibis. Ciérralo e inténtalo de nuevo.",
             .settingsWordReady: "Listo · En Word, haz clic en Ibis en la pestaña Inicio",
+            .settingsWordRefreshBlocked: "Word needs the add-in refreshed · macOS kept Ibis from replacing Word’s older copy. Copy the new file over the old one, then restart Word.",
             .settingsWordRemove: "Quitar",
             .settingsWordRemoving: "Eliminando · Confirma el aviso de seguridad, que podría estar detrás de esta ventana",
             .settingsWordRenew: "Renovar…",
             .settingsWordRestart: "Reanudar",
             .settingsWordSetUp: "Configurar Word…",
+            .settingsWordShowFiles: "Show Files",
             .settingsWordStopped: "Detenido · El panel de Ibis en Word no puede conectarse a Ibis",
             .settingsWordTitle: "Microsoft Word",
             .settingsWordTryAgain: "Volver a intentar",
@@ -4674,11 +4682,13 @@ enum PickerWords {
             .settingsWordOutdated: "Wordに古いIbis作業ウインドウがあります",
             .settingsWordPortBusy: "Ibis作業ウインドウに必要なポート 37477を別のプログラムが使っています。終了してから、もう一度お試しください。",
             .settingsWordReady: "準備完了 · Wordの「ホーム」タブでIbisをクリック",
+            .settingsWordRefreshBlocked: "Word needs the add-in refreshed · macOS kept Ibis from replacing Word’s older copy. Copy the new file over the old one, then restart Word.",
             .settingsWordRemove: "削除",
             .settingsWordRemoving: "削除中 · セキュリティの確認画面で許可してください。このウインドウの背後に表示されている場合があります。",
             .settingsWordRenew: "更新…",
             .settingsWordRestart: "再起動",
             .settingsWordSetUp: "Wordアドインを設定…",
+            .settingsWordShowFiles: "Show Files",
             .settingsWordStopped: "停止中 · WordのIbis作業ウインドウからIbisに接続できません",
             .settingsWordTitle: "Microsoft Word",
             .settingsWordTryAgain: "再試行",
@@ -5600,11 +5610,13 @@ enum PickerWords {
             .settingsWordOutdated: "Word 中的 Ibis 窗格版本较旧",
             .settingsWordPortBusy: "端口 37477 已被占用，Ibis 窗格需要它 · 请退出占用该端口的程序后重试",
             .settingsWordReady: "就绪 · 在 Word 中，点按“开始”选项卡上的 Ibis",
+            .settingsWordRefreshBlocked: "Word needs the add-in refreshed · macOS kept Ibis from replacing Word’s older copy. Copy the new file over the old one, then restart Word.",
             .settingsWordRemove: "移除",
             .settingsWordRemoving: "正在移除 · 请确认安全提示，它可能在此窗口后面",
             .settingsWordRenew: "续期…",
             .settingsWordRestart: "重新启动",
             .settingsWordSetUp: "设置 Word…",
+            .settingsWordShowFiles: "Show Files",
             .settingsWordStopped: "已停止 · Word 中的 Ibis 窗格无法连接到 Ibis",
             .settingsWordTitle: "Microsoft Word",
             .settingsWordTryAgain: "重试",

@@ -270,6 +270,9 @@ pub enum Action {
     SetUpWord,
     // Runs `ibis word remove --json`.
     RemoveWord,
+    // Mac: shows the new add-in file and Word's older copy that macOS kept
+    // Ibis from replacing.
+    RevealWordAddIn,
     TryPractice,
     SetEditorEndpoint,
     // Saves the text the person typed as the Unpaywall email.
@@ -366,6 +369,16 @@ const WORD_PANE: &[StatusState] = &[
         action: Some(StatusAction {
             id: Action::SetUpWord,
             label: "settings-word-update",
+        }),
+    },
+    // The Mac app found an older copy in Word's folder and macOS kept it from
+    // replacing it: the person copies the new file over the old one.
+    StatusState {
+        id: "refresh-blocked",
+        text: "settings-word-refresh-blocked",
+        action: Some(StatusAction {
+            id: Action::RevealWordAddIn,
+            label: "settings-word-show-files",
         }),
     },
 ];
