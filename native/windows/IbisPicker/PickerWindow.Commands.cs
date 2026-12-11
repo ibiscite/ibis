@@ -84,6 +84,7 @@ public sealed partial class PickerWindow
         AutomationProperties.SetName(Search, Search.PlaceholderText);
         ShowBands();
         Hint(ActionsButton, Action(PickerActionId.Actions), "Ctrl+K");
+        ShowSearchTools();
         if (Action(PickerActionId.Actions) is { } actions)
             ActionsButton.Content = actions.Label.TrimEnd('…', '.');
         if (Action(PickerActionId.Deliver) is { } deliver)
@@ -98,6 +99,30 @@ public sealed partial class PickerWindow
             }
             ToolTipService.SetToolTip(CopyCitation, tip);
         }
+    }
+
+    /// <summary>Search from Screen and Choose Library, named and enabled by the engine, while the search is empty.</summary>
+    private void ShowSearchTools()
+    {
+        bool shown = Search.Text.Length == 0;
+        SearchTools.Opacity = shown ? 1 : 0;
+        SearchTools.IsHitTestVisible = shown;
+        foreach (var (button, id) in new[] { (ScreenSearchTool, PickerActionId.SearchFromScreen), (LibraryTool, PickerActionId.ChooseLibrary) })
+        {
+            var action = Action(id);
+            button.Visibility = action is null ? Visibility.Collapsed : Visibility.Visible;
+            button.Tag = id;
+            button.IsEnabled = CanRun(id);
+            button.IsTabStop = shown;
+            if (action is not null)
+                Hint(button, action, "");
+        }
+    }
+
+    private void SearchToolClicked(object sender, RoutedEventArgs args)
+    {
+        if (sender is Button { Tag: PickerActionId id } button && CanRun(id))
+            Run(id, button);
     }
 
     private static void Hint(Button button, PickerAction? action, string fallback)

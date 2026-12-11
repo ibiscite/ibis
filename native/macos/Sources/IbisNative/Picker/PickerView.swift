@@ -223,6 +223,9 @@ private struct SearchHeader: View {
             .anchor(.query)
             .pickerKeyHint(store.key(for: .clearSearch), shown: store.numbers && !store.query.isEmpty && !store.formatMenuOpen,
                            besideTextIn: font)
+            .overlay(alignment: .trailing) {
+                SearchTools(store: store, shown: store.query.isEmpty && !store.formatMenuOpen)
+            }
         }
         .padding(.horizontal, scale.inset)
         // The same room above and below, so the line sits centred between the panel's edge and the
@@ -233,6 +236,39 @@ private struct SearchHeader: View {
                 .gesture(WindowDragGesture().onEnded { _ in store.panel?.rememberPosition() })
                 .allowsWindowActivationEvents()
         }
+    }
+}
+
+/// Small tools at the end of the empty search: they fade once typing starts, and
+/// each keeps its shortcut and its place in Commands. The engine names them.
+private struct SearchTools: View {
+    @ObservedObject var store: PickerStore
+    let shown: Bool
+    private static let tools: [(PickerActionId, String)] = [
+        (.searchFromScreen, "text.viewfinder"),
+        (.chooseLibrary, "books.vertical"),
+    ]
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(Self.tools, id: \.0) { id, symbol in
+                if let action = store.action(id) {
+                    let key = store.key(for: id).map { " (\($0.glyph))" } ?? ""
+                    Button { store.run(id) } label: {
+                        Image(systemName: symbol).imageScale(.medium).frame(width: 24, height: 24)
+                    }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.secondary)
+                    .disabled(!store.canRun(id))
+                    .help(action.label + key)
+                    .accessibilityLabel(action.label)
+                }
+            }
+        }
+        .opacity(shown ? 1 : 0)
+        .allowsHitTesting(shown)
+        .accessibilityHidden(!shown)
+        .animation(.easeOut(duration: 0.15), value: shown)
     }
 }
 
