@@ -22,7 +22,7 @@ public sealed partial class PickerWindow
     // Results or a draft have shown since the fresh open.
     private bool expanded;
     private bool largerPicker;
-    private ScrollViewer? resultsScroller;
+    private ItemsPresenter? resultsPresenter;
     private double fittedHeight;
 
     /// <summary>The Mac's text factors: everything in the picker, and the picker itself, scales by it.</summary>
@@ -53,23 +53,28 @@ public sealed partial class PickerWindow
     /// <summary>The bands around the list plus the list's own rows, held between the empty height and the limit.</summary>
     private double Fitted(double limit, double least)
     {
-        if (Results.Visibility != Visibility.Visible || EmptyLibrary.Visibility == Visibility.Visible || Layout.ActualHeight <= 0)
+        if (Layout.ActualHeight <= 0)
             return limit;
-        resultsScroller ??= Scroller(Results);
-        if (resultsScroller is null)
+        // The list's row: its message when it has no rows, else the rows as measured unclipped.
+        double row = Layout.RowDefinitions[2].ActualHeight;
+        double body;
+        if (EmptyLibrary.Visibility == Visibility.Visible)
+            body = EmptyLibrary.DesiredSize.Height + 32;
+        else if (Results.Visibility == Visibility.Visible && (resultsPresenter ??= Presenter(Results)) is { } presenter)
+            body = presenter.DesiredSize.Height;
+        else
             return limit;
-        double chrome = Layout.ActualHeight - Results.ActualHeight;
-        return Math.Clamp(chrome + resultsScroller.ExtentHeight, least, limit);
+        return Math.Clamp(Layout.ActualHeight - row + body, least, limit);
     }
 
-    private static ScrollViewer? Scroller(DependencyObject parent)
+    private static ItemsPresenter? Presenter(DependencyObject parent)
     {
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
         {
             var child = VisualTreeHelper.GetChild(parent, i);
-            if (child is ScrollViewer viewer)
-                return viewer;
-            if (Scroller(child) is { } found)
+            if (child is ItemsPresenter presenter)
+                return presenter;
+            if (Presenter(child) is { } found)
                 return found;
         }
         return null;
