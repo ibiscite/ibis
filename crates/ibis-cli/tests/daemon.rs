@@ -6,6 +6,7 @@ mod readiness;
 mod shell_replies;
 
 use ibis::daemon::{Connection, Endpoint};
+use ibis_core::contract::Language;
 use ibis_engine::protocol::{read_response_frame, write_frame};
 use ibis_engine::{Cancellation, Engine, Method};
 use readiness::{READINESS_TIMEOUT, wait_for};
@@ -483,6 +484,179 @@ fn the_socket_and_stdio_return_the_generated_methods() {
             "{method:?} via socket"
         );
     }
+}
+
+#[test]
+fn library_reading_reopens_its_own_selection_on_the_warm_engine() {
+    let home = Home::new();
+    let profile = home.library();
+    let folder = home.0.path().join("reader");
+    std::fs::create_dir(&folder).unwrap();
+    let file = folder.join("atlas.bib");
+    std::fs::write(
+        &file,
+        "@book{lantern,title={Invented Atlas},author={Lee, Ada},year={2026},file={atlas.pdf}}",
+    )
+    .unwrap();
+    let pdf = ibis_sources::pdf::read::invented_pdf(&["An invented brass lantern."], None);
+    std::fs::write(folder.join("atlas.pdf"), &pdf).unwrap();
+    std::fs::write(home.0.path().join("outside.pdf"), &pdf).unwrap();
+    std::fs::write(
+        folder.join("outside.bib"),
+        "@book{outside,title={Invented Outside},file={../outside.pdf}}",
+    )
+    .unwrap();
+    let settings = home.config().join(PICKER_PROFILE).join("settings.json");
+    std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let choose = |library: &Path, outside: bool| {
+        std::fs::write(
+            &settings,
+            json!({"schema_version":2,"library":{"bibtex":library},"attachment_text_outside_library":outside})
+                .to_string(),
+        )
+        .unwrap();
+    };
+    choose(&profile, false);
+
+    let _process = Process(home.command().arg("daemon").spawn().unwrap());
+    let endpoint = home.endpoint();
+    let program = Path::new(IBIS);
+    let pid = home.connect(program).status().pid;
+    let connect = |file: Option<&Path>, language| {
+        let connection = endpoint
+            .connect_reading(program, language, file.map(Path::to_path_buf))
+            .unwrap();
+        assert_eq!(connection.status().pid, pid);
+        connection
+    };
+    let mut chosen = connect(None, Language::English);
+    let mut reader = connect(Some(&file), Language::Spanish);
+    let search_view = |connection: &mut Connection| {
+        rpc(
+            connection,
+            Method::Search,
+            &json!({"query":"invented","display":"en-US"}),
+        )
+    };
+    let chosen_hit = search_view(&mut chosen);
+    assert_eq!(
+        chosen_hit["result"]["hits"][0]["display"]["title"], "Invented Lantern",
+        "{chosen_hit}"
+    );
+    let hit = search_view(&mut reader);
+    assert_eq!(hit["result"]["hits"][0]["display"]["title"], "Invented Atlas", "{hit}");
+    let cli = search(search_cli(&home, &file));
+    assert_eq!(cli["hits"][0]["item"], hit["result"]["hits"][0]["item"], "{cli}");
+    let item = json!({"item":{"by":"id","value":hit["result"]["hits"][0]["item"]["object"]["data"]["id"]}});
+    let outline = rpc(&mut reader, Method::Outline, &item);
+    let attachment = &outline["result"]["attachments"][0]["id"];
+    assert!(attachment.is_string(), "{outline}");
+    assert_eq!(
+        rpc(&mut chosen, Method::Outline, &item)["error"]["data"]["code"],
+        "not-found"
+    );
+
+    let found = rpc(
+        &mut reader,
+        Method::FindIn,
+        &json!({"attachment":attachment,"query":"brass lantern"}),
+    );
+    let passage = &found["result"]["passages"][0];
+    assert_eq!(passage["pdf_page"], 1, "{found}");
+    let read = json!({"attachment":attachment,"first_page":1,"last_page":1});
+    assert_eq!(
+        rpc(&mut reader, Method::Read, &read)["result"]["pages"][0]["text"],
+        "An invented brass lantern."
+    );
+    assert_eq!(
+        rpc(&mut chosen, Method::Read, &read)["error"]["data"]["code"],
+        "not-found"
+    );
+    let quote = json!({
+        "attachment":attachment, "quote":passage["quote"], "pdf_page":1, "page":"7",
+        "expected_cite":hit["result"]["hits"][0]["item"]["fingerprints"]["cite"]
+    });
+    let quoted = rpc(&mut reader, Method::Quote, &quote);
+    assert!(
+        quoted["result"]["notice"]
+            .as_str()
+            .is_some_and(|notice| notice.starts_with("El fragmento")),
+        "{quoted}"
+    );
+    for (method, params) in [
+        (Method::Libraries, json!({"action":"open-file","path":profile})),
+        (
+            Method::Call,
+            json!({"method":"libraries","params":{"action":"open-file","path":profile}}),
+        ),
+    ] {
+        assert_eq!(rpc(&mut reader, method, &params)["error"]["code"], -32601);
+    }
+
+    let loads = home.connect(program).status().library_loads;
+    assert_eq!(loads, 2);
+    drop(reader);
+    let mut reopened = connect(Some(&file), Language::English);
+    let quoted = rpc(&mut reopened, Method::Quote, &quote);
+    assert!(
+        quoted["result"]["notice"]
+            .as_str()
+            .is_some_and(|notice| notice.starts_with("Found on PDF page")),
+        "{quoted}"
+    );
+    assert_eq!(home.connect(program).status().library_loads, loads);
+
+    let missing = folder.join("missing.bib");
+    let mut failed = connect(Some(&missing), Language::English);
+    failed
+        .send(&json!({"jsonrpc":"2.0","id":1,"method":"search","params":{"query":"lantern"}}))
+        .unwrap();
+    let refusal = failed.receive().unwrap();
+    assert!(refusal["id"].is_null(), "{refusal}");
+    assert_eq!(refusal["error"]["data"]["reason"], "missing-file", "{refusal}");
+    assert!(!refusal.to_string().contains("missing.bib"), "{refusal}");
+    drop(failed);
+
+    choose(&file, false);
+    let mut chosen_again = connect(None, Language::English);
+    assert_eq!(search_view(&mut chosen_again)["result"]["hits"], hit["result"]["hits"]);
+    assert_eq!(search_view(&mut chosen)["result"]["hits"], chosen_hit["result"]["hits"]);
+    let mut outside = connect(Some(&folder.join("outside.bib")), Language::English);
+    let outside_item = json!({"item":{"by":"key","value":"outside"}});
+    let refused = rpc(&mut outside, Method::Outline, &outside_item);
+    assert_eq!(
+        refused["error"]["data"]["reason"], "attachment-outside-library",
+        "{refused}"
+    );
+    choose(&file, true);
+    let listed = rpc(&mut outside, Method::Outline, &outside_item);
+    assert_eq!(listed["result"]["attachments"][0]["text"], "available", "{listed}");
+    choose(&file, false);
+    let revoked = rpc(
+        &mut outside,
+        Method::Read,
+        &json!({"attachment":listed["result"]["attachments"][0]["id"]}),
+    );
+    assert_eq!(
+        revoked["error"]["data"]["reason"], "attachment-outside-library",
+        "{revoked}"
+    );
+
+    let mut private = Process(
+        home.command()
+            .args(["__library_stdio", "en-US"])
+            .arg(&file)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut input = private.0.stdin.take().unwrap();
+    request(&mut input, Method::Quote, &quote);
+    let mut output = BufReader::new(private.0.stdout.take().unwrap());
+    assert_eq!(reply(&mut output)["result"]["notice"], quoted["result"]["notice"]);
+    drop(input);
+    assert!(private.0.wait().unwrap().success());
 }
 
 #[cfg(windows)]

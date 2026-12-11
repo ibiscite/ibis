@@ -1,9 +1,10 @@
 //! An executable's stdout can fail while stdin remains open. The process can
 //! leave an OS stdin read behind after the framed server has shut down.
-use ibis_core::contract::ExitCode;
+use ibis_core::contract::{ExitCode, Language};
 use std::{
     ffi::OsString,
     io::{self, BufReader, Cursor, Read, Write},
+    path::PathBuf,
     sync::mpsc::{self, Receiver, SyncSender},
     thread,
 };
@@ -12,6 +13,21 @@ const CHUNK_BYTES: usize = 8 * 1024;
 type Chunk = io::Result<Vec<u8>>;
 
 pub fn run(arguments: Vec<OsString>, stdout: impl Write + Send, mode: ibis::OutputMode) -> u8 {
+    with_streams(stdout, |reader, writer| {
+        ibis::run(arguments, reader, writer, io::stderr(), mode)
+    })
+}
+
+pub fn run_library(language: Language, file: Option<PathBuf>, stdout: impl Write + Send) -> u8 {
+    with_streams(stdout, |reader, writer| {
+        match ibis::daemon::reading_stdio(language, file, reader, writer) {
+            Ok(()) => ExitCode::Ok.value(),
+            Err(_) => ExitCode::Internal.value(),
+        }
+    })
+}
+
+fn with_streams<W: Write + Send>(stdout: W, run: impl FnOnce(BufReader<Input>, Output<W>) -> u8) -> u8 {
     let (request_read, read_requests) = mpsc::sync_channel(1);
     // Stdin sends one chunk per request. A second slot lets the writer
     // report an output failure even with a chunk already waiting.
@@ -31,7 +47,7 @@ pub fn run(arguments: Vec<OsString>, stdout: impl Write + Send, mode: ibis::Outp
         finished: false,
     });
     let output = Output { stdout, sender };
-    ibis::run(arguments, reader, output, io::stderr(), mode)
+    run(reader, output)
 }
 
 fn copy_stdin(requests: Receiver<()>, sender: SyncSender<Chunk>) {

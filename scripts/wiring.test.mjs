@@ -5,7 +5,7 @@
 // delete it with its tests, or list it below with the reason it stays.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -89,7 +89,10 @@ export function testOnly(files) {
 
 test("engine code has a caller outside tests", () => {
   const files = ["crates", "native/linux"].flatMap((dir) =>
-    rustFiles(join(root, dir)).map((path) => ({ path: relative(root, path), text: readFileSync(path, "utf8") })),
+    rustFiles(join(root, dir)).map((path) => ({
+      path: relative(root, path).split(sep).join("/"),
+      text: readFileSync(path, "utf8"),
+    })),
   );
   const found = testOnly(files);
   assert.deepEqual(found.filter((line) => !allowed.has(line.split(" ")[1])), []);

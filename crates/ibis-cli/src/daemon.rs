@@ -1,5 +1,5 @@
 //! Same-user connections to the warm engine. The handshake precedes all RPC.
-use ibis_core::contract::Fingerprint;
+use ibis_core::contract::{Fingerprint, Language};
 use ibis_engine::{Cancellation, protocol};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -12,6 +12,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 pub(crate) mod mcp;
 pub(crate) mod picker;
+mod reading;
 
 #[cfg(unix)]
 #[path = "daemon/unix.rs"]
@@ -79,13 +80,14 @@ impl Build {
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 enum Mode {
     Rpc,
     Cli,
     /// A picker: search through Copy, and a paste while holding the delivery fence.
     Picker,
+    Reading(reading::Selection),
 }
 
 /// The daemon reads the mode only once the builds match, so a client that
@@ -123,7 +125,8 @@ pub struct Endpoint(Address);
 
 impl Endpoint {
     pub fn new(config: &Path, program: &Path, runtime_root: Option<&Path>) -> io::Result<Self> {
-        Address::new(&Self::namespace(config, &Self::installation(program)), runtime_root).map(Self)
+        let config = std::path::absolute(config)?;
+        Address::new(&Self::namespace(&config, &Self::installation(program)), runtime_root).map(Self)
     }
 
     /// The installation a program belongs to: the resolved folder it lives in,
@@ -163,12 +166,7 @@ impl Endpoint {
         } else {
             None
         };
-        let installation = Self::installation(&program);
-        Address::new(
-            &Self::namespace(&std::path::absolute(config)?, &installation),
-            root.as_deref(),
-        )
-        .map(Self)
+        Self::new(&config, &program, root.as_deref())
     }
 
     /// Connect to an existing daemon's public method-table transport.
@@ -177,15 +175,25 @@ impl Endpoint {
         self.open(Mode::Rpc, &Build::of(Some(program)))
     }
 
+    /// Open the same reading session as the native adapter in cross-platform tests.
+    #[doc(hidden)]
+    pub fn connect_reading(&self, program: &Path, language: Language, file: Option<PathBuf>) -> io::Result<Connection> {
+        self.0.prepare()?;
+        self.open(
+            Mode::Reading(reading::Selection { language, file }),
+            &Build::of(Some(program)),
+        )
+    }
+
     pub(super) fn client() -> io::Result<Connection> {
         Self::current()?.connect_or_start(Mode::Cli)
     }
 
     fn open(&self, mode: Mode, build: &Build) -> io::Result<Connection> {
-        Self::handshake(self.0.connect()?, mode, build, HELLO_TIMEOUT)
+        Self::handshake(self.0.connect()?, &mode, build, HELLO_TIMEOUT)
     }
 
-    fn handshake(stream: Stream, mode: Mode, build: &Build, timeout: Duration) -> io::Result<Connection> {
+    fn handshake(stream: Stream, mode: &Mode, build: &Build, timeout: Duration) -> io::Result<Connection> {
         let mut framed = Framed::hello_with_timeout(stream, timeout)?;
         framed.send(&Hello {
             build: build.clone(),
@@ -227,7 +235,7 @@ impl Endpoint {
                     return Err(io::ErrorKind::TimedOut.into());
                 }
                 match self.0.connect() {
-                    Ok(stream) => match Self::handshake(stream, mode, build, remaining.min(HELLO_TIMEOUT)) {
+                    Ok(stream) => match Self::handshake(stream, &mode, build, remaining.min(HELLO_TIMEOUT)) {
                         Ok(connection) => return Ok(connection),
                         Err(error) if unavailable(&error) => {}
                         Err(error) => return Err(error),
@@ -591,6 +599,9 @@ fn serve(
     framed.session()?;
     match mode {
         Mode::Rpc => crate::server::serve(host.rpc_engine(), framed.reader, framed.writer).map_err(frame_error),
+        Mode::Reading(selection) => {
+            reading::serve(host.cli_engine(), selection, framed.reader, framed.writer).map_err(frame_error)
+        }
         Mode::Cli => {
             connections.cli_connections.fetch_add(1, Ordering::Relaxed);
             serve_cli(framed, host, connections)
@@ -615,15 +626,42 @@ fn serve(
 /// opens its own authenticated socket with the same build identity.
 #[cfg(target_os = "macos")]
 pub fn picker_endpoint() -> io::Result<()> {
+    mac_endpoint(Mode::Picker)
+}
+
+#[cfg(target_os = "macos")]
+pub fn reading_endpoint(language: Language, file: Option<PathBuf>) -> io::Result<()> {
+    mac_endpoint(Mode::Reading(reading::Selection { language, file }))
+}
+
+#[cfg(target_os = "macos")]
+fn mac_endpoint(mode: Mode) -> io::Result<()> {
     let endpoint = Endpoint::current()?;
     let _connection = endpoint.connect_or_start(Mode::Rpc)?;
     let socket = endpoint.0.socket_path();
     let result = serde_json::json!({
         "socket": socket,
         "delivery_lock": socket.with_extension("delivery"),
-        "hello": Hello { build: Build::here().clone(), mode: Mode::Picker },
+        "hello": Hello { build: Build::here().clone(), mode },
     });
     serde_json::to_writer(io::stdout().lock(), &result).map_err(io::Error::other)
+}
+
+/// The same Library session on private streams when the daemon is unavailable.
+pub fn reading_stdio(
+    language: Language,
+    file: Option<PathBuf>,
+    reader: impl io::BufRead,
+    writer: impl Write + Send,
+) -> io::Result<()> {
+    ibis_engine::identity::use_saved_key(true).map_err(io::Error::other)?;
+    reading::serve(
+        crate::headless::engine(),
+        reading::Selection { language, file },
+        reader,
+        writer,
+    )
+    .map_err(frame_error)
 }
 
 /// A picker shell's engine on its standard streams: the warm daemon over its

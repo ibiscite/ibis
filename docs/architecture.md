@@ -60,6 +60,12 @@ it on demand. The public socket protocol uses the same JSON-RPC dispatcher
 and method table as `ibis serve --stdio`. The CLI uses the engine's typed
 replies for its terminal output. Each `ibis mcp` still speaks MCP over stdio
 to its AI app and relays that session to the daemon's existing MCP runtime.
+Each macOS Library view opens its own reading connection to the warm daemon.
+It chooses an explicit file or the app profile at opening. The connection uses
+the public search, attachment, passage, quote and Zotero link methods, with a
+separate library snapshot and the view's language. Parsed files are shared
+with other clients. If the daemon is unavailable, the app opens the same
+reading session over private stdio.
 Native shells call the shell section of the same method table. The engine
 answers each picker connection (`ibis_engine::picker::connection`); the daemon
 and `__picker_stdio` keep only framing, the delivery fence and the
