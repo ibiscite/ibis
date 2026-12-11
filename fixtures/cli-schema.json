@@ -14890,6 +14890,216 @@
     },
     {
       "contract": 1,
+      "method": "authorities",
+      "needs": "nothing",
+      "network": "offline",
+      "palette": [],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "`authorities`: the table of authorities of a brief.",
+        "properties": {
+          "document": {
+            "description": "A brief in Word, OpenDocument, Markdown, LaTeX, Typst or plain text;\nit is never changed.",
+            "type": "string"
+          },
+          "output": {
+            "description": "A new Word file: a copy of a Word brief with Word's table of\nauthorities fields after each traced citation. Nothing already there\nis replaced.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "document"
+        ],
+        "title": "AuthoritiesRequest",
+        "type": "object"
+      },
+      "result": {
+        "$defs": {
+          "Authority": {
+            "description": "One authority and the places that cite it.",
+            "properties": {
+              "kind": {
+                "$ref": "#/$defs/AuthorityKind"
+              },
+              "passim": {
+                "description": "Five or more places: tables write \"passim\" instead of the list.",
+                "type": "boolean"
+              },
+              "places": {
+                "description": "The lines (paragraphs in Word) that cite it, first to last.",
+                "items": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "text": {
+                "description": "The full citation, without a pin cite, as the table lists it.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "text",
+              "places",
+              "passim"
+            ],
+            "type": "object"
+          },
+          "AuthorityKind": {
+            "description": "Word's default table of authorities categories, in Word's numbering.",
+            "enum": [
+              "cases",
+              "statutes",
+              "other-authorities",
+              "rules",
+              "treatises",
+              "regulations",
+              "constitutional-provisions"
+            ],
+            "type": "string"
+          },
+          "MarkRefusal": {
+            "oneOf": [
+              {
+                "enum": [
+                  "same-file",
+                  "output-exists",
+                  "output-unwritable"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "not-word",
+                "description": "Only Word (`.docx`) briefs, and copies, take the fields.",
+                "type": "string"
+              },
+              {
+                "const": "already-marked",
+                "description": "The brief already has table of authorities fields.",
+                "type": "string"
+              },
+              {
+                "const": "nothing-to-mark",
+                "description": "No authority was traced.",
+                "type": "string"
+              },
+              {
+                "const": "unreadable",
+                "description": "The brief could not be read or written again.",
+                "type": "string"
+              }
+            ]
+          },
+          "MarkedCopy": {
+            "description": "A copy of a Word brief with Word's own table of authorities fields.",
+            "oneOf": [
+              {
+                "properties": {
+                  "marks": {
+                    "description": "Entry fields (`TA`) written, one after each traced citation.",
+                    "format": "uint",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "outcome": {
+                    "const": "written",
+                    "type": "string"
+                  },
+                  "table": {
+                    "description": "The brief's `[table of authorities]` paragraph now holds the\ntable; without one, Word's References > Insert Table of\nAuthorities places it.",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "outcome",
+                  "marks",
+                  "table"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "outcome": {
+                    "const": "refused",
+                    "type": "string"
+                  },
+                  "reason": {
+                    "$ref": "#/$defs/MarkRefusal"
+                  }
+                },
+                "required": [
+                  "outcome",
+                  "reason"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "Untraced": {
+            "description": "A short form that names no single earlier authority.",
+            "properties": {
+              "place": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "place"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "authorities": {
+            "description": "In table order: by kind, then alphabetically.",
+            "items": {
+              "$ref": "#/$defs/Authority"
+            },
+            "type": "array"
+          },
+          "copy": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/MarkedCopy"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `output`: the marked copy of a Word brief, or why there is none."
+          },
+          "paragraphs": {
+            "description": "Places count the body paragraphs of a Word or OpenDocument file\nrather than lines.",
+            "type": "boolean"
+          },
+          "untraced": {
+            "items": {
+              "$ref": "#/$defs/Untraced"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "authorities"
+        ],
+        "title": "Authorities",
+        "type": "object"
+      }
+    },
+    {
+      "contract": 1,
       "method": "check",
       "needs": "records",
       "network": "offline",
@@ -30457,6 +30667,7 @@
               "records",
               "project",
               "bib",
+              "authorities",
               "check",
               "verify",
               "import-preview",
@@ -30522,6 +30733,7 @@
               "records",
               "project",
               "bib",
+              "authorities",
               "check",
               "verify",
               "import-preview",
@@ -30713,6 +30925,7 @@
               "records",
               "project",
               "bib",
+              "authorities",
               "check",
               "verify",
               "import-preview",
@@ -31101,6 +31314,87 @@
               "cite_pages_known"
             ],
             "type": "object"
+          },
+          "Authorities": {
+            "properties": {
+              "authorities": {
+                "description": "In table order: by kind, then alphabetically.",
+                "items": {
+                  "$ref": "#/$defs/Authority"
+                },
+                "type": "array"
+              },
+              "copy": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/MarkedCopy"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "With `output`: the marked copy of a Word brief, or why there is none."
+              },
+              "paragraphs": {
+                "description": "Places count the body paragraphs of a Word or OpenDocument file\nrather than lines.",
+                "type": "boolean"
+              },
+              "untraced": {
+                "items": {
+                  "$ref": "#/$defs/Untraced"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "authorities"
+            ],
+            "type": "object"
+          },
+          "Authority": {
+            "description": "One authority and the places that cite it.",
+            "properties": {
+              "kind": {
+                "$ref": "#/$defs/AuthorityKind"
+              },
+              "passim": {
+                "description": "Five or more places: tables write \"passim\" instead of the list.",
+                "type": "boolean"
+              },
+              "places": {
+                "description": "The lines (paragraphs in Word) that cite it, first to last.",
+                "items": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "text": {
+                "description": "The full citation, without a pin cite, as the table lists it.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "text",
+              "places",
+              "passim"
+            ],
+            "type": "object"
+          },
+          "AuthorityKind": {
+            "description": "Word's default table of authorities categories, in Word's numbering.",
+            "enum": [
+              "cases",
+              "statutes",
+              "other-authorities",
+              "rules",
+              "treatises",
+              "regulations",
+              "constitutional-provisions"
+            ],
+            "type": "string"
           },
           "Availability": {
             "enum": [
@@ -35269,6 +35563,83 @@
               }
             ]
           },
+          "MarkRefusal": {
+            "oneOf": [
+              {
+                "enum": [
+                  "same-file",
+                  "output-exists",
+                  "output-unwritable"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "not-word",
+                "description": "Only Word (`.docx`) briefs, and copies, take the fields.",
+                "type": "string"
+              },
+              {
+                "const": "already-marked",
+                "description": "The brief already has table of authorities fields.",
+                "type": "string"
+              },
+              {
+                "const": "nothing-to-mark",
+                "description": "No authority was traced.",
+                "type": "string"
+              },
+              {
+                "const": "unreadable",
+                "description": "The brief could not be read or written again.",
+                "type": "string"
+              }
+            ]
+          },
+          "MarkedCopy": {
+            "description": "A copy of a Word brief with Word's own table of authorities fields.",
+            "oneOf": [
+              {
+                "properties": {
+                  "marks": {
+                    "description": "Entry fields (`TA`) written, one after each traced citation.",
+                    "format": "uint",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "outcome": {
+                    "const": "written",
+                    "type": "string"
+                  },
+                  "table": {
+                    "description": "The brief's `[table of authorities]` paragraph now holds the\ntable; without one, Word's References > Insert Table of\nAuthorities places it.",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "outcome",
+                  "marks",
+                  "table"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "outcome": {
+                    "const": "refused",
+                    "type": "string"
+                  },
+                  "reason": {
+                    "$ref": "#/$defs/MarkRefusal"
+                  }
+                },
+                "required": [
+                  "outcome",
+                  "reason"
+                ],
+                "type": "object"
+              }
+            ]
+          },
           "MatchField": {
             "description": "Which part of a record matched a query term.",
             "enum": [
@@ -35336,6 +35707,7 @@
               "records",
               "project",
               "bib",
+              "authorities",
               "check",
               "verify",
               "import-preview",
@@ -37890,6 +38262,24 @@
             ],
             "type": "object"
           },
+          "Untraced": {
+            "description": "A short form that names no single earlier authority.",
+            "properties": {
+              "place": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "place"
+            ],
+            "type": "object"
+          },
           "UpdateKind": {
             "enum": [
               "retracted",
@@ -38528,6 +38918,9 @@
           },
           {
             "$ref": "#/$defs/Checked6"
+          },
+          {
+            "$ref": "#/$defs/Authorities"
           },
           {
             "$ref": "#/$defs/Checked8"

@@ -218,7 +218,8 @@ private struct SettingsPaneView: View {
     let fixLibrary: (PickerFix) -> Void
     @State private var flashed: SettingsReveal?
     @State private var confirmingPageReset = false
-    @State private var showsRowDetails = false
+    /// Closed groups the person opened, or a search opened, on this page.
+    @State private var openGroups: Set<String> = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var pageChanged: Bool {
@@ -269,8 +270,12 @@ private struct SettingsPaneView: View {
                 let rows = rows(group)
                 if !rows.isEmpty {
                     Section {
-                        if group.id == "row-fields" {
-                            DisclosureGroup(PickerWords.text(.settingsPickerRowFields), isExpanded: $showsRowDetails) {
+                        if group.collapsed {
+                            DisclosureGroup(SettingsDeclaration.text(group.title ?? "settings-more"), isExpanded: Binding(
+                                get: { openGroups.contains(group.id) },
+                                set: { open in
+                                    if open { openGroups.insert(group.id) } else { openGroups.remove(group.id) }
+                                })) {
                                 settingsRows(rows)
                             }
                         } else {
@@ -278,7 +283,7 @@ private struct SettingsPaneView: View {
                         }
                     } header: {
                         // A lone row that names its group says the title itself.
-                        if let title = group.title, group.id != "row-fields",
+                        if let title = group.title, !group.collapsed,
                            rows.count > 1 || rows.first.map({ SettingsDeclaration.text($0.label) }) != SettingsDeclaration.text(title) {
                             Text(SettingsDeclaration.text(title))
                         }
@@ -314,8 +319,8 @@ private struct SettingsPaneView: View {
         }
         .onChange(of: revealable, initial: true) { _, target in
             guard let target else { return }
-            if pane.page.groups.contains(where: { $0.id == "row-fields" && $0.rows.contains { $0.id == target.row } }) {
-                showsRowDetails = true
+            for group in pane.page.groups where group.collapsed && group.rows.contains(where: { $0.id == target.row }) {
+                openGroups.insert(group.id)
             }
         }
         .task(id: flashed) {

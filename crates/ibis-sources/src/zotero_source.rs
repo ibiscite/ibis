@@ -1043,6 +1043,11 @@ impl ZoteroReading {
     /// The references selected in Zotero's window, in Zotero's order, through
     /// Better BibTeX's picker endpoint. Only libraries Ibis reads count; None
     /// when Zotero or Better BibTeX does not answer.
+    /// Whether Ibis reads `library` from this Zotero.
+    pub fn reads(&self, library: &LibraryId) -> bool {
+        self.libraries.iter().any(|(id, _)| id == library)
+    }
+
     pub fn selected_items(&self, port: u16, deadline: Duration) -> Option<Vec<ItemRef>> {
         let selected = LiveBbt::on_port(port).selected(deadline).ok()?;
         Some(

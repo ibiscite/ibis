@@ -47,7 +47,8 @@ internal static class WordPane
                 // The redirected input stays open while the app runs.
                 server = Process.Start(start);
             }
-            catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException)
+            catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException
+                or InvalidOperationException)
             {
                 server = null;
             }
@@ -64,10 +65,12 @@ internal static class WordPane
                 if (server is { HasExited: false })
                     server.Kill();
             }
-            catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
+            catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception
+                or IOException)
             {
-                // It already stopped.
+                // It already stopped: closing the input of a process that died breaks the pipe.
             }
+            server?.Dispose();
             server = null;
         }
     }

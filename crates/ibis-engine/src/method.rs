@@ -491,6 +491,15 @@ rows! {
             palette: [],
             facts: [],
         }
+        /// A brief's table of authorities: its cases, statutes, rules and other authorities, with the lines that cite them.
+        Authorities "authorities": crate::authorities::AuthoritiesRequest => crate::authorities::Authorities {
+            answer: crate::authorities::answer,
+            reply: Reply::Authorities,
+            needs: Nothing,
+            network: Offline,
+            palette: [],
+            facts: [],
+        }
         /// A manuscript's citations checked against the open libraries, a reference set and, when asked, the quoted sources.
         Check "check": CheckRequest => Checked<CheckResult> {
             answer: answers::check,

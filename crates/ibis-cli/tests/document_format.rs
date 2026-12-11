@@ -458,3 +458,79 @@ fn a_word_or_opendocument_draft_is_checked_like_a_text_manuscript() {
         );
     }
 }
+
+#[test]
+fn a_word_brief_gets_words_own_table_of_authorities_fields_in_a_copy() {
+    let folder = Folder::new();
+    let brief = docx(concat!(
+        r#"<w:p><w:r><w:t>Table of Authorities</w:t></w:r></w:p>"#,
+        r#"<w:p><w:r><w:t>[table of authorities]</w:t></w:r></w:p>"#,
+        r#"<w:p><w:r><w:t xml:space="preserve">See </w:t></w:r><w:r><w:rPr><w:i/></w:rPr><w:t>Vale v. Harbor Lantern Co.</w:t></w:r>"#,
+        r#"<w:r><w:t xml:space="preserve">, 512 U.S. 100, 104 (1994). Id. at 105.</w:t></w:r></w:p>"#,
+        r#"<w:p><w:r><w:t xml:space="preserve">Under 42 U.S.C. § 1983 the claim stands. 99 F.4th at 3.</w:t></w:r></w:p>"#,
+    ));
+    std::fs::write(folder.path("brief.docx"), &brief).unwrap();
+    let ask = |output: Option<&str>| {
+        let mut params = serde_json::json!({ "document": folder.path("brief.docx") });
+        if let Some(output) = output {
+            params["output"] = serde_json::json!(folder.path(output));
+        }
+        folder
+            .engine
+            .dispatch(ibis_engine::Method::Authorities, &params, &Cancellation::default())
+            .unwrap()
+    };
+    let read = ask(None);
+    let data = &read.data;
+    assert_eq!(data["paragraphs"], true);
+    assert_eq!(
+        data["authorities"][0]["text"],
+        "Vale v. Harbor Lantern Co., 512 U.S. 100 (1994)"
+    );
+    assert_eq!(data["authorities"][0]["places"], serde_json::json!([3]));
+    assert_eq!(data["authorities"][1]["text"], "42 U.S.C. § 1983");
+    assert_eq!(data["untraced"][0]["text"], "99 F.4th at 3");
+    assert_eq!(data["untraced"][0]["place"], 4);
+
+    let marked = ask(Some("marked.docx"));
+    assert_eq!(
+        marked.data["copy"],
+        serde_json::json!({"outcome": "written", "marks": 3, "table": true})
+    );
+    // The brief is unchanged; the copy reads the same, with hidden fields.
+    assert_eq!(std::fs::read(folder.path("brief.docx")).unwrap(), brief);
+    let mut xml = String::new();
+    ZipArchive::new(Cursor::new(std::fs::read(folder.path("marked.docx")).unwrap()))
+        .unwrap()
+        .by_name("word/document.xml")
+        .unwrap()
+        .read_to_string(&mut xml)
+        .unwrap();
+    assert_eq!(xml.matches(" TA \\l ").count(), 2, "{xml}");
+    assert_eq!(xml.matches(" TA \\s ").count(), 1, "{xml}");
+    assert!(xml.contains(r#" TOA \h \c "1" \p "#), "{xml}");
+    assert!(xml.contains(r#" TOA \h \c "2" \p "#), "{xml}");
+    assert!(
+        xml.find(r#"\c "1""#) < xml.find(r#"\c "2""#),
+        "cases come before statutes: {xml}"
+    );
+    // Nothing is replaced and nothing is marked twice.
+    assert_eq!(
+        ask(Some("marked.docx")).data["copy"],
+        serde_json::json!({"outcome": "refused", "reason": "output-exists"})
+    );
+    std::fs::copy(folder.path("marked.docx"), folder.path("again.docx")).unwrap();
+    let again = folder
+        .engine
+        .dispatch(
+            ibis_engine::Method::Authorities,
+            &serde_json::json!({ "document": folder.path("again.docx"), "output": folder.path("twice.docx") }),
+            &Cancellation::default(),
+        )
+        .unwrap();
+    assert_eq!(
+        again.data["copy"],
+        serde_json::json!({"outcome": "refused", "reason": "already-marked"})
+    );
+    assert!(!folder.path("twice.docx").exists());
+}

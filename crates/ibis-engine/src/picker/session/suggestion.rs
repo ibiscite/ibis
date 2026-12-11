@@ -20,6 +20,7 @@ impl SuggestionRead {
         language: Language,
         details: RowDetails,
         selection: bool,
+        titles: Vec<String>,
     ) -> Option<Self> {
         let (send, received) = mpsc::sync_channel(1);
         let engine = engine.clone();
@@ -50,7 +51,10 @@ impl SuggestionRead {
                     if !selection {
                         return None;
                     }
-                    let selected = reading.selected_items(port, Duration::from_secs(1))?;
+                    // Without Better BibTeX, the titles the shell read name the selection.
+                    let selected = reading
+                        .selected_items(port, Duration::from_secs(1))
+                        .or_else(|| titled(&engine, &reading, &titles))?;
                     worker.check().ok()?;
                     SuggestionCard::selection(&engine, selected, format, language, details, &worker)
                 })();
@@ -73,6 +77,56 @@ impl Drop for SuggestionRead {
     fn drop(&mut self) {
         self.cancel.cancel();
     }
+}
+
+/// The references Ibis reads from Zotero whose title is exactly one of
+/// `titles`, ignoring case, spacing and a closing full stop, in the titles'
+/// order. A title two references share names neither.
+fn titled(
+    engine: &Engine,
+    reading: &ibis_sources::zotero_source::ZoteroReading,
+    titles: &[String],
+) -> Option<Vec<ItemRef>> {
+    if titles.is_empty() {
+        return None;
+    }
+    let plain = |title: &str| {
+        title
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .trim_end_matches('.')
+            .to_lowercase()
+    };
+    let wanted: Vec<String> = titles.iter().map(|title| plain(title)).collect();
+    let mut found: Vec<Vec<ItemRef>> = vec![Vec::new(); wanted.len()];
+    let snapshot = engine.snapshot().ok()?;
+    for object in snapshot.objects() {
+        let LibraryObject::Record(record) = &object.object else {
+            continue;
+        };
+        if !reading.reads(&record.id.library) {
+            continue;
+        }
+        let Some(title) = record.csl.get("title").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        let title = plain(title);
+        for (index, wanted) in wanted.iter().enumerate() {
+            if *wanted == title {
+                found[index].push(record.id.clone());
+            }
+        }
+    }
+    Some(
+        found
+            .into_iter()
+            .filter_map(|items| match <[ItemRef; 1]>::try_from(items) {
+                Ok([item]) => Some(item),
+                Err(_) => None,
+            })
+            .collect(),
+    )
 }
 
 pub(super) struct SuggestionCard {
