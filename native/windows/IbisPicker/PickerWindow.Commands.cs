@@ -174,7 +174,16 @@ public sealed partial class PickerWindow
                 or PickerActionId.ArchiveLink or PickerActionId.SaveArchiveLink or PickerActionId.AddLookupBibtex
                 or PickerActionId.AddLookupZotero or PickerActionId.UndoLookup or PickerActionId.CopyOnlineResult => !opening,
             PickerActionId.WordBibliography or PickerActionId.WordRefresh or PickerActionId.WordRestyle => !opening,
-            _ => false,
+            // No runner on Windows yet (TODO.md, Windows app). Every command is named, so a new one
+            // fails to build until Windows decides.
+            PickerActionId.RespondToNotice or PickerActionId.QuickLookPdf or PickerActionId.RowMenu
+                or PickerActionId.Library or PickerActionId.OpenIbisWindow or PickerActionId.ShareReferences
+                or PickerActionId.VerifyCitations or PickerActionId.OpenReference or PickerActionId.OpenAtPage
+                or PickerActionId.RevealInZotero or PickerActionId.KeyboardHelp or PickerActionId.LargerPicker
+                or PickerActionId.ReferenceList or PickerActionId.AllowPaste or PickerActionId.AllowFileAccess
+                or PickerActionId.EnableOnlineLookup or PickerActionId.CitationDetails
+                or PickerActionId.SortRelevance or PickerActionId.SortYear or PickerActionId.SortDateAdded
+                or PickerActionId.AddReference or PickerActionId.CitedSinceOpening or PickerActionId.ResetPosition => false,
         };
     }
 

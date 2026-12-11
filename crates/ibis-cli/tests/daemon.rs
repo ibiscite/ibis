@@ -2209,6 +2209,9 @@ fn shell_replies_are_captured_for_the_shells() {
     );
     assert_eq!(reply(&grant)["result"]["enabled"], true);
     transcripts.push(("system-spotlight-change", grant));
+    let repair = shell_turn(engine, "system/maintenance", json!({"action":"repair"}));
+    assert_eq!(reply(&repair)["result"]["applied"], false);
+    transcripts.push(("system-maintenance", repair));
 
     let complete = json!({"action":"complete"});
     transcripts.push((

@@ -3760,7 +3760,8 @@ impl Picker {
     fn run_command(self: &Rc<Self>, command: PickerActionId) {
         use PickerActionId::*;
         match command {
-            _ if PickerActionId::ONLINE.contains(&command) => self.enqueue(Input::Online(command)),
+            LookupOnline | RetractionCheck | FindFreeCopy | DeadLinkCheck | ArchiveLink | SaveArchiveLink
+            | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult => self.enqueue(Input::Online(command)),
             Page | Toggle | Undo | Redo | KeepOrder | StartOver | ReopenLast => self.enqueue(Input::Command(command)),
             DeliverBibliography => {
                 if let Some(input) = self.bibliography_submission() {
@@ -3808,7 +3809,13 @@ impl Picker {
                 );
                 let _ = self.search.activate_action("app.ibis-window", None);
             }
-            _ => {}
+            // Run before this by Return, the palette and notices, or not on GNOME yet (TODO.md, Linux
+            // app). Every command is named, so a new one fails to build until GNOME decides.
+            RespondToNotice | DismissNotice | QuickLookPdf | Library | VerifyCitations | OpenReference | OpenAtPage
+            | RevealInZotero | Settings | Actions | KeyboardHelp | LargerPicker | Copy | Deliver | ReferenceList
+            | FocusFooter | AllowPaste | AllowFileAccess | WordBibliography | WordRefresh | WordRestyle
+            | CitationDetails | SortRelevance | SortYear | SortDateAdded | AddReference | CitedSinceOpening
+            | KeepOpen | ResetPosition => {}
         }
     }
 

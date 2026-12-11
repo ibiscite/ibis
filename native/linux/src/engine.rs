@@ -636,6 +636,7 @@ mod tests {
                 "picker/deliver" => decode::<PickerDeliverResult>(reply.clone(), *id).map(drop),
                 "system/action" => decode::<SystemActionResult>(reply.clone(), *id).map(drop),
                 "system/reference-change" => decode::<SystemReferenceChanged>(reply.clone(), *id).map(drop),
+                "system/maintenance" => decode::<MaintenanceResult>(reply.clone(), *id).map(drop),
                 _ => continue,
             };
             match decoded {

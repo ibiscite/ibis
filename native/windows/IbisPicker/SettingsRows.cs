@@ -171,27 +171,66 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             onAction: action =>
             {
                 if (row.Target is { } target && Navigate is { } navigate)
-                    card.Content = focus = Button(Text(action.Button), () => navigate(target));
-                if (row.Binding is SettingsBinding.Action { Key: SettingsAction.OpenPicker } && openPicker is not null)
-                    card.Content = focus = Button(Text(action.Button), openPicker);
-                if (row.Binding is SettingsBinding.Action { Key: SettingsAction.RepairIbis or SettingsAction.RemoveIbis } maintenance)
-                    card.Content = focus = Button(Text(action.Button), () => Maintain(
-                        maintenance.Key == SettingsAction.RepairIbis ? MaintenanceAction.Repair : MaintenanceAction.Uninstall));
-                if (row.Binding is SettingsBinding.Action { Key: var actionKey }
-                    && actionKey is SettingsAction.OpenSettingsFile or SettingsAction.ResetSettings)
                 {
-                    var button = Button(Text(action.Button), () =>
+                    card.Content = focus = Button(Text(action.Button), () => navigate(target));
+                    return;
+                }
+                if (row.Binding is not SettingsBinding.Action { Key: var actionKey })
+                    return;
+                Action? Go(SettingsPageId page) => Navigate is { } go ? () => go(page) : null;
+                // Every action says what Windows does with it, so a new one fails to build until it is handled.
+                Action? run = actionKey switch
+                {
+                    SettingsAction.OpenPicker => openPicker,
+                    SettingsAction.OpenSettingsFile => () =>
                     {
                         ShowProblem(null);
-                        if (actionKey == SettingsAction.OpenSettingsFile)
-                            openFile?.Invoke(this);
-                        else
-                            ConfirmReset();
-                    });
+                        openFile?.Invoke(this);
+                    },
+                    SettingsAction.ResetSettings => () =>
+                    {
+                        ShowProblem(null);
+                        ConfirmReset();
+                    },
+                    SettingsAction.RepairIbis => () => Maintain(MaintenanceAction.Repair),
+                    SettingsAction.RemoveIbis => () => Maintain(MaintenanceAction.Uninstall),
+                    SettingsAction.ReloadLibrary => reloadLibrary,
+                    SettingsAction.OpenCiting => Go(SettingsPageId.Citing),
+                    SettingsAction.OpenOnline => Go(SettingsPageId.Libraries),
+                    SettingsAction.OpenShortcuts => Go(SettingsPageId.Shortcuts),
+                    SettingsAction.OpenIntegrations => Go(SettingsPageId.Ai),
+                    // Only with a target, above.
+                    SettingsAction.OpenPage => null,
+                    // Drawn by their own controls: the Word pane, the editor switch and the email field.
+                    SettingsAction.SetUpWord or SettingsAction.RemoveWord or SettingsAction.SetEditorEndpoint
+                        or SettingsAction.SetUnpaywallEmail => null,
+                    // The engine declares no such action row for Windows.
+                    SettingsAction.ShowShortcutCard or SettingsAction.ChooseLibrary
+                        or SettingsAction.ChooseZoteroProfile or SettingsAction.ChooseDefaultFormat
+                        or SettingsAction.ChooseDefaultKeyFormat or SettingsAction.EditAppFormats
+                        or SettingsAction.ChooseCitationLocale or SettingsAction.ShowScreenAccess
+                        or SettingsAction.OpenLanguageSettings or SettingsAction.PauseAi
+                        or SettingsAction.ClearHistory or SettingsAction.ClearSearchHistory
+                        or SettingsAction.InstallCli or SettingsAction.ManagePinnedStyles
+                        or SettingsAction.ManageCustomStyles or SettingsAction.ManageProjects
+                        or SettingsAction.ResetPickerKeys or SettingsAction.ImportSettings
+                        or SettingsAction.ExportSettings or SettingsAction.CopyDiagnostics
+                        or SettingsAction.CopyVersion or SettingsAction.ViewLicence
+                        or SettingsAction.OpenSourceLicences or SettingsAction.OpenAboutLinks
+                        or SettingsAction.SetUpLogin or SettingsAction.AllowPaste or SettingsAction.CheckForUpdates
+                        or SettingsAction.InstallUpdate or SettingsAction.RestartToUpdate
+                        or SettingsAction.TryPractice => null,
+                };
+                if (run is null)
+                    return;
+                var button = Button(Text(action.Button), run);
+                // The settings file's actions wait until the file has been read.
+                if (actionKey is SettingsAction.OpenSettingsFile or SettingsAction.ResetSettings)
+                {
                     button.IsEnabled = false;
                     fileActions.Add(button);
-                    card.Content = focus = button;
                 }
+                card.Content = focus = button;
             },
             onEditorEndpoint: _ => card.Content = EditorControls(card, label, helpLine, out focus));
         if (card.Content is null)
