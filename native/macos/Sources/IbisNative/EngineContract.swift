@@ -4624,6 +4624,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let projects: [SettingsProject]?
     let recentPickerCitations: [PickerRecentCitation]?
     let resetUndo: SettingsUndo?
+    let rowStates: [SettingsRowState]?
     let shortcut: String?
     let unpaywallEmail: String?
     let version: String
@@ -4663,6 +4664,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case projects = "projects"
         case recentPickerCitations = "recent_picker_citations"
         case resetUndo = "reset_undo"
+        case rowStates = "row_states"
         case shortcut = "shortcut"
         case unpaywallEmail = "unpaywall_email"
         case version = "version"
@@ -4815,6 +4817,11 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case keyWordBibliography = "key-word-bibliography"
     case keyWordRefresh = "key-word-refresh"
     case keyWordRestyle = "key-word-restyle"
+}
+
+struct SettingsRowState: Codable, Hashable, Sendable {
+    let row: SettingsRowId
+    let text: String
 }
 
 struct SettingsSearchRequest: Codable, Hashable, Sendable {

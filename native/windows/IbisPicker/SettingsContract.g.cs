@@ -145,6 +145,98 @@ internal static partial class SettingsDeclaration {
                         )
                     ],
                     "settings-startup"
+                ),
+                new SettingsGroup(
+                    false,
+                    null,
+                    "updates",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Native(SettingsNative.Updates),
+                            SettingsCapability.Updates,
+                            new SettingsControl.Status(
+                                [
+                                    new SettingsStatusState(
+                                        new SettingsStatusAction(SettingsAction.CheckForUpdates, "settings-updates-check-now"),
+                                        "never",
+                                        "settings-updates-never"
+                                    ),
+                                    new SettingsStatusState(
+                                        new SettingsStatusAction(SettingsAction.CheckForUpdates, "settings-updates-check-now"),
+                                        "checked",
+                                        "settings-updates-checked"
+                                    ),
+                                    new SettingsStatusState(null, "checking", "settings-updates-checking"),
+                                    new SettingsStatusState(
+                                        new SettingsStatusAction(SettingsAction.InstallUpdate, "settings-updates-install"),
+                                        "available",
+                                        "settings-updates-available"
+                                    ),
+                                    new SettingsStatusState(null, "downloading", "settings-updates-downloading"),
+                                    new SettingsStatusState(
+                                        new SettingsStatusAction(SettingsAction.CheckForUpdates, "settings-updates-check-now"),
+                                        "failed",
+                                        "settings-updates-failed"
+                                    ),
+                                    new SettingsStatusState(
+                                        new SettingsStatusAction(SettingsAction.RestartToUpdate, "settings-updates-restart"),
+                                        "ready",
+                                        "settings-updates-ready"
+                                    )
+                                ]
+                            ),
+                            null,
+                            "settings-updates-check-description",
+                            "settings-updates-check-description",
+                            SettingsRowId.Updates,
+                            "settings-updates-check",
+                            ["settings-updates-words"],
+                            "update_checks",
+                            null
+                        )
+                    ],
+                    "settings-updates"
+                ),
+                new SettingsGroup(
+                    true,
+                    null,
+                    "more",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Native(SettingsNative.AutomaticUpdates),
+                            SettingsCapability.Updates,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "settings-updates-automatic-description",
+                            "settings-updates-automatic-line",
+                            SettingsRowId.AutomaticUpdates,
+                            "settings-updates-automatic",
+                            ["settings-updates-words"],
+                            "update_checks",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Native(SettingsNative.UpdateChannel),
+                            SettingsCapability.Updates,
+                            new SettingsControl.Choice(
+                                "stable",
+                                [
+                                    new SettingsOption("stable", "settings-updates-channel-stable"),
+                                    new SettingsOption("nightly", "settings-updates-channel-nightly")
+                                ],
+                                SettingsChoiceStyle.Segmented
+                            ),
+                            null,
+                            "settings-updates-channel-description",
+                            "settings-updates-channel-line",
+                            SettingsRowId.UpdateChannel,
+                            "settings-updates-channel",
+                            ["settings-updates-words"],
+                            null,
+                            null
+                        )
+                    ],
+                    "settings-more"
                 )
             ],
             SettingsPageId.General,
@@ -1470,7 +1562,7 @@ internal static partial class SettingsDeclaration {
                             "settings-online-actions",
                             ["settings-permission-words"],
                             "online_actions",
-                            null
+                            SettingsPageId.Online
                         ),
                         new SettingsRow(
                             new SettingsBinding.Native(SettingsNative.EditorPermission),
@@ -1712,6 +1804,49 @@ internal static partial class SettingsDeclaration {
                             "settings-about-app-name",
                             [],
                             null,
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Native(SettingsNative.Updates),
+                            SettingsCapability.Updates,
+                            new SettingsControl.Status(
+                                [
+                                    new SettingsStatusState(
+                                        new SettingsStatusAction(SettingsAction.CheckForUpdates, "settings-updates-check-now"),
+                                        "never",
+                                        "settings-updates-never"
+                                    ),
+                                    new SettingsStatusState(
+                                        new SettingsStatusAction(SettingsAction.CheckForUpdates, "settings-updates-check-now"),
+                                        "checked",
+                                        "settings-updates-checked"
+                                    ),
+                                    new SettingsStatusState(null, "checking", "settings-updates-checking"),
+                                    new SettingsStatusState(
+                                        new SettingsStatusAction(SettingsAction.InstallUpdate, "settings-updates-install"),
+                                        "available",
+                                        "settings-updates-available"
+                                    ),
+                                    new SettingsStatusState(null, "downloading", "settings-updates-downloading"),
+                                    new SettingsStatusState(
+                                        new SettingsStatusAction(SettingsAction.CheckForUpdates, "settings-updates-check-now"),
+                                        "failed",
+                                        "settings-updates-failed"
+                                    ),
+                                    new SettingsStatusState(
+                                        new SettingsStatusAction(SettingsAction.RestartToUpdate, "settings-updates-restart"),
+                                        "ready",
+                                        "settings-updates-ready"
+                                    )
+                                ]
+                            ),
+                            null,
+                            "settings-updates-check-description",
+                            "settings-updates-check-description",
+                            SettingsRowId.AboutUpdates,
+                            "settings-updates-check",
+                            ["settings-updates-words"],
+                            "update_checks",
                             null
                         )
                     ],
@@ -3126,6 +3261,28 @@ internal static partial class SettingsDeclaration {
             ["settings-unpaywall-email"] = "البريد الإلكتروني لـ Unpaywall",
             ["settings-unpaywall-email-line"] = "يحتاج Unpaywall إلى عنوان بريد إلكتروني، لا يُرسل إلا إلى Unpaywall مع كل فحص.",
             ["settings-unpaywall-email-placeholder"] = "you@example.org",
+            ["settings-updates"] = "التحديثات",
+            ["settings-updates-automatic"] = "أبقِ Ibis محدّثًا",
+            ["settings-updates-automatic-description"] = "يثبّت إصدارًا جديدًا حين لا تستخدم Ibis. حين يكون هذا معطّلًا، ينتظر الإصدار الجديد حتى تختار «أعد التشغيل للتحديث».",
+            ["settings-updates-automatic-line"] = "يثبّت إصدارًا جديدًا حين لا تستخدم Ibis.",
+            ["settings-updates-available"] = "Ibis {IBIS_VALUE} متاح",
+            ["settings-updates-channel"] = "Updates from",
+            ["settings-updates-channel-description"] = "Stable gets tested releases; Nightly gets the newest changes. Switching to Stable keeps your version until a newer Stable release comes out.",
+            ["settings-updates-channel-line"] = "Stable gets tested releases; Nightly gets the newest changes.",
+            ["settings-updates-channel-nightly"] = "Nightly",
+            ["settings-updates-channel-stable"] = "Stable",
+            ["settings-updates-check"] = "ابحث عن تحديثات",
+            ["settings-updates-check-description"] = "يبحث Ibis عن إصدار أحدث على GitHub بضع مرات يوميًا.",
+            ["settings-updates-check-now"] = "افحص الآن",
+            ["settings-updates-checked"] = "آخر فحص {IBIS_VALUE}",
+            ["settings-updates-checking"] = "يجري الفحص…",
+            ["settings-updates-downloading"] = "يجري تنزيل Ibis {IBIS_VALUE}…",
+            ["settings-updates-failed"] = "تعذّر الفحص. سيحاول Ibis مجددًا لاحقًا.",
+            ["settings-updates-install"] = "ثبّت وأعد التشغيل",
+            ["settings-updates-never"] = "لم يُفحص بعد",
+            ["settings-updates-ready"] = "Ibis {IBIS_VALUE} جاهز",
+            ["settings-updates-restart"] = "أعد التشغيل للتحديث",
+            ["settings-updates-words"] = "تحديث ترقية إصدار جديد ليلي update upgrade version release nightly",
             ["settings-use-found"] = "Use",
             ["settings-view-licence"] = "اعرض الترخيص",
             ["settings-view-licences"] = "اعرض تراخيص المصادر المفتوحة",
@@ -3817,6 +3974,28 @@ internal static partial class SettingsDeclaration {
             ["settings-unpaywall-email"] = "Email for Unpaywall",
             ["settings-unpaywall-email-line"] = "Unpaywall needs an email address, sent only to Unpaywall with each check.",
             ["settings-unpaywall-email-placeholder"] = "you@example.org",
+            ["settings-updates"] = "Updates",
+            ["settings-updates-automatic"] = "Check for new versions",
+            ["settings-updates-automatic-description"] = "Ibis asks GitHub a few times a day and tells you when a new version is out. Nothing downloads or installs until you press Install.",
+            ["settings-updates-automatic-line"] = "Ibis tells you when a new version is out.",
+            ["settings-updates-available"] = "Ibis {IBIS_VALUE} is available",
+            ["settings-updates-channel"] = "Updates from",
+            ["settings-updates-channel-description"] = "Stable gets tested releases; Nightly gets the newest changes. Switching to Stable keeps your version until a newer Stable release comes out.",
+            ["settings-updates-channel-line"] = "Stable gets tested releases; Nightly gets the newest changes.",
+            ["settings-updates-channel-nightly"] = "Nightly",
+            ["settings-updates-channel-stable"] = "Stable",
+            ["settings-updates-check"] = "Check for updates",
+            ["settings-updates-check-description"] = "Ibis looks for a newer version on GitHub a few times a day.",
+            ["settings-updates-check-now"] = "Check Now",
+            ["settings-updates-checked"] = "Last checked {IBIS_VALUE}",
+            ["settings-updates-checking"] = "Checking…",
+            ["settings-updates-downloading"] = "Downloading Ibis {IBIS_VALUE}…",
+            ["settings-updates-failed"] = "Couldn’t check. Ibis tries again later.",
+            ["settings-updates-install"] = "Install and Relaunch",
+            ["settings-updates-never"] = "Not checked yet",
+            ["settings-updates-ready"] = "Ibis {IBIS_VALUE} is ready",
+            ["settings-updates-restart"] = "Restart to Update",
+            ["settings-updates-words"] = "update upgrade version new release nightly",
             ["settings-use-found"] = "Use",
             ["settings-view-licence"] = "View Licence",
             ["settings-view-licences"] = "View Open Source Licences",
@@ -4508,6 +4687,28 @@ internal static partial class SettingsDeclaration {
             ["settings-unpaywall-email"] = "Correo electrónico para Unpaywall",
             ["settings-unpaywall-email-line"] = "Unpaywall necesita una dirección de correo electrónico. Con cada consulta, Ibis solo envía esta dirección a Unpaywall.",
             ["settings-unpaywall-email-placeholder"] = "you@example.org",
+            ["settings-updates"] = "Actualizaciones",
+            ["settings-updates-automatic"] = "Mantener Ibis actualizado",
+            ["settings-updates-automatic-description"] = "Instala las versiones nuevas mientras no usas Ibis. Si desactivas esta opción, la versión quedará pendiente hasta que elijas «Reiniciar para actualizar».",
+            ["settings-updates-automatic-line"] = "Instala una nueva versión mientras no estás usando Ibis.",
+            ["settings-updates-available"] = "Ibis {IBIS_VALUE} está disponible",
+            ["settings-updates-channel"] = "Updates from",
+            ["settings-updates-channel-description"] = "Stable gets tested releases; Nightly gets the newest changes. Switching to Stable keeps your version until a newer Stable release comes out.",
+            ["settings-updates-channel-line"] = "Stable gets tested releases; Nightly gets the newest changes.",
+            ["settings-updates-channel-nightly"] = "Nightly",
+            ["settings-updates-channel-stable"] = "Stable",
+            ["settings-updates-check"] = "Buscar actualizaciones",
+            ["settings-updates-check-description"] = "Ibis busca una versión más nueva en GitHub varias veces al día.",
+            ["settings-updates-check-now"] = "Buscar ahora",
+            ["settings-updates-checked"] = "Última comprobación: {IBIS_VALUE}",
+            ["settings-updates-checking"] = "Buscando actualizaciones…",
+            ["settings-updates-downloading"] = "Descargando Ibis {IBIS_VALUE}…",
+            ["settings-updates-failed"] = "No se han podido buscar actualizaciones. Ibis volverá a intentarlo más tarde.",
+            ["settings-updates-install"] = "Instalar y volver a abrir",
+            ["settings-updates-never"] = "Aún no se han buscado actualizaciones",
+            ["settings-updates-ready"] = "Ibis {IBIS_VALUE} está listo",
+            ["settings-updates-restart"] = "Reiniciar para actualizar",
+            ["settings-updates-words"] = "actualizar actualización versión nueva lanzamiento Nightly compilación nocturna",
             ["settings-use-found"] = "Use",
             ["settings-view-licence"] = "Ver licencia",
             ["settings-view-licences"] = "Ver licencias de código abierto",
@@ -5199,6 +5400,28 @@ internal static partial class SettingsDeclaration {
             ["settings-unpaywall-email"] = "Unpaywall用のメールアドレス",
             ["settings-unpaywall-email-line"] = "Unpaywallの照会にはメールアドレスが必要です。照会時に Unpaywallにだけ送信します。",
             ["settings-unpaywall-email-placeholder"] = "you@example.org",
+            ["settings-updates"] = "アップデート",
+            ["settings-updates-automatic"] = "Ibisを最新の状態に保つ",
+            ["settings-updates-automatic-description"] = "Ibisを使っていないときに新しいバージョンをインストールします。オフの場合は、「再起動してアップデート」を選ぶまでインストールしません。",
+            ["settings-updates-automatic-line"] = "Ibisを使っていないときに新しいバージョンをインストールします。",
+            ["settings-updates-available"] = "Ibis {IBIS_VALUE} を利用できます",
+            ["settings-updates-channel"] = "Updates from",
+            ["settings-updates-channel-description"] = "Stable gets tested releases; Nightly gets the newest changes. Switching to Stable keeps your version until a newer Stable release comes out.",
+            ["settings-updates-channel-line"] = "Stable gets tested releases; Nightly gets the newest changes.",
+            ["settings-updates-channel-nightly"] = "Nightly",
+            ["settings-updates-channel-stable"] = "Stable",
+            ["settings-updates-check"] = "アップデートを確認",
+            ["settings-updates-check-description"] = "Ibisは1日に数回GitHubで新しいバージョンを探します。",
+            ["settings-updates-check-now"] = "今すぐ確認",
+            ["settings-updates-checked"] = "最終確認：{IBIS_VALUE}",
+            ["settings-updates-checking"] = "確認中…",
+            ["settings-updates-downloading"] = "Ibis {IBIS_VALUE} をダウンロード中…",
+            ["settings-updates-failed"] = "確認できませんでした。あとで自動的に再試行します。",
+            ["settings-updates-install"] = "インストールして開き直す",
+            ["settings-updates-never"] = "未確認",
+            ["settings-updates-ready"] = "Ibis {IBIS_VALUE} の準備ができました",
+            ["settings-updates-restart"] = "再起動してアップデート",
+            ["settings-updates-words"] = "アップデート 更新 バージョン リリース Nightly",
             ["settings-use-found"] = "Use",
             ["settings-view-licence"] = "ライセンスを表示",
             ["settings-view-licences"] = "オープンソースライセンスを表示",
@@ -5890,6 +6113,28 @@ internal static partial class SettingsDeclaration {
             ["settings-unpaywall-email"] = "用于 Unpaywall 的电子邮件",
             ["settings-unpaywall-email-line"] = "Unpaywall 需要电子邮件地址，每次检查时只发送给 Unpaywall。",
             ["settings-unpaywall-email-placeholder"] = "you@example.org",
+            ["settings-updates"] = "更新",
+            ["settings-updates-automatic"] = "让 Ibis 保持最新",
+            ["settings-updates-automatic-description"] = "在你不使用 Ibis 时安装新版本。关闭此选项后，新版本会等到你选择“重新启动以更新”时再安装。",
+            ["settings-updates-automatic-line"] = "在你不使用 Ibis 时安装新版本。",
+            ["settings-updates-available"] = "Ibis {IBIS_VALUE} 现已推出",
+            ["settings-updates-channel"] = "Updates from",
+            ["settings-updates-channel-description"] = "Stable gets tested releases; Nightly gets the newest changes. Switching to Stable keeps your version until a newer Stable release comes out.",
+            ["settings-updates-channel-line"] = "Stable gets tested releases; Nightly gets the newest changes.",
+            ["settings-updates-channel-nightly"] = "Nightly",
+            ["settings-updates-channel-stable"] = "Stable",
+            ["settings-updates-check"] = "检查更新",
+            ["settings-updates-check-description"] = "Ibis 每天会在 GitHub 上查找几次新版本。",
+            ["settings-updates-check-now"] = "立即检查",
+            ["settings-updates-checked"] = "上次检查时间：{IBIS_VALUE}",
+            ["settings-updates-checking"] = "正在检查…",
+            ["settings-updates-downloading"] = "正在下载 Ibis {IBIS_VALUE}…",
+            ["settings-updates-failed"] = "无法检查。Ibis 稍后会重试。",
+            ["settings-updates-install"] = "安装并重新启动",
+            ["settings-updates-never"] = "尚未检查",
+            ["settings-updates-ready"] = "Ibis {IBIS_VALUE} 已准备就绪",
+            ["settings-updates-restart"] = "重新启动以更新",
+            ["settings-updates-words"] = "更新 升级 版本 新版本 发布 update upgrade version new release nightly",
             ["settings-use-found"] = "Use",
             ["settings-view-licence"] = "查看许可证",
             ["settings-view-licences"] = "查看开源许可证",

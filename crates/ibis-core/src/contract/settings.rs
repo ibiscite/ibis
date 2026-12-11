@@ -1092,6 +1092,12 @@ pub struct SettingsFolderChange {
     pub to: String,
 }
 
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SettingsRowState {
+    pub row: SettingsRowId,
+    pub text: String,
+}
+
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SettingsResult {
     /// The most recent confirmed picker deliveries in this engine.
@@ -1131,6 +1137,11 @@ pub struct SettingsResult {
     pub editor_endpoint: SettingsEditorEndpoint,
     /// The online services switched on.
     pub online_services: Vec<OnlineService>,
+    /// A short state word, such as On or Off, for rows that open a page of
+    /// their own. A detail row without a button that has a word here is a
+    /// link: it shows the word, dimmed, with a chevron, and opens its detail.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub row_states: Vec<SettingsRowState>,
     /// The email sent to Unpaywall, if one is set.
     pub unpaywall_email: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
