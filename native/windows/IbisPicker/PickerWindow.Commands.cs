@@ -322,6 +322,10 @@ public sealed partial class PickerWindow
     // PreviewKeyDown sees Backspace before the search box handles text editing.
     private void PickerKeyDown(object sender, KeyRoutedEventArgs args)
     {
+        // While an input method composes, its keys are its own: Enter picks a candidate, arrows move
+        // through them, Escape cancels the composition. The picker acts on none of them.
+        if (composing || args.Key == VirtualKey.ProcessKey)
+            return;
         // Alt held alone shows the Alt+number on each visible row; any other key ends the wait. Alt repeats.
         if (args.Key != VirtualKey.Menu)
             HoldNumbers(false);
