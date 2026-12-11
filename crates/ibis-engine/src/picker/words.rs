@@ -403,6 +403,9 @@ pub struct WordPaneWords {
     pub direction: &'static str,
     pub words: BTreeMap<String, PluginWord>,
     pub terms: BTreeMap<String, String>,
+    /// The picker's own words the pane draws its rows with: each section's
+    /// heading by its kind, and `in-citation` for a chosen row.
+    pub picker: BTreeMap<&'static str, String>,
 }
 
 pub fn word_pane_words(language: Language) -> WordPaneWords {
@@ -423,6 +426,21 @@ pub fn word_pane_words(language: Language) -> WordPaneWords {
         },
         words: plugin_words("word-pane-", language),
         terms,
+        picker: [
+            ("chosen", "picker-chosen-references", None),
+            ("best", "picker-best-matches", None),
+            ("closest", "picker-closest-matches", None),
+            ("pasted", "picker-pasted-list", None),
+            ("cited-here", "picker-recent-heading", Some("cited")),
+            ("recently-added", "picker-recent-heading", Some("added")),
+            ("in-citation", "picker-native-cited", None),
+        ]
+        .into_iter()
+        .map(|(name, id, state)| {
+            let args: Vec<(&str, &str)> = state.map(|state| ("state", state)).into_iter().collect();
+            (name, crate::catalogue::say(language, id, &args))
+        })
+        .collect(),
     }
 }
 
@@ -705,8 +723,10 @@ mod tests {
         assert_eq!(pane.terms["sub-verbo"], "Sub verbo");
         assert_eq!(pane.terms.len(), ibis_core::contract::LocatorTerm::ALL.len());
         assert_eq!(
-            pane.words["lookUp"],
-            PluginWord::Text("Look Up \u{2068}{identifier}\u{2069}".to_owned())
+            pane.words["citeAgain"],
+            PluginWord::Text("Search for \u{2068}{title}\u{2069}".to_owned())
         );
+        assert_eq!(pane.picker["best"], "Best matches");
+        assert_eq!(pane.picker["cited-here"], "Cited here recently");
     }
 }

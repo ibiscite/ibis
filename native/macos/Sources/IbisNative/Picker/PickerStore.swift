@@ -826,7 +826,7 @@ final class PickerStore: ObservableObject {
         let proof = pinnedDestination?.decision ?? pasteDecision
         return PickerPresentation(boundWordDocument: boundWordDocument, copy: proof?.copyReason, hasPreviousZotero: hasPreviousZotero,
                                   pasteReady: proof == IbisPasted,
-                                  targetName: pinnedDestination?.name ?? targetName,
+                                  targetName: pinnedDestination?.name ?? targetName, wordPane: nil,
                                   zoteroPresence: discoveredZotero)
     }
 

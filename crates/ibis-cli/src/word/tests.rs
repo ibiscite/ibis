@@ -309,7 +309,10 @@ fn the_pane_is_served_every_word_it_reads() {
     assert_eq!(content_type, "text/javascript; charset=utf-8");
     let module = String::from_utf8(module.into_owned()).unwrap();
     assert!(module.starts_with("export const language = \"en-US\";\nexport const direction = \"ltr\";\n"));
-    assert!(module.contains("\"lookUp\":\"Look Up \u{2068}{identifier}\u{2069}\""));
+    assert!(module.contains("\"citeAgain\":\"Search for \u{2068}{title}\u{2069}\""));
+    // The picker's own words for its rows.
+    assert!(module.contains("export const picker = {"));
+    assert!(module.contains("\"best\":\"Best matches\""));
     // A counted word, with its forms and the language whose rules chose them.
     assert!(module.contains(
         "\"copied\":{\"forms\":{\"one\":\"Copied {count} work as \u{2068}{format}\u{2069}.\",\"other\":\"Copied {count} works as \u{2068}{format}\u{2069}.\"},\"rules\":\"en-US\"}"

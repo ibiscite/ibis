@@ -306,6 +306,10 @@ impl PickerSession {
         self.presentation.bound_word_document
     }
 
+    pub(super) fn word_pane(&self) -> bool {
+        self.presentation.word_pane
+    }
+
     pub(super) fn captured_name(&self) -> Option<&str> {
         self.presentation.target_name.as_deref()
     }

@@ -5,7 +5,7 @@ import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 
 // The pane's words in the app's interface language, from the catalogue:
 // `ibis word serve` writes this module for the language the app passes it.
-import served, { direction, language, terms as servedTerms } from "./words.mjs";
+import served, { direction, language as paneLanguage, picker as pickerWords, terms as servedTerms } from "./words.mjs";
 
 /**
  * One of the pane's words, with each `{name}` in it filled in. A counted word
@@ -35,12 +35,12 @@ const CLUE_EXAMPLE = "[cite: Rivera, marsh maps, p. 42]";
 const words = {
   ...served,
   shortcut: (keys) => fill("shortcut", { keys }),
-  lookUp: (identifier) => fill("lookUp", { identifier }),
   pdfPage: (page) => fill("pdfPage", { page }),
   printedPage: (page) => fill("printedPage", { page }),
   citeAgain: (title) => fill("citeAgain", { title }),
   locatorFor: (title) => fill("locatorFor", { title }),
   terms: Object.fromEntries(TERM_ORDER.map((name) => [name, servedTerms[name] ?? name])),
+  picker: pickerWords,
   restyled: (title) => fill("restyled", { title }),
   addTip: (key) => fill("addTip", { key }),
   remove: (title) => fill("remove", { title }),
@@ -76,6 +76,7 @@ const searchDelay = 150;
 
 async function rpc(method, params) {
   let failure = words.unavailable;
+  let kind;
   try {
     const response = await fetch("/rpc", {
       method: "POST",
@@ -84,55 +85,92 @@ async function rpc(method, params) {
     });
     const answer = await response.json();
     if (response.ok && answer.ok) return answer.data;
-    failure = {
-      library: words.noLibrary,
-      "online-off": words.onlineOff,
-      "online-not-found": words.onlineNotFound,
-      "online-service": words.onlineService,
-    }[answer.error] ?? failure;
+    kind = answer.error;
+    if (kind === "library") failure = words.noLibrary;
   } catch {
     // A stopped server can fail before it sends a response.
   }
-  throw new Error(failure);
+  throw Object.assign(new Error(failure), { kind });
 }
 
-function match({ csl, id }) {
-  const authors = (csl.author ?? []).map(({ literal, given, family }) =>
-    literal || [given, family].filter(Boolean).join(" ")).filter(Boolean);
-  return { id, title: csl.title, authors, year: csl.issued?.["date-parts"]?.[0]?.[0], csl };
+/** Two references to the same record of the same library. */
+const sameItem = (one, other) => Boolean(one && other) && JSON.stringify(one) === JSON.stringify(other);
+
+/**
+ * One picker session on the engine, opened the way the desktop pickers open
+ * theirs: the pane sends what the person does, one turn at a time and in
+ * order, and draws the state each turn returns.
+ */
+function pickerSession(opening) {
+  const session = crypto.randomUUID();
+  let frames = 0;
+  let opened = null;
+  let queue = Promise.resolve();
+  let waiting = 0;
+  let typed = null;
+  let typing = null;
+  async function send(method, params) {
+    const reply = await rpc("picker", { session, frame: { jsonrpc: "2.0", id: ++frames, method, params } });
+    if (reply?.error) throw new Error(reply.error.message || words.unavailable);
+    return reply.result;
+  }
+  // The server lets a quiet pane's engine go: the pane opens again and repeats the turn once.
+  async function opens(work) {
+    for (let again = false; ; again = true) {
+      try {
+        opened ??= await send("picker/open", opening());
+        return await work();
+      } catch (error) {
+        if (error.kind !== "picker" || again) throw error;
+        opened = null;
+      }
+    }
+  }
+  function enqueue(work) {
+    waiting += 1;
+    const turn = queue.then(() => opens(work)).finally(() => {
+      waiting -= 1;
+    });
+    queue = turn.catch(() => {});
+    return turn;
+  }
+  return {
+    open: () => enqueue(() => opened.state),
+    act: (intent) => enqueue(() => send("picker/act", intent)),
+    // Typing goes as the latest query once the turn before it ends.
+    type(query) {
+      const first = typed === null;
+      typed = query;
+      if (first) {
+        typing = enqueue(() => {
+          const intent = { intent: "type", query: typed };
+          typed = null;
+          return send("picker/act", intent);
+        });
+      }
+      return typing;
+    },
+    idle: () => waiting === 0,
+    // A granted delivery holds the engine until the pane says whether its write ended.
+    deliver: (request, write) => enqueue(async () => {
+      const grant = await send("picker/deliver", request);
+      let done = false;
+      try {
+        await write(grant);
+        done = true;
+      } finally {
+        await rpc("picker", { session, acknowledge: done }).catch(() => {});
+      }
+    }),
+  };
 }
 
-// What a reference is beyond its title and authors, to tell one from another
-// without opening the library: where it appeared, its DOI, abstract and tags.
-function about(csl = {}) {
-  const text = (value) => (typeof value === "string" || typeof value === "number" ? String(value).trim() : "");
-  const issue = text(csl.issue) ? `(${text(csl.issue)})` : "";
-  const volume = [text(csl.volume), issue].join("");
-  const place = text(csl["container-title"]) || text(csl.publisher);
-  const source = [[place, volume].filter(Boolean).join(" "), text(csl.page)].filter(Boolean).join(", ");
-  const tags = text(csl.keyword).split(/[,;]/).map((tag) => tag.trim()).filter(Boolean);
-  return { source, doi: text(csl.DOI), abstract: text(csl.abstract), tags };
-}
-
-// The engine's display names the reference as the picker does, with why it matched.
-async function search(query, cited, interpret = false) {
-  const { hits, shorthand, list } = await rpc("search", { query, limit: 20, cited, interpret_locator: interpret });
-  const matches = hits.filter(({ item, display }) => display && item.object.kind === "record").map(({ item, display }) => ({
-    ...match(item.object.data),
-    title: display.title,
-    year: undefined,
-    summary: [display.byline, ...display.match_reasons].filter(Boolean).join(" · "),
-  }));
-  // A DOI, ISBN, PubMed or arXiv ID the library lacks can be looked up.
-  const missing = list?.missing?.length === 1 ? list.missing[0] : null;
-  return { matches, shorthand, missing };
-}
-
-/** A lookup's record, cited without saving it to a library. */
-async function lookUp(identifier) {
-  // The record is CSL-JSON; the id is the one the engine cites it by.
-  const { id, record } = await rpc("lookup", { identifier });
-  return { ...match({ csl: record, id }), record: JSON.stringify(record) };
+/** The app the pane cites in, as the desktop pickers name it, for its format and history. */
+function officeApp(office, host, platform) {
+  const mac = platform === office.PlatformType.Mac;
+  if (host === office.HostType.PowerPoint) return mac ? "com.microsoft.Powerpoint" : "powerpnt.exe";
+  if (host === office.HostType.Excel) return mac ? "com.microsoft.Excel" : "excel.exe";
+  return mac ? "com.microsoft.Word" : "winword.exe";
 }
 
 function readView(page) {
@@ -451,24 +489,43 @@ export function mountPane(page, office, word, host, platform) {
   }
   const locatorText = ({ term, value }) => term === "page" ? words.printedPage(value) : `${(words.terms[term] ?? term).toLowerCase()} ${value}`;
 
-  function recordRow(node, { title, authors = [], year, csl, summary }, { details = false, count = 0 } = {}) {
+  // A work the document cites, or a placeholder's match: its title, then its people and year.
+  function recordRow(node, { title, authors = [], year, summary }, { count = 0 } = {}) {
     const byline = element("span", "byline");
     byline.append(element("span", "row-meta", [summary ?? authors.join(", "), count > 1 && words.citedTimes(count)].filter(Boolean).join(" · ")));
     if (year != null) byline.append(element("span", "row-year", year));
     node.replaceChildren(element("span", "row-title", title || words.untitled), byline);
-    if (!details) return;
-    // Shown for the selected result only.
-    const { source, doi, abstract, tags } = about(csl);
-    const more = element("span", "row-details");
-    if (source) more.append(element("span", "row-meta", source));
-    if (doi) more.append(element("span", "row-meta row-doi", `doi:${doi}`));
-    if (abstract) more.append(element("span", "row-abstract", abstract));
-    if (tags.length) {
-      const list = element("span", "row-tags");
-      list.append(...tags.slice(0, 8).map((tag) => element("span", "tag", tag)));
-      more.append(list);
+  }
+
+  // A result as the desktop pickers draw it: the title, the people and venue
+  // with the locator, why it matched, and the date at the end. A reference in
+  // the citation has a check; the highlighted one shows what to check first.
+  function pickerRow(node, row, { added = false, note = null, highlighted = false } = {}) {
+    const byline = [row.bylines[0] ?? row.full_byline, note].filter(Boolean).join(" · ");
+    const reasons = row.match_reasons.join(" · ");
+    const text = element("span", "row-copy");
+    text.append(element("span", "row-title", row.title || words.untitled));
+    if (byline || reasons) {
+      const line = element("span", "row-line");
+      if (byline) line.append(element("span", "row-meta", byline));
+      if (reasons) line.append(element("span", "row-meta row-reason", reasons));
+      text.append(line);
     }
-    if (more.childElementCount) node.append(more);
+    const end = element("span", "row-end");
+    if (added) {
+      const check = element("span", "row-added");
+      check.title = words.picker["in-citation"];
+      check.append(icon("checkmark"), element("span", "visually-hidden", words.picker["in-citation"]));
+      end.append(check);
+    }
+    if (row.date_text) end.append(element("span", "row-year", row.date_text));
+    node.replaceChildren(text, end);
+    node.title = [row.title, row.full_byline, reasons, row.citation_key].filter(Boolean).join("\n");
+    if (highlighted && row.flag) {
+      const flag = element("span", "row-flag");
+      flag.append(icon("warning"), element("span", null, [row.flag.title, row.flag.line].filter(Boolean).join(" ")));
+      node.append(flag);
+    }
   }
 
   function searchBox(label) {
@@ -480,9 +537,9 @@ export function mountPane(page, office, word, host, platform) {
     return box;
   }
 
-  let citedInDocument = [];
-  // The main search and in-place swaps share the same keyboard and selection rules.
-  function picker(box, list, empty, { choose, add, highlight, read, lookup = false, chooseOnClick = false }) {
+  // The picker's search, rows and keys over one engine session. The Cite
+  // view and Swap's search for a replacement draw the same rows.
+  function pickerView(session, box, list, empty, { enter, add, choose, shown }) {
     const input = box.control;
     input.setAttribute("role", "combobox");
     input.setAttribute("aria-label", box.getAttribute("placeholder"));
@@ -490,106 +547,114 @@ export function mountPane(page, office, word, host, platform) {
     input.setAttribute("aria-expanded", "false");
     input.ariaControlsElements = [list];
     const clear = box.querySelector("fluent-button");
-    let timer;
-    let version = 0;
-    let results = [];
-    let rows = [];
-    let selected = -1;
-    function select(index, scroll = false) {
-      rows[selected]?.setAttribute("aria-selected", "false");
-      selected = index;
-      const row = rows[index];
-      if (row) {
-        input.ariaActiveDescendantElement = row;
-        row.setAttribute("aria-selected", "true");
-        if (scroll) row.scrollIntoView({ block: "nearest" });
-      } else {
-        input.ariaActiveDescendantElement = null;
+    let state = null;
+    let shownRows = [];
+    const highlighted = () => shownRows.find(({ row }) => sameItem(row.id, state?.highlight))?.row ?? null;
+    function render(next) {
+      if (!next || !input.isConnected) return next;
+      state = next;
+      const { screen } = state;
+      const chosen = new Map(state.citation.filter(({ added }) => added).map((entry) => [JSON.stringify(entry.row.id), entry]));
+      shownRows = [];
+      list.replaceChildren(...screen.sections.filter(({ rows }) => rows.length).map(({ kind, rows }, at) => {
+        const group = element("div", "section");
+        group.setAttribute("role", "group");
+        const heading = element("div", "section-heading", words.picker[kind] ?? "");
+        heading.id = `${list.id}-section-${at}`;
+        group.setAttribute("aria-labelledby", heading.id);
+        group.append(heading);
+        for (const row of rows) {
+          const node = element("div", "choice");
+          node.id = `${list.id}-${shownRows.length}`;
+          node.setAttribute("role", "option");
+          const current = sameItem(row.id, state.highlight);
+          node.setAttribute("aria-selected", String(current));
+          const entry = chosen.get(JSON.stringify(row.id));
+          pickerRow(node, row, { added: Boolean(entry), note: entry?.note, highlighted: current });
+          node.addEventListener("mousedown", (event) => event.preventDefault());
+          node.addEventListener("click", () => {
+            if (busy) return;
+            input.focus({ preventScroll: true });
+            if (choose) choose(row);
+            else void act({ intent: "highlight", item: row.id }).catch(failed);
+          });
+          // A double-click cites the row, as in the desktop pickers.
+          node.addEventListener("dblclick", () => {
+            if (!busy && enter) enter(row.id);
+          });
+          shownRows.push({ row, node });
+          group.append(node);
+        }
+        return group;
+      }));
+      list.hidden = !shownRows.length;
+      input.setAttribute("aria-expanded", String(shownRows.length > 0));
+      const current = shownRows.find(({ row }) => sameItem(row.id, state.highlight))?.node;
+      input.ariaActiveDescendantElement = current ?? null;
+      current?.scrollIntoView({ block: "nearest" });
+      // Why nothing is listed, and the lookups the engine offers when nothing matches.
+      // Before a search the pane says how to begin; a library problem still shows.
+      const nothing = screen.empty && !["new-library", "practice-offer", "practice-search"].includes(screen.empty.kind)
+        ? screen.empty : null;
+      const lookups = screen.no_match_actions.filter(({ enabled }) => enabled);
+      empty.replaceChildren();
+      if (nothing) empty.append(element("span", "empty-title", nothing.title));
+      if (nothing?.detail) empty.append(element("span", "empty-detail", nothing.detail));
+      for (const action of lookups) {
+        empty.append(button(null, action.label, () => void act({ intent: "online", command: action.id }).catch(failed)));
       }
-      highlight?.(Boolean(row), row ? results[index] : null);
+      empty.hidden = !nothing && !lookups.length;
+      clear.hidden = !input.value;
+      // Typing and moving answer with the rows first; the citation follows.
+      if (screen.preview_pending && session.idle()) void act({ intent: "preview" }).catch(failed);
+      shown?.(state, highlighted());
+      return state;
     }
-    function reset() {
-      clearTimeout(timer);
-      version += 1;
-      select(-1);
-      list.replaceChildren();
-      list.hidden = true;
-      input.setAttribute("aria-expanded", "false");
-      empty.hidden = true;
-      results = [];
-      rows = [];
+    const act = (intent) => session.act(intent).then(render);
+    function failed(error) {
+      if (input.isConnected) showError(error);
     }
     function clearQuery() {
       box.value = "";
       clear.hidden = true;
-      reset();
       input.focus({ preventScroll: true });
+      return act({ intent: "clear-search" });
     }
-    clear.addEventListener("click", clearQuery);
+    clear.addEventListener("click", () => void clearQuery().catch(failed));
     input.addEventListener("input", () => {
       clear.hidden = !input.value;
-      reset();
       if (status.getAttribute("intent") === "error") tell("");
-      const query = input.value.trim();
-      if (!query) {
-        read?.(null);
-        return;
-      }
-      const request = version;
-      const current = () => version === request && input.isConnected;
-      timer = setTimeout(async () => {
-        try {
-          const { matches, shorthand, missing } = await search(query, citedInDocument, Boolean(read));
-          if (!current()) return;
-          read?.(shorthand);
-          results = !matches.length && missing && lookup
-            ? [{ lookup: missing, title: words.lookUp(missing), authors: [words.online] }]
-            : matches;
-          rows = results.map((match, index) => {
-            const row = element("div", "choice");
-            row.id = `${list.id}-${index}`;
-            row.setAttribute("role", "option");
-            row.setAttribute("aria-selected", "false");
-            recordRow(row, match, { details: true });
-            row.addEventListener("mousedown", (event) => event.preventDefault());
-            row.addEventListener("click", () => {
-              if (busy) return;
-              select(index);
-              input.focus({ preventScroll: true });
-              if (chooseOnClick) choose(match);
-            });
-            return row;
-          });
-          list.replaceChildren(...rows);
-          if (rows.length) {
-            list.hidden = false;
-            input.setAttribute("aria-expanded", "true");
-            select(0);
-          } else {
-            empty.textContent = words.noResults;
-            empty.hidden = false;
-          }
-        } catch (error) {
-          if (current()) showError(error);
-        }
-      }, searchDelay);
+      void session.type(input.value ?? "").then(render, failed);
     });
     input.addEventListener("keydown", (event) => {
       if (busy || event.isComposing || event.keyCode === 229) return;
+      const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
       if (event.key === "Enter") {
         event.preventDefault();
         event.stopPropagation();
-        if (rows[selected]) (add && (event.metaKey || event.ctrlKey) ? add : choose)(results[selected]);
-      } else if (rows.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+        if (add && (event.metaKey || event.ctrlKey)) add();
+        else if (choose) highlighted() && choose(highlighted());
+        else enter?.();
+      } else if (event.key === "Tab" && add && !event.shiftKey && input.value?.trim() && state?.highlight) {
+        // Tab adds what is typed and highlighted, as in the desktop pickers.
         event.preventDefault();
-        const step = event.key === "ArrowDown" ? 1 : -1;
-        select(Math.max(0, Math.min(rows.length - 1, selected + step)), true);
+        add();
+      } else if (step && shownRows.length) {
+        event.preventDefault();
+        void act({ intent: "move", step }).catch(failed);
       } else if (event.key === "Escape" && input.value) {
         event.preventDefault();
-        clearQuery();
+        void clearQuery().catch(failed);
       }
     });
-    return { selected: () => rows[selected] && results[selected], reset, clear: clearQuery };
+    return {
+      act,
+      render,
+      highlighted,
+      state: () => state,
+      // The highlight Return cites only when the rows on screen answer what is typed.
+      seen: () => (state && state.query === (input.value ?? "") ? state.highlight : null),
+    };
   }
 
   function report({ written, kept, changed }) {
@@ -602,8 +667,8 @@ export function mountPane(page, office, word, host, platform) {
   }
 
   // Text typed before the citation, such as a quotation, goes when the citation is refused.
-  async function write(command, values = {}, before) {
-    const result = await withWord(async (doc) => {
+  async function writeDocument(command, values = {}, before) {
+    return withWord(async (doc) => {
       const typed = before ? await doc.type(before) : null;
       try {
         return await run(command, { style: newStyle(), defaultStyle: true, ...values }, doc, fields);
@@ -612,11 +677,10 @@ export function mountPane(page, office, word, host, platform) {
         throw error;
       }
     });
-    // What the library holds, not a lookup cited without saving, teaches search.
-    const cited = (values.references ?? []).filter(({ id, record }) => id && !record).map(({ id }) => id);
-    if (command === "insert" && result.written && !result.changed.length && cited.length) {
-      void rpc("record-citation", { items: cited }).catch(() => {});
-    }
+  }
+
+  async function write(command, values = {}, before) {
+    const result = await writeDocument(command, values, before);
     await listCitations();
     report(result);
   }
@@ -642,21 +706,23 @@ export function mountPane(page, office, word, host, platform) {
   }
   async function readStyle() {
     showStyle(await withWord(documentStyle));
+    formatIn(shownStyle ?? newStyle());
   }
   style.addEventListener("change", () => {
     const chosen = newStyle();
+    if (!shownStyle) formatIn(chosen);
     if (!shownStyle || chosen === shownStyle) return;
     void perform(style, async () => {
       const result = await withWord((doc) => run("refresh", { style: chosen, defaultStyle: false }, doc, fields));
       await listCitations();
       shownStyle = chosen;
+      formatIn(chosen);
       report(result);
       if (!result.changed.length) tell(words.restyled(style.control.value), "info");
     });
   });
 
   const insert = get("insert");
-  const add = get("insert-form");
   const results = get("results");
   const query = searchBox(words.searchLibrary);
   query.id = "query";
@@ -667,8 +733,7 @@ export function mountPane(page, office, word, host, platform) {
   const more = get("more");
   const options = get("options");
   const omitAuthor = get("omit-author");
-  const basket = [];
-  const commandKey = platform === office.PlatformType.Mac ? "\u2318" : "Ctrl";
+  const commandKey = platform === office.PlatformType.Mac ? "⌘" : "Ctrl";
   addButton.title = words.addTip(commandKey);
   get("start-keys").replaceChildren(
     ...parts("startInsert", { key: element("kbd", null, "Enter") }), page.createElement("br"),
@@ -679,7 +744,9 @@ export function mountPane(page, office, word, host, platform) {
     const counts = new Map();
     for (const { csl } of listed.flatMap((citation) => citation.items)) {
       if (!csl?.title) continue;
-      const work = match({ csl });
+      const authors = (csl.author ?? []).map(({ literal, given, family }) =>
+        literal || [given, family].filter(Boolean).join(" ")).filter(Boolean);
+      const work = { title: csl.title, authors, year: csl.issued?.["date-parts"]?.[0]?.[0] };
       const key = `${work.title}\u0000${work.year ?? ""}`;
       const seen = counts.get(key);
       if (seen) seen.count += 1;
@@ -708,99 +775,141 @@ export function mountPane(page, office, word, host, platform) {
   const typed = (id) => (get(id).value ?? "").trim();
   const citeLocator = locatorControl(null);
   get("locator").append(citeLocator.box);
-  const details = (selected) => ({
-    id: selected.id,
-    title: selected.title || [selected.authors?.join(", "), selected.year].filter(Boolean).join(", ") || words.untitled,
-    record: selected.record,
-    locator: citeLocator.read(),
-    prefix: typed("prefix"),
-    suffix: typed("suffix"),
-    suppressAuthor: omitAuthor.checked,
-  });
+  // What the options panel sets for the reference it adds, over what the search read from the query.
+  function chosenDetails() {
+    const locator = citeLocator.read();
+    const prefix = typed("prefix");
+    const suffix = typed("suffix");
+    const details = {
+      ...(locator ? { locator } : {}),
+      ...(prefix ? { prefix } : {}),
+      ...(suffix ? { suffix } : {}),
+      ...(omitAuthor.checked ? { form: "year-only" } : {}),
+    };
+    return Object.keys(details).length ? details : null;
+  }
   function clearDetails() {
     for (const id of ["prefix", "suffix"]) get(id).value = "";
     citeLocator.set(null);
     omitAuthor.checked = false;
-    filled = {};
   }
-  function showBasket() {
-    get("basket-items").replaceChildren(...basket.map((reference, index) => {
-      const row = element("li", "basket-item");
+  // The engine's citation: what Return cites, and the references added to it.
+  const preview = get("preview");
+  const notes = get("picker-notes");
+  function showCitation(state, highlighted) {
+    const tokens = new Map(state.screen.tokens.map((token) => [JSON.stringify(token.item), token]));
+    const added = state.citation.filter((entry) => entry.added);
+    get("basket-items").replaceChildren(...added.map(({ row, details, occurrence, note }) => {
+      const item = element("li", "basket-item");
       const copy = element("span", "row-copy");
-      const note = [reference.prefix, reference.locator && locatorText(reference.locator), reference.suffix,
-        reference.suppressAuthor && words.authorOmitted].filter(Boolean).join(" · ");
-      copy.append(element("span", "row-title", reference.title));
-      if (note) copy.append(element("span", "row-meta", note));
-      const remove = button("subtle", null, () => {
-        basket.splice(index, 1);
-        showBasket();
-        query.control.focus({ preventScroll: true });
-      });
+      const shownNote = [details.prefix, note ?? tokens.get(JSON.stringify(row.id))?.locator, details.suffix,
+        details.form === "year-only" && words.authorOmitted].filter(Boolean).join(" · ");
+      copy.append(element("span", "row-title", row.title || words.untitled));
+      if (shownNote) copy.append(element("span", "row-meta", shownNote));
+      const remove = button("subtle", null, () => void perform(remove, async () => {
+        await library.act({ intent: "remove", item: row.id, occurrence: occurrence ?? null });
+      }, () => query.control));
       remove.setAttribute("icon-only", "");
       remove.setAttribute("size", "small");
-      remove.setAttribute("aria-label", words.remove(reference.title));
-      remove.title = words.remove(reference.title);
+      remove.setAttribute("aria-label", words.remove(row.title));
+      remove.title = words.remove(row.title);
       remove.append(icon("dismiss"));
-      row.append(copy, remove);
-      return row;
+      item.append(copy, remove);
+      return item;
     }));
-    get("basket").hidden = !basket.length;
-    insert.disabled = !basket.length && !library.selected();
+    get("basket").hidden = !added.length;
+    const text = state.screen.preview?.text ?? state.screen.shown_preview?.text ?? "";
+    preview.textContent = text;
+    preview.hidden = !text || !state.citation.length;
+    const said = [...state.status.map(({ text: line }) => line), ...(state.screen.preview?.warnings ?? []).map(({ text: line }) => line)];
+    notes.replaceChildren(...[...new Set(said)].filter(Boolean).map((line) => statusNote(line)));
+    notes.hidden = !notes.childElementCount;
+    insert.disabled = !state.citation.length;
+    addButton.disabled = !highlighted;
+    offerPdf(highlighted);
   }
-  // A "Look Up" row becomes the looked-up reference when it is used.
-  const resolved = (selected) => selected?.lookup ? lookUp(selected.lookup) : selected;
-  function addToCitation(selected) {
-    if (!selected) return;
-    void perform(addButton, async () => {
-      basket.push(details(await resolved(selected)));
-      clearDetails();
-      library.clear();
-      showBasket();
-    });
-  }
-  // What the search read off the query ("see Vale 2024 p. 41") fills the
-  // locator and the text before, until the query stops saying it.
-  let filled = {};
-  function readTyped(shorthand) {
-    const locator = shorthand?.locator?.locator;
-    if (locator) citeLocator.set(locator);
-    else if (filled.locator) citeLocator.set(null);
-    if (shorthand?.prefix) get("prefix").value = shorthand.prefix;
-    else if (filled.prefix) get("prefix").value = "";
-    filled = { locator: Boolean(locator), prefix: Boolean(shorthand?.prefix) };
-    if (shorthand?.prefix && options.hidden) more.click();
-  }
-  const library = picker(query, results, get("search-empty"), {
-    lookup: true,
-    choose: () => add.requestSubmit(),
-    add: addToCitation,
-    read: readTyped,
-    highlight: (selected, match) => {
-      insert.disabled = !selected && !basket.length;
-      addButton.disabled = !selected;
-      offerPdf(match);
-    },
+  const opening = () => ({
+    app: officeApp(office, host, platform),
+    file: null,
+    identity: null,
+    site: null,
+    language: paneLanguage,
+    rows_first: true,
+    summoned: true,
+    resume: false,
+    presentation: { word_pane: true },
   });
-  addButton.addEventListener("click", () => addToCitation(library.selected()));
+  const cite = pickerSession(opening);
+  const library = pickerView(cite, query, results, get("search-empty"), {
+    enter: (clicked) => void perform(insert, () => insertCitation(null, clicked)),
+    add: () => addToCitation(),
+    shown: showCitation,
+  });
+  // The highlighted reference joins the citation, with what the options panel set for it.
+  async function addHighlighted() {
+    const item = library.seen() ?? library.state()?.highlight;
+    const details = chosenDetails();
+    let state = await library.act({ intent: "add" });
+    const entry = state.citation.filter((one) => one.added && sameItem(one.row.id, item)).at(-1);
+    if (details && entry) {
+      state = await library.act({ intent: "details", item, occurrence: entry.occurrence, details: { ...entry.details, ...details } });
+    }
+    clearDetails();
+    return state;
+  }
+  function addToCitation() {
+    void perform(addButton, addHighlighted, () => query.control);
+  }
+  addButton.addEventListener("click", addToCitation);
   more.addEventListener("click", () => {
     options.hidden = !options.hidden;
     more.setAttribute("aria-expanded", String(!options.hidden));
     more.querySelector("use").setAttribute("href", `#icon-chevron-${options.hidden ? "down" : "up"}`);
   });
-  // Text before the citation, such as a quotation, goes in first.
-  async function insertCitation(before) {
-    const chosen = await resolved(library.selected());
-    await write("insert", { references: [...basket, ...(chosen ? [details(chosen)] : [])] }, before);
-    basket.length = 0;
-    clearDetails();
-    showBasket();
+  // The picker formats in the document's style, or the one chosen here for a document without one.
+  function formatIn(id) {
+    if (id && id !== library.state()?.format) void library.act({ intent: "use-format", id }).catch(() => {});
+  }
+  // Return as in the desktop pickers: the engine checks the citation and
+  // grants it as Word's citation fields hold it, the pane writes it, then
+  // says the write ended. Text before it, such as a quotation, goes in first.
+  async function insertCitation(before, clicked = null) {
+    if (chosenDetails()) await addHighlighted();
+    const state = await library.act({ intent: "enter", seen: clicked ?? library.seen(), clicked, page: null, run_action: false });
+    // A guess the person has not seen stays up to choose from.
+    if (!state.deliver || !state.screen.preview) return;
+    const { preview: shown, delivery_plan: plan } = state.screen;
+    let result;
+    await cite.deliver({
+      ticket: shown.ticket,
+      content_hash: shown.content_hash,
+      intent: { action: "return", shown: plan.action, shown_reason: plan.reason ?? null, refusal: null },
+      delivery: crypto.randomUUID().replaceAll("-", ""),
+    }, async ({ word, text }) => {
+      // With editable Word citations turned off in Ibis, the citation goes in as text.
+      result = word
+        ? await writeDocument("insert", {
+          style: word.style,
+          references: word.references.map(({ item, record, locator, prefix, suffix, suppress_author: suppressAuthor }) =>
+            ({ id: item, record, locator, prefix, suffix, suppressAuthor })),
+        }, before)
+        : await withWord(async (doc) => {
+          await doc.type(`${before ?? ""}${text}`);
+          return { written: 1, kept: [], changed: [] };
+        });
+    });
+    query.value = "";
+    await library.act({ intent: "start-over" });
+    formatIn(shownStyle ?? newStyle());
+    await listCitations();
+    report(result);
   }
   // In PowerPoint and Excel, the works this file cites, at the cursor.
   const referenceList = get("reference-list");
   referenceList.addEventListener("click", () => void perform(referenceList, () => write("bibliography")));
-  add.addEventListener("submit", (event) => {
+  get("insert-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    if (basket.length || library.selected()) void perform(insert, () => insertCitation());
+    if (library.state()?.citation.length) void perform(insert, () => insertCitation(), () => query.control);
   });
 
   // A reference's PDF, searched for words to cite or quote with their page,
@@ -812,17 +921,17 @@ export function mountPane(page, office, word, host, platform) {
   let pdf = null;
   let pdfCheck;
   let pdfSearch;
-  function offerPdf(match) {
+  function offerPdf(row) {
     clearTimeout(pdfCheck);
-    if (pdf?.match !== match) pdf = null;
+    if (!sameItem(pdf?.item, row?.id)) pdf = null;
     findPdf.hidden = !pdf;
-    if (!match?.id || match.lookup || pdf) return;
+    if (!row || pdf) return;
     pdfCheck = setTimeout(async () => {
       try {
-        const { attachments } = await rpc("attachments", { item: { by: "id", value: match.id } });
+        const { attachments } = await rpc("attachments", { item: { by: "id", value: row.id } });
         const found = attachments.find((file) => file.media_type === "application/pdf" && file.text === "available");
-        if (found && library.selected() === match) {
-          pdf = { match, attachment: found.id };
+        if (found && sameItem(library.state()?.highlight, row.id)) {
+          pdf = { item: row.id, title: row.title, attachment: found.id };
           findPdf.hidden = false;
         }
       } catch {
@@ -836,7 +945,7 @@ export function mountPane(page, office, word, host, platform) {
   }
   findPdf.addEventListener("click", () => {
     if (!pdf) return;
-    get("pdf-reference").textContent = pdf.match.title || words.untitled;
+    get("pdf-reference").textContent = pdf.title || words.untitled;
     pdfQuery.value = "";
     passages.replaceChildren();
     get("pdf-empty").hidden = true;
@@ -983,6 +1092,7 @@ export function mountPane(page, office, word, host, platform) {
   });
 
   const citationList = get("citations");
+  const swapping = pickerSession(opening);
   let closeEditor;
   let swapId = 0;
 
@@ -1007,7 +1117,6 @@ export function mountPane(page, office, word, host, platform) {
 
       const id = `swap-${++swapId}`;
       let panel;
-      let panelPicker;
       const swap = button("subtle", words.swap, () => {
         if (closeSwap === close) {
           close();
@@ -1026,22 +1135,22 @@ export function mountPane(page, office, word, host, platform) {
         empty.hidden = true;
         panel.append(query, results, empty);
         reference.append(panel);
-        panelPicker = picker(query, results, empty, {
-          chooseOnClick: true,
-          choose: (match) => {
-            replacement = match;
-            title.textContent = match.title || words.untitled;
+        const replacements = pickerView(swapping, query, results, empty, {
+          choose: (row) => {
+            replacement = row;
+            title.textContent = row.title || words.untitled;
             locator.label(title.textContent);
             close();
             swap.focus({ preventScroll: true });
           },
         });
+        // Each search for a replacement starts afresh, on a picker of its own.
+        void replacements.act({ intent: "start-over" }).catch(showError);
         swap.setAttribute("aria-expanded", "true");
         closeSwap = close;
         query.focus();
       });
       function close() {
-        panelPicker.reset();
         panel.remove();
         swap.setAttribute("aria-expanded", "false");
         closeSwap = undefined;
@@ -1097,7 +1206,6 @@ export function mountPane(page, office, word, host, platform) {
 
   async function listCitations() {
     const listed = await withWord(citations);
-    citedInDocument = [...new Set(listed.flatMap(({ items }) => items.flatMap(({ reference }) => reference ? [reference] : [])))].slice(0, 4096);
     // Long documents read best under their own headings.
     const { headings, under } = listed.length ? await withWord((doc) => doc.sections()) : { headings: [] };
     showCited(listed);
@@ -1411,6 +1519,7 @@ export function mountPane(page, office, word, host, platform) {
       query.focus();
     });
   }
+  void cite.open().then(library.render).catch(showError);
   welcome.hidden = true;
   controls.hidden = false;
   const saved = get(readView(page));
@@ -1419,7 +1528,7 @@ export function mountPane(page, office, word, host, platform) {
 }
 
 function start(page) {
-  page.documentElement.lang = language;
+  page.documentElement.lang = paneLanguage;
   page.documentElement.dir = direction;
   for (const node of page.querySelectorAll("[data-word], [data-label], [data-tip]")) {
     if (node.dataset.word) node.textContent = words[node.dataset.word];

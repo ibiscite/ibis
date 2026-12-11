@@ -3213,6 +3213,7 @@ public sealed partial record PickerPresentation(
     [property: JsonPropertyName("has_previous_zotero")] bool? HasPreviousZotero = null,
     [property: JsonPropertyName("paste_ready")] bool? PasteReady = null,
     [property: JsonPropertyName("target_name")] string? TargetName = null,
+    [property: JsonPropertyName("word_pane")] bool? WordPane = null,
     [property: JsonPropertyName("zotero_presence")] ZoteroPresence? ZoteroPresence = null);
 
 public sealed partial record PickerPreviewResult(

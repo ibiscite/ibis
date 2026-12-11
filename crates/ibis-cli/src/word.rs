@@ -815,18 +815,6 @@ const BAD: &str = "400 Bad Request";
 const FORBIDDEN: &str = "403 Forbidden";
 type Response = (&'static str, std::borrow::Cow<'static, [u8]>);
 
-fn search_app() -> ibis_core::destination::AppId {
-    ibis_core::destination::AppId {
-        system: ibis_engine::SYSTEM,
-        id: if cfg!(windows) {
-            "winword.exe"
-        } else {
-            "com.microsoft.word"
-        }
-        .into(),
-    }
-}
-
 fn response(reader: &mut impl io::BufRead, port: u16, libraries: &Libraries<'_>) -> Result<Option<Response>, Refusal> {
     let mut head = Vec::new();
     let mut slots = [httparse::EMPTY_HEADER; 64];
@@ -900,20 +888,10 @@ fn response(reader: &mut impl io::BufRead, port: u16, libraries: &Libraries<'_>)
         .ok_or_else(|| refuse("413 Content Too Large", "size"))?;
     let mut body = vec![0; length];
     reader.read_exact(&mut body).map_err(|_| refuse(BAD, "transport"))?;
-    let mut call = protocol::parse_json(&body).map_err(|_| refuse(BAD, "json"))?;
+    let call = protocol::parse_json(&body).map_err(|_| refuse(BAD, "json"))?;
     let data = match call.get("method").and_then(Value::as_str) {
         // What the pane reads: never a method that writes files or settings.
         Some(name) if ibis_engine::Method::parse(name).is_ok_and(ibis_engine::Method::word_pane) => {
-            libraries.call(&call)?
-        }
-        Some("search") => {
-            let params = call
-                .get_mut("params")
-                .and_then(Value::as_object_mut)
-                .ok_or_else(|| refuse(BAD, "search"))?;
-            let cited = params.remove("cited").unwrap_or_else(|| json!([]));
-            params.insert("context".into(), json!({"app":search_app(), "cited":cited}));
-            params.insert("display".into(), json!("en-US"));
             libraries.call(&call)?
         }
         // The pane's picker session: the same turns as the desktop pickers.
@@ -921,15 +899,6 @@ fn response(reader: &mut impl io::BufRead, port: u16, libraries: &Libraries<'_>)
             .shells
             .call(&call["params"])
             .ok_or_else(|| refuse("503 Service Unavailable", "picker"))?,
-        Some("record-citation") => {
-            let items: Vec<ibis_core::contract::ItemRef> =
-                serde_json::from_value(call["params"]["items"].take()).map_err(|_| refuse(BAD, "citation"))?;
-            libraries
-                .engine
-                .record_search_citation(&search_app(), &items)
-                .map_err(|_| refuse(BAD, "citation"))?;
-            Value::Null
-        }
         _ => return Err(refuse(FORBIDDEN, "rpc-method")),
     };
     let encoded = serde_json::to_vec(&json!({"ok":true,"data":data}))
@@ -941,10 +910,11 @@ fn response(reader: &mut impl io::BufRead, port: u16, libraries: &Libraries<'_>)
 fn words_module() -> String {
     let pane = ibis_engine::picker::word_pane_words(ibis_engine::catalogue::language());
     format!(
-        "export const language = {};\nexport const direction = {};\nexport const terms = {};\nexport default {};\n",
+        "export const language = {};\nexport const direction = {};\nexport const terms = {};\nexport const picker = {};\nexport default {};\n",
         json!(pane.language),
         json!(pane.direction),
         json!(pane.terms),
+        json!(pane.picker),
         json!(pane.words),
     )
 }

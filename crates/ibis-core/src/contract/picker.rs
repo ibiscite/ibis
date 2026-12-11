@@ -751,6 +751,10 @@ pub struct PickerPresentation {
     /// The Mac shell can insert a field into a specific Word document it owns.
     #[serde(default)]
     pub bound_word_document: bool,
+    /// The Office pane: it writes the granted `word` citation into its own
+    /// document, so a delivery neither pastes nor copies.
+    #[serde(default)]
+    pub word_pane: bool,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

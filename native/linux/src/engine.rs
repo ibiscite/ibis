@@ -371,6 +371,7 @@ impl Stream {
                 zotero_presence: self.zotero,
                 has_previous_zotero: self.previous_zotero,
                 bound_word_document: false,
+                word_pane: false,
             }),
             reload,
             resume: true,
