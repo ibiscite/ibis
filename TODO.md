@@ -83,6 +83,8 @@ The Mac app is the general reference, not the final word. Windows and Linux are 
 
 - [ ] Onboarding, settings and OS permissions: fast and obvious for keyboard and pointer users alike, on every system.
 - [ ] Accessibility: VoiceOver, Narrator/NVDA and Orca; text input including Japanese IME.
+- [ ] Ibis window, "fix on the finding" (chosen model): missing keys carry an Add fix on Mac and GNOME. Next: the same on Windows (its findings have no actions yet); inline before and after for one entry instead of the sheet; Review Changes sized to its content and kept for one batch per file; a Library start page when no document is open (source status, last check, recent documents, Tidy); a document report that jumps to each finding; tools reachable when detection finds nothing.
+- [ ] Device checks: Keep a .bib of Your Libraries (Settings > Libraries > More options) and the finding's Add to refs.bib on each system; the table of authorities in real Word (TA fields, TOA at the `[table of authorities]` paragraph).
 
 ## Ideas
 
@@ -93,4 +95,6 @@ The Mac app is the general reference, not the final word. Windows and Linux are 
 - More suggestion-row kinds: an identifier on the clipboard, the page of the PDF in front, the paper open in the browser.
 - System search everywhere: a D-Bus activation file so GNOME search works before Ibis starts, per-result icons; macOS Spotlight actions and App Intents; a Windows Command Palette extension; KRunner and Hyprland (Walker, layer-shell) once Linux grows past GNOME.
 - A browse view inspired by Zotero 8's library list, only if it stays smaller than opening Zotero.
+- Writing apps: a Cite as You Write guide for editors, LyX through its lyxpipe, front-app detection on Linux.
+- Online trial-ID lookup (ClinicalTrials.gov), Wikipedia `archive-url` and `access-date`.
 - GTK 4.16 and later read CSS variables, so the scaled CSS in `native/linux/src/icons.rs` can shrink.
