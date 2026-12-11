@@ -834,13 +834,42 @@ export function mountPane(page, office, word, host, platform) {
     const text = state.screen.preview?.text ?? state.screen.shown_preview?.text ?? "";
     preview.textContent = text;
     preview.hidden = !text || !state.citation.length;
-    const said = [...state.status.map(({ text: line }) => line), ...(state.screen.preview?.warnings ?? []).map(({ text: line }) => line)];
+    const said = [...state.status.map(({ text: line }) => line), ...(state.screen.preview?.warnings ?? []).map(({ text: line }) => line),
+      state.screen.notice?.text];
     notes.replaceChildren(...[...new Set(said)].filter(Boolean).map((line) => statusNote(line)));
     notes.hidden = !notes.childElementCount;
     insert.disabled = !state.citation.length;
     addButton.disabled = !highlighted;
     offerPdf(highlighted);
     showSuggestion(state);
+    reviewAddition(state);
+  }
+  // A reference found online is saved to the library only after this review, as in the desktop pickers.
+  const additionDialog = get("addition-dialog");
+  let reviewing = null;
+  function reviewAddition(state) {
+    const review = state.screen.addition?.review;
+    const key = review && JSON.stringify(review.confirm);
+    if (!review || reviewing === key) return;
+    reviewing = key;
+    get("addition-title").textContent = review.target;
+    get("addition-contents").textContent = review.contents.trim();
+    const attachment = get("addition-attachment");
+    attachment.hidden = !review.attachment;
+    attachment.textContent = review.attachment ? `${review.attachment_label} · ${review.attachment}` : "";
+    const save = get("addition-save");
+    const cancel = get("addition-cancel");
+    save.textContent = review.save_label;
+    cancel.textContent = review.cancel_label;
+    const answer = (intent) => () => {
+      save.onclick = cancel.onclick = additionDialog.onclose = null;
+      additionDialog.hide();
+      reviewing = null;
+      void library.act(intent).catch(showError);
+    };
+    save.onclick = answer({ intent: "confirm-lookup", confirm: review.confirm });
+    cancel.onclick = additionDialog.onclose = answer({ intent: "cancel-lookup-preview" });
+    additionDialog.show();
   }
   // A passage just highlighted in Zotero's reader, ready to cite with its page.
   const suggestion = get("suggestion");

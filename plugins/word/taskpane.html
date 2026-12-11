@@ -237,6 +237,16 @@
       <fluent-button slot="action" id="tracked-confirm" appearance="primary" data-word="trackedConfirm"></fluent-button>
     </fluent-dialog-body>
   </fluent-dialog>
+  <!-- A reference found online, as the desktop pickers review it before it joins the library. -->
+  <fluent-dialog id="addition-dialog" type="modal">
+    <fluent-dialog-body>
+      <h2 slot="title" id="addition-title"></h2>
+      <pre id="addition-contents" class="addition-contents"></pre>
+      <p id="addition-attachment" hidden></p>
+      <fluent-button slot="action" id="addition-cancel"></fluent-button>
+      <fluent-button slot="action" id="addition-save" appearance="primary"></fluent-button>
+    </fluent-dialog-body>
+  </fluent-dialog>
   <div id="welcome" class="welcome empty"></div>
 </body>
 </html>

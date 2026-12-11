@@ -365,3 +365,12 @@ kbd {
     outline-offset: -1px;
   }
 }
+/* The record a lookup found, as it will be saved. */
+.addition-contents {
+  max-block-size: 200px;
+  margin: 0;
+  overflow: auto;
+  font-family: var(--fontFamilyMonospace);
+  font-size: var(--fontSizeBase200);
+  white-space: pre-wrap;
+}
