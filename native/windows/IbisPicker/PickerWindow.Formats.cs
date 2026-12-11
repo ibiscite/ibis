@@ -25,7 +25,7 @@ public sealed partial class PickerWindow
     private readonly Border formatPreviewBand = Themed.Divided();
     private readonly TextBlock formatPreview = Themed.SecondaryText();
     private readonly StackPanel formatMore = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
-    private string? previewedFormat;
+    private long formatPreviewRequest;
 
     private void ConfigureFormats()
     {
@@ -34,6 +34,7 @@ public sealed partial class PickerWindow
         formatPreview.TextTrimming = TextTrimming.CharacterEllipsis;
         formatPreview.IsTextSelectionEnabled = true;
         formatPreviewBand.Child = formatPreview;
+        formatPreviewBand.Visibility = Visibility.Collapsed;
         AutomationProperties.SetLiveSetting(formatPreview, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         var content = new Grid { RowSpacing = 8, Width = LayoutTokens.PickerFormatPopover };
         for (int row = 0; row < 5; row++)
@@ -56,10 +57,12 @@ public sealed partial class PickerWindow
         TrackFlyout(formatFlyout);
         formatFlyout.Opening += (_, _) => BuildFormatMenu();
         formatFlyout.Opened += (_, _) => formatSearch.Focus(FocusState.Programmatic);
+        formatFlyout.Closing += (_, _) => ClearFormatPreview();
         formatSearch.TextChanged += (_, _) => FillFormats();
         formatSearch.KeyDown += FormatSearchKey;
         formatList.SelectionChanged += (_, _) =>
         {
+            ClearFormatPreview();
             if (formatList.SelectedItem is ListViewItem { Tag: PickerFormat format })
                 PreviewFormat(format.Id);
         };
@@ -86,12 +89,9 @@ public sealed partial class PickerWindow
 
     private void BuildFormatMenu()
     {
-        previewedFormat = null;
         formatSearch.Text = "";
         formatSearch.PlaceholderText = SettingsDeclaration.Text("searchFormats");
         AutomationProperties.SetName(formatSearch, formatSearch.PlaceholderText);
-        formatPreview.Text = "";
-        formatPreviewBand.Visibility = Visibility.Collapsed;
         formatMore.Children.Clear();
         if (shownState is not { FormatScope: { } scope } state || catalog is null)
             return;
@@ -136,6 +136,7 @@ public sealed partial class PickerWindow
     /// <summary>The engine's suggested and recent formats, then the catalogue in its groups, filtered by the search.</summary>
     private void FillFormats()
     {
+        ClearFormatPreview();
         formatList.Items.Clear();
         if (shownState is not { FormatScope: not null } state || catalog is not { } choices)
             return;
@@ -261,14 +262,26 @@ public sealed partial class PickerWindow
         });
     }
 
+    private void ClearFormatPreview()
+    {
+        formatPreviewRequest++;
+        formatPreviewBand.Visibility = Visibility.Collapsed;
+        formatPreview.Text = "";
+        ToolTipService.SetToolTip(formatPreview, null);
+    }
+
     private void PreviewFormat(string id)
     {
-        if (previewedFormat == id || shownState is not { } state)
+        if (shownState is not { } state)
             return;
-        previewedFormat = id;
+        long request = formatPreviewRequest;
         ulong revision = state.Revision;
+        bool Current() => formatPreviewRequest == request && shownState?.Revision == revision;
         Enqueue(async engine =>
         {
+            if (!Current())
+                return;
+
             string? text;
             try
             {
@@ -281,7 +294,7 @@ public sealed partial class PickerWindow
             {
                 text = null;
             }
-            if (previewedFormat == id && shownState?.Revision == revision)
+            if (Current())
             {
                 formatPreview.Text = text ?? SettingsDeclaration.Text("formatPreviewUnavailable");
                 formatPreviewBand.Visibility = Visibility.Visible;

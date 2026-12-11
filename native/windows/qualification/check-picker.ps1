@@ -201,6 +201,34 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                       problem = [bool]($problem -and -not $problem.Current.IsOffscreen) }
         }
 
+        if ($Action -cin @('OpenFormatPreview', 'ReadFormatPreview') -and $root.Current.Name -ceq 'Ibis Picker') {
+            $format = Find-Id 'FormatChooser'
+            if ($Action -ceq 'OpenFormatPreview') { Expand-Control $format }
+            $filter = Find-PopupItem 'Search formats' ([System.Windows.Automation.ControlType]::Edit)
+            if (-not $filter) { return @{ open = $false; format = $format.Current.Name } }
+            $value = $filter.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+            if ($null -ne $ReviewQuery -and $value.Current.Value -cne $ReviewQuery) {
+                $value.SetValue($ReviewQuery)
+            }
+            $choice = if ($value.Current.Value -cin @('APA', 'Pandoc')) { Find-PopupItem $value.Current.Value }
+            $selection = $null
+            $highlight = if ($choice -and $choice.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selection) -and
+                             $selection.Current.IsSelected) { $choice.Current.Name }
+            $owned = [System.Windows.Automation.PropertyCondition]::new($a::ProcessIdProperty, $Owner)
+            $text = [System.Windows.Automation.PropertyCondition]::new($a::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
+            $preview = @(foreach ($popup in $a::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $owned)) {
+                foreach ($item in $popup.FindAll($descendants, $text)) {
+                    # The popover text starts with the fixture citation. Skip the citation bar's TextBlock.
+                    if (-not $item.Current.IsOffscreen -and $item.Current.AutomationId -cne 'Preview' -and
+                        $item.Current.Name -cmatch '^(\(Vale\b|\[@vale2024\])') {
+                        $item.Current.Name
+                    }
+                }
+            })
+            return @{ open = $true; format = $format.Current.Name; highlight = $highlight; preview = $preview
+                      empty = [bool](Find-PopupItem 'No matching formats') }
+        }
+
         if ($Action) {
             $chosen = $false
             $expanded = $false

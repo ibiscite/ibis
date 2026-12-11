@@ -62,7 +62,7 @@ Track remaining work for native parity. Kept outcomes link to their implementati
 | --- | --- | --- | --- |
 | Preview the highlighted citation before copying or pasting. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.xaml.cs) | [Kept](../native/linux/src/main.rs) |
 | Choose a key syntax or CSL style just for this citation. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerCommands.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.xaml.cs) | [Kept](../native/linux/src/format.rs) |
-| Preview a highlighted format choice in the format menu. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerFormatMenu.swift) | Open | [Kept](../native/linux/src/format.rs) |
+| Preview a highlighted format choice in the format menu. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerFormatMenu.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.Formats.cs) | [Kept](../native/linux/src/format.rs) |
 | Choose a one-off Share references preset and copy the references. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerCommands.swift) | Open | [Kept](../native/linux/src/format.rs) |
 | Copy a key citation for Pandoc, LaTeX, Typst or another supported syntax. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.xaml.cs) | [Kept](../native/linux/src/main.rs) |
 | Copy a formatted citation or full reference entry with links and styling where supported. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.Commands.cs) | Open. The development picker copies plain text. |
