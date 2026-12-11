@@ -135,7 +135,7 @@ enum PickerDeliveryReceiptMethod: ReconnectableRPC {
     typealias Reply = DeliveryReceipt
 }
 
-/// Check, tidy, merge or extract a .bib file: each write is previewed as one change set, applied when confirmed and undone exactly.
+/// Check, tidy, merge, add to or extract a .bib file: each write is previewed as one change set, applied when confirmed and undone exactly.
 enum BibRunMethod: PickerRPC {
     static let name = "bib/run"
     typealias Parameters = BibRequest
@@ -454,6 +454,7 @@ enum BibRequest: Encodable, Hashable, Sendable {
     case fix(apply: Fingerprint?, capitals: Bool?, documents: [String]?, journals: Bool?, keys: KeyPattern?, path: String, set: [EntryFields]?, sort: Bool?)
     case replace(apply: Fingerprint?, fields: [String], find: String, path: String, replace: String)
     case merge(apply: Fingerprint?, other: String, path: String)
+    case add(apply: Fingerprint?, entries: [CitedAs], path: String)
     case extract(apply: Fingerprint?, document: String, path: String, to: String)
     case undo(path: String, token: Fingerprint)
 
@@ -471,6 +472,7 @@ enum BibRequest: Encodable, Hashable, Sendable {
         case find = "find"
         case replace = "replace"
         case other = "other"
+        case entries = "entries"
         case document = "document"
         case to = "to"
         case token = "token"
@@ -503,6 +505,11 @@ enum BibRequest: Encodable, Hashable, Sendable {
             try container.encode("merge", forKey: .action)
             try container.encodeIfPresent(apply, forKey: .apply)
             try container.encode(other, forKey: .other)
+            try container.encode(path, forKey: .path)
+        case let .add(apply, entries, path):
+            try container.encode("add", forKey: .action)
+            try container.encodeIfPresent(apply, forKey: .apply)
+            try container.encode(entries, forKey: .entries)
             try container.encode(path, forKey: .path)
         case let .extract(apply, document, path, to):
             try container.encode("extract", forKey: .action)
@@ -684,6 +691,11 @@ enum CitationReviewStatus: String, Codable, Hashable, Sendable {
     case mismatch = "mismatch"
     case foundOnline = "found-online"
     case notFound = "not-found"
+}
+
+struct CitedAs: Codable, Hashable, Sendable {
+    let item: ItemSelector
+    let key: String
 }
 
 enum CloudService: String, Codable, Hashable, Sendable {
@@ -1137,6 +1149,16 @@ struct FoundLibrary: Codable, Hashable, Sendable {
     }
 }
 
+struct HomeAddition: Codable, Hashable, Sendable {
+    let item: ItemRef
+    let key: String
+}
+
+struct HomeAdditions: Codable, Hashable, Sendable {
+    let entries: [HomeAddition]
+    let file: String
+}
+
 struct HomeCitation: Codable, Hashable, Sendable {
     let items: [ItemRef]
     let place: String
@@ -1292,6 +1314,7 @@ struct HomeReference: Codable, Hashable, Sendable {
 }
 
 struct HomeReport: Codable, Hashable, Sendable {
+    let additions: HomeAdditions?
     let citations: [HomeCitation]?
     let files: [String]
     let findings: [HomeFinding]
@@ -1304,6 +1327,7 @@ struct HomeReport: Codable, Hashable, Sendable {
     let saved: String?
 
     enum CodingKeys: String, CodingKey {
+        case additions = "additions"
         case citations = "citations"
         case files = "files"
         case findings = "findings"
@@ -1744,6 +1768,37 @@ enum InterfaceLanguage: String, Codable, Hashable, Sendable {
 struct ItemRef: Codable, Hashable, Sendable {
     let key: RecordId
     let library: LibraryId
+}
+
+enum ItemSelector: Codable, Hashable, Sendable {
+    case id(value: ItemRef)
+    case key(value: String)
+
+    private enum CodingKeys: String, CodingKey {
+        case by = "by"
+        case value = "value"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .by) {
+        case "id": self = .id(value: try container.decode(ItemRef.self, forKey: .value))
+        case "key": self = .key(value: try container.decode(String.self, forKey: .value))
+        default: throw DecodingError.dataCorruptedError(forKey: .by, in: container, debugDescription: "Unknown ItemSelector")
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .id(value):
+            try container.encode("id", forKey: .by)
+            try container.encode(value, forKey: .value)
+        case let .key(value):
+            try container.encode("key", forKey: .by)
+            try container.encode(value, forKey: .value)
+        }
+    }
 }
 
 enum KeyModifier: String, Codable, Hashable, Sendable {
@@ -4700,24 +4755,53 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case keyPage = "key-page"
     case keyPeek = "key-peek"
     case keyFormat = "key-format"
+    case keyWhyFormat = "key-why-format"
     case keyKeepOrder = "key-keep-order"
     case keyUndo = "key-undo"
+    case keyRedo = "key-redo"
     case keyStartOver = "key-start-over"
+    case keyReopenLast = "key-reopen-last"
+    case keyDeliverBibliography = "key-deliver-bibliography"
+    case keyReferenceList = "key-reference-list"
+    case keyCitationDetails = "key-citation-details"
     case keyClearSearch = "key-clear-search"
+    case keySearchFromScreen = "key-search-from-screen"
     case keyRespondToNotice = "key-respond-to-notice"
     case keyDismissNotice = "key-dismiss-notice"
-    case keyLibrary = "key-library"
     case keyOpenSource = "key-open-source"
     case keyLocateLibrary = "key-locate-library"
     case keyChooseLibrary = "key-choose-library"
     case keyReload = "key-reload"
+    case keyAddReference = "key-add-reference"
+    case keyQuickLookPdf = "key-quick-look-pdf"
+    case keySortRelevance = "key-sort-relevance"
+    case keySortYear = "key-sort-year"
+    case keySortDateAdded = "key-sort-date-added"
+    case keyCitedSinceOpening = "key-cited-since-opening"
     case keyLargerText = "key-larger-text"
     case keySmallerText = "key-smaller-text"
     case keyResetTextSize = "key-reset-text-size"
+    case keyLargerPicker = "key-larger-picker"
+    case keyKeepOpen = "key-keep-open"
+    case keyResetPosition = "key-reset-position"
     case keySettings = "key-settings"
     case keyActions = "key-actions"
+    case keyKeyboardHelp = "key-keyboard-help"
     case keyCopy = "key-copy"
     case keyPractice = "key-practice"
+    case keyOpenIbisWindow = "key-open-ibis-window"
+    case keyShareReferences = "key-share-references"
+    case keyVerifyCitations = "key-verify-citations"
+    case keyLookupOnline = "key-lookup-online"
+    case keyRetractionCheck = "key-retraction-check"
+    case keyFindFreeCopy = "key-find-free-copy"
+    case keyDeadLinkCheck = "key-dead-link-check"
+    case keyArchiveLink = "key-archive-link"
+    case keySaveArchiveLink = "key-save-archive-link"
+    case keyCopyOnlineResult = "key-copy-online-result"
+    case keyWordBibliography = "key-word-bibliography"
+    case keyWordRefresh = "key-word-refresh"
+    case keyWordRestyle = "key-word-restyle"
 }
 
 struct SettingsSearchRequest: Codable, Hashable, Sendable {

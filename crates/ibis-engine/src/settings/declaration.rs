@@ -1443,75 +1443,145 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
     }
 }
 
+/// The Shortcuts page: each command a person may give a key on this system,
+/// grouped by what it does. Commands with a key here come first; the ones
+/// with none wait under More options, so the page stays short while every
+/// command in Actions can still take a key.
 fn shortcut_groups(platform: Platform) -> Vec<Group> {
     use PickerActionId::*;
+    let system = platform.system();
     let commands: &[(&str, &str, &[PickerActionId])] = &[
         (
             "citing",
             "settings-keys-citing",
-            &[Page, Format, KeepOrder, Copy, Undo, StartOver],
+            &[
+                Page,
+                Format,
+                WhyFormat,
+                KeepOrder,
+                Copy,
+                DeliverBibliography,
+                ReferenceList,
+                CitationDetails,
+                Undo,
+                Redo,
+                StartOver,
+                ReopenLast,
+            ],
         ),
         (
             "navigation",
             "settings-keys-navigation",
-            &[ClearSearch, RespondToNotice, DismissNotice],
+            &[ClearSearch, SearchFromScreen, RespondToNotice, DismissNotice],
         ),
         (
             "library",
             "settings-keys-library",
-            &[Library, OpenSource, LocateLibrary, ChooseLibrary, Reload],
+            &[
+                OpenSource,
+                LocateLibrary,
+                ChooseLibrary,
+                Reload,
+                AddReference,
+                QuickLookPdf,
+                SortRelevance,
+                SortYear,
+                SortDateAdded,
+                CitedSinceOpening,
+            ],
+        ),
+        (
+            "online",
+            "settings-online-actions",
+            &[
+                LookupOnline,
+                RetractionCheck,
+                FindFreeCopy,
+                DeadLinkCheck,
+                ArchiveLink,
+                SaveArchiveLink,
+                CopyOnlineResult,
+            ],
+        ),
+        (
+            "word",
+            "settings-keys-word",
+            &[WordBibliography, WordRefresh, WordRestyle],
         ),
         (
             "view",
             "settings-keys-view",
-            &[Peek, LargerText, SmallerText, ResetTextSize],
+            &[
+                Peek,
+                LargerText,
+                SmallerText,
+                ResetTextSize,
+                LargerPicker,
+                KeepOpen,
+                ResetPosition,
+            ],
         ),
-        ("help", "settings-keys-help", &[Actions, Settings, Practice]),
+        (
+            "help",
+            "settings-keys-help",
+            &[
+                Actions,
+                Settings,
+                KeyboardHelp,
+                OpenIbisWindow,
+                ShareReferences,
+                VerifyCitations,
+                Practice,
+            ],
+        ),
     ];
+    let key_row = |command| {
+        Some(Row {
+            id: RowId::key(command)?,
+            label: crate::keys::label_id(command),
+            help_line: "settings-key-line",
+            help: "settings-key-help",
+            search_words: &["settings-key-words"],
+            control: Control::Shortcut {
+                recordable: true,
+                unavailable: None,
+            },
+            binding: Binding::PickerKey { command },
+            enabled_when: None,
+            capability: Capability::Always,
+            settings_key: None,
+            target: None,
+        })
+    };
     let mut groups = vec![group(
         "opening",
         Some("settings-keys-opening"),
         vec![shortcut_row(platform)],
     )];
-    groups.extend(commands.iter().map(|&(id, title, commands)| {
-        group(
-            id,
-            Some(title),
-            commands
-                .iter()
-                .filter_map(|&command| {
-                    Some(Row {
-                        id: RowId::key(command)?,
-                        label: crate::keys::label_id(command),
-                        help_line: "settings-key-line",
-                        help: "settings-key-help",
-                        search_words: &["settings-key-words"],
-                        control: Control::Shortcut {
-                            recordable: true,
-                            unavailable: None,
-                        },
-                        binding: Binding::PickerKey { command },
-                        enabled_when: None,
-                        capability: Capability::Always,
-
-                        settings_key: None,
-                        target: None,
-                    })
-                })
-                .collect(),
-        )
-    }));
-    groups.push(group(
-        "more",
-        Some("settings-more"),
-        vec![action(
-            RowId::ResetPickerKeys,
-            "settings-reset-picker-keys",
-            "settings-reset-picker-keys-line",
-            "settings-reset-keys-button",
-            Action::ResetPickerKeys,
-        )],
+    let mut unkeyed = Vec::new();
+    for &(id, title, commands) in commands {
+        let (keyed, rest): (Vec<_>, Vec<_>) = commands
+            .iter()
+            .copied()
+            .filter(|&command| crate::keys::rebindable(command, system))
+            .partition(|&command| !crate::keys::defaults(command, system).is_empty());
+        unkeyed.extend(rest.into_iter().filter_map(key_row));
+        let rows: Vec<_> = keyed.into_iter().filter_map(key_row).collect();
+        if !rows.is_empty() {
+            groups.push(group(id, Some(title), rows));
+        }
+    }
+    unkeyed.push(action(
+        RowId::ResetPickerKeys,
+        "settings-reset-picker-keys",
+        "settings-reset-picker-keys-line",
+        "settings-reset-keys-button",
+        Action::ResetPickerKeys,
     ));
+    groups.push(Group {
+        footer: Some("settings-keys-more-footer"),
+        ..group("more", Some("settings-more"), unkeyed)
+    });
     groups
 }
 
@@ -2265,7 +2335,8 @@ impl Control {
                 "citations-editor-copy",
                 "citations-editor-copied",
             ],
-            Self::Toggle { .. } | Self::Library => Vec::new(),
+            Self::Library => vec!["settings-found-title", "settings-use-found"],
+            Self::Toggle { .. } => Vec::new(),
         }
     }
 }
@@ -2746,6 +2817,8 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "settings-welcome-recommended",
         "settings-welcome-get-started",
         "settings-welcome-zotero-found",
+        "settings-found-title",
+        "settings-use-found",
         "settings-welcome-file-line",
         "settings-welcome-create-line",
         "settings-welcome-sample-line",
@@ -3096,13 +3169,12 @@ mod tests {
                     _ => None,
                 })
                 .collect::<HashSet<_>>();
-            assert_eq!(picker_keys.len(), 21);
-            assert!(
-                crate::keys::COMMANDS
-                    .into_iter()
-                    .filter(|&command| crate::keys::rebindable(command))
-                    .all(|command| picker_keys.contains(&command))
-            );
+            let system = platform.system();
+            let rebindable = crate::keys::COMMANDS
+                .into_iter()
+                .filter(|&command| crate::keys::rebindable(command, system))
+                .collect::<HashSet<_>>();
+            assert_eq!(picker_keys, rebindable, "{platform:?}");
             let picker = if matches!(platform, Platform::MacOS) {
                 PageId::Citing
             } else {

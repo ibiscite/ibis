@@ -72,7 +72,7 @@ internal static class EngineMethods
     /// <summary>The receipt for the native effect, in the picker's words.</summary>
     internal static EngineMethod<PickerDeliveryReceiptRequest, DeliveryReceipt> PickerDeliveryReceipt { get; } =
         new("picker/delivery-receipt", true, EngineContractJson.Default.PickerDeliveryReceiptRequest, EngineContractJson.Default.DeliveryReceipt);
-    /// <summary>Check, tidy, merge or extract a .bib file: each write is previewed as one change set, applied when confirmed and undone exactly.</summary>
+    /// <summary>Check, tidy, merge, add to or extract a .bib file: each write is previewed as one change set, applied when confirmed and undone exactly.</summary>
     internal static EngineMethod<BibRequest, BibResult> BibRun { get; } =
         new("bib/run", false, EngineContractJson.Default.BibRequest, EngineContractJson.Default.BibResult);
     /// <summary>Undo the latest unchanged append to a saved project's bibliography.</summary>
@@ -432,6 +432,7 @@ public sealed partial record BibChange(
 [JsonDerivedType(typeof(BibRequestFix), "fix")]
 [JsonDerivedType(typeof(BibRequestReplace), "replace")]
 [JsonDerivedType(typeof(BibRequestMerge), "merge")]
+[JsonDerivedType(typeof(BibRequestAdd), "add")]
 [JsonDerivedType(typeof(BibRequestExtract), "extract")]
 [JsonDerivedType(typeof(BibRequestUndo), "undo")]
 public abstract partial record BibRequest;
@@ -454,6 +455,10 @@ public sealed partial record BibRequestReplace(
     [property: JsonPropertyName("apply")] string? Apply = null) : BibRequest;
 public sealed partial record BibRequestMerge(
     [property: JsonPropertyName("other"), JsonRequired] string Other,
+    [property: JsonPropertyName("path"), JsonRequired] string Path,
+    [property: JsonPropertyName("apply")] string? Apply = null) : BibRequest;
+public sealed partial record BibRequestAdd(
+    [property: JsonPropertyName("entries"), JsonRequired] CitedAs[] Entries,
     [property: JsonPropertyName("path"), JsonRequired] string Path,
     [property: JsonPropertyName("apply")] string? Apply = null) : BibRequest;
 public sealed partial record BibRequestExtract(
@@ -750,6 +755,10 @@ internal sealed class CitationReviewStatusConverter : JsonConverter<CitationRevi
     public override void Write(Utf8JsonWriter writer, CitationReviewStatus value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
+
+public sealed partial record CitedAs(
+    [property: JsonPropertyName("item"), JsonRequired] ItemSelector Item,
+    [property: JsonPropertyName("key"), JsonRequired] string Key);
 
 [JsonConverter(typeof(CloudServiceConverter))]
 public enum CloudService { IcloudDrive, Dropbox, GoogleDrive, Onedrive, Box, Other }
@@ -1467,6 +1476,14 @@ public sealed partial record FoundLibrary(
     [property: JsonPropertyName("found_in"), JsonRequired] string FoundIn,
     [property: JsonPropertyName("name"), JsonRequired] string Name);
 
+public sealed partial record HomeAddition(
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("key"), JsonRequired] string Key);
+
+public sealed partial record HomeAdditions(
+    [property: JsonPropertyName("entries"), JsonRequired] HomeAddition[] Entries,
+    [property: JsonPropertyName("file"), JsonRequired] string File);
+
 public sealed partial record HomeCitation(
     [property: JsonPropertyName("items"), JsonRequired] ItemRef[] Items,
     [property: JsonPropertyName("place"), JsonRequired] string Place,
@@ -1612,6 +1629,7 @@ public sealed partial record HomeReport(
     [property: JsonPropertyName("files"), JsonRequired] string[] Files,
     [property: JsonPropertyName("findings"), JsonRequired] HomeFinding[] Findings,
     [property: JsonPropertyName("message"), JsonRequired] string Message,
+    [property: JsonPropertyName("additions")] HomeAdditions? Additions = null,
     [property: JsonPropertyName("citations")] HomeCitation[]? Citations = null,
     [property: JsonPropertyName("fixes")] EntryFields[]? Fixes = null,
     [property: JsonPropertyName("fixes_file")] string? FixesFile = null,
@@ -1882,6 +1900,15 @@ internal sealed class InterfaceLanguageConverter : JsonConverter<InterfaceLangua
 public sealed partial record ItemRef(
     [property: JsonPropertyName("key"), JsonRequired] string Key,
     [property: JsonPropertyName("library"), JsonRequired] string Library);
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "by", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(ItemSelectorId), "id")]
+[JsonDerivedType(typeof(ItemSelectorKey), "key")]
+public abstract partial record ItemSelector;
+public sealed partial record ItemSelectorId(
+    [property: JsonPropertyName("value"), JsonRequired] ItemRef Value) : ItemSelector;
+public sealed partial record ItemSelectorKey(
+    [property: JsonPropertyName("value"), JsonRequired] string Value) : ItemSelector;
 
 [JsonConverter(typeof(KeyModifierConverter))]
 public enum KeyModifier { Control, Alt, Shift, Command }
@@ -4777,7 +4804,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("zotero_selection")] SettingsZoteroSelection? ZoteroSelection = null);
 
 [JsonConverter(typeof(SettingsRowIdConverter))]
-public enum SettingsRowId { Shortcut, GeneralShortcut, ShortcutSettings, AboutUpdates, AboutDiagnostics, ReloadLibrary, LibraryDetails, ImportPreflight, ZoteroProfile, DefaultFormat, DefaultKeyFormat, AppFormats, CitationLocale, DoubleClickSends, CommandsInSearch, ShowItemType, PickerSize, RememberSearch, SearchIcon, PickerPlacement, ShortcutPortal, AiPermission, OnlinePermission, EditorPermission, ResetPickerKeys, ImportSettings, ExportSettings, CopyDiagnostics, AboutVersion, AboutLicence, OpenSourceLicences, AboutLinks, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, UpdateChannel, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, SearchLibrary, Accent, InterfaceLanguage, BibliographyFormat, PinnedStyles, CustomStyles, Projects, RecentCitations, LearnSearch, ClearHistory, ClearSearchHistory, ScreenAccess, PauseAi, InstallCli, ConnectionWord, ConnectionLibreOffice, ConnectionEditors, ConnectionAi, ConnectionOnline, ConnectionDoi, ConnectionRetractions, ConnectionLinks, OnlineServices, UnpaywallEmail, PreviewPanel, SmallSurprises, MonochromeMenuBar, ShowTips, ShowCopyReceipt, ShowCopiedText, SettingsFile, ResetSettings, OpenPicker, WordPane, TryPractice, EditorEndpoint, ShowShortcutCard, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
+public enum SettingsRowId { Shortcut, GeneralShortcut, ShortcutSettings, AboutUpdates, AboutDiagnostics, ReloadLibrary, LibraryDetails, ImportPreflight, ZoteroProfile, DefaultFormat, DefaultKeyFormat, AppFormats, CitationLocale, DoubleClickSends, CommandsInSearch, ShowItemType, PickerSize, RememberSearch, SearchIcon, PickerPlacement, ShortcutPortal, AiPermission, OnlinePermission, EditorPermission, ResetPickerKeys, ImportSettings, ExportSettings, CopyDiagnostics, AboutVersion, AboutLicence, OpenSourceLicences, AboutLinks, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, UpdateChannel, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, SearchLibrary, Accent, InterfaceLanguage, BibliographyFormat, PinnedStyles, CustomStyles, Projects, RecentCitations, LearnSearch, ClearHistory, ClearSearchHistory, ScreenAccess, PauseAi, InstallCli, ConnectionWord, ConnectionLibreOffice, ConnectionEditors, ConnectionAi, ConnectionOnline, ConnectionDoi, ConnectionRetractions, ConnectionLinks, OnlineServices, UnpaywallEmail, PreviewPanel, SmallSurprises, MonochromeMenuBar, ShowTips, ShowCopyReceipt, ShowCopiedText, SettingsFile, ResetSettings, OpenPicker, WordPane, TryPractice, EditorEndpoint, ShowShortcutCard, KeyPage, KeyPeek, KeyFormat, KeyWhyFormat, KeyKeepOrder, KeyUndo, KeyRedo, KeyStartOver, KeyReopenLast, KeyDeliverBibliography, KeyReferenceList, KeyCitationDetails, KeyClearSearch, KeySearchFromScreen, KeyRespondToNotice, KeyDismissNotice, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyAddReference, KeyQuickLookPdf, KeySortRelevance, KeySortYear, KeySortDateAdded, KeyCitedSinceOpening, KeyLargerText, KeySmallerText, KeyResetTextSize, KeyLargerPicker, KeyKeepOpen, KeyResetPosition, KeySettings, KeyActions, KeyKeyboardHelp, KeyCopy, KeyPractice, KeyOpenIbisWindow, KeyShareReferences, KeyVerifyCitations, KeyLookupOnline, KeyRetractionCheck, KeyFindFreeCopy, KeyDeadLinkCheck, KeyArchiveLink, KeySaveArchiveLink, KeyCopyOnlineResult, KeyWordBibliography, KeyWordRefresh, KeyWordRestyle }
 
 internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
 {
@@ -4875,24 +4902,53 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         "key-page" => SettingsRowId.KeyPage,
         "key-peek" => SettingsRowId.KeyPeek,
         "key-format" => SettingsRowId.KeyFormat,
+        "key-why-format" => SettingsRowId.KeyWhyFormat,
         "key-keep-order" => SettingsRowId.KeyKeepOrder,
         "key-undo" => SettingsRowId.KeyUndo,
+        "key-redo" => SettingsRowId.KeyRedo,
         "key-start-over" => SettingsRowId.KeyStartOver,
+        "key-reopen-last" => SettingsRowId.KeyReopenLast,
+        "key-deliver-bibliography" => SettingsRowId.KeyDeliverBibliography,
+        "key-reference-list" => SettingsRowId.KeyReferenceList,
+        "key-citation-details" => SettingsRowId.KeyCitationDetails,
         "key-clear-search" => SettingsRowId.KeyClearSearch,
+        "key-search-from-screen" => SettingsRowId.KeySearchFromScreen,
         "key-respond-to-notice" => SettingsRowId.KeyRespondToNotice,
         "key-dismiss-notice" => SettingsRowId.KeyDismissNotice,
-        "key-library" => SettingsRowId.KeyLibrary,
         "key-open-source" => SettingsRowId.KeyOpenSource,
         "key-locate-library" => SettingsRowId.KeyLocateLibrary,
         "key-choose-library" => SettingsRowId.KeyChooseLibrary,
         "key-reload" => SettingsRowId.KeyReload,
+        "key-add-reference" => SettingsRowId.KeyAddReference,
+        "key-quick-look-pdf" => SettingsRowId.KeyQuickLookPdf,
+        "key-sort-relevance" => SettingsRowId.KeySortRelevance,
+        "key-sort-year" => SettingsRowId.KeySortYear,
+        "key-sort-date-added" => SettingsRowId.KeySortDateAdded,
+        "key-cited-since-opening" => SettingsRowId.KeyCitedSinceOpening,
         "key-larger-text" => SettingsRowId.KeyLargerText,
         "key-smaller-text" => SettingsRowId.KeySmallerText,
         "key-reset-text-size" => SettingsRowId.KeyResetTextSize,
+        "key-larger-picker" => SettingsRowId.KeyLargerPicker,
+        "key-keep-open" => SettingsRowId.KeyKeepOpen,
+        "key-reset-position" => SettingsRowId.KeyResetPosition,
         "key-settings" => SettingsRowId.KeySettings,
         "key-actions" => SettingsRowId.KeyActions,
+        "key-keyboard-help" => SettingsRowId.KeyKeyboardHelp,
         "key-copy" => SettingsRowId.KeyCopy,
         "key-practice" => SettingsRowId.KeyPractice,
+        "key-open-ibis-window" => SettingsRowId.KeyOpenIbisWindow,
+        "key-share-references" => SettingsRowId.KeyShareReferences,
+        "key-verify-citations" => SettingsRowId.KeyVerifyCitations,
+        "key-lookup-online" => SettingsRowId.KeyLookupOnline,
+        "key-retraction-check" => SettingsRowId.KeyRetractionCheck,
+        "key-find-free-copy" => SettingsRowId.KeyFindFreeCopy,
+        "key-dead-link-check" => SettingsRowId.KeyDeadLinkCheck,
+        "key-archive-link" => SettingsRowId.KeyArchiveLink,
+        "key-save-archive-link" => SettingsRowId.KeySaveArchiveLink,
+        "key-copy-online-result" => SettingsRowId.KeyCopyOnlineResult,
+        "key-word-bibliography" => SettingsRowId.KeyWordBibliography,
+        "key-word-refresh" => SettingsRowId.KeyWordRefresh,
+        "key-word-restyle" => SettingsRowId.KeyWordRestyle,
         _ => null,
     };
 
@@ -4990,24 +5046,53 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         SettingsRowId.KeyPage => "key-page",
         SettingsRowId.KeyPeek => "key-peek",
         SettingsRowId.KeyFormat => "key-format",
+        SettingsRowId.KeyWhyFormat => "key-why-format",
         SettingsRowId.KeyKeepOrder => "key-keep-order",
         SettingsRowId.KeyUndo => "key-undo",
+        SettingsRowId.KeyRedo => "key-redo",
         SettingsRowId.KeyStartOver => "key-start-over",
+        SettingsRowId.KeyReopenLast => "key-reopen-last",
+        SettingsRowId.KeyDeliverBibliography => "key-deliver-bibliography",
+        SettingsRowId.KeyReferenceList => "key-reference-list",
+        SettingsRowId.KeyCitationDetails => "key-citation-details",
         SettingsRowId.KeyClearSearch => "key-clear-search",
+        SettingsRowId.KeySearchFromScreen => "key-search-from-screen",
         SettingsRowId.KeyRespondToNotice => "key-respond-to-notice",
         SettingsRowId.KeyDismissNotice => "key-dismiss-notice",
-        SettingsRowId.KeyLibrary => "key-library",
         SettingsRowId.KeyOpenSource => "key-open-source",
         SettingsRowId.KeyLocateLibrary => "key-locate-library",
         SettingsRowId.KeyChooseLibrary => "key-choose-library",
         SettingsRowId.KeyReload => "key-reload",
+        SettingsRowId.KeyAddReference => "key-add-reference",
+        SettingsRowId.KeyQuickLookPdf => "key-quick-look-pdf",
+        SettingsRowId.KeySortRelevance => "key-sort-relevance",
+        SettingsRowId.KeySortYear => "key-sort-year",
+        SettingsRowId.KeySortDateAdded => "key-sort-date-added",
+        SettingsRowId.KeyCitedSinceOpening => "key-cited-since-opening",
         SettingsRowId.KeyLargerText => "key-larger-text",
         SettingsRowId.KeySmallerText => "key-smaller-text",
         SettingsRowId.KeyResetTextSize => "key-reset-text-size",
+        SettingsRowId.KeyLargerPicker => "key-larger-picker",
+        SettingsRowId.KeyKeepOpen => "key-keep-open",
+        SettingsRowId.KeyResetPosition => "key-reset-position",
         SettingsRowId.KeySettings => "key-settings",
         SettingsRowId.KeyActions => "key-actions",
+        SettingsRowId.KeyKeyboardHelp => "key-keyboard-help",
         SettingsRowId.KeyCopy => "key-copy",
         SettingsRowId.KeyPractice => "key-practice",
+        SettingsRowId.KeyOpenIbisWindow => "key-open-ibis-window",
+        SettingsRowId.KeyShareReferences => "key-share-references",
+        SettingsRowId.KeyVerifyCitations => "key-verify-citations",
+        SettingsRowId.KeyLookupOnline => "key-lookup-online",
+        SettingsRowId.KeyRetractionCheck => "key-retraction-check",
+        SettingsRowId.KeyFindFreeCopy => "key-find-free-copy",
+        SettingsRowId.KeyDeadLinkCheck => "key-dead-link-check",
+        SettingsRowId.KeyArchiveLink => "key-archive-link",
+        SettingsRowId.KeySaveArchiveLink => "key-save-archive-link",
+        SettingsRowId.KeyCopyOnlineResult => "key-copy-online-result",
+        SettingsRowId.KeyWordBibliography => "key-word-bibliography",
+        SettingsRowId.KeyWordRefresh => "key-word-refresh",
+        SettingsRowId.KeyWordRestyle => "key-word-restyle",
         _ => throw new JsonException($"Unknown SettingsRowId {value}"),
     };
 

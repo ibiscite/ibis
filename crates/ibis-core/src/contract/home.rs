@@ -353,9 +353,28 @@ pub struct HomeReport {
     pub fixes: Vec<EntryFields>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fixes_file: Option<String>,
+    /// References a document check found for keys the manuscript cites but
+    /// its own `.bib` lacks: send them as a `bib/run` add to show them in
+    /// Review Changes and add them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub additions: Option<Box<HomeAdditions>>,
     /// A page the work made online, such as an upload's draft, to open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
+}
+
+/// The manuscript's own `.bib` and what to add to it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct HomeAdditions {
+    pub file: String,
+    pub entries: Vec<HomeAddition>,
+}
+
+/// A library reference to add under the key a manuscript cites it by.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct HomeAddition {
+    pub key: String,
+    pub item: ItemRef,
 }
 
 /// One citation as the document writes it, where it is, and the references

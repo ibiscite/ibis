@@ -299,3 +299,23 @@ fn check_library_offline_reports_bad_identifiers_and_hands_back_the_fixes_for_re
         )
     );
 }
+
+#[test]
+fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib() {
+    let mut fixture = Fixture::new();
+    let refs = fixture.path("refs.bib");
+    fs::write(&refs, "@book{kept2020, title={Kept}, year={2020}}\n").unwrap();
+    let path = fixture.path("draft.tex");
+    fs::write(
+        &path,
+        "\\cite{vale2026lantern}, \\cite{kept2020}, \\cite{lantern2025}.\n\\bibliography{refs}\n",
+    )
+    .unwrap();
+    let report = fixture.report(HomeWork::CheckDocument { path });
+    let additions = report.additions.unwrap();
+    assert_eq!(additions.file, refs);
+    let keys: Vec<&str> = additions.entries.iter().map(|added| added.key.as_str()).collect();
+    // The typo and the key the file already has are not offered.
+    assert_eq!(keys, ["vale2026lantern"]);
+    assert!(additions.entries[0].item.key.ends_with("lantern2026"));
+}

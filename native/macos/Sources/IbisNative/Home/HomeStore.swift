@@ -845,6 +845,7 @@ extension BibRequest {
         case let .fix(_, _, _, _, _, path, _, _): path
         case let .replace(_, _, _, path, _): path
         case let .merge(_, _, path): path
+        case let .add(_, _, path): path
         case let .extract(_, _, path, _): path
         }
     }

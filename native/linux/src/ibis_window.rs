@@ -14,7 +14,7 @@ use ibis_core::contract::home::{
     HomeReference, HomeReport, HomeResult, HomeSection, HomeWork,
 };
 use ibis_core::contract::system_actions::{AiAdditionDecision, AiAdditionState, SystemReferenceChange};
-use ibis_engine::request::BibRequest;
+use ibis_engine::request::{BibRequest, CitedAs, ItemSelector};
 use ibis_engine::write::bibtools::BibResult;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
@@ -35,6 +35,8 @@ struct Receipt {
     text: String,
     path: PathBuf,
     undo: Fingerprint,
+    /// The write changed the open library, which reloads after an undo.
+    library: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -807,6 +809,21 @@ impl Home {
                 .map(|path| (PathBuf::from(path), report.fixes.clone())),
             _ => None,
         };
+        // A document check's references for keys its own `.bib` lacks open there too.
+        let additions = match &result {
+            HomeResult::Report { report } => report.additions.as_deref().map(|additions| {
+                let entries: Vec<CitedAs> = additions
+                    .entries
+                    .iter()
+                    .map(|added| CitedAs {
+                        key: added.key.clone(),
+                        item: ItemSelector::Id(added.item.clone()),
+                    })
+                    .collect();
+                (PathBuf::from(&additions.file), entries)
+            }),
+            _ => None,
+        };
         match result {
             HomeResult::Document { document } => self.set_document(document),
             HomeResult::Report { report } => {
@@ -882,6 +899,12 @@ impl Home {
                 set: set.clone(),
                 apply,
             });
+        } else if let Some((path, entries)) = additions {
+            self.preview(move |apply| BibRequest::Add {
+                path: path.clone(),
+                entries: entries.clone(),
+                apply,
+            });
         }
     }
 
@@ -954,8 +977,10 @@ impl Home {
     }
 
     fn apply(self: &Rc<Self>, request: BibRequest, dialog: adw::Dialog) {
-        let path = match &request {
-            BibRequest::Fix { path, .. } => path.clone(),
+        // Adding to a manuscript's `.bib` leaves the open library as it is.
+        let (path, library) = match &request {
+            BibRequest::Fix { path, .. } => (path.clone(), true),
+            BibRequest::Add { path, .. } => (path.clone(), false),
             _ => return,
         };
         let home = self.clone();
@@ -970,9 +995,12 @@ impl Home {
                     text: change.changes.summary,
                     path: path.clone(),
                     undo,
+                    library,
                 }));
             }
-            (home.hooks.use_library)(path.to_string_lossy().into_owned());
+            if library {
+                (home.hooks.use_library)(path.to_string_lossy().into_owned());
+            }
             home.render();
         });
     }
@@ -981,15 +1009,15 @@ impl Home {
         let Some(receipt) = self.receipt.take() else { return };
         let home = self.clone();
         glib::spawn_future_local(async move {
-            let path = receipt.path.clone();
-            if home
+            let (path, library) = (receipt.path.clone(), receipt.library);
+            let undone = home
                 .bib(BibRequest::Undo {
                     path: receipt.path,
                     token: receipt.undo,
                 })
                 .await
-                .is_some()
-            {
+                .is_some();
+            if undone && library {
                 (home.hooks.use_library)(path.to_string_lossy().into_owned());
             }
             home.render();
@@ -1211,8 +1239,10 @@ impl Home {
     fn receipt_row(self: &Rc<Self>, words: &ibis_core::contract::home::HomeWords, receipt: &Receipt) -> gtk::Widget {
         let row = adw::ActionRow::builder()
             .title(glib::markup_escape_text(&format!("{} {}", words.applied, receipt.text)).as_str())
+            .css_classes(["ibis-receipt"])
             .build();
-        row.add_prefix(&gtk::Image::from_icon_name("object-select-symbolic"));
+        // A done change reads as done: the success colour, as Windows shows a success InfoBar.
+        row.add_prefix(&gtk::Image::builder().icon_name("object-select-symbolic").css_classes(["success"]).build());
         let undo = gtk::Button::builder()
             .label(&words.undo)
             .valign(gtk::Align::Center)

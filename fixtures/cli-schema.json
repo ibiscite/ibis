@@ -13933,6 +13933,24 @@
       "palette": [],
       "params": {
         "$defs": {
+          "CitedAs": {
+            "additionalProperties": false,
+            "description": "A library reference to write under the key a manuscript cites it by.",
+            "properties": {
+              "item": {
+                "$ref": "#/$defs/ItemSelector"
+              },
+              "key": {
+                "description": "The key as the manuscript cites it.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "item"
+            ],
+            "type": "object"
+          },
           "EntryFields": {
             "additionalProperties": false,
             "description": "One entry's new values, named as in CSL-JSON. A list of names replaces\nthe whole list, yet each name that is unchanged keeps how the file\nwrites it.",
@@ -13986,6 +14004,61 @@
             "pattern": "^[0-9a-f]{64}$",
             "type": "string"
           },
+          "ItemRef": {
+            "additionalProperties": false,
+            "description": "Identity inside one library; citation keys are intentionally separate.\nNon-item kinds use source-namespaced keys (for example `tag:...`) so\nsource tags and collections cannot collide with native item keys.",
+            "properties": {
+              "key": {
+                "$ref": "#/$defs/RecordId"
+              },
+              "library": {
+                "$ref": "#/$defs/LibraryId"
+              }
+            },
+            "required": [
+              "library",
+              "key"
+            ],
+            "type": "object"
+          },
+          "ItemSelector": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "by": {
+                    "const": "id",
+                    "type": "string"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/ItemRef"
+                  }
+                },
+                "required": [
+                  "by",
+                  "value"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "by": {
+                    "const": "key",
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "by",
+                  "value"
+                ],
+                "type": "object"
+              }
+            ]
+          },
           "KeyPattern": {
             "description": "How a key is made from the first author's family name, the year and the\ntitle, for an invented reference by Vale (2024), “Paper lanterns”.",
             "oneOf": [
@@ -14015,6 +14088,11 @@
                 "type": "string"
               }
             ]
+          },
+          "LibraryId": {
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "type": "string"
           },
           "PersonName": {
             "description": "A CSL-JSON name: its parts, or `literal` for an organisation.",
@@ -14057,6 +14135,10 @@
               }
             },
             "type": "object"
+          },
+          "RecordId": {
+            "type": "string",
+            "x-ibis-opaque": "RecordId"
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -14227,6 +14309,43 @@
               "action",
               "path",
               "other"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Add references from the open libraries under the keys a manuscript\nalready cites, so a missing citation resolves without editing the\nmanuscript. Existing entries are never changed; a key the file\nalready has is refused.",
+            "properties": {
+              "action": {
+                "const": "add",
+                "type": "string"
+              },
+              "apply": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Fingerprint"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "entries": {
+                "items": {
+                  "$ref": "#/$defs/CitedAs"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "path",
+              "entries"
             ],
             "type": "object"
           },
@@ -15019,6 +15138,43 @@
             ],
             "type": "object"
           },
+          "ClueCandidate": {
+            "properties": {
+              "authors": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "item": {
+                "$ref": "#/$defs/ItemRef"
+              },
+              "key": {
+                "description": "The library's citation key, where it has one.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "year": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "item",
+              "authors"
+            ],
+            "type": "object"
+          },
           "DisplayRun": {
             "description": "Output-only passive presentation. The smaller request TextRun contract stays\nindependent of the additional styles a citation processor may produce.",
             "properties": {
@@ -15365,6 +15521,17 @@
                   "null"
                 ]
               },
+              "help": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/MissingHelp"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "For a key no library holds: the likely typo, and the references its\nwords point to."
+              },
               "key": {
                 "type": [
                   "string",
@@ -15553,6 +15720,29 @@
               "id",
               "args"
             ],
+            "type": "object"
+          },
+          "MissingHelp": {
+            "properties": {
+              "candidates": {
+                "description": "References that match the key's words, best first.",
+                "items": {
+                  "$ref": "#/$defs/ClueCandidate"
+                },
+                "type": "array"
+              },
+              "decided": {
+                "description": "The first candidate clearly outranks the rest.",
+                "type": "boolean"
+              },
+              "near_keys": {
+                "description": "Library keys within a letter or two, closest first: the likely typo.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
             "type": "object"
           },
           "NoRecoveryReason": {
@@ -29716,6 +29906,13 @@
               "item": {
                 "$ref": "#/$defs/ItemRef"
               },
+              "key": {
+                "description": "The library's citation key, where it has one.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "title": {
                 "type": [
                   "string",
@@ -32402,6 +32599,13 @@
               "item": {
                 "$ref": "#/$defs/ItemRef"
               },
+              "key": {
+                "description": "The library's citation key, where it has one.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "title": {
                 "type": [
                   "string",
@@ -33526,6 +33730,17 @@
                   "string",
                   "null"
                 ]
+              },
+              "help": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/MissingHelp"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "For a key no library holds: the likely typo, and the references its\nwords point to."
               },
               "key": {
                 "type": [
@@ -35192,6 +35407,29 @@
               "params",
               "result"
             ],
+            "type": "object"
+          },
+          "MissingHelp": {
+            "properties": {
+              "candidates": {
+                "description": "References that match the key's words, best first.",
+                "items": {
+                  "$ref": "#/$defs/ClueCandidate"
+                },
+                "type": "array"
+              },
+              "decided": {
+                "description": "The first candidate clearly outranks the rest.",
+                "type": "boolean"
+              },
+              "near_keys": {
+                "description": "Library keys within a letter or two, closest first: the likely typo.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
             "type": "object"
           },
           "Needs": {

@@ -32,6 +32,7 @@ HOME = {"id": "home"}
 HOME_CITED = {"id": "home-cited"}
 HOME_TIDY = {"id": "home-tidy"}
 SETTINGS_CITATION_HISTORY = {"id": "settings-citation-history", "library": "ready"}
+SETTINGS_SHORTCUTS = {"id": "settings-shortcuts", "library": "ready"}
 CITED_TITLE = "Lantern gardens and the rhythm of imaginary cities"
 # One journal spelled two ways and a capital a style would lowercase: Tidy File changes two entries.
 UNTIDY = """@article{vale2024paper,
@@ -261,13 +262,26 @@ def check_cited_actions(frame, binary, environment, library):
     print("Cited copied the citation, refreshed the deduplicated preview in IEEE, and cleared when history was empty.")
 
 
-def check_citation_history(settings, cited, window, out, appearance):
+def open_settings_page(settings, name):
     title = check.say("shortcuts-command-settings")
     sidebar = check.wait(lambda: check.named(settings, title, pyatspi.ROLE_LIST), "Settings sidebar was absent")
-    privacy = check.say("settings-permissions")
     page = next((i for i in range(sidebar.childCount)
-                 if check.plain(sidebar.getChildAtIndex(i).name) == privacy), None)
-    assert page is not None and sidebar.querySelection().selectChild(page), f"could not select {privacy}"
+                 if check.plain(sidebar.getChildAtIndex(i).name) == name), None)
+    assert page is not None and sidebar.querySelection().selectChild(page), f"could not select {name}"
+
+
+def check_shortcuts(settings, window, out, appearance):
+    """Every command can take a key: ones without a key wait under More options."""
+    open_settings_page(settings, check.say("settings-shortcuts"))
+    check.wait(lambda: check.named(settings, check.say("settings-more")), "More options was absent")
+    check.wait(lambda: check.named(settings, check.say("picker-why-format")),
+               "Why This Format had no shortcut row")
+    check.output("xdotool", "windowactivate", "--sync", window)
+    picture(window, out, appearance, SETTINGS_SHORTCUTS["id"])
+
+
+def check_citation_history(settings, cited, window, out, appearance):
+    open_settings_page(settings, check.say("settings-permissions"))
 
     history = check.say("settings-recent-citations")
     toggle = check.wait(lambda: next((node for node in check.walk(settings)
@@ -411,10 +425,13 @@ def capture(binary, scenario, appearance, out):
                     window = check.wait(lambda: [found for found in check.output(
                         "xdotool", "search", "--onlyvisible", "--pid", str(app.pid), "--name", f"^{title}$").split()
                         if found != picker], "Settings did not open")[-1]
-                    if scenario == SETTINGS_CITATION_HISTORY:
+                    if scenario in (SETTINGS_CITATION_HISTORY, SETTINGS_SHORTCUTS):
                         settings = check.wait(lambda: check.named(desktop, title, pyatspi.ROLE_FRAME),
                                               "Settings was absent from AT-SPI")
-                        check_citation_history(settings, frame, window, out, appearance)
+                        if scenario == SETTINGS_SHORTCUTS:
+                            check_shortcuts(settings, window, out, appearance)
+                        else:
+                            check_citation_history(settings, frame, window, out, appearance)
                         return
                 picture(window, out, appearance, scenario["id"])
                 if scenario == HOME_CITED:
@@ -437,7 +454,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     scenarios = [scenario for scenario in REVIEW["scenarios"] if scenario["id"] not in MAC_ONLY]
     if args.only:
-        scenarios.extend([HOME, HOME_CITED, HOME_TIDY, SETTINGS_CITATION_HISTORY])
+        scenarios.extend([HOME, HOME_CITED, HOME_TIDY, SETTINGS_CITATION_HISTORY, SETTINGS_SHORTCUTS])
         unknown = set(args.only) - {scenario["id"] for scenario in scenarios}
         if unknown:
             parser.error("unknown GTK review states: " + ", ".join(sorted(unknown)))
