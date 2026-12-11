@@ -1472,6 +1472,16 @@ mod tests {
 
         settings.window.set_default_size(600, 400);
         settings.window.present();
+        let context = glib::MainContext::default();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while !split.is_collapsed() {
+            assert!(std::time::Instant::now() < deadline, "Settings did not collapse");
+            context.iteration(false);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(split.shows_content());
+        let sidebar = split.sidebar().unwrap();
+        assert_eq!(search.key_capture_widget().as_ref(), Some(sidebar.upcast_ref()));
         let ctrl_f = gtk::ShortcutTrigger::parse_string("<Control>f").unwrap().to_str();
         let search_shortcut = settings
             .window
@@ -1492,6 +1502,9 @@ mod tests {
         ));
         let focus = || gtk::prelude::GtkWindowExt::focus(&settings.window).unwrap();
         assert!(focus().is_ancestor(&search));
+        assert!(!split.shows_content());
+        let side_body = descendant::<gtk::Stack>(sidebar.upcast_ref()).unwrap();
+        let categories = side_body.visible_child().unwrap();
         settings.keys.set_enabled(true);
         let text_size = &settings
             .keys
@@ -1501,20 +1514,21 @@ mod tests {
             .unwrap()
             .row;
         search.set_text("text size");
-        let results = descendant::<gtk::ListBox>(&content.visible_child().unwrap()).unwrap();
+        let results = descendant::<gtk::ListBox>(&side_body.visible_child().unwrap()).unwrap();
         let result = (0..)
             .map_while(|index| results.row_at_index(index))
             .filter_map(|row| row.downcast::<adw::ActionRow>().ok())
             .find(|row| row.title() == text_size.title())
             .unwrap();
         adw::prelude::ActionRowExt::activate(&result);
+        assert!(split.shows_content());
+        assert_eq!(search.text(), "text size");
         let control = text_size.activatable_widget().unwrap();
         assert_eq!(focus(), control);
         let viewport = text_size
             .ancestor(gtk::Viewport::static_type())
             .and_downcast::<gtk::Viewport>()
             .unwrap();
-        let context = glib::MainContext::default();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
         while !text_size.compute_bounds(&viewport).is_some_and(|bounds| {
             bounds.height() > 0.0 && bounds.y() >= 0.0 && bounds.y() + bounds.height() <= viewport.height() as f32
@@ -1527,6 +1541,16 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         assert!(viewport.vadjustment().unwrap().value() > 0.0);
+        assert!(control.activate_action("navigation.pop", None).is_ok());
+        assert!(!split.shows_content());
+        assert_eq!(search.text(), "text size");
+        assert_eq!(descendant::<gtk::ListBox>(&side_body.visible_child().unwrap()), Some(results.clone()));
+        split.set_collapsed(false);
+        assert_eq!(side_body.visible_child(), Some(categories));
+        assert_eq!(descendant::<gtk::ListBox>(&content.visible_child().unwrap()), Some(results.clone()));
+        split.set_collapsed(true);
+        assert_eq!(descendant::<gtk::ListBox>(&side_body.visible_child().unwrap()), Some(results));
+        assert_eq!(descendant::<adw::ViewStack>(&content.visible_child().unwrap()), Some(pages));
 
         settings.window.close();
         parent.close();
