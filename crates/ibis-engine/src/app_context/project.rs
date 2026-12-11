@@ -1,6 +1,6 @@
 //! Read-only bibliography observations and guarded citation context.
 use crate::{KeyCheck, ProjectProblem, ProjectRead, project_name};
-use ibis_core::contract::{CitedWarning, Message};
+use ibis_core::contract::CitedWarning;
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -253,29 +253,6 @@ impl ProjectBibliography {
         Ok((version, Self::current_in(&slot)))
     }
 
-    /// A native receipt belongs to one immutable project observation, including
-    /// the state with no bibliography. Equal output after A → B → A is new work.
-    pub fn bind_preview(
-        &self,
-        engine: &crate::Engine,
-        preview: &ibis_core::contract::Preview,
-        version: (u32, u32),
-    ) -> Result<(), super::Error> {
-        let mut slot = self.lock();
-        if (slot.generation, slot.revision) != version {
-            return Err(super::Error::SnapshotChanged);
-        }
-        // The engine validates its own identity while the project binding is locked.
-        // A late native completion cannot replace a newer receipt's context.
-        let citation = engine.citations().prepared(
-            crate::citations::SessionId::PICKER,
-            &preview.ticket,
-            &preview.content_hash,
-        )?;
-        slot.prepared = Some((preview.ticket.clone(), version, citation.uses_citation_keys()));
-        Ok(())
-    }
-
     /// Project changes and clipboard commits share this lock. Warnings and
     /// content are committed under the same context, before any clipboard I/O.
     /// A key citation waits for a read in progress: the answer it holds may be
@@ -382,39 +359,12 @@ impl ProjectBibliography {
             read: slot.read.clone()?,
         })
     }
-
-    pub fn commit_generation<T>(&self, generation: u32, write: impl FnOnce() -> T) -> Option<T> {
-        let slot = self.lock();
-        (slot.generation == generation).then(write)
-    }
 }
 
 impl Current {
     /// What a row shows. `None` for a reference with no key to compare.
     pub fn mark(&self, check: Option<KeyCheck>) -> Option<ProjectMark> {
         Some(ProjectMark::new(self.generation, &check?))
-    }
-
-    /// The warning for cited item `item`, when its key is not plainly in the
-    /// file. These join the citation's own warnings, so the picker copies and
-    /// stays open, and each shows with its reference.
-    fn warning(&self, item: usize, key: &str, check: &KeyCheck) -> Option<CitedWarning> {
-        let state = match check {
-            KeyCheck::In { .. } => return None,
-            KeyCheck::Missing => "missing",
-            KeyCheck::CouldNotCheck => "could-not-check",
-            KeyCheck::Repeated { .. } => "repeated",
-            KeyCheck::MayNameAnother { .. } => "may-name-another",
-        };
-        let args = [("key", key), ("name", &self.name), ("state", state)];
-        Some(CitedWarning {
-            item: Some(item),
-            message: Message {
-                id: "app-project-warning".into(),
-                args: args.map(|(name, value)| (name.to_owned(), value.to_owned())).into(),
-                context: None,
-            },
-        })
     }
 }
 
@@ -425,38 +375,7 @@ pub struct ProjectPreview {
     pub conflict: Option<crate::ProjectAssessment>,
 }
 
-impl ProjectPreview {
-    /// Only proven conflicting identifiers withhold output. Other observations
-    /// accompany the citation after a successful write.
-    pub fn delivery_warnings(self) -> Result<Vec<CitedWarning>, Vec<String>> {
-        match self.conflict {
-            Some(conflict) => Err(conflict.conflicts),
-            None => Ok(self.warnings),
-        }
-    }
-}
-
-pub fn preview_project(
-    engine: &crate::Engine,
-    ticket: &str,
-    hash: &str,
-    project: Option<&Current>,
-) -> Result<ProjectPreview, super::Error> {
-    let citation = engine
-        .citations()
-        .prepared(crate::citations::SessionId::PICKER, ticket, hash)?;
-    let Some(project) = project.filter(|_| citation.uses_citation_keys()) else {
-        return Ok(ProjectPreview::default());
-    };
-    let mut warnings = Vec::new();
-    let assessment = citation.project_evidence(&project.read, |item, key| {
-        warnings.extend(project.warning(item, &key.key, &key.check));
-    });
-    Ok(ProjectPreview {
-        warnings,
-        conflict: (!assessment.can_copy()).then_some(assessment),
-    })
-}
+impl ProjectPreview {}
 
 #[cfg(test)]
 #[path = "project_tests.rs"]

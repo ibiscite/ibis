@@ -539,23 +539,6 @@ impl Owner {
             paste_enabled: settings.portable.paste(),
         })
     }
-    pub fn bibliography_owner(
-        &self,
-        capture: &Capture,
-        current: impl Fn() -> bool,
-    ) -> Result<BibliographyOwner, Error> {
-        let target = capture.target();
-        let session = self.session.lock().map_err(|_| Error::Stale)?;
-        if !current() {
-            return Err(Error::Destination);
-        }
-        owner_for(
-            &self.settings(&target)?,
-            &target,
-            session.as_deref(),
-            self.project.version().0,
-        )
-    }
     fn save_bibliography(
         &self,
         target: &Target,
@@ -578,22 +561,6 @@ impl Owner {
                 Ok::<_, Error>(())
             })
             .map(|(settings, ())| settings)
-    }
-    pub fn set_bibliography(
-        &self,
-        capture: &Capture,
-        owner: &BibliographyOwner,
-        path: Option<PathBuf>,
-        current: impl Fn() -> bool,
-    ) -> Result<(), Error> {
-        let target = capture.target();
-        let session = self.session.lock().map_err(|_| Error::Stale)?;
-        let settings = self.save_bibliography(&target, session.as_deref(), owner, path, &current)?;
-        activate(&self.project, &settings, &target, session.as_deref(), capture)?;
-        if !current() {
-            return Err(Error::Destination);
-        }
-        Ok(())
     }
 }
 fn context_token_for(target: &Target, activation: u32) -> String {

@@ -149,9 +149,11 @@ impl List {
     pub fn epoch(&self) -> Arc<()> {
         Arc::clone(&self.epoch)
     }
+    #[cfg(test)]
     pub fn has_history(&self) -> bool {
         !self.entries.is_empty()
     }
+
     pub fn ids(&self, app: Option<&str>) -> Vec<ItemRef> {
         let mut recent = Vec::new();
         for item in self
