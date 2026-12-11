@@ -45,7 +45,6 @@ mod corpus;
 #[path = "../../ibis-sources/tests/support/office.rs"]
 mod office_support;
 mod readiness;
-mod zotero_port;
 #[allow(dead_code)]
 #[path = "../../ibis-engine/tests/support/zotero.rs"]
 mod zotero_support;

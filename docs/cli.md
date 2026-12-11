@@ -54,7 +54,7 @@ archive for Apple silicon or Intel from a [release](https://github.com/ibiscite/
 
 With Nix on Linux or macOS (x86_64 and aarch64),
 `nix profile add github:ibiscite/ibis` installs the CLI and shell completions.
-See [Nix installation](nix.md) for version pins and declarative configuration.
+See Nix installation for version pins and declarative configuration.
 
 The standalone macOS CLI is unsigned; the bundled command follows the app's
 signing. If a trusted standalone download is quarantined,
@@ -773,7 +773,7 @@ What other programs may rely on, and what may change:
 | Library ids, record ids and `revision` values, as opaque strings | How ids and revisions are computed |
 
 Build on the left column. Terminal output is for people
-([decision 0056](decisions/0056-open-layer-for-research-material.md)).
+.
 
 `--json` writes one envelope and newline to stdout, including help and
 argument errors. Human explanations and warnings go to stderr. `serve` and
@@ -792,7 +792,7 @@ are `bad-input`.
 
 Until 1.0 the CLI, MCP tools and engine contract are unstable: any release may
 change or remove any part of them, and each release lists its contract
-differences ([decision 0028](decisions/0028-engine-first.md)).
+differences.
 
 `ibis schema METHOD` describes `data`; `cite --project` uses
 `ibis projects schema`. Branch on `error.code` and optional
@@ -861,7 +861,7 @@ text, supported HTML/RTF, display markup, outcomes, losses, notices and content
 hash. Changed/deleted/ambiguous items are refused. JSON retains partial results;
 plain output prints text only for a complete citation. See
 [citation limits](compatibility.md#writing-apps) and
-[supported editing](parity.md#shaping-one-citation).
+supported editing.
 
 ### Records you send
 
@@ -1434,7 +1434,7 @@ anyone with its link can read it. It also needs Online actions on.
 ### Projects
 
 A project saves a name, format and optional `.bib` in `settings.json` (under `writings`)
-([decision 0042](decisions/0042-formats-apps-and-writings.md)). CLI citations use
+. CLI citations use
 only an explicitly named project or supplied document context; `--for-app ID`
 explicitly uses that app's project and bibliography.
 

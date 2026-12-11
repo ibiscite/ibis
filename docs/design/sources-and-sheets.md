@@ -24,7 +24,7 @@ Built for key outputs: **More › Check Against a .bib File…** chooses the fil
 - **Copy bibliography entry** (More, on a missing row) keeps the key, never edits a source, and supplies a self-contained entry or explains how to export one.
 ## Passage reuse (planned)
 
-Agents need per-library permission for notes and annotations (decision 0033),
+Agents need per-library permission for notes and annotations,
 and never receive private links.
 
 - **Find a passage**: search Zotero highlights, notes and comments, labelled Highlight, Comment or Note; a note is never treated as a quotation from a guessed reference; image-only annotations show "No text quotation".

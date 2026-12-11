@@ -15,7 +15,6 @@ mod zotero_rules;
 
 mod support {
     pub mod bib;
-    pub mod subprocess_watchdog;
 }
 
 /// A new test file runs only once it is listed here or in Cargo.toml.
