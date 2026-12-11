@@ -2564,6 +2564,9 @@ home-check-marker = Unreadable citation marker
 home-check-missing = { $key } isn’t in your library
 home-check-near = Did you mean { $keys }?
 home-check-candidate = Perhaps { $work }.
+home-fix-add = Add to { $file }
+home-fix-rename = Use { $key }
+home-fix-renamed = { $document } now cites { $key }.
 home-check-ambiguous = { $key } matches more than one reference
 home-check-damaged = The entry for { $key } can’t be read
 home-check-renamed = { $key } is now { $current }
@@ -4154,6 +4157,17 @@ obsidian-copy-note = Copy note with formatted citations
 obsidian-note-copied = Ibis: note copied with its citations and references in { $style }.
 obsidian-references-heading = References
 obsidian-read-on-computer = Open this note once on a computer with Ibis, and its references show here too.
+# Ibis runs, but neither its app nor this plugin names a library to read.
+obsidian-no-library-chosen = Ibis: no library is chosen yet. Choose one in the Ibis app, or name a library file or turn on Zotero in this plugin’s settings.
+# Said once, when the plugin is turned on and Ibis answers.
+obsidian-ready = Ibis is ready. Type @ in a note to cite.
+# Under a key no library holds: a library key a letter or two away, or the one reference the key's words name.
+obsidian-did-you-mean = Did you mean { $keys }?
+# A link that writes $key in place of the missing key wherever the note cites it.
+obsidian-use-key = Use { $key }
+# After the above: $old and $new are keys such as @vale2024.
+obsidian-key-changed = Changed { $old } to { $new } in this note.
+obsidian-undo = Undo
 obsidian-flatpak-no-host = Ibis: Obsidian from Flathub cannot reach the ibis command. In Flatseal, let Obsidian talk to org.freedesktop.Flatpak, or run `flatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian`. Then restart Obsidian.
 
 ## The Word pane. `ibis word serve` hands the pane these in the app's

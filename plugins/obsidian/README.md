@@ -48,7 +48,7 @@ every note that cites it.
 | **Edit** | Right-click a citation to change its works, pages or wording. |
 | **Style** | Over 10,000 styles in 63 languages, per note or for the whole vault. |
 | **List** | A reference list that rewrites itself as you write, even across chapter notes. |
-| **Check** | The status bar counts what a note cites. A side panel lists each reference and flags any your library lacks, in red. |
+| **Check** | The status bar counts what a note cites. A side panel lists each reference and flags any your library lacks, in red, with the key you likely meant, fixed in one click with Undo. |
 | **Share** | Copy a note with finished citations and references, ready for email, Google Docs or Word. |
 | **Quote** | Quote a passage from a reference's PDF, with its printed page. |
 | **Notes** | A note per reference, with typed properties for Bases. |
@@ -117,9 +117,11 @@ Better BibTeX), or in a BibTeX, BibLaTeX, CSL-JSON or RIS file.
    install it and turn it on.
 3. Type `@` in a note, or give **Ibis: Insert citation** a hotkey.
 
-Ibis finds your Zotero library and the libraries chosen in the Ibis app by
-itself. To use a file instead, name it under **Library files** in the
-plugin's settings.
+The plugin reads the libraries you chose in the Ibis app, such as Zotero, so
+open Ibis once and pick one. To use a file or Zotero without the app's
+choice, name the file under **Library files** or turn on **Zotero** in the
+plugin's settings. When you turn the plugin on, it says whether Ibis is ready
+or what to do first.
 
 The plugin also comes with Ibis: `ibis obsidian setup --vault ~/Notes`
 installs it in a vault and turns it on, and `ibis obsidian status`, `update`
@@ -191,8 +193,11 @@ from: [[Chapter 1]], [[Chapter 2]]
 
 The status bar shows `3 cited · 1 missing`. Click it, or run **Ibis: Show
 references in this note**, for a panel listing each reference once with the
-lines that cite it, missing ones first. Its buttons copy or insert the list,
-choose the style, and copy the note.
+lines that cite it, missing ones first. Under a missing key it names the
+library key you likely meant, such as `@vale2024lanterns` for a mistyped
+`@vale2024lantern`: click it to write that key wherever the note cites the
+mistyped one, and **Undo** in the message puts it back. Its buttons copy or
+insert the list, choose the style, and copy the note.
 
 ### Share a finished note
 
@@ -213,7 +218,9 @@ the PDFs your library links to, on this computer only.
 **Ibis: Open reference note** opens a note named by the citation key, in
 `References` or a folder you choose, made from your template or Ibis's own:
 title, authors, year, type, venue, DOI, date added and abstract. It never
-changes a note that already exists. **Ibis: Open references base** makes a
+changes a note that already exists, and it opens one you already have: a
+note whose `citekey` property is the key, or one named `@key` as Zotero
+Integration and Citations name them, wherever it is in the vault. **Ibis: Open references base** makes a
 [Base](https://help.obsidian.md/bases) of them, newest first. With a reference
 note open, the panel lists the notes that cite it.
 

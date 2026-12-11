@@ -141,6 +141,14 @@ and its fields before and after, a **Show Diff** switch for the unified diff,
 and a button that names the change, such as **Apply 3 Changes**. After it
 applies, the window offers Undo.
 
+A finding carries its own fix when there is one clear change, such as **Add
+to refs.bib** for a missing key the library clearly has. The button shows
+that one entry in Review Changes; after Apply or Undo the document is checked
+again. In a `.tex`, Markdown, Quarto, R Markdown or Typst manuscript, a likely
+typo or a key the library renamed offers **Use** the right key, with the line
+before and after under the finding; the window then offers Undo. A finding
+with no clear fix offers **Open Document**.
+
 **Add Reference** sends the input to the picker, which shows the reference
 and its destination before saving. A running job shows its phase and a
 Cancel button. A saved file result names what was written and offers Reveal

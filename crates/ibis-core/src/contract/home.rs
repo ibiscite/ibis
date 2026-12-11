@@ -242,6 +242,19 @@ pub enum HomeWork {
     /// Check every DOI and ISBN of the open library, ask ORCID for fuller
     /// names and Unpaywall for free copies, as far as each is switched on.
     CheckLibrary {},
+    /// A finding's `Rename` fix: write `to` for `from` on `line`, then check
+    /// the document again offline. The report carries the change's `undo`.
+    RenameKey {
+        path: String,
+        line: usize,
+        from: String,
+        to: String,
+    },
+    /// Undo a `RenameKey`, then check the document again offline.
+    UndoRename {
+        path: String,
+        token: super::Fingerprint,
+    },
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
@@ -375,7 +388,7 @@ pub struct HomeReport {
     pub files: Vec<String>,
     pub saved: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub project_append: Option<super::picker::ProjectAppendUndo>,
+    pub project_append: Option<Box<super::picker::ProjectAppendUndo>>,
     /// A checked document's citations, in document order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub citations: Vec<HomeCitation>,
@@ -396,6 +409,9 @@ pub struct HomeReport {
     /// A page the work made online, such as an upload's draft, to open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
+    /// The manuscript change this work made, with its undo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undo: Option<Box<HomeUndo>>,
 }
 
 /// The manuscript's own `.bib` and what to add to it.
@@ -439,6 +455,49 @@ pub struct HomeFinding {
     /// A page to open for the finding, such as a free copy.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
+    /// The one clear change that settles the finding, offered beside it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fix: Option<HomeFix>,
+}
+
+/// A change a finding offers. Nothing is written until the person presses
+/// it; then the shell shows the change, makes it on Apply with Undo, and
+/// checks the document again.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "fix", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum HomeFix {
+    /// Add the one library reference a missing key clearly names to the
+    /// manuscript's own `.bib`, under that key: send a `bib/run` add of
+    /// `key` and `item` to `file`, which shows the entry before it writes.
+    Add {
+        /// Such as “Add to refs.bib”.
+        label: String,
+        file: String,
+        key: String,
+        item: ItemRef,
+    },
+    /// Cite `to` instead of `from` on `line` of a plain-text manuscript: a
+    /// likely typo, or a key the library renamed. `before` and `after` are
+    /// that line as it is and as it would be. Send `HomeWork::RenameKey`.
+    Rename {
+        /// Such as “Use lantern2026”.
+        label: String,
+        line: usize,
+        from: String,
+        to: String,
+        before: String,
+        after: String,
+    },
+}
+
+/// A manuscript change the report's work made, and its one undo: send
+/// `HomeWork::UndoRename` with `path` and `token` while the file is unchanged.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeUndo {
+    pub path: String,
+    pub token: super::Fingerprint,
+    /// What changed, such as “draft.tex now cites lantern2026.”
+    pub text: String,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]

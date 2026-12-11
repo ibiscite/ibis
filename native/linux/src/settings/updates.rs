@@ -202,7 +202,7 @@ impl Updates {
             status.row.set_visible(result.available);
             status.row.set_subtitle(&text);
             status.press.set_label(&label);
-            if result.state == UpdatesState::Available {
+            if matches!(result.state, UpdatesState::Available | UpdatesState::Ready) {
                 status.press.add_css_class("suggested-action");
             } else {
                 status.press.remove_css_class("suggested-action");
