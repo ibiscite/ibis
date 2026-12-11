@@ -2,7 +2,7 @@
 
 The Windows (WinUI 3) and Linux (GTK 4 with libadwaita) apps are the same Ibis
 as the [native Mac app](macos.md), built from each system's own parts
-([0066](../decisions/0066-native-shells-use-system-parts.md)). This page records
+. This page records
 how each part of Ibis maps onto Windows 11 and GNOME. The maintainer chose
 these from A/B mock-ups on 2026-11-29.
 
@@ -50,7 +50,7 @@ these from A/B mock-ups on 2026-11-29.
 
 Chosen on 2026-11-29 with the rows ([picker](picker.md#rows-by-reference-type)),
 first run ([choice screens](choice-screens.md)) and updates
-([0019](../decisions/0019-updates.md)), which hold on all three systems.
+, which hold on all three systems.
 
 - **Paste on Linux** starts off. With paste enabled, GTK checks focus on X11
   or requests keyboard permission through the desktop’s Remote Desktop portal
@@ -77,5 +77,5 @@ first run ([choice screens](choice-screens.md)) and updates
 
 Review each app against its platform's guidelines and against the Mac with the
 same invented library, in light and dark, with larger text, high contrast and
-the screen reader ([0066](../decisions/0066-native-shells-use-system-parts.md)
+the screen reader (0066
 point 7).

@@ -18,5 +18,3 @@ export const OUTPUTS = Object.freeze({
   obsidianPlugin: "plugins/obsidian/main.js",
 });
 
-/** Made from docs/parity-native.json alone; the script tests compare it on every pull request. */
-export const PARITY_PAGE = "docs/native-parity.md";

@@ -2,7 +2,7 @@
 
 Ibis shares a Rust engine across the CLI and native desktop shells for macOS
 (AppKit and SwiftUI), Windows (WinUI 3) and Linux (GTK 4 and libadwaita).
-This page describes this checkout. Plans live in [the roadmap](roadmap.md).
+This page describes this checkout. Plans live in the roadmap.
 
 ## Layers
 
@@ -24,7 +24,7 @@ the layers share (private atomic writes, bounded filesystem work, contained
 parser and worker panics, the `ibis` command's place on the system), so core stays pure.
 The versioned surface is the contract's JSON ([the CLI reference](cli.md#output-for-scripts-and-agents));
 the Rust crates are not published and their APIs may change before 1.0
-([0056](decisions/0056-open-layer-for-research-material.md)).
+.
 
 ## Crates and clients
 
@@ -44,7 +44,7 @@ the Rust crates are not published and their APIs may change before 1.0
 
 Documents are parsed in `ibis __document`. Those readers are behind the
 `documents` feature, enabled by the CLI
-([0060](decisions/0060-one-document-pipeline.md)). See the
+. See the
 [CLI reference](cli.md) for CLI, JSON-RPC and MCP contracts.
 Library results carry `source_health` from the state they read; later refresh
 failures cannot change it.
@@ -54,8 +54,7 @@ of `ibis serve --stdio`. It frames requests and reads replies through the CLI pr
 
 ## Warm local engine
 
-The command line, MCP and native Mac picker share a background `ibis daemon` process under
-[decision 0065](decisions/0065-one-warm-engine-thin-shells.md). A client starts
+The command line, MCP and native Mac picker share a background `ibis daemon` process. A client starts
 it on demand. The public socket protocol uses the same JSON-RPC dispatcher
 and method table as `ibis serve --stdio`. The CLI uses the engine's typed
 replies for its terminal output. Each `ibis mcp` still speaks MCP over stdio
@@ -100,7 +99,6 @@ tokened loopback request binds the opening to the editor's chosen format
 and form. The same delivery turn checks the citation before returning it
 over HTTP, after the shell acknowledges any requested clipboard write.
 The last waiting shell's departure closes the listener.
-[Decision 0008](decisions/0008-offline-by-default.md).
 
 - Linux uses a `0700` directory at `$XDG_RUNTIME_DIR/ibis`. macOS uses a
   `0700` directory at `$TMPDIR/ibis-<uid>` with a short `/tmp` path when the
@@ -125,7 +123,7 @@ The last waiting shell's departure closes the listener.
   write. It sends the change once.
 - The engine stays warm while a client is connected and exits after 60
   seconds without clients. That interval covers short terminal workflows and
-  keeps residency bounded under [0032](decisions/0032-release-gates.md).
+  keeps residency bounded under 0032.
   On Unix the parser supervisor uses a pipe to end the process group even
   after a hard crash.
   Windows uses the existing kill-on-close Job Objects.
@@ -250,7 +248,7 @@ They are read on open and on reload; a failed read keeps the last good one.
 
 A folder of PDFs is a library of kind `folder` whose records are its
 `ibis-references.bib`, read by the BibTeX reader with BibTeX's capabilities
-except proposals ([0061](decisions/0061-a-folder-of-pdfs-and-one-resolve.md)).
+except proposals.
 `ibis_sources::folder` lists the PDFs, and a read warns `pdfs-not-kept` when
 one has no entry. Only `Engine::keep_folder` writes it, appending entries for
 new PDFs from what the PDF child (`ibis __extract-pdf --details`) read, through
@@ -280,7 +278,7 @@ Zotero reads use the same pinned Zotero-to-CSL mapping in both modes:
   Refresh stages and flushes private files, checks the source stayed unchanged,
   then renames the set with its stamp published last under one cache lease.
   SQLite checks and reads only the cache; the live database is never opened.
-  Changed copies are retried at most three times ([5A](decisions/0006-sources.md#closed-zotero-cache-5a)).
+  Changed copies are retried at most three times (5A).
   Schemas newer than the tested ceiling read with a
   source warning after required table, column and lookup shapes validate;
   incompatible layouts are refused.
@@ -381,10 +379,10 @@ and never combine with `--keep-order`.
 
 One locator parser serves search, the Page field and the CLI (all 29 CSL terms, ranges, quoted labels; a typed label overrides the default type).
 
-A project (stored under `writings` in `settings.json`) is an optional name, format and read-only `.bib` in `settings.json` ([decision 0042](decisions/0042-formats-apps-and-writings.md)); the engine remembers one per app, and CLI/editor clients select one explicitly. `ibis_engine::app_context::Owner` accepts one typed `ContextRequest` and returns the project, format and bibliography observation together for the captured app. It owns project edits, session-only selection, bibliography reads and stale-context refusals. The desktop adds native destination names and delivery facts, opens file dialogs and writes the clipboard. Editor requests carry their own context and never borrow the captured app's bibliography. Projects grant no paste authority and receipts never carry paths. Bibliography checks, `--strict` and stale-identity rules are in [project commands](cli.md#projects).
+A project (stored under `writings` in `settings.json`) is an optional name, format and read-only `.bib` in `settings.json`; the engine remembers one per app, and CLI/editor clients select one explicitly. `ibis_engine::app_context::Owner` accepts one typed `ContextRequest` and returns the project, format and bibliography observation together for the captured app. It owns project edits, session-only selection, bibliography reads and stale-context refusals. The desktop adds native destination names and delivery facts, opens file dialogs and writes the clipboard. Editor requests carry their own context and never borrow the captured app's bibliography. Projects grant no paste authority and receipts never carry paths. Bibliography checks, `--strict` and stale-identity rules are in [project commands](cli.md#projects).
 
 <a id="task-contexts-planned"></a>
-Cross-client task-context plans are in [the roadmap](roadmap.md#m2-the-native-mac-app-the-first-numbered-release).
+Cross-client task-context plans are in the roadmap.
 
 ## Desktop app
 
@@ -401,7 +399,7 @@ ask whether work is still current.
 `locales/en-US.ftl` supplies interface text and messages for the CLI, MCP and
 native app. Until the wording is frozen it is the only catalogue; a
 translation is another file with the same messages, and the app speaks one
-language per run ([0058](decisions/0058-interface-language.md)). Generated bindings and output lists come from Rust; front ends
+language per run. Generated bindings and output lists come from Rust; front ends
 do not maintain separate output vocabularies.
 
 `ibis_engine::settings::Owner` serializes settings changes; engine settings hold
@@ -516,14 +514,14 @@ file lock that keeps a replacement daemon from starting while the native
 effect is in flight. Drain lets an admitted delivery finish. An acknowledgement deadline
 bounds the guard at two seconds. EOF also releases it. The C ABI writes the engine's plain text, HTML and RTF in the app
 with the Accessibility grant. It then uses the existing focus, clipboard and
-timing proofs in [0029](decisions/0029-native-calls.md) to paste after the
+timing proofs in 0029 to paste after the
 panel hides. A lost delivery reply is never replayed. Nor is a picker intent:
 a reconnect starts a new, empty session, so the shell refuses the intent and
 opens again rather than change a citation the engine no longer holds.
 
 The native bundle has its own settings profile and Accessibility grant.
 The Reader remains planned as a separate, isolated web view under
-[0036](decisions/0036-reader-trust-boundary.md).
+0036.
 
 ### Ibis window jobs
 
@@ -571,7 +569,7 @@ inputs → model → operations → outputs → thin front ends
   folder of PDFs) and documents (Markdown, Quarto, LaTeX, Typst, DOCX, ODT).
   Untrusted parsers run in a child process of `ibis`.
 - **Model:** five nouns
-  ([0059](decisions/0059-works-with-nothing-better-with-more.md)). A
+ . A
   **Source** is a snapshot with declared capabilities.
   A **Selection** is ordered references with optional anchors, prefixes,
   suffixes and forms. An **Anchor** is a place inside content; a locator is a
@@ -582,7 +580,7 @@ inputs → model → operations → outputs → thin front ends
 - **Operations:** `find`, `locate`, `render`, `scan` and `propose`. Check,
   format, export and share are compositions of `scan` and `render`.
 - **Four declared tables:** methods
-  ([0057](decisions/0057-one-method-table.md)), sources, outputs and
+ , sources, outputs and
   targets. Rows say what they offer or `needs`, their `network` use and whether
   they are a `palette` verb. Consent screens, PRIVACY.md, MCP tools, the ⌘K list
   and the compatibility guide derive from them.

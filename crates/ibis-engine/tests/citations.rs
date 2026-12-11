@@ -147,17 +147,6 @@ fn a_record_the_style_cannot_write_is_named_and_keeps_its_neighbours() {
     assert_eq!(shown.left_out, ["others2026"]);
     assert!(shown.text.contains("Morgan, A. (2025)"));
     assert!(!shown.text.contains("Taylor"));
-    let checked = engine
-        .citations()
-        .commit_bibliography(
-            SessionId::PICKER,
-            &ids,
-            "apa",
-            &shown.content_hash,
-            &Cancellation::default(),
-        )
-        .unwrap();
-    assert_eq!(checked.check(&engine).unwrap().content().text, shown.text);
 }
 
 #[test]
@@ -284,52 +273,19 @@ fn delivery_refuses_a_key_that_became_ambiguous_after_commit() {
 }
 
 #[test]
-fn citation_and_bibliography_delivery_allow_metadata_updates_and_refuse_changed_citable_data() {
-    for bibliography in [false, true] {
+fn citation_delivery_allows_metadata_updates_and_refuses_changed_citable_data() {
+    {
         let engine = engine();
-        let ids: Vec<_> = engine
-            .snapshot()
+        let shown = engine
+            .citations()
+            .preview(SessionId::PICKER, draft(&engine, "apa"), Cancellation::default())
             .unwrap()
-            .objects()
-            .iter()
-            .map(|row| row.object.id().clone())
-            .collect();
-        let checked = if bibliography {
-            let shown = engine
-                .citations()
-                .bibliography(
-                    SessionId::PICKER,
-                    ids.clone(),
-                    "apa".into(),
-                    Cancellation::default(),
-                    false,
-                )
-                .unwrap()
-                .run()
-                .unwrap()
-                .unwrap();
-            engine
-                .citations()
-                .commit_bibliography(
-                    SessionId::PICKER,
-                    &ids,
-                    "apa",
-                    &shown.content_hash,
-                    &Cancellation::default(),
-                )
-                .unwrap()
-        } else {
-            let shown = engine
-                .citations()
-                .preview(SessionId::PICKER, draft(&engine, "apa"), Cancellation::default())
-                .unwrap()
-                .run()
-                .unwrap();
-            engine
-                .citations()
-                .commit(SessionId::PICKER, &shown.ticket, &shown.content_hash)
-                .unwrap()
-        };
+            .run()
+            .unwrap();
+        let checked = engine
+            .citations()
+            .commit(SessionId::PICKER, &shown.ticket, &shown.content_hash)
+            .unwrap();
         let LibraryObject::Record(mut record) = engine.snapshot().unwrap().objects()[0].object.clone() else {
             panic!("record")
         };
@@ -350,7 +306,7 @@ fn citation_and_bibliography_delivery_allow_metadata_updates_and_refuse_changed_
         assert_eq!(checked.check(&engine).unwrap().content().text, checked.result().text);
         record.csl.insert("title".into(), json!("Changed invented title"));
         publish(record);
-        assert!(checked.check(&engine).is_err(), "bibliography={bibliography}");
+        assert!(checked.check(&engine).is_err());
     }
 }
 

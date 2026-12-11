@@ -1,7 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/ibis-core", "crates/ibis-os", "crates/ibis-cli", "crates/ibis-sources", "crates/ibis-csl", "crates/ibis-engine", "crates/ibis-native", "crates/ibis-native-ffi", "fuzz"]
-# Fuzzing is opt-in; its corpus test runs with `cargo test -p ibis-fuzz`.
+members = ["crates/ibis-core", "crates/ibis-os", "crates/ibis-cli", "crates/ibis-sources", "crates/ibis-csl", "crates/ibis-engine", "crates/ibis-native", "crates/ibis-native-ffi"]
 default-members = ["crates/ibis-core", "crates/ibis-os", "crates/ibis-cli", "crates/ibis-sources", "crates/ibis-csl", "crates/ibis-engine", "crates/ibis-native"]
 
 [workspace.package]

@@ -90,8 +90,6 @@ struct SessionState {
     running_bibliography: Mutex<Cancellation>,
 }
 struct BibliographyReceipt {
-    selection: Box<[(ItemRef, Option<Fingerprint>)]>,
-    style: String,
     citation: Arc<PreparedCitation>,
 }
 struct Worker {
@@ -433,70 +431,6 @@ impl Citations<'_> {
             worker.session_bibliography(&items, &style, &cancel)
         })))
     }
-    pub fn commit_bibliography(
-        &self,
-        id: SessionId,
-        items: &[ItemRef],
-        style: &str,
-        hash: &str,
-        cancel: &Cancellation,
-    ) -> Result<CheckedCitation, SessionError> {
-        cancel.check()?;
-        let worker = self.worker(id)?;
-        let cancel = cancel.child();
-        {
-            let _preview = worker.latest_preview.recover_lock();
-            if worker.closed.load(Ordering::Acquire) {
-                return Err(SessionError::Cancelled);
-            }
-            Worker::replace_formatting(&worker.running_bibliography, &cancel)?;
-        }
-        let (citation, snapshot) = {
-            let held = worker.bibliography.recover_lock();
-            let held = held.as_ref().ok_or(SessionError::SnapshotChanged)?;
-            if held.selection.len() != items.len()
-                || held.style != style
-                || held.citation.result().content_hash.as_str() != hash
-            {
-                return Err(SessionError::SnapshotChanged);
-            }
-            let snapshot = self.engine.snapshot()?;
-            if held
-                .selection
-                .iter()
-                .zip(items)
-                .any(|((selected, expected), requested)| {
-                    selected != requested
-                        || snapshot.get(selected).map(|record| &record.fingerprints.cite) != expected.as_ref()
-                })
-            {
-                return Err(SessionError::SnapshotChanged);
-            }
-            (held.citation.clone(), snapshot.fingerprints().cite.clone())
-        };
-        let result = self.engine.recite(&citation, &cancel).map_err(|error| match error {
-            crate::CitationCommitError::Engine(error) => SessionError::from(error),
-            _ => SessionError::SnapshotChanged,
-        })?;
-        cancel.check()?;
-        if worker.closed.load(Ordering::Acquire) {
-            return Err(SessionError::Cancelled);
-        }
-        if self.engine.snapshot()?.fingerprints().cite != snapshot {
-            return Err(SessionError::SnapshotChanged);
-        }
-        Ok(CheckedCitation {
-            ticket: hash.to_owned(),
-            hash: hash.to_owned(),
-            citation,
-            result,
-            session: worker.state.clone(),
-            owner: Arc::downgrade(&self.engine.shared),
-            snapshot,
-            cancel,
-            bibliography: true,
-        })
-    }
     pub fn commit(&self, id: SessionId, ticket: &str, hash: &str) -> Result<CheckedCitation, SessionError> {
         self.worker(id)?.recite(ticket, hash)
     }
@@ -656,15 +590,6 @@ impl Worker {
         if self.closed.load(Ordering::Acquire) {
             return Err(SessionError::Cancelled);
         }
-        let selection = ids
-            .iter()
-            .map(|id| {
-                (
-                    id.clone(),
-                    snapshot.get(id).map(|record| record.fingerprints.cite.clone()),
-                )
-            })
-            .collect();
         let Some((citation, left_out)) = prepared else {
             return Ok(None);
         };
@@ -683,11 +608,7 @@ impl Worker {
         if self.closed.load(Ordering::Acquire) {
             return Err(SessionError::Cancelled);
         }
-        *slot = Some(BibliographyReceipt {
-            selection,
-            style: style.into(),
-            citation,
-        });
+        *slot = Some(BibliographyReceipt { citation });
         Ok(Some(shown))
     }
 
