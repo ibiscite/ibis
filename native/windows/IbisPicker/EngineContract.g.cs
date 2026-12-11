@@ -1576,6 +1576,7 @@ public sealed partial record HomeFinding(
     [property: JsonPropertyName("kind"), JsonRequired] HomeFindingKind Kind,
     [property: JsonPropertyName("text"), JsonRequired] string Text,
     [property: JsonPropertyName("archive_url")] string? ArchiveUrl = null,
+    [property: JsonPropertyName("fix")] HomeFix? Fix = null,
     [property: JsonPropertyName("link")] string? Link = null,
     [property: JsonPropertyName("location")] string? Location = null,
     [property: JsonPropertyName("place")] Place? Place = null);
@@ -1617,6 +1618,23 @@ internal sealed class HomeFindingKindConverter : JsonConverter<HomeFindingKind>
     public override void Write(Utf8JsonWriter writer, HomeFindingKind value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "fix", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(HomeFixAdd), "add")]
+[JsonDerivedType(typeof(HomeFixRename), "rename")]
+public abstract partial record HomeFix;
+public sealed partial record HomeFixAdd(
+    [property: JsonPropertyName("file"), JsonRequired] string File,
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("key"), JsonRequired] string Key,
+    [property: JsonPropertyName("label"), JsonRequired] string Label) : HomeFix;
+public sealed partial record HomeFixRename(
+    [property: JsonPropertyName("after"), JsonRequired] string After,
+    [property: JsonPropertyName("before"), JsonRequired] string Before,
+    [property: JsonPropertyName("from"), JsonRequired] string From,
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("line"), JsonRequired] ulong Line,
+    [property: JsonPropertyName("to"), JsonRequired] string To) : HomeFix;
 
 public sealed partial record HomeJobRequest(
     [property: JsonPropertyName("id"), JsonRequired] ulong Id);
@@ -1677,7 +1695,8 @@ public sealed partial record HomeReport(
     [property: JsonPropertyName("link")] string? Link = null,
     [property: JsonPropertyName("note")] string? Note = null,
     [property: JsonPropertyName("project_append")] ProjectAppendUndo? ProjectAppend = null,
-    [property: JsonPropertyName("saved")] string? Saved = null);
+    [property: JsonPropertyName("saved")] string? Saved = null,
+    [property: JsonPropertyName("undo")] HomeUndo? Undo = null);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "outcome", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(HomeResultDocument), "document")]
@@ -1748,6 +1767,11 @@ public sealed partial record HomeStartRequest(
     [property: JsonPropertyName("language"), JsonRequired] Language Language,
     [property: JsonPropertyName("work"), JsonRequired] HomeWork Work,
     [property: JsonPropertyName("library_file")] string? LibraryFile = null);
+
+public sealed partial record HomeUndo(
+    [property: JsonPropertyName("path"), JsonRequired] string Path,
+    [property: JsonPropertyName("text"), JsonRequired] string Text,
+    [property: JsonPropertyName("token"), JsonRequired] string Token);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "service", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(HomeUploadServiceZenodo), "zenodo")]
@@ -1853,6 +1877,8 @@ public sealed partial record HomeWords(
 [JsonDerivedType(typeof(HomeWorkArchiveLink), "archive-link")]
 [JsonDerivedType(typeof(HomeWorkStartReferences), "start-references")]
 [JsonDerivedType(typeof(HomeWorkCheckLibrary), "check-library")]
+[JsonDerivedType(typeof(HomeWorkRenameKey), "rename-key")]
+[JsonDerivedType(typeof(HomeWorkUndoRename), "undo-rename")]
 public abstract partial record HomeWork;
 public sealed partial record HomeWorkChooseDocument(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeWork;
@@ -1905,6 +1931,14 @@ public sealed partial record HomeWorkArchiveLink(
 public sealed partial record HomeWorkStartReferences(
     [property: JsonPropertyName("destination"), JsonRequired] string Destination) : HomeWork;
 public sealed partial record HomeWorkCheckLibrary : HomeWork;
+public sealed partial record HomeWorkRenameKey(
+    [property: JsonPropertyName("from"), JsonRequired] string From,
+    [property: JsonPropertyName("line"), JsonRequired] ulong Line,
+    [property: JsonPropertyName("path"), JsonRequired] string Path,
+    [property: JsonPropertyName("to"), JsonRequired] string To) : HomeWork;
+public sealed partial record HomeWorkUndoRename(
+    [property: JsonPropertyName("path"), JsonRequired] string Path,
+    [property: JsonPropertyName("token"), JsonRequired] string Token) : HomeWork;
 
 [JsonConverter(typeof(InterfaceLanguageConverter))]
 public enum InterfaceLanguage { System, EnUS, Ar, ZhHans, Es, Ja }

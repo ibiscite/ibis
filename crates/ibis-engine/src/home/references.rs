@@ -297,6 +297,7 @@ impl Work {
                 fixes_file: None,
                 additions: None,
                 link: None,
+                undo: None,
             },
         })
     }
@@ -379,6 +380,7 @@ impl Work {
                 fixes_file: None,
                 additions: None,
                 link: Some(upload.link),
+                undo: None,
             },
         })
     }

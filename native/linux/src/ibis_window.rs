@@ -10,7 +10,7 @@ use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use ibis_core::contract::{Fingerprint, ItemRef};
 use ibis_core::contract::home::{
-    HomeCitedGroup, HomeDocument, HomeExportFormat, HomeJobState, HomeLibraryOverview, HomeModel,
+    HomeCitedGroup, HomeDocument, HomeExportFormat, HomeFix, HomeJobState, HomeLibraryOverview, HomeModel,
     HomePackSource, HomeReference, HomeReport, HomeResult, HomeSection, HomeWork,
 };
 use ibis_core::contract::system_actions::{AiAdditionDecision, AiAdditionState, SystemReferenceChange};
@@ -37,6 +37,10 @@ struct Receipt {
     undo: Fingerprint,
     /// The write changed the open library, which reloads after an undo.
     library: bool,
+    /// The document checked again after an undo, when a finding's fix made the write.
+    recheck: Option<String>,
+    /// A manuscript key change, undone by the engine's own work.
+    manuscript: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -841,21 +845,6 @@ impl Home {
                 .map(|path| (PathBuf::from(path), report.fixes.clone())),
             _ => None,
         };
-        // A document check's references for keys its own `.bib` lacks open there too.
-        let additions = match &result {
-            HomeResult::Report { report } => report.additions.as_deref().map(|additions| {
-                let entries: Vec<CitedAs> = additions
-                    .entries
-                    .iter()
-                    .map(|added| CitedAs {
-                        key: added.key.clone(),
-                        item: ItemSelector::Id(added.item.clone()),
-                    })
-                    .collect();
-                (PathBuf::from(&additions.file), entries)
-            }),
-            _ => None,
-        };
         match result {
             HomeResult::Document { document } => self.set_document(document),
             HomeResult::Report { report } => {
@@ -868,6 +857,16 @@ impl Home {
                     _ => false,
                 };
                 if !stale {
+                    if let Some(undo) = &report.undo {
+                        self.receipt.replace(Some(Receipt {
+                            text: undo.text.clone(),
+                            path: PathBuf::from(&undo.path),
+                            undo: undo.token.clone(),
+                            library: false,
+                            recheck: None,
+                            manuscript: true,
+                        }));
+                    }
                     self.reports.borrow_mut()[slot(destination)] = Some(report);
                 }
             }
@@ -922,7 +921,7 @@ impl Home {
         }
         self.end(destination);
         if let Some((path, set)) = fixes {
-            self.preview(move |apply| BibRequest::Fix {
+            self.preview(None, move |apply| BibRequest::Fix {
                 path: path.clone(),
                 keys: None,
                 documents: Vec::new(),
@@ -932,12 +931,6 @@ impl Home {
                 files: false,
                 pdfs: false,
                 set: set.clone(),
-                apply,
-            });
-        } else if let Some((path, entries)) = additions {
-            self.preview(move |apply| BibRequest::Add {
-                path: path.clone(),
-                entries: entries.clone(),
                 apply,
             });
         }
@@ -958,7 +951,7 @@ impl Home {
     /// Tidy the `.bib`: journal names and protected capitals, shown first.
     fn tidy_library(self: &Rc<Self>) {
         let Some(path) = self.bib_file() else { return };
-        self.preview(move |apply| BibRequest::Fix {
+        self.preview(None, move |apply| BibRequest::Fix {
             path: path.clone(),
             keys: None,
             documents: Vec::new(),
@@ -975,7 +968,7 @@ impl Home {
     /// Rename the `.bib`'s attached files after their references, shown first.
     fn rename_files(self: &Rc<Self>) {
         let Some(path) = self.bib_file() else { return };
-        self.preview(move |apply| BibRequest::Fix {
+        self.preview(None, move |apply| BibRequest::Fix {
             path: path.clone(),
             keys: None,
             documents: Vec::new(),
@@ -992,7 +985,7 @@ impl Home {
     /// Save free PDFs beside the `.bib` and attach them, shown first.
     fn free_pdfs(self: &Rc<Self>) {
         let Some(path) = self.bib_file() else { return };
-        self.preview(move |apply| BibRequest::Fix {
+        self.preview(None, move |apply| BibRequest::Fix {
             path: path.clone(),
             keys: None,
             documents: Vec::new(),
@@ -1027,7 +1020,12 @@ impl Home {
     }
 
     /// Ask the engine what `request` would change, and show it in Review Changes.
-    fn preview(self: &Rc<Self>, request: impl Fn(Option<Fingerprint>) -> BibRequest + 'static) {
+    /// `recheck` names the document a finding's fix is for, checked again after.
+    fn preview(
+        self: &Rc<Self>,
+        recheck: Option<String>,
+        request: impl Fn(Option<Fingerprint>) -> BibRequest + 'static,
+    ) {
         if self.busy.get() {
             return;
         }
@@ -1043,14 +1041,14 @@ impl Home {
             home.words(|words| {
                 crate::review::present(&home.window, &changes, words, move |dialog| {
                     if let Some(home) = weak.upgrade() {
-                        home.apply(request(Some(confirm.clone())), dialog.clone());
+                        home.apply(request(Some(confirm.clone())), dialog.clone(), recheck.clone());
                     }
                 });
             });
         });
     }
 
-    fn apply(self: &Rc<Self>, request: BibRequest, dialog: adw::Dialog) {
+    fn apply(self: &Rc<Self>, request: BibRequest, dialog: adw::Dialog, recheck: Option<String>) {
         // Adding to a manuscript's `.bib` leaves the open library as it is.
         let (path, library) = match &request {
             BibRequest::Fix { path, .. } => (path.clone(), true),
@@ -1070,17 +1068,29 @@ impl Home {
                     path: path.clone(),
                     undo,
                     library,
+                    recheck: recheck.clone(),
+                    manuscript: false,
                 }));
             }
             if library {
                 (home.hooks.use_library)(path.to_string_lossy().into_owned());
             }
             home.render();
+            if let Some(path) = recheck {
+                home.run(HomeWork::CheckDocument { path });
+            }
         });
     }
 
     fn undo_receipt(self: &Rc<Self>) {
         let Some(receipt) = self.receipt.take() else { return };
+        if receipt.manuscript {
+            self.run(HomeWork::UndoRename {
+                path: receipt.path.to_string_lossy().into_owned(),
+                token: receipt.undo,
+            });
+            return;
+        }
         let home = self.clone();
         glib::spawn_future_local(async move {
             let (path, library) = (receipt.path.clone(), receipt.library);
@@ -1095,6 +1105,9 @@ impl Home {
                 (home.hooks.use_library)(path.to_string_lossy().into_owned());
             }
             home.render();
+            if undone && let Some(path) = receipt.recheck {
+                home.run(HomeWork::CheckDocument { path });
+            }
         });
     }
 
@@ -1710,7 +1723,47 @@ impl Home {
                     });
                     row.add_suffix(&open);
                 }
-                if !finding.document.is_empty() {
+                if let Some(HomeFix::Add { label, file, key, item }) = finding.fix.clone() {
+                    // The finding's own fix, shown in Review Changes before it is made.
+                    let fix = gtk::Button::builder().label(&label).valign(gtk::Align::Center).build();
+                    let document = finding.document.clone();
+                    self.on_click(&fix, move |home| {
+                        let (file, key, item) = (file.clone(), key.clone(), item.clone());
+                        home.preview(Some(document.clone()), move |apply| BibRequest::Add {
+                            path: PathBuf::from(&file),
+                            entries: vec![CitedAs {
+                                key: key.clone(),
+                                item: ItemSelector::Id(item.clone()),
+                            }],
+                            apply,
+                        });
+                    });
+                    row.add_suffix(&fix);
+                } else if let Some(HomeFix::Rename {
+                    label,
+                    line,
+                    from,
+                    to,
+                    before,
+                    after,
+                }) = finding.fix.clone()
+                {
+                    // The one change, before and after, as a two-line diff under the finding.
+                    let place = finding.location.clone().map(|location| location + "\n").unwrap_or_default();
+                    row.set_subtitle(&glib::markup_escape_text(&format!("{place}− {before}\n+ {after}")));
+                    let fix = gtk::Button::builder().label(&label).valign(gtk::Align::Center).build();
+                    let path = finding.document.clone();
+                    self.on_click(&fix, move |home| {
+                        home.receipt.take();
+                        home.run(HomeWork::RenameKey {
+                            path: path.clone(),
+                            line,
+                            from: from.clone(),
+                            to: to.clone(),
+                        });
+                    });
+                    row.add_suffix(&fix);
+                } else if !finding.document.is_empty() {
                     let open = gtk::Button::builder()
                         .label(&words.open_document)
                         .valign(gtk::Align::Center)
