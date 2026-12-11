@@ -1,5 +1,6 @@
 """Drive the GTK picker over X11 and read its accessible state and clipboard."""
 import argparse
+import json
 import os
 from pathlib import Path
 import re
@@ -286,8 +287,18 @@ def format_choice(frame, name):
 
 
 def format_focused(frame, name):
-    # A format can show twice: among the suggested or recent ones, and in the whole list.
     return any(plain(node.name) == name and node.getState().contains(pyatspi.STATE_FOCUSED) for node in walk(frame))
+
+
+def focus_format_search(frame):
+    label = say("palette-search-formats")
+    entry = wait(lambda: named(frame, label), "the format search field is absent")
+    for _ in range(60):
+        if any(node.getState().contains(pyatspi.STATE_FOCUSED) for node in walk(entry)):
+            return entry
+        key("shift+Tab")
+        time.sleep(0.05)
+    raise AssertionError("the format search field did not take focus")
 
 
 def select_maps(frame):
@@ -318,11 +329,10 @@ def format_once(frame, citation, reopen, search_label, key_formats, unbracketed)
     open_format_control(format_button)
     wait(lambda: named(frame, key_formats) and named(frame, unbracketed), "format menu labels are missing")
     wait(lambda: format_focused(frame, "APA"), "the format menu did not open on the current format")
-    for _ in range(60):
-        if format_focused(frame, "Pandoc"):
-            break
-        key("shift+Tab")
-        time.sleep(0.05)
+    focus_format_search(frame)
+    type_text("pandoc")
+    wait(lambda: format_choice(frame, "Pandoc"), "format search did not find Pandoc")
+    key("Down")
     wait(lambda: named(frame, pandoc, pyatspi.ROLE_LABEL), "the focused Pandoc choice had no preview")
     key("Tab")
     wait(lambda: named(frame, "@reed2025maps", pyatspi.ROLE_LABEL), "moving focus did not preview unbracketed Pandoc")
@@ -350,6 +360,42 @@ def format_once(frame, citation, reopen, search_label, key_formats, unbracketed)
     wait(lambda: selected(frame, title) and named(frame, "Format, APA") and named(frame, apa),
          "the next citation did not return to APA")
     print(f"Format focus updated the preview. Escape restored Search, {apa} became {pandoc}, and exact copy returned to APA.")
+
+
+def bundled_format(frame, _citation, _reopen, query, format_query):
+    title = "Shorelines in motion: sediment, memory and the invented coast"
+    edition = "Chicago Manual of Style 17th edition (author-date)"
+    expected = "(Okafor and Lin 2019)"
+    search = named(frame, say("picker-search-label"))
+
+    type_text(query)
+    wait(lambda: selected(frame, title) and named(frame, "(Okafor & Lin, 2019)"), "the shore citation was absent")
+    button = wait(lambda: named(frame, "Format, APA"), "the format button is absent")
+    open_format_control(button)
+    focus_format_search(frame)
+    type_text(format_query)
+    wait(lambda: format_choice(frame, edition) and named(frame, say("picker-formats-more"), pyatspi.ROLE_HEADING),
+         "the bundled Chicago edition was absent from More")
+    key("ctrl+a")
+    type_text("chicago 17th author-date")
+    wait(lambda: format_choice(frame, edition) and not format_choice(frame, "Chicago (author-date)"),
+         "the engine's multi-term search did not narrow the Chicago choices")
+    key("Down")
+    wait(lambda: format_focused(frame, edition) and any(node.getRole() == pyatspi.ROLE_LABEL
+         and plain(node.name).startswith(expected) and title.casefold() in plain(node.name).casefold()
+         for node in walk(frame)),
+         "the focused bundled edition did not preview the citation and entry")
+    key("space")
+    wait(lambda: named(frame, f"Format, {edition}") and named(frame, expected)
+         and search.getState().contains(pyatspi.STATE_FOCUSED), "Space did not apply the bundled edition once")
+    assert selected(frame, title) and search.queryText().getText(0, len(query)) == query
+    key("Return")
+    wait(lambda: clipboard() == expected.encode(), "the bundled edition did not copy the expected citation")
+    wait(lambda: search.queryText().characterCount == 0, "copying did not clear Search")
+    type_text(query)
+    wait(lambda: named(frame, "Format, APA") and named(frame, "(Okafor & Lin, 2019)"),
+         "the next citation did not return to APA")
+    print(f"{edition} appeared under More, previewed and copied {expected}, and the next citation returned to APA.")
 
 
 def click(root, label):
@@ -718,6 +764,12 @@ if __name__ == "__main__":
                 "Escape",
             )
             exercise(build, "matrix/bibtex.bib", bibliography_delivery, "app.quit")
+            review = json.loads((ROOT / "fixtures/review-scenarios.json").read_text())
+            scenario = next(scenario for scenario in review["scenarios"] if scenario["id"] == "format-popover")
+            exercise(build, ROOT / review["fixture"],
+                     lambda frame, citation, reopen: bundled_format(
+                         frame, citation, reopen, scenario["query"], scenario["formatQuery"]),
+                     "app.quit")
             if not args.first_citation:
                 print("No stale clipboard write. A second launch reused each window and engine. The picker relays exited.")
         finally:
