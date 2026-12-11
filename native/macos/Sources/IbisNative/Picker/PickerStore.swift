@@ -36,6 +36,8 @@ final class PickerStore: ObservableObject {
     }
     @Published private(set) var practicing = false
     @Published private(set) var practiceResult: PickerPracticeResult?
+    /// A practice citation finished: Welcome's Try it page shows it where it would land.
+    var practiceCompleted: ((String) -> Void)?
     @Published private(set) var isOpening = false
     /// The opening's library is still being read: its loading card shows until it is.
     @Published private(set) var libraryLoading = false
@@ -981,6 +983,7 @@ final class PickerStore: ObservableObject {
                 if query == submitted {
                     practiceResult = reply
                     apply(reply.state)
+                    if let citation = reply.completed { practiceCompleted?(citation) }
                 }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -1320,11 +1323,17 @@ final class PickerStore: ObservableObject {
     }
 
     /// ⇧↩ leaves a search ready to replace or use for another reference.
-    func add() {
+    /// ⇧↩ keeps the search, selected so typing replaces it; Tab clears it, as the Word pane does.
+    func add(clearing: Bool = false) {
         guard !isSearchingScreen, !practicing, !rows.isEmpty, editing == nil,
               !inPalette else { return }
         send(.add)
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        if clearing {
+            type("")
+            focusSearch()
+            return
+        }
         focusSearch(caretAtEnd: false)
         searchField?.currentEditor()?.selectAll(nil)
     }
@@ -1491,9 +1500,17 @@ final class PickerStore: ObservableObject {
         if clientProblem != nil { dismissClientProblem(); restoreSearchFocus(); return true }
         if inPalette { send(.closePalette); focusSearch(); return true }
         if returningToSearch, searchField != nil { focusSearch(); return true }
-        guard !practicing, !query.isEmpty else { return false }
-        query = ""
-        send(.clearSearch)
+        guard !practicing else { return false }
+        // Escape clears the search first, then any references not yet delivered, so they never
+        // leak into the next citation, and then hides. Clicking away keeps them to resume.
+        if !query.isEmpty {
+            query = ""
+            send(.clearSearch)
+            focusSearch()
+            return true
+        }
+        guard !added.isEmpty else { return false }
+        send(.startOver)
         focusSearch()
         return true
     }

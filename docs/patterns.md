@@ -17,7 +17,7 @@ system and what Ibis does today.
 | Settings | One window, sidebar of panes, controls from the system (SwiftUI `Form`) | Settings page with `SettingsCard` and `SettingsExpander` (WinUI community toolkit look) | `AdwPreferencesDialog` with pages and groups | All three, from one engine declaration |
 | First run | A short welcome that asks for permissions only when needed, with a way to skip | Same | Same | Welcome on all three |
 | Updates | Sparkle-style check in Settings with a channel picker | MSIX or an installer that updates itself (winget for discovery) | Distribution package or Flatpak; the app does not update itself | Mac (Sparkle); Windows and GNOME: Ibis checks GitHub and says when a version is out; Windows swaps in the checked files and relaunches, GNOME hands the checked `.deb` to App Center or Software |
-| Uninstall and reset | Drag to Bin plus a Reset in Settings; remove what the app added to other apps first | Settings > Apps runs the uninstaller | Package manager | Word Remove and Reset All exist; one Remove Ibis in Settings and `ibis uninstall` missing |
+| Uninstall and reset | Drag to Bin plus a Reset in Settings; remove what the app added to other apps first | Settings > Apps runs the uninstaller | Package manager | Settings > Troubleshooting: Repair Ibis and Remove Ibis (takes out what Ibis added, turns off login, then hands over to the system's way); `ibis uninstall` and `ibis repair` |
 | Office add-in | Task pane add-in from a manifest; ribbon buttons on Home and the tab that fits (References); sideloaded add-ins open once from Add-ins > Developer Add-ins | Same | n/a | Done; first-open help in Settings |
 | Accessibility | Every control labelled, keyboard reachable, announcements for results | Same with UI Automation names | Same with AT-SPI | Partly checked |
 
@@ -47,22 +47,121 @@ Spotlight, Raycast, PowerToys Command Palette and GNOME Search agree on these.
 - The panel keeps a fixed size; only the list scrolls. A band that appears
   (a notice, the preview) never squeezes the list below three rows.
 
-### Feedback
+### Messages
 
-| Message | macOS 26 | Windows 11 | GNOME 50 |
+Every message spends the person's attention, so each one has to earn it. Three
+questions decide how a message looks, where it goes and how long it stays:
+
+1. **Who started it?** The person (a result of what they just did), the world
+   (Zotero closed, a file moved) or Ibis (a tip, an offer). Results of the
+   person's own action may be immediate and close to the action. Things Ibis
+   wants to say wait for a calm moment.
+2. **What is lost if it is missed?** Nothing (a tip), a little (a receipt), or
+   the task (a library that can't be read). Prominence follows the loss, never
+   the message's importance to Ibis.
+3. **Is it about now or about a state?** An event fades; a state stays exactly
+   as long as it is true and then leaves by itself.
+
+From those, each message is one of nine kinds. The engine names the kind
+(`PickerNoticeKind` in the picker), so all three apps give it the same weight,
+place and lifetime, each with its own system's component.
+
+| Kind | Example | Weight | Place | Leaves | How often |
+| --- | --- | --- | --- | --- | --- |
+| Receipt | "Pasted (Okafor & Lin, 2019)" | Low, success mark only | Near the action; outside the app if the panel closed | After 3 s, or at once if the panel closes | Every time |
+| Undo receipt | "Removed Okafor & Lin. Undo" | Low | Same as receipt | After 6 s or the next action; the timer pauses on hover, focus or press, and the Undo key keeps working after it fades | Every time |
+| Field hint | "Page numbers look like 12 or 12-15" | Low, secondary text | Under the field | When fixed | After the person stops typing, never before |
+| Problem | "Can't find the library “Thesis”." | High, the one primary button | Where the results would be | When fixed | While true |
+| Status | "Zotero is closed. Showing your last read." | Medium, neutral or warning | A band at the top of the content | When no longer true; no close button | While true |
+| Confirmation | "Apply 2 changes to refs.bib?" | High, modal | A sheet or dialog on its window | On an answer | Only for what Undo can't reverse |
+| Offer | "Start Ibis when you log in, so the shortcut always works." | Low, accent only on the yes | The empty picker, before typing (a setting offer); a staged update or crash report shows whenever no problem does | On an answer, on typing, or for good after 3 showings | One per opening, never two openings in a row |
+| Tip | "Hold Option to see each row's key." | Lowest | The empty picker, before typing | On typing, on using the feature, or after 3 showings | At most one a day; off in Settings |
+| Moment | "Your 100th citation. The bird approves." | Lowest | Inside the receipt | With the receipt | Rare, only after a success |
+
+Tooltips are not messages: every icon-only control has one with its name, and
+its key when it has one, in the system's own pattern (on GNOME every header-bar
+control has one). Icon buttons have accessible names, and the same commands sit
+in the labelled Actions menu, which works by keyboard and touch. Nothing
+essential lives only in a tooltip.
+
+#### Rules
+
+- **One transient message at a time per surface.** When two apply, the higher in
+  the table wins: Problem, Status, Undo receipt, Receipt, Offer, Tip, Moment. A
+  standing status never hides Undo, a field error sits by its field, and a
+  partial failure sits beside the usable results; results are replaced only
+  when none are usable.
+- **Never in the way of the task.** A passive message never takes keyboard
+  focus, never becomes the Return target, never covers the list, and never moves
+  what the person is about to click. In the small picker it takes a reserved
+  band. A confirmation is the exception: the system's dialog owns focus, gives
+  it back on dismissal, and Escape is Cancel (on GNOME, Cancel comes before the
+  affirmative button and the default response is set on its own).
+- **Setting offers and tips only in a calm moment:** the empty picker before
+  typing, with no citation being built. Never over results, an error or a
+  confirmation. Typing hides them at once. A tip about what is on screen comes
+  first, then an offer, then the daily tip. A shown offer that gets no answer
+  comes back at most three times, then never.
+- **Ask for a permission only when it is needed.** The system's permission
+  prompts (Accessibility, Screen Recording, Automation, file access) are asked
+  for at the moment a feature needs them, with one line on why, one button that
+  opens the right place, and Ibis carrying on by itself once it is granted.
+  Welcome asks for nothing: its practice citation lands in Welcome itself. On a
+  denial or a cancelled portal, keep the citation and offer Copy; resume a
+  waiting paste only after checking the destination again.
+- **Undo beats confirm.** Anything reversible happens at once with Undo. A
+  confirmation is only for what can't be reversed or touches another person's
+  file, and its buttons say the verb ("Apply 2 Changes", "Delete Library"),
+  never OK or Yes. A destructive button never is the default.
+- **Status colours mean status.** Green only for done, yellow only for needs a
+  look, red only for failed. Offers, tips and status that is fine stay neutral.
+  The accent marks only the one way forward.
+- **Leaves by itself when it can.** A state message clears when the state ends;
+  no one has to close a message about a problem that is gone.
+- **Routine success stays inline.** A paste receipt lives in the picker's own
+  line or the Mac's pill; say "Pasted" only when the destination confirmed it.
+  A known failure keeps the draft and says "Couldn't paste" with Copy Citation
+  (and Retry where safe). System notifications are only for what still needs
+  attention after the picker has closed.
+- **Reversible means really reversible.** Call something undoable only while
+  Ibis can restore it exactly.
+- **Every message is spoken once** to screen readers, deduplicated across
+  redraws, at the urgency of its kind (polite for receipts, tips, offers and
+  state changes; assertive only for a failure that needs action now). A native
+  dialog announces itself through focus.
+- **Keys go to the text field first.** While an input method is composing
+  (Japanese, Chinese), Up, Down, Return and Escape belong to it; picker commands
+  run only on keys the field left unhandled. Escape closes an open menu before
+  the picker.
+
+#### By system
+
+| Kind | macOS 26 | Windows 11 | GNOME 50 |
 | --- | --- | --- | --- |
-| Something just happened ("Copied") | Small HUD pill near the top, 3 s | Inside the picker: a line in the action row; picker put away: an app notification | Normal window: `AdwToast`; the small picker: a line in the action row; picker put away: a notification |
-| An ongoing state ("Zotero is closed") | Inline banner in the window | `InfoBar` (Informational or Warning), not closable while true | `AdwBanner` at the top of the content |
-| A change with Undo | Receipt row with Undo, and Edit > Undo | Success `InfoBar` with an Undo button | Success-tinted row with Undo; `AdwToast` with Undo for quick edits |
-| An error that stops the task | Sheet alert | `ContentDialog` | `AdwAlertDialog` |
-| A one-time tip | Popover (TipKit look) | `TeachingTip`, rarely, a few words | `GtkPopover` |
+| Receipt | Glass HUD pill under the menu bar when the panel closed; a line in the action row while it is open | A line in the action row; an app notification when the picker is put away | A line in the action row (`Receipt`); `AdwToast` in normal windows; a notification when put away |
+| Undo receipt | Receipt line with an Undo button; Edit > Undo | `InfoBar` (Success) with Undo, or the action-row line | Action-row line with Undo; `AdwToast` with Undo in windows |
+| Field hint | Secondary text under the field | `TextBox` description text | Row subtitle or `.error` label under the entry |
+| Problem | `ContentUnavailableView` look in the list area, one prominent button | Centred empty-state panel, one `AccentButtonStyle` button | `AdwStatusPage` look, one `.pill.suggested-action` |
+| Status | Inline banner at the top of the content | `InfoBar` Informational or Warning, not closable while true | `AdwBanner`, one button, no close |
+| Confirmation | Sheet on its window (`.confirmationDialog` / alert) | `ContentDialog`, primary first | `AdwAlertDialog`, default last |
+| Offer | One line: a text, an accent "Turn On", a close button | One line in the same band; `TeachingTip` style only in Settings | One line: label, flat accent button, close |
+| Tip | TipKit look: title, one line, close | `TeachingTip` look, inline in the picker | Plain row with a dim bulb, close |
+| Moment | Inside the receipt pill | Inside the receipt line | Inside the receipt line |
 
-- A message never covers what the person is working on. In a small panel it
-  takes a reserved band, not an overlay.
-- A receipt never outlives its panel: a put-away panel shows no old toast when
-  it reopens.
-- Screen readers hear every message once (NSAccessibility announcement, UIA
-  `LiveSetting`, GTK `announce`).
+#### Words
+
+- Say what happened, then what to do: "Can't find the library “Thesis”. It may
+  have moved." with **Find File…**. No "Error:", no codes in the sentence (codes
+  go under Details), no blame, no exclamation marks.
+- Name things as the person sees them: the library's or document's own name, in
+  quotes; the app's display name, never its ID.
+- An offer leads with the gain, not the setting: "Start Ibis when you log in, so
+  the shortcut always works" rather than "Enable Open at Login?".
+- Buttons are verbs that say what happens ("Turn On", "Find File…", "Look Up
+  Online"). The way out is "Not Now" for offers, "Cancel" for confirmations.
+- A little warmth is welcome where nothing is at stake: receipts, moments and
+  tips may smile (the bird, a small fact). Problems and confirmations stay
+  plain.
 
 ### Files
 
@@ -169,7 +268,7 @@ Yaru build) on GNOME 50. Shared window sizes stay in the generated layout tokens
 | Row title / byline | 13 semibold / 11 | 14 BodyStrong / 13 | 14 px semibold / 13 px |
 | Standard control | regular 24 pt; the picker uses large 28 pt | 32 epx (buttons, text boxes, combo boxes) | 34 px (buttons, entries) |
 | Search field | 28 pt frameless line, as Spotlight | 40 epx `TextBox` | 40 px entry in the header bar (47 px) |
-| Smallest target | 28 × 28 pt (never under 20) | 32 × 32 epx with a mouse, 40 × 40 for touch | 34 × 34 px |
+| Smallest target | 24 × 24 pt inline in rows and cards (the regular control), 28 × 28 pt in the search bar and footer; never under 20 | 32 × 32 epx with a mouse, 40 × 40 for touch | 34 × 34 px |
 | Icon in a control | SF Symbol at the control's text style, `.medium` scale | Segoe Fluent Icons 16 in a 32 button | Symbolic 16 px |
 | Icon in a list's lead column | 20 pt | 20 epx | 16 px (24 px for an app icon) |
 | Corners | window 16 (picker panel 22), controls capsule or 8, nested shapes concentric | window and overlays 8, controls and list items 4 | window 15, cards and boxed lists 12, buttons and entries 9 (Ubuntu) |
@@ -203,10 +302,16 @@ Yaru build) on GNOME 50. Shared window sizes stay in the generated layout tokens
    menus) uses the system's transient material: Liquid Glass, Acrylic, the
    solid libadwaita popover. A window that stays (Settings, the Ibis window)
    uses the long-lived one: the Mac's window background, Mica, the solid
-   window. Never glass on glass.
+   window. Never glass on glass, and never glass behind reading content: the
+   results list and Peek's text sit on a standard background; glass is for
+   controls, navigation, menus and popovers, and gives way to the system's
+   Reduce Transparency and Increase Contrast.
 9. **Text size scales everything together.** Smaller and Larger multiply text,
    rows, the search field and icons in controls by the same factor (0.85, 1.5),
-   and the window grows to fit; nothing else changes.
+   and the window grows to fit; nothing else changes. The system's own text
+   scaling (up to 225 % on Windows) is followed too: rows have minimum heights
+   and wrap rather than clip, trailing row buttons move into the Actions menu
+   when narrow, and the picker never outgrows the work area; it scrolls.
 10. **Motion is short and only fades or unfolds:** 120 to 240 ms, the system's
     easing, off with Reduce Motion. Nothing moves the layout.
 

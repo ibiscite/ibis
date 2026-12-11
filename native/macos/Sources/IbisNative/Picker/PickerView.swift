@@ -221,8 +221,6 @@ private struct SearchHeader: View {
             .controlSize(scale.footerControlSize)
             .alignmentGuide(.firstTextBaseline) { NativeTextField.baseline(inHeight: $0.height, font: font) }
             .anchor(.query)
-            .pickerKeyHint(store.key(for: .clearSearch), shown: store.numbers && !store.query.isEmpty && !store.formatMenuOpen,
-                           besideTextIn: font)
             .overlay(alignment: .trailing) {
                 SearchTools(store: store, shown: store.query.isEmpty && !store.formatMenuOpen)
             }
@@ -402,8 +400,7 @@ private struct ResultsList: View {
                                 if !added { store.reportButton(.toggle) }
                                 store.toggle(row.id)
                             }, peek: { store.togglePeek(row.id) }, page: added ? { store.edit(row.id) } : nil,
-                            toggleKey: store.numbers && highlighted ? store.key(for: .toggle) : nil,
-                            peekKey: store.numbers && highlighted ? store.key(for: .peek) : nil,
+                            toggleKey: store.key(for: .toggle), peekKey: store.key(for: .peek),
                             fileDrag: store.offersReferenceFile(row.id) ? { store.referenceFileDrag(row.id) } : nil) : RowActions())
             .onTapGesture { click(row) }
             .accessibilityAction { click(row) }
@@ -556,7 +553,10 @@ struct ResultRow: View {
     @State private var hovered = false
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
 
-    private var showsActions: Bool { hovered || highlighted || actions.toggleKey != nil || actions.peekKey != nil }
+    // Holding Command shows the row's number in its icon column only. Keycaps beside the row's
+    // buttons would take width from the title, wrap it and grow the panel; their keys stay in
+    // the buttons' tooltips and in Commands.
+    private var showsActions: Bool { hovered || highlighted }
 
     var body: some View {
         PickerIconLine(alignment: .center) {
@@ -578,9 +578,10 @@ struct ResultRow: View {
                 if let toggle = actions.toggle { toggleButton(toggle) }
                 if let peek = actions.peek {
                     RowButton(symbol: showingPeek ? "eye.fill" : "eye", label: .peek,
-                              ink: MacLayout.selectionInk(emphasized), animatesSymbol: false, perform: peek)
+                              ink: MacLayout.selectionInk(emphasized), animatesSymbol: false,
+                              help: [PickerWords.text(.peek), actions.peekKey?.glyph].compactMap { $0 }.joined(separator: "  "),
+                              perform: peek)
                         .anchor(.trailingRowAction, if: marksColumns)
-                        .pickerKeyHint(actions.peekKey, shown: true)
                 }
             }
             .opacity(showsActions ? 1 : 0)
@@ -700,7 +701,6 @@ struct ResultRow: View {
                   help: [PickerWords.text(added ? .remove : .add), actions.toggleKey?.glyph].compactMap { $0 }
                       .joined(separator: "  "),
                   perform: toggle)
-            .pickerKeyHint(actions.toggleKey, shown: true)
     }
 }
 

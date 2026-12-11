@@ -228,6 +228,9 @@ def single_result(frame, citation, _reopen):
     _, row = next(result_rows(frame, ("Synthetic signals",)))
     assert row.childCount == 0, "the list item repeats its name in child labels"
     wait(lambda: named(frame, expected), "the engine citation preview was not visible")
+    # The first results arrive after typing; they must not select the query, or the next key replaces it.
+    search = named(frame, say("picker-search-label"))
+    assert search.queryText().getNSelections() == 0, "the first results selected what was typed"
 
     key("ctrl+a")
     type_text("zz-no-such-reference")
@@ -249,6 +252,21 @@ def single_result(frame, citation, _reopen):
     print(f"Copy button and preview matched the engine: {expected}")
 
 
+def row_menu_keys(frame, _citation, _reopen):
+    # The Menu key opens the highlighted row's menu with the keyboard in it, as GNOME menus do.
+    type_text("Synthetic signals")
+    wait(lambda: selected(frame, "Synthetic signals"), "Synthetic signals was not selected")
+    app = frame.getApplication()
+    key("Menu")
+    wait(lambda: any(node.getRole() == pyatspi.ROLE_MENU_ITEM and node.getState().contains(pyatspi.STATE_FOCUSED)
+                     for node in walk(app)), "the row menu did not take keyboard focus")
+    # GTK leaves model menu items unnamed in AT-SPI, so this counts: Add to Citation, Edit Page or
+    # Locator, Peek at Reference, then Copy Citation Key.
+    key("Down", "Down", "Down", "Return")
+    wait(lambda: clipboard() == b"Example2026", "Down and Return in the row menu did not copy the citation key")
+    print("The row menu took keyboard focus; Down and Return ran Copy Citation Key.")
+
+
 def move_then_copy(frame, citation, _reopen):
     type_text("Vale")
     first = "Lantern gardens and the rhythm of imaginary cities"
@@ -267,12 +285,13 @@ def move_then_copy(frame, citation, _reopen):
 
 
 def open_format_control(control):
-    # Tab reaches a bar button. Inside the format menu the arrows move between choices and stop
+    # Shift+Tab reaches a bar button (Tab in a typed search adds the highlighted reference, and
+    # the focus order wraps). Inside the format menu the arrows move between choices and stop
     # at its ends, where Tab would leave and close the menu. It opens on the current format, so
     # a choice may lie either way.
     inside = control.getRole() in (pyatspi.ROLE_RADIO_BUTTON, pyatspi.ROLE_CHECK_BOX)
-    forward, back = ("Down", "Up") if inside else ("Tab", "shift+Tab")
-    for step in [forward] * 60 + [back] * 120:
+    steps = ["Down"] * 60 + ["Up"] * 120 if inside else ["shift+Tab"] * 180
+    for step in steps:
         if any(node.getState().contains(pyatspi.STATE_FOCUSED) for node in walk(control)):
             key("space")
             return
@@ -489,8 +508,8 @@ def details_and_headings(frame, _citation, _reopen):
     wait(lambda: search.queryText().getText(0, -1) == "", "adding the first reference did not clear Search")
     type_text("maps of islands")
     wait(lambda: selected(frame, "Maps of islands that drift"), "the second reference was not selected")
-    key("shift+Return")
-    wait(lambda: search.queryText().getText(0, -1) == "", "adding the second reference did not clear Search")
+    key("Tab")
+    wait(lambda: search.queryText().getText(0, -1) == "", "Tab did not add the second reference")
     preview = wait(lambda: next((node for node in walk(frame)
                                  if node.getRole() == pyatspi.ROLE_PUSH_BUTTON and "417" in plain(node.name)), None),
                    "the reference group preview was not shown")
@@ -509,7 +528,7 @@ def details_and_headings(frame, _citation, _reopen):
     wait(lambda: any(node.getRole() == pyatspi.ROLE_PUSH_BUTTON and "417" in plain(node.name)
                      and "Reed" not in plain(node.name) for node in walk(frame)),
          "removing the reference did not update the preview")
-    print("GTK exposed a heading and applied page, before, after, Shift+Return, ordering and removal.")
+    print("GTK exposed a heading and applied page, before, after, Shift+Return, Tab, ordering and removal.")
 
 
 def resume_draft(binary):
@@ -593,24 +612,27 @@ def first_run(binary, zotero=False):
                          "an unreadable invented Zotero source did not return to the chooser")
                     print("Welcome offered Use Zotero and recovered after the invented source was refused.")
                     return
-                # Welcome is one screen, and Open Ibis waits for a library: close it and summon the picker.
-                wait(lambda: named(welcome, say("picker-native-open")), "Welcome did not offer Open Ibis")
-                click(welcome, "Close")
-                wait(lambda: not named(desktop, say("onboarding-title"), pyatspi.ROLE_FRAME), "Welcome did not close")
-                subprocess.run([binary], env=environment, check=True, timeout=5)
-                frame = wait(lambda: named(desktop, "Ibis", pyatspi.ROLE_FRAME), "the picker did not open beside Welcome")
-                click(frame, say("setup-samples"))
-                wait(lambda: named(frame, say("picker-sample-card-line")), "practice did not show the engine's help")
+                # Welcome's pages: Get Started, past the library, to Try it, whose Open Ibis opens the practice picker.
+                click(welcome, say("settings-welcome-get-started"))
+                wait(lambda: named(welcome, say("settings-welcome-setup")), "Welcome did not reach the library page")
+                click(welcome, say("onboarding-next"))
+                wait(lambda: named(welcome, say("settings-welcome-try-title")), "Welcome did not reach Try it")
                 before = b"practice clipboard sentinel"
                 subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=before,
                                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+                click(welcome, say("picker-native-open"))
+                frame = wait(lambda: named(desktop, "Ibis", pyatspi.ROLE_FRAME), "Try it did not open the picker")
+                wait(lambda: named(frame, say("picker-sample-card-line")), "practice did not show the engine's help")
                 type_text("shannon")
                 wait(lambda: named(frame, say("picker-native-practice-confirm")), "practice did not offer completion")
                 key("Return")
-                wait(lambda: any(plain(node.name).startswith(say("picker-native-practice-result")) for node in walk(frame)),
-                     "practice did not show its in-app result")
+                landed = (say("settings-welcome-try-done", value="KEY").split("KEY")[0], say("settings-welcome-try-done-open"))
+                wait(lambda: any(plain(node.name).startswith(landed) for node in walk(welcome)),
+                     "the practice citation did not land in Welcome")
+                wait(lambda: any("Shannon" in plain(node.name) for node in walk(welcome)),
+                     "Welcome did not show the practice citation")
                 assert clipboard() == before, "practice changed the clipboard"
-                print("Welcome opened the picker and sample practice completed in-app without changing the clipboard.")
+                print("Welcome's Try it opened the practice picker and the citation landed in Welcome without changing the clipboard.")
             finally:
                 if daemon := daemon_pid(environment["XDG_RUNTIME_DIR"]):
                     os.kill(daemon, signal.SIGTERM)
@@ -758,6 +780,7 @@ if __name__ == "__main__":
             if not args.first_citation:
                 exercise(build, "formatted/citation-review.bib", single_result, "Alt+F4", restart=True)
                 exercise(build, "website/sample.bib", move_then_copy, "ctrl+q")
+                exercise(build, "formatted/citation-review.bib", row_menu_keys, "app.quit")
                 exercise(build, "website/sample.bib", details_and_headings, "app.quit")
                 resume_draft(build)
             first_run(build)

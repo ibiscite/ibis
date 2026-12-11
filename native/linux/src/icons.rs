@@ -110,15 +110,20 @@ pub fn use_accent(ibis: bool) {
 }
 
 pub fn welcome_mark() -> gtk::Image {
+    mark_image(52)
+}
+
+/// The bird at a size of its own, redrawn when the style turns dark or light.
+pub fn mark_image(size: i32) -> gtk::Image {
     // An image draws its paintable at icon size unless told the mark's own size.
     let image = gtk::Image::builder()
         .accessible_role(gtk::AccessibleRole::Presentation)
-        .pixel_size(52)
+        .pixel_size(size)
         .build();
     let style = adw::StyleManager::default();
-    let update = |image: &gtk::Image, dark| {
+    let update = move |image: &gtk::Image, dark| {
         let artwork = if dark { MARK_ON_DARK } else { MARK };
-        let mark = scale_mark(artwork, 52);
+        let mark = scale_mark(artwork, size);
         let texture = gdk::MemoryTexture::new(
             mark.width(),
             mark.height(),

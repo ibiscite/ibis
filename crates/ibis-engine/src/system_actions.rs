@@ -593,6 +593,144 @@ pub(crate) fn change_spotlight(
     Ok(result)
 }
 
+/// Uninstall and repair, for Settings on every system: the plan, then the same
+/// plan carried out. The work is the `ibis` command's own, run from the
+/// executable serving this engine, so the terminal and Settings never differ.
+pub(crate) fn maintain(request: MaintenanceRequest) -> Result<MaintenanceResult, EngineError> {
+    let program = std::env::current_exe().map_err(|_| EngineError::new(ErrorCode::Internal))?;
+    maintain_with(&program, request)
+}
+
+pub(crate) fn maintain_with(program: &Path, request: MaintenanceRequest) -> Result<MaintenanceResult, EngineError> {
+    let name = match request.action {
+        MaintenanceAction::Uninstall => "uninstall",
+        MaintenanceAction::Repair => "repair",
+    };
+    // The command plans, and with --plan carries out only the plan it fingerprinted: a plan
+    // that changed after it was shown is refused there, where the work happens.
+    let run = |flags: &[&str]| -> Result<(Vec<MaintenanceStep>, Fingerprint), EngineError> {
+        let output = std::process::Command::new(program)
+            .args(["--json", name])
+            .args(flags)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .map_err(|_| EngineError::new(ErrorCode::Internal))?;
+        let reply: serde_json::Value =
+            serde_json::from_slice(&output.stdout).map_err(|_| EngineError::new(ErrorCode::Internal))?;
+        if reply["error"]["code"] == "bad-input" {
+            return Err(EngineError::new(ErrorCode::BadInput));
+        }
+        let steps = serde_json::from_value(reply["data"]["steps"].clone())
+            .map_err(|_| EngineError::new(ErrorCode::Internal))?;
+        let plan =
+            serde_json::from_value(reply["data"]["plan"].clone()).map_err(|_| EngineError::new(ErrorCode::Internal))?;
+        Ok((steps, plan))
+    };
+    let Some(confirmed) = request.apply else {
+        let (planned, plan) = run(&["--dry-run"])?;
+        return Ok(maintenance_dialog(request.action, planned, plan, false));
+    };
+    let (steps, plan) = run(&["--yes", "--plan", confirmed.as_str()])?;
+    Ok(maintenance_dialog(request.action, steps, plan, true))
+}
+
+/// The words Settings shows for a plan or its result, so every system says
+/// the same thing.
+fn maintenance_dialog(
+    action: MaintenanceAction,
+    mut steps: Vec<MaintenanceStep>,
+    plan: Fingerprint,
+    applied: bool,
+) -> MaintenanceResult {
+    use crate::catalogue::say;
+    let verb = match action {
+        MaintenanceAction::Uninstall => "remove",
+        MaintenanceAction::Repair => "repair",
+    };
+    for step in &mut steps {
+        let kind = match step.kind {
+            MaintenanceKind::Word => "word",
+            MaintenanceKind::Obsidian => "obsidian",
+            MaintenanceKind::AiApp => "ai",
+            MaintenanceKind::Cache => "cache",
+        };
+        // A vault by its folder's name; the full path is in the target.
+        let name = match step.kind {
+            MaintenanceKind::Obsidian => Path::new(&step.target)
+                .file_name()
+                .map_or_else(|| step.target.clone(), |name| name.to_string_lossy().into_owned()),
+            _ => step.target.clone(),
+        };
+        let line = say(None, &format!("maintenance-step-{kind}-{verb}"), &[("target", &name)]);
+        step.line = match step.outcome {
+            MaintenanceOutcome::Failed => say(
+                None,
+                "maintenance-step-failed",
+                &[("step", &line), ("detail", &step.detail)],
+            ),
+            _ => line,
+        };
+    }
+    let list = steps
+        .iter()
+        .map(|step| format!("- {}", step.line))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let joined = |first: String| {
+        if list.is_empty() {
+            first
+        } else {
+            format!("{first}\n\n{list}")
+        }
+    };
+    let failed = steps.iter().any(|step| step.outcome == MaintenanceOutcome::Failed);
+    let system = if cfg!(target_os = "macos") {
+        "macos"
+    } else if cfg!(windows) {
+        "windows"
+    } else {
+        "linux"
+    };
+    let (title, message, confirm) = match (action, applied) {
+        (MaintenanceAction::Repair, false) if steps.is_empty() => (
+            say(None, "maintenance-repair-nothing", &[]),
+            say(None, "maintenance-repair-nothing-line", &[]),
+            None,
+        ),
+        (_, false) => (
+            say(None, &format!("maintenance-{verb}-title"), &[]),
+            joined(say(None, &format!("maintenance-{verb}-line"), &[])),
+            Some(say(None, &format!("maintenance-{verb}-button"), &[])),
+        ),
+        (_, true) if failed => (say(None, "maintenance-failed", &[]), list.clone(), None),
+        (MaintenanceAction::Repair, true) => (say(None, "maintenance-repair-done", &[]), list.clone(), None),
+        (MaintenanceAction::Uninstall, true) => (
+            say(None, "maintenance-remove-done", &[]),
+            say(None, &format!("maintenance-remove-done-line-{system}"), &[]),
+            None,
+        ),
+    };
+    let dismiss = say(
+        None,
+        if confirm.is_some() {
+            "settings-cancel"
+        } else {
+            "maintenance-ok"
+        },
+        &[],
+    );
+    MaintenanceResult {
+        action,
+        steps,
+        plan,
+        applied,
+        title,
+        message,
+        confirm,
+        dismiss,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

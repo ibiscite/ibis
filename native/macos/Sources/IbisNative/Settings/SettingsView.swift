@@ -311,6 +311,23 @@ private struct SettingsPaneView: View {
         .environment(\.backgroundMaterial, nil)
         // Obsidian's vaults are read only where they show, so no other pane makes macOS ask for a folder.
         .onAppear { if pane == .citing { ObsidianPane.shared.refresh() } }
+        .alert(model.maintenance?.title ?? "", isPresented: Binding(
+            get: { model.maintenance != nil },
+            set: { if !$0 { model.maintenance = nil } }
+        ), presenting: model.maintenance) { result in
+            if let confirm = result.confirm {
+                Button(result.dismiss, role: .cancel) {}
+                Button(confirm, role: result.action == .uninstall ? .destructive : nil) {
+                    model.maintain(result.action, apply: result.plan)
+                }
+            } else if result.applied, result.action == .uninstall, !result.steps.contains(where: { $0.outcome == .failed }) {
+                Button(result.dismiss) { finishRemoval() }
+            } else {
+                Button(result.dismiss, role: .cancel) {}
+            }
+        } message: { result in
+            Text(result.message)
+        }
         .alert(SettingsDeclaration.text("settings-reset-page-confirm"), isPresented: $confirmingPageReset) {
             Button(SettingsDeclaration.text("settings-cancel"), role: .cancel) {}
             Button(SettingsDeclaration.text(pane.page.reset), role: .destructive) {
@@ -360,6 +377,14 @@ private struct SettingsPaneView: View {
                     }
                 }
         }
+    }
+
+    /// After Remove: Ibis stops opening at login, shows itself in Finder for the
+    /// Bin, and quits, as Mac apps are removed.
+    private func finishRemoval() {
+        loginItem.setEnabled(false)
+        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+        NSApp.terminate(nil)
     }
 }
 
@@ -718,10 +743,13 @@ struct SettingsRowView: View {
         case .chooseLibrary: fixLibrary(.chooseLibrary)
         case .openSettingsFile: model.openSettingsFile()
         case .resetSettings: confirmingReset = true
+        case .repairIbis: model.maintain(.repair)
+        case .removeIbis: model.maintain(.uninstall)
         case .checkForUpdates, .installUpdate, .restartToUpdate: model.updates?.perform(action)
         case .setEditorEndpoint: model.setEditorEndpoint(model.saved?.editorEndpoint.on != true)
         case .setUpWord: word.setUp()
         case .removeWord: word.remove()
+        case .revealWordAddIn: word.revealBlockedAddIn()
         case .reloadLibrary: fixLibrary(.reloadLibrary)
         case .openPage: if let target = row.target { model.choose(target) }
         case .openIntegrations: model.choose(row.target ?? .ai)

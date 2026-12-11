@@ -185,23 +185,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             engine: engine, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries,
             updates: updates.status ?? ReviewState.requested?.updateStatus,
             chooseLibrary: { [weak self] window, missing in self?.chooseLibraryFile(missing: missing, in: window) },
-            openPicker: { [weak self] in
-                // The welcome has closed. Once Ibis has stepped back, the picker opens over that app,
-                // as the shortcut does; with another Ibis window open, Ibis stays in front.
-                Task { @MainActor [weak self] in
-                    let ibis = ProcessInfo.processInfo.processIdentifier
-                    var waited = 0
-                    while waited < 50, self?.ibisWindowOpen == false,
-                          NSWorkspace.shared.frontmostApplication?.processIdentifier == ibis {
-                        try? await Task.sleep(for: .milliseconds(20))
-                        waited += 1
-                    }
-                    guard let self, !panel.pickerIsOpen else { return }
-                    toggle()
-                }
-            },
             tryPractice: { [weak self] in
-                guard let self, !updates.restarting else { return }
+                guard let self, !updates.restarting, !panel.pickerIsOpen else { return }
                 panel.summonPractice()
             },
             applied: { [weak self] saved in
@@ -213,6 +198,14 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 settingsWindow?.didSave(saved)
             }
         )
+        // The practice citation lands in Welcome's Try it page; the picker steps back once it shows there.
+        store.practiceCompleted = { [weak self, weak window] citation in
+            guard let self, window?.practiceLanded(citation) == true else { return }
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(450))
+                self?.panel.dismiss()
+            }
+        }
         welcomeWindow = window
         return window
     }
@@ -847,6 +840,11 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     @objc private func toggle() {
         guard !updates.restarting else { return }
         toggleCount += 1
+        // On Welcome's Try it page, the shortcut opens the practice picker over sample papers.
+        if let welcomeWindow, welcomeWindow.answersShortcut {
+            if panel.pickerIsOpen { panel.dismiss() } else { panel.summonPractice() }
+            return
+        }
         // In the Demo, the shortcut opens the demo's own picker over its document.
         if let demoWindow, demoWindow.answersShortcut {
             if panel.pickerIsOpen { panel.dismiss() }

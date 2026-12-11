@@ -51,11 +51,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     private int pendingPreferences;
     private PickerActionId? recording;
     private PickerActionId? pendingKey;
-    private SettingsCard? openingCard;
-    private Button? openingRecord;
-    private Button? openingReset;
-    private InfoBar? openingWarning;
-    private string openingHelpLine = "";
+    // General and Shortcuts both show the opening shortcut; each page has its own controls.
+    private readonly List<OpeningRow> openingRows = [];
     private string? openingProblem;
     private bool recordingOpening;
     private bool openingPending;
@@ -64,13 +61,18 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     private static string Text(string id) => SettingsDeclaration.Text(id);
 
     internal bool LibraryMenuOpen => libraryChoices.IsOpen;
+    /// <summary>A shortcut recorder is listening, so Escape cancels it rather than closing the window.</summary>
+    internal bool Recording => recordingOpening || recording is not null;
     internal bool IsClosed => closed;
     internal string? LiveShortcut => opening.Label();
     internal bool HasLibrary => saved?.Libraries.Length > 0;
+    internal bool ZoteroFound => zotero is not null and not ZoteroPresence.Absent;
     internal string? LibraryPath => saved?.Libraries.FirstOrDefault()?.File;
     internal Action? OnSaved { get; set; }
     internal Action<SettingsPageId>? Navigate { get; set; }
     internal Action<SettingsDetailTarget>? ShowDetail { get; set; }
+    /// <summary>Quits Ibis, as the tray's Quit does; Remove Ibis ends with it.</summary>
+    internal Action? Quit { get; set; }
 
     internal RenderedRow? Add(SettingsRow row, Panel parent)
     {
@@ -177,13 +179,13 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                 }
                 if (row.Binding is not SettingsBinding.Native { Key: SettingsNative.OpeningShortcut })
                     return;
-                warning = openingWarning = new InfoBar
+                var openingWarning = warning = new InfoBar
                 {
                     IsClosable = false,
                     Severity = InfoBarSeverity.Warning,
                     Message = Text(shortcut.Unavailable ?? "missingShortcut"),
                 };
-                focus = OpeningControls(card, label, helpLine);
+                focus = OpeningControls(card, label, helpLine, openingWarning);
             },
             onLibrary: _ =>
             {
@@ -210,24 +212,68 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             onAction: action =>
             {
                 if (row.Target is { } target && Navigate is { } navigate)
-                    card.Content = focus = Button(Text(action.Button), () => navigate(target));
-                if (row.Binding is SettingsBinding.Action { Key: SettingsAction.OpenPicker } && openPicker is not null)
-                    card.Content = focus = Button(Text(action.Button), openPicker);
-                if (row.Binding is SettingsBinding.Action { Key: var actionKey }
-                    && actionKey is SettingsAction.OpenSettingsFile or SettingsAction.ResetSettings)
                 {
-                    var button = Button(Text(action.Button), () =>
+                    card.Content = focus = Button(Text(action.Button), () => navigate(target));
+                    return;
+                }
+                if (row.Binding is not SettingsBinding.Action { Key: var actionKey })
+                    return;
+                Action? Go(SettingsPageId page) => Navigate is { } go ? () => go(page) : null;
+                // Every action says what Windows does with it, so a new one fails to build until it is handled.
+                Action? run = actionKey switch
+                {
+                    SettingsAction.OpenPicker => openPicker,
+                    SettingsAction.OpenSettingsFile => () =>
                     {
                         ShowProblem(null);
-                        if (actionKey == SettingsAction.OpenSettingsFile)
-                            openFile?.Invoke(this);
-                        else
-                            ConfirmReset();
-                    });
+                        openFile?.Invoke(this);
+                    },
+                    SettingsAction.ResetSettings => () =>
+                    {
+                        ShowProblem(null);
+                        ConfirmReset();
+                    },
+                    SettingsAction.RepairIbis => () => Maintain(MaintenanceAction.Repair),
+                    SettingsAction.RemoveIbis => () => Maintain(MaintenanceAction.Uninstall),
+                    SettingsAction.ReloadLibrary => reloadLibrary,
+                    SettingsAction.OpenCiting => Go(SettingsPageId.Citing),
+                    SettingsAction.OpenOnline => Go(SettingsPageId.Libraries),
+                    SettingsAction.OpenShortcuts => Go(SettingsPageId.Shortcuts),
+                    SettingsAction.OpenIntegrations => Go(SettingsPageId.Ai),
+                    // Only with a target, above.
+                    SettingsAction.OpenPage => null,
+                    // Drawn by their own controls: the Word pane, the editor switch and the email field.
+                    SettingsAction.SetUpWord or SettingsAction.RemoveWord or SettingsAction.SetEditorEndpoint
+                        or SettingsAction.SetUnpaywallEmail => null,
+                    // Only the Mac app is kept out of Word's folder.
+                    SettingsAction.RevealWordAddIn => null,
+                    // The engine declares no such action row for Windows.
+                    SettingsAction.ShowShortcutCard or SettingsAction.ChooseLibrary
+                        or SettingsAction.ChooseZoteroProfile or SettingsAction.ChooseDefaultFormat
+                        or SettingsAction.ChooseDefaultKeyFormat or SettingsAction.EditAppFormats
+                        or SettingsAction.ChooseCitationLocale or SettingsAction.ShowScreenAccess
+                        or SettingsAction.OpenLanguageSettings or SettingsAction.PauseAi
+                        or SettingsAction.ClearHistory or SettingsAction.ClearSearchHistory
+                        or SettingsAction.InstallCli or SettingsAction.ManagePinnedStyles
+                        or SettingsAction.ManageCustomStyles or SettingsAction.ManageProjects
+                        or SettingsAction.ResetPickerKeys or SettingsAction.ImportSettings
+                        or SettingsAction.ExportSettings or SettingsAction.CopyDiagnostics
+                        or SettingsAction.CopyVersion or SettingsAction.ViewLicence
+                        or SettingsAction.OpenSourceLicences or SettingsAction.OpenAboutLinks
+                        or SettingsAction.SetUpLogin or SettingsAction.AllowPaste or SettingsAction.CheckForUpdates
+                        or SettingsAction.InstallUpdate or SettingsAction.RestartToUpdate
+                        or SettingsAction.TryPractice => null,
+                };
+                if (run is null)
+                    return;
+                var button = Button(Text(action.Button), run);
+                // The settings file's actions wait until the file has been read.
+                if (actionKey is SettingsAction.OpenSettingsFile or SettingsAction.ResetSettings)
+                {
                     button.IsEnabled = false;
                     fileActions.Add(button);
-                    card.Content = focus = button;
                 }
+                card.Content = focus = button;
             },
             onEditorEndpoint: _ => card.Content = EditorControls(card, label, helpLine, out focus));
         if (card.Content is null)
@@ -382,6 +428,60 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         if (await dialog.ShowAsync() == ContentDialogResult.Primary && !closed)
             submit(this, new SettingsChangeRequestResetAll());
     }
+    /// <summary>
+    /// Repair or Remove Ibis: the engine's plan, confirmed, then what happened. Remove ends as
+    /// Windows apps do: Ibis stops starting with Windows, opens Installed apps and quits.
+    /// </summary>
+    private async void Maintain(MaintenanceAction action)
+    {
+        if (window.Content is not FrameworkElement { XamlRoot: { } root } content || closed)
+            return;
+        ShowProblem(null);
+        try
+        {
+            using var engine = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
+                interfaceLanguage: SettingsDeclaration.Language);
+            var plan = await engine.MaintainAsync(new MaintenanceRequest(action), CancellationToken.None);
+            if (closed)
+                return;
+            // A plan with nothing to confirm is only shown: nothing needs repair.
+            if (await Show(plan) != ContentDialogResult.Primary || plan.Confirm is null || closed)
+                return;
+            var done = await engine.MaintainAsync(new MaintenanceRequest(action, plan.Plan), CancellationToken.None);
+            if (closed)
+                return;
+            await Show(done);
+            if (done is { Action: MaintenanceAction.Uninstall, Applied: true }
+                && !done.Steps.Any(step => step.Outcome == MaintenanceOutcome.Failed))
+            {
+                await WindowsLoginItem.SetAsync(false);
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:appsfeatures") { UseShellExecute = true });
+                Quit?.Invoke();
+            }
+        }
+        catch (Exception error) when (error is IOException or System.ComponentModel.Win32Exception
+            or OperationCanceledException or System.Text.Json.JsonException or UnauthorizedAccessException)
+        {
+            ShowProblem(error is PickerRequestException refusal ? refusal.Error.Text : Text("requestFailed"));
+        }
+
+        async Task<ContentDialogResult> Show(MaintenanceResult result)
+        {
+            var dialog = new ContentDialog
+            {
+                XamlRoot = root,
+                RequestedTheme = content.ActualTheme,
+                Title = result.Title,
+                Content = new TextBlock { Text = result.Message, TextWrapping = TextWrapping.Wrap },
+                CloseButtonText = result.Dismiss,
+                DefaultButton = ContentDialogButton.Close,
+            };
+            if (result.Confirm is { } confirm)
+                dialog.PrimaryButtonText = confirm;
+            return await dialog.ShowAsync();
+        }
+    }
+
     private static Button Button(string label, Action run)
     {
         var button = new Button { Content = label };
@@ -455,13 +555,12 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     }
 
     /// <summary>The shortcut that opens Ibis: Windows registers it, and the engine saves it.</summary>
-    private Button OpeningControls(SettingsCard card, string label, string helpLine)
+    private Button OpeningControls(SettingsCard card, string label, string helpLine, InfoBar warning)
     {
-        openingCard = card;
-        openingHelpLine = helpLine;
-        var record = openingRecord = new Button { MinWidth = 120, IsEnabled = false };
+        var record = new Button { MinWidth = 120, IsEnabled = false };
         AutomationProperties.SetName(record, label);
-        var reset = openingReset = Button(Text("shortcuts-use-default"), () => ChangeOpening(null));
+        var reset = Button(Text("shortcuts-use-default"), () => ChangeOpening(null));
+        openingRows.Add(new OpeningRow(card, record, reset, warning, helpLine));
         reset.Visibility = Visibility.Collapsed;
         record.Click += (_, _) =>
         {
@@ -533,24 +632,27 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         openingPending = false;
         openingProblem = problem;
         UpdateOpening();
-        if (problem is not null && openingCard is { } card && FrameworkElementAutomationPeer.FromElement(card) is { } peer)
+        if (problem is not null && openingRows.FirstOrDefault(row => row.Card.XamlRoot is not null) is { Card: var card } &&
+            FrameworkElementAutomationPeer.FromElement(card) is { } peer)
             peer.RaiseNotificationEvent(AutomationNotificationKind.Other, AutomationNotificationProcessing.ImportantMostRecent, problem, "OpeningShortcut");
     }
 
     private void UpdateOpening()
     {
-        if (openingRecord is not { } record || openingReset is not { } reset || openingCard is not { } card)
-            return;
         string shown = recordingOpening ? Text("recordShortcut") : LiveShortcut ?? Text("shortcutNotAssigned");
-        record.Content = shown;
-        AutomationProperties.SetItemStatus(record, shown);
-        record.IsEnabled = editable && !openingPending;
-        reset.Visibility = saved?.Shortcut is not null ? Visibility.Visible : Visibility.Collapsed;
-        reset.IsEnabled = editable && !openingPending;
-        card.Description = openingProblem ?? openingHelpLine;
-        if (openingWarning is { } warning)
+        foreach (var (card, record, reset, warning, helpLine) in openingRows)
+        {
+            record.Content = shown;
+            AutomationProperties.SetItemStatus(record, shown);
+            record.IsEnabled = editable && !openingPending;
+            reset.Visibility = saved?.Shortcut is not null ? Visibility.Visible : Visibility.Collapsed;
+            reset.IsEnabled = editable && !openingPending;
+            card.Description = openingProblem ?? helpLine;
             warning.IsOpen = LiveShortcut is null && openingProblem is null;
+        }
     }
+
+    private sealed record OpeningRow(SettingsCard Card, Button Record, Button Reset, InfoBar Warning, string HelpLine);
 
     private void Record(PickerActionId? command)
     {

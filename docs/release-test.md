@@ -135,6 +135,12 @@ With the test Zotero profile:
 
 - Settings > Word > Remove takes the add-in and certificate out; Word no
   longer lists Ibis.
+- Settings > Advanced > Repair Ibis: on a clean setup it says nothing needs
+  repair; after deleting the Obsidian plugin folder by hand, it lists that vault
+  and puts the plugin back.
+- Settings > Advanced > Remove Ibis lists what it will take out, removes it, then
+  quits and hands over (Mac: Finder shows Ibis for the Bin; Windows: Installed
+  apps opens; Ubuntu: the dialog says to use the software app).
 - Uninstall Ibis the system's way (Mac: drag to Bin; Windows: Settings >
   Apps; Ubuntu: App Center or `apt remove`). Nothing is left running, no
   login item stays, and the other apps (Zotero, Word, Obsidian) are as they were.

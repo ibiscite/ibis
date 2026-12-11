@@ -296,11 +296,15 @@ public sealed partial class PickerWindow : Window
     }
 
     /// <summary>Open for the app now in front and let the engine restore a recently dismissed draft.</summary>
+    /// <summary>Set by a summon until its search is shown or typed into.</summary>
+    private bool selectKeptQuery;
+
     private void OpenForTarget(bool summoned = true)
     {
         reopenFor = capture;
         if (summoned)
             highlightCardHidden = false;
+        selectKeptQuery = summoned;
         BeginLibraryOpen(keepTyping: summoned);
         Enqueue(client => OpenLibrary(client, reload: false, summoned: summoned));
     }
@@ -340,6 +344,7 @@ public sealed partial class PickerWindow : Window
             return;
 
         inputQuery = Search.Text;
+        selectKeptQuery = false;
         ShowSearchTools();
         CancelResultAnnouncement();
         if (!highlightCardHidden)
@@ -374,6 +379,12 @@ public sealed partial class PickerWindow : Window
         {
             Search.Text = text;
             Search.SelectionStart = text.Length;
+        }
+        // A search kept from last time comes back selected, so the first key replaces it.
+        if (selectKeptQuery && text.Length > 0)
+        {
+            selectKeptQuery = false;
+            Search.SelectAll();
         }
     }
 

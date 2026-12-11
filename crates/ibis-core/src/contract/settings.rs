@@ -140,6 +140,8 @@ pub enum SettingsRowId {
     ShowCopiedText,
     SettingsFile,
     ResetSettings,
+    RepairIbis,
+    RemoveIbis,
     OpenPicker,
     WordPane,
     TryPractice,

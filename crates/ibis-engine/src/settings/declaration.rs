@@ -276,12 +276,20 @@ pub enum Action {
     OpenSettingsFile,
     // Call `reset-all` and show the returned Undo action.
     ResetSettings,
+    // Call `system/maintenance` for repair: show the plan, confirm, carry it out.
+    RepairIbis,
+    // The same for uninstall, then turn off Open at Login and hand over to the
+    // system's own way to remove the app.
+    RemoveIbis,
     // Opens the picker, as the shortcut does.
     OpenPicker,
     // Runs `ibis word setup --json`, then starts the pane's server.
     SetUpWord,
     // Runs `ibis word remove --json`.
     RemoveWord,
+    // Mac: shows the new add-in file and Word's older copy that macOS kept
+    // Ibis from replacing.
+    RevealWordAddIn,
     TryPractice,
     SetEditorEndpoint,
     // Saves the text the person typed as the Unpaywall email.
@@ -378,6 +386,16 @@ const WORD_PANE: &[StatusState] = &[
         action: Some(StatusAction {
             id: Action::SetUpWord,
             label: "settings-word-update",
+        }),
+    },
+    // The Mac app found an older copy in Word's folder and macOS kept it from
+    // replacing it: the person copies the new file over the old one.
+    StatusState {
+        id: "refresh-blocked",
+        text: "settings-word-refresh-blocked",
+        action: Some(StatusAction {
+            id: Action::RevealWordAddIn,
+            label: "settings-word-show-files",
         }),
     },
 ];
@@ -1463,6 +1481,26 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                         "settings-reset-all-button",
                         A::ResetSettings,
                     ),
+                    Row {
+                        search_words: &["settings-repair-ibis-words"],
+                        ..action(
+                            R::RepairIbis,
+                            "settings-repair-ibis",
+                            "settings-repair-ibis-line",
+                            "settings-repair-ibis-button",
+                            A::RepairIbis,
+                        )
+                    },
+                    Row {
+                        search_words: &["settings-remove-ibis-words"],
+                        ..action(
+                            R::RemoveIbis,
+                            "settings-remove-ibis",
+                            "settings-remove-ibis-line",
+                            "settings-remove-ibis-button",
+                            A::RemoveIbis,
+                        )
+                    },
                 ],
             ),
         ],
@@ -2067,23 +2105,65 @@ pub struct Onboarding {
     pub office_line: &'static str,
     pub office_button: &'static str,
     pub optional: Vec<OnboardingAction>,
-    /// Why Ibis, in four tiles under the bird, and what it is not.
-    pub intro: Vec<OnboardingFeature>,
-    pub intro_note: &'static str,
+    /// Welcome's pages in order, the same on every system: hello, library,
+    /// try it, where you write, then the tour.
+    pub steps: Vec<OnboardingStep>,
+    /// Under the bird on the first page when Zotero is found on this computer.
+    pub hello_found: &'static str,
+    /// Ibis is not a reference manager: it cites from the one already used.
+    pub hello_note: &'static str,
+    /// The Try it page: a practice line in Welcome, filled by the real picker over sample references.
+    pub try_sentence: &'static str,
+    /// What to do, with the opening shortcut as `{ $value }`.
+    pub try_prompt: &'static str,
+    /// What to do when no shortcut is set.
+    pub try_prompt_button: &'static str,
+    pub try_open: &'static str,
+    /// After the citation lands, with the opening shortcut as `{ $value }`.
+    pub try_done: &'static str,
+    /// After the citation lands, when no shortcut is set.
+    pub try_done_open: &'static str,
+    pub try_done_button: &'static str,
+    pub skip: &'static str,
     /// Where do you write? Several may be chosen; the first that takes keys
-    /// sets the key format, and Word adds the Office step.
-    pub writing_title: &'static str,
-    pub writing_line: &'static str,
+    /// sets the key format, and Word adds the Office row.
     pub writing_footer: &'static str,
     pub writing: Vec<OnboardingWriting>,
-    /// What else Ibis can do: a page of tiles before the last step.
-    pub features_title: &'static str,
-    pub features_line: &'static str,
-    pub features: Vec<OnboardingFeature>,
-    /// Under the tiles: how the first place chosen cites, with `{IBIS_VALUE}`.
-    pub features_example: &'static str,
+    /// The tour: the keys a newcomer uses in the first week, each with its default key here.
+    pub tour: Vec<OnboardingTip>,
+    /// Where Ibis waits on this system, under the tour.
+    pub home: &'static str,
+    pub finish: &'static str,
     /// The Demo window, opened from Welcome and the Help menu.
     pub demo: crate::demo::Demo,
+}
+
+/// One Welcome page: its id, which each shell draws, and its words.
+#[derive(Serialize, JsonSchema)]
+pub struct OnboardingStep {
+    pub id: OnboardingStepId,
+    pub title: &'static str,
+    pub line: &'static str,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum OnboardingStepId {
+    Hello,
+    Library,
+    Practice,
+    Writing,
+    Tour,
+}
+
+/// One key on the tour. The command is platform-neutral: each shell draws it
+/// with its own symbol; the keys are this system's default, written as its tips are.
+#[derive(Serialize, JsonSchema)]
+pub struct OnboardingTip {
+    pub command: PickerActionId,
+    pub title: &'static str,
+    pub line: &'static str,
+    pub keys: Option<String>,
 }
 
 /// One place to write: its words, how it cites, and whether it brings the Office step.
@@ -2096,29 +2176,6 @@ pub struct OnboardingWriting {
     /// A citation as this place gets it, from the outputs catalogue.
     pub example: Option<String>,
     pub office: bool,
-}
-
-/// One tile on Welcome's features page. The id is platform-neutral: each
-/// shell maps it to its own system symbol, so the words and order stay shared.
-#[derive(Serialize, JsonSchema)]
-pub struct OnboardingFeature {
-    pub id: FeatureId,
-    pub title: &'static str,
-    pub line: &'static str,
-}
-
-#[derive(Clone, Copy, Serialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-#[schemars(rename = "OnboardingFeatureId")]
-pub enum FeatureId {
-    Shortcut,
-    Library,
-    Offline,
-    AiApps,
-    Peek,
-    Share,
-    Check,
-    Bibliography,
 }
 
 /// The row's descriptor also supplies the status words used in Settings.
@@ -2178,16 +2235,26 @@ fn onboarding(platform: Platform) -> Onboarding {
         .into_iter()
         .filter(|item| platform.supports(item.row.capability))
         .collect(),
-        intro: intro(),
-        intro_note: "settings-welcome-intro-note",
-        writing_title: "settings-welcome-writing-title",
-        writing_line: "settings-welcome-writing-line",
+        steps: steps(),
+        hello_found: "settings-welcome-hello-found",
+        hello_note: "settings-welcome-intro-note",
+        try_sentence: "settings-welcome-paste-sentence",
+        try_prompt: "settings-welcome-try-prompt",
+        try_prompt_button: "settings-welcome-try-prompt-button",
+        try_open: "picker-native-open",
+        try_done: "settings-welcome-try-done",
+        try_done_open: "settings-welcome-try-done-open",
+        try_done_button: "settings-welcome-try-again",
+        skip: "settings-welcome-skip",
         writing_footer: "settings-welcome-writing-footer",
         writing: writing(),
-        features_title: "settings-welcome-features-title",
-        features_line: "settings-welcome-features-line",
-        features: features(platform),
-        features_example: "settings-welcome-features-example",
+        tour: tour(platform),
+        home: match platform {
+            Platform::MacOS => "settings-welcome-home-mac",
+            Platform::Windows => "settings-welcome-home-windows",
+            Platform::Linux => "settings-welcome-home-linux",
+        },
+        finish: "settings-welcome-finish",
         demo: crate::demo::demo(platform.system()),
     }
 }
@@ -2232,61 +2299,61 @@ fn writing() -> Vec<OnboardingWriting> {
     ]
 }
 
-/// Why Ibis: one shortcut, your own library, offline, and AI apps too.
-fn intro() -> Vec<OnboardingFeature> {
-    let feature = |id, title, line| OnboardingFeature { id, title, line };
+/// The five pages, each with its title and one line.
+fn steps() -> Vec<OnboardingStep> {
+    use OnboardingStepId::*;
+    let step = |id, title, line| OnboardingStep { id, title, line };
     vec![
-        feature(
-            FeatureId::Shortcut,
-            "settings-welcome-intro-shortcut",
-            "settings-welcome-intro-shortcut-line",
+        step(Hello, "onboarding-title", "about-mission"),
+        step(Library, "settings-welcome-setup", "settings-welcome-library-line"),
+        step(Practice, "settings-welcome-try-title", "settings-welcome-try-line"),
+        step(
+            Writing,
+            "settings-welcome-writing-title",
+            "settings-welcome-writing-line",
         ),
-        feature(
-            FeatureId::Library,
-            "settings-welcome-intro-library",
-            "settings-welcome-intro-library-line",
-        ),
-        feature(
-            FeatureId::Offline,
-            "settings-welcome-intro-offline",
-            "settings-welcome-intro-offline-line",
-        ),
-        feature(
-            FeatureId::AiApps,
-            "settings-welcome-intro-ai",
-            "settings-welcome-intro-ai-line",
-        ),
+        step(Tour, "settings-welcome-tour-title", "settings-welcome-tour-line"),
     ]
 }
 
-/// Four tiles in reading order, two to a row; a line naming Mac apps has its own word there.
-fn features(platform: Platform) -> Vec<OnboardingFeature> {
-    let mac = matches!(platform, Platform::MacOS);
-    let feature = |id, title, line| OnboardingFeature { id, title, line };
+/// What a newcomer reaches for after the first citation, most used first.
+/// Everything else is one search away in Commands, which the tour names last.
+fn tour(platform: Platform) -> Vec<OnboardingTip> {
+    let system = platform.system();
+    let tip = |command, title, line| OnboardingTip {
+        command,
+        title,
+        line,
+        keys: crate::keys::defaults(command, system)
+            .first()
+            .and_then(|key| crate::keys::Binding::parse(key))
+            .map(|binding| binding.label(system)),
+    };
     vec![
-        feature(
-            FeatureId::Peek,
-            "settings-welcome-feature-peek",
-            "settings-welcome-feature-peek-line",
+        tip(
+            PickerActionId::Toggle,
+            "settings-welcome-tip-several",
+            "settings-welcome-tip-several-line",
         ),
-        feature(
-            FeatureId::Share,
-            "settings-welcome-feature-share",
-            "settings-welcome-feature-share-line",
+        tip(
+            PickerActionId::Peek,
+            "settings-welcome-tip-peek",
+            "settings-welcome-tip-peek-line",
         ),
-        feature(
-            FeatureId::Check,
-            "settings-welcome-feature-check",
-            "settings-welcome-feature-check-line",
+        tip(
+            PickerActionId::Format,
+            "settings-welcome-tip-format",
+            "settings-welcome-tip-format-line",
         ),
-        feature(
-            FeatureId::Bibliography,
-            "settings-welcome-feature-bibliography",
-            if mac {
-                "settings-welcome-feature-bibliography-line-mac"
-            } else {
-                "settings-welcome-feature-bibliography-line"
-            },
+        tip(
+            PickerActionId::ReopenLast,
+            "settings-welcome-tip-again",
+            "settings-welcome-tip-again-line",
+        ),
+        tip(
+            PickerActionId::Actions,
+            "settings-welcome-tip-commands",
+            "settings-welcome-tip-commands-line",
         ),
     ]
 }
@@ -2911,8 +2978,6 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "settings-permission-editor-unavailable",
         "settings-welcome-setup",
         "settings-welcome-start",
-        "settings-welcome-office-step",
-        "settings-welcome-try-now",
         "settings-welcome-recommended",
         "settings-welcome-get-started",
         "settings-welcome-zotero-found",
@@ -2924,9 +2989,6 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "settings-welcome-shortcut-change",
         "settings-welcome-library-line",
         "settings-welcome-library-footer",
-        "settings-welcome-ready-title",
-        "settings-welcome-ready-line",
-        "settings-welcome-ready-footer",
         "settings-welcome-office-footer",
         "settings-obsidian",
         "settings-obsidian-footer",
@@ -2938,34 +3000,13 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "settings-obsidian-failed",
         "settings-obsidian-update",
         "settings-obsidian-none",
-        "settings-welcome-obsidian-step",
-        "settings-welcome-obsidian-line",
         "settings-welcome-obsidian-more",
-        "settings-welcome-apps-step",
-        "settings-welcome-apps-line",
-        "settings-welcome-tip-peek-keys",
-        "settings-welcome-tip-peek",
-        "settings-welcome-tip-peek-line",
-        "settings-welcome-tip-commands-keys",
-        "settings-welcome-tip-commands",
-        "settings-welcome-tip-commands-line",
-        "settings-welcome-tip-format-keys",
-        "settings-welcome-tip-format",
-        "settings-welcome-tip-format-line",
         "setup-open-without-shortcut",
-        "settings-welcome-shortcut-title",
         "about-fact-thoth",
         "about-fact-scarlet",
         "about-fact-bill",
         "about-fact-flight",
         "about-fact-label",
-        "settings-welcome-shortcut-line",
-        "settings-welcome-paste-title",
-        "settings-welcome-paste-line",
-        "settings-welcome-paste-allowed",
-        "settings-welcome-paste-sentence",
-        "settings-welcome-paste-citation",
-        "settings-welcome-paste-footer",
         "picker-search-placeholder",
         "onboarding-progress",
         "onboarding-back",
@@ -2982,20 +3023,30 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         add(item.button)?;
         row_words(&item.row).into_iter().try_for_each(&mut add)?;
     }
+    for step in &onboarding.steps {
+        add(step.title)?;
+        add(step.line)?;
+    }
     for id in [
-        onboarding.intro_note,
-        onboarding.writing_title,
-        onboarding.writing_line,
+        onboarding.hello_found,
+        onboarding.hello_note,
+        onboarding.try_sentence,
+        onboarding.try_prompt,
+        onboarding.try_prompt_button,
+        onboarding.try_open,
+        onboarding.try_done,
+        onboarding.try_done_open,
+        onboarding.try_done_button,
+        onboarding.skip,
         onboarding.writing_footer,
-        onboarding.features_title,
-        onboarding.features_line,
-        onboarding.features_example,
+        onboarding.home,
+        onboarding.finish,
     ] {
         add(id)?;
     }
-    for item in onboarding.intro.iter().chain(&onboarding.features) {
-        add(item.title)?;
-        add(item.line)?;
+    for tip in &onboarding.tour {
+        add(tip.title)?;
+        add(tip.line)?;
     }
     for place in &onboarding.writing {
         add(place.title)?;

@@ -5,7 +5,7 @@ import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 
 // The pane's words in the app's interface language, from the catalogue:
 // `ibis word serve` writes this module for the language the app passes it.
-import served, { direction, language as paneLanguage, picker as pickerWords, terms as servedTerms } from "./words.mjs";
+import served, { direction, language as paneLanguage, picker as pickerWords, server, terms as servedTerms } from "./words.mjs";
 
 /**
  * One of the pane's words, with each `{name}` in it filled in. A counted word
@@ -72,6 +72,7 @@ const words = {
 };
 
 const savedView = "ibis-word-view";
+const reconnected = "ibis-word-reconnected";
 const searchDelay = 150;
 
 async function rpc(method, params) {
@@ -80,12 +81,22 @@ async function rpc(method, params) {
   try {
     const response = await fetch("/rpc", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "x-ibis-server": server },
       body: JSON.stringify({ method, params }),
     });
     const answer = await response.json();
     if (response.ok && answer.ok) return answer.data;
     kind = answer.error;
+    // Ibis restarted, perhaps updated, since this pane loaded: load it again
+    // from the new server rather than show its refusals.
+    if (kind === "restarted") {
+      try {
+        sessionStorage.setItem(reconnected, "1");
+      } catch {
+        // Without storage the pane still reloads, only without the note.
+      }
+      location.reload();
+    }
     if (kind === "library") failure = words.noLibrary;
   } catch {
     // A stopped server can fail before it sends a response.
@@ -361,6 +372,24 @@ export function mountPane(page, office, word, host, platform) {
   const views = get("views");
   let activeTab;
   let busy = false;
+  // A click that brings the pane forward can start a refresh. Redrawing under
+  // the pointer would swap the pressed button for a new one and lose the
+  // click, so a redraw waits until the press ends.
+  let pressing = null;
+  page.addEventListener("pointerdown", () => {
+    if (pressing) return;
+    let done;
+    const press = pressing = new Promise((resolve) => { done = resolve; });
+    const release = () => setTimeout(() => {
+      if (pressing === press) pressing = null;
+      done();
+    });
+    page.addEventListener("click", release, { capture: true, once: true });
+    page.addEventListener("pointercancel", release, { capture: true, once: true });
+    // A press that ends outside the pane sends no click.
+    setTimeout(release, 1500);
+  }, { capture: true });
+  const settled = () => pressing ?? Promise.resolve();
   const dismiss = get("dismiss");
   dismiss.addEventListener("click", () => {
     tell("");
@@ -691,10 +720,15 @@ export function mountPane(page, office, word, host, platform) {
     });
   }
 
+  // The write is done once Word has it. Word can hold its next answer until
+  // the pane is clicked again, so the list gets a moment to catch up and
+  // otherwise finishes on its own rather than keep the pane busy.
   async function write(command, values = {}, before) {
     const result = await writeDocument(command, values, before);
-    await listCitations();
     report(result);
+    const listing = listCitations();
+    listing.catch(() => {});
+    await Promise.race([listing, new Promise((resolve) => setTimeout(resolve, 2000))]);
   }
 
   // The style menu shows the document's own style, and choosing another one
@@ -1305,14 +1339,19 @@ export function mountPane(page, office, word, host, platform) {
   // The document's bibliography, once it has one: the main button goes there.
   let bibliographyField = null;
   const bibliographyButton = get("bibliography");
-  function showBibliography(id) {
+  function showBibliography(id, cited) {
     bibliographyField = id;
     bibliographyButton.textContent = id ? words.goToBibliography : words.bibliography;
+    // Nothing to list yet: the button waits, quietly, for the first citation.
+    const waiting = !id && !cited;
+    bibliographyButton.disabled = waiting;
+    if (waiting) bibliographyButton.removeAttribute("appearance");
+    else bibliographyButton.setAttribute("appearance", "primary");
   }
 
   async function listCitations() {
     const { citations: listed, bibliography: shownBibliography, others } = await withWord(survey);
-    showBibliography(shownBibliography);
+    showBibliography(shownBibliography, listed.length);
     // Another manager's citations stay as they are: only that app can update them.
     const otherNotes = Object.entries(others ?? {}).map(([app, count]) => fill("otherCitations", { app, count }));
     get("other-citations").hidden = !otherNotes.length;
@@ -1324,6 +1363,7 @@ export function mountPane(page, office, word, host, platform) {
     await readStyle();
     await readLanguage();
     await readDocumentOptions();
+    await settled();
     unlinkArea.hidden = !canUnlink || !listed.length;
     closeEditor?.();
     const rows = listed.map((citation, index) => {
@@ -1678,13 +1718,23 @@ export function mountPane(page, office, word, host, platform) {
     if (busy || query.value || !pdfPanel.hidden || Date.now() - reopened < 2000 || !cite.idle()) return;
     reopened = Date.now();
     freshLook = true;
-    void cite.reopen().then((state) => {
+    void cite.reopen().then(async (state) => {
+      await settled();
       library.render(state);
       formatIn(shownStyle ?? newStyle());
     }).catch(() => {});
   });
   welcome.hidden = true;
   controls.hidden = false;
+  // The press that found Ibis restarted reloaded the pane instead of acting.
+  try {
+    if (sessionStorage.getItem(reconnected)) {
+      sessionStorage.removeItem(reconnected);
+      tell(words.reconnected, "warning");
+    }
+  } catch {
+    // No storage, no note.
+  }
   const saved = get(readView(page));
   if (saved?.parentElement === tablist && !saved.hidden) tablist.activeid = saved.id;
   if (tablist.activetab) open(tablist.activetab);
