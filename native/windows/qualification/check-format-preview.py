@@ -12,6 +12,14 @@ from shots import DOCUMENT_TITLE, REVIEW, capture_window, check, review_document
 
 
 APA = "(Okafor & Lin, 2019)"
+CHICAGO = "(Okafor and Lin 2019)"
+CHICAGO_EDITION = "Chicago Manual of Style 16th edition (author-date)"
+CHICAGO_EDITION_ID = "chicago-author-date-16th-edition"
+CHICAGO_ARCHIVE = "Chicago Manual of Style 18th edition (author-date, archival references with place first"
+CHICAGO_VARIANTS = (
+    ("chicago-author-date-archive-place-first", f"{CHICAGO_ARCHIVE})"),
+    ("chicago-author-date-archive-place-first-no-url", f"{CHICAGO_ARCHIVE}, without URLs)"),
+)
 KEY = "okafor2019"
 PANDOC = f"[@{KEY}]"
 PAIR = "(Lindqvist, 2018; Okafor & Lin, 2019)"
@@ -49,19 +57,21 @@ def exercise(app, environment, module, driver, pictures):
                 return state["preview"]
 
         citation = wait(process, main_citation, "the fixture selection and main citation")
+        print(f"Picker search had keyboard focus and received {SCENARIO['query']!r}: {citation}", flush=True)
         original = popover()["format"]
 
         def open_popover():
             wait(process, lambda: popover(action="OpenFormatPreview").get("open"), "the format popover")
 
-        def escape_keeps_format():
+        def escape_keeps_format(expected_format=original, expected_citation=citation):
             press(check.ESCAPE)
             wait(process, lambda: popover().get("open") is False, "Escape to close the format popover")
             after = popover()["format"]
             after_citation = read(window).get("preview")
-            if (after, after_citation) != (original, citation):
-                raise AssertionError(f"Escape changed the main citation: {original!r} to {after!r}, {after_citation!r}")
-            print(f"Escape kept {after!r} and {after_citation!r}", flush=True)
+            if (after, after_citation) != (expected_format, expected_citation):
+                raise AssertionError(f"Escape changed the main citation: {expected_format!r} to {after!r}, {after_citation!r}")
+            wait(process, lambda: read(window).get("focus") == "Search", "picker search focus after Escape")
+            print(f"Escape returned focus to picker search and kept {after!r} and {after_citation!r}", flush=True)
 
         def scroll_to_bottom():
             for _ in range(8):
@@ -110,10 +120,26 @@ def exercise(app, environment, module, driver, pictures):
             print(f"{name}: {preview}", flush=True)
             return preview
 
+        def highlight_with_down(name, format_id):
+            for _ in range(12):
+                if popover(choice=format_id).get("highlight") == name:
+                    return
+                press(0x28)  # Down in the search field moves the list highlight.
+            raise AssertionError(f"Down did not reach {name} from the chicago search")
+
         open_popover()
         preview_choice("APA", "apa", f"{SENTENCE} {APA}.", "References")
-        preview_choice("Chicago (author-date)", "chicago-author-date", f"{SENTENCE} (Okafor and Lin 2019).",
+        wait(process, lambda: popover().get("searchFocused"), "format search focus")
+        press(check.CTRL, 0x41)  # Ctrl+A
+        require_foreground()
+        driver.text(SCENARIO["formatQuery"])
+        wait(process, lambda: popover().get("query") == SCENARIO["formatQuery"], "the typed Chicago format query")
+        print(f"Format search had keyboard focus and received {SCENARIO['formatQuery']!r}", flush=True)
+        preview_choice("Chicago (author-date)", "chicago-author-date", f"{SENTENCE} {CHICAGO}.",
                        "References", query=SCENARIO["formatQuery"])
+        for format_id, name in CHICAGO_VARIANTS:
+            highlight_with_down(name, format_id)
+            preview_choice(name, format_id, f"{SENTENCE} {CHICAGO}.", "References", query=SCENARIO["formatQuery"])
         preview_choice("Chicago (notes)", "chicago-notes-bibliography", f"{SENTENCE}1.", "Bibliography")
         footnote = scroll_to_bottom().get("Note", "")
         if not footnote.startswith("1 Adaeze Okafor and Wei Lin") or ARTICLE.casefold() not in footnote.casefold():
@@ -125,32 +151,78 @@ def exercise(app, environment, module, driver, pictures):
         open_popover()
         preview_choice("Pandoc", "pandoc", f"{SENTENCE} {PANDOC}.")
 
-        def empty_filter():
-            state = popover("zzznomatchingformat")
-            return state if state.get("empty") else None
-
-        empty = wait(process, empty_filter, "the No matching formats heading")
-        through = monotonic() + 1
-
         def assert_empty(state):
             if not state.get("open") or not state.get("empty") or state.get("preview"):
                 raise AssertionError(f"The empty format list showed a stale preview: {state}")
 
-        def check_no_preview():
-            state = popover()
-            if state.get("transient"):
-                return False
-            assert_empty(state)
-            return monotonic() >= through
+        def no_formats():
+            def empty_filter():
+                state = popover("zzznomatchingformat")
+                return state if state.get("empty") else None
 
-        assert_empty(empty)
-        wait(process, check_no_preview, "the empty list to stay clear of the preview")
-        print("No matching formats: no visible preview", flush=True)
+            assert_empty(wait(process, empty_filter, "the No matching formats heading"))
+            through = monotonic() + 1
+
+            def check_no_preview():
+                state = popover()
+                if state.get("transient"):
+                    return False
+                assert_empty(state)
+                return monotonic() >= through
+
+            wait(process, check_no_preview, "the empty list to stay clear of the preview")
+            print("No matching formats: no visible preview", flush=True)
+
+        no_formats()
         capture("no-matches")
+
+        too_long = "x" * 4097
+
+        def format_search_refused():
+            state = popover(too_long)
+            if not state.get("searchError"):
+                return False
+            if state.get("empty") or state.get("preview"):
+                raise AssertionError(f"A refused search showed results or the empty state: {state}")
+            return True
+
+        wait(process, format_search_refused, "the format search refusal inside the popover")
 
         preview_choice("Pandoc", "pandoc", f"{SENTENCE} {PANDOC}.", shots=False)
         escape_keeps_format()
 
+        open_popover()
+        wait(process, lambda: popover().get("searchFocused"), "format search focus after reopening")
+        require_foreground()
+        driver.text(SCENARIO["formatQuery"])
+        wait(process, lambda: popover(choice="chicago-author-date").get("highlight"), "the Chicago search results")
+        highlight_with_down(CHICAGO_EDITION, CHICAGO_EDITION_ID)
+        press(0x26)  # Up should leave the bundled row, and Down should return to it.
+        if popover(choice=CHICAGO_EDITION_ID).get("highlight"):
+            raise AssertionError(f"Up did not move away from {CHICAGO_EDITION}")
+        press(0x28)
+        preview_choice(CHICAGO_EDITION, CHICAGO_EDITION_ID, f"{SENTENCE} {CHICAGO}.",
+                       "References", query=SCENARIO["formatQuery"], shots=False)
+        press(check.ENTER)  # With Remember off, accepting the highlighted row uses the format once.
+
+        def applied_edition():
+            state = popover()
+            if not state.get("open") and CHICAGO_EDITION in state.get("format", "") and read(window).get("preview") == CHICAGO:
+                return state["format"]
+
+        applied = wait(process, applied_edition, "Enter to use the bundled edition once")
+        print(f"Down, Up and Down highlighted {CHICAGO_EDITION}; Enter used it once: {CHICAGO}", flush=True)
+        open_popover()
+        preview_choice(CHICAGO_EDITION, CHICAGO_EDITION_ID, f"{SENTENCE} {CHICAGO}.", "References", shots=False)
+        if popover(choice=CHICAGO_EDITION_ID).get("choiceStatus") != "In citation":
+            raise AssertionError(f"The current format was not marked on {CHICAGO_EDITION}")
+        no_formats()
+        escape_keeps_format(applied, CHICAGO)
+
+        open_popover()
+        preview_choice("APA", "apa", f"{SENTENCE} {APA}.", "References", shots=False)
+        press(check.ENTER)
+        wait(process, lambda: read(window).get("preview") == APA, "APA restored for the two-reference preview")
         wait(process, lambda: read(window).get("focus") == "Search", "search focus after closing the popover")
         press(check.SHIFT, check.ENTER)
         wait(process, lambda: read(window, reviewQuery="").get("reviewQuery"), "the first reference to be chosen")

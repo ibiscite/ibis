@@ -893,11 +893,10 @@ public sealed partial class PickerWindow : Window
         if (notice is { Prompt: { } prompt } && reportedNotice != (notice.Opening, prompt))
         {
             reportedNotice = (notice.Opening, prompt);
-            ulong opening = notice.Opening;
-            Enqueue(async client =>
-            {
-                await client.ActAsync(new PickerIntentNoticeFeedback(NoticeFeedback.Shown, opening, prompt), closing.Token);
-            });
+            var intent = new PickerIntentNoticeFeedback(NoticeFeedback.Shown, notice.Opening, prompt);
+            long source = libraryRevision;
+            long input = inputRevision;
+            Enqueue(client => Act(client, intent, source, input));
         }
         // A remark, and a removal's Undo, last 8 seconds.
         if (notice is { Kind: PickerNoticeKind.Remark or PickerNoticeKind.Removal or PickerNoticeKind.ResumedDraft }
@@ -980,6 +979,8 @@ public sealed partial class PickerWindow : Window
     private void ResetPickerState()
     {
         shownState = null;
+        if (openFlyout == formatFlyout)
+            formatFlyout.Hide();
         ClosePeek();
         catalog = null;
         searchRefusal = null;

@@ -11,9 +11,8 @@ using Windows.UI.Text;
 
 namespace IbisPicker;
 
-// The format popover: anchored to Format, opening upward, searchable. The engine's suggested and recent formats
-// come first, then the grouped catalogue. One "Remember for this app" choice at the top decides whether a pick is
-// remembered; otherwise it applies to this citation. Highlighting a style previews how it writes this citation.
+// The format popover draws the engine's grouped search results. Highlighting previews this citation;
+// accepting applies the format once, or remembers it when allowed and requested.
 public sealed partial class PickerWindow
 {
     private bool changingFormat;
@@ -29,6 +28,8 @@ public sealed partial class PickerWindow
     private readonly Border formatPreviewBand = Themed.Divided();
     private readonly StackPanel formatMore = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
     private const int FormatHeadingHeight = 28;
+    private PickerFormatMenuRequest? formatMenuRequest;
+    private string? formatHighlight;
     private long formatPreviewRequest;
 
     private void ConfigureFormats()
@@ -56,23 +57,36 @@ public sealed partial class PickerWindow
         TrackFlyout(formatFlyout);
         formatFlyout.Opening += (_, _) => BuildFormatMenu();
         formatFlyout.Opened += (_, _) => formatSearch.Focus(FocusState.Programmatic);
-        formatFlyout.Closing += (_, _) => ClearFormatPreview();
-        formatSearch.TextChanged += (_, _) => FillFormats();
+        formatFlyout.Closing += (_, _) =>
+        {
+            formatMenuRequest = null;
+            formatHighlight = null;
+            ClearFormatPreview();
+        };
+        formatSearch.TextChanged += (_, _) => LoadFormats();
         formatSearch.KeyDown += FormatSearchKey;
         formatList.SelectionChanged += (_, _) =>
         {
             ClearFormatPreview();
-            if (formatList.SelectedItem is ListViewItem { Tag: PickerFormat format })
+            if (formatList.SelectedItem is FormatRow { Tag: PickerFormatOption format })
+            {
+                formatHighlight = format.Id;
                 PreviewFormat(format.Id);
+            }
+        };
+        formatList.SizeChanged += (_, args) =>
+        {
+            if (args.NewSize.Height < args.PreviousSize.Height && formatList.SelectedItem is FormatRow row)
+                formatList.ScrollIntoView(row);
         };
         formatList.IsItemClickEnabled = true;
         formatList.ItemClick += (_, args) =>
         {
             // An item that is its own container reports either itself or its content.
-            var clicked = formatList.Items.OfType<ListViewItem>()
+            var clicked = formatList.Items.OfType<FormatRow>()
                 .FirstOrDefault(item => ReferenceEquals(item, args.ClickedItem) || ReferenceEquals(item.Content, args.ClickedItem));
-            if (clicked?.Tag is PickerFormat format)
-                PickFormat(format);
+            if (clicked is not null)
+                PickFormat(clicked);
         };
     }
 
@@ -84,15 +98,21 @@ public sealed partial class PickerWindow
         AutomationProperties.SetName(FormatChooser, state.Screen.FormatAccessibilityLabel);
         AutomationProperties.SetHelpText(FormatChooser, state.Screen.FormatContext ?? "");
         AutomationProperties.SetAcceleratorKey(FormatChooser, PickerKeys.Shown(state.Screen.Action(PickerActionId.Format)) ?? "");
+        if (openFlyout == formatFlyout)
+        {
+            if (FormatChooser.IsEnabled)
+                LoadFormats();
+            else
+                formatFlyout.Hide();
+        }
     }
 
     private void BuildFormatMenu()
     {
-        formatSearch.Text = "";
         formatSearch.PlaceholderText = SettingsDeclaration.Text("searchFormats");
         AutomationProperties.SetName(formatSearch, formatSearch.PlaceholderText);
         formatMore.Children.Clear();
-        if (shownState is not { FormatScope: { } scope } state || catalog is null)
+        if (shownState is not { FormatScope: { } scope } state)
             return;
 
         // Capped at the space between search and the action row (320 at 432), so it never covers search.
@@ -111,14 +131,15 @@ public sealed partial class PickerWindow
             formatMore.Children.Add(MoreButton(state.Screen.Action(PickerActionId.WhyFormat).Label, ExplainFormat));
         if (state.FormatHeld)
         {
-            string usual = catalog.Formats.FirstOrDefault(format => format.Id == scope.Format)?.Name ?? SettingsDeclaration.Text("formatDefault");
+            string usual = catalog?.Formats.FirstOrDefault(format => format.Id == scope.Format)?.Name ?? SettingsDeclaration.Text("formatDefault");
             formatMore.Children.Add(MoreButton(SettingsDeclaration.Text("formatLibraryUsual", usual), () => SubmitAct(new PickerIntentUseFormat())));
         }
         if (state.Screen.RememberedFormatOwner is { } remembered)
             formatMore.Children.Add(MoreButton(SettingsDeclaration.Text("formatForget", remembered),
                 () => ChangeSavedFormat(new PickerChangeFormatRequestForget(scope))));
         formatMore.Visibility = formatMore.Children.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        FillFormats();
+        formatSearch.Text = "";
+        LoadFormats();
     }
 
     private HyperlinkButton MoreButton(string label, System.Action run)
@@ -132,34 +153,53 @@ public sealed partial class PickerWindow
         return button;
     }
 
-    /// <summary>The engine's suggested and recent formats, then the catalogue in its groups, filtered by the search.</summary>
-    private void FillFormats()
+    private bool IsCurrentFormatMenu(PickerFormatMenuRequest request) =>
+        openFlyout == formatFlyout && ReferenceEquals(formatMenuRequest, request) &&
+        shownState?.Revision == request.Revision && formatSearch.Text == request.Query;
+
+    private void LoadFormats()
     {
+        if (openFlyout != formatFlyout || shownState is not { FormatScope: not null } state)
+            return;
+        var request = new PickerFormatMenuRequest(formatSearch.Text, state.Revision);
+        if (formatMenuRequest == request)
+            return;
+
+        if (formatMenuRequest?.Query != request.Query)
+            formatHighlight = null;
+        formatMenuRequest = request;
         ClearFormatPreview();
         formatList.Items.Clear();
-        if (shownState is not { FormatScope: not null } state || catalog is not { } choices)
-            return;
-        string query = formatSearch.Text.Trim();
-        bool Matches(PickerFormat format) => query.Length == 0 ||
-            format.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
-            format.Group.Contains(query, StringComparison.CurrentCultureIgnoreCase);
-        var shown = choices.Formats.Where(Matches).ToArray();
-        var placed = new HashSet<string>();
-        if (state.FormatChoices is { } ranked)
+        Enqueue(async engine =>
         {
-            Section(ranked.SuggestedLabel, [ranked.Suggested]);
-            Section(ranked.RecentLabel, ranked.Recent);
-            Section(ranked.PinnedLabel, ranked.Pinned);
-        }
-        string? group = null;
-        foreach (var format in shown.Where(format => !placed.Contains(format.Id)))
-        {
-            if (format.Group != group)
+            if (!IsCurrentFormatMenu(request))
+                return;
+
+            try
             {
-                group = format.Group;
-                formatList.Items.Add(FormatHeading(group));
+                var menu = await engine.FormatMenuAsync(request, closing.Token);
+                if (IsCurrentFormatMenu(request))
+                    FillFormats(menu, state);
             }
-            formatList.Items.Add(FormatItem(format, state));
+            catch (PickerRequestException refusal)
+            {
+                if (IsCurrentFormatMenu(request))
+                {
+                    var error = FormatHeading(refusal.Error.Text);
+                    AutomationProperties.SetAutomationId(error, "FormatSearchError");
+                    formatList.Items.Add(error);
+                }
+            }
+        });
+    }
+
+    private void FillFormats(PickerFormatMenu menu, PickerState state)
+    {
+        foreach (var group in menu.Groups)
+        {
+            formatList.Items.Add(FormatHeading(group.Label));
+            foreach (var format in group.Formats)
+                formatList.Items.Add(FormatItem(format, state));
         }
         if (formatList.Items.Count == 0)
         {
@@ -167,17 +207,14 @@ public sealed partial class PickerWindow
             AutomationProperties.SetAutomationId(empty, "FormatNoMatches");
             formatList.Items.Add(empty);
         }
-        MoveFormat(0);
-
-        void Section(string label, IEnumerable<string?> ids)
+        var highlight = formatList.Items.OfType<FormatRow>()
+            .FirstOrDefault(row => row.Tag is PickerFormatOption option && option.Id == formatHighlight);
+        if (highlight is null)
+            MoveFormat(0);
+        else
         {
-            var rows = ids.Select(id => shown.FirstOrDefault(format => format.Id == id))
-                .OfType<PickerFormat>().Where(format => placed.Add(format.Id)).ToArray();
-            if (rows.Length == 0)
-                return;
-            formatList.Items.Add(FormatHeading(label));
-            foreach (var format in rows)
-                formatList.Items.Add(FormatItem(format, state));
+            formatList.SelectedItem = highlight;
+            formatList.ScrollIntoView(highlight);
         }
     }
 
@@ -185,6 +222,7 @@ public sealed partial class PickerWindow
     {
         var text = Themed.SecondaryText("CaptionTextBlockStyle");
         text.Text = label;
+        text.TextWrapping = TextWrapping.Wrap;
         var heading = new ListViewItem
         {
             Content = text,
@@ -197,24 +235,25 @@ public sealed partial class PickerWindow
         return heading;
     }
 
-    private ListViewItem FormatItem(PickerFormat format, PickerState state)
+    private FormatRow FormatItem(PickerFormatOption format, PickerState state)
     {
         bool current = format.Id == state.Format;
         var row = new Grid { ColumnSpacing = 8 };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        row.Children.Add(new TextBlock { Text = format.Name, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
+        row.Children.Add(new TextBlock { Text = format.Name, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
         if (current)
         {
             var check = new FontIcon { Glyph = "", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(check, 1);
             row.Children.Add(check);
         }
-        var item = new FormatRow(() => PickFormat(format)) { Content = row, Tag = format,
-            MinHeight = LayoutTokens.PickerFormatRow, Height = LayoutTokens.PickerFormatRow,
+        var item = new FormatRow(PickFormat) { Content = row, Tag = format,
+            MinHeight = LayoutTokens.PickerFormatRow,
             HorizontalContentAlignment = HorizontalAlignment.Stretch };
         AutomationProperties.SetName(item, format.Name);
         AutomationProperties.SetAutomationId(item, $"FormatChoice-{format.Id}");
+        ToolTipService.SetToolTip(item, format.Name);
         if (current)
             AutomationProperties.SetItemStatus(item, SettingsDeclaration.Text("cited"));
         return item;
@@ -230,8 +269,8 @@ public sealed partial class PickerWindow
             case VirtualKey.Up:
                 MoveFormat(-1);
                 break;
-            case VirtualKey.Enter when formatList.SelectedItem is ListViewItem { Tag: PickerFormat format }:
-                PickFormat(format);
+            case VirtualKey.Enter when formatList.SelectedItem is FormatRow row:
+                PickFormat(row);
                 break;
             default:
                 return;
@@ -242,23 +281,28 @@ public sealed partial class PickerWindow
     /// <summary>Move the highlight to the next format, skipping headings; 0 picks the first.</summary>
     private void MoveFormat(int step)
     {
-        var rows = formatList.Items.OfType<ListViewItem>().Where(item => item.Tag is PickerFormat).ToList();
+        var rows = formatList.Items.OfType<FormatRow>().ToList();
         if (rows.Count == 0)
             return;
-        int here = formatList.SelectedItem is ListViewItem selected ? rows.IndexOf(selected) : -1;
+        int here = formatList.SelectedItem is FormatRow selected ? rows.IndexOf(selected) : -1;
         int next = step == 0 || here < 0 ? 0 : Math.Clamp(here + step, 0, rows.Count - 1);
         formatList.SelectedItem = rows[next];
         formatList.ScrollIntoView(rows[next]);
     }
 
-    private void PickFormat(PickerFormat format)
+    private void PickFormat(FormatRow row)
     {
-        if (shownState is not { FormatScope: { } scope })
+        if (formatMenuRequest is not { } request || !IsCurrentFormatMenu(request) || !formatList.Items.Contains(row)
+            || row.Tag is not PickerFormatOption format || shownState is not { FormatScope: { } scope })
             return;
-        bool remember = formatRemember.Visibility == Visibility.Visible && formatRemember.IsChecked == true && !format.OnceOnly;
+        bool remember = formatRemember.Visibility == Visibility.Visible && formatRemember.IsChecked == true && format.CanRemember;
+        long source = libraryRevision;
+        long input = shownInputRevision;
         formatFlyout.Hide();
         dispatcher.TryEnqueue(() =>
         {
+            if (!IsCurrent(source, input) || shownState?.Revision != request.Revision)
+                return;
             if (remember)
                 ChangeSavedFormat(new PickerChangeFormatRequestRemember(scope, format.Id));
             else
@@ -275,11 +319,10 @@ public sealed partial class PickerWindow
 
     private void PreviewFormat(string id)
     {
-        if (shownState is not { } state)
+        if (formatMenuRequest is not { } menu || !IsCurrentFormatMenu(menu))
             return;
         long request = formatPreviewRequest;
-        ulong revision = state.Revision;
-        bool Current() => formatPreviewRequest == request && shownState?.Revision == revision;
+        bool Current() => formatPreviewRequest == request && IsCurrentFormatMenu(menu);
         Enqueue(async engine =>
         {
             if (!Current())
@@ -288,7 +331,7 @@ public sealed partial class PickerWindow
             PickerFormatPreviewResult? result;
             try
             {
-                result = await engine.PreviewFormatAsync(new PickerFormatPreviewRequest(id, revision), closing.Token);
+                result = await engine.PreviewFormatAsync(new PickerFormatPreviewRequest(id, menu.Revision), closing.Token);
             }
             catch (PickerRequestException)
             {
@@ -380,14 +423,20 @@ public sealed partial class PickerWindow
 
     private double FormatPreviewHeight()
     {
-        // Keep a heading and one format row visible even when the citation footer grows.
+        // Keep a heading and the selected format visible, including a title that wraps.
         var content = (Grid)formatFlyout.Content;
         var available = new Windows.Foundation.Size(content.Width, double.PositiveInfinity);
         formatSearch.Measure(available);
         formatRemember.Measure(available);
         formatMore.Measure(available);
+        double rowHeight = LayoutTokens.PickerFormatRow;
+        if (formatList.SelectedItem is FormatRow selected)
+        {
+            selected.Measure(available);
+            rowHeight = Math.Max(rowHeight, selected.DesiredSize.Height);
+        }
         double reserved = formatSearch.DesiredSize.Height + formatRemember.DesiredSize.Height + formatMore.DesiredSize.Height
-            + FormatHeadingHeight + LayoutTokens.PickerFormatRow + content.RowSpacing * (content.RowDefinitions.Count - 1)
+            + FormatHeadingHeight + rowHeight + content.RowSpacing * (content.RowDefinitions.Count - 1)
             + formatPreviewBand.Padding.Top + formatPreviewBand.BorderThickness.Top;
         return Math.Clamp(content.MaxHeight - reserved, 0, 148);
     }
@@ -525,16 +574,16 @@ public sealed partial class PickerWindow
 }
 
 /// <summary>A format in the popover; assistive technology can invoke it to pick, as a click does.</summary>
-internal sealed partial class FormatRow(System.Action pick) : ListViewItem
+internal sealed partial class FormatRow(System.Action<FormatRow> pick) : ListViewItem
 {
     protected override Microsoft.UI.Xaml.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new Peer(this, pick);
 
-    private sealed partial class Peer(FormatRow row, System.Action pick)
+    private sealed partial class Peer(FormatRow row, System.Action<FormatRow> pick)
         : Microsoft.UI.Xaml.Automation.Peers.ListViewItemAutomationPeer(row), Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider
     {
         protected override object GetPatternCore(Microsoft.UI.Xaml.Automation.Peers.PatternInterface pattern) =>
             pattern == Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke ? this : base.GetPatternCore(pattern);
 
-        public void Invoke() => pick();
+        public void Invoke() => pick(row);
     }
 }
