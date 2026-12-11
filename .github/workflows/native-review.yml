@@ -83,7 +83,7 @@ jobs:
         run: |
           states=("$STATE")
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            states+=(home-cited settings-citation-history)
+            states+=(home-cited settings-citation-history format-popover)
           fi
           xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- \
             /usr/bin/python3 native/linux/shots.py target/debug/ibis-gtk "$RUNNER_TEMP/gtk-review" --only "${states[@]}"

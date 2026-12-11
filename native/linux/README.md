@@ -78,7 +78,8 @@ xvfb-run -a dbus-run-session -- /usr/bin/python3 native/linux/check-picker.py ta
 ```
 
 Capture the shared review states (`fixtures/review-scenarios.json`) in light
-and dark for screenshot review. This also needs ImageMagick's `import`:
+and dark for screenshot review. Install ImageMagick for `import` and `xcompmgr`
+to composite the format popover's transparent edges.
 
 ```sh
 xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- /usr/bin/python3 native/linux/shots.py target/debug/ibis-gtk target/linux-shots
