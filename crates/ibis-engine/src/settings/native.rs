@@ -56,6 +56,7 @@ pub fn read_settings(
                 Err(_) => Some(PreviousNightlyZotero::Unreadable),
             };
         }
+        result.found_libraries = Some(found_libraries(&result.libraries)).filter(|found| !found.is_empty());
         match discovery::find_zotero(InspectionPolicy::Setup, true, &Cancellation::default()) {
             Ok(presence) => result.zotero_presence = Some(presence),
             // A slow local API does not remove an independent saved choice.
@@ -64,6 +65,28 @@ pub fn read_settings(
         }
     }
     Ok(result)
+}
+
+/// The libraries JabRef has open that are not chosen already, newest first.
+fn found_libraries(chosen: &[SettingsLibrary]) -> Vec<FoundLibrary> {
+    let extensions: Vec<&str> = ibis_sources::library_file_extensions().collect();
+    ibis_sources::managers::jabref_files(&extensions)
+        .into_iter()
+        .filter_map(|found| {
+            let file = found.path.to_str()?.to_owned();
+            if chosen
+                .iter()
+                .any(|library| library.file.as_deref() == Some(file.as_str()))
+            {
+                return None;
+            }
+            Some(FoundLibrary {
+                name: ibis_sources::managers::display_name(&found.path),
+                found_in: catalogue::say(None, "settings-found-in", &[("app", found.manager.name())]),
+                file,
+            })
+        })
+        .collect()
 }
 
 /// Apply one change and answer with the settings as saved.
@@ -1064,6 +1087,7 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
         library_extensions: crate::library_file_extensions().map(str::to_owned).collect(),
         zotero_presence: None,
         previous_nightly_zotero: None,
+        found_libraries: None,
         online_services: portable.online_services.iter().copied().collect(),
         unpaywall_email: portable.unpaywall_email.clone(),
         editor_endpoint: SettingsEditorEndpoint {

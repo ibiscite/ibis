@@ -54,6 +54,7 @@ impl Welcome {
         let shortcut = action_row(&onboarding.shortcut, &declaration.words);
         group.add(&shortcut);
         content.append(&group);
+        content.append(&library.found);
 
         let open = gtk::Button::builder()
             .label(text(onboarding.open))

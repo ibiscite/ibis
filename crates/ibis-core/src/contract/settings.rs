@@ -888,6 +888,16 @@ pub enum SettingsFilePurpose {
     InstallDirectory,
 }
 
+/// A library file another reference manager has open.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct FoundLibrary {
+    pub file: String,
+    /// The file's name.
+    pub name: String,
+    /// Where Ibis found it, in words: "Open in JabRef".
+    pub found_in: String,
+}
+
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum PreviousNightlyZotero {
@@ -948,6 +958,10 @@ pub struct SettingsResult {
     pub zotero_presence: Option<ZoteroPresence>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub previous_nightly_zotero: Option<PreviousNightlyZotero>,
+    /// Library files other reference managers have open (JabRef), for setup
+    /// to offer in one click. Only a discovery read fills it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub found_libraries: Option<Vec<FoundLibrary>>,
     pub file: SettingsFile,
     pub version: String,
     pub about_links: Vec<AboutLink>,

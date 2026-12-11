@@ -727,6 +727,10 @@ pub struct LibraryRow {
     zotero: gtk::Button,
     problem: adw::ActionRow,
     files: Rc<RefCell<FileOptions>>,
+    /// Libraries other reference managers have open, each one click away.
+    pub found: adw::PreferencesGroup,
+    found_rows: RefCell<Vec<(String, adw::ActionRow)>>,
+    select: Rc<dyn Fn(LibraryChoice)>,
 }
 
 impl LibraryRow {
@@ -756,7 +760,8 @@ impl LibraryRow {
         choose.update_property(&[gtk::accessible::Property::Label(&label)]);
         let problem = adw::ActionRow::builder().use_markup(false).visible(false).build();
         let files = Rc::new(RefCell::new(FileOptions::default()));
-        let select = Rc::new(select);
+        let select: Rc<dyn Fn(LibraryChoice)> = Rc::new(select);
+        let kept = Rc::clone(&select);
         zotero.connect_clicked(glib::clone!(
             #[weak]
             choose,
@@ -820,7 +825,51 @@ impl LibraryRow {
             zotero,
             problem,
             files,
+            found: adw::PreferencesGroup::builder()
+                .title(word("settings-found-title"))
+                .visible(false)
+                .build(),
+            found_rows: RefCell::default(),
+            select: kept,
         }
+    }
+
+    /// One row per found library with a Use button; the chosen one goes.
+    fn show_found(&self, state: &SettingsResult) {
+        let chosen = state.libraries.first().and_then(|library| library.file.clone());
+        if let Some(found) = &state.found_libraries {
+            for (_, row) in self.found_rows.take() {
+                self.found.remove(&row);
+            }
+            for library in found {
+                let row = adw::ActionRow::builder()
+                    .title(&library.name)
+                    .subtitle(&library.found_in)
+                    .tooltip_text(&library.file)
+                    .use_markup(false)
+                    .build();
+                let label = word("settings-use-found");
+                let using = gtk::Button::builder().label(&label).valign(gtk::Align::Center).build();
+                using.update_property(&[gtk::accessible::Property::Label(&format!("{label} {}", library.name))]);
+                row.add_suffix(&using);
+                row.set_activatable_widget(Some(&using));
+                let select = Rc::clone(&self.select);
+                let file = library.file.clone();
+                using.connect_clicked(move |using| {
+                    using.set_sensitive(false);
+                    select(LibraryChoice::File(file.clone()));
+                });
+                self.found.add(&row);
+                self.found_rows.borrow_mut().push((library.file.clone(), row));
+            }
+        }
+        let mut shown = false;
+        for (file, row) in self.found_rows.borrow().iter() {
+            let visible = chosen.as_deref() != Some(file.as_str());
+            row.set_visible(visible);
+            shown |= visible;
+        }
+        self.found.set_visible(shown);
     }
 
     fn loading(&self) {
@@ -855,6 +904,7 @@ impl LibraryRow {
                 .set_visible(presence != ibis_core::contract::settings::ZoteroPresence::Absent);
         }
         self.zotero.set_sensitive(true);
+        self.show_found(state);
     }
 
     /// The engine refused the chosen library, in its own words.

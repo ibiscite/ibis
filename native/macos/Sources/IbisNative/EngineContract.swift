@@ -1118,6 +1118,18 @@ enum FormatKind: String, Codable, Hashable, Sendable {
     case keys = "keys"
 }
 
+struct FoundLibrary: Codable, Hashable, Sendable {
+    let file: String
+    let foundIn: String
+    let name: String
+
+    enum CodingKeys: String, CodingKey {
+        case file = "file"
+        case foundIn = "found_in"
+        case name = "name"
+    }
+}
+
 struct HomeCitation: Codable, Hashable, Sendable {
     let items: [ItemRef]
     let place: String
@@ -4485,6 +4497,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let defaultKeyFormat: String?
     let editorEndpoint: SettingsEditorEndpoint
     let file: SettingsFile
+    let foundLibraries: [FoundLibrary]?
     let keyRefusal: String?
     let keys: [SettingsKey]
     let libraries: [SettingsLibrary]
@@ -4522,6 +4535,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case defaultKeyFormat = "default_key_format"
         case editorEndpoint = "editor_endpoint"
         case file = "file"
+        case foundLibraries = "found_libraries"
         case keyRefusal = "key_refusal"
         case keys = "keys"
         case libraries = "libraries"
