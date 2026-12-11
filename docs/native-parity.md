@@ -12,10 +12,10 @@ Open includes outcomes that still need work or evidence. Follow the [native desk
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Install, update and open Ibis | 20 | 6 | 3 | 12 | 11 |
 | Connect and find references | 22 | 6 | 3 | 12 | 11 |
-| Build and deliver a citation | 31 | 10 | 3 | 18 | 14 |
-| Adjust and maintain Ibis | 15 | 2 | 7 | 12 | 11 |
+| Build and deliver a citation | 32 | 12 | 2 | 17 | 14 |
+| Adjust and maintain Ibis | 15 | 2 | 7 | 12 | 10 |
 | Use Ibis with other tools | 10 | 6 | 3 | 4 | 4 |
-| All workflows | 98 | 30 | 19 | 58 | 51 |
+| All workflows | 99 | 32 | 18 | 57 | 50 |
 
 ## Install, update and open Ibis
 
@@ -92,11 +92,12 @@ Open includes outcomes that still need work or evidence. Follow the [native desk
 | Choose Change Last Citation to bring back and revise what you just delivered. | Open | Open | Open |
 | Paste the citation directly into the writing field. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | [Kept](../native/windows/qualification/README.md) | [Kept](../native/linux/src/delivery.rs) |
 | See before delivering whether Ibis will paste or copy, and why. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.xaml.cs) | [Kept](../native/linux/src/main.rs) |
-| Choose whether Ibis may paste and grant permission when the desktop requires it. | [Kept](../native/macos/Sources/IbisNative/Setup/PermissionHelper.swift) | Open | [Kept](../native/linux/src/settings.rs) |
+| Choose whether Ibis may paste and grant permission when the desktop requires it. | [Kept](../native/macos/Sources/IbisNative/Setup/PermissionHelper.swift) | [Kept](../native/windows/IbisPicker/SettingsRows.cs) | [Kept](../native/linux/src/settings.rs) |
 | Remember a different paste choice for the current writing app. | Open | Open | Open |
 | See the suggested format for the current app, then remember or forget your choice there. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerCommands.swift) | Open | Open |
 | Recognise supported browser sites and remember a format for each site. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerStore.swift) | Open | Open. Remembering a format for the browser remains open. |
-| Set the usual document style and text citation format in Settings. | Open | Open | Open |
+| Set the usual citation and bibliography style for documents in Settings. | [Kept](../native/macos/Sources/IbisNative/Settings/SettingsDetails.swift) | Open | Open |
+| Set the usual citation key format in Settings and use it after restarting. | [Kept](../crates/ibis-engine/src/settings/detail.rs) | [Kept](../crates/ibis-engine/src/settings/detail.rs) | [Kept](../crates/ibis-engine/src/settings/detail.rs) |
 | Review and forget saved app and site formats from Settings. | [Kept](../native/macos/Sources/IbisNative/Settings/SettingsDetails.swift) | Open | Open |
 | Keep a named writing project and its own citation format. | [Kept](../native/macos/Sources/IbisNative/Settings/SettingsProjects.swift) | Open | Open |
 | Connect a project bibliography, check that a key is present and copy a missing entry. | [Kept](../native/macos/Sources/IbisNative/Settings/SettingsProjects.swift) | Open | Open |
@@ -109,7 +110,7 @@ Open includes outcomes that still need work or evidence. Follow the [native desk
 
 | Outcome | macOS | Windows | Linux |
 | --- | --- | --- | --- |
-| Find a setting by typing its name and jump directly to it. | Open. Search finds the result. At both tested widths, Return from the search field did not open it, and opening it from the outline left the target control offscreen. | [Kept](../native/windows/qualification/check-settings-search.py) | Open. Keyboard search reached the exact control at normal width. The narrow layout can hide the search field or the results. |
+| Find a setting by typing its name and jump directly to it. | Open. Search finds the result. At both tested widths, Return from the search field did not open it, and opening it from the outline left the target control offscreen. | [Kept](../native/windows/qualification/check-settings-search.py) | [Kept](../native/linux/src/settings/search.rs) |
 | Use the picker with keys, including moving to results and delivering without a mouse. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerCommands.swift) | [Kept](../native/windows/IbisPicker/PickerWindow.xaml.cs) | [Kept](../native/linux/src/main.rs) |
 | Find picker actions and learn their keys inside Ibis. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerCommands.swift) | Open | Open. Redo is in the command palette and Settings shows its fixed shortcut. Full command coverage remains open. |
 | Hear the focused reference and new picker notices with a screen reader. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerAnnouncement.swift) | Open | [Kept](../native/linux/src/main.rs) |

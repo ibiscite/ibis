@@ -382,7 +382,7 @@
         {
           "outcome": "Choose whether Ibis may paste and grant permission when the desktop requires it.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Setup/PermissionHelper.swift"},
-          "windows": {"state": "open"},
+          "windows": {"state": "kept", "path": "native/windows/IbisPicker/SettingsRows.cs"},
           "linux": {"state": "kept", "path": "native/linux/src/settings.rs"}
         },
         {
@@ -404,10 +404,16 @@
           "linux": {"state": "open", "note": "Remembering a format for the browser remains open."}
         },
         {
-          "outcome": "Set the usual document style and text citation format in Settings.",
-          "macos": {"state": "open"},
+          "outcome": "Set the usual citation and bibliography style for documents in Settings.",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Settings/SettingsDetails.swift"},
           "windows": {"state": "open"},
           "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Set the usual citation key format in Settings and use it after restarting.",
+          "macos": {"state": "kept", "path": "crates/ibis-engine/src/settings/detail.rs"},
+          "windows": {"state": "kept", "path": "crates/ibis-engine/src/settings/detail.rs"},
+          "linux": {"state": "kept", "path": "crates/ibis-engine/src/settings/detail.rs"}
         },
         {
           "outcome": "Review and forget saved app and site formats from Settings.",
@@ -460,7 +466,7 @@
           "outcome": "Find a setting by typing its name and jump directly to it.",
           "macos": {"state": "open", "note": "Search finds the result. At both tested widths, Return from the search field did not open it, and opening it from the outline left the target control offscreen."},
           "windows": {"state": "kept", "path": "native/windows/qualification/check-settings-search.py"},
-          "linux": {"state": "open", "note": "Keyboard search reached the exact control at normal width. The narrow layout can hide the search field or the results."}
+          "linux": {"state": "kept", "path": "native/linux/src/settings/search.rs"}
         },
         {
           "outcome": "Use the picker with keys, including moving to results and delivering without a mouse.",
