@@ -104,9 +104,8 @@ final class LoginOfferTests: XCTestCase {
 
         decision = IbisPasted
         try await openRealPicker()
-        store.type("lantern")
-        try await eventually { store.settled && store.canRun(.deliver) }
-        XCTAssertTrue(offerIsVisible)
+        // Offers wait for the empty picker, before any typing.
+        try await eventually { store.settled && offerIsVisible }
         store.dismissNotice(try XCTUnwrap(store.engineNotice))
         try await eventually { store.settled && !offerIsVisible }
 
