@@ -1675,6 +1675,19 @@ impl Picker {
                     picker.enqueue(Input::Edit(PickerIntent::Add));
                     return glib::Propagation::Stop;
                 }
+                // Tab in search adds what is typed and highlighted, as on every system and in the Word
+                // pane. With nothing typed it moves to the next control.
+                if !picker.practice.get()
+                    && modifiers.is_empty()
+                    && key == gdk::Key::Tab
+                    && picker.palette.borrow().is_none()
+                    && !picker.search.text().trim().is_empty()
+                    && picker.highlighted.borrow().is_some()
+                {
+                    held_submit.set(Some(code));
+                    picker.enqueue(Input::Edit(PickerIntent::Add));
+                    return glib::Propagation::Stop;
+                }
                 if keys::matches(&picker.copy_keys.borrow(), key, modifiers) {
                     held_submit.set(Some(code));
                     picker.submit(None, true);
@@ -2008,6 +2021,14 @@ impl Picker {
                 .and_then(|window| gtk::prelude::GtkWindowExt::focus(&window))
                 .is_some_and(|focus| focus != self.search && !focus.is_ancestor(&self.search))
         {
+            self.search.grab_focus();
+            return true;
+        }
+        // One press clears the search and any references not yet delivered, so they never leak
+        // into the next citation; the next press hides. Clicking away keeps them to resume.
+        if !self.practice.get() && self.entries.borrow().iter().any(|entry| entry.added) {
+            self.search.set_text("");
+            self.enqueue(Input::Edit(PickerIntent::StartOver));
             self.search.grab_focus();
             return true;
         }

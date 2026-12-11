@@ -1491,7 +1491,16 @@ final class PickerStore: ObservableObject {
         if clientProblem != nil { dismissClientProblem(); restoreSearchFocus(); return true }
         if inPalette { send(.closePalette); focusSearch(); return true }
         if returningToSearch, searchField != nil { focusSearch(); return true }
-        guard !practicing, !query.isEmpty else { return false }
+        guard !practicing else { return false }
+        // One press clears the search and any references not yet delivered, so they never
+        // leak into the next citation; the next press hides. Clicking away keeps them to resume.
+        if !added.isEmpty {
+            query = ""
+            send(.startOver)
+            focusSearch()
+            return true
+        }
+        guard !query.isEmpty else { return false }
         query = ""
         send(.clearSearch)
         focusSearch()

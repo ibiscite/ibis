@@ -386,6 +386,15 @@ public sealed partial class PickerWindow
             Search.Focus(FocusState.Programmatic);
             return true;
         }
+        // Tab in search adds what is typed and highlighted, as on every system and in the Word pane.
+        // With nothing typed it moves to the next control.
+        if (pressed == "Tab" && inSearch && palette is null && !Practicing && Search.Text.Trim().Length > 0
+            && shownState?.Highlight is not null)
+        {
+            if (!args.KeyStatus.WasKeyDown)
+                SubmitAct(new PickerIntentAdd());
+            return true;
+        }
         // Shift+F10 or the menu key opens the highlighted row's menu, not the text box's.
         if ((PickerKeys.Has(Action(PickerActionId.RowMenu)?.Keys, pressed, StringComparison.OrdinalIgnoreCase) ||
              string.Equals(pressed, "Application", StringComparison.OrdinalIgnoreCase)) && inSearch &&
@@ -471,6 +480,14 @@ public sealed partial class PickerWindow
         if (inSearch && Search.IsEnabled && pressed is "Up" or "Down")
         {
             SubmitAct(new PickerIntentMove(pressed == "Up" ? -1 : 1));
+            return true;
+        }
+        // One press clears the search and any references not yet delivered, so they never leak into
+        // the next citation; the next press hides. Clicking away keeps them to resume.
+        if (pressed == "Escape" && inSearch && !Practicing && shownState?.Citation.Any(entry => entry.Added) == true)
+        {
+            if (!args.KeyStatus.WasKeyDown)
+                SubmitAct(new PickerIntentStartOver(), clearSearch: true);
             return true;
         }
         if (pressed == "Escape" && Search.Text.Length == 0)

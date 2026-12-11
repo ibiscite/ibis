@@ -81,7 +81,9 @@ final class EngineClientTests: XCTestCase {
             fixture.stop(signal: SIGKILL)
             return 42
         }
-        XCTAssertEqual(result?.effect, .copied(reason: .pasteUnavailable))
+        // The reason depends on whether a paste target is running on the test machine, which
+        // this test does not control: no target or paste unavailable. Either way it is a copy.
+        guard case .copied? = result?.effect else { return XCTFail("\(String(describing: result?.effect))") }
         XCTAssertEqual(copied, preview.text)
     }
 
