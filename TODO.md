@@ -38,6 +38,7 @@ _Updated 2026-12-11._
   - First slice: Return in one turn. Today each app runs Enter, reads `deliver`, then sends `picker/deliver` (GTK `next()` Submit branch, Mac PickerStore, WinUI). Let `picker/act` Enter carry the delivery id and intent and answer with the grant when it delivers, as a held turn, so the two-step dance and its retries leave every app.
   - Then: inputs the app queues (search, move, highlight) coalesce in the engine session, not in three app queues.
 - [ ] Push picker changes to apps instead of polling (the Zotero highlight is polled every 100 ms on Mac and Windows).
+- [ ] One relay process per app instead of one per connection (the Mac runs five; each idle relay costs about 3 MB private memory).
 - [ ] Relay hardening (review of the one-way-in change): its own timeout for forward, grant and acknowledgement; the app doing the native write holds the delivery fence through its last effect (a held Word insert today ends after it); an editor request stays on the daemon that issued its id when the picker runs on a private engine.
 - [ ] One write result for project and Zotero writes, like the picker's delivery receipt.
 - [ ] Simplify the concepts behind MCP, the CLI, AI agents, PDF preview and file access, so each is one small layer over the same engine methods.
