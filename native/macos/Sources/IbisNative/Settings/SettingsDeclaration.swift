@@ -331,6 +331,26 @@ struct SettingsStatusState: Hashable, Sendable {
     let id: String
     let text: String
 }
+enum StatusCommand: String, Hashable, Sendable {
+    case quit = "quit"
+    case open = "open"
+    case searchFromScreen = "search-from-screen"
+    case ibisWindow = "ibis-window"
+    case addReference = "add-reference"
+    case recentCitations = "recent-citations"
+    case library = "library"
+    case reviewAiAdditions = "review-ai-additions"
+    case undoProjectAppend = "undo-project-append"
+    case pasteAccess = "paste-access"
+    case aiAccess = "ai-access"
+    case settings = "settings"
+    case update = "update"
+    case help = "help"
+}
+struct StatusItem: Hashable, Sendable {
+    let command: StatusCommand
+    let groupStart: Bool
+}
 struct SettingsPage: Hashable, Sendable {
     let changedMarker: String
     let groups: [SettingsGroup]

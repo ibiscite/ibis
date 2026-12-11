@@ -84,6 +84,8 @@ internal sealed record SettingsOption(string Id, string Label);
 internal sealed record SettingsRow(SettingsBinding Binding, SettingsCapability Capability, SettingsControl Control, SettingsCondition? EnabledWhen, string Help, string HelpLine, SettingsRowId Id, string Label, string[] SearchWords, string? SettingsKey, SettingsPageId? Target);
 internal sealed record SettingsStatusAction(SettingsAction Id, string Label);
 internal sealed record SettingsStatusState(SettingsStatusAction? Action, string Id, string Text);
+internal enum StatusCommand { Quit, Open, SearchFromScreen, IbisWindow, AddReference, RecentCitations, Library, ReviewAiAdditions, UndoProjectAppend, PasteAccess, AiAccess, Settings, Update, Help }
+internal sealed record StatusItem(StatusCommand Command, bool GroupStart);
 internal sealed record SettingsPage(string ChangedMarker, SettingsGroup[] Groups, SettingsPageId Id, SettingsPageId? Parent, string Reset, string Symbol, string Title);
 
 internal static partial class SettingsDeclaration {

@@ -2154,6 +2154,90 @@ pub fn help(platform: Platform) -> Vec<HelpItem> {
     items
 }
 
+/// One place in the menu bar or tray menu. Every system lists them in this
+/// order, with a separator before each group; a place with nothing to show at
+/// the moment (no recent citations, no AI additions) is left out, and so is a
+/// separator with nothing after it.
+#[derive(Serialize, JsonSchema)]
+pub struct StatusItem {
+    pub command: StatusCommand,
+    /// A separator goes before this item.
+    pub group_start: bool,
+}
+
+/// What a place in the menu bar or tray menu holds. Each shell handles every
+/// case, so a new one fails to build until all three draw it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum StatusCommand {
+    /// Open the picker, with its key beside it.
+    Open,
+    /// Read words from the screen and search for them.
+    SearchFromScreen,
+    /// The Ibis window: the library or the open document.
+    IbisWindow,
+    /// Look up and add a reference (Mac).
+    AddReference,
+    /// The last few citations, each copied again with one click.
+    RecentCitations,
+    /// The library's state and what fixes it: open, reload, choose, find.
+    Library,
+    /// AI additions waiting for review, when there are any.
+    ReviewAiAdditions,
+    /// Undo the last reference appended to a project's .bib (Mac).
+    UndoProjectAppend,
+    /// Pause or resume pasting, or allow it (Mac).
+    PasteAccess,
+    /// Pause or resume AI access, with its last request.
+    AiAccess,
+    /// Settings, with a note when newer settings wait in the backup folder.
+    Settings,
+    /// Restart to finish an update (Mac).
+    Update,
+    /// The Help submenu, as `help` declares it.
+    Help,
+    Quit,
+}
+
+/// The menu bar or tray menu on this system: cite, then what was cited, the
+/// library, what waits for review, access, Settings, Help and Quit. Places a
+/// system cannot offer yet are left out here, so the gap is written down in
+/// one list rather than hidden in a shell.
+pub fn status_menu(platform: Platform) -> Vec<StatusItem> {
+    use StatusCommand::*;
+    let mac = matches!(platform, Platform::MacOS);
+    let linux = matches!(platform, Platform::Linux);
+    let groups: [&[(StatusCommand, bool)]; 8] = [
+        &[
+            (Open, true),
+            (SearchFromScreen, true),
+            (IbisWindow, true),
+            (AddReference, mac),
+        ],
+        &[(RecentCitations, true)],
+        &[(Library, true)],
+        &[(ReviewAiAdditions, mac || linux), (UndoProjectAppend, mac)],
+        &[(PasteAccess, mac), (AiAccess, mac || linux)],
+        &[(Settings, true), (Update, mac)],
+        &[(Help, true)],
+        &[(Quit, true)],
+    ];
+    let mut items = Vec::new();
+    for group in groups {
+        let mut first = !items.is_empty();
+        for &(command, shown) in group {
+            if shown {
+                items.push(StatusItem {
+                    command,
+                    group_start: first,
+                });
+                first = false;
+            }
+        }
+    }
+    items
+}
+
 /// The first-run window and the optional actions it offers on this system.
 #[derive(Serialize, JsonSchema)]
 pub struct Onboarding {
@@ -2436,6 +2520,7 @@ pub fn schema() -> schemars::Schema {
     let mut generator = schemars::SchemaGenerator::default();
     generator.subschema_for::<Onboarding>();
     generator.subschema_for::<HelpItem>();
+    generator.subschema_for::<StatusItem>();
     generator.into_root_schema_for::<Page>()
 }
 
@@ -2540,6 +2625,7 @@ pub struct Declaration {
     pub pages: Vec<Page>,
     pub onboarding: Onboarding,
     pub help: Vec<HelpItem>,
+    pub status_menu: Vec<StatusItem>,
     pub words: BTreeMap<&'static str, String>,
 }
 
@@ -3135,6 +3221,7 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         pages,
         onboarding,
         help,
+        status_menu: status_menu(platform),
         words,
     })
 }
@@ -3482,5 +3569,72 @@ mod tests {
         assert!(order(Platform::MacOS).contains(&HelpCommand::Demo));
         assert!(!order(Platform::MacOS).contains(&HelpCommand::About));
         assert!(order(Platform::Windows).contains(&HelpCommand::About));
+    }
+    #[test]
+    fn the_status_menu_is_one_order_on_every_system() {
+        use StatusCommand::*;
+        let order = |platform| {
+            status_menu(platform)
+                .into_iter()
+                .map(|item| item.command)
+                .collect::<Vec<_>>()
+        };
+        let everywhere = [
+            Open,
+            SearchFromScreen,
+            IbisWindow,
+            RecentCitations,
+            Library,
+            Settings,
+            Help,
+            Quit,
+        ];
+        let mac = order(Platform::MacOS);
+        for platform in Platform::ALL {
+            let commands = order(platform);
+            let shared: Vec<_> = commands
+                .iter()
+                .copied()
+                .filter(|command| everywhere.contains(command))
+                .collect();
+            assert_eq!(shared, everywhere, "{platform:?}");
+            // Every system keeps the Mac's order; it may only leave places out.
+            let on_mac: Vec<_> = mac
+                .iter()
+                .copied()
+                .filter(|command| commands.contains(command))
+                .collect();
+            assert_eq!(on_mac, commands, "{platform:?}");
+            let items = status_menu(platform);
+            assert!(!items[0].group_start);
+            assert!(
+                items
+                    .iter()
+                    .filter(|item| item.command == Help || item.command == Quit)
+                    .all(|item| item.group_start)
+            );
+        }
+        // The gaps, written down: each one is a place Windows or GNOME still lacks.
+        assert_eq!(
+            mac.iter()
+                .copied()
+                .filter(|command| !order(Platform::Windows).contains(command))
+                .collect::<Vec<_>>(),
+            [
+                AddReference,
+                ReviewAiAdditions,
+                UndoProjectAppend,
+                PasteAccess,
+                AiAccess,
+                Update
+            ]
+        );
+        assert_eq!(
+            mac.iter()
+                .copied()
+                .filter(|command| !order(Platform::Linux).contains(command))
+                .collect::<Vec<_>>(),
+            [AddReference, UndoProjectAppend, PasteAccess, Update]
+        );
     }
 }
