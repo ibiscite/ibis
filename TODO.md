@@ -29,7 +29,7 @@ _Updated 2026-12-11._
 - [x] Cut test matrices and property tests; keep citation output, library reading and per-app end-to-end checks.
 - [x] Delete engine code that only tests reached.
 - [ ] Trim app leftovers: the Mac review-state harness, old experiments mixed with new code.
-- [ ] One dev command on every machine (`scripts/dev`): build, start the app with an invented library, and capture the same named screens, so the three systems compare side by side.
+- [x] One dev command on every machine (`scripts/dev.sh build|run|shots`): build, start the app with an invented library, and capture the same named screens, so the three systems compare side by side.
 - [ ] Each app builds from a clean checkout on its OS with one command, and runs one hands-on journey: open the picker, search, cite into a text editor and Word, open Settings.
 
 ## 2. Engine

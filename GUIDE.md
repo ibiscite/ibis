@@ -17,6 +17,8 @@ Commit to a branch, open a pull request titled in
 (`feat:`, `fix:`, `chore:`), turn on squash auto-merge and keep going.
 Release notes come from the titles.
 
+- Any machine: `scripts/dev.sh build`, `scripts/dev.sh run`, and
+  `scripts/dev.sh shots OUT [ID...]` for the shared review screens in light and dark.
 - CLI: `cargo run -p ibis -- --help`.
 - Mac: `bash scripts/native-macos.sh build` or `bash scripts/native-macos.sh test`.
 - Windows: `dotnet build native/windows/IbisPicker/IbisPicker.csproj -p:Platform=x64`.
