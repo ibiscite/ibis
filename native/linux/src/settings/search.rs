@@ -9,6 +9,11 @@ pub fn layout(
     targets: Vec<Target>,
     declaration: Rc<Declaration>,
 ) -> adw::NavigationSplitView {
+    let split = adw::NavigationSplitView::builder()
+        .min_sidebar_width(200.0)
+        .max_sidebar_width(200.0)
+        .show_content(true)
+        .build();
     let label = word("settings-search");
     let entry = gtk::SearchEntry::builder()
         .placeholder_text(&label)
@@ -20,14 +25,45 @@ pub fn layout(
         entry.grab_focus();
     });
     let shortcuts = gtk::ShortcutController::new();
+    shortcuts.set_propagation_phase(gtk::PropagationPhase::Capture);
     shortcuts.add_shortcut(gtk::Shortcut::new(
         gtk::ShortcutTrigger::parse_string("<Control>f"),
         Some(gtk::CallbackAction::new(glib::clone!(
             #[weak]
             entry,
+            #[weak]
+            split,
             #[upgrade_or]
             glib::Propagation::Proceed,
-            move |_, _| entry.grab_focus().into()
+            move |_, _| {
+                if !split.is_mapped() {
+                    return glib::Propagation::Proceed;
+                }
+                if split.is_collapsed() {
+                    split.set_show_content(false);
+                }
+                entry.grab_focus().into()
+            }
+        ))),
+    ));
+    shortcuts.add_shortcut(gtk::Shortcut::new(
+        gtk::ShortcutTrigger::parse_string("Escape"),
+        Some(gtk::CallbackAction::new(glib::clone!(
+            #[weak]
+            entry,
+            #[weak]
+            split,
+            #[upgrade_or]
+            glib::Propagation::Proceed,
+            move |_, _| {
+                if !entry.is_mapped() || (split.is_collapsed() && split.shows_content()) || entry.text().is_empty() {
+                    return glib::Propagation::Proceed;
+                }
+                // Clear the visible search before the application's dismiss shortcut.
+                entry.set_text("");
+                entry.grab_focus();
+                glib::Propagation::Stop
+            }
         ))),
     ));
     window.add_controller(shortcuts);
@@ -95,7 +131,7 @@ pub fn layout(
             }
         }
     ));
-    sidebar.connect_row_selected(glib::clone!(
+    let selection = sidebar.connect_row_selected(glib::clone!(
         #[weak]
         pages,
         #[weak]
@@ -143,7 +179,10 @@ pub fn layout(
             {
                 let row = sidebar.row_at_index(index as i32);
                 if sidebar.selected_row() != row {
+                    // Following a search hit must preserve the query and the exact page.
+                    sidebar.block_signal(&selection);
                     sidebar.select_row(row.as_ref());
+                    sidebar.unblock_signal(&selection);
                 }
             }
             let title = pages
@@ -173,6 +212,7 @@ pub fn layout(
     results.set_placeholder(Some(&empty));
     let matches = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
+        .visible(false)
         .child(&results)
         .build();
     let content = gtk::Stack::builder().vexpand(true).build();
@@ -191,9 +231,7 @@ pub fn layout(
     ));
     entry.connect_changed(glib::clone!(
         #[weak]
-        content,
-        #[weak]
-        normal,
+        split,
         #[weak]
         pages,
         #[weak]
@@ -208,8 +246,13 @@ pub fn layout(
             }
             let query = entry.text();
             let query = query.trim();
-            if query.is_empty() {
-                content.set_visible_child(&normal);
+            let searching = !query.is_empty();
+            if !split.is_collapsed() {
+                // A search in progress stays on the sidebar if the window narrows.
+                split.set_show_content(!searching);
+            }
+            if !searching {
+                matches.set_visible(false);
                 return;
             }
             let no_results = catalogue::text("settings-no-results", None, &[("query", query)]).unwrap_or_default();
@@ -233,9 +276,15 @@ pub fn layout(
                     page,
                     #[weak]
                     row,
+                    #[weak]
+                    split,
                     move |_| {
                         pages.set_visible_child(&page);
-                        entry.set_text("");
+                        // In the narrow layout Back returns to the same results.
+                        if !split.is_collapsed() {
+                            entry.set_text("");
+                        }
+                        split.set_show_content(true);
                         if !row.activatable_widget().is_some_and(|widget| widget.grab_focus()) {
                             row.set_focusable(true);
                             row.grab_focus();
@@ -268,7 +317,10 @@ pub fn layout(
                 ));
                 results.append(&result);
             }
-            content.set_visible_child(&matches);
+            matches.set_visible(true);
+            if let Some(stack) = matches.parent().and_downcast::<gtk::Stack>() {
+                stack.set_visible_child(&matches);
+            }
         }
     ));
 
@@ -278,18 +330,18 @@ pub fn layout(
         entry,
         move |_| entry.set_text("")
     ));
+    let categories = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .child(&sidebar)
+        .build();
+    let side_body = gtk::Stack::builder().vexpand(true).build();
+    side_body.add_child(&categories);
     let side = gtk::Box::new(gtk::Orientation::Vertical, 6);
     entry.set_margin_start(12);
     entry.set_margin_end(12);
     entry.set_margin_top(6);
     side.append(&entry);
-    side.append(
-        &gtk::ScrolledWindow::builder()
-            .hscrollbar_policy(gtk::PolicyType::Never)
-            .vexpand(true)
-            .child(&sidebar)
-            .build(),
-    );
+    side.append(&side_body);
     let side_bar = adw::ToolbarView::new();
     let side_header = adw::HeaderBar::builder().show_end_title_buttons(false).build();
     side_bar.add_top_bar(&side_header);
@@ -304,13 +356,9 @@ pub fn layout(
     toolbar.add_top_bar(&content_header);
     toolbar.set_content(Some(&content));
     let content_page = adw::NavigationPage::builder().title(&title).child(&toolbar).build();
-    let split = adw::NavigationSplitView::builder()
-        .sidebar(&side_page)
-        .content(&content_page)
-        .min_sidebar_width(200.0)
-        .max_sidebar_width(200.0)
-        .show_content(true)
-        .build();
+    split.set_sidebar(Some(&side_page));
+    split.set_content(Some(&content_page));
+
     // A narrow window shows one pane at a time, as GNOME Settings does.
     let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
         adw::BreakpointConditionLengthType::MaxWidth,
@@ -319,11 +367,58 @@ pub fn layout(
     ));
     narrow.add_setter(&split, "collapsed", Some(&true.to_value()));
     narrow.add_setter(&side_header, "show-end-title-buttons", Some(&true.to_value()));
+    split.connect_collapsed_notify(glib::clone!(
+        #[weak]
+        window,
+        #[weak]
+        entry,
+        #[weak]
+        side_page,
+        #[weak]
+        side_body,
+        #[weak]
+        categories,
+        #[weak]
+        content,
+        #[weak]
+        normal,
+        #[weak]
+        matches,
+        move |split| {
+            // Move the same results next to the entry when content is on another page.
+            let destination = if split.is_collapsed() {
+                entry.set_key_capture_widget(Some(&side_page));
+                content.set_visible_child(&normal);
+                content.remove(&matches);
+                &side_body
+            } else {
+                entry.set_key_capture_widget(Some(&window));
+                side_body.set_visible_child(&categories);
+                side_body.remove(&matches);
+                if split.shows_content() && !entry.text().is_empty() {
+                    // Keep the selected setting visible when widening from its page.
+                    entry.set_text("");
+                }
+                &content
+            };
+            destination.add_child(&matches);
+            if matches.get_visible() {
+                destination.set_visible_child(&matches);
+            }
+        }
+    ));
     window.add_breakpoint(narrow);
     sidebar.connect_row_activated(glib::clone!(
         #[weak]
         split,
-        move |_, _| split.set_show_content(true)
+        #[weak]
+        entry,
+        move |_, _| {
+            if !entry.text().is_empty() {
+                entry.set_text("");
+            }
+            split.set_show_content(true);
+        }
     ));
     split
 }
