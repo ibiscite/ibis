@@ -750,7 +750,7 @@ enum ReviewState: String, CaseIterable {
             store.add()
             await settle(store)
             if let first = store.added.first {
-                store.changeDetails(first.row.id, to: first.details.with(locator: Locator(term: .page, value: "417")))
+                store.changeDetails(first.target, to: first.details.with(locator: Locator(term: .page, value: "417")))
             }
             await settle(store)
             store.type(self == .draft ? "tide" : "")
@@ -764,7 +764,7 @@ enum ReviewState: String, CaseIterable {
                     return
                 }
             } else if let first = store.added.first {
-                store.edit(first.row.id)
+                store.edit(first.target)
             }
         case .peek:
             store.type(scenario?.query ?? "shore")
