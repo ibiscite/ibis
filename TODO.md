@@ -20,7 +20,7 @@ first three sections on every system. Build new parts the
 | Windows app | 63% | Settings and the Ibis window match the Mac; Tidy and Check Library tried on a device; updates |
 | Linux app (GNOME) | 70% | Settings and Ibis window match the Mac; paste on Wayland checked; package on 24.04 and 26.04; updates |
 | Word add-in | 70% | Mac: the Ibis buttons gone on a fresh Word start (see Pending); Windows passes in real Word |
-| Collaboration (missing citation, pasted refs, shared .bib, Word handoff) | 40% | Missing citation lands (#2924); the other three not started |
+| Collaboration (missing citation, pasted refs, shared .bib, Word handoff) | 75% | Missing citation with fix buttons (#2924, #2951); a pasted reference becomes its one work; Word handoff Keep/Restore and foreign-field flag (#2940); shared .bib cleanup is `bib check`/`fix`. Device checks left |
 | Settings | 92% | Mac and Windows look checks of the new choices; Repair and Remove Ibis checked on each device |
 | Install, update, uninstall | 72% | Windows and Linux updates tried on a device after the first Nightly that publishes their feeds (Windows updates in place since #2950); Remove Ibis tried on each device |
 | End-to-end user test | 20% | Mac sections 1 to 3 passed; Windows and Ubuntu from scratch; Remove Ibis at the end with the maintainer |

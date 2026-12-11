@@ -61,6 +61,9 @@ Then, on each system:
 - Peek (preview beside the picker) shows the reference; open its PDF at the page.
 - Paste an identifier (DOI, arXiv id, ISBN): Ibis looks it up, shows the
   record with Save or Cancel, and after Save the reference is in the library.
+- Paste a whole reference copied from a paper's reference list (with and
+  without a DOI): Ibis offers that one work, or says it found nothing; it
+  never offers a different paper.
 - Read text from screen: pick an area with a reference in it; the likeliest
   title is searched.
 - The suggestion row: select two items in Zotero, open the picker; "Cite

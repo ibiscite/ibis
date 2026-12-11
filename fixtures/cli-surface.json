@@ -9364,7 +9364,7 @@
             "delimiter": null,
             "exclusive": false,
             "global": false,
-            "help": "An identifier, software (pypi:NAME, cran:NAME, npm:NAME, github:OWNER/REPO, a Zenodo record or a CITATION.cff path), public URL, legal citation, pasted reference, title or search phrase",
+            "help": "An identifier, software (pypi:NAME, cran:NAME, npm:NAME, github:OWNER/REPO, a Zenodo record or a CITATION.cff path), public URL, legal citation, BibTeX, RIS or CSL JSON, a reference copied from a reference list, title or search phrase",
             "hidden": false,
             "ignoreCase": false,
             "index": 1,
