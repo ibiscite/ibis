@@ -1,5 +1,6 @@
 use adw::prelude::*;
 use gtk::glib;
+use ibis_core::contract::diagnostics::FeedbackKind;
 use ibis_core::contract::settings::SettingsLicencesRequest;
 use ibis_engine::about;
 
@@ -142,6 +143,11 @@ fn text_page(title: &str, text: &str) -> adw::NavigationPage {
     adw::NavigationPage::builder().title(title).child(&toolbar).build()
 }
 
+/// The prefilled new-issue page for a problem or an idea.
+pub fn feedback(kind: FeedbackKind) -> String {
+    about::feedback(kind, None).url
+}
+
 pub fn show(app: &adw::Application, version: &str, commit: Option<&str>) -> adw::AboutDialog {
     let dialog = adw::AboutDialog::builder()
         .application_name(crate::word("picker-native-app"))
@@ -152,9 +158,10 @@ pub fn show(app: &adw::Application, version: &str, commit: Option<&str>) -> adw:
             "AGPL-3.0-or-later" => gtk::License::Agpl30,
             _ => gtk::License::Custom,
         })
-        .issue_url(about::PROBLEMS)
+        .issue_url(feedback(FeedbackKind::Problem))
         .build();
     dialog.set_website(about::WEBSITE);
+    dialog.add_link(&crate::word("about-idea"), &feedback(FeedbackKind::Idea));
     dialog.add_link(&crate::word("about-source"), about::SOURCE);
     dialog.add_link(&crate::word("app-tray-whats-new"), about::RELEASES);
     dialog.add_link(&crate::word("settings-about-changelog"), about::CHANGELOG);
@@ -201,7 +208,7 @@ mod tests {
         let window = dialog.root().and_downcast::<gtk::Window>().unwrap();
         assert_eq!(window.application().as_ref(), Some(app.upcast_ref()));
         assert_ne!(&window, picker.upcast_ref::<gtk::Window>());
-        assert_eq!(dialog.issue_url(), about::PROBLEMS);
+        assert!(dialog.issue_url().contains("/issues/new?template=bug_report.yml"));
         assert_eq!(dialog.license_type(), gtk::License::Agpl30);
         assert!(dialog.emit_by_name::<bool>("activate-link", &[&COPY_VERSION]));
         let clipboard = window.clipboard();

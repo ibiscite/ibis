@@ -10,6 +10,10 @@ use zbus::{
 };
 
 use crate::icons;
+use ibis_engine::settings::declaration::{self, HelpCommand, Platform};
+
+/// The Help submenu's items take ids from here, after the top level's.
+const HELP_IDS: i32 = 1000;
 
 const WATCHER: &str = "org.kde.StatusNotifierWatcher";
 const ITEM: &str = "/StatusNotifierItem";
@@ -25,8 +29,8 @@ pub enum Action {
     /// The Ibis window, for jobs that take minutes.
     IbisWindow,
     Settings,
-    About,
-    CopyDiagnostics,
+    /// An item of the Help submenu, declared once for every system, with its link.
+    Help(HelpCommand, Option<&'static str>),
     /// Pause or resume every AI app's access.
     PauseAi(bool),
     /// Copy one of the recent citations again.
@@ -62,10 +66,24 @@ enum Entry {
     Run(Action, String),
     Note(String),
     Separator,
+    /// A submenu: its label and items.
+    Submenu(String, Vec<Entry>),
+}
+
+/// Help as the engine declares it, with a separator before each new group.
+fn help_entries() -> Vec<Entry> {
+    let mut entries = Vec::new();
+    for item in declaration::help(Platform::Linux) {
+        if item.group_start && !entries.is_empty() {
+            entries.push(Entry::Separator);
+        }
+        entries.push(Entry::Run(Action::Help(item.command, item.link), crate::word(item.label)));
+    }
+    entries
 }
 
 impl State {
-    /// The menu in the Mac's order: open, the library, then Settings, About, Copy Diagnostics and Quit.
+    /// The menu in the Mac's order: open, the library, then Settings, Help and Quit.
     fn entries(&self) -> Vec<Entry> {
         let word = crate::word;
         let open = match &self.shortcut {
@@ -117,8 +135,7 @@ impl State {
             entries.push(Entry::Run(Action::PauseAi(!paused), label));
         }
         entries.extend([
-            Entry::Run(Action::About, word("settings-about")),
-            Entry::Run(Action::CopyDiagnostics, word("picker-native-copy-diagnostics")),
+            Entry::Submenu(word("app-tray-help"), help_entries()),
             Entry::Separator,
             Entry::Run(Action::Quit, word("picker-native-quit")),
         ]);
@@ -277,15 +294,34 @@ impl Menu {
         (state.revision, state.entries())
     }
 
-    /// Item ids count from 1; 0 is the menu itself.
+    /// Item ids count from 1; 0 is the menu itself. The Help submenu's
+    /// items count from [`HELP_IDS`].
+    fn entry(entries: &[Entry], id: i32) -> Option<&Entry> {
+        let (entries, index) = if id >= HELP_IDS {
+            let help = entries.iter().find_map(|entry| match entry {
+                Entry::Submenu(_, items) => Some(items.as_slice()),
+                _ => None,
+            })?;
+            (help, id - HELP_IDS)
+        } else {
+            (entries, id.checked_sub(1)?)
+        };
+        entries.get(usize::try_from(index).ok()?)
+    }
+
+    /// The Help submenu's item ids.
+    fn help_ids(entries: &[Entry]) -> Vec<i32> {
+        let count = entries.iter().find_map(|entry| match entry {
+            Entry::Submenu(_, items) => Some(items.len()),
+            _ => None,
+        });
+        (HELP_IDS..).take(count.unwrap_or(0)).collect()
+    }
+
     fn properties(&self, id: i32, names: &[String]) -> Properties {
         let (_, entries) = self.entries();
         let mut map = HashMap::new();
-        let Some(entry) = usize::try_from(id)
-            .ok()
-            .and_then(|id| id.checked_sub(1))
-            .and_then(|index| entries.get(index))
-        else {
+        let Some(entry) = Self::entry(&entries, id) else {
             return map;
         };
         let values: Vec<(&str, OwnedValue)> = match entry {
@@ -300,6 +336,12 @@ impl Menu {
                 ("visible", true.into()),
             ],
             Entry::Separator => vec![("type", Str::from("separator").into()), ("visible", true.into())],
+            Entry::Submenu(label, _) => vec![
+                ("label", Str::from(label.as_str()).into()),
+                ("enabled", true.into()),
+                ("visible", true.into()),
+                ("children-display", Str::from("submenu").into()),
+            ],
         };
         for (key, value) in values {
             if names.is_empty() || names.iter().any(|name| name == key) {
@@ -311,12 +353,8 @@ impl Menu {
 
     fn action(&self, id: i32) -> Option<Action> {
         let (_, entries) = self.entries();
-        match usize::try_from(id)
-            .ok()?
-            .checked_sub(1)
-            .and_then(|index| entries.into_iter().nth(index))?
-        {
-            Entry::Run(action, _) => Some(action),
+        match Self::entry(&entries, id)? {
+            Entry::Run(action, _) => Some(*action),
             _ => None,
         }
     }
@@ -348,17 +386,25 @@ impl Menu {
     fn get_layout(&self, parent_id: i32, recursion_depth: i32, property_names: Vec<String>) -> (u32, Layout) {
         let (revision, entries) = self.entries();
         let mut props = self.properties(parent_id, &property_names);
+        let layout = |id: i32, grandchildren: Vec<OwnedValue>| {
+            let child: Layout = (id, self.properties(id, &property_names), grandchildren);
+            Value::new(child).try_to_owned().ok()
+        };
+        let help = || Self::help_ids(&entries).into_iter().filter_map(|id| layout(id, Vec::new())).collect();
         let mut children = Vec::new();
         if parent_id == 0 {
             props.insert("children-display".into(), Str::from("submenu").into());
             if recursion_depth != 0 {
-                for id in 1..=entries.len() as i32 {
-                    let child: Layout = (id, self.properties(id, &property_names), Vec::new());
-                    if let Ok(value) = Value::new(child).try_to_owned() {
-                        children.push(value);
-                    }
+                for (index, entry) in entries.iter().enumerate() {
+                    let grandchildren = match entry {
+                        Entry::Submenu(..) if recursion_depth != 1 => help(),
+                        _ => Vec::new(),
+                    };
+                    children.extend(layout(index as i32 + 1, grandchildren));
                 }
             }
+        } else if recursion_depth != 0 && matches!(Self::entry(&entries, parent_id), Some(Entry::Submenu(..))) {
+            children = help();
         }
         (revision, (parent_id, props, children))
     }
@@ -499,7 +545,7 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(id, 0);
-            assert_eq!(children.len(), 12);
+            assert_eq!(children.len(), 11);
             item_proxy.call::<_, _, ()>("Activate", &(0i32, 0i32)).await.unwrap();
             assert!(matches!(actions.try_recv(), Ok(Action::Open)));
             // The library line only reads; each command runs its action.
@@ -509,9 +555,8 @@ mod tests {
                 (5, None),
                 (6, Some(Action::ChooseLibrary)),
                 (8, Some(Action::Settings)),
-                (9, Some(Action::About)),
-                (10, Some(Action::CopyDiagnostics)),
-                (12, Some(Action::Quit)),
+                (9, None),
+                (11, Some(Action::Quit)),
             ] {
                 menu_proxy
                     .call::<_, _, ()>("Event", &(id, "clicked", Value::new(0i32), 0u32))
@@ -519,6 +564,21 @@ mod tests {
                     .unwrap();
                 assert_eq!(actions.try_recv().ok(), expected, "item {id}");
             }
+            // Help is one submenu, laid out as the engine declares it for every system.
+            let (_, (_, _, help)): (u32, Layout) = menu_proxy
+                .call("GetLayout", &(9i32, -1i32, Vec::<String>::new()))
+                .await
+                .unwrap();
+            assert_eq!(help.len(), help_entries().len());
+            let report = help_entries()
+                .iter()
+                .position(|entry| matches!(entry, Entry::Run(Action::Help(HelpCommand::ReportProblem, _), _)))
+                .unwrap() as i32;
+            menu_proxy
+                .call::<_, _, ()>("Event", &(HELP_IDS + report, "clicked", Value::new(0i32), 0u32))
+                .await
+                .unwrap();
+            assert!(matches!(actions.try_recv(), Ok(Action::Help(HelpCommand::ReportProblem, Some(_)))));
             let label = |id: i32| {
                 let menu_proxy = menu_proxy.clone();
                 async move {

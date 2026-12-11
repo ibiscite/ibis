@@ -275,6 +275,13 @@ enum DiagnosticsReportMethod: ReconnectableRPC {
     typealias Reply = DiagnosticsReport
 }
 
+/// The public page for reporting a problem or suggesting an idea, filled with the version and system.
+enum AppFeedbackMethod: ReconnectableRPC {
+    static let name = "app/feedback"
+    typealias Parameters = FeedbackRequest
+    typealias Reply = FeedbackLink
+}
+
 /// The window's sections, supported files and controls.
 enum HomeModelMethod: ReconnectableRPC {
     static let name = "home/model"
@@ -350,6 +357,7 @@ let pickerMethods: [any PickerRPC.Type] = [
     SettingsExportMethod.self,
     WelcomeLookupMethod.self,
     DiagnosticsReportMethod.self,
+    AppFeedbackMethod.self,
     HomeModelMethod.self,
     HomeOverviewMethod.self,
     HomeStartMethod.self,
@@ -1161,6 +1169,25 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case sourceLibraryNotFound = "source-library-not-found"
     case sourcePermission = "source-permission"
     case sourceFailed = "source-failed"
+}
+
+enum FeedbackKind: String, Codable, Hashable, Sendable {
+    case problem = "problem"
+    case idea = "idea"
+}
+
+struct FeedbackLink: Codable, Hashable, Sendable {
+    let url: String
+}
+
+struct FeedbackRequest: Codable, Hashable, Sendable {
+    let kind: FeedbackKind
+    let osVersion: DiagnosticToken?
+
+    enum CodingKeys: String, CodingKey {
+        case kind = "kind"
+        case osVersion = "os_version"
+    }
 }
 
 struct FieldChange: Codable, Hashable, Sendable {

@@ -320,6 +320,12 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
+    /// The public page for a problem or an idea, filled with the version and
+    /// the system; nil when no engine answers.
+    func feedback(_ kind: FeedbackKind) async -> String? {
+        try? await onQueue { try self.read(AppFeedbackMethod.self, FeedbackRequest(kind: kind, osVersion: nil)).url }
+    }
+
     /// The engine's diagnostics report with this app's facts, as plain text.
     /// When no engine answers, the app's facts alone, so there is always a report.
     func diagnostics(_ facts: ShellFacts) async -> String {

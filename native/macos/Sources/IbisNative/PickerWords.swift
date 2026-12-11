@@ -317,7 +317,11 @@ enum PickerWord {
     case aiAppsDescription
     case aiAppsGroup
     case aiAppsWords
+    case appTrayIdea
+    case appTrayProblem
     case appTraySettings
+    case appTrayShortcuts
+    case appTrayWhatsNew
     case citationsEditor
     case citationsEditorAddress
     case citationsEditorAddressDescription
@@ -509,6 +513,7 @@ enum PickerWord {
     case pickerLargerPicker
     case pickerLibraryRegion
     case pickerNativeCopyCitation
+    case pickerNativeCopyDiagnostics
     case pickerNativeDensity
     case pickerNativeEditPage
     case pickerNativeLocateFile
@@ -1291,7 +1296,11 @@ enum PickerWords {
             .aiAppsDescription: "اربط Ibis بتطبيقات الذكاء الاصطناعي على هذا الحاسوب.",
             .aiAppsGroup: "التطبيقات على هذا الحاسوب",
             .aiAppsWords: "وكلاء ذكاء اصطناعي ربط فصل إزالة إعداد يدوي agents MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT AI apps connect disconnect remove manual setup",
+            .appTrayIdea: "اقترح فكرة…",
+            .appTrayProblem: "أبلغ عن مشكلة…",
             .appTraySettings: "الإعدادات…",
+            .appTrayShortcuts: "اختصارات لوحة المفاتيح",
+            .appTrayWhatsNew: "ما الجديد",
             .citationsEditor: "استشهد من محررك",
             .citationsEditorAddress: "العنوان لمحررك",
             .citationsEditorAddressDescription: "الصق هذا في إعداد عنوان Cite as You Write في المحرر. يستطيع أي شخص يملكه فتح المنتقي على هذا الحاسوب؛ وإيقافه ثم تشغيله ينشئ عنوانًا جديدًا.",
@@ -1483,6 +1492,7 @@ enum PickerWords {
             .pickerLargerPicker: "منتقٍ أكبر",
             .pickerLibraryRegion: "المكتبة",
             .pickerNativeCopyCitation: "انسخ الاستشهاد",
+            .pickerNativeCopyDiagnostics: "انسخ التشخيصات",
             .pickerNativeDensity: "كثافة الصفوف",
             .pickerNativeEditPage: "عدّل الصفحة أو المحدِّد",
             .pickerNativeLocateFile: "اعثر على الملف…",
@@ -2201,7 +2211,11 @@ enum PickerWords {
             .aiAppsDescription: "Connect Ibis to the AI apps on this computer.",
             .aiAppsGroup: "Apps on this computer",
             .aiAppsWords: "agents MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT AI apps connect disconnect remove manual setup",
+            .appTrayIdea: "Suggest an Idea…",
+            .appTrayProblem: "Report a Problem…",
             .appTraySettings: "Settings…",
+            .appTrayShortcuts: "Keyboard Shortcuts",
+            .appTrayWhatsNew: "What’s New",
             .citationsEditor: "Cite from your editor",
             .citationsEditorAddress: "Address for your editor",
             .citationsEditorAddressDescription: "Paste this into the editor’s Cite as You Write URL setting. Anyone with it can open the picker on this computer; switching off and on makes a new one.",
@@ -2393,6 +2407,7 @@ enum PickerWords {
             .pickerLargerPicker: "Larger Picker",
             .pickerLibraryRegion: "Library",
             .pickerNativeCopyCitation: "Copy Citation",
+            .pickerNativeCopyDiagnostics: "Copy Diagnostics",
             .pickerNativeDensity: "Row density",
             .pickerNativeEditPage: "Edit Page or Locator",
             .pickerNativeLocateFile: "Find File…",
@@ -3111,7 +3126,11 @@ enum PickerWords {
             .aiAppsDescription: "Conecta Ibis a las apps de IA de este equipo.",
             .aiAppsGroup: "Apps en este equipo",
             .aiAppsWords: "agentes MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT apps IA conectar desconectar quitar configuración manual",
+            .appTrayIdea: "Sugerir una idea…",
+            .appTrayProblem: "Informar de un problema…",
             .appTraySettings: "Ajustes…",
+            .appTrayShortcuts: "Atajos de teclado",
+            .appTrayWhatsNew: "Novedades",
             .citationsEditor: "Citar desde tu editor",
             .citationsEditorAddress: "Dirección de tu editor",
             .citationsEditorAddressDescription: "Pega esta dirección en el ajuste de URL de Cite as You Write del editor. Cualquiera con esa dirección puede abrir el selector en este equipo. Desactiva la opción y vuelve a activarla para generar una dirección nueva.",
@@ -3303,6 +3322,7 @@ enum PickerWords {
             .pickerLargerPicker: "Selector más grande",
             .pickerLibraryRegion: "Biblioteca",
             .pickerNativeCopyCitation: "Copiar cita",
+            .pickerNativeCopyDiagnostics: "Copiar diagnóstico",
             .pickerNativeDensity: "Densidad de las filas",
             .pickerNativeEditPage: "Editar página o localizador",
             .pickerNativeLocateFile: "Buscar archivo…",
@@ -4021,7 +4041,11 @@ enum PickerWords {
             .aiAppsDescription: "このコンピュータのAIアプリにIbisを接続します。",
             .aiAppsGroup: "このコンピュータ上のアプリ",
             .aiAppsWords: "エージェント MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT AIアプリ 接続 切断 削除 手動設定",
+            .appTrayIdea: "アイデアを提案…",
+            .appTrayProblem: "問題を報告…",
             .appTraySettings: "設定…",
+            .appTrayShortcuts: "キーボードショートカット",
+            .appTrayWhatsNew: "新機能",
             .citationsEditor: "エディタから引用",
             .citationsEditorAddress: "エディタ用のアドレス",
             .citationsEditorAddressDescription: "エディタの「Cite as You Write」のURL設定にペーストしてください。このアドレスを知っている人は誰でも、このコンピュータのピッカーを開けます。オフにしてからオンにすると、新しいアドレスが作成されます。",
@@ -4213,6 +4237,7 @@ enum PickerWords {
             .pickerLargerPicker: "ピッカーを大きくする",
             .pickerLibraryRegion: "ライブラリ",
             .pickerNativeCopyCitation: "引用をコピー",
+            .pickerNativeCopyDiagnostics: "診断情報をコピー",
             .pickerNativeDensity: "行の間隔",
             .pickerNativeEditPage: "ページや引用箇所を編集",
             .pickerNativeLocateFile: "ファイルを探す…",
@@ -4931,7 +4956,11 @@ enum PickerWords {
             .aiAppsDescription: "将 Ibis 连接到这台电脑上的 AI 应用。",
             .aiAppsGroup: "这台电脑上的应用",
             .aiAppsWords: "代理 连接 断开 移除 手动设置 agents MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT AI apps connect disconnect remove manual setup",
+            .appTrayIdea: "提出建议…",
+            .appTrayProblem: "报告问题…",
             .appTraySettings: "设置…",
+            .appTrayShortcuts: "键盘快捷键",
+            .appTrayWhatsNew: "新功能",
             .citationsEditor: "从编辑器引用",
             .citationsEditorAddress: "编辑器地址",
             .citationsEditorAddressDescription: "将此地址粘贴到编辑器的“Cite as You Write”网址设置中。任何拥有它的人都可以在这台电脑上打开选取器；关闭再打开会生成新的地址。",
@@ -5123,6 +5152,7 @@ enum PickerWords {
             .pickerLargerPicker: "更大的选取器",
             .pickerLibraryRegion: "文献库",
             .pickerNativeCopyCitation: "拷贝引用",
+            .pickerNativeCopyDiagnostics: "拷贝诊断信息",
             .pickerNativeDensity: "行密度",
             .pickerNativeEditPage: "编辑页码或定位",
             .pickerNativeLocateFile: "查找文件…",
