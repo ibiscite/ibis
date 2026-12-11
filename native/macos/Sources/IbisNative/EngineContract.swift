@@ -198,6 +198,13 @@ enum SystemSpotlightChangeMethod: PickerRPC {
     typealias Reply = SpotlightChangeResult
 }
 
+/// Uninstall or repair what Ibis added to other apps: the plan, then that plan carried out.
+enum SystemMaintenanceMethod: PickerRPC {
+    static let name = "system/maintenance"
+    typealias Parameters = MaintenanceRequest
+    typealias Reply = MaintenanceResult
+}
+
 /// Settings rows matching typed words, ranked the same on every system.
 enum SettingsSearchMethod: ReconnectableRPC {
     static let name = "settings/search"
@@ -1985,6 +1992,49 @@ enum LocatorTerm: String, Codable, Hashable, Sendable {
     case verse = "verse"
     case version = "version"
     case volume = "volume"
+}
+
+enum MaintenanceAction: String, Codable, Hashable, Sendable {
+    case uninstall = "uninstall"
+    case repair = "repair"
+}
+
+enum MaintenanceKind: String, Codable, Hashable, Sendable {
+    case word = "word"
+    case obsidian = "obsidian"
+    case aiApp = "ai-app"
+    case cache = "cache"
+}
+
+enum MaintenanceOutcome: String, Codable, Hashable, Sendable {
+    case planned = "planned"
+    case done = "done"
+    case failed = "failed"
+}
+
+struct MaintenanceRequest: Codable, Hashable, Sendable {
+    let action: MaintenanceAction
+    let apply: Fingerprint?
+}
+
+struct MaintenanceResult: Codable, Hashable, Sendable {
+    let action: MaintenanceAction
+    let applied: Bool
+    let confirm: String?
+    let dismiss: String
+    let message: String
+    let plan: Fingerprint
+    let steps: [MaintenanceStep]
+    let title: String
+}
+
+struct MaintenanceStep: Codable, Hashable, Sendable {
+    let action: String
+    let detail: String?
+    let kind: MaintenanceKind
+    let line: String?
+    let outcome: MaintenanceOutcome
+    let target: String
 }
 
 enum NoticeFeedback: String, Codable, Hashable, Sendable {
@@ -4912,6 +4962,8 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case showCopiedText = "show-copied-text"
     case settingsFile = "settings-file"
     case resetSettings = "reset-settings"
+    case repairIbis = "repair-ibis"
+    case removeIbis = "remove-ibis"
     case openPicker = "open-picker"
     case wordPane = "word-pane"
     case tryPractice = "try-practice"

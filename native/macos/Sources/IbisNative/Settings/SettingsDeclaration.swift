@@ -112,13 +112,11 @@ struct Onboarding: Hashable, Sendable {
     let create: String
     let demo: Demo
     let done: String
-    let features: [OnboardingFeature]
-    let featuresExample: String
-    let featuresLine: String
-    let featuresTitle: String
     let file: String
-    let intro: [OnboardingFeature]
-    let introNote: String
+    let finish: String
+    let helloFound: String
+    let helloNote: String
+    let home: String
     let job: String
     let library: SettingsRow
     let login: String
@@ -132,11 +130,19 @@ struct Onboarding: Hashable, Sendable {
     let practice: String
     let sample: String
     let shortcut: SettingsRow
+    let skip: String
+    let steps: [OnboardingStep]
     let title: String
+    let tour: [OnboardingTip]
+    let tryDone: String
+    let tryDoneButton: String
+    let tryDoneOpen: String
+    let tryOpen: String
+    let tryPrompt: String
+    let tryPromptButton: String
+    let trySentence: String
     let writing: [OnboardingWriting]
     let writingFooter: String
-    let writingLine: String
-    let writingTitle: String
     let zotero: String
 }
 struct OnboardingAction: Hashable, Sendable {
@@ -144,20 +150,23 @@ struct OnboardingAction: Hashable, Sendable {
     let button: String
     let row: SettingsRow
 }
-struct OnboardingFeature: Hashable, Sendable {
-    let id: OnboardingFeatureId
+struct OnboardingStep: Hashable, Sendable {
+    let id: OnboardingStepId
     let line: String
     let title: String
 }
-enum OnboardingFeatureId: String, Hashable, Sendable {
-    case shortcut = "shortcut"
+enum OnboardingStepId: String, Hashable, Sendable {
+    case hello = "hello"
     case library = "library"
-    case offline = "offline"
-    case aiApps = "ai-apps"
-    case peek = "peek"
-    case share = "share"
-    case check = "check"
-    case bibliography = "bibliography"
+    case practice = "practice"
+    case writing = "writing"
+    case tour = "tour"
+}
+struct OnboardingTip: Hashable, Sendable {
+    let command: PickerActionId
+    let keys: String?
+    let line: String
+    let title: String
 }
 struct OnboardingWriting: Hashable, Sendable {
     let example: String?
@@ -204,9 +213,12 @@ enum SettingsAction: String, Hashable, Sendable {
     case restartToUpdate = "restart-to-update"
     case openSettingsFile = "open-settings-file"
     case resetSettings = "reset-settings"
+    case repairIbis = "repair-ibis"
+    case removeIbis = "remove-ibis"
     case openPicker = "open-picker"
     case setUpWord = "set-up-word"
     case removeWord = "remove-word"
+    case revealWordAddIn = "reveal-word-add-in"
     case tryPractice = "try-practice"
     case setEditorEndpoint = "set-editor-endpoint"
     case setUnpaywallEmail = "set-unpaywall-email"
@@ -790,6 +802,32 @@ enum SettingsDeclaration {
                             searchWords: [],
                             settingsKey: nil,
                             target: nil
+                        ),
+                        SettingsRow(
+                            binding: .action(key: .repairIbis),
+                            capability: .always,
+                            control: .action(button: "settings-repair-ibis-button"),
+                            enabledWhen: nil,
+                            help: "settings-repair-ibis-line",
+                            helpLine: "settings-repair-ibis-line",
+                            id: .repairIbis,
+                            label: "settings-repair-ibis",
+                            searchWords: ["settings-repair-ibis-words"],
+                            settingsKey: nil,
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .action(key: .removeIbis),
+                            capability: .always,
+                            control: .action(button: "settings-remove-ibis-button"),
+                            enabledWhen: nil,
+                            help: "settings-remove-ibis-line",
+                            helpLine: "settings-remove-ibis-line",
+                            id: .removeIbis,
+                            label: "settings-remove-ibis",
+                            searchWords: ["settings-remove-ibis-words"],
+                            settingsKey: nil,
+                            target: nil
                         )
                     ],
                     title: "settings-troubleshooting"
@@ -1259,7 +1297,7 @@ enum SettingsDeclaration {
                         SettingsRow(
                             binding: .preference(key: .giveBackClipboard),
                             capability: .clipboardRestore,
-                            control: .toggle(default: false),
+                            control: .toggle(default: true),
                             enabledWhen: .on(key: .paste),
                             help: "picker-native-settings-give-back-description",
                             helpLine: "picker-native-settings-give-back-line",
@@ -2289,6 +2327,11 @@ enum SettingsDeclaration {
                                         action: SettingsStatusAction(id: .setUpWord, label: "settings-word-update"),
                                         id: "outdated",
                                         text: "settings-word-outdated"
+                                    ),
+                                    SettingsStatusState(
+                                        action: SettingsStatusAction(id: .revealWordAddIn, label: "settings-word-show-files"),
+                                        id: "refresh-blocked",
+                                        text: "settings-word-refresh-blocked"
                                     )
                                 ]
                             ),
@@ -2369,6 +2412,8 @@ enum SettingsDeclaration {
     static let exportSettings = pages[0].groups[5].rows[2]
     static let copyDiagnostics = pages[0].groups[6].rows[0]
     static let resetSettings = pages[0].groups[6].rows[1]
+    static let repairIbis = pages[0].groups[6].rows[2]
+    static let removeIbis = pages[0].groups[6].rows[3]
     static let librariesPage = pages[1]
     static let library = pages[1].groups[0].rows[0]
     static let libraryDetails = pages[1].groups[0].rows[1]
@@ -2728,55 +2773,11 @@ enum SettingsDeclaration {
             wordUnavailable: "demo-word-unavailable"
         ),
         done: "settings-welcome-done",
-        features: [
-            OnboardingFeature(
-                id: .peek,
-                line: "settings-welcome-feature-peek-line",
-                title: "settings-welcome-feature-peek"
-            ),
-            OnboardingFeature(
-                id: .share,
-                line: "settings-welcome-feature-share-line",
-                title: "settings-welcome-feature-share"
-            ),
-            OnboardingFeature(
-                id: .check,
-                line: "settings-welcome-feature-check-line",
-                title: "settings-welcome-feature-check"
-            ),
-            OnboardingFeature(
-                id: .bibliography,
-                line: "settings-welcome-feature-bibliography-line-mac",
-                title: "settings-welcome-feature-bibliography"
-            )
-        ],
-        featuresExample: "settings-welcome-features-example",
-        featuresLine: "settings-welcome-features-line",
-        featuresTitle: "settings-welcome-features-title",
         file: "settings-welcome-file",
-        intro: [
-            OnboardingFeature(
-                id: .shortcut,
-                line: "settings-welcome-intro-shortcut-line",
-                title: "settings-welcome-intro-shortcut"
-            ),
-            OnboardingFeature(
-                id: .library,
-                line: "settings-welcome-intro-library-line",
-                title: "settings-welcome-intro-library"
-            ),
-            OnboardingFeature(
-                id: .offline,
-                line: "settings-welcome-intro-offline-line",
-                title: "settings-welcome-intro-offline"
-            ),
-            OnboardingFeature(
-                id: .aiApps,
-                line: "settings-welcome-intro-ai-line",
-                title: "settings-welcome-intro-ai"
-            )
-        ],
-        introNote: "settings-welcome-intro-note",
+        finish: "settings-welcome-finish",
+        helloFound: "settings-welcome-hello-found",
+        helloNote: "settings-welcome-intro-note",
+        home: "settings-welcome-home-mac",
         job: "about-mission",
         library: SettingsRow(
             binding: .action(key: .chooseLibrary),
@@ -2876,6 +2877,11 @@ enum SettingsDeclaration {
                                 action: SettingsStatusAction(id: .setUpWord, label: "settings-word-update"),
                                 id: "outdated",
                                 text: "settings-word-outdated"
+                            ),
+                            SettingsStatusState(
+                                action: SettingsStatusAction(id: .revealWordAddIn, label: "settings-word-show-files"),
+                                id: "refresh-blocked",
+                                text: "settings-word-refresh-blocked"
                             )
                         ]
                     ),
@@ -2957,7 +2963,70 @@ enum SettingsDeclaration {
             settingsKey: nil,
             target: nil
         ),
+        skip: "settings-welcome-skip",
+        steps: [
+            OnboardingStep(id: .hello, line: "about-mission", title: "onboarding-title"),
+            OnboardingStep(
+                id: .library,
+                line: "settings-welcome-library-line",
+                title: "settings-welcome-setup"
+            ),
+            OnboardingStep(
+                id: .practice,
+                line: "settings-welcome-try-line",
+                title: "settings-welcome-try-title"
+            ),
+            OnboardingStep(
+                id: .writing,
+                line: "settings-welcome-writing-line",
+                title: "settings-welcome-writing-title"
+            ),
+            OnboardingStep(
+                id: .tour,
+                line: "settings-welcome-tour-line",
+                title: "settings-welcome-tour-title"
+            )
+        ],
         title: "onboarding-title",
+        tour: [
+            OnboardingTip(
+                command: .toggle,
+                keys: "⇧↩",
+                line: "settings-welcome-tip-several-line",
+                title: "settings-welcome-tip-several"
+            ),
+            OnboardingTip(
+                command: .peek,
+                keys: "⌘Y",
+                line: "settings-welcome-tip-peek-line",
+                title: "settings-welcome-tip-peek"
+            ),
+            OnboardingTip(
+                command: .format,
+                keys: "⇧⌘F",
+                line: "settings-welcome-tip-format-line",
+                title: "settings-welcome-tip-format"
+            ),
+            OnboardingTip(
+                command: .reopenLast,
+                keys: "⌘E",
+                line: "settings-welcome-tip-again-line",
+                title: "settings-welcome-tip-again"
+            ),
+            OnboardingTip(
+                command: .actions,
+                keys: "⌘K",
+                line: "settings-welcome-tip-commands-line",
+                title: "settings-welcome-tip-commands"
+            )
+        ],
+        tryDone: "settings-welcome-try-done",
+        tryDoneButton: "settings-welcome-try-again",
+        tryDoneOpen: "settings-welcome-try-done-open",
+        tryOpen: "picker-native-open",
+        tryPrompt: "settings-welcome-try-prompt",
+        tryPromptButton: "settings-welcome-try-prompt-button",
+        trySentence: "settings-welcome-paste-sentence",
         writing: [
             OnboardingWriting(
                 example: "\\cite{key}",
@@ -2996,8 +3065,6 @@ enum SettingsDeclaration {
             )
         ],
         writingFooter: "settings-welcome-writing-footer",
-        writingLine: "settings-welcome-writing-line",
-        writingTitle: "settings-welcome-writing-title",
         zotero: "picker-use-zotero"
     )
 
@@ -3435,6 +3502,14 @@ enum SettingsDeclaration {
         "settings-remember-search-words": .settingsRememberSearchWords,
         "settings-remembered": .settingsRemembered,
         "settings-remembered-line": .settingsRememberedLine,
+        "settings-remove-ibis": .settingsRemoveIbis,
+        "settings-remove-ibis-button": .settingsRemoveIbisButton,
+        "settings-remove-ibis-line": .settingsRemoveIbisLine,
+        "settings-remove-ibis-words": .settingsRemoveIbisWords,
+        "settings-repair-ibis": .settingsRepairIbis,
+        "settings-repair-ibis-button": .settingsRepairIbisButton,
+        "settings-repair-ibis-line": .settingsRepairIbisLine,
+        "settings-repair-ibis-words": .settingsRepairIbisWords,
         "settings-reset-all": .settingsResetAll,
         "settings-reset-all-button": .settingsResetAllButton,
         "settings-reset-all-line": .settingsResetAllLine,
@@ -3507,78 +3582,57 @@ enum SettingsDeclaration {
         "settings-use-found": .settingsUseFound,
         "settings-view-licence": .settingsViewLicence,
         "settings-view-licences": .settingsViewLicences,
-        "settings-welcome-apps-line": .settingsWelcomeAppsLine,
-        "settings-welcome-apps-step": .settingsWelcomeAppsStep,
         "settings-welcome-change": .settingsWelcomeChange,
         "settings-welcome-create": .settingsWelcomeCreate,
         "settings-welcome-create-line": .settingsWelcomeCreateLine,
         "settings-welcome-done": .settingsWelcomeDone,
-        "settings-welcome-feature-bibliography": .settingsWelcomeFeatureBibliography,
-        "settings-welcome-feature-bibliography-line-mac": .settingsWelcomeFeatureBibliographyLineMac,
-        "settings-welcome-feature-check": .settingsWelcomeFeatureCheck,
-        "settings-welcome-feature-check-line": .settingsWelcomeFeatureCheckLine,
-        "settings-welcome-feature-peek": .settingsWelcomeFeaturePeek,
-        "settings-welcome-feature-peek-line": .settingsWelcomeFeaturePeekLine,
-        "settings-welcome-feature-share": .settingsWelcomeFeatureShare,
-        "settings-welcome-feature-share-line": .settingsWelcomeFeatureShareLine,
-        "settings-welcome-features-example": .settingsWelcomeFeaturesExample,
-        "settings-welcome-features-line": .settingsWelcomeFeaturesLine,
-        "settings-welcome-features-title": .settingsWelcomeFeaturesTitle,
         "settings-welcome-file": .settingsWelcomeFile,
         "settings-welcome-file-line": .settingsWelcomeFileLine,
         "settings-welcome-filename": .settingsWelcomeFilename,
+        "settings-welcome-finish": .settingsWelcomeFinish,
         "settings-welcome-get-started": .settingsWelcomeGetStarted,
-        "settings-welcome-intro-ai": .settingsWelcomeIntroAi,
-        "settings-welcome-intro-ai-line": .settingsWelcomeIntroAiLine,
-        "settings-welcome-intro-library": .settingsWelcomeIntroLibrary,
-        "settings-welcome-intro-library-line": .settingsWelcomeIntroLibraryLine,
+        "settings-welcome-hello-found": .settingsWelcomeHelloFound,
+        "settings-welcome-home-mac": .settingsWelcomeHomeMac,
         "settings-welcome-intro-note": .settingsWelcomeIntroNote,
-        "settings-welcome-intro-offline": .settingsWelcomeIntroOffline,
-        "settings-welcome-intro-offline-line": .settingsWelcomeIntroOfflineLine,
-        "settings-welcome-intro-shortcut": .settingsWelcomeIntroShortcut,
-        "settings-welcome-intro-shortcut-line": .settingsWelcomeIntroShortcutLine,
         "settings-welcome-library-footer": .settingsWelcomeLibraryFooter,
         "settings-welcome-library-line": .settingsWelcomeLibraryLine,
         "settings-welcome-login": .settingsWelcomeLogin,
         "settings-welcome-login-line": .settingsWelcomeLoginLine,
-        "settings-welcome-obsidian-line": .settingsWelcomeObsidianLine,
         "settings-welcome-obsidian-more": .settingsWelcomeObsidianMore,
-        "settings-welcome-obsidian-step": .settingsWelcomeObsidianStep,
         "settings-welcome-office": .settingsWelcomeOffice,
         "settings-welcome-office-button": .settingsWelcomeOfficeButton,
         "settings-welcome-office-footer": .settingsWelcomeOfficeFooter,
         "settings-welcome-office-line": .settingsWelcomeOfficeLine,
-        "settings-welcome-office-step": .settingsWelcomeOfficeStep,
         "settings-welcome-optional": .settingsWelcomeOptional,
-        "settings-welcome-paste-allowed": .settingsWelcomePasteAllowed,
-        "settings-welcome-paste-citation": .settingsWelcomePasteCitation,
-        "settings-welcome-paste-footer": .settingsWelcomePasteFooter,
-        "settings-welcome-paste-line": .settingsWelcomePasteLine,
         "settings-welcome-paste-sentence": .settingsWelcomePasteSentence,
-        "settings-welcome-paste-title": .settingsWelcomePasteTitle,
         "settings-welcome-practice": .settingsWelcomePractice,
         "settings-welcome-practice-prompt": .settingsWelcomePracticePrompt,
-        "settings-welcome-ready-footer": .settingsWelcomeReadyFooter,
-        "settings-welcome-ready-line": .settingsWelcomeReadyLine,
-        "settings-welcome-ready-title": .settingsWelcomeReadyTitle,
         "settings-welcome-recommended": .settingsWelcomeRecommended,
         "settings-welcome-sample-line": .settingsWelcomeSampleLine,
         "settings-welcome-setup": .settingsWelcomeSetup,
         "settings-welcome-shortcut-card-done": .settingsWelcomeShortcutCardDone,
         "settings-welcome-shortcut-change": .settingsWelcomeShortcutChange,
-        "settings-welcome-shortcut-line": .settingsWelcomeShortcutLine,
-        "settings-welcome-shortcut-title": .settingsWelcomeShortcutTitle,
+        "settings-welcome-skip": .settingsWelcomeSkip,
         "settings-welcome-start": .settingsWelcomeStart,
+        "settings-welcome-tip-again": .settingsWelcomeTipAgain,
+        "settings-welcome-tip-again-line": .settingsWelcomeTipAgainLine,
         "settings-welcome-tip-commands": .settingsWelcomeTipCommands,
-        "settings-welcome-tip-commands-keys": .settingsWelcomeTipCommandsKeys,
         "settings-welcome-tip-commands-line": .settingsWelcomeTipCommandsLine,
         "settings-welcome-tip-format": .settingsWelcomeTipFormat,
-        "settings-welcome-tip-format-keys": .settingsWelcomeTipFormatKeys,
         "settings-welcome-tip-format-line": .settingsWelcomeTipFormatLine,
         "settings-welcome-tip-peek": .settingsWelcomeTipPeek,
-        "settings-welcome-tip-peek-keys": .settingsWelcomeTipPeekKeys,
         "settings-welcome-tip-peek-line": .settingsWelcomeTipPeekLine,
-        "settings-welcome-try-now": .settingsWelcomeTryNow,
+        "settings-welcome-tip-several": .settingsWelcomeTipSeveral,
+        "settings-welcome-tip-several-line": .settingsWelcomeTipSeveralLine,
+        "settings-welcome-tour-line": .settingsWelcomeTourLine,
+        "settings-welcome-tour-title": .settingsWelcomeTourTitle,
+        "settings-welcome-try-again": .settingsWelcomeTryAgain,
+        "settings-welcome-try-done": .settingsWelcomeTryDone,
+        "settings-welcome-try-done-open": .settingsWelcomeTryDoneOpen,
+        "settings-welcome-try-line": .settingsWelcomeTryLine,
+        "settings-welcome-try-prompt": .settingsWelcomeTryPrompt,
+        "settings-welcome-try-prompt-button": .settingsWelcomeTryPromptButton,
+        "settings-welcome-try-title": .settingsWelcomeTryTitle,
         "settings-welcome-writing-anywhere": .settingsWelcomeWritingAnywhere,
         "settings-welcome-writing-anywhere-line": .settingsWelcomeWritingAnywhereLine,
         "settings-welcome-writing-footer": .settingsWelcomeWritingFooter,
@@ -3599,11 +3653,13 @@ enum SettingsDeclaration {
         "settings-word-outdated": .settingsWordOutdated,
         "settings-word-port-busy": .settingsWordPortBusy,
         "settings-word-ready": .settingsWordReady,
+        "settings-word-refresh-blocked": .settingsWordRefreshBlocked,
         "settings-word-remove": .settingsWordRemove,
         "settings-word-removing": .settingsWordRemoving,
         "settings-word-renew": .settingsWordRenew,
         "settings-word-restart": .settingsWordRestart,
         "settings-word-set-up": .settingsWordSetUp,
+        "settings-word-show-files": .settingsWordShowFiles,
         "settings-word-stopped": .settingsWordStopped,
         "settings-word-title": .settingsWordTitle,
         "settings-word-try-again": .settingsWordTryAgain,

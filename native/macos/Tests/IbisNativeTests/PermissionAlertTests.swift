@@ -45,7 +45,7 @@ final class PermissionAlertTests: XCTestCase {
     }
 
     /// macOS's own prompt comes once, across launches, and never after the
-    /// person answered Welcome's paste step: later pastes only copy.
+    /// person answered an earlier ask: later pastes only copy.
     @MainActor
     func testAPasteAsksMacOSOnceAndNeverAfterWelcomeAnswered() {
         var requests = 0
@@ -61,7 +61,7 @@ final class PermissionAlertTests: XCTestCase {
         XCTAssertEqual(requests, 1, "the next launch's paste copies without asking again")
         XCTAssertTrue(helper.asked)
 
-        // Welcome's paste step was left, access allowed or not.
+        // Settings or the menu bar asked already, access allowed or not.
         let welcomed = TestDefaults()
         launch(welcomed).recordAsked()
         launch(welcomed).showAtPaste()

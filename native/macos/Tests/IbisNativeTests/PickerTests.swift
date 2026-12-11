@@ -233,7 +233,7 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && store.rows.isEmpty }
         XCTAssertEqual(store.added.count, 1)
         XCTAssertEqual(store.state?.screen.preview?.ticket, ticket)
-        XCTAssertTrue(store.escape())
+        store.type("")
         try await eventually { store.settled && store.query.isEmpty }
 
         // Details edit one reference; a second added one keeps its own.
@@ -247,6 +247,12 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && store.added.count == 1 }
         store.undo()
         try await eventually { store.settled && store.added.count == 2 }
+
+        // Escape clears references not yet delivered, so they never reach the next citation;
+        // the next press hides.
+        XCTAssertTrue(store.escape())
+        try await eventually { store.settled && store.added.isEmpty }
+        XCTAssertFalse(store.escape())
     }
 
     @MainActor
@@ -361,17 +367,11 @@ final class PickerTests: XCTestCase {
         let search = try XCTUnwrap(panel.searchField)
         store.type("invented")
         try await eventually { store.settled && store.rows.count == 2 }
-        // The native clear button belongs to the search field. Tab reaches the citation.
+        // Tab adds what is typed and highlighted and clears the search, which keeps the keyboard.
         try await panel.waitForFocus("search has the keyboard with results") { search.hasFocus }
         try send("\t", key: UInt16(kVK_Tab), flags: [], to: panel)
-        try await panel.waitForFocus("Tab moves from search to the citation") {
-            panel.keyboardFocus?.wrappedValue == .citation && !search.hasFocus
-        }
-        XCTAssertTrue(store.added.isEmpty)
-        XCTAssertEqual(store.query, "invented")
-        panel.keyboardFocus?.wrappedValue = nil
-        store.add()
-        try await eventually { store.settled && store.added.count == 1 }
+        try await eventually { store.settled && store.added.count == 1 && store.query.isEmpty }
+        XCTAssertTrue(search.hasFocus)
 
         let replacement = fixture.root.appendingPathComponent("Replacement.csljson")
         try Data("""
@@ -1003,6 +1003,10 @@ final class PickerTests: XCTestCase {
         try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
         try await eventually { store.settled && store.query.isEmpty }
         XCTAssertTrue(panel.pickerIsOpen)
+        // Then the reference not yet delivered, so it never reaches the next citation.
+        try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
+        try await eventually { store.settled && store.added.isEmpty }
+        XCTAssertTrue(panel.pickerIsOpen)
         try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
         XCTAssertFalse(panel.pickerIsOpen)
     }
@@ -1184,7 +1188,7 @@ final class PickerTests: XCTestCase {
             })
             store.pinnedDestination = ("TextEdit", IbisPasted)
             store.performNoticeOffer = { _ in }
-            store.offerNotices([.openAtLogin], completedDeliveries: 3)
+            store.offerNotices([.restartToUpdate], completedDeliveries: 3)
             let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
             panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
             panel.summon()
@@ -1192,9 +1196,10 @@ final class PickerTests: XCTestCase {
             let trail = FocusTrail.record(panel)
             defer { trail.stop(panel) }
             try await eventually { store.libraryReady && store.settled }
+            // A staged update shows whatever is typed, so the typing comes back after the notice.
             store.type("lanter")
             try await eventually {
-                store.libraryReady && store.settled && store.engineNotice?.prompt == .openAtLogin
+                store.libraryReady && store.settled && store.engineNotice?.prompt == .restartToUpdate
                     && store.anchors[.noticeAction(.respondToNotice)] != nil
                     && store.anchors[.noticeAction(.dismissNotice)] != nil
             }
@@ -1206,8 +1211,10 @@ final class PickerTests: XCTestCase {
                 // while focus sits elsewhere.
                 store.run(command)
             } else {
+                // Tab in a typed search adds, so the walk starts at the citation.
                 try await panel.waitForFocus("search has focus before Tab") { search.hasFocus }
-                var order: [PickerControl] = [.citation, .notice(.respondToNotice)]
+                try await panel.focus(.citation)
+                var order: [PickerControl] = [.notice(.respondToNotice)]
                 if command == .dismissNotice { order.append(.notice(.dismissNotice)) }
                 for control in order {
                     try send("\t", key: UInt16(kVK_Tab), to: panel)
@@ -1218,7 +1225,7 @@ final class PickerTests: XCTestCase {
                 try send(" ", key: UInt16(kVK_Space), to: panel)
             }
             try await panel.waitForFocus("search returns after notice action \(command), pressed \(pressed)") {
-                store.settled && store.engineNotice?.prompt != .openAtLogin && search.hasFocus
+                store.settled && store.engineNotice?.prompt != .restartToUpdate && search.hasFocus
             }
 
             try send("n", key: UInt16(kVK_ANSI_N), to: panel)

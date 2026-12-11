@@ -2,8 +2,8 @@ import AppKit
 import ApplicationServices
 import CIbisNative
 
-/// macOS lets no app switch on its own Accessibility access. Welcome asks once;
-/// without it, the first paste that needs it shows the system's own prompt.
+/// macOS lets no app switch on its own Accessibility access. Welcome never asks:
+/// the first paste that needs it shows the system's own prompt, at the moment it matters.
 /// Once asked, by either, a paste only copies and says so: Settings, the menu
 /// bar, the picker's Turn On Pasting and an update that lost the grant show one
 /// alert that says why and opens the list. After the list opens, a small guide
@@ -11,7 +11,7 @@ import CIbisNative
 @MainActor
 final class PermissionHelper {
     static let shared = PermissionHelper()
-    /// Kept across launches, so declining in Welcome or at a paste is remembered.
+    /// Kept across launches, so declining at a paste is remembered.
     private static let askedKey = "pasteAccessAsked"
     private let defaults: PreferenceStore
     private let grantCheck: () -> Bool

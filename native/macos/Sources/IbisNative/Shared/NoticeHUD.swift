@@ -41,19 +41,21 @@ final class NoticeHUD {
         let area = screen?.visibleFrame ?? .zero
         // As wide as the picker at most, and always inside the screen's edges.
         let width = max(1, min(CGFloat(LayoutTokens.pickerMacWidth), area.width - 2 * MacLayout.inset))
+        // Room around the pill for the glass's own shadow, so it isn't clipped at the window edge.
+        let margin = MacLayout.inset
         let host = NSHostingController(rootView: notice
-            .padding(MacLayout.tightSpacing)
+            .padding(margin)
             .environment(\.backgroundMaterial, .regular))
         host.safeAreaRegions = []
         host.sizingOptions = []
         let fitting = host.sizeThatFits(in: NSSize(width: width, height: area.height))
-        let size = NSSize(width: min(ceil(fitting.width), width + 2 * MacLayout.tightSpacing), height: ceil(fitting.height))
+        let size = NSSize(width: min(ceil(fitting.width), width + 2 * margin), height: ceil(fitting.height))
         let panel = self.panel ?? Self.makePanel()
         self.panel = panel
         panel.contentViewController = host
         panel.ignoresMouseEvents = !holdsUndo
         let x = min(max(area.midX - size.width / 2, area.minX), area.maxX - size.width)
-        panel.setFrame(NSRect(x: x, y: area.maxY - size.height - 48,
+        panel.setFrame(NSRect(x: x, y: area.maxY - size.height - 48 + margin,
                               width: size.width, height: size.height), display: true)
         panel.alphaValue = 1
         panel.orderFrontRegardless()
@@ -86,7 +88,8 @@ final class NoticeHUD {
         panel.level = .statusBar
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        // The pill draws its own soft shadow; a window shadow outlines the clear margin instead.
+        panel.hasShadow = false
         panel.ignoresMouseEvents = true
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
@@ -192,11 +195,13 @@ private struct CopyReceiptView: View {
 }
 
 private extension View {
-    /// The HUD's one shape: glass in a capsule, as the system's own HUDs draw it.
+    /// The HUD's one shape: glass in a capsule, as the system's own HUDs draw it. The ends
+    /// are as deep as half the height, so the line starts where the curve ends.
     func hudCapsule() -> some View {
-        padding(.horizontal, MacLayout.inset)
-            .padding(.vertical, MacLayout.spacing)
+        padding(.horizontal, MacLayout.inset + MacLayout.tightSpacing)
+            .padding(.vertical, MacLayout.spacing + MacLayout.tightSpacing)
             .fixedSize(horizontal: false, vertical: true)
             .glassEffect(.regular, in: .capsule)
+            .shadow(color: .black.opacity(0.16), radius: 12, y: 4)
     }
 }

@@ -99,6 +99,9 @@ internal static class EngineMethods
     /// <summary>Grant or revoke local system indexing of a saved library.</summary>
     internal static EngineMethod<SpotlightChangeRequest, SpotlightChangeResult> SystemSpotlightChange { get; } =
         new("system/spotlight-change", false, EngineContractJson.Default.SpotlightChangeRequest, EngineContractJson.Default.SpotlightChangeResult);
+    /// <summary>Uninstall or repair what Ibis added to other apps: the plan, then that plan carried out.</summary>
+    internal static EngineMethod<MaintenanceRequest, MaintenanceResult> SystemMaintenance { get; } =
+        new("system/maintenance", false, EngineContractJson.Default.MaintenanceRequest, EngineContractJson.Default.MaintenanceResult);
     /// <summary>Settings rows matching typed words, ranked the same on every system.</summary>
     internal static EngineMethod<SettingsSearchRequest, SettingsSearchResult> SettingsSearch { get; } =
         new("settings/search", true, EngineContractJson.Default.SettingsSearchRequest, EngineContractJson.Default.SettingsSearchResult);
@@ -142,7 +145,7 @@ internal static class EngineMethods
     internal static EngineMethod<HomeJobRequest, HomeJobState> HomeCancel { get; } =
         new("home/cancel", false, EngineContractJson.Default.HomeJobRequest, EngineContractJson.Default.HomeJobState);
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "picker/capture-policy", "picker/open", "picker/editor-wait", "picker/wait-library", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/pdf-place", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "home/model", "home/start", "home/poll", "home/cancel"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "picker/capture-policy", "picker/open", "picker/editor-wait", "picker/wait-library", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/pdf-place", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "home/model", "home/start", "home/poll", "home/cancel"];
 }
 
 // Computed members that shells add in partial records never reach the wire.
@@ -158,6 +161,8 @@ internal static class EngineMethods
 [JsonSerializable(typeof(HomeModel))]
 [JsonSerializable(typeof(HomeReadRequest))]
 [JsonSerializable(typeof(HomeStartRequest))]
+[JsonSerializable(typeof(MaintenanceRequest))]
+[JsonSerializable(typeof(MaintenanceResult))]
 [JsonSerializable(typeof(PasteChoice))]
 [JsonSerializable(typeof(PickerCapturePolicyRequest))]
 [JsonSerializable(typeof(PickerChangeFormatRequest))]
@@ -2175,6 +2180,112 @@ internal sealed class LocatorTermConverter : JsonConverter<LocatorTerm>
     public override void Write(Utf8JsonWriter writer, LocatorTerm value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
+
+[JsonConverter(typeof(MaintenanceActionConverter))]
+public enum MaintenanceAction { Uninstall, Repair }
+
+internal sealed class MaintenanceActionConverter : JsonConverter<MaintenanceAction>
+{
+    internal static MaintenanceAction? Parse(string? wire) => wire switch
+    {
+        "uninstall" => MaintenanceAction.Uninstall,
+        "repair" => MaintenanceAction.Repair,
+        _ => null,
+    };
+
+    internal static string Wire(MaintenanceAction value) => value switch
+    {
+        MaintenanceAction.Uninstall => "uninstall",
+        MaintenanceAction.Repair => "repair",
+        _ => throw new JsonException($"Unknown MaintenanceAction {value}"),
+    };
+
+    public override MaintenanceAction Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown MaintenanceAction");
+
+    public override void Write(Utf8JsonWriter writer, MaintenanceAction value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+[JsonConverter(typeof(MaintenanceKindConverter))]
+public enum MaintenanceKind { Word, Obsidian, AiApp, Cache }
+
+internal sealed class MaintenanceKindConverter : JsonConverter<MaintenanceKind>
+{
+    internal static MaintenanceKind? Parse(string? wire) => wire switch
+    {
+        "word" => MaintenanceKind.Word,
+        "obsidian" => MaintenanceKind.Obsidian,
+        "ai-app" => MaintenanceKind.AiApp,
+        "cache" => MaintenanceKind.Cache,
+        _ => null,
+    };
+
+    internal static string Wire(MaintenanceKind value) => value switch
+    {
+        MaintenanceKind.Word => "word",
+        MaintenanceKind.Obsidian => "obsidian",
+        MaintenanceKind.AiApp => "ai-app",
+        MaintenanceKind.Cache => "cache",
+        _ => throw new JsonException($"Unknown MaintenanceKind {value}"),
+    };
+
+    public override MaintenanceKind Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown MaintenanceKind");
+
+    public override void Write(Utf8JsonWriter writer, MaintenanceKind value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+[JsonConverter(typeof(MaintenanceOutcomeConverter))]
+public enum MaintenanceOutcome { Planned, Done, Failed }
+
+internal sealed class MaintenanceOutcomeConverter : JsonConverter<MaintenanceOutcome>
+{
+    internal static MaintenanceOutcome? Parse(string? wire) => wire switch
+    {
+        "planned" => MaintenanceOutcome.Planned,
+        "done" => MaintenanceOutcome.Done,
+        "failed" => MaintenanceOutcome.Failed,
+        _ => null,
+    };
+
+    internal static string Wire(MaintenanceOutcome value) => value switch
+    {
+        MaintenanceOutcome.Planned => "planned",
+        MaintenanceOutcome.Done => "done",
+        MaintenanceOutcome.Failed => "failed",
+        _ => throw new JsonException($"Unknown MaintenanceOutcome {value}"),
+    };
+
+    public override MaintenanceOutcome Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown MaintenanceOutcome");
+
+    public override void Write(Utf8JsonWriter writer, MaintenanceOutcome value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+public sealed partial record MaintenanceRequest(
+    [property: JsonPropertyName("action"), JsonRequired] MaintenanceAction Action,
+    [property: JsonPropertyName("apply")] string? Apply = null);
+
+public sealed partial record MaintenanceResult(
+    [property: JsonPropertyName("action"), JsonRequired] MaintenanceAction Action,
+    [property: JsonPropertyName("applied"), JsonRequired] bool Applied,
+    [property: JsonPropertyName("dismiss"), JsonRequired] string Dismiss,
+    [property: JsonPropertyName("message"), JsonRequired] string Message,
+    [property: JsonPropertyName("plan"), JsonRequired] string Plan,
+    [property: JsonPropertyName("steps"), JsonRequired] MaintenanceStep[] Steps,
+    [property: JsonPropertyName("title"), JsonRequired] string Title,
+    [property: JsonPropertyName("confirm")] string? Confirm = null);
+
+public sealed partial record MaintenanceStep(
+    [property: JsonPropertyName("action"), JsonRequired] string Action,
+    [property: JsonPropertyName("kind"), JsonRequired] MaintenanceKind Kind,
+    [property: JsonPropertyName("outcome"), JsonRequired] MaintenanceOutcome Outcome,
+    [property: JsonPropertyName("target"), JsonRequired] string Target,
+    [property: JsonPropertyName("detail")] string? Detail = null,
+    [property: JsonPropertyName("line")] string? Line = null);
 
 [JsonConverter(typeof(NoticeFeedbackConverter))]
 public enum NoticeFeedback { Shown, Answered, Dismissed }
@@ -4813,7 +4924,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("zotero_selection")] SettingsZoteroSelection? ZoteroSelection = null);
 
 [JsonConverter(typeof(SettingsRowIdConverter))]
-public enum SettingsRowId { Shortcut, GeneralShortcut, ShortcutSettings, AboutUpdates, AboutDiagnostics, ReloadLibrary, LibraryDetails, ImportPreflight, KeptBib, ZoteroProfile, DefaultFormat, DefaultKeyFormat, AppFormats, CitationLocale, DoubleClickSends, CommandsInSearch, ShowItemType, PickerSize, RememberSearch, SearchIcon, PickerPlacement, ShortcutPortal, AiPermission, OnlinePermission, EditorPermission, ResetPickerKeys, ImportSettings, ExportSettings, BackupFolder, CopyDiagnostics, AboutVersion, AboutLicence, OpenSourceLicences, AboutLinks, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, UpdateChannel, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, SearchLibrary, Accent, InterfaceLanguage, BibliographyFormat, PinnedStyles, CustomStyles, Projects, RecentCitations, LearnSearch, ClearHistory, ClearSearchHistory, ScreenAccess, PauseAi, InstallCli, ConnectionWord, ConnectionLibreOffice, ConnectionEditors, ConnectionAi, ConnectionOnline, ConnectionDoi, ConnectionRetractions, ConnectionLinks, OnlineServices, UnpaywallEmail, PreviewPanel, SmallSurprises, MonochromeMenuBar, ShowTips, ShowCopyReceipt, ShowCopiedText, SettingsFile, ResetSettings, OpenPicker, WordPane, TryPractice, EditorEndpoint, ShowShortcutCard, KeyPage, KeyPeek, KeyFormat, KeyWhyFormat, KeyKeepOrder, KeyUndo, KeyRedo, KeyStartOver, KeyReopenLast, KeyDeliverBibliography, KeyReferenceList, KeyCitationDetails, KeyClearSearch, KeySearchFromScreen, KeyRespondToNotice, KeyDismissNotice, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyAddReference, KeyQuickLookPdf, KeySortRelevance, KeySortYear, KeySortDateAdded, KeyCitedSinceOpening, KeyLargerText, KeySmallerText, KeyResetTextSize, KeyLargerPicker, KeyKeepOpen, KeyResetPosition, KeySettings, KeyActions, KeyKeyboardHelp, KeyCopy, KeyPractice, KeyOpenIbisWindow, KeyShareReferences, KeyVerifyCitations, KeyLookupOnline, KeyRetractionCheck, KeyFindFreeCopy, KeyDeadLinkCheck, KeyArchiveLink, KeySaveArchiveLink, KeyCopyOnlineResult, KeyWordBibliography, KeyWordRefresh, KeyWordRestyle }
+public enum SettingsRowId { Shortcut, GeneralShortcut, ShortcutSettings, AboutUpdates, AboutDiagnostics, ReloadLibrary, LibraryDetails, ImportPreflight, KeptBib, ZoteroProfile, DefaultFormat, DefaultKeyFormat, AppFormats, CitationLocale, DoubleClickSends, CommandsInSearch, ShowItemType, PickerSize, RememberSearch, SearchIcon, PickerPlacement, ShortcutPortal, AiPermission, OnlinePermission, EditorPermission, ResetPickerKeys, ImportSettings, ExportSettings, BackupFolder, CopyDiagnostics, AboutVersion, AboutLicence, OpenSourceLicences, AboutLinks, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, UpdateChannel, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, SearchLibrary, Accent, InterfaceLanguage, BibliographyFormat, PinnedStyles, CustomStyles, Projects, RecentCitations, LearnSearch, ClearHistory, ClearSearchHistory, ScreenAccess, PauseAi, InstallCli, ConnectionWord, ConnectionLibreOffice, ConnectionEditors, ConnectionAi, ConnectionOnline, ConnectionDoi, ConnectionRetractions, ConnectionLinks, OnlineServices, UnpaywallEmail, PreviewPanel, SmallSurprises, MonochromeMenuBar, ShowTips, ShowCopyReceipt, ShowCopiedText, SettingsFile, ResetSettings, RepairIbis, RemoveIbis, OpenPicker, WordPane, TryPractice, EditorEndpoint, ShowShortcutCard, KeyPage, KeyPeek, KeyFormat, KeyWhyFormat, KeyKeepOrder, KeyUndo, KeyRedo, KeyStartOver, KeyReopenLast, KeyDeliverBibliography, KeyReferenceList, KeyCitationDetails, KeyClearSearch, KeySearchFromScreen, KeyRespondToNotice, KeyDismissNotice, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyAddReference, KeyQuickLookPdf, KeySortRelevance, KeySortYear, KeySortDateAdded, KeyCitedSinceOpening, KeyLargerText, KeySmallerText, KeyResetTextSize, KeyLargerPicker, KeyKeepOpen, KeyResetPosition, KeySettings, KeyActions, KeyKeyboardHelp, KeyCopy, KeyPractice, KeyOpenIbisWindow, KeyShareReferences, KeyVerifyCitations, KeyLookupOnline, KeyRetractionCheck, KeyFindFreeCopy, KeyDeadLinkCheck, KeyArchiveLink, KeySaveArchiveLink, KeyCopyOnlineResult, KeyWordBibliography, KeyWordRefresh, KeyWordRestyle }
 
 internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
 {
@@ -4905,6 +5016,8 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         "show-copied-text" => SettingsRowId.ShowCopiedText,
         "settings-file" => SettingsRowId.SettingsFile,
         "reset-settings" => SettingsRowId.ResetSettings,
+        "repair-ibis" => SettingsRowId.RepairIbis,
+        "remove-ibis" => SettingsRowId.RemoveIbis,
         "open-picker" => SettingsRowId.OpenPicker,
         "word-pane" => SettingsRowId.WordPane,
         "try-practice" => SettingsRowId.TryPractice,
@@ -5051,6 +5164,8 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         SettingsRowId.ShowCopiedText => "show-copied-text",
         SettingsRowId.SettingsFile => "settings-file",
         SettingsRowId.ResetSettings => "reset-settings",
+        SettingsRowId.RepairIbis => "repair-ibis",
+        SettingsRowId.RemoveIbis => "remove-ibis",
         SettingsRowId.OpenPicker => "open-picker",
         SettingsRowId.WordPane => "word-pane",
         SettingsRowId.TryPractice => "try-practice",

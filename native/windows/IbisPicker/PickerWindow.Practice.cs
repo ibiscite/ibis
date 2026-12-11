@@ -108,6 +108,8 @@ public sealed partial class PickerWindow
 
         practiceResult = result;
         ApplyReply(result.State, source, input, intent);
+        if (result.Completed is { } citation && welcomeWindow?.PracticeLanded(citation) == true)
+            StepBackToWelcome(practice);
         if (IsCurrent(source, input))
             ShowPracticeLine(result);
     }
@@ -132,6 +134,25 @@ public sealed partial class PickerWindow
         else
             SetStatus(result.State.Screen.Empty is { } empty ? empty.Detail ?? empty.Title
                 : SettingsDeclaration.Text("sampleReferences"));
+    }
+
+    /// <summary>Welcome's Try it page: the picker opens in practice over sample papers.</summary>
+    private void WelcomePractice()
+    {
+        ShowPopup(forceForeground: true);
+        if (!Practicing)
+            StartPractice();
+    }
+
+    /// <summary>The practice citation landed in Welcome: the picker steps back once it shows there.</summary>
+    private async void StepBackToWelcome(PickerEngine practice)
+    {
+        await Task.Delay(450);
+        if (practiceEngine != practice || closing.IsCancellationRequested)
+            return;
+        HidePopup();
+        EndPractice();
+        welcomeWindow?.Activate();
     }
 
     /// <summary>Leave the practice; the next showing opens the picker as usual.</summary>

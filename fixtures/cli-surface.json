@@ -14324,6 +14324,38 @@
             "trailingVarArg": false,
             "valueNames": []
           },
+          "plan": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Go ahead only if the plan is still the one --dry-run showed with this fingerprint",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "plan",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--plan FINGERPRINT",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "FINGERPRINT"
+            ]
+          },
           "source": {
             "action": "Append",
             "allowHyphenValues": false,
@@ -17382,6 +17414,38 @@
             "terminator": null,
             "trailingVarArg": false,
             "valueNames": []
+          },
+          "plan": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Go ahead only if the plan is still the one --dry-run showed with this fingerprint",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "plan",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--plan FINGERPRINT",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "FINGERPRINT"
+            ]
           },
           "source": {
             "action": "Append",
