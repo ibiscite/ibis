@@ -407,7 +407,7 @@ internal static partial class SettingsDeclaration {
                         new SettingsRow(
                             new SettingsBinding.Preference(SettingsPreference.ShowItemType),
                             SettingsCapability.Always,
-                            new SettingsControl.Toggle(false),
+                            new SettingsControl.Toggle(true),
                             null,
                             "settings-item-type-line",
                             "settings-item-type-line",
