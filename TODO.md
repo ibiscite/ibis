@@ -13,20 +13,39 @@ first three sections on every system. Build new parts the
 
 | Area | Done | Left before a release |
 | --- | --- | --- |
-| Engine (shared core) | 90% | Relay hardening; one write result for every destination |
+| Engine (shared core) | 91% | Relay hardening; one write result for every destination |
 | CLI and MCP | 80% | MCP setup checked in real AI apps |
 | Zotero and Better BibTeX | 78% | Edge cases on a real-shaped test profile (closed, no BBT, groups, large, changed keys) |
-| Mac app | 87% | Login switch and Obsidian Welcome rechecked; Swift tests run on the Mac |
-| Windows app | 58% | Settings and the Ibis window match the Mac; Tidy and Check Library tried on a device; updates |
-| Linux app (GNOME) | 65% | Settings and Ibis window match the Mac; paste on Wayland checked; package on 24.04 and 26.04; updates |
-| Word add-in | 72% | Document tab, highlight card and setup checked in real Word on Windows and Mac |
-| Collaboration (missing citation, pasted refs, shared .bib, Word handoff) | 30% | Missing citation lands (#2924); the other three not started |
-| Settings | 80% | Windows and Linux rows match the Mac; Repair and Remove Ibis checked on each device |
-| Install, update, uninstall | 60% | Updates on Windows and Linux; Remove Ibis tried on each device |
-| End-to-end user test | 0% | [Release test](docs/release-test.md) run from scratch on all three systems |
-| **Overall** | **70%** | |
+| Mac app | 88% | Login switch and Obsidian Welcome rechecked; Swift tests run on the Mac |
+| Windows app | 63% | Settings and the Ibis window match the Mac; Tidy and Check Library tried on a device; updates |
+| Linux app (GNOME) | 70% | Settings and Ibis window match the Mac; paste on Wayland checked; package on 24.04 and 26.04; updates |
+| Word add-in | 70% | Mac: the Ibis buttons gone on a fresh Word start (see Pending); Windows passes in real Word |
+| Collaboration (missing citation, pasted refs, shared .bib, Word handoff) | 40% | Missing citation lands (#2924); the other three not started |
+| Settings | 84% | Windows and Linux rows match the Mac; Repair and Remove Ibis checked on each device |
+| Install, update, uninstall | 68% | Updates on Windows and Linux; Remove Ibis tried on each device |
+| End-to-end user test | 20% | Mac sections 1 to 3 passed; Windows and Ubuntu from scratch; Remove Ibis at the end with the maintainer |
+| **Overall** | **73%** | |
 
-_Updated 2026-12-11._
+_Updated 2026-12-11, 21:30 UTC, at the wrap-up._
+
+## Pending at the wrap-up (2026-12-11)
+
+Unfinished or unchecked when work stopped. First things first.
+
+- [ ] **Word for Mac loses the Ibis buttons (urgent, the maintainer's real Word).** Word keeps add-in commands by id and version, so a changed manifest under 0.4.2.0 lost the Home button and the References tab. Since #2938 the version's last part follows the content, `word status --json` lists every place Word, PowerPoint and Excel keep a copy, and the app replaces an older or unreadable copy itself, logging each step (`log show --predicate 'subsystem == "org.ibiscite.ibis" AND category == "word"'`). If macOS refuses, Settings > Word says "Word needs the add-in refreshed" with Show Files. Check: launch the app, start Word fresh, both buttons show without Developer Add-ins; else read the log.
+- [ ] Recheck on the Mac after #2938: Tab adds and clears the search; Escape clears the search, then the basket, then hides; the pane's "try that again" after Ibis restarts; Repair (Remove last, with the maintainer, then Set Up in Settings > Word to trust the certificate again).
+- [ ] Repair said done (exit 0) while Word stayed broken: under macOS privacy the CLI can't read Word's copy, so it sees nothing to repair. Repair should take the app's finding (above) into account.
+- [ ] The login notice: one Return in 13 missed while "Open Ibis at login?" showed. #2946 shows offers only before typing; recheck that the miss is gone.
+- [ ] Bibliography heading from the picker and `ibis word bibliography` (COM on Windows, AppleScript on Mac), as the pane does since #2944: written on the branch after #2938 as a draft PR; needs real Word on both before it merges.
+- [ ] Word pane in real Word after #2938: the first click after typing in the document, and "Loading." after Insert Bibliography.
+- [ ] Windows: "Open Ibis" shortcut button shows disabled (`openingPending` against `canEdit` in SettingsRows.cs); Mica through the title bar with the WinUI TitleBar control (Settings, Welcome, Ibis window); text left selected when typing straight after the picker opens; the Ibis window shows the missing-references additions; after a row-menu action the next summon keeps the old query unselected, so typing appends to it.
+- [ ] Windows checks not run: Japanese IME in the picker (Up, Down, Return, Escape stay with the input method); table of authorities in real Word; Cite Selection without Better BibTeX; the maintainer's LibreOffice plugin in Writer; latency of picker open, search and paste; fix the foreground check in `native/windows/qualification/shots.py`.
+- [ ] GNOME: the row menu has no keyboard focus and no shortcut hints.
+- [ ] Five tests fail on main on the Predator (Windows): 2 Obsidian plugin, 1 PDF page image, 2 closed-Zotero annotation.
+- [ ] Settings: one control style per card, visual pickers, grouped switches; hands-on check on Mac and Windows.
+- [ ] Files: real-machine checks of Copy PDF Path, Save PDF As, Rename Attached Files and Get Free PDFs; file-action rules in docs/patterns.md.
+- [ ] Welcome (five pages): real Mac and Windows captures.
+- [ ] Tooling from the Sol review: CI builds all three apps when `ibis-core` contracts change (GNOME imports them directly); the Mac `ContractFixtureTests` method list is written by hand, so a new shell method fails there late: generate it.
 
 ## 0. Tooling (make every change faster and safer)
 
