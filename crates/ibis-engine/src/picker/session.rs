@@ -1922,9 +1922,8 @@ impl PickerSession {
             }
             screen.empty_search_hint = (search_empty && self.added.is_empty() && self.choices.commands_in_search)
                 .then(|| crate::catalogue::say(language, "picker-type-for-actions", &[]));
-            screen.chosen_label = (!self.added.is_empty()).then(|| {
-                catalogue::count_in(language, "picker-chosen-count", self.chosen_rows().count()).unwrap_or_default()
-            });
+            screen.chosen_label = (!self.added.is_empty())
+                .then(|| catalogue::count_in(language, "picker-chosen-count", self.added.len()).unwrap_or_default());
             screen.repeat_reference = (!self.added.is_empty() && self.can_repeat(format.as_deref()))
                 .then(|| crate::catalogue::say(language, "picker-native-repeat-reference", &[]));
             screen.filters = picker_filter_tokens(&self.query)

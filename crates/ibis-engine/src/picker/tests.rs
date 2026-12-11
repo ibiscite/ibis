@@ -678,6 +678,7 @@ fn repeated_reference_occurrences_keep_their_pages_through_delivery() {
     assert_ne!(original, later);
     assert_eq!(repeated.citation[2].row.id, *item);
     assert_eq!(repeated.citation[2].details, PickerDetails::default());
+    assert_eq!(repeated.screen.chosen_label.as_deref(), Some("3 chosen"));
     assert_eq!(repeated.screen.sections[0].rows.len(), 2, "one search row per work");
 
     let page = |occurrence, value| {
