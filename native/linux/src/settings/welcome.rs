@@ -25,25 +25,25 @@ impl Welcome {
             .transient_for(parent)
             .destroy_with_parent(true)
             .hide_on_close(true)
-            .default_width(520)
-            .default_height(400)
+            .default_width(560)
+            .default_height(540)
             .build();
         window.set_application(parent.application().as_ref());
 
         let content = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(12)
-            .margin_top(24)
+            .spacing(18)
+            .margin_top(12)
             .margin_bottom(24)
-            .margin_start(24)
-            .margin_end(24)
+            .margin_start(12)
+            .margin_end(12)
             .build();
         content.append(&crate::icons::welcome_mark());
         let job = gtk::Label::builder()
             .label(text(onboarding.job))
             .wrap(true)
             .justify(gtk::Justification::Center)
-            .css_classes(["title-4"])
+            .css_classes(["title-2"])
             .build();
         content.append(&job);
 
@@ -56,10 +56,11 @@ impl Welcome {
         content.append(&group);
         content.append(&library.found);
 
+        // GNOME's onboarding pattern: one pill button, centred under the setup it finishes.
         let open = gtk::Button::builder()
             .label(text(onboarding.open))
-            .css_classes(["suggested-action"])
-            .halign(gtk::Align::End)
+            .css_classes(["pill", "suggested-action"])
+            .halign(gtk::Align::Center)
             .sensitive(false)
             .build();
         open.connect_clicked(glib::clone!(
@@ -70,10 +71,11 @@ impl Welcome {
                 open_picker();
             }
         ));
-        content.append(&open);
 
-        let optional = gtk::Expander::new(Some(text(onboarding.optional_title)));
-        let more = adw::PreferencesGroup::new();
+        // The rarer choices wait in a closed expander row, as Settings keeps More options.
+        let optional = adw::ExpanderRow::builder()
+            .title(text(onboarding.optional_title))
+            .build();
         let mut paste = None;
         let mut paste_access = None;
         let select_preference: Rc<dyn Fn(Preference, PreferenceValue)> = Rc::new(select_preference);
@@ -83,7 +85,7 @@ impl Welcome {
             if matches!(row.binding, Binding::Preference { key: Preference::Paste }) {
                 paste = PreferenceRow::new(row, &declaration.words, select_preference.clone());
                 if let Some(paste) = &paste {
-                    more.add(&paste.row);
+                    optional.add_row(&paste.row);
                 }
             }
             if let Binding::Native {
@@ -91,13 +93,25 @@ impl Welcome {
             } = row.binding
             {
                 let access = PasteAccess::new(row, &declaration.words, &window, allow_paste.clone());
-                more.add(&access.row);
+                optional.add_row(&access.row);
                 paste_access = Some(access);
             }
         }
-        optional.set_child(Some(&more));
-        content.append(&optional);
-        let scroller = gtk::ScrolledWindow::builder().child(&content).build();
+        let more = adw::PreferencesGroup::new();
+        more.add(&optional);
+        more.set_visible(paste.is_some() || paste_access.is_some());
+        content.append(&more);
+        content.append(&open);
+        let clamp = adw::Clamp::builder()
+            .maximum_size(440)
+            .valign(gtk::Align::Center)
+            .child(&content)
+            .build();
+        let scroller = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .propagate_natural_height(true)
+            .child(&clamp)
+            .build();
         let toolbar = adw::ToolbarView::new();
         toolbar.add_top_bar(&adw::HeaderBar::new());
         toolbar.set_content(Some(&scroller));

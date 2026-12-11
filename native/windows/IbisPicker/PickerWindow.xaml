@@ -7,7 +7,7 @@
     <Canvas x:Name="Scaler">
     <!-- The layout spec's bands, top to bottom: the 56 search header, the body, the 36 or 52 preview strip and
          the 48 action row. A hidden band leaves no gap. Windows 10 draws no frame, so the picker draws its own edge. -->
-    <Grid x:Name="Layout" PreviewKeyDown="PickerKeyDown" BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}"
+    <Grid x:Name="Layout" PreviewKeyDown="PickerKeyDown" PreviewKeyUp="PickerKeyUp" BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}"
           AllowDrop="True" Background="Transparent">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -177,6 +177,17 @@
                                    FontSize="13" MaxLines="1" TextTrimming="CharacterEllipsis"
                                    Typography.NumeralAlignment="Tabular"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <!-- Alt+number, laid over the year while Alt is held, so nothing in the row moves. -->
+                        <Border Grid.Column="3" Grid.ColumnSpan="2" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                Padding="6,1" CornerRadius="4" BorderThickness="1"
+                                Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+                                BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                                Visibility="{x:Bind NumberVisibility, Mode=OneWay}"
+                                AutomationProperties.AccessibilityView="Raw">
+                            <TextBlock Text="{x:Bind NumberKey, Mode=OneWay}" FontSize="12"
+                                       Typography.NumeralAlignment="Tabular"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </Border>
                     </Grid>
                 </DataTemplate>
             </ListView.ItemTemplate>

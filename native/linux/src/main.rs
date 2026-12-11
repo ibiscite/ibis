@@ -1000,6 +1000,8 @@ struct Picker {
     restarted: Cell<bool>,
     /// The frame's step: 232 when fresh and empty, 432 once results or a draft show.
     tall: Cell<bool>,
+    /// Alt held alone for a moment: the visible rows show the Alt+number that delivers them.
+    numbers: RefCell<Option<glib::SourceId>>,
     picker_size: Cell<PickerSize>,
     double_click_sends: Cell<bool>,
     /// The next opening is the first on a new engine connection.
@@ -1353,6 +1355,7 @@ impl Picker {
             share: RefCell::default(),
             restarted: Cell::new(false),
             tall: Cell::new(false),
+            numbers: RefCell::default(),
             picker_size: Cell::new(PickerSize::default()),
             double_click_sends: Cell::new(true),
             new_connection: Cell::new(false),
@@ -1667,6 +1670,9 @@ impl Picker {
                     return glib::Propagation::Stop;
                 }
                 let modifiers = modifiers & gtk::accelerator_get_default_mod_mask();
+                // Holding Alt alone, as the Mac holds Command, shows which Alt+number delivers each row.
+                // Any other key, such as the number itself, ends the wait.
+                picker.hold_numbers(modifiers.is_empty() && matches!(key, gdk::Key::Alt_L | gdk::Key::Alt_R));
                 if !picker.practice.get()
                     && modifiers == gdk::ModifierType::SHIFT_MASK
                     && matches!(key, gdk::Key::Return | gdk::Key::KP_Enter)
@@ -1735,9 +1741,14 @@ impl Picker {
             }
         ));
         pressed.connect_key_released(glib::clone!(
+            #[weak(rename_to = picker)]
+            self,
             #[strong]
             held_submit,
-            move |_, _, code, _| {
+            move |_, key, code, _| {
+                if matches!(key, gdk::Key::Alt_L | gdk::Key::Alt_R) {
+                    picker.hold_numbers(false);
+                }
                 if held_submit.get() == Some(code) {
                     held_submit.set(None);
                 }
@@ -1745,7 +1756,14 @@ impl Picker {
         ));
         self.search.add_controller(pressed);
         let focus = gtk::EventControllerFocus::new();
-        focus.connect_leave(move |_| held_submit.set(None));
+        focus.connect_leave(glib::clone!(
+            #[weak(rename_to = picker)]
+            self,
+            move |_| {
+                held_submit.set(None);
+                picker.hold_numbers(false);
+            }
+        ));
         self.search.add_controller(focus);
     }
 
@@ -1984,6 +2002,10 @@ impl Picker {
         self.close_details();
         self.close_peek();
         self.receipt.line.set_reveal_child(false);
+        if let Some(timer) = self.numbers.take() {
+            timer.remove();
+        }
+        show_row_numbers(&self.results, &[]);
         self.presentation.set(self.presentation.get().wrapping_add(1));
         self.pending
             .borrow_mut()
@@ -2056,25 +2078,50 @@ impl Picker {
         if self.practice.get() || self.palette.borrow().is_some() || !self.search.is_sensitive() {
             return false;
         }
-        let Some(view) = self.results.ancestor(gtk::ScrolledWindow::static_type()) else {
-            return false;
-        };
-        let height = view.height() as f32;
-        let chosen = std::iter::successors(self.results.first_child(), |row| row.next_sibling())
-            .filter_map(|row| row.downcast::<gtk::ListBoxRow>().ok())
-            .filter(|row| row.is_visible())
-            .filter(|row| {
-                row.compute_bounds(&view)
-                    .is_some_and(|bounds| bounds.y() >= -1.0 && bounds.y() + bounds.height() <= height + 1.0)
-            })
-            .filter_map(|row| self.row_id(&row))
-            .nth(number - 1);
-        let Some(item) = chosen else {
+        let Some(item) = self.visible_rows().into_iter().nth(number - 1).and_then(|row| self.row_id(&row)) else {
             return false;
         };
         self.enqueue(Input::Highlight(item.clone()));
         self.submit(Some(item), false);
         true
+    }
+
+    /// The result rows wholly in view, top to bottom: the rows Alt+1 to 9 reach.
+    fn visible_rows(&self) -> Vec<gtk::ListBoxRow> {
+        let Some(view) = self.results.ancestor(gtk::ScrolledWindow::static_type()) else {
+            return Vec::new();
+        };
+        let height = view.height() as f32;
+        std::iter::successors(self.results.first_child(), |row| row.next_sibling())
+            .filter_map(|row| row.downcast::<gtk::ListBoxRow>().ok())
+            .filter(|row| row.is_visible() && self.row_id(row).is_some())
+            .filter(|row| {
+                row.compute_bounds(&view)
+                    .is_some_and(|bounds| bounds.y() >= -1.0 && bounds.y() + bounds.height() <= height + 1.0)
+            })
+            .collect()
+    }
+
+    /// Alt held alone for half a second shows each visible row's Alt+number over its year;
+    /// letting go hides them. A quick Alt+number never flashes them.
+    fn hold_numbers(self: &Rc<Self>, held: bool) {
+        if let Some(timer) = self.numbers.take() {
+            timer.remove();
+        }
+        if !held {
+            show_row_numbers(&self.results, &[]);
+            return;
+        }
+        let picker = Rc::downgrade(self);
+        self.numbers.replace(Some(glib::timeout_add_local_once(Duration::from_millis(500), move || {
+            let Some(picker) = picker.upgrade() else { return };
+            picker.numbers.take();
+            if picker.practice.get() || picker.palette.borrow().is_some() {
+                return;
+            }
+            let rows = picker.visible_rows();
+            show_row_numbers(&picker.results, &rows[..rows.len().min(9)]);
+        })));
     }
 
     fn row_id(&self, row: &gtk::ListBoxRow) -> Option<ItemRef> {
@@ -4506,7 +4553,21 @@ fn make_row(row: &Row, palette: bool, added: bool, note: Option<&str>) -> gtk::L
         .build();
     content.append(&text);
     content.append(&trailing);
-    let view = gtk::ListBoxRow::builder().focusable(false).child(&content).build();
+    // Alt+number's keycap, laid over the year while Alt is held, so nothing in the row moves.
+    let number = gtk::Label::builder()
+        .halign(gtk::Align::End)
+        .valign(gtk::Align::Center)
+        .margin_end(12)
+        .visible(false)
+        .css_classes(["ibis-keycap", "numeric"])
+        .build();
+    number.set_accessible_role(gtk::AccessibleRole::Presentation);
+    let overlay = gtk::Overlay::builder()
+        .accessible_role(gtk::AccessibleRole::Presentation)
+        .child(&content)
+        .build();
+    overlay.add_overlay(&number);
+    let view = gtk::ListBoxRow::builder().focusable(false).child(&overlay).build();
     let name = [
         row.title.as_str(),
         &shown_byline,
@@ -4534,6 +4595,29 @@ fn make_row(row: &Row, palette: bool, added: bool, note: Option<&str>) -> gtk::L
         view.set_tooltip_text(Some(&tooltip));
     }
     view
+}
+
+/// Shows Alt+1 to 9 on `numbered`, in order, and hides every other row's keycap.
+fn show_row_numbers(results: &gtk::ListBox, numbered: &[gtk::ListBoxRow]) {
+    let keycap = |row: &gtk::ListBoxRow| {
+        row.child()
+            .and_downcast::<gtk::Overlay>()
+            .and_then(|overlay| overlay.last_child())
+            .and_downcast::<gtk::Label>()
+    };
+    for row in std::iter::successors(results.first_child(), |row| row.next_sibling())
+        .filter_map(|row| row.downcast::<gtk::ListBoxRow>().ok())
+    {
+        let Some(label) = keycap(&row) else { continue };
+        match numbered.iter().position(|shown| *shown == row) {
+            Some(index) => {
+                let digit = gdk::Key::from_name((index + 1).to_string()).unwrap_or(gdk::Key::_1);
+                label.set_text(&gtk::accelerator_get_label(digit, gdk::ModifierType::ALT_MASK));
+                label.set_visible(true);
+            }
+            None => label.set_visible(false),
+        }
+    }
 }
 
 /// The citation for the clipboard: plain text, and the rich text the engine

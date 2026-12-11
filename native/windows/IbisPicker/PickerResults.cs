@@ -57,6 +57,18 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
         Changed(nameof(ActiveVisibility), nameof(ToggleOpacity));
     }
 
+    /// <summary>The Alt+number keycap laid over the year while Alt is held, or none.</summary>
+    public string NumberKey { get; private set; } = "";
+    public Visibility NumberVisibility => NumberKey.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    internal void ShowNumber(string? key)
+    {
+        if (NumberKey == (key ?? ""))
+            return;
+        NumberKey = key ?? "";
+        Changed(nameof(NumberKey), nameof(NumberVisibility));
+    }
+
     internal void MarkHovered(bool value)
     {
         if (hovered == value)
@@ -301,14 +313,9 @@ public sealed partial class PickerWindow
     /// </summary>
     private bool QuickPick(int number)
     {
-        if (!Search.IsEnabled || palette is not null || Practicing || Results.Visibility != Visibility.Visible ||
-            Results.ItemsPanelRoot is not { } panel)
+        if (!Search.IsEnabled || palette is not null || Practicing)
             return false;
-        var visible = panel.Children.OfType<ListViewItem>()
-            .Select(item => (Item: item, Top: item.TransformToVisual(Results).TransformPoint(default).Y))
-            .Where(row => row.Top >= -1 && row.Top + row.Item.ActualHeight <= Results.ActualHeight + 1 &&
-                row.Item.Content is PickerResult { Toggles: true })
-            .OrderBy(row => row.Top).Select(row => (PickerResult)row.Item.Content).ToList();
+        var visible = VisibleRows();
         if (number > visible.Count)
             return false;
         var chosen = visible[number - 1].Row.Id;
@@ -319,6 +326,29 @@ public sealed partial class PickerWindow
         Enqueue(engine => Copy(engine, source, input, copyOnly: false, chosen, shownState?.Screen.DeliveryPlan, clicked: chosen));
         return true;
     }
+    /// <summary>The reference rows wholly in view, top to bottom: the rows Alt+1 to 9 reach.</summary>
+    private List<PickerResult> VisibleRows()
+    {
+        if (Results.Visibility != Visibility.Visible || Results.ItemsPanelRoot is not { } panel)
+            return [];
+        return panel.Children.OfType<ListViewItem>()
+            .Select(item => (Item: item, Top: item.TransformToVisual(Results).TransformPoint(default).Y))
+            .Where(row => row.Top >= -1 && row.Top + row.Item.ActualHeight <= Results.ActualHeight + 1 &&
+                row.Item.Content is PickerResult { Toggles: true })
+            .OrderBy(row => row.Top).Select(row => (PickerResult)row.Item.Content).ToList();
+    }
+
+    /// <summary>Alt+1 to 9 over the first nine visible rows' years, or none.</summary>
+    private void ShowRowNumbers(bool show)
+    {
+        var numbered = show && Search.IsEnabled && palette is null && !Practicing ? VisibleRows().Take(9).ToList() : new List<PickerResult>();
+        foreach (var result in Results.Items.OfType<PickerResult>())
+        {
+            int index = numbered.IndexOf(result);
+            result.ShowNumber(index < 0 ? null : $"Alt+{index + 1}");
+        }
+    }
+
     /// <summary>A row's Add or Remove target, at the trailing edge, for the mouse; search keeps the keyboard.</summary>
     private void RowToggleClicked(object sender, RoutedEventArgs args)
     {
