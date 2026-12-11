@@ -2746,6 +2746,8 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "settings-welcome-recommended",
         "settings-welcome-get-started",
         "settings-welcome-zotero-found",
+        "settings-found-title",
+        "settings-use-found",
         "settings-welcome-file-line",
         "settings-welcome-create-line",
         "settings-welcome-sample-line",
