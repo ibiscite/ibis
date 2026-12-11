@@ -51,6 +51,7 @@ pub mod server;
 mod settings_backup;
 mod sources;
 mod toggle;
+mod uninstall;
 mod word;
 mod writings;
 
@@ -1072,6 +1073,7 @@ pub fn command() -> Command {
         .subcommand(sources::command())
         .subcommand(word::command([&file, &group, &source, &profile]))
         .subcommand(obsidian::command())
+        .subcommands(uninstall::commands())
         .subcommand(
             Command::new("completions").about("Print shell completions").arg(
                 Arg::new("shell")
@@ -1810,6 +1812,12 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
     }
     if name == "settings" {
         return Ok(Execution::Result(local(settings_backup::run(args, &backend)?), None));
+    }
+    if name == "uninstall" || name == "repair" {
+        return Ok(Execution::Result(
+            local(uninstall::run(name, args, input, errors, mode.stdin_terminal())?),
+            None,
+        ));
     }
     if name == "agents" {
         return Ok(Execution::Result(

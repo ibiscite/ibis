@@ -1,0 +1,272 @@
+//! `ibis uninstall` and `ibis repair`: what Ibis added to other apps, taken out
+//! or put right in one go, after showing the plan. Settings runs the same
+//! commands, so the app and the terminal do the same thing.
+//!
+//! Uninstall never touches libraries, documents or Ibis's own settings: a
+//! reinstall finds them, and Reset All in Settings clears the settings.
+use crate::{Failure, obsidian, word};
+use clap::{Arg, ArgAction, ArgMatches, Command};
+use ibis_core::contract::ExitCode;
+use ibis_engine::{
+    DispatchResult,
+    agent_apps::{self, AgentAppState, Home, Outcome},
+};
+use serde::Serialize;
+use serde_json::json;
+use std::{
+    io::{BufRead, Write},
+    path::PathBuf,
+};
+
+pub(super) fn commands() -> [Command; 2] {
+    let dry_run = Arg::new("dry-run")
+        .long("dry-run")
+        .action(ArgAction::SetTrue)
+        .help("Show the plan and change nothing");
+    let yes = Arg::new("yes")
+        .long("yes")
+        .short('y')
+        .action(ArgAction::SetTrue)
+        .help("Do it without asking; needed when no one can answer, such as in a script");
+    [
+        Command::new("uninstall")
+            .about(
+                "Take out what Ibis added to Word, Obsidian and AI apps, and clear its caches, before removing the app",
+            )
+            .after_help(
+                "Libraries, documents and Ibis's settings are kept. Then remove the app the system's way: \
+                 Mac, drag Ibis to the Bin; Windows, Settings > Apps; Ubuntu, App Center or apt remove.",
+            )
+            .arg(dry_run.clone())
+            .arg(yes.clone()),
+        Command::new("repair")
+            .about("Put right what Ibis set up: the Word pane, the Obsidian plugin, AI app entries, and its caches")
+            .arg(dry_run)
+            .arg(yes),
+    ]
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+enum Kind {
+    Word,
+    Obsidian,
+    AiApp,
+    Cache,
+}
+
+#[derive(Serialize)]
+struct Step {
+    kind: Kind,
+    /// What it acts on: an app's name, a vault's folder, or the cache folder.
+    target: String,
+    /// What happens, in a few words.
+    action: &'static str,
+    outcome: &'static str,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    detail: String,
+    #[serde(skip)]
+    vault: Option<PathBuf>,
+    #[serde(skip)]
+    app: Option<&'static str>,
+}
+
+impl Step {
+    fn new(kind: Kind, target: String, action: &'static str) -> Self {
+        Self {
+            kind,
+            target,
+            action,
+            outcome: "planned",
+            detail: String::new(),
+            vault: None,
+            app: None,
+        }
+    }
+}
+
+fn plan(home: Option<&Home>, repair: bool) -> Vec<Step> {
+    let mut steps = Vec::new();
+    if let Some(status) = word::setup_state() {
+        let set_up = status.certificate || status.trusted || status.add_in;
+        if set_up && !repair {
+            steps.push(Step::new(
+                Kind::Word,
+                "Word".into(),
+                "take out the Ibis pane and its certificate",
+            ));
+        } else if set_up && repair && !status.ready() {
+            steps.push(Step::new(Kind::Word, "Word".into(), "set up the Ibis pane again"));
+        }
+    }
+    for (vault, current) in obsidian::set_up_vaults() {
+        if !repair || !current {
+            let action = if repair {
+                "bring the Ibis plugin up to date"
+            } else {
+                "take out the Ibis plugin"
+            };
+            let mut step = Step::new(Kind::Obsidian, vault.display().to_string(), action);
+            step.vault = Some(vault);
+            steps.push(step);
+        }
+    }
+    if let Some(home) = home {
+        for app in agent_apps::plan(home, &[]) {
+            let wanted = if repair {
+                app.state == AgentAppState::Stale
+            } else {
+                app.would_change(false)
+            };
+            if wanted {
+                let action = if repair {
+                    "update Ibis's entry"
+                } else {
+                    "take out Ibis's entry"
+                };
+                let mut step = Step::new(Kind::AiApp, app.name.into(), action);
+                step.app = Some(app.id);
+                steps.push(step);
+            }
+        }
+    }
+    if let Some(cache) = ibis_sources::identity::cache_dir().filter(|cache| cache.is_dir()) {
+        let action = if repair {
+            "clear it; Ibis reads libraries again"
+        } else {
+            "delete it"
+        };
+        steps.push(Step::new(Kind::Cache, cache.display().to_string(), action));
+    }
+    steps
+}
+
+fn apply(step: &mut Step, home: Option<&Home>, repair: bool) {
+    let done = match step.kind {
+        Kind::Word if repair => word::set_up_again(),
+        Kind::Word => word::take_out(),
+        Kind::Obsidian => match &step.vault {
+            Some(vault) if repair => obsidian::bring_up_to_date(vault),
+            Some(vault) => obsidian::take_out(vault),
+            None => Ok(()),
+        },
+        Kind::AiApp => {
+            let app = home.and_then(|home| {
+                let id = step.app?;
+                agent_apps::plan(home, &[id]).into_iter().next().map(|app| (home, app))
+            });
+            if let Some((home, app)) = app {
+                let change = if repair {
+                    app.connect(home, true, false, false)
+                } else {
+                    app.disconnect(home, true, false)
+                };
+                if matches!(change.outcome, Outcome::Failed | Outcome::Blocked | Outcome::Kept) {
+                    step.outcome = "failed";
+                    step.detail = change.detail;
+                    return;
+                }
+            }
+            Ok(())
+        }
+        Kind::Cache => std::fs::remove_dir_all(&step.target)
+            .or_else(|error| {
+                if error.kind() == std::io::ErrorKind::NotFound {
+                    Ok(())
+                } else {
+                    Err(error)
+                }
+            })
+            .map_err(|_| {
+                Failure::new(
+                    ibis_core::contract::ErrorCode::SourceUnavailable,
+                    "Ibis could not delete its cache. Quit Ibis and try again.",
+                )
+            }),
+    };
+    match done {
+        Ok(()) => step.outcome = "done",
+        Err(failure) => {
+            step.outcome = "failed";
+            step.detail = failure.sentence();
+        }
+    }
+}
+
+pub(super) fn run<R: BufRead, E: Write>(
+    name: &str,
+    args: &ArgMatches,
+    input: &mut R,
+    errors: &mut E,
+    interactive: bool,
+) -> Result<DispatchResult, Failure> {
+    let repair = name == "repair";
+    let (dry_run, yes) = (args.get_flag("dry-run"), args.get_flag("yes"));
+    let home = Home::here();
+    let mut steps = plan(home.as_ref(), repair);
+    let go = !dry_run && !steps.is_empty() && (yes || (interactive && ask(input, errors, &steps, repair)));
+    if !dry_run && !steps.is_empty() && !go && !interactive {
+        return Err(Failure::new(
+            ibis_core::contract::ErrorCode::Usage,
+            "nothing was changed. Add --yes to go ahead without being asked, or --dry-run to see the plan.",
+        ));
+    }
+    if go {
+        for step in &mut steps {
+            apply(step, home.as_ref(), repair);
+        }
+    }
+    Ok(report(name, &steps, dry_run || !go))
+}
+
+fn ask<R: BufRead, E: Write>(input: &mut R, errors: &mut E, steps: &[Step], repair: bool) -> bool {
+    for step in steps {
+        let _ = writeln!(errors, "{}: {}", step.target, step.action);
+    }
+    let _ = write!(
+        errors,
+        "{} [y/N] ",
+        if repair { "Repair these?" } else { "Remove these?" }
+    );
+    let _ = errors.flush();
+    let mut answer = String::new();
+    input.read_line(&mut answer).is_ok() && matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes")
+}
+
+fn report(name: &str, steps: &[Step], unchanged: bool) -> DispatchResult {
+    let mut text = String::new();
+    if steps.is_empty() {
+        text.push_str(if name == "repair" {
+            "Nothing needs repair.\n"
+        } else {
+            "Ibis added nothing to other apps here.\n"
+        });
+    }
+    for step in steps {
+        let detail = if step.detail.is_empty() {
+            String::new()
+        } else {
+            format!(": {}", step.detail)
+        };
+        text.push_str(&format!(
+            "{}: {} ({}){detail}\n",
+            step.target, step.action, step.outcome
+        ));
+    }
+    if unchanged && !steps.is_empty() {
+        text.push_str("\nNothing was changed.\n");
+    }
+    if name == "uninstall" {
+        text.push_str(
+            "\nLibraries, documents and Ibis's settings are kept. Remove the app the system's way: \
+             Mac, drag Ibis to the Bin; Windows, Settings > Apps; Ubuntu, App Center or apt remove.\n",
+        );
+    }
+    let failed = steps.iter().any(|step| step.outcome == "failed");
+    DispatchResult {
+        data: json!({ "action": name, "dry_run": unchanged, "steps": steps }),
+        text: Some(text.trim_end().to_owned()),
+        source_findings: false,
+        exit_code: if failed { ExitCode::Findings } else { ExitCode::Ok },
+    }
+}

@@ -228,6 +228,34 @@ fn listed(profile: Option<&Path>) -> Vec<(PathBuf, bool)> {
     found.into_iter().map(|(_, path, open)| (path, open)).collect()
 }
 
+/// The vaults set up from Ibis that still hold its plugin, and whether each copy is this Ibis's.
+pub(crate) fn set_up_vaults() -> Vec<(PathBuf, bool)> {
+    chosen()
+        .into_iter()
+        .filter(|path| path.join(".obsidian").is_dir())
+        .map(|path| {
+            let vault = describe(&path, false);
+            (path, vault)
+        })
+        .filter(|(_, vault)| vault.installed)
+        .map(|(path, vault)| (path, vault.current))
+        .collect()
+}
+
+/// Takes the plugin out of a vault and turns it off there, as `ibis obsidian remove` does.
+pub(crate) fn take_out(vault: &Path) -> Result<(), Failure> {
+    remove_files(vault)?;
+    set_enabled(vault, false)?;
+    let mut chosen = chosen();
+    chosen.retain(|path| path != vault);
+    save_chosen(&chosen)
+}
+
+/// Puts this Ibis's plugin files back in a vault, as `ibis obsidian update` does.
+pub(crate) fn bring_up_to_date(vault: &Path) -> Result<(), Failure> {
+    write_files(vault)
+}
+
 /// Where Ibis records the vaults set up from it.
 fn chosen_file() -> Option<PathBuf> {
     ibis_engine::identity::config_dir().map(|root| root.join(ibis_engine::settings::PROFILE).join(CHOSEN))

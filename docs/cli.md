@@ -756,6 +756,20 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 
 **`ibis obsidian update`**: Bring the Ibis plugin up to date in the vaults set up from Ibis
 
+**`ibis uninstall`**: Take out what Ibis added to Word, Obsidian and AI apps, and clear its caches, before removing the app
+
+| Option | Does |
+| --- | --- |
+| `--dry-run` | Show the plan and change nothing |
+| `--yes` | Do it without asking; needed when no one can answer, such as in a script |
+
+**`ibis repair`**: Put right what Ibis set up: the Word pane, the Obsidian plugin, AI app entries, and its caches
+
+| Option | Does |
+| --- | --- |
+| `--dry-run` | Show the plan and change nothing |
+| `--yes` | Do it without asking; needed when no one can answer, such as in a script |
+
 **`ibis completions`**: Print shell completions
 
 | Option | Does |
