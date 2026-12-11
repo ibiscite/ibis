@@ -7,18 +7,24 @@ land; add new ones to the layer they belong to. Ideas wait at the bottom.
 
 Rough progress toward "every existing feature works on all three systems",
 updated when a milestone lands. A Nightly ships everywhere once each row
-reaches about 90%.
+reaches about 90% and the [release test](docs/release-test.md) passes its
+first three sections on every system. Build new parts the
+[standard way](docs/platform-patterns.md) for each system.
 
-| Area | Done | Next milestone |
+| Area | Done | Left before a release |
 | --- | --- | --- |
-| Engine (shared core) | 88% | Push picker changes instead of polling; relay hardening |
+| Engine (shared core) | 90% | Relay hardening; one write result for every destination |
 | CLI and MCP | 80% | MCP setup checked in real AI apps |
-| Zotero and Better BibTeX | 75% | Edge cases on a real-shaped test profile |
-| Mac app | 85% | Hands-on check beside an older engine; trim leftovers |
-| Windows app | 55% | Settings match the Mac; Ibis window complete |
-| Linux app (GNOME) | 62% | Wayland only; Settings and Ibis window match the Mac |
-| Word add-in | 65% | Checked in real Word on Windows and Mac |
-| **Overall** | **69%** | |
+| Zotero and Better BibTeX | 78% | Edge cases on a real-shaped test profile (closed, no BBT, groups, large, changed keys) |
+| Mac app | 87% | Login switch and Obsidian Welcome rechecked; Swift tests run on the Mac |
+| Windows app | 58% | Settings and the Ibis window match the Mac; Tidy and Check Library tried on a device; updates |
+| Linux app (GNOME) | 65% | Settings and Ibis window match the Mac; paste on Wayland checked; package on 24.04 and 26.04; updates |
+| Word add-in | 72% | Document tab, highlight card and setup checked in real Word on Windows and Mac |
+| Collaboration (missing citation, pasted refs, shared .bib, Word handoff) | 30% | Missing citation lands (#2924); the other three not started |
+| Settings | 75% | Windows and Linux rows match the Mac; Remove, Reset and Repair in one place |
+| Install, update, uninstall | 45% | Updates on Windows and Linux; `ibis uninstall` and Remove Ibis in Settings |
+| End-to-end user test | 0% | [Release test](docs/release-test.md) run from scratch on all three systems |
+| **Overall** | **70%** | |
 
 _Updated 2026-12-11._
 
@@ -47,7 +53,7 @@ _Updated 2026-12-11._
 
 - [ ] Zotero and Better BibTeX: test with real-shaped libraries (a test profile, never the maintainer's own data) and edge cases: Zotero closed, BBT missing, group libraries, large libraries, changed keys.
 - [x] Word add-in: the Cite tab and Swap are a picker shell. The engine's picker session draws the rows, preview, keys and locators; a grant's `word` citation goes into the document through `client.mjs` fields.
-- [ ] Word add-in in real Word on Windows and Mac: note where they differ. Then the pane's remaining gaps: the picker's lookup review (save to a library), notices, the row menu (copy, open PDF), and the pane's daemons sharing the desktop picker's draft file. Real Word check also covers the Zotero highlight card (a passage highlighted in the last 10 minutes shows at the top of the pane).
+- [ ] Word add-in in real Word on Windows and Mac: note where they differ. Then the pane's remaining gaps: the row menu (copy, open PDF) and the pane's daemons sharing the desktop picker's draft file. The lookup review and notices landed in #2926. Real Word check also covers the Zotero highlight card (a passage highlighted in the last 10 minutes shows at the top of the pane).
 - [ ] Word parity, remaining: caret editing, bibliography editor, delayed updates, Keep or Restore for manual edits, refresh against current libraries, notes, LibreOffice round trips.
 - [ ] Obsidian, editors and RStudio insertion on Windows and Linux as on macOS.
 - [ ] MCP setup in real AI clients.
@@ -59,6 +65,7 @@ The Mac app is the general reference, not the final word. Windows and Linux are 
 - [ ] Windows: picker, Settings and the Ibis window (Tidy File and Check Library's Review Changes, Apply and Undo are new and untried on a device) matching the Mac; Word pane preferences; tray status; per-user install and updates.
 - [ ] Linux: picker, Settings and the Ibis window matching the Mac; tray and background behaviour; paste on Wayland and X11; package and desktop launch on Ubuntu 24.04 and 26.04.
 - [ ] Mac: picker empty states, citation details, native Settings rows and library navigation; Developer ID signing before 1.0.
+- [ ] Install, update and remove on every system: updates on Windows and Linux (see [standard patterns](docs/platform-patterns.md)), one Remove Ibis with Reset and Repair in Settings, and `ibis uninstall`; removing takes out what Ibis added to Word and Obsidian first.
 - [ ] Screenshots of the same states on all three systems, side by side, reviewed by a second model before design changes land.
 
 ## 5. Experience

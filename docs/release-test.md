@@ -1,0 +1,145 @@
+# Release test: from scratch, as a new user
+
+Run this on each system before a release: macOS 26, Windows 11 and Ubuntu
+26.04 (GNOME 50, Wayland). Use a clean user account or a fresh test profile,
+the invented test library, and test copies of Zotero, Better BibTeX, Word,
+LibreOffice and Obsidian. Never use the maintainer's own library or documents.
+
+Write down for each step: pass, fail, or not run, with a screenshot of anything
+that looks wrong. Note the build (version and commit) at the top.
+
+A step passes only when the result is visible in the target app (the text
+landed, the field updated, the file changed), not when Ibis says it did.
+
+## 1. Install and first run
+
+1. Download the Nightly from the release page. Install it the way the page
+   says (Mac: drag to Applications; Windows: run the installer or unzip;
+   Ubuntu: open the .deb).
+2. Open Ibis. Mac only: follow [first-run.md](first-run.md) for the one-time
+   "Not Opened" prompt. Time from download to Welcome: under 2 minutes.
+3. Welcome shows. Check every step:
+   - Where you write (LaTeX, Word, others) and the order it implies.
+   - Libraries: the test Zotero library and a .bib file are found on their own.
+     With no library, the sample library is offered.
+   - Shortcut: shown, and Change works. On GNOME the system shortcut prompt
+     appears once and the picker then shows the assigned keys.
+   - Open at Login: on by default; turning it off sticks.
+   - Paste access: the system prompt appears once (Mac Accessibility, GNOME
+     remote desktop portal); Ibis says what it is for.
+   - Office and Obsidian steps: offered only when the app or a vault exists;
+     with none found, the page says so instead of going blank.
+4. Close Welcome early on a second fresh run: Ibis still works and Open at
+   Login is still on.
+
+## 2. Cite in each place you write
+
+For each target, open a new document, press the shortcut, search, press
+Return, and check the citation landed at the cursor and the clipboard holds
+what it held before.
+
+| Target | Mac | Windows | Ubuntu |
+| --- | --- | --- | --- |
+| Plain text editor (TextEdit, Notepad, Text Editor) | | | |
+| LaTeX editor (TeXShop or VS Code with a .tex file) | | | |
+| Word (live field, see section 3) | | | n/a |
+| LibreOffice Writer | | | |
+| Obsidian (test vault, Ibis plugin on) | | | |
+| Browser text box (Google Docs or an issue form) | | | |
+| Terminal (copies instead of pasting) | | | |
+
+Then, on each system:
+
+- Two references in one citation (Tab adds, Return inserts).
+- A page locator (`p. 12`) and a prefix.
+- Change the format inline; the next citation keeps the new format.
+- Cmd/Ctrl+E reopens the last citation for editing.
+- Escape with text clears the search; Escape again hides the picker.
+- Peek (preview beside the picker) shows the reference; open its PDF at the page.
+- Paste an identifier (DOI, arXiv id, ISBN): Ibis looks it up, shows the
+  record with Save or Cancel, and after Save the reference is in the library.
+- Read text from screen: pick an area with a reference in it; the likeliest
+  title is searched.
+- The suggestion row: select two items in Zotero, open the picker; "Cite
+  Selection" shows at the top and Return cites both. Typing hides it.
+
+## 3. Word (Mac and Windows)
+
+1. Settings > Word > Set Up Word. Confirm the system security prompt. The row
+   says Ready.
+2. Open Word. Click Ibis on the Home tab (or the References tab). If it is not
+   there, open it once from Add-ins > Developer Add-ins.
+3. Cite tab: search, Return inserts a live field. Tab between two searches
+   makes one citation of both. A Zotero highlight from the last 10 minutes
+   shows as a card; with an empty search, Return cites it.
+4. Document tab: the count matches the citations. Insert Bibliography, then
+   the button reads Go to Bibliography and goes there.
+5. Document Preferences: change the style; every citation and the bibliography
+   restyle. With Track Changes on, Ibis asks first.
+6. Edit a citation's text by hand, Refresh: Ibis keeps or offers to restore it.
+7. Save the .docx, open it on a computer with Zotero's Word plugin: Zotero
+   reads and refreshes the citations.
+8. Unlink Citations asks first and leaves plain text.
+9. End the pane server's process while Ibis runs: Settings > Word starts it
+   again or shows Stopped, and Restart fixes it without a security prompt.
+10. PowerPoint and Excel: the pane inserts plain-text citations.
+
+## 4. Zotero and Better BibTeX
+
+With the test Zotero profile:
+
+- Zotero open, Better BibTeX on: citation keys are Better BibTeX's.
+- Better BibTeX off: Ibis still cites, and explains what it is missing.
+- Zotero closed: Ibis works from the last read library.
+- A group library and a library of 5,000 or more items: search stays instant.
+- Change a key in Better BibTeX: the next search shows the new key.
+- Add an item in Zotero: it shows in Ibis within a few seconds.
+- Over Zotero, Return opens the PDF or shows the item; search finds
+  collections, highlights and notes.
+
+## 5. Ibis window and library tools
+
+- Home lists the open document's citations; Cited, Inbox and Share sections fill.
+- Check Library on a .bib with problems: Review Changes shows before and
+  after; Apply changes the file; Undo restores it exactly (compare the file).
+- Tidy File: same review, Apply and Undo.
+- A missing citation in a document: Ibis suggests matches and can add one
+  under the cited key.
+- Export: BibTeX, biblatex, RIS and CSL-JSON open in their usual tools.
+
+## 6. Settings
+
+- Search finds every row by its words.
+- Change a setting, quit and reopen: it stuck. The settings file is readable
+  TOML with comments, and an edit made in the file shows in Settings.
+- Reset a row, reset a page, Reset All, and Undo within the time shown.
+- Keyboard only: every row reachable with Tab, every control usable.
+- Screen reader: VoiceOver, Narrator or NVDA, Orca read each row's name and state.
+- Language: switch to Japanese and Arabic; text fits and Arabic runs right to left.
+
+## 7. Command line and AI apps
+
+- `ibis --version`, `ibis search`, `ibis cite` work from a fresh terminal.
+- `ibis word status` names the certificate, trust, add-in and server apart.
+- MCP: add Ibis to Claude Desktop (or another MCP client) the way Settings
+  shows; the AI app can search and cite, never sees file paths, and anything
+  it adds is tagged "Added by AI" with Undo.
+
+## 8. Update
+
+- Settings > Updates shows the channel and checks now.
+- Install the previous Nightly, then update to this one: settings, library
+  choices and the Word setup survive.
+
+## 9. Remove
+
+- Settings > Word > Remove takes the add-in and certificate out; Word no
+  longer lists Ibis.
+- Uninstall Ibis the system's way (Mac: drag to Bin; Windows: Settings >
+  Apps; Ubuntu: App Center or `apt remove`). Nothing is left running, no
+  login item stays, and the other apps (Zotero, Word, Obsidian) are as they were.
+
+## Result
+
+Count passes per section and system. A release needs every step in sections
+1 to 3 passing on every system, and no data loss anywhere.
