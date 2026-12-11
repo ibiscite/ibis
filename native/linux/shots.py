@@ -3,6 +3,7 @@
 Run under xvfb-run and dbus-run-session with Openbox, xdotool and ImageMagick's import:
     python3 native/linux/shots.py target/debug/ibis-gtk OUT_DIR
 Each state opens in a fresh, invented profile and is saved as OUT_DIR/{light,dark}/ID.png.
+The format popover also needs xcompmgr for its transparent edges and shadow.
 """
 import argparse
 import http.client
@@ -15,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import ExitStack
 from pathlib import Path
 from queue import Empty, Queue
 from threading import Thread
@@ -87,7 +89,9 @@ def picture(window, out, appearance, state, *, include_popover=False):
     print(f"{appearance}/{state}.png")
 
 
-def open_format_popover(frame, query):
+def open_format_popover(frame, query, citation):
+    # Keep the virtual pointer off the picker so hover tooltips stay closed.
+    check.output("xdotool", "mousemove", "0", "0")
     check.open_format_control(check.wait(lambda: check.named(frame, "Format, APA"), "no Format control"))
     label = check.say("palette-search-formats")
 
@@ -115,6 +119,12 @@ def open_format_popover(frame, query):
             return text.getText(0, text.characterCount) == query
 
     check.wait(searched, f"the open format popover did not show the query {query!r}")
+    settle()
+    check.key("Down")
+    choice = check.say("output-name-chicago-author-date")
+    check.wait(lambda: check.format_focused(frame, choice), f"Down did not focus {choice}")
+    check.wait(lambda: (preview := check.named(frame, citation, pyatspi.ROLE_LABEL))
+               and preview.getState().contains(pyatspi.STATE_SHOWING), f"{choice} did not show its citation preview")
 
 
 def check_home_document(window, frame, document, out, appearance):
@@ -324,7 +334,9 @@ def capture(binary, scenario, appearance, out):
                         replace_query(query)
                         settle()
                     if "formatQuery" in scenario:
-                        open_format_popover(frame, scenario["formatQuery"])
+                        citation = check.output(binary.with_name("ibis"), "cite", "okafor2019", "--file", str(library[0]),
+                                                "--style", "chicago-author-date", env=environment)
+                        open_format_popover(frame, scenario["formatQuery"], citation)
                         picture(window, out, appearance, scenario["id"], include_popover=True)
                         return
                     if "actionQuery" in scenario:
@@ -369,17 +381,20 @@ if __name__ == "__main__":
             parser.error("unknown GTK review states: " + ", ".join(sorted(unknown)))
         scenarios = [scenario for scenario in scenarios if scenario["id"] in args.only]
     failed = []
-    with subprocess.Popen(["openbox"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as wm:
-        try:
-            check.wait(lambda: "window id #" in check.output("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"),
-                       "Openbox did not start")
-            for scenario in scenarios:
-                for appearance in ("light", "dark"):
-                    try:
-                        capture(args.binary.resolve(), scenario, appearance, args.out.resolve())
-                    except (AssertionError, subprocess.SubprocessError) as error:
-                        failed.append(f"{appearance}/{scenario['id']}: {error}")
-        finally:
-            wm.terminate()
+    with ExitStack() as processes:
+        wm = processes.enter_context(subprocess.Popen(["openbox"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        processes.callback(wm.terminate)
+        check.wait(lambda: "window id #" in check.output("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"),
+                   "Openbox did not start")
+        if any("formatQuery" in scenario for scenario in scenarios):
+            compositor = processes.enter_context(subprocess.Popen(["xcompmgr"]))
+            processes.callback(compositor.terminate)
+            check.wait(lambda: check.output("xdotool", "search", "--name", "^xcompmgr$"), "xcompmgr did not start")
+        for scenario in scenarios:
+            for appearance in ("light", "dark"):
+                try:
+                    capture(args.binary.resolve(), scenario, appearance, args.out.resolve())
+                except (AssertionError, subprocess.SubprocessError) as error:
+                    failed.append(f"{appearance}/{scenario['id']}: {error}")
     if failed:
         sys.exit("Not captured:\n" + "\n".join(failed))
