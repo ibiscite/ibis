@@ -1260,13 +1260,31 @@ settings-updates-available = Ibis { $value } متاح
 settings-updates-downloading = يجري تنزيل Ibis { $value }…
 settings-updates-failed = تعذّر الفحص. سيحاول Ibis مجددًا لاحقًا.
 # $value is the new version, such as 0.5.
-settings-updates-ready = Ibis { $value } جاهز
+settings-updates-ready =
+    { $platform ->
+       *[other] Ibis { $value } جاهز
+    }
 settings-updates-check-now = افحص الآن
-settings-updates-restart = أعد التشغيل للتحديث
-settings-updates-install = ثبّت وأعد التشغيل
-settings-updates-automatic = أبقِ Ibis محدّثًا
-settings-updates-automatic-line = يثبّت إصدارًا جديدًا حين لا تستخدم Ibis.
-settings-updates-automatic-description = يثبّت إصدارًا جديدًا حين لا تستخدم Ibis. حين يكون هذا معطّلًا، ينتظر الإصدار الجديد حتى تختار «أعد التشغيل للتحديث».
+settings-updates-restart =
+    { $platform ->
+       *[other] أعد التشغيل للتحديث
+    }
+settings-updates-install =
+    { $platform ->
+       *[other] ثبّت وأعد التشغيل
+    }
+settings-updates-automatic =
+    { $platform ->
+       *[other] أبقِ Ibis محدّثًا
+    }
+settings-updates-automatic-line =
+    { $platform ->
+       *[other] يثبّت إصدارًا جديدًا حين لا تستخدم Ibis.
+    }
+settings-updates-automatic-description =
+    { $platform ->
+       *[other] يثبّت إصدارًا جديدًا حين لا تستخدم Ibis. حين يكون هذا معطّلًا، ينتظر الإصدار الجديد حتى تختار «أعد التشغيل للتحديث».
+    }
 settings-paste-access-line =
     { $platform ->
         [macos] يتيح لـ Ibis ضغط ⌘V في التطبيق الذي أتيت منه.

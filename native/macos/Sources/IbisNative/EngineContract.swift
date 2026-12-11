@@ -219,6 +219,13 @@ enum SettingsFileMethod: ReconnectableRPC {
     typealias Reply = SettingsFile
 }
 
+/// Windows and Linux updates: check, download and put a newer build in place.
+enum AppUpdatesMethod: PickerRPC {
+    static let name = "app/updates"
+    typealias Parameters = UpdatesRequest
+    typealias Reply = UpdatesResult
+}
+
 /// Format, locale and local Zotero profile choices for Settings.
 enum SettingsCatalogueMethod: ReconnectableRPC {
     static let name = "settings/catalogue"
@@ -5178,6 +5185,11 @@ enum TextSize: String, Codable, Hashable, Sendable {
     case larger = "larger"
 }
 
+enum UpdateChannel: String, Codable, Hashable, Sendable {
+    case stable = "stable"
+    case nightly = "nightly"
+}
+
 struct UpdateFacts: Codable, Hashable, Sendable {
     let lastFailure: UpdateFailure?
     let lastGrantCheck: UpdateGrantCheck?
@@ -5216,6 +5228,74 @@ struct UpdateGrantCheck: Codable, Hashable, Sendable {
         case fromBuild = "from_build"
         case toBuild = "to_build"
     }
+}
+
+enum UpdatesRequest: Encodable, Hashable, Sendable {
+    case read
+    case check(now: Bool)
+    case install
+    case setChecks(on: Bool)
+    case setChannel(channel: UpdateChannel)
+
+    private enum CodingKeys: String, CodingKey {
+        case kind = "kind"
+        case now = "now"
+        case on = "on"
+        case channel = "channel"
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .read:
+            try container.encode("read", forKey: .kind)
+        case let .check(now):
+            try container.encode("check", forKey: .kind)
+            try container.encode(now, forKey: .now)
+        case .install:
+            try container.encode("install", forKey: .kind)
+        case let .setChecks(on):
+            try container.encode("set-checks", forKey: .kind)
+            try container.encode(on, forKey: .on)
+        case let .setChannel(channel):
+            try container.encode("set-channel", forKey: .kind)
+            try container.encode(channel, forKey: .channel)
+        }
+    }
+}
+
+struct UpdatesResult: Codable, Hashable, Sendable {
+    let available: Bool
+    let channel: UpdateChannel
+    let checkedAt: UInt64?
+    let checks: Bool
+    let file: String?
+    let notes: String?
+    let restart: Bool
+    let state: UpdatesState
+    let text: String
+    let version: String?
+
+    enum CodingKeys: String, CodingKey {
+        case available = "available"
+        case channel = "channel"
+        case checkedAt = "checked_at"
+        case checks = "checks"
+        case file = "file"
+        case notes = "notes"
+        case restart = "restart"
+        case state = "state"
+        case text = "text"
+        case version = "version"
+    }
+}
+
+enum UpdatesState: String, Codable, Hashable, Sendable {
+    case never = "never"
+    case checked = "checked"
+    case available = "available"
+    case failed = "failed"
+    case ready = "ready"
 }
 
 struct WarningCount: Codable, Hashable, Sendable {

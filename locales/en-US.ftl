@@ -706,13 +706,44 @@ settings-updates-available = Ibis { $value } is available
 settings-updates-downloading = Downloading Ibis { $value }…
 settings-updates-failed = Couldn’t check. Ibis tries again later.
 # $value is the new version, such as 0.5.
-settings-updates-ready = Ibis { $value } is ready
+settings-updates-ready =
+    { $platform ->
+        [linux] Ibis { $value } is downloaded. Finish installing it in the installer.
+       *[other] Ibis { $value } is ready
+    }
 settings-updates-check-now = Check Now
-settings-updates-restart = Restart to Update
-settings-updates-install = Install and Relaunch
-settings-updates-automatic = Keep Ibis up to date
-settings-updates-automatic-line = Installs a new version while you are not using Ibis.
-settings-updates-automatic-description = Installs a new version while you are not using Ibis. When this is off, a new version waits until you choose Restart to Update.
+settings-updates-restart =
+    { $platform ->
+        [linux] Open Installer
+       *[other] Restart to Update
+    }
+settings-updates-install =
+    { $platform ->
+        [linux] Install Update
+       *[other] Install and Relaunch
+    }
+settings-updates-automatic =
+    { $platform ->
+        [macos] Keep Ibis up to date
+       *[other] Check for new versions
+    }
+settings-updates-automatic-line =
+    { $platform ->
+        [macos] Installs a new version while you are not using Ibis.
+       *[other] Ibis tells you when a new version is out.
+    }
+settings-updates-automatic-description =
+    { $platform ->
+        [macos] Installs a new version while you are not using Ibis. When this is off, a new version waits until you choose Restart to Update.
+       *[other] Ibis asks GitHub a few times a day and tells you when a new version is out. Nothing downloads or installs until you choose Install Update.
+    }
+settings-updates-damaged = The download didn’t match what the release lists, so Ibis removed it. Try again later.
+settings-updates-folder-locked = Ibis can’t write to its own folder. Get the new version from its release page.
+settings-updates-io = Couldn’t save the update. Check there is free space, then try again.
+settings-updates-whats-new = What’s New
+# A desktop notification. $value is the new version, such as 0.5.
+updates-available-title = Ibis { $value } is available
+updates-available-body = Open Settings to install it.
 settings-updates-channel = Updates from
 settings-updates-channel-line = Stable gets tested releases; Nightly gets the newest changes.
 settings-updates-channel-description = Stable gets tested releases; Nightly gets the newest changes. Switching to Stable keeps your version until a newer Stable release comes out.

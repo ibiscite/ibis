@@ -99,3 +99,16 @@ users to quit Ibis and replace it with the app from the disk image for their
 Mac. Keep the existing bundle identifier and signing requirement through
 that recovery. See [Nightly downloads](https://github.com/ibiscite/ibis/releases?q=nightly-&expanded=true)
 and [Sparkle’s signing options](https://sparkle-project.org/documentation/customization/#security-settings).
+
+## Windows and Linux updates
+
+Each release run writes `CHANNEL/windows-x64.json` and `CHANNEL/linux-x64.json`
+on the `updates` branch for the packages it built: version, build number, the
+release asset's address, size and SHA-256, and the release page. The apps read
+them from `raw.githubusercontent.com`, offer a newer build number only, and
+keep a download only when its size and SHA-256 match. A feed may only name an
+`ibiscite/ibis` release asset of its own package. Windows swaps the new files
+into the app's folder, renaming files in use aside until the next start; Linux
+opens the `.deb` in the system's installer. Neither package is signed yet, so
+the feed's hash over HTTPS from GitHub is the same trust as a manual download.
+An older Nightly that a feed still names is kept until a newer one replaces it.

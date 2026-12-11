@@ -196,6 +196,10 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                     decode::<SettingsDetailRequest, ibis_engine::settings::detail::SettingsDetailResult>(turn)
                 }
                 ShellMethod::SettingsFile => decode::<SettingsFileRequest, SettingsFile>(turn),
+                ShellMethod::Updates => decode::<
+                    ibis_core::contract::settings::UpdatesRequest,
+                    ibis_core::contract::settings::UpdatesResult,
+                >(turn),
                 ShellMethod::SettingsCatalogue => decode::<SettingsCatalogueRequest, SettingsCatalogueResult>(turn),
                 ShellMethod::SettingsLicences => decode::<SettingsLicencesRequest, SettingsLicencesResult>(turn),
                 ShellMethod::SettingsImport | ShellMethod::SettingsExport => {

@@ -1,6 +1,7 @@
 mod detail;
 mod login;
 mod search;
+pub mod updates;
 mod welcome;
 
 pub use welcome::Welcome;
@@ -14,7 +15,7 @@ use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsDetailTarget, SettingsEditorEndpoint, SettingsFile, SettingsResult,
 };
 use ibis_engine::catalogue;
-use ibis_engine::settings::declaration::{Action, Binding, Control, Declaration, Hit, Row};
+use ibis_engine::settings::declaration::{Action, Binding, Control, Declaration, Hit, Native, Row};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -33,6 +34,7 @@ pub struct Settings {
     editor: Option<Rc<EditorRow>>,
     unpaywall_email: Option<Rc<UnpaywallEmailRow>>,
     settings_act: Rc<dyn Fn(SettingsAct)>,
+    updates: Rc<updates::Updates>,
 }
 
 /// Settings actions whose controls do not bind a portable preference.
@@ -109,6 +111,7 @@ impl Settings {
         let mut file = None;
         let mut editor = None;
         let mut unpaywall_email = None;
+        let updates = updates::Updates::new();
         let settings_act: Rc<dyn Fn(SettingsAct)> = Rc::new(settings_act);
         let text = |id| declaration.words[id].as_str();
         let pages = adw::ViewStack::new();
@@ -212,6 +215,16 @@ impl Settings {
                             ) =>
                         {
                             login::row(row, &declaration.words, &window)
+                        }
+                        _ if let Binding::Native { key } = &row.binding
+                            && let Some(shown) = match key {
+                                Native::Updates => Some(updates.status_row(row, &declaration.words)),
+                                Native::AutomaticUpdates => Some(updates.checks_row(row, &declaration.words)),
+                                Native::UpdateChannel => Some(updates.channel_row(row, &declaration.words)),
+                                _ => None,
+                            } =>
+                        {
+                            shown
                         }
                         Control::Toggle { .. } | Control::Choice { .. } => {
                             let Some(preference) =
@@ -402,6 +415,7 @@ impl Settings {
             editor,
             unpaywall_email,
             settings_act,
+            updates,
         }
     }
 
@@ -427,6 +441,7 @@ impl Settings {
         if let Some(email) = &self.unpaywall_email {
             email.row.set_sensitive(false);
         }
+        self.updates.read();
         self.window.present();
     }
 

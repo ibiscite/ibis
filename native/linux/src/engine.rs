@@ -202,6 +202,13 @@ impl Stream {
         self.call::<shell_methods::SettingsDetail>(request)
     }
 
+    pub fn updates(
+        &mut self,
+        request: &ibis_core::contract::settings::UpdatesRequest,
+    ) -> io::Result<ibis_core::contract::settings::UpdatesResult> {
+        self.call::<shell_methods::Updates>(request)
+    }
+
     pub fn change_settings(&mut self, request: &SettingsChangeRequest) -> io::Result<SettingsResult> {
         self.call::<shell_methods::SettingsChange>(request)
     }
@@ -615,6 +622,9 @@ mod tests {
                 "settings/read" | "settings/change" => decode::<SettingsResult>(reply.clone(), *id).map(drop),
                 "settings/ai" | "settings/ai-change" => decode::<SettingsAiResult>(reply.clone(), *id).map(drop),
                 "settings/file" => decode::<SettingsFile>(reply.clone(), *id).map(drop),
+                "app/updates" => {
+                    decode::<ibis_core::contract::settings::UpdatesResult>(reply.clone(), *id).map(drop)
+                }
                 "settings/catalogue" => decode::<SettingsCatalogueResult>(reply.clone(), *id).map(drop),
                 "settings/detail" => decode::<SettingsDetailResult>(reply.clone(), *id).map(drop),
                 "settings/licences" => decode::<SettingsLicencesResult>(reply.clone(), *id).map(drop),
