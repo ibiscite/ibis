@@ -364,6 +364,24 @@ export function mountPane(page, office, word, host, platform) {
   const views = get("views");
   let activeTab;
   let busy = false;
+  // A click that brings the pane forward can start a refresh. Redrawing under
+  // the pointer would swap the pressed button for a new one and lose the
+  // click, so a redraw waits until the press ends.
+  let pressing = null;
+  page.addEventListener("pointerdown", () => {
+    if (pressing) return;
+    let done;
+    const press = pressing = new Promise((resolve) => { done = resolve; });
+    const release = () => setTimeout(() => {
+      if (pressing === press) pressing = null;
+      done();
+    });
+    page.addEventListener("click", release, { capture: true, once: true });
+    page.addEventListener("pointercancel", release, { capture: true, once: true });
+    // A press that ends outside the pane sends no click.
+    setTimeout(release, 1500);
+  }, { capture: true });
+  const settled = () => pressing ?? Promise.resolve();
   const dismiss = get("dismiss");
   dismiss.addEventListener("click", () => {
     tell("");
@@ -694,10 +712,15 @@ export function mountPane(page, office, word, host, platform) {
     });
   }
 
+  // The write is done once Word has it. Word can hold its next answer until
+  // the pane is clicked again, so the list gets a moment to catch up and
+  // otherwise finishes on its own rather than keep the pane busy.
   async function write(command, values = {}, before) {
     const result = await writeDocument(command, values, before);
-    await listCitations();
     report(result);
+    const listing = listCitations();
+    listing.catch(() => {});
+    await Promise.race([listing, new Promise((resolve) => setTimeout(resolve, 2000))]);
   }
 
   // The style menu shows the document's own style, and choosing another one
@@ -1328,6 +1351,7 @@ export function mountPane(page, office, word, host, platform) {
     await readStyle();
     await readLanguage();
     await readDocumentOptions();
+    await settled();
     unlinkArea.hidden = !canUnlink || !listed.length;
     closeEditor?.();
     const rows = listed.map((citation, index) => {
@@ -1682,7 +1706,8 @@ export function mountPane(page, office, word, host, platform) {
     if (busy || query.value || !pdfPanel.hidden || Date.now() - reopened < 2000 || !cite.idle()) return;
     reopened = Date.now();
     freshLook = true;
-    void cite.reopen().then((state) => {
+    void cite.reopen().then(async (state) => {
+      await settled();
       library.render(state);
       formatIn(shownStyle ?? newStyle());
     }).catch(() => {});
