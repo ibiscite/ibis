@@ -24,7 +24,7 @@ body:
     id: version
     attributes:
       label: Ibis version
-      description: "Copy the build and version from Ibis's menu bar or tray menu. For a CLI report, run ibis --version."
+      description: "Filled in when you open this page from Help > Report a Problem in Ibis, or with ibis feedback. Otherwise copy it from Settings > About, or run ibis --version."
       placeholder: "Ibis X.Y.Z / Ibis Nightly X.Y.Z-nightly.YYYYMMDDHHMMSS"
     validations:
       required: true
