@@ -62,6 +62,7 @@ fn select<'a>(text: &'a str, work: &mut Work<'_>) -> Option<Citation<'a>> {
             "ascii-doc" => asciidoc(text, work),
             "jupyter" => html(text, work),
             "jekyll-scholar" => jekyll(text, work),
+            "wiki-link" => wiki(text, work),
             _ => None,
         };
         if read.is_some() {
@@ -288,6 +289,17 @@ fn mmd<'a>(text: &'a str, work: &mut Work<'_>) -> Option<Citation<'a>> {
         }
     };
     Some(explicit([Cow::Borrowed(key)], rest))
+}
+
+fn wiki<'a>(text: &'a str, work: &mut Work<'_>) -> Option<Citation<'a>> {
+    // A page link named by a key: `[[@key]]`. Keys hold no brackets.
+    let after = text.strip_prefix("[[@")?;
+    let end = work.find(after, |c| matches!(c, '[' | ']' | '\n'))?;
+    let rest = after[end..].strip_prefix("]]")?;
+    if !work.spend(end) {
+        return None;
+    }
+    Some(explicit([Cow::Borrowed(&after[..end])], rest))
 }
 
 fn asciidoc<'a>(text: &'a str, work: &mut Work<'_>) -> Option<Citation<'a>> {

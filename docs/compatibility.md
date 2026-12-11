@@ -215,7 +215,7 @@ text means; it is not certification of every writing app.
 
 The Before and After fields preserve literal `<` and `>` in LaTeX citation notes.
 
-Ibis also writes org-cite, MyST, ConTeXt and other key syntaxes. Supported
+Ibis also writes org-cite, MyST, ConTeXt, `[[@key]]` wiki links and other key syntaxes. Supported
 forms and field losses depend on the output. Numeric styles give an
 unnumbered reference entry; note styles give a full first note. Ibis cannot
 determine a document's numbering, ibid. or year-letter disambiguation.
@@ -332,8 +332,9 @@ citation logic of their own:
   other vault. It leaves a newer copy, such as one Obsidian updated, as it is.
 
 Zettlr, Typora, iA Writer, Logseq and Ulysses have no plugin interface for
-Ibis. The Ibis picker pastes Pandoc keys into each of them (see
-[Writing apps](#writing-apps)). Zettlr's own `@` completion reads a `.bib` or
+Ibis. The Ibis picker pastes Pandoc keys into each of them, and into Logseq a
+`[[@key]]` page link, the page name Logseq's Zotero import gives a reference
+(see [Writing apps](#writing-apps)). Zettlr's own `@` completion reads a `.bib` or
 CSL-JSON file: point it at one that `ibis bib export` writes, or at a Better
 BibTeX export Zotero keeps current. Neither has been checked by hand in
 Zettlr yet.

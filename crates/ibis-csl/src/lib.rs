@@ -47,6 +47,7 @@ mod catalog;
 #[cfg(test)]
 mod conformance;
 mod input;
+pub mod journals;
 mod locale;
 mod output;
 mod runtime;

@@ -57,6 +57,7 @@ fn every_new_syntax_renders_one_plain_reference() {
         ("jupyter", "<cite data-cite=\"Example2026\">Example2026</cite>"),
         ("jekyll-scholar", "{% cite Example2026 %}"),
         ("cayw-json", r#"[{"citationKey":"Example2026"}]"#),
+        ("wiki-link", "[[@Example2026]]"),
     ] {
         let result = render(syntax, |_| {});
         assert_eq!(result.text, expected, "{syntax:?}");
@@ -188,6 +189,9 @@ fn keys_and_locators_a_syntax_cannot_hold_are_refused() {
     for (syntax, key) in [
         ("myst", "a`b"),
         ("multi-markdown", "a]b"),
+        ("wiki-link", "a|b"),
+        ("wiki-link", "a#b"),
+        ("wiki-link", "a b"),
         ("ascii-doc", "a(b"),
         ("jekyll-scholar", "-flag"),
         ("jekyll-scholar", "50%off"),

@@ -100,6 +100,8 @@ pub enum Escaping {
     AsciiDoc,
     Html,
     Liquid,
+    /// A wiki page link: keys that would break the link are refused.
+    WikiLink,
     CaywJson,
     /// Zotero's scannable markers: `syntax::scannable` checks their text itself.
     Scannable,
@@ -164,7 +166,7 @@ impl SyntaxCapabilities {
 use CitationForm::{Narrative, Normal, YearOnly};
 use FieldSupport::{Flattened, Native, SingleItem, Unsupported};
 
-pub const CAPABILITIES: [SyntaxCapabilities; 24] = [
+pub const CAPABILITIES: [SyntaxCapabilities; 25] = [
     SyntaxCapabilities {
         id: "pandoc",
         name: "Pandoc",
@@ -463,6 +465,24 @@ pub const CAPABILITIES: [SyntaxCapabilities; 24] = [
         rich_text: Unsupported,
         author_suppression: Unsupported,
         escaping: Escaping::Liquid,
+    },
+    SyntaxCapabilities {
+        id: "wiki-link",
+        name: "Wiki link",
+        example: Some("[[@key]]"),
+        syntax: "wiki-link",
+        command: None,
+        narrative: None,
+        exports_records: false,
+        zotero_items: false,
+        forms: &[Normal],
+        single_item_forms: &[],
+        locator: Unsupported,
+        prefix: &[(Normal, Unsupported)],
+        suffix: Unsupported,
+        rich_text: Unsupported,
+        author_suppression: Unsupported,
+        escaping: Escaping::WikiLink,
     },
     SyntaxCapabilities {
         id: "cayw-json",

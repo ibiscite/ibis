@@ -171,6 +171,7 @@ fn summary_reply(
         Reply::Bib(data) => Some(bib_report(data, out)),
         Reply::Check(data) => Some(check_report(&data.value)),
         Reply::Authorities(data) => Some(authorities_report(data)),
+        Reply::Trials(data) => Some(trials_report(data)),
         Reply::Entry(data) => match &data.value {
             EntryResult::Entry { text, .. } => Some(text.trim_end().to_owned()),
             EntryResult::Refused { reason } => Some(entry_refusal(*reason)),
@@ -737,6 +738,40 @@ fn authorities_report(read: &ibis_engine::authorities::Authorities) -> String {
         )),
     }
     report.join("\n")
+}
+
+/// Each registration number with where it is, wrong lengths named.
+fn trials_report(read: &ibis_engine::trials::Trials) -> String {
+    if read.trials.is_empty() {
+        return cli("cli-trials-none", &[]);
+    }
+    read.trials
+        .iter()
+        .map(|trial| {
+            let places = trial.places.iter().map(usize::to_string).collect::<Vec<_>>().join(", ");
+            let line = format!(
+                "{}\t{}",
+                field(&trial.text),
+                cli(
+                    match (read.paragraphs, trial.places.len()) {
+                        (true, 1) => "cli-trials-paragraph",
+                        (true, _) => "cli-trials-paragraphs",
+                        (false, 1) => "cli-trials-line",
+                        (false, _) => "cli-trials-lines",
+                    },
+                    &[("places", &places)]
+                )
+            );
+            match trial.expected_digits {
+                Some(digits) => format!(
+                    "{line}\t{}",
+                    cli("cli-trials-wrong-length", &[("digits", &digits.to_string())])
+                ),
+                None => line,
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn check_finding(finding: &Finding) -> String {

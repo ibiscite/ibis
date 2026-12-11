@@ -342,6 +342,74 @@ fn pasted_identifiers_jump_to_held_records_or_offer_public_links() {
 }
 
 #[test]
+fn wikipedia_writes_cs1_authors_named_refs_and_short_footnotes() {
+    let (_, id) = engine();
+    let record = Record {
+        added_at: None,
+        id: id.clone(),
+        csl: serde_json::from_value(json!({
+            "type": "chapter",
+            "title": "Women's ''field'' notes",
+            "container-title": "An invented companion",
+            "author": [
+                {"family": "Gogh", "non-dropping-particle": "van", "given": "Ana", "suffix": "Jr."},
+                {"literal": "Invented Survey Group"},
+                {"family": "Lin", "given": "Bo"}
+            ],
+            "editor": [{"family": "Okafor", "given": "Chi"}],
+            "issued": {"date-parts": [[2021, 4, 5]]},
+            "publisher": "R&D Press",
+            "page": "10-19",
+            "URL": "https://example.org/a_b?x=1&y=2",
+            "accessed": {"date-parts": [[2026, 1, 2]]}
+        }))
+        .unwrap(),
+        citation_keys: vec![],
+        aliases: vec![],
+        warnings: vec![],
+        identifiers: vec![],
+    };
+    let engine = Engine::from_snapshot(Arc::new(Snapshot::new(vec![LibraryObject::Record(record)]).unwrap()));
+    let cite = |format: &str, locator: Option<Locator>| {
+        let mut request = request(&[(id.clone(), None)], CitationForm::Normal, preset(format));
+        request.items[0].locator = locator;
+        engine.cite(&request, &Cancellation::default()).unwrap()
+    };
+    let full = "{{cite book |last1=van Gogh |first1=Ana, Jr. |author2=Invented Survey Group |last3=Lin |first3=Bo \
+                |chapter=Women's '&#39;field'&#39; notes |title=An invented companion |editor-last1=Okafor |editor-first1=Chi \
+                |date=2021-04-05 |pages=10-19 |publisher=R&D Press |url=https://example.org/a_b?x=1&y=2 |access-date=2026-01-02}}";
+    assert_eq!(cite("wikipedia", None).text, full);
+    assert_eq!(
+        cite("wikipedia-ref", None).text,
+        format!("<ref name=\"van Gogh2021\">{full}</ref>")
+    );
+    let page = |value: &str| {
+        Some(Locator {
+            term: LocatorTerm::Page,
+            value: value.into(),
+        })
+    };
+    let sfn = cite("wikipedia-sfn", page("12"));
+    assert_eq!(sfn.text, "{{sfn|van Gogh|Invented Survey Group|Lin|2021|p=12}}");
+    assert!(sfn.losses.is_empty(), "{:?}", sfn.losses);
+    assert_eq!(
+        cite("wikipedia-sfn", page("12-14")).text,
+        "{{sfn|van Gogh|Invented Survey Group|Lin|2021|pp=12-14}}"
+    );
+    assert_eq!(
+        cite(
+            "wikipedia-sfn",
+            Some(Locator {
+                term: LocatorTerm::Chapter,
+                value: "3".into()
+            })
+        )
+        .text,
+        "{{sfn|van Gogh|Invented Survey Group|Lin|2021|loc=ch. 3}}"
+    );
+}
+
+#[test]
 fn wikipedia_selects_web_and_book_templates_and_escapes_record_text() {
     let (engine, id) = engine();
     let snapshot = engine.snapshot().unwrap();
@@ -351,7 +419,7 @@ fn wikipedia_selects_web_and_book_templates_and_escapes_record_text() {
     for (kind, expected) in [
         (
             "webpage",
-            "{{cite web |title=Atlas &#124; &#123;&#123;Test&#125;&#125; |url=https://example.org/atlas}}",
+            "{{cite web |title=Atlas &#124; &#123;&#123;Test&#125;&#125; |publisher=Invented Press |url=https://example.org/atlas}}",
         ),
         (
             "book",

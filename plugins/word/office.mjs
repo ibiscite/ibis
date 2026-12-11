@@ -110,7 +110,29 @@ function snapshot(found) {
   return {
     prefs: found.prefs,
     fields: found.fields.map(({ id, field, note, result }) => ({ id, code: field.code, text: result.text, note })),
+    others: otherManagers(found.all.map(({ field }) => field.code)),
   };
+}
+
+/** Field codes other reference managers write for a citation, by app. */
+const OTHER_MANAGERS = [
+  ["Mendeley", /^\s*ADDIN CSL_CITATION\b/],
+  ["EndNote", /^\s*ADDIN EN\.CITE\b/],
+  ["Citavi", /^\s*ADDIN CITAVI\.PLACEHOLDER\b/],
+  ["Papers", /^\s*ADDIN PAPERS2_CITATIONS\b/],
+];
+
+/**
+ * How many citations each other reference manager left in the document:
+ * Ibis leaves them as they are, since only that app can update them.
+ */
+export function otherManagers(codes) {
+  const counts = {};
+  for (const code of codes) {
+    const found = OTHER_MANAGERS.find(([, pattern]) => pattern.test(code));
+    if (found) counts[found[0]] = (counts[found[0]] ?? 0) + 1;
+  }
+  return counts;
 }
 
 async function locateClues(context) {

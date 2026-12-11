@@ -51,6 +51,7 @@ const fn browser(system: System, id: &'static str, name: &'static str) -> App {
 const PANDOC: Option<OutputClass> = Some(Key("pandoc"));
 const BIBLATEX: Option<OutputClass> = Some(Key("autocite"));
 const TYPST: Option<OutputClass> = Some(Key("typst"));
+const WIKI_LINK: Option<OutputClass> = Some(Key("wiki-link"));
 const FORMATTED: Option<OutputClass> = Some(Formatted);
 
 pub const APPS: &[App] = &[
@@ -170,7 +171,7 @@ pub const APPS: &[App] = &[
     app(Macos, "com.zettlr.app", "Zettlr", PANDOC, Normal),
     app(Windows, "zettlr.exe", "Zettlr", PANDOC, Normal),
     app(Macos, "pro.writer.mac", "iA Writer", PANDOC, Normal),
-    app(Macos, "com.logseq.logseq", "Logseq", PANDOC, Normal),
+    app(Macos, "com.logseq.logseq", "Logseq", WIKI_LINK, Normal),
     // Ulysses' Setapp bundle identifies both builds in its own Info.plist.
     app(Macos, "com.soulmen.ulysses3", "Ulysses", PANDOC, Normal),
     app(Macos, "com.soulmen.ulysses-setapp", "Ulysses", PANDOC, Normal),

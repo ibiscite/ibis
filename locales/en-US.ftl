@@ -3313,6 +3313,12 @@ cli-authorities-unreadable = No copy written: the brief could not be read again 
 cli-authorities-same-file = No copy written: the copy must be a new file, not the brief itself.
 cli-authorities-output-exists = No copy written: a file is already there. Choose a new name.
 cli-authorities-output-unwritable = No copy written: that folder cannot be written.
+cli-trials-none = No trial registration numbers found.
+cli-trials-line = line { $places }
+cli-trials-lines = lines { $places }
+cli-trials-paragraph = paragraph { $places }
+cli-trials-paragraphs = paragraphs { $places }
+cli-trials-wrong-length = this registry's numbers have { $digits } digits; check it against the registry
 cli-check-near = Did you mean { $keys }?
 cli-check-candidate = Perhaps: { $work }
 cli-check-add = To add { $source } under the cited key: ibis bib add REFS.bib { $key }={ $source }
@@ -4176,6 +4182,12 @@ word-pane-updates-made =
 word-pane-no-updates = No updates needed.
 # Citations whose text the writer edited by hand, which a refresh left alone.
 word-pane-kept-edited = { $count } kept as edited.
+# Citations another reference manager ($app, such as Mendeley or EndNote) put in the document. Ibis does not change them.
+word-pane-other-citations =
+    { $count ->
+        [one] { $count } citation from { $app } stays as it is. Update it in { $app }.
+       *[other] { $count } citations from { $app } stay as they are. Update them in { $app }.
+    }
 
 ## Each language's name in that language, for Settings' Language menu.
 ## Translations leave these out, so every reader finds their own language.

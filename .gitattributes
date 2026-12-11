@@ -4,3 +4,4 @@
 crates/ibis-csl/vendor/** -text
 # Fuzz seeds are bytes, line endings included.
 fuzz/corpus/** -text
+crates/ibis-csl/data/*.bin binary

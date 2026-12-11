@@ -141,3 +141,31 @@ fn read(request: &crate::authorities::AuthoritiesRequest, cancel: &Cancellation)
     )
     .map_err(unreadable)
 }
+
+impl Engine {
+    /// A manuscript's lines, or the body paragraphs of a Word or OpenDocument
+    /// file read through the document child, and whether they are paragraphs.
+    pub(crate) fn plain_lines(
+        &self,
+        path: &std::path::Path,
+        max_text: u64,
+        cancel: &Cancellation,
+    ) -> Result<(Vec<String>, bool), EngineError> {
+        if Kind::of(path).is_none() {
+            let text = ibis_sources::document::read_text(path, max_text, stop(cancel)).map_err(unreadable)?;
+            return Ok((text.lines().map(str::to_owned).collect(), false));
+        }
+        let Some(reader) = &self.documents else {
+            return Err(error(ErrorCode::SourceUnavailable));
+        };
+        let bytes = ibis_sources::document::read(path, ibis_sources::document::MAX_OFFICE_BYTES, stop(cancel))
+            .map_err(unreadable)?;
+        let text = reader.office_text(&bytes, &*stop(cancel));
+        cancel.check()?;
+        let text = text.map_err(unreadable)?;
+        Ok((
+            text.paragraphs.into_iter().map(|paragraph| paragraph.text).collect(),
+            true,
+        ))
+    }
+}

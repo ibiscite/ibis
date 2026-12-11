@@ -137,6 +137,26 @@ const LABELS: [Label; 29] = {
     ]
 };
 
+/// A short English label for `term`, as a reader writes it before a value:
+/// "ch.", "fig.", "s.v."; empty for a timestamp.
+pub fn short_label(term: LocatorTerm) -> String {
+    match term {
+        LocatorTerm::SubVerbo => return "s.v.".into(),
+        LocatorTerm::Timestamp => return String::new(),
+        _ => {}
+    }
+    let Some(label) = LABELS.iter().find(|label| label.term == term) else {
+        return String::new();
+    };
+    label
+        .short
+        .first()
+        .or_else(|| label.dotted.first())
+        .map(|short| format!("{short}."))
+        .or_else(|| label.words.first().map(|word| (*word).to_owned()))
+        .unwrap_or_default()
+}
+
 /// Read `text` as a whole locator, such as `pp. 12-14` or `chap12`.
 pub fn parse(text: &str) -> Option<Locator> {
     let text = text.trim();
