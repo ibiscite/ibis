@@ -1457,6 +1457,11 @@ internal sealed class FormatKindConverter : JsonConverter<FormatKind>
         writer.WriteStringValue(Wire(value));
 }
 
+public sealed partial record FoundLibrary(
+    [property: JsonPropertyName("file"), JsonRequired] string File,
+    [property: JsonPropertyName("found_in"), JsonRequired] string FoundIn,
+    [property: JsonPropertyName("name"), JsonRequired] string Name);
+
 public sealed partial record HomeCitation(
     [property: JsonPropertyName("items"), JsonRequired] ItemRef[] Items,
     [property: JsonPropertyName("place"), JsonRequired] string Place,
@@ -4652,6 +4657,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("citation_locale")] string? CitationLocale = null,
     [property: JsonPropertyName("default_format")] string? DefaultFormat = null,
     [property: JsonPropertyName("default_key_format")] string? DefaultKeyFormat = null,
+    [property: JsonPropertyName("found_libraries")] FoundLibrary[]? FoundLibraries = null,
     [property: JsonPropertyName("key_refusal")] string? KeyRefusal = null,
     [property: JsonPropertyName("notice")] string? Notice = null,
     [property: JsonPropertyName("previous_nightly_zotero")] PreviousNightlyZotero? PreviousNightlyZotero = null,

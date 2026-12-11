@@ -2507,6 +2507,12 @@ settings-welcome-try-now = Try It Now
 settings-welcome-recommended = Recommended
 settings-welcome-get-started = Get Started
 settings-welcome-zotero-found = Found on this Mac
+# Under a library file another reference manager has open; $app is its name, such as JabRef.
+settings-found-in = Open in { $app }
+# The button that makes a found library Ibis's library.
+settings-use-found = Use
+# Heading over the libraries other reference managers have open.
+settings-found-title = Found on This Computer
 settings-welcome-file-line = A .bib, RIS or EndNote file from your reference manager
 settings-welcome-create-line = Make a new, empty file and add papers by DOI or title
 settings-welcome-sample-line = Explore Ibis with famous papers from Shannon to Darwin

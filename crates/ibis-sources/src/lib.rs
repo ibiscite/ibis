@@ -42,6 +42,7 @@ mod exported;
 mod file;
 pub mod folder;
 pub mod identity;
+pub mod managers;
 pub mod pdf;
 pub mod project;
 pub mod reading;
