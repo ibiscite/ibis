@@ -1791,7 +1791,10 @@ fn standing_copy_policy_stays_quiet() {
 
 #[test]
 fn preview_warns_in_words_without_blocking_a_citation() {
-    let (_dir, engine) = two_books();
+    let (_dir, engine) = library(vec![
+        json!({"id":"vale", "citation-key":"vale2024", "title":"Imaginary Lanterns",
+        "type":"article-journal", "author":[{"family":"Vale","given":"Mira"}], "issued":{"date-parts":[[2024]]}}),
+    ]);
     let mut picker = session(&engine, "reading-list");
     let state = act(&mut picker, &engine, json!({"intent":"type","query":"lantern"}));
     let preview = state.screen.preview.unwrap();
