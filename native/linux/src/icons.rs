@@ -146,13 +146,36 @@ impl PanelTheme {
             gio::ResourceLookupFlags::NONE,
         )
         .expect("load symbolic Ibis mark");
-        let directory = Self(glib::mkdtemp(glib::user_runtime_dir().join("ibis-icons-XXXXXX"))?);
+        // One fixed folder per app, so a run that ends without cleaning up
+        // (a crash, a forced quit) leaves nothing new behind next time.
+        let runtime = glib::user_runtime_dir();
+        sweep_old_folders(&runtime);
+        let directory = Self(runtime.join(format!("ibis-icons-{}", env!("IBIS_GTK_APPLICATION_ID"))));
+        fs::create_dir_all(&directory.0).ok()?;
         fs::write(directory.0.join(format!("{SYMBOLIC_NAME}.svg")), svg).ok()?;
         Some(directory)
     }
 
     pub fn path(&self) -> &str {
         self.0.to_str().unwrap_or_default()
+    }
+}
+
+/// Earlier builds made a random `ibis-icons-XXXXXX` folder each run. Remove
+/// those that hold only the mark.
+fn sweep_old_folders(runtime: &std::path::Path) {
+    let Ok(entries) = fs::read_dir(runtime) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(suffix) = name.to_str().and_then(|name| name.strip_prefix("ibis-icons-")) else {
+            continue;
+        };
+        if suffix.len() == 6 && suffix.chars().all(|c| c.is_ascii_alphanumeric()) {
+            let _ = fs::remove_file(entry.path().join(format!("{SYMBOLIC_NAME}.svg")));
+            let _ = fs::remove_dir(entry.path());
+        }
     }
 }
 
