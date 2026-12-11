@@ -57,6 +57,14 @@
         <section id="cite" class="view" role="tabpanel" aria-labelledby="tab-cite">
           <div id="library-search" class="search-band"></div>
           <div class="scroller">
+            <section id="suggestion" class="suggestion" aria-labelledby="suggestion-title" hidden>
+              <span id="suggestion-title" class="row-title"></span>
+              <p id="suggestion-excerpt" class="suggestion-excerpt"></p>
+              <div class="suggestion-line">
+                <span id="suggestion-page" class="row-meta"></span>
+                <fluent-button id="suggestion-cite" size="small"></fluent-button>
+              </div>
+            </section>
             <div id="results" class="rows" role="listbox" data-label="references" hidden></div>
             <p id="search-empty" class="empty" hidden></p>
             <div id="search-hint" class="getting-started">

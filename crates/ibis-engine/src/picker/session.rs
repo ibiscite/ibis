@@ -528,7 +528,9 @@ impl PickerSession {
 
     pub(super) fn read_suggestion(&mut self, engine: &Engine, format: Option<String>) -> bool {
         if self.query.is_empty() {
-            self.suggestion_read = SuggestionRead::start(engine, format, self.language, self.choices.details);
+            let selection = !self.word_pane();
+            self.suggestion_read =
+                SuggestionRead::start(engine, format, self.language, self.choices.details, selection);
         }
         self.suggestion_read.is_some()
     }

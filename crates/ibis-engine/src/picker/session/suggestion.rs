@@ -1,7 +1,8 @@
 //! The picker's one suggestion: a clue from the app in front, offered as the
 //! top row when the picker opens over Zotero. A passage highlighted in
 //! Zotero's reader in the last ten minutes comes first, then the references
-//! selected in Zotero's window. Typing hides it; the engine decides.
+//! selected in Zotero's window. The Word pane offers the passage only: a
+//! selection outlasts the moment it was made. Typing hides it; the engine decides.
 use super::*;
 use crate::picker::RowDetails;
 use ibis_sources::zotero_local::{Highlight, LocalZotero};
@@ -18,6 +19,7 @@ impl SuggestionRead {
         format: Option<String>,
         language: Language,
         details: RowDetails,
+        selection: bool,
     ) -> Option<Self> {
         let (send, received) = mpsc::sync_channel(1);
         let engine = engine.clone();
@@ -44,6 +46,9 @@ impl SuggestionRead {
                         SuggestionCard::highlight(&engine, highlight, now, format.clone(), language, details, &worker)
                     }) {
                         return Some(card);
+                    }
+                    if !selection {
+                        return None;
                     }
                     let selected = reading.selected_items(port, Duration::from_secs(1))?;
                     worker.check().ok()?;

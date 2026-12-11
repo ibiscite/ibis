@@ -703,6 +703,66 @@ mod picker {
         });
     }
 
+    #[test]
+    fn the_word_pane_offers_a_recent_highlight_but_not_zoteros_selection() {
+        use ibis_core::contract::picker::PickerSuggestionKind;
+        let word = match ibis_engine::SYSTEM {
+            ibis_core::destination::System::Macos => "com.microsoft.Word",
+            _ => "winword.exe",
+        };
+        let shared = Shared::new();
+        *shared.server.added.lock().unwrap() = Some(super::harbour());
+        *shared.server.better_bibtex_selection.lock().unwrap() = Some(json!([
+            {"uri":"http://zotero.org/users/local/abcd1234/items/SYNTH234", "itemType":"book"}
+        ]));
+        let pane = PickerPresentation {
+            word_pane: true,
+            ..Default::default()
+        };
+        shared.connect(|picker| {
+            let open_pane = |picker: &mut Picker<'_>| {
+                let (ready, mut state) = picker.open_with(
+                    json!({"language":"en-US", "app":word, "rows_first":true, "presentation":{"word_pane":true}}),
+                );
+                assert!(ready);
+                let started = Instant::now();
+                while state.suggestion_pending {
+                    assert!(started.elapsed() < Duration::from_secs(3));
+                    std::thread::sleep(Duration::from_millis(5));
+                    state = picker.act(PickerIntent::Presentation {
+                        presentation: pane.clone(),
+                    });
+                }
+                state
+            };
+            // A selection outlasts the moment it was made, so the pane leaves it out.
+            assert!(open_pane(picker).suggestion.is_none());
+            picker.act(PickerIntent::Dismiss);
+
+            let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap();
+            let minute = ibis_core::contract::utc_minute(now.as_millis().try_into().unwrap());
+            *shared.server.highlight.lock().unwrap() = Some(json!({
+                "itemType":"annotation", "annotationType":"highlight", "parentItem":"PDFA0001",
+                "annotationPageLabel":"7", "annotationText":"Invented passage.",
+                "dateModified":format!("{}:00Z", minute.trim_end_matches('Z')),
+            }));
+            let card = open_pane(picker).suggestion.unwrap();
+            assert_eq!(card.kind, PickerSuggestionKind::ZoteroHighlight);
+            assert_eq!(card.page.as_deref(), Some("p. 7"));
+            assert_eq!(card.title, "Invented atlas");
+            // The document's style, not a remembered one, formats the citation.
+            assert!(card.citation.is_none());
+            let mut state = picker.act(PickerIntent::UseFormat {
+                id: Some("pandoc".into()),
+            });
+            assert!(state.suggestion.is_some());
+            state = picker.act(PickerIntent::CiteSuggestion);
+            assert_eq!(state.format.as_deref(), Some("pandoc"));
+            assert_eq!(state.citation.len(), 1);
+            assert_eq!(state.citation[0].details.locator.as_ref().unwrap().value, "7");
+        });
+    }
+
     pub struct Shared {
         pub server: fixture::Server,
         pub engines: AtomicUsize,

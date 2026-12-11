@@ -137,6 +137,25 @@ ul { padding: 0; list-style: none; }
 .picker-notes { grid-column: 1 / -1; display: grid; gap: 4px; }
 /* The Cite view says what it does and how to begin until there is a search to show. */
 .scroller:has(#results:not([hidden]), #search-empty:not([hidden])) :is(#search-hint, #cited) { display: none; }
+.scroller:has(#suggestion:not([hidden])) #search-hint { display: none; }
+/* A passage just highlighted in Zotero, as the desktop pickers show it. */
+.suggestion {
+  display: grid;
+  gap: 4px;
+  margin-block-end: 12px;
+  padding: 8px 12px;
+  border-radius: var(--borderRadiusMedium);
+  background: var(--colorNeutralBackground3);
+}
+.suggestion-excerpt {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--colorNeutralForeground2);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.suggestion-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .getting-started {
   display: grid;
   justify-items: center;
