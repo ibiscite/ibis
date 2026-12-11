@@ -473,12 +473,11 @@ impl Selector {
         let label = gtk::Label::builder()
             .label(name)
             .xalign(0.0)
-            // A wrapping label asks only for its narrowest width; it takes the row's, so a short name stays on one line.
+            // One line per style, shortened in the middle so the edition and variant at the end stay
+            // readable; the tooltip and accessible name carry the whole name, as on the Mac.
             .hexpand(true)
-            .wrap(true)
-            .wrap_mode(gtk::pango::WrapMode::WordChar)
-            .lines(2)
-            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .single_line_mode(true)
+            .ellipsize(gtk::pango::EllipsizeMode::Middle)
             .max_width_chars(40)
             .build();
         let option = gtk::CheckButton::builder()
