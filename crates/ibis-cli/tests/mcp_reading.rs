@@ -148,10 +148,12 @@ fn outside_library_permission_is_checked_on_every_attachment_tool_call() {
     let path = settings(root, chosen.clone());
     let mut session = mcp::Session::default().with_formats(path.clone());
     let refused = call(&engine, &mut session, "attachments", json!({"ref":"atlas2026"}));
-    assert_eq!(refused["result"]["isError"], true, "{refused}");
-    let refusal = refused.to_string();
-    assert!(refusal.contains("attachment-outside-library"));
-    assert!(!refusal.contains("outside.pdf"));
+    assert_eq!(
+        refused["result"]["structuredContent"]["attachments"][0]["text"], "outside-library",
+        "{refused}"
+    );
+    assert!(refused.to_string().contains("Settings › Libraries"));
+    assert!(!refused.to_string().contains("outside.pdf"));
     std::fs::write(
         &path,
         json!({"schema_version":2, "attachment_text":chosen, "attachment_text_outside_library":true}).to_string(),
@@ -168,8 +170,12 @@ fn outside_library_permission_is_checked_on_every_attachment_tool_call() {
         assert_eq!(call(&engine, &mut session, tool, arguments)["result"]["isError"], false);
     }
     settings(root, chosen);
+    let listed = call(&engine, &mut session, "attachments", json!({"ref":"atlas2026"}));
+    assert_eq!(
+        listed["result"]["structuredContent"]["attachments"][0]["text"],
+        "outside-library"
+    );
     for (tool, arguments) in [
-        ("attachments", json!({"ref":"atlas2026"})),
         ("read", json!({"attachment":attachment})),
         ("find", json!({"attachment":attachment, "query":"lantern"})),
         ("quote", json!({"attachment":attachment, "quote":"lantern"})),

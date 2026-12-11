@@ -2751,6 +2751,7 @@ library-window-file-not-pdf = El archivo no es un PDF
 library-window-pdf-damaged = El PDF está dañado
 library-window-pdf-no-text = Este PDF no tiene texto para buscar. Puede ser un escaneo que necesite OCR.
 library-window-pdf-timed-out = Se agotó el tiempo de espera al leer el texto del PDF
+library-window-pdf-outside-library = El PDF está fuera de las carpetas de la biblioteca
 library-window-passage-changed = El PDF o el fragmento han cambiado. Vuelve a buscar el fragmento.
 library-window-reference-changed = Esta referencia ha cambiado. Búscala en el selector y vuelve a abrirla.
 library-window-no-physical-page = Ibis no pudo determinar dónde se encuentra este pasaje en el PDF.

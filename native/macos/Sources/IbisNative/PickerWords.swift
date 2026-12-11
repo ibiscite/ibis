@@ -118,6 +118,7 @@ enum PickerWord {
     case libraryPdfNoText
     case libraryPdfNotIndexed
     case libraryPdfNotLocal
+    case libraryPdfOutsideLibrary
     case libraryPdfTextUnavailable
     case libraryPdfTimedOut
     case libraryPdfTooLarge
@@ -1090,6 +1091,7 @@ enum PickerWords {
             .libraryPdfNoText: "لا نص في ملف PDF هذا للبحث فيه؛ ربما هو مسح ضوئي يحتاج إلى التعرّف الضوئي على الحروف.",
             .libraryPdfNotIndexed: "لم يُفهرس نص PDF",
             .libraryPdfNotLocal: "لا يمكن قراءة PDF كملف محلي",
+            .libraryPdfOutsideLibrary: "ملف PDF خارج مجلدات المكتبة",
             .libraryPdfTextUnavailable: "نص PDF غير متاح",
             .libraryPdfTimedOut: "انتهت مهلة قراءة نص PDF",
             .libraryPdfTooLarge: "ملف PDF أكبر من أن يُبحث فيه",
@@ -1998,6 +2000,7 @@ enum PickerWords {
             .libraryPdfNoText: "This PDF has no text to search; it may be a scan that needs OCR.",
             .libraryPdfNotIndexed: "PDF text hasn’t been indexed",
             .libraryPdfNotLocal: "PDF can’t be read as a local file",
+            .libraryPdfOutsideLibrary: "PDF is outside the library’s folders",
             .libraryPdfTextUnavailable: "PDF text unavailable",
             .libraryPdfTimedOut: "Reading PDF text timed out",
             .libraryPdfTooLarge: "PDF too large to search",
@@ -2906,6 +2909,7 @@ enum PickerWords {
             .libraryPdfNoText: "Este PDF no tiene texto para buscar. Puede ser un escaneo que necesite OCR.",
             .libraryPdfNotIndexed: "El texto del PDF no está indexado",
             .libraryPdfNotLocal: "El PDF no se puede leer como un archivo local",
+            .libraryPdfOutsideLibrary: "El PDF está fuera de las carpetas de la biblioteca",
             .libraryPdfTextUnavailable: "Texto del PDF no disponible",
             .libraryPdfTimedOut: "Se agotó el tiempo de espera al leer el texto del PDF",
             .libraryPdfTooLarge: "El PDF es demasiado grande para buscar en él",
@@ -3814,6 +3818,7 @@ enum PickerWords {
             .libraryPdfNoText: "このPDFに検索できるテキストがありません。スキャン画像の場合はOCRが必要です。",
             .libraryPdfNotIndexed: "PDFテキストの索引が未作成",
             .libraryPdfNotLocal: "PDFをローカルファイルとして読み込めません",
+            .libraryPdfOutsideLibrary: "PDFはライブラリのフォルダの外にあります",
             .libraryPdfTextUnavailable: "PDFテキストを利用できません",
             .libraryPdfTimedOut: "PDFのテキストの読み込みがタイムアウトしました。",
             .libraryPdfTooLarge: "PDFが大きすぎて検索できません",
@@ -4722,6 +4727,7 @@ enum PickerWords {
             .libraryPdfNoText: "此 PDF 没有可搜索的文本；它可能是需要 OCR 的扫描件。",
             .libraryPdfNotIndexed: "尚未为 PDF 文本建立索引",
             .libraryPdfNotLocal: "无法将 PDF 作为本地文件读取",
+            .libraryPdfOutsideLibrary: "PDF 位于文库文件夹之外",
             .libraryPdfTextUnavailable: "PDF 文本不可用",
             .libraryPdfTimedOut: "读取 PDF 文本超时",
             .libraryPdfTooLarge: "PDF 太大，无法搜索",

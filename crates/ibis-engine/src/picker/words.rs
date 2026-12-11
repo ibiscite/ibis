@@ -151,6 +151,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("libraryPdfDamaged", "library-window-pdf-damaged"),
         ("libraryPdfNoText", "library-window-pdf-no-text"),
         ("libraryPdfTimedOut", "library-window-pdf-timed-out"),
+        ("libraryPdfOutsideLibrary", "library-window-pdf-outside-library"),
         ("libraryPassageChanged", "library-window-passage-changed"),
         ("libraryReferenceChanged", "library-window-reference-changed"),
         ("libraryNoPhysicalPage", "library-window-no-physical-page"),

@@ -2519,6 +2519,7 @@ library-window-file-not-pdf = الملف ليس PDF
 library-window-pdf-damaged = ملف PDF تالف
 library-window-pdf-no-text = لا نص في ملف PDF هذا للبحث فيه؛ ربما هو مسح ضوئي يحتاج إلى التعرّف الضوئي على الحروف.
 library-window-pdf-timed-out = انتهت مهلة قراءة نص PDF
+library-window-pdf-outside-library = ملف PDF خارج مجلدات المكتبة
 library-window-passage-changed = تغيّر ملف PDF هذا أو المقطع. ابحث مجددًا للعثور عليه.
 library-window-reference-changed = تغيّر هذا المرجع. اعثر عليه في المنتقي وافتحه مجددًا.
 library-window-no-physical-page = تعذّر على Ibis تحديد موضع هذا المقطع في ملف PDF.
