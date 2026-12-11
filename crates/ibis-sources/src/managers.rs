@@ -102,9 +102,15 @@ fn jabref_lists(home: &Path) -> Vec<String> {
         JABREF_KEYS
             .iter()
             .filter_map(|key| {
+                use std::os::windows::process::CommandExt as _;
+                // No console window: a background engine has none to share,
+                // so Windows would open a terminal window for each query.
+                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
                 let output = std::process::Command::new("reg.exe")
                     .args(["query", r"HKCU\Software\JavaSoft\Prefs\org\jabref", "/v"])
                     .arg(windows_java_string(key))
+                    .stdin(std::process::Stdio::null())
+                    .creation_flags(CREATE_NO_WINDOW)
                     .output()
                     .ok()
                     .filter(|output| output.status.success())?;
@@ -137,6 +143,7 @@ fn java_list(value: &str) -> Vec<String> {
 }
 
 /// The values of `keys` in Java's XML preference file, in `keys` order.
+#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
 fn java_xml_values(xml: &[u8], keys: &[&str]) -> Vec<String> {
     let mut reader = Reader::from_reader(xml);
     let mut values: Vec<(usize, String)> = Vec::new();
@@ -219,6 +226,7 @@ fn plist_values(xml: &[u8], path: &[&str], keys: &[&str]) -> Vec<String> {
 }
 
 /// The value of attribute `name` on an element, unescaped.
+#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
 fn attribute(element: &quick_xml::events::BytesStart<'_>, name: &[u8]) -> Option<String> {
     element
         .attributes()
