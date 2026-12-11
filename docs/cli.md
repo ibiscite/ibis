@@ -762,6 +762,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | --- | --- |
 | `--dry-run` | Show the plan and change nothing |
 | `--yes` | Do it without asking; needed when no one can answer, such as in a script |
+| `--plan FINGERPRINT` | Go ahead only if the plan is still the one --dry-run showed with this fingerprint |
 
 **`ibis repair`**: Put right what Ibis set up: the Word pane, the Obsidian plugin, AI app entries, and its caches
 
@@ -769,6 +770,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | --- | --- |
 | `--dry-run` | Show the plan and change nothing |
 | `--yes` | Do it without asking; needed when no one can answer, such as in a script |
+| `--plan FINGERPRINT` | Go ahead only if the plan is still the one --dry-run showed with this fingerprint |
 
 **`ibis completions`**: Print shell completions
 

@@ -240,6 +240,22 @@ fn repair_restores_the_plugin_and_uninstall_takes_it_out_after_a_plan() {
         "{again}"
     );
 
+    // A plan confirmed after it changed is refused, and nothing changes.
+    let (ok, shown) = ibis(&home, &["uninstall", "--dry-run"]);
+    assert!(ok, "{shown}");
+    let other = root.join("Other");
+    std::fs::create_dir_all(other.join(".obsidian")).unwrap_or_else(|e| panic!("{e}"));
+    let (ok, set) = obsidian(
+        &home,
+        &profile,
+        &["setup", "--vault", other.to_str().unwrap_or_default()],
+    );
+    assert!(ok, "{set}");
+    let shown_plan = shown["plan"].as_str().unwrap_or_default();
+    let (ok, stale) = ibis(&home, &["uninstall", "--yes", "--plan", shown_plan]);
+    assert!(!ok, "{stale}");
+    assert!(plugin.join("main.js").is_file() && other.join(".obsidian/plugins/ibis/main.js").is_file());
+
     // Without --yes and with no one to ask, nothing changes.
     let (ok, _) = ibis(&home, &["uninstall"]);
     assert!(!ok);

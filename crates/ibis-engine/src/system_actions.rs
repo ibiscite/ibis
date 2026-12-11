@@ -606,26 +606,31 @@ pub(crate) fn maintain_with(program: &Path, request: MaintenanceRequest) -> Resu
         MaintenanceAction::Uninstall => "uninstall",
         MaintenanceAction::Repair => "repair",
     };
-    let run = |flag: &str| -> Result<Vec<MaintenanceStep>, EngineError> {
+    // The command plans, and with --plan carries out only the plan it fingerprinted: a plan
+    // that changed after it was shown is refused there, where the work happens.
+    let run = |flags: &[&str]| -> Result<(Vec<MaintenanceStep>, Fingerprint), EngineError> {
         let output = std::process::Command::new(program)
-            .args(["--json", name, flag])
+            .args(["--json", name])
+            .args(flags)
             .stdin(std::process::Stdio::null())
             .output()
             .map_err(|_| EngineError::new(ErrorCode::Internal))?;
         let reply: serde_json::Value =
             serde_json::from_slice(&output.stdout).map_err(|_| EngineError::new(ErrorCode::Internal))?;
-        serde_json::from_value(reply["data"]["steps"].clone()).map_err(|_| EngineError::new(ErrorCode::Internal))
+        if reply["error"]["code"] == "bad-input" {
+            return Err(EngineError::new(ErrorCode::BadInput));
+        }
+        let steps = serde_json::from_value(reply["data"]["steps"].clone())
+            .map_err(|_| EngineError::new(ErrorCode::Internal))?;
+        let plan =
+            serde_json::from_value(reply["data"]["plan"].clone()).map_err(|_| EngineError::new(ErrorCode::Internal))?;
+        Ok((steps, plan))
     };
-    let planned = run("--dry-run")?;
-    let plan = Fingerprint::of_bytes(&serde_json::to_vec(&planned).unwrap_or_default());
     let Some(confirmed) = request.apply else {
+        let (planned, plan) = run(&["--dry-run"])?;
         return Ok(maintenance_dialog(request.action, planned, plan, false));
     };
-    // What would change has changed since the plan was shown: show it again.
-    if confirmed != plan {
-        return Err(EngineError::new(ErrorCode::BadInput));
-    }
-    let steps = run("--yes")?;
+    let (steps, plan) = run(&["--yes", "--plan", confirmed.as_str()])?;
     Ok(maintenance_dialog(request.action, steps, plan, true))
 }
 
