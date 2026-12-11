@@ -181,11 +181,26 @@ final class WordPane: ObservableObject {
                 }
             }
         }
-        if !blocked.isEmpty { return .blocked([URL(fileURLWithPath: manifest)] + blocked) }
+        if !blocked.isEmpty {
+            // macOS lets Finder do what it refuses Ibis: a copy already named for Word, to drag
+            // onto the old one. Its own folder keeps it apart from the manifest Ibis serves.
+            let ready = URL(fileURLWithPath: manifest).deletingLastPathComponent()
+                .appendingPathComponent("For Word", isDirectory: true).appendingPathComponent("ibis-word.xml")
+            do {
+                try FileManager.default.createDirectory(at: ready.deletingLastPathComponent(),
+                                                        withIntermediateDirectories: true)
+                try xml.write(to: ready, options: .atomic)
+            } catch {
+                log.error("Word add-in: could not make the copy for Finder: \(error.localizedDescription, privacy: .public)")
+                return .blocked([URL(fileURLWithPath: manifest)] + blocked)
+            }
+            return .blocked([ready] + blocked)
+        }
         return placed ? .placed : .current
     }
 
-    /// Shows the new add-in file and each older copy in Finder, for the person to copy over.
+    /// Shows the new add-in file, already named for Word, and each older copy in Finder, for the
+    /// person to drag over: macOS lets Finder replace it where it refuses Ibis.
     func revealBlockedAddIn() {
         NSWorkspace.shared.activateFileViewerSelecting(blockedAddIn)
     }

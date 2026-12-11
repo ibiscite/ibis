@@ -6,7 +6,7 @@ import { copyFile, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/pro
 import { execFileSync } from "node:child_process";
 import Module, { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -300,18 +300,21 @@ test("searches fired together while the command is still being found start one i
   const temp = await mkdtemp(join(tmpdir(), "ibis-obsidian-"));
   const path = process.env.PATH;
   t.after(() => { process.env.PATH = path; return rm(temp, { recursive: true, force: true }); });
-  await symlink(process.env.IBIS, join(temp, "ibis"));
+  // Windows makes symlinks only for administrators or in Developer Mode, so it gets a copy.
+  const windows = process.platform === "win32";
+  await (windows ? copyFile(process.env.IBIS, join(temp, "ibis.exe")) : symlink(process.env.IBIS, join(temp, "ibis")));
   const file = join(temp, "only-here.bib");
   await copyFile(references, file);
-  process.env.PATH = `${temp}:${path}`;
-  // The servers this test process runs; other tests' plugins keep theirs.
-  const running = () => execFileSync("ps", ["-axo", "ppid=,command="], { encoding: "utf8" }).split("\n").filter((line) => line.trim().startsWith(`${process.pid} `) && line.includes("serve --stdio")).length;
+  process.env.PATH = `${temp}${delimiter}${path}`;
+  // The servers this test process runs; other tests' plugins keep theirs. Windows has no
+  // ps, so there the test checks the answers only.
+  const running = () => windows ? 0 : execFileSync("ps", ["-axo", "ppid=,command="], { encoding: "utf8" }).split("\n").filter((line) => line.trim().startsWith(`${process.pid} `) && line.includes("serve --stdio")).length;
   const before = running();
   const { opened, plugin } = await modal({ command: "", file });
   const [one, two] = await Promise.all([opened.getSuggestions("synthetic"), plugin.engine.call("search", { query: "invented", limit: 1 })]);
   assert.equal(one[0].key, "taylor2026");
   assert.equal(two.hits.length, 1);
-  assert.equal(running(), before + 1);
+  assert.equal(running(), before + (windows ? 0 : 1));
   plugin.onunload();
   await new Promise((resolve) => setTimeout(resolve, 300));
   assert.equal(running(), before);

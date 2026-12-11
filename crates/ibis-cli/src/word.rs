@@ -208,10 +208,15 @@ pub(super) fn run(
 }
 
 /// What Ibis set up for Word on this account, for uninstall and repair; none
-/// where Word has no pane.
+/// where Word has no pane, or where this settings profile never set it up (its
+/// Word folder holds the certificate and manifest), so another profile's or a
+/// test's setup is left alone.
 #[cfg(any(target_os = "macos", windows))]
 pub(crate) fn setup_state() -> Option<Status> {
-    folder().ok().map(|folder| install::status(&folder))
+    folder()
+        .ok()
+        .filter(|folder| folder.is_dir())
+        .map(|folder| install::status(&folder))
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
