@@ -3526,6 +3526,10 @@ picker-native-density = Row density
 # macOS and Windows: search the library for text recognized on screen.
 picker-native-search-from-screen = Search from Screen
 picker-native-snip-no-text = No text found in that area.
+# Linux: GNOME's screenshot tool is not offered to Ibis.
+picker-native-screen-capture-unavailable = This desktop did not let Ibis take a screenshot. Copy the text instead and paste it into Search.
+# Linux: Ibis reads screen text with Tesseract, an open-source text reader.
+picker-native-screen-reader-missing = To read text on the screen, install Tesseract (the tesseract-ocr package), then try again.
 # Windows: the snipping overlay would not open.
 picker-native-snip-unavailable = Windows could not open its snipping tool. Copy a screenshot with Print Screen, then choose Use Copied Screenshot.
 picker-native-screen-recording-required = To draw a box, allow Screen Recording for Ibis in System Settings. You can also copy a screenshot with Control-Shift-Command-4, then choose Search from Screen again and select Use Copied Screenshot.

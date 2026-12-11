@@ -114,6 +114,34 @@ fn accepted((answer, values): (u32, Options)) -> Result<Options> {
     }
 }
 
+/// GNOME's own screenshot tool, where the person draws the area; the address
+/// of the image it saved. Closing the tool without taking one is a refusal.
+pub async fn screenshot() -> std::result::Result<String, Failure> {
+    let request = async {
+        let portal = Portal::open().await.map_err(|_| Failure::Unavailable)?;
+        let answer = portal
+            .request("org.freedesktop.portal.Screenshot", "Screenshot", |token| {
+                let mut opts = options(&token);
+                opts.insert("interactive".into(), true.into());
+                opts.insert("modal".into(), true.into());
+                ("", opts)
+            })
+            .await;
+        match answer {
+            Ok((0, mut values)) => values
+                .remove("uri")
+                .and_then(|uri| String::try_from(uri).ok())
+                .ok_or(Failure::Unavailable),
+            Ok(_) => Err(Failure::Refused),
+            Err(_) => Err(Failure::Unavailable),
+        }
+    };
+    // The person may take a while to draw; a portal that never answers is gone.
+    glib::future_with_timeout(Duration::from_secs(300), request)
+        .await
+        .unwrap_or(Err(Failure::Unavailable))
+}
+
 pub async fn request_login(parent: &str, enabled: bool, reason: &str) -> std::result::Result<bool, Failure> {
     let request = async {
         let portal = Portal::open().await.map_err(|_| Failure::Unavailable)?;
