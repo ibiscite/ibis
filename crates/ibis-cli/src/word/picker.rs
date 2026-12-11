@@ -142,9 +142,13 @@ mod tests {
 
     /// The `ibis` binary this test run built beside the library.
     fn program() -> PathBuf {
-        let target = std::env::var_os("CARGO_TARGET_DIR")
-            .map_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target"), PathBuf::from);
-        target.join("debug").join(format!("ibis{}", std::env::consts::EXE_SUFFIX))
+        let target = std::env::var_os("CARGO_TARGET_DIR").map_or_else(
+            || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target"),
+            PathBuf::from,
+        );
+        target
+            .join("debug")
+            .join(format!("ibis{}", std::env::consts::EXE_SUFFIX))
     }
 
     #[test]
@@ -153,7 +157,11 @@ mod tests {
         assert!(program.exists(), "build the ibis binary first: {}", program.display());
         let home = tempfile::tempdir().unwrap();
         let library = home.path().join("invented.bib");
-        std::fs::write(&library, "@book{lantern,title={Invented Lantern},author={Vale, Ada},year={2026}}\n").unwrap();
+        std::fs::write(
+            &library,
+            "@book{lantern,title={Invented Lantern},author={Vale, Ada},year={2026}}\n",
+        )
+        .unwrap();
         let mut shells = Shells::new(program);
         shells.config = Some(home.path().join("config"));
         let session = "invented-pane-0001";

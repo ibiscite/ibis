@@ -54,9 +54,9 @@ fn main() -> std::process::ExitCode {
         Err(_) => return std::process::ExitCode::from(ExitCode::Internal.value()),
     };
     if arguments.len() == 2 && arguments[1] == "__daemon_status" {
-        let status = match ibis::daemon::status().and_then(|status| {
-            serde_json::to_writer(io::stdout().lock(), &status).map_err(io::Error::other)
-        }) {
+        let status = match ibis::daemon::status()
+            .and_then(|status| serde_json::to_writer(io::stdout().lock(), &status).map_err(io::Error::other))
+        {
             Ok(()) => ExitCode::Ok.value(),
             Err(_) => ExitCode::Internal.value(),
         };
@@ -67,10 +67,7 @@ fn main() -> std::process::ExitCode {
     }
     if let [_, mode, tag, file @ ..] = arguments.as_slice()
         && file.len() <= 1
-        && matches!(
-            mode.to_str(),
-            Some("__library_stdio" | "__library_daemon")
-        )
+        && matches!(mode.to_str(), Some("__library_stdio" | "__library_daemon"))
     {
         let language = Language::negotiate(tag.to_str());
         let file = file.first().map(PathBuf::from);
