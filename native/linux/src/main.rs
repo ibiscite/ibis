@@ -1676,6 +1676,19 @@ impl Picker {
             }
         ));
         self.results.add_controller(secondary);
+        // Touch has no right button: press and hold opens the same row menu, as GNOME apps do.
+        let hold = gtk::GestureLongPress::builder().touch_only(true).build();
+        hold.connect_pressed(glib::clone!(
+            #[weak(rename_to = picker)]
+            self,
+            move |gesture, _, y| {
+                if let Some(row) = picker.results.row_at_y(y as i32) {
+                    gesture.set_state(gtk::EventSequenceState::Claimed);
+                    picker.open_row_menu(&row);
+                }
+            }
+        ));
+        self.results.add_controller(hold);
 
         // GTK keeps the composing text out of the entry's text, so only committed text searches.
         // Its keys go to the input method too: Return picks a candidate, arrows move through them.
