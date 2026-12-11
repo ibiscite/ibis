@@ -1,8 +1,9 @@
-//! The Windows page helper, as IbisOCR is on the Mac. The engine gives this
-//! disposable process a PDF's bytes on stdin and one physical page number.
-//! Windows' on-device recognition reads the page, or, given a width in pixels
-//! too, the page is drawn as a PNG for previews. Other systems have their own
-//! helper; this one refuses there.
+//! The Windows and Linux page helper, as IbisMacOCR is on the Mac. The engine
+//! gives this disposable process a PDF's bytes on stdin and one physical page
+//! number. The page's words are recognized on this computer, or, given a
+//! width in pixels too, the page is drawn as a PNG for previews. Windows uses
+//! its own PDF and OCR; Linux uses Poppler's `pdftoppm` and Tesseract when
+//! they are installed. Elsewhere this helper refuses.
 #![allow(non_snake_case, reason = "The helper keeps the Mac helper's name.")]
 
 #[cfg(windows)]
@@ -13,9 +14,157 @@ fn main() -> std::process::ExitCode {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn main() -> std::process::ExitCode {
+    match linux_helper::run() {
+        Some(()) => std::process::ExitCode::SUCCESS,
+        None => std::process::ExitCode::FAILURE,
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn main() -> std::process::ExitCode {
     std::process::ExitCode::FAILURE
+}
+
+#[cfg(target_os = "linux")]
+mod linux_helper {
+    use std::io::{Read, Write};
+    use std::path::{Path, PathBuf};
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    /// Widths the engine asks for; others are refused.
+    const WIDTHS: std::ops::RangeInclusive<u32> = 200..=1600;
+    /// The longest side of a page read for text, within what recognition takes.
+    const READ_SIDE: u32 = 2400;
+    /// The most PDF bytes taken from stdin.
+    const MAX_PDF_BYTES: u64 = 512 * 1024 * 1024;
+    /// The most a drawn page or recognized text may be.
+    const MAX_OUTPUT_BYTES: u64 = 64 * 1024 * 1024;
+    /// Within the engine's own deadlines for a drawing and for reading.
+    const DRAW_TIME: Duration = Duration::from_secs(9);
+    const READ_TIME: Duration = Duration::from_secs(170);
+    /// The engine starts this helper with no environment, so tools are
+    /// found only in the system's own folders.
+    const FOLDERS: [&str; 3] = ["/usr/bin", "/usr/local/bin", "/bin"];
+
+    pub fn run() -> Option<()> {
+        let arguments: Vec<String> = std::env::args().skip(1).collect();
+        let number: u32 = arguments.first()?.parse().ok().filter(|&page| page > 0)?;
+        let width = match arguments.len() {
+            1 => None,
+            2 => Some(
+                arguments[1]
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|width| WIDTHS.contains(width))?,
+            ),
+            _ => return None,
+        };
+        let started = Instant::now();
+        let mut bytes = Vec::new();
+        std::io::stdin().take(MAX_PDF_BYTES).read_to_end(&mut bytes).ok()?;
+        let folder = Scratch::new()?;
+        let pdf = folder.0.join("page.pdf");
+        std::fs::write(&pdf, &bytes).ok()?;
+        drop(bytes);
+        let drawn = folder.0.join("page");
+        let mut draw = Command::new(tool("pdftoppm")?);
+        draw.arg("-f").arg(number.to_string()).arg("-l").arg(number.to_string());
+        draw.args(["-png", "-singlefile"]);
+        match width {
+            Some(width) => draw
+                .arg("-scale-to-x")
+                .arg(width.to_string())
+                .args(["-scale-to-y", "-1"]),
+            None => draw.arg("-scale-to").arg(READ_SIDE.to_string()),
+        };
+        draw.arg(&pdf).arg(&drawn);
+        finished(&mut draw, started + DRAW_TIME)?;
+        let png = drawn.with_extension("png");
+        let mut stdout = std::io::stdout().lock();
+        match width {
+            Some(_) => {
+                let mut image = Vec::new();
+                std::fs::File::open(&png)
+                    .ok()?
+                    .take(MAX_OUTPUT_BYTES)
+                    .read_to_end(&mut image)
+                    .ok()?;
+                stdout.write_all(&image).ok()?;
+            }
+            None => {
+                let mut read = Command::new(tool("tesseract")?);
+                read.arg(&png).arg("stdout").args(["-l", "eng"]);
+                let text = finished(&mut read, Instant::now() + READ_TIME)?;
+                let text = String::from_utf8_lossy(&text).trim().to_owned();
+                let answer = serde_json::json!({"read": {"pages": 1, "text": [text]}});
+                serde_json::to_writer(&mut stdout, &answer).ok()?;
+            }
+        }
+        stdout.flush().ok()
+    }
+
+    fn tool(name: &str) -> Option<PathBuf> {
+        FOLDERS
+            .iter()
+            .map(|folder| Path::new(folder).join(name))
+            .find(|path| path.is_file())
+    }
+
+    /// The tool's standard output once it succeeds before `deadline`.
+    fn finished(command: &mut Command, deadline: Instant) -> Option<Vec<u8>> {
+        let mut child = command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        let mut stdout = child.stdout.take()?;
+        let reader = std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            (&mut stdout)
+                .take(MAX_OUTPUT_BYTES)
+                .read_to_end(&mut bytes)
+                .ok()
+                .map(|_| bytes)
+        });
+        loop {
+            if let Some(status) = child.try_wait().ok()? {
+                let bytes = reader.join().ok()??;
+                return status.success().then_some(bytes);
+            }
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// A private folder for the page, removed when the helper ends.
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new() -> Option<Self> {
+            use std::os::unix::fs::DirBuilderExt;
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()?
+                .subsec_nanos();
+            let path = std::env::temp_dir().join(format!("ibis-page-{}-{nanos}", std::process::id()));
+            std::fs::DirBuilder::new().mode(0o700).create(&path).ok()?;
+            Some(Self(path))
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
 }
 
 #[cfg(windows)]

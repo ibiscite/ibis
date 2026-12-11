@@ -118,7 +118,7 @@ The Mac app is the general reference, not the final word. Windows and Linux are 
 - Open any identifier (`ibis open`); web citing with an archive snapshot; law and medicine sources.
 - A Zotero collection from a manuscript's citations; Wikipedia `{{cite Q}}` from a Wikidata QID.
 - Secret Gist beside Upload to Zenodo; a Highlights list in each reference's menu.
-- Files, left from the files work: device checks of Copy PDF Path, Save PDF As, Rename Attached Files and Get Free PDFs on each OS (Mac drag-out must hand over a copy); open a PDF at its printed page; say why a cloud-only file is missing; BibDesk `bdsk-file-N` and Mendeley `:Users/` paths; EPUB, HTML and DOCX text for `.bib` libraries; OCR on Linux.
+- Files, left from the files work: device checks of Copy PDF Path, Save PDF As, Rename Attached Files and Get Free PDFs on each OS (Mac drag-out must hand over a copy); on real machines, Open at Page landing on the printed page, a cloud-only iCloud or OneDrive file named as such, and scanned-PDF reading on Ubuntu with Tesseract installed.
 - Grow `verify`: US case citations through CourtListener, shared service budgets, journal and coauthor matching.
 - More suggestion-row kinds: an identifier on the clipboard, the page of the PDF in front, the paper open in the browser.
 - System search everywhere: a D-Bus activation file so GNOME search works before Ibis starts, per-result icons; macOS Spotlight actions and App Intents; a Windows Command Palette extension; KRunner and Hyprland (Walker, layer-shell) once Linux grows past GNOME.

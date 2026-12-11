@@ -46,6 +46,8 @@ mkdir -p "$stage/DEBIAN" "$stage/usr/bin" "$work/debian"
 
 install -D -m 755 "$binaries/ibis-gtk" "$libexec/ibis-gtk"
 install -D -m 755 "$binaries/ibis" "$libexec/ibis"
+# Draws and reads scanned PDF pages with Poppler and Tesseract when installed.
+install -D -m 755 "$binaries/IbisOCR" "$libexec/IbisOCR"
 ln -s "../lib/$package/ibis-gtk" "$stage/usr/bin/$launcher"
 desktop="$stage/usr/share/applications/$id.desktop"
 if $nightly; then
@@ -100,7 +102,7 @@ Package: $package
 Architecture: any
 Description: $description
 CONTROL
-depends=$(cd "$work" && dpkg-shlibdeps -O "$libexec/ibis-gtk" "$libexec/ibis")
+depends=$(cd "$work" && dpkg-shlibdeps -O "$libexec/ibis-gtk" "$libexec/ibis" "$libexec/IbisOCR")
 depends=${depends#shlibs:Depends=}
 test -n "$depends"
 
@@ -112,7 +114,7 @@ Maintainer: Ibis project <diyanko@ibiscite.org>
 Section: text
 Priority: optional
 Depends: libgtk-4-1 (>= 4.22), libadwaita-1-0 (>= 1.9), $depends
-Recommends: tesseract-ocr
+Recommends: tesseract-ocr, poppler-utils
 Homepage: https://ibiscite.org
 Description: $description
  Search a BibTeX library and copy the selected citation.
