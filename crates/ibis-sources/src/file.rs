@@ -833,9 +833,16 @@ pub(crate) fn attachment_path(
         // Keep the containment check under the same policy as the file read.
         #[cfg(target_os = "macos")]
         crate::dataless::disable().map_err(|_| SourceError::Unavailable)?;
-        let resolved = match canonical_path_sync(&path) {
-            Ok(resolved) => resolved,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        let (path, resolved) = match canonical_path_sync(&path) {
+            Ok(resolved) => (path, resolved),
+            // A name typed on one system can reach another composed
+            // differently: `é` as one character or as `e` and an accent.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                match other_composition(&path).and_then(|other| Some((canonical_path_sync(&other).ok()?, other))) {
+                    Some((resolved, other)) => (other, resolved),
+                    None => return Ok(None),
+                }
+            }
             // The attachment's own failure: never worded as the library file's.
             Err(_) => return Err(SourceError::Unavailable),
         };
@@ -846,6 +853,76 @@ pub(crate) fn attachment_path(
         // checks every component without following them.
         Ok(Some(path))
     })
+}
+
+/// `path` composed the other way (NFD when it is NFC, otherwise NFC), when
+/// that differs.
+fn other_composition(path: &Path) -> Option<PathBuf> {
+    use unicode_normalization::{UnicodeNormalization, is_nfc};
+    let text = path.to_str()?;
+    let other: String = if is_nfc(text) {
+        text.nfd().collect()
+    } else {
+        text.nfc().collect()
+    };
+    (other != text).then(|| PathBuf::from(other))
+}
+
+/// Kinds of document the person may open or reveal from a reference. A
+/// library names its files, so a field that calls an app, script or shortcut
+/// a PDF must not make Ibis launch it.
+const DOCUMENT_EXTENSIONS: &[&str] = &[
+    "pdf", "epub", "djvu", "djv", "ps", "xps", "oxps", "mobi", "azw3", "fb2", "cbz", "html", "htm", "xhtml", "mht",
+    "mhtml", "txt", "md", "rtf", "doc", "docx", "odt", "pages", "ppt", "pptx", "odp", "key", "xls", "xlsx", "ods",
+    "csv", "tex", "bib", "png", "jpg", "jpeg", "gif", "tif", "tiff", "webp", "heic", "svg", "mp3", "m4a", "wav", "mp4",
+    "m4v", "mov", "webm",
+];
+
+/// Where a file the person asked to open or reveal really is, when it is a
+/// document file that exists: links are followed, and the file may be
+/// anywhere, including a network folder or an online-only placeholder that
+/// the system downloads as it opens. Only for the person's own actions:
+/// reading text, packs and AI apps keep [`attachment_file`]'s rules.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "The system opens the file, not Ibis: only its kind is checked."
+)]
+pub fn openable_file(path: &Path) -> Option<PathBuf> {
+    let path = path.to_path_buf();
+    io::bounded(move || {
+        let resolved = std::fs::canonicalize(&path).map_err(|_| SourceError::Missing)?;
+        let document = std::fs::metadata(&resolved).is_ok_and(|found| found.is_file())
+            && resolved
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| DOCUMENT_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str()));
+        Ok(document.then(|| plain_path(&resolved)))
+    })
+    .ok()
+    .flatten()
+}
+
+/// A resolved path in the form other apps take: on Windows, `\\?\C:\` becomes
+/// `C:\` and `\\?\UNC\server\share` becomes `\\server\share`.
+#[cfg(windows)]
+fn plain_path(path: &Path) -> PathBuf {
+    use std::path::{Component, Prefix};
+    let mut parts = path.components();
+    if let Some(Component::Prefix(prefix)) = parts.next()
+        && let Prefix::VerbatimUNC(server, share) = prefix.kind()
+    {
+        let mut plain = PathBuf::from(format!(r"\\{}\{}\", server.to_string_lossy(), share.to_string_lossy()));
+        for part in parts.filter(|part| !matches!(part, std::path::Component::RootDir)) {
+            plain.push(part);
+        }
+        return plain;
+    }
+    plain_disk(path)
+}
+
+#[cfg(not(windows))]
+fn plain_path(path: &Path) -> PathBuf {
+    path.to_path_buf()
 }
 
 #[cfg(windows)]
@@ -1338,6 +1415,15 @@ mod tests {
         );
         assert!(!path.to_string_lossy().contains("/./") && !path.to_string_lossy().contains("\\.\\"));
         assert!(path.ends_with("older/tides.pdf"));
+    }
+
+    #[test]
+    fn a_name_composed_the_other_way_still_finds_the_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let base = directory.path().to_path_buf();
+        std::fs::write(base.join("cafe\u{301}.pdf"), b"%PDF-1.7\n").unwrap();
+        let found = attachment_path(&base, Path::new("caf\u{e9}.pdf"), false).unwrap();
+        assert!(found.is_some_and(|path| path.is_file()));
     }
 
     #[test]

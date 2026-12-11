@@ -1332,11 +1332,13 @@ contains the quotation alone. Check the printed page and pass it with
 quote and citation when ready, and `cite_page` reports the PDF's own
 verified printed label, if it gave one.
 
-Ibis opens, reads and packs attachment files inside the `.bib` library’s
-folder, Zotero’s storage folder or Zotero’s base folder by default. To allow
-files anywhere on this computer, turn on **Use attachment files outside library
+Ibis reads and packs attachment files inside the `.bib` library’s folder,
+Zotero’s storage folder or Zotero’s base folder by default. To allow files
+anywhere on this computer, turn on **Read attachment files outside library
 folders** in Settings › Libraries (`attachment_text_outside_library` in the
-settings file). The app, the CLI and AI apps follow it at once.
+settings file). The app, the CLI and AI apps follow it at once. Opening or
+revealing a file yourself from the picker works wherever the file is, when it
+is a document (not an app or script).
 
 Text comes from two places. For a Zotero attachment Zotero indexed, it is the
 text Zotero keeps: while Zotero runs, Ibis asks Zotero for it; while Zotero is
@@ -1467,7 +1469,7 @@ private links and file locations, including paths into named home directories.
 BibTeX preserves valid citation keys exactly as stored. Attached files are copied
 as they are, including anything inside them. They come only from inside the
 `.bib` library's folder, Zotero's storage or Zotero's base folder, or from
-anywhere while **Use attachment files outside library folders** is on in
+anywhere while **Read attachment files outside library folders** is on in
 Settings › Libraries. They are opened as `read` opens them (a regular local
 file, never a link) and at most 256 MiB each. A
 reference the style cannot write, one without a usable citation key for
