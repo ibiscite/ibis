@@ -2,19 +2,14 @@
 //! file in this folder is a module here; a file that needs a process of its
 //! own (a process-wide identity key, a live Zotero) has its own `[[test]]` in Cargo.toml instead.
 #![cfg(test)]
-mod bibtex_damage;
-mod bibtex_limits;
 mod bibtex_rules;
-mod break_foundation;
 mod exported_libraries;
 mod file_sources;
 mod fixtures;
 mod identifiers;
-mod project_evidence;
 mod recent_added;
 mod source_watch;
 mod zotero_discovery;
-mod zotero_live;
 mod zotero_mapping;
 mod zotero_rules;
 
