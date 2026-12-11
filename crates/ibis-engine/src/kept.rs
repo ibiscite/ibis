@@ -63,7 +63,10 @@ pub fn check(engine: &Engine, file: Option<&Path>) {
     let mut keeper = lock();
     let same = |path: &Path, seen: &str| path == file && seen == revision;
     if keeper.done.as_ref().is_some_and(|(path, seen)| same(path, seen))
-        || keeper.waiting.as_ref().is_some_and(|job| same(&job.file, &job.revision))
+        || keeper
+            .waiting
+            .as_ref()
+            .is_some_and(|job| same(&job.file, &job.revision))
     {
         return;
     }
@@ -159,7 +162,10 @@ pub fn accepts(file: &Path) -> Result<PathBuf, EngineError> {
     })
     .ok_or(ErrorCode::SourceUnavailable)?;
     if !ours {
-        return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::DestinationExists));
+        return Err(EngineError::because(
+            ErrorCode::BadInput,
+            ErrorReason::DestinationExists,
+        ));
     }
     Ok(path)
 }

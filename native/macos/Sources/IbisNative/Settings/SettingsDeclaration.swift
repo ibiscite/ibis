@@ -709,6 +709,27 @@ enum SettingsDeclaration {
                             searchWords: [],
                             settingsKey: nil,
                             target: nil
+                        )
+                    ],
+                    title: "settings-settings-files"
+                ),
+                SettingsGroup(
+                    collapsed: false,
+                    footer: nil,
+                    id: "backup",
+                    rows: [
+                        SettingsRow(
+                            binding: .action(key: .openPage),
+                            capability: .always,
+                            control: .detail(button: "settings-backup-folder-button", target: .backupFolder),
+                            enabledWhen: nil,
+                            help: "settings-backup-folder-line",
+                            helpLine: "settings-backup-folder-short",
+                            id: .backupFolder,
+                            label: "settings-backup-folder",
+                            searchWords: ["settings-backup-folder-words"],
+                            settingsKey: "backup_folder",
+                            target: nil
                         ),
                         SettingsRow(
                             binding: .action(key: .importSettings),
@@ -737,7 +758,7 @@ enum SettingsDeclaration {
                             target: nil
                         )
                     ],
-                    title: "settings-settings-files"
+                    title: "settings-backup"
                 ),
                 SettingsGroup(
                     collapsed: false,
@@ -2343,10 +2364,11 @@ enum SettingsDeclaration {
     static let clearSearchHistory = pages[0].groups[3].rows[4]
     static let settingsFile = pages[0].groups[4].rows[0]
     static let installCli = pages[0].groups[4].rows[1]
-    static let importSettings = pages[0].groups[4].rows[2]
-    static let exportSettings = pages[0].groups[4].rows[3]
-    static let copyDiagnostics = pages[0].groups[5].rows[0]
-    static let resetSettings = pages[0].groups[5].rows[1]
+    static let backupFolder = pages[0].groups[5].rows[0]
+    static let importSettings = pages[0].groups[5].rows[1]
+    static let exportSettings = pages[0].groups[5].rows[2]
+    static let copyDiagnostics = pages[0].groups[6].rows[0]
+    static let resetSettings = pages[0].groups[6].rows[1]
     static let librariesPage = pages[1]
     static let library = pages[1].groups[0].rows[0]
     static let libraryDetails = pages[1].groups[0].rows[1]
@@ -3247,6 +3269,12 @@ enum SettingsDeclaration {
         "settings-app-formats-line": .settingsAppFormatsLine,
         "settings-app-remembered-format": .settingsAppRememberedFormat,
         "settings-appearance-words": .settingsAppearanceWords,
+        "settings-backup": .settingsBackup,
+        "settings-backup-folder": .settingsBackupFolder,
+        "settings-backup-folder-button": .settingsBackupFolderButton,
+        "settings-backup-folder-line": .settingsBackupFolderLine,
+        "settings-backup-folder-short": .settingsBackupFolderShort,
+        "settings-backup-folder-words": .settingsBackupFolderWords,
         "settings-bibliography-format": .settingsBibliographyFormat,
         "settings-bibliography-format-line": .settingsBibliographyFormatLine,
         "settings-bibliography-plain-text": .settingsBibliographyPlainText,

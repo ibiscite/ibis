@@ -82,6 +82,7 @@ pub enum SettingsRowId {
     ResetPickerKeys,
     ImportSettings,
     ExportSettings,
+    BackupFolder,
     CopyDiagnostics,
     AboutVersion,
     AboutLicence,
@@ -824,6 +825,17 @@ pub enum SettingsChangeRequest {
     UndoReset {
         token: u64,
     },
+    /// Keep a copy of the settings in this folder, or stop with `None`.
+    /// The folder itself stays on this computer.
+    SetBackupFolder {
+        folder: Option<String>,
+    },
+    /// Apply the settings another computer kept in the backup folder. The
+    /// reply carries an Undo, as a restore does.
+    ApplyFolderBackup {},
+    /// Keep this computer's settings over the copy another computer kept;
+    /// that copy is not offered again.
+    KeepMySettings {},
 }
 
 /// An engine-declared destination within the Settings window.
@@ -840,20 +852,32 @@ pub enum SettingsDetailTarget {
     CustomStyles {},
     Projects {},
     Remembered {},
-    RememberedApp { app: crate::destination::AppId },
-    AppFormat { app: crate::destination::AppId },
+    RememberedApp {
+        app: crate::destination::AppId,
+    },
+    AppFormat {
+        app: crate::destination::AppId,
+    },
     Assistants {},
     AssistantGrants {},
-    Assistant { id: String },
+    Assistant {
+        id: String,
+    },
     Import {},
-    ImportPreflight { file: Option<String> },
+    ImportPreflight {
+        file: Option<String>,
+    },
     /// The `.bib` Ibis keeps of the open libraries: its file and last write.
     KeptBib {},
     Export {},
+    /// Keep a copy in a synced folder, and review copies other computers keep there.
+    BackupFolder {},
     InstallCli {},
     ProjectLicence {},
     Licences {},
-    ComponentLicence { id: String },
+    ComponentLicence {
+        id: String,
+    },
     AboutLinks {},
     AboutVersion {},
     Diagnostics {},
@@ -949,6 +973,9 @@ pub enum SettingsFilePurpose {
     InstallDirectory,
     /// Where Ibis keeps a `.bib` of the open libraries: a save panel for a `.bib`.
     KeptBib,
+    /// A folder for the settings copy: shells open a folder chooser and send
+    /// `SetBackupFolder` with the chosen folder.
+    BackupFolder,
 }
 
 /// A library file another reference manager has open.
@@ -977,6 +1004,38 @@ pub enum WritingPlace {
     Word,
     GoogleDocs,
     Anywhere,
+}
+
+/// The backup folder as Settings shows it. The folder's full path is in the
+/// settings file; this carries only what the person reads.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SettingsBackupFolder {
+    /// The folder's own name, such as "Ibis" in iCloud Drive.
+    pub name: String,
+    /// Settings another computer kept there that this one has not reviewed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offer: Option<SettingsFolderOffer>,
+    /// Why the copy there cannot be used now, in words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SettingsFolderOffer {
+    /// "Newer settings from your Mac", in words.
+    pub text: String,
+    /// When the other computer saved them, in seconds since 1970.
+    pub saved_at: u64,
+    /// What applying them changes here, before and after.
+    pub changes: Vec<SettingsFolderChange>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SettingsFolderChange {
+    /// The setting's name in Settings, or its key in the settings file.
+    pub setting: String,
+    pub from: String,
+    pub to: String,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -1009,6 +1068,9 @@ pub struct SettingsResult {
     pub key_refusal: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reset_undo: Option<SettingsUndo>,
+    /// The folder this computer keeps a settings copy in, when one is chosen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup_folder: Option<SettingsBackupFolder>,
     /// The saved libraries: one today, or none before one is chosen.
     pub libraries: Vec<SettingsLibrary>,
     pub library_extensions: Vec<String>,

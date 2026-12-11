@@ -17,6 +17,7 @@ pub mod backup;
 pub(crate) mod custom_styles;
 pub mod declaration;
 pub mod detail;
+pub mod folder;
 pub use ibis_core::contract::settings::Accent;
 use ibis_core::contract::settings::{
     Appearance, BibliographyFormat, Density, InterfaceLanguage, OpeningPlacement, PickerSize, SearchIcon, TextSize,
@@ -650,6 +651,19 @@ pub struct Device {
     /// library file's folder or Zotero's storage folder, on this computer only.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub attachment_text_outside_library: bool,
+    /// A folder this computer keeps a copy of its settings in, such as one
+    /// iCloud Drive, Dropbox or OneDrive syncs, written as `~/…` in the home
+    /// folder. Other computers using the same folder offer that copy for
+    /// review; nothing applies on its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub backup_folder: Option<String>,
+    /// This computer's random id in the backup folder, made when one is chosen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub computer: Option<String>,
+    /// The folder copy from another computer that this one last applied or
+    /// kept its own settings over, so it is offered once.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub backup_seen: Option<backup::Origin>,
 }
 
 /// The most libraries `attachment_text` may name.

@@ -55,8 +55,8 @@ pub use method::{ShellMethod, ShellRow, Turn, shell_methods};
 
 pub mod authorities;
 pub mod cayw;
-pub mod trials;
 pub mod kept;
+pub mod trials;
 
 pub mod catalogue;
 pub use service::{IndexProgress, MAX_VERIFY_BYTES, Verification, VerifyRequest};

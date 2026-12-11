@@ -9,6 +9,7 @@ internal static class LibraryFilePicker
     private const uint OverwritePrompt = 0x2, ForceFileSystem = 0x40, NoTestFileCreate = 0x10000,
         DontAddToRecent = 0x02000000;
     private const uint FileSystemPath = 0x80058000;
+    private const uint PickFolders = 0x20;
 
     private sealed record NewFile(string Title, string Name, string Format);
 
@@ -75,6 +76,36 @@ internal static class LibraryFilePicker
             {
                 selection.GetDisplayName(FileSystemPath, out string file);
                 return file;
+            }
+            finally
+            {
+                Marshal.ReleaseComObject(selection);
+            }
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(dialog);
+        }
+    }
+
+    /// <summary>A folder, such as one iCloud Drive, Dropbox or OneDrive keeps in sync, or null when cancelled.</summary>
+    internal static string? PickFolder(Window owner, string button)
+    {
+        var dialog = (IFileDialog)new FileOpenDialog();
+        try
+        {
+            dialog.GetOptions(out uint options);
+            dialog.SetOptions(options | PickFolders | ForceFileSystem | DontAddToRecent);
+            dialog.SetOkButtonLabel(button);
+            int result = dialog.Show(WinRT.Interop.WindowNative.GetWindowHandle(owner));
+            if (result == Cancelled)
+                return null;
+            Marshal.ThrowExceptionForHR(result);
+            dialog.GetResult(out var selection);
+            try
+            {
+                selection.GetDisplayName(FileSystemPath, out string folder);
+                return folder;
             }
             finally
             {

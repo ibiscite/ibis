@@ -242,6 +242,7 @@ private struct SearchHeader: View {
 /// Small tools at the end of the empty search: they fade once typing starts, and
 /// each keeps its shortcut and its place in Commands. The engine names them.
 private struct SearchTools: View {
+    @Environment(\.pickerLayout) private var scale
     @ObservedObject var store: PickerStore
     let shown: Bool
     private static let tools: [(PickerActionId, String)] = [
@@ -255,7 +256,10 @@ private struct SearchTools: View {
                 if let action = store.action(id) {
                     let key = store.key(for: id).map { " (\($0.glyph))" } ?? ""
                     Button { store.run(id) } label: {
-                        Image(systemName: symbol).imageScale(.medium).frame(width: 24, height: 24)
+                        // The field's own glyph size, as the leading magnifier draws it, in the Mac's 28 pt target.
+                        Image(systemName: symbol).macTextStyle(.title3)
+                            .frame(width: scale.iconWidth * 7 / 6, height: scale.iconWidth * 7 / 6)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.borderless)
                     .foregroundStyle(.secondary)

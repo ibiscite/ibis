@@ -181,6 +181,7 @@ pub(crate) fn read(
         }
         Target::Export {} => backup(false),
         Target::KeptBib {} => kept_bib(&saved),
+        Target::BackupFolder {} => backup_folder(&saved),
         Target::InstallCli {} => install_page()?,
         Target::ProjectLicence {} => licence(None)?,
         Target::Licences {} => licences()?,
@@ -1242,10 +1243,8 @@ fn kept_bib(saved: &SettingsResult) -> Page {
         "settings-kept-bib",
         vec![
             row,
-            Row::new("stop", say("settings-kept-bib-stop-line")).button(
-                "settings-kept-bib-stop",
-                change(Change::KeepBib { file: None }),
-            ),
+            Row::new("stop", say("settings-kept-bib-stop-line"))
+                .button("settings-kept-bib-stop", change(Change::KeepBib { file: None })),
         ],
     )
 }
@@ -1267,6 +1266,63 @@ fn kept_bib_outcome(outcome: &crate::kept::Outcome) -> String {
         _ => "settings-kept-bib-failed",
     };
     crate::catalogue::say(None, id, &[])
+}
+
+/// The backup folder, and a copy another computer kept there for review:
+/// each change before and after, then Apply or Keep Mine.
+fn backup_folder(saved: &SettingsResult) -> Page {
+    let say = |id: &str| crate::catalogue::say(None, id, &[]);
+    let folder = saved.backup_folder.as_ref();
+    let mut row = Row::new("backup-folder", say("settings-backup-folder"))
+        .value(folder.map_or_else(|| say("settings-backup-folder-none"), |folder| folder.name.clone()))
+        .help(
+            folder
+                .and_then(|folder| folder.problem.clone())
+                .unwrap_or_else(|| say("settings-backup-folder-line")),
+        )
+        .key("backup_folder")
+        .button(
+            if folder.is_some() {
+                "settings-backup-folder-change"
+            } else {
+                "settings-backup-folder-choose"
+            },
+            Effect::PickFile {
+                purpose: SettingsFilePurpose::BackupFolder,
+            },
+        );
+    if folder.is_some() {
+        row = row.button(
+            "settings-backup-folder-stop",
+            change(Change::SetBackupFolder { folder: None }),
+        );
+    }
+    let mut page = Page::new("settings-backup-folder", vec![row]);
+    if let Some(offer) = folder.and_then(|folder| folder.offer.as_ref()) {
+        let mut rows: Vec<_> = offer
+            .changes
+            .iter()
+            .enumerate()
+            .map(|(index, item)| {
+                Row::new(&format!("change-{index}"), item.setting.clone()).value(crate::catalogue::say(
+                    None,
+                    "settings-backup-change",
+                    &[("from", &item.from), ("to", &item.to)],
+                ))
+            })
+            .collect();
+        let mut decide = Row::new("decide", say("settings-backup-review"))
+            .help(say("settings-backup-review-line"))
+            .button("settings-backup-apply", change(Change::ApplyFolderBackup {}))
+            .button("settings-backup-keep-mine", change(Change::KeepMySettings {}));
+        decide.timestamp = Some(offer.saved_at).filter(|time| *time > 0);
+        rows.push(decide);
+        page.groups.push(Group {
+            title: Some(offer.text.clone()),
+            rows,
+        });
+    }
+    page
 }
 
 fn licences() -> Result<Page, EngineError> {

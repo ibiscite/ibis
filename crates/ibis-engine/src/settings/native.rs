@@ -40,6 +40,7 @@ pub fn read_settings(
     let loaded = owner.read();
     let settings = loaded.cites().map_err(crate::settings::SettingsError::code)?;
     let mut result = result(settings, owner.path(), opened);
+    result.backup_folder = folder_state(settings);
     result.reset_undo = owner
         .pending_edit_undo(settings)
         .map(|(token, seconds, message)| SettingsUndo {
@@ -524,6 +525,66 @@ pub fn change_settings(
         SettingsChangeRequest::UndoReset { token } => {
             let saved = owner.undo_reset(token).map_err(|problem| problem.code())?;
             return Ok(result(&saved, owner.path(), opened));
+        }
+        SettingsChangeRequest::SetBackupFolder { folder } => {
+            let folder = folder.map(PathBuf::from);
+            if folder.as_ref().is_some_and(|folder| !folder.is_absolute()) {
+                return Err(ErrorCode::BadInput.into());
+            }
+            // Saving names the folder; the save itself then writes the copy there,
+            // unless another computer's copy waits for review.
+            let (saved, ()) = owner
+                .change(|settings| {
+                    settings.device.backup_folder = folder.as_deref().map(super::folder::written);
+                    settings.device.backup_seen = None;
+                    if folder.is_some() && settings.device.computer.is_none() {
+                        settings.device.computer = Some(super::folder::new_computer());
+                    }
+                    Ok::<_, SettingsError>(())
+                })
+                .map_err(|error| error.code())?;
+            let mut reply = result(&saved, owner.path(), opened);
+            reply.backup_folder = folder_state(&saved);
+            return Ok(reply);
+        }
+        SettingsChangeRequest::ApplyFolderBackup {} | SettingsChangeRequest::KeepMySettings {} => {
+            let apply = matches!(request, SettingsChangeRequest::ApplyFolderBackup {});
+            let loaded = owner.read();
+            let current = loaded.cites().map_err(SettingsError::code)?.clone();
+            let folder = super::folder::folder(&current).ok_or(ErrorCode::BadInput)?;
+            let offered = crate::settings_backup::within({
+                let current = current.clone();
+                move || match super::folder::state(&folder, &current) {
+                    super::folder::State::Offer { backup, plan } => Some((backup.origin, plan)),
+                    _ => None,
+                }
+            })
+            .ok_or(ErrorCode::SourceUnavailable)?;
+            // Another review, or the other computer, settled it first.
+            let (origin, plan) = offered.ok_or_else(|| SettingsError::Changed.code())?;
+            if apply {
+                owner
+                    .restore(&plan)
+                    .map_err(|error| crate::settings_backup::code(&error))?;
+            }
+            let (saved, ()) = owner
+                .change(|settings| {
+                    settings.device.backup_seen.clone_from(&origin);
+                    Ok::<_, SettingsError>(())
+                })
+                .map_err(|error| error.code())?;
+            let mut reply = result(&saved, owner.path(), opened);
+            reply.backup_folder = folder_state(&saved);
+            reply.reset_undo = owner
+                .pending_edit_undo(&saved)
+                .filter(|_| apply)
+                .map(|(token, seconds, message)| SettingsUndo {
+                    token,
+                    text: crate::catalogue::say(None, message, &[]),
+                    label: crate::catalogue::say(None, "picker-undo", &[]),
+                    seconds,
+                });
+            return Ok(reply);
         }
         SettingsChangeRequest::SetShortcut { binding } => {
             return change(owner, opened, |portable| {
@@ -1100,11 +1161,7 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
         found_libraries: None,
         online_services: portable.online_services.iter().copied().collect(),
         unpaywall_email: portable.unpaywall_email.clone(),
-        kept_bib: settings
-            .device
-            .kept_bib
-            .as_ref()
-            .map(|file| file.display().to_string()),
+        kept_bib: settings.device.kept_bib.as_ref().map(|file| file.display().to_string()),
         editor_endpoint: SettingsEditorEndpoint {
             on: editor_on,
             address: None,
@@ -1137,7 +1194,81 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
         notice: None,
         key_refusal: None,
         reset_undo: None,
+        backup_folder: None,
     }
+}
+
+/// One change a folder copy makes, in the words Settings uses for it.
+fn folder_change(change: &super::backup::Change) -> SettingsFolderChange {
+    let change = &super::backup::shown(change);
+    let preference = Preference::ALL
+        .iter()
+        .copied()
+        .find(|preference| preference.file_key() == change.setting);
+    let setting = preference.map_or_else(
+        || change.setting.clone(),
+        |preference| crate::catalogue::say(None, super::declaration::label_id(preference), &[]),
+    );
+    let shown = |value: &Option<serde_json::Value>| {
+        let value = value.as_ref().filter(|value| !value.is_null());
+        if let Some(words) = preference.and_then(|preference| super::declaration::value_words(preference, value)) {
+            return words;
+        }
+        match value {
+            None => crate::catalogue::say(None, "settings-backup-default", &[]),
+            Some(serde_json::Value::Bool(on)) => crate::catalogue::say(
+                None,
+                if *on {
+                    "settings-backup-on"
+                } else {
+                    "settings-backup-off"
+                },
+                &[],
+            ),
+            Some(serde_json::Value::String(text)) => text.clone(),
+            Some(other) => other.to_string(),
+        }
+    };
+    SettingsFolderChange {
+        setting,
+        from: shown(&change.from),
+        to: shown(&change.to),
+    }
+}
+
+/// The backup folder as Settings shows it, read within the file deadline.
+fn folder_state(settings: &Settings) -> Option<SettingsBackupFolder> {
+    use super::folder::State;
+    let folder = super::folder::folder(settings)?;
+    let name = folder.file_name().map_or_else(
+        || folder.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    );
+    let state = crate::settings_backup::within({
+        let settings = settings.clone();
+        move || super::folder::state(&folder, &settings)
+    });
+    let say = |id: &str| crate::catalogue::say(None, id, &[]);
+    let (offer, problem) = match state {
+        None => (None, Some(say("settings-backup-folder-slow"))),
+        Some(State::Empty | State::Current { .. }) => (None, None),
+        Some(State::Unusable(error)) => (None, Some(crate::settings_backup::message(&error))),
+        Some(State::Offer { backup, plan }) => {
+            let from = match backup.made_on {
+                ibis_core::destination::System::Macos => "settings-backup-from-macos",
+                ibis_core::destination::System::Windows => "settings-backup-from-windows",
+                ibis_core::destination::System::Linux => "settings-backup-from-linux",
+                ibis_core::destination::System::Web => "settings-backup-from-other",
+            };
+            let offer = SettingsFolderOffer {
+                text: say(from),
+                saved_at: backup.origin.map_or(0, |origin| origin.saved_at),
+                changes: plan.changes.iter().map(folder_change).collect(),
+            };
+            (Some(offer), None)
+        }
+    };
+    Some(SettingsBackupFolder { name, offer, problem })
 }
 
 /// A setting addressed by its saved key. Preferences resolve the same defaults
@@ -1214,6 +1345,7 @@ pub fn set_key(owner: &Owner, key: &str, value: serde_json::Value) -> Result<(),
             "ai_log_queries" => SettingsChangeRequest::SetAiQueryLog { enabled: boolean()? },
             "editor_endpoint" => SettingsChangeRequest::SetEditorEndpoint { on: boolean()? },
             "unpaywall_email" => SettingsChangeRequest::SetUnpaywallEmail { email: choice()? },
+            "backup_folder" => SettingsChangeRequest::SetBackupFolder { folder: choice()? },
             "online_services" => {
                 let services: std::collections::BTreeSet<OnlineService> =
                     serde_json::from_value(value).map_err(|_| ErrorCode::BadInput)?;
@@ -1967,6 +2099,9 @@ mod tests {
                 | SettingsChangeRequest::SetOutsideFiles { .. }
                 | SettingsChangeRequest::KeepBib { .. }
                 | SettingsChangeRequest::ResetAll {}
+                | SettingsChangeRequest::SetBackupFolder { .. }
+                | SettingsChangeRequest::ApplyFolderBackup {}
+                | SettingsChangeRequest::KeepMySettings {}
                 | SettingsChangeRequest::UndoReset { .. } => None,
                 SettingsChangeRequest::ChooseFile { .. } | SettingsChangeRequest::CreateFile { .. } => {
                     Some(LibrarySetting::Bibtex(file.clone()))
@@ -2287,5 +2422,96 @@ mod tests {
             panic!("the native choice must win before validation")
         });
         assert_eq!(rejected.err().unwrap().code, ErrorCode::SourceUnavailable);
+    }
+
+    /// Two computers share one backup folder: each change lands there, the
+    /// other computer is offered it with its changes listed, and Apply,
+    /// Undo and Keep Mine work through the same requests Settings sends.
+    #[test]
+    fn a_backup_folder_offers_another_computers_settings_for_review() {
+        let directory = tempfile::tempdir().unwrap();
+        let cloud = directory.path().join("Cloud").join("Ibis");
+        std::fs::create_dir_all(&cloud).unwrap();
+        let folder = || SettingsChangeRequest::SetBackupFolder {
+            folder: Some(cloud.to_string_lossy().into_owned()),
+        };
+        let open = |name: &str| Owner::open(directory.path().join(name).join("settings.json"));
+        let (first, second) = (open("first"), open("second"));
+        let ask = |owner: &Owner, request| change_settings(request, owner, None, |_| Ok(0)).unwrap();
+        let shown = ask(&first, folder());
+        assert!(
+            shown
+                .backup_folder
+                .as_ref()
+                .is_some_and(|folder| folder.name == "Ibis" && folder.offer.is_none())
+        );
+        assert!(
+            super::super::folder::file(&cloud).exists(),
+            "choosing the folder keeps a copy there"
+        );
+        ask(
+            &first,
+            SettingsChangeRequest::Set {
+                key: Preference::ShowTips,
+                value: PreferenceValue::Switch(false),
+            },
+        );
+        // The second computer joins the folder and is offered the first one's change.
+        let joined = ask(&second, folder());
+        let offer = joined
+            .backup_folder
+            .unwrap()
+            .offer
+            .expect("the other computer's copy was not offered");
+        assert_eq!(offer.changes.len(), 1);
+        // An unset preference reads as its default, in the words its row uses.
+        assert_eq!(
+            (offer.changes[0].from.as_str(), offer.changes[0].to.as_str()),
+            ("On", "Off")
+        );
+        assert!(
+            read_settings(SettingsReadRequest::Read {}, &second, None)
+                .unwrap()
+                .preferences
+                .show_tips,
+            "nothing applies on its own"
+        );
+        // Apply changes this computer, with an Undo; the offer is gone.
+        let applied = ask(&second, SettingsChangeRequest::ApplyFolderBackup {});
+        assert!(!applied.preferences.show_tips);
+        assert!(applied.backup_folder.unwrap().offer.is_none());
+        let undo = applied.reset_undo.expect("Apply had no Undo");
+        let undone = ask(&second, SettingsChangeRequest::UndoReset { token: undo.token });
+        assert!(undone.preferences.show_tips);
+        // Undo wrote the old settings back as this computer's copy, so the first computer is offered them;
+        // Keep Mine leaves it as it is and is not asked again.
+        let offered = read_settings(SettingsReadRequest::Read {}, &first, None).unwrap();
+        assert!(offered.backup_folder.unwrap().offer.is_some());
+        let kept = ask(&first, SettingsChangeRequest::KeepMySettings {});
+        assert!(!kept.preferences.show_tips);
+        assert!(kept.backup_folder.unwrap().offer.is_none());
+        // A second Keep Mine finds nothing left to decide.
+        assert!(change_settings(SettingsChangeRequest::KeepMySettings {}, &first, None, |_| Ok(0)).is_err());
+        // Stopping forgets the folder and leaves the copy for the other computers.
+        let stopped = ask(&first, SettingsChangeRequest::SetBackupFolder { folder: None });
+        assert!(stopped.backup_folder.is_none());
+        assert!(super::super::folder::file(&cloud).exists());
+        assert!(
+            change_settings(
+                SettingsChangeRequest::SetBackupFolder {
+                    folder: Some("relative/folder".into())
+                },
+                &first,
+                None,
+                |_| Ok(0)
+            )
+            .is_err()
+        );
+        // The command line names the folder by its settings-file key.
+        let path = cloud.to_string_lossy().into_owned();
+        set_key(&first, "backup_folder", serde_json::Value::String(path.clone())).unwrap();
+        assert_eq!(get_key(&first, "backup_folder").unwrap(), serde_json::json!(path));
+        set_key(&first, "backup_folder", serde_json::Value::Null).unwrap();
+        assert_eq!(get_key(&first, "backup_folder").unwrap(), serde_json::Value::Null);
     }
 }

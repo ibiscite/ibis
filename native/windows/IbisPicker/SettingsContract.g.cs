@@ -1614,6 +1614,27 @@ internal static partial class SettingsDeclaration {
                             [],
                             null,
                             null
+                        )
+                    ],
+                    "settings-settings-files"
+                ),
+                new SettingsGroup(
+                    false,
+                    null,
+                    "backup",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.OpenPage),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail("settings-backup-folder-button", new SettingsDetailTargetBackupFolder()),
+                            null,
+                            "settings-backup-folder-line",
+                            "settings-backup-folder-short",
+                            SettingsRowId.BackupFolder,
+                            "settings-backup-folder",
+                            ["settings-backup-folder-words"],
+                            "backup_folder",
+                            null
                         ),
                         new SettingsRow(
                             new SettingsBinding.Action(SettingsAction.ImportSettings),
@@ -1642,7 +1663,7 @@ internal static partial class SettingsDeclaration {
                             null
                         )
                     ],
-                    "settings-settings-files"
+                    "settings-backup"
                 ),
                 new SettingsGroup(
                     false,
@@ -2898,6 +2919,12 @@ internal static partial class SettingsDeclaration {
             ["settings-app-formats-line"] = "أدِر التنسيقات التي تذكّرتها لتطبيقات ومواقع بعينها.",
             ["settings-app-remembered-format"] = "{IBIS_VALUE}، محفوظ لهذا التطبيق أو الموقع.",
             ["settings-appearance-words"] = "الوضع الداكن الفاتح السمة النظام dark light theme system",
+            ["settings-backup"] = "Backup and sync",
+            ["settings-backup-folder"] = "Backup folder",
+            ["settings-backup-folder-button"] = "Set Up…",
+            ["settings-backup-folder-line"] = "Keeps a copy of your settings in a folder you choose, such as one in iCloud Drive, Dropbox or OneDrive. Your other computers offer it to you; nothing changes until you say so.",
+            ["settings-backup-folder-short"] = "Keep your settings in a synced folder your other computers can use.",
+            ["settings-backup-folder-words"] = "sync cloud icloud dropbox onedrive another computer copy",
             ["settings-bibliography-format"] = "تنسيق قائمة المراجع",
             ["settings-bibliography-format-line"] = "اختر كيف ينسخ Ibis مدخلات قائمة المراجع من المنتقي.",
             ["settings-bibliography-plain-text"] = "نص عادي",
@@ -3585,6 +3612,12 @@ internal static partial class SettingsDeclaration {
             ["settings-app-formats-line"] = "Manage formats you remembered for individual apps and sites.",
             ["settings-app-remembered-format"] = "{IBIS_VALUE}, remembered for this app or site.",
             ["settings-appearance-words"] = "dark mode light theme system",
+            ["settings-backup"] = "Backup and sync",
+            ["settings-backup-folder"] = "Backup folder",
+            ["settings-backup-folder-button"] = "Set Up…",
+            ["settings-backup-folder-line"] = "Keeps a copy of your settings in a folder you choose, such as one in iCloud Drive, Dropbox or OneDrive. Your other computers offer it to you; nothing changes until you say so.",
+            ["settings-backup-folder-short"] = "Keep your settings in a synced folder your other computers can use.",
+            ["settings-backup-folder-words"] = "sync cloud icloud dropbox onedrive another computer copy",
             ["settings-bibliography-format"] = "Bibliography format",
             ["settings-bibliography-format-line"] = "Choose how Ibis copies bibliography entries from the picker.",
             ["settings-bibliography-plain-text"] = "Plain Text",
@@ -4272,6 +4305,12 @@ internal static partial class SettingsDeclaration {
             ["settings-app-formats-line"] = "Gestiona los formatos que has guardado para cada app o sitio web.",
             ["settings-app-remembered-format"] = "{IBIS_VALUE}, guardado para esta app o sitio web.",
             ["settings-appearance-words"] = "aspecto tema sistema claro oscuro modo",
+            ["settings-backup"] = "Backup and sync",
+            ["settings-backup-folder"] = "Backup folder",
+            ["settings-backup-folder-button"] = "Set Up…",
+            ["settings-backup-folder-line"] = "Keeps a copy of your settings in a folder you choose, such as one in iCloud Drive, Dropbox or OneDrive. Your other computers offer it to you; nothing changes until you say so.",
+            ["settings-backup-folder-short"] = "Keep your settings in a synced folder your other computers can use.",
+            ["settings-backup-folder-words"] = "sync cloud icloud dropbox onedrive another computer copy",
             ["settings-bibliography-format"] = "Formato de bibliografía",
             ["settings-bibliography-format-line"] = "Elige en qué formato se copian las entradas bibliográficas desde el selector.",
             ["settings-bibliography-plain-text"] = "Texto sin formato",
@@ -4959,6 +4998,12 @@ internal static partial class SettingsDeclaration {
             ["settings-app-formats-line"] = "アプリやサイトごとに記憶した形式を管理します。",
             ["settings-app-remembered-format"] = "{IBIS_VALUE} · このアプリまたはサイト用に記憶済み",
             ["settings-appearance-words"] = "ダークモード ライト テーマ システム",
+            ["settings-backup"] = "Backup and sync",
+            ["settings-backup-folder"] = "Backup folder",
+            ["settings-backup-folder-button"] = "Set Up…",
+            ["settings-backup-folder-line"] = "Keeps a copy of your settings in a folder you choose, such as one in iCloud Drive, Dropbox or OneDrive. Your other computers offer it to you; nothing changes until you say so.",
+            ["settings-backup-folder-short"] = "Keep your settings in a synced folder your other computers can use.",
+            ["settings-backup-folder-words"] = "sync cloud icloud dropbox onedrive another computer copy",
             ["settings-bibliography-format"] = "文献リストの形式",
             ["settings-bibliography-format-line"] = "ピッカーから文献リストの項目をコピーするときの形式を選びます。",
             ["settings-bibliography-plain-text"] = "プレーンテキスト",
@@ -5646,6 +5691,12 @@ internal static partial class SettingsDeclaration {
             ["settings-app-formats-line"] = "管理你为各个应用和网站记住的格式。",
             ["settings-app-remembered-format"] = "{IBIS_VALUE}，已为此应用或网站记住。",
             ["settings-appearance-words"] = "深色模式 浅色 主题 系统 dark mode light theme system",
+            ["settings-backup"] = "Backup and sync",
+            ["settings-backup-folder"] = "Backup folder",
+            ["settings-backup-folder-button"] = "Set Up…",
+            ["settings-backup-folder-line"] = "Keeps a copy of your settings in a folder you choose, such as one in iCloud Drive, Dropbox or OneDrive. Your other computers offer it to you; nothing changes until you say so.",
+            ["settings-backup-folder-short"] = "Keep your settings in a synced folder your other computers can use.",
+            ["settings-backup-folder-words"] = "sync cloud icloud dropbox onedrive another computer copy",
             ["settings-bibliography-format"] = "参考文献格式",
             ["settings-bibliography-format-line"] = "选择 Ibis 从选取器拷贝参考文献条目的方式。",
             ["settings-bibliography-plain-text"] = "纯文本",
