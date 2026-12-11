@@ -356,6 +356,23 @@ final class SettingsModel: ObservableObject {
         }
     }
 
+    /// Repair or Remove Ibis: first the plan to confirm, then what happened.
+    @Published var maintenance: MaintenanceResult?
+
+    func maintain(_ action: MaintenanceAction, apply plan: Fingerprint? = nil) {
+        guard !busy else { return }
+        busy = true
+        problem = nil
+        Task {
+            defer { busy = false }
+            do {
+                maintenance = try await engine.maintain(MaintenanceRequest(action: action, apply: plan))
+            } catch {
+                problem = pickerError(error)
+            }
+        }
+    }
+
     func resetPage(_ pane: SettingsPane, login: LoginItem) {
         let priorUndo = resetUndo?.token
         send(afterSaving: { [weak self] in

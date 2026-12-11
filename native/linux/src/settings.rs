@@ -14,8 +14,11 @@ use ibis_core::contract::picker::{PickerActionId, PickerFix};
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsDetailTarget, SettingsEditorEndpoint, SettingsFile, SettingsResult,
 };
+use ibis_core::contract::system_actions::{
+    MaintenanceAction, MaintenanceOutcome, MaintenanceRequest, MaintenanceResult,
+};
 use ibis_engine::catalogue;
-use ibis_engine::settings::declaration::{Action, Binding, Control, Declaration, Hit, LINK_ROWS, Native, Row, RowId};
+use ibis_engine::settings::declaration::{Action, Binding, Control, Declaration, Hit, LINK_ROWS, Native, PageId, Row, RowId};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -73,6 +76,72 @@ fn confirm_reset(window: &adw::Window, settings_act: Rc<dyn Fn(SettingsAct)>) {
     dialog.set_close_response("cancel");
     dialog.set_response_appearance("reset", adw::ResponseAppearance::Destructive);
     dialog.connect_response(Some("reset"), move |_, _| settings_act(SettingsAct::Reset));
+    dialog.present(Some(window));
+}
+
+/// What an action row's button does on GNOME.
+enum Press {
+    Act(SettingsAct),
+    Maintain(MaintenanceAction),
+    Go(PageId),
+}
+
+/// Repair or Remove Ibis: the engine's plan, confirmed, then what happened.
+/// Remove ends as GNOME apps do: Ibis stops starting at login and quits, and
+/// the last dialog says to remove the app in the software app.
+fn maintain(window: &adw::Window, action: MaintenanceAction) {
+    let window = window.downgrade();
+    glib::spawn_future_local(async move {
+        let call = move |apply| {
+            gio::spawn_blocking(move || {
+                let (_relay, mut stream) = crate::engine::Process::start()?;
+                stream.maintain(&MaintenanceRequest { action, apply })
+            })
+        };
+        let Ok(Ok(plan)) = call(None).await else {
+            return failed(window.upgrade().as_ref());
+        };
+        let Some(shown) = window.upgrade() else { return };
+        if !show_maintenance(&shown, &plan).await {
+            return;
+        }
+        let Ok(Ok(done)) = call(Some(plan.plan)).await else {
+            return failed(window.upgrade().as_ref());
+        };
+        let Some(shown) = window.upgrade() else { return };
+        show_maintenance(&shown, &done).await;
+        let removed = done.action == MaintenanceAction::Uninstall
+            && done.applied
+            && !done.steps.iter().any(|step| step.outcome == MaintenanceOutcome::Failed);
+        if removed {
+            let _ = crate::portal::request_login("", false, &done.title).await;
+            if let Some(app) = shown.application() {
+                app.activate_action("quit", None);
+            }
+        }
+    });
+}
+
+/// The engine's dialog; true when its confirm button was chosen.
+async fn show_maintenance(window: &adw::Window, result: &MaintenanceResult) -> bool {
+    let dialog = adw::AlertDialog::new(Some(&result.title), Some(&result.message));
+    dialog.add_response("dismiss", &result.dismiss);
+    dialog.set_close_response("dismiss");
+    dialog.set_default_response(Some("dismiss"));
+    if let Some(confirm) = &result.confirm {
+        dialog.add_response("confirm", confirm);
+        if result.action == MaintenanceAction::Uninstall {
+            dialog.set_response_appearance("confirm", adw::ResponseAppearance::Destructive);
+        }
+    }
+    let chosen = dialog.choose_future(Some(window)).await;
+    result.confirm.is_some() && chosen == "confirm"
+}
+
+fn failed(window: Option<&adw::Window>) {
+    let Some(window) = window else { return };
+    let dialog = adw::AlertDialog::new(Some(&word("picker-native-request-failed")), None);
+    dialog.add_response("dismiss", &word("maintenance-ok"));
     dialog.present(Some(window));
 }
 
@@ -324,30 +393,86 @@ impl Settings {
                             shown
                         }
                         Control::Action { button } => {
-                            let act = match row.binding {
-                                Binding::Action {
-                                    key: Action::OpenSettingsFile,
-                                } => SettingsAct::OpenFile,
-                                Binding::Action {
-                                    key: Action::ResetSettings,
-                                } => SettingsAct::Reset,
-                                _ => continue,
+                            let Binding::Action { ref key } = row.binding else { continue };
+                            // Every action says what GNOME does with it, so a new one fails to build until
+                            // it is handled.
+                            let press = match *key {
+                                Action::OpenSettingsFile => Press::Act(SettingsAct::OpenFile),
+                                Action::ResetSettings => Press::Act(SettingsAct::Reset),
+                                Action::ReloadLibrary => Press::Act(SettingsAct::ReloadLibrary),
+                                Action::RepairIbis => Press::Maintain(MaintenanceAction::Repair),
+                                Action::RemoveIbis => Press::Maintain(MaintenanceAction::Uninstall),
+                                Action::OpenCiting => Press::Go(PageId::Citing),
+                                Action::OpenOnline => Press::Go(PageId::Libraries),
+                                Action::OpenShortcuts => Press::Go(PageId::Shortcuts),
+                                Action::OpenIntegrations => Press::Go(PageId::Ai),
+                                // A page link, About's GNOME pieces and the email field are drawn above.
+                                Action::OpenPage
+                                | Action::CopyVersion
+                                | Action::ViewLicence
+                                | Action::OpenSourceLicences
+                                | Action::OpenAboutLinks
+                                | Action::CopyDiagnostics
+                                | Action::SetUnpaywallEmail
+                                | Action::SetEditorEndpoint => continue,
+                                // The engine declares no such action row for GNOME.
+                                Action::ShowShortcutCard
+                                | Action::ChooseLibrary
+                                | Action::ChooseZoteroProfile
+                                | Action::ChooseDefaultFormat
+                                | Action::ChooseDefaultKeyFormat
+                                | Action::EditAppFormats
+                                | Action::ChooseCitationLocale
+                                | Action::ShowScreenAccess
+                                | Action::OpenLanguageSettings
+                                | Action::PauseAi
+                                | Action::ClearHistory
+                                | Action::ClearSearchHistory
+                                | Action::InstallCli
+                                | Action::ManagePinnedStyles
+                                | Action::ManageCustomStyles
+                                | Action::ManageProjects
+                                | Action::ResetPickerKeys
+                                | Action::ImportSettings
+                                | Action::ExportSettings
+                                | Action::SetUpLogin
+                                | Action::AllowPaste
+                                | Action::CheckForUpdates
+                                | Action::InstallUpdate
+                                | Action::RestartToUpdate
+                                | Action::OpenPicker
+                                | Action::SetUpWord
+                                | Action::RemoveWord
+                                | Action::RevealWordAddIn
+                                | Action::TryPractice => continue,
                             };
                             let shown = action_row(row, &declaration.words);
-                            let press = gtk::Button::builder()
+                            let button = gtk::Button::builder()
                                 .label(text(button))
                                 .valign(gtk::Align::Center)
                                 .build();
-                            shown.add_suffix(&press);
-                            shown.set_activatable_widget(Some(&press));
+                            shown.add_suffix(&button);
+                            shown.set_activatable_widget(Some(&button));
                             let settings_act = Rc::clone(&settings_act);
-                            let opens_file = matches!(act, SettingsAct::OpenFile);
-                            press.connect_clicked(glib::clone!(
+                            let opens_file = matches!(press, Press::Act(SettingsAct::OpenFile));
+                            let page_name = match press {
+                                Press::Go(target) => declaration.pages.iter().find(|page| page.id == target).map(|page| page.title),
+                                _ => None,
+                            };
+                            button.connect_clicked(glib::clone!(
                                 #[weak]
                                 window,
-                                move |_| match act {
-                                    SettingsAct::Reset => confirm_reset(&window, Rc::clone(&settings_act)),
-                                    _ => settings_act(act.clone()),
+                                #[weak]
+                                pages,
+                                move |_| match &press {
+                                    Press::Maintain(action) => maintain(&window, *action),
+                                    Press::Act(SettingsAct::Reset) => confirm_reset(&window, Rc::clone(&settings_act)),
+                                    Press::Act(act) => settings_act(act.clone()),
+                                    Press::Go(_) => {
+                                        if let Some(name) = page_name {
+                                            pages.set_visible_child_name(name);
+                                        }
+                                    }
                                 }
                             ));
                             if opens_file {

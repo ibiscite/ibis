@@ -683,7 +683,10 @@ impl PickerApplication {
             {
                 if let Some(welcome) = window.picker.welcome.get().filter(|welcome| welcome.is_visible()) {
                     if from_shortcut && welcome.waiting_for_shortcut() {
-                        welcome.hide();
+                        // Welcome's Try it page: the real shortcut opens the practice picker over sample papers.
+                        window.present(token);
+                        window.picker.enqueue(Input::WelcomePractice);
+                        return;
                     } else {
                         welcome.present(
                             self.live_shortcut.borrow().as_deref(),
@@ -842,6 +845,7 @@ enum Input {
     ReadAiAdditions,
     SetPreference(Preference, PreferenceValue),
     SetEditorEndpoint(bool),
+    ChooseWritingPlaces(Vec<ibis_core::contract::settings::WritingPlace>),
     SetUnpaywallEmail(Option<String>),
     SetKey(PickerActionId, Option<String>),
     OpenSettingsFile,
@@ -860,6 +864,8 @@ enum Input {
     AskSuggestion,
     EditReference(ItemRef, Option<u64>),
     StartPractice,
+    /// Welcome's Try it page: practice over sample papers, whatever the picker shows.
+    WelcomePractice,
     Search(String),
     Move(i32),
     Highlight(ItemRef),
@@ -1688,6 +1694,19 @@ impl Picker {
                     picker.enqueue(Input::Edit(PickerIntent::Add));
                     return glib::Propagation::Stop;
                 }
+                // Tab in search adds what is typed and highlighted, as on every system and in the Word
+                // pane. With nothing typed it moves to the next control.
+                if !picker.practice.get()
+                    && modifiers.is_empty()
+                    && key == gdk::Key::Tab
+                    && picker.palette.borrow().is_none()
+                    && !picker.search.text().trim().is_empty()
+                    && picker.highlighted.borrow().is_some()
+                {
+                    held_submit.set(Some(code));
+                    picker.enqueue(Input::Edit(PickerIntent::Add));
+                    return glib::Propagation::Stop;
+                }
                 if keys::matches(&picker.copy_keys.borrow(), key, modifiers) {
                     held_submit.set(Some(code));
                     picker.submit(None, true);
@@ -1873,9 +1892,13 @@ impl Picker {
                     self,
                     move || {
                         window.present();
-                        picker.search.grab_focus();
-                        picker.summoned();
+                        picker.enqueue(Input::WelcomePractice);
                     }
+                ),
+                glib::clone!(
+                    #[weak(rename_to = picker)]
+                    self,
+                    move |places| picker.enqueue(Input::ChooseWritingPlaces(places))
                 ),
                 glib::clone!(
                     #[weak(rename_to = picker)]
@@ -2025,7 +2048,7 @@ impl Picker {
         }
         if self.palette.borrow().is_some() {
             self.enqueue(Input::Edit(PickerIntent::ClosePalette));
-            self.search.grab_focus();
+            self.search.grab_focus_without_selecting();
             return true;
         }
         if !self.search.has_focus()
@@ -2040,8 +2063,15 @@ impl Picker {
             self.search.grab_focus();
             return true;
         }
+        // Escape clears the search first, then any references not yet delivered, so they never leak
+        // into the next citation, and then hides. Clicking away keeps them to resume.
         if !self.practice.get() && !self.search.text().is_empty() {
             self.search.set_text("");
+            self.search.grab_focus();
+            return true;
+        }
+        if !self.practice.get() && self.entries.borrow().iter().any(|entry| entry.added) {
+            self.enqueue(Input::Edit(PickerIntent::StartOver));
             self.search.grab_focus();
             return true;
         }
@@ -2164,6 +2194,7 @@ impl Picker {
                     | Input::Discover
                     | Input::Edit(_)
                     | Input::SetPreference(..)
+                    | Input::ChooseWritingPlaces(_)
                     | Input::SetUnpaywallEmail(_)
                     | Input::SetKey(..)
                     | Input::OpenSettingsFile
@@ -2263,6 +2294,7 @@ impl Picker {
                 Input::ReadAiAdditions => Turn::ReadAiAdditions,
                 Input::SetPreference(key, value) => Turn::SetPreference(key, value),
                 Input::SetEditorEndpoint(on) => Turn::SetEditorEndpoint(on),
+                Input::ChooseWritingPlaces(places) => Turn::ChooseWritingPlaces(places),
                 Input::SetUnpaywallEmail(email) => Turn::SetUnpaywallEmail(email),
                 Input::SetKey(command, binding) => Turn::SetKey(command, binding),
                 Input::OpenSettingsFile => Turn::OpenSettingsFile,
@@ -2276,8 +2308,9 @@ impl Picker {
                 Input::ChooseLibrary(path) => Turn::ChooseLibrary(path),
                 Input::ChooseZotero => Turn::ChooseZotero,
                 Input::Discover => Turn::Discover,
-                Input::StartPractice => {
-                    if self.practice.get() || !self.sample_button.is_visible() {
+                Input::StartPractice | Input::WelcomePractice => {
+                    let welcome = matches!(input, Input::WelcomePractice);
+                    if self.practice.get() || (!welcome && !self.sample_button.is_visible()) {
                         continue;
                     }
                     self.practice.set(true);
@@ -2327,6 +2360,15 @@ impl Picker {
                     PickerActionId::Redo => Turn::Edit(PickerIntent::Redo),
                     PickerActionId::StartOver if self.start_over.is_enabled() => Turn::Edit(PickerIntent::StartOver),
                     PickerActionId::ReopenLast => Turn::Edit(PickerIntent::ReopenLast),
+                    PickerActionId::SortRelevance => Turn::Edit(PickerIntent::Sort {
+                        sort: ibis_core::contract::picker::PickerSort::Relevance,
+                    }),
+                    PickerActionId::SortYear => Turn::Edit(PickerIntent::Sort {
+                        sort: ibis_core::contract::picker::PickerSort::Year,
+                    }),
+                    PickerActionId::SortDateAdded => Turn::Edit(PickerIntent::Sort {
+                        sort: ibis_core::contract::picker::PickerSort::DateAdded,
+                    }),
                     PickerActionId::KeepOrder => {
                         let Some(on) = self.ordering.get() else { continue };
                         Turn::Edit(PickerIntent::KeepOrder { on: !on })
@@ -2483,6 +2525,7 @@ impl Picker {
             turn,
             Turn::SetPreference(..)
                 | Turn::SetEditorEndpoint(_)
+                | Turn::ChooseWritingPlaces(_)
                 | Turn::SetUnpaywallEmail(_)
                 | Turn::SetKey(..)
                 | Turn::OpenSettingsFile
@@ -2660,7 +2703,7 @@ impl Picker {
                             picker.search_changed();
                         }
                         if copied && same_presentation {
-                            picker.search.grab_focus();
+                            picker.search.grab_focus_without_selecting();
                         }
                     }
                     if let Ok((stream, Ok(receipt))) = ack {
@@ -2767,6 +2810,7 @@ impl Picker {
                                     | Input::ReadAiAdditions
                                     | Input::SetPreference(..)
                                     | Input::SetEditorEndpoint(_)
+                                    | Input::ChooseWritingPlaces(_)
                                     | Input::SetUnpaywallEmail(_)
                                     | Input::SetKey(..)
                                     | Input::OpenSettingsFile
@@ -2802,7 +2846,7 @@ impl Picker {
                         {
                             picker.choose_library.grab_focus();
                         } else if choosing_library || summoning {
-                            picker.search.grab_focus();
+                            picker.search.grab_focus_without_selecting();
                         }
                     }
                     // A warm engine decides what an opening resumes, an old search or none.
@@ -2895,6 +2939,19 @@ impl Picker {
                         picker.practice_button.set_visible(can_complete || done);
                         picker.choose_library.set_label(&word("setup-own-library"));
                         picker.choose_library.set_visible(true);
+                    }
+                    // On Welcome's Try it page the citation lands in the page; the picker steps back once it shows there.
+                    if let Some(citation) = result.completed.as_deref()
+                        && picker.welcome.get().is_some_and(|view| view.practice_landed(citation))
+                    {
+                        let landed = Rc::clone(&picker);
+                        glib::timeout_add_local_once(Duration::from_millis(450), move || {
+                            landed.hide();
+                            if let Some(window) = landed.search.root().and_downcast::<gtk::Window>() {
+                                window.set_visible(false);
+                            }
+                            landed.leave_practice();
+                        });
                     }
                     picker.present_reply(result.state, stream);
                 }
@@ -3141,6 +3198,12 @@ impl Picker {
                 if let Some(action) = other {
                     button.set_label(&action.label);
                     button.set_sensitive(action.enabled);
+                }
+                // A status page has one suggested pill: the engine's primary way out, such as Look Up Online.
+                if other.is_some_and(|action| Some(action.id) == primary) {
+                    button.add_css_class("suggested-action");
+                } else {
+                    button.remove_css_class("suggested-action");
                 }
             }
         }
@@ -3701,7 +3764,7 @@ impl Picker {
                 self,
                 move |_| {
                     picker.menu.popdown();
-                    picker.search.grab_focus();
+                    picker.search.grab_focus_without_selecting();
                     picker.run_command(command);
                 }
             ));
@@ -3801,7 +3864,7 @@ impl Picker {
         if let Some(command) = notice.command {
             self.run_command(command);
         }
-        self.search.grab_focus();
+        self.search.grab_focus_without_selecting();
     }
 
     fn dismiss_notice(self: &Rc<Self>) {
@@ -3821,7 +3884,7 @@ impl Picker {
                 feedback: NoticeFeedback::Dismissed,
             }));
         }
-        self.search.grab_focus();
+        self.search.grab_focus_without_selecting();
     }
 
     fn review_assistant_output(
@@ -3854,8 +3917,11 @@ impl Picker {
     fn run_command(self: &Rc<Self>, command: PickerActionId) {
         use PickerActionId::*;
         match command {
-            _ if PickerActionId::ONLINE.contains(&command) => self.enqueue(Input::Online(command)),
-            Page | Toggle | Undo | Redo | KeepOrder | StartOver | ReopenLast => self.enqueue(Input::Command(command)),
+            LookupOnline | RetractionCheck | FindFreeCopy | DeadLinkCheck | ArchiveLink | SaveArchiveLink
+            | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult => self.enqueue(Input::Online(command)),
+            Page | Toggle | Undo | Redo | KeepOrder | StartOver | ReopenLast | SortRelevance | SortYear | SortDateAdded => {
+                self.enqueue(Input::Command(command))
+            }
             DeliverBibliography => {
                 if let Some(input) = self.bibliography_submission() {
                     self.enqueue(input);
@@ -3902,7 +3968,12 @@ impl Picker {
                 );
                 let _ = self.search.activate_action("app.ibis-window", None);
             }
-            _ => {}
+            // Run before this by Return, the palette and notices, or not on GNOME yet (TODO.md, Linux
+            // app). Every command is named, so a new one fails to build until GNOME decides.
+            RespondToNotice | DismissNotice | QuickLookPdf | Library | VerifyCitations | OpenReference | OpenAtPage
+            | RevealInZotero | Settings | Actions | KeyboardHelp | LargerPicker | Copy | Deliver | ReferenceList
+            | FocusFooter | AllowPaste | AllowFileAccess | WordBibliography | WordRefresh | WordRestyle
+            | CitationDetails | AddReference | CitedSinceOpening | KeepOpen | ResetPosition => {}
         }
     }
 
@@ -4314,7 +4385,7 @@ impl Picker {
             popup.unparent();
         }
         if !self.closed.get() && self.search.is_mapped() {
-            self.search.grab_focus();
+            self.search.grab_focus_without_selecting();
         }
         true
     }
@@ -4336,7 +4407,7 @@ impl Picker {
                 if picker.details_popup.borrow().as_ref() == Some(popup) {
                     picker.details_popup.take();
                     if picker.search.is_mapped() {
-                        picker.search.grab_focus();
+                        picker.search.grab_focus_without_selecting();
                     }
                 }
                 if popup.parent().is_some() {

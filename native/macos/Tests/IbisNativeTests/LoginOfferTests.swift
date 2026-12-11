@@ -101,12 +101,14 @@ final class LoginOfferTests: XCTestCase {
         XCTAssertEqual(store.engineNotice?.kind, .copy)
         XCTAssertEqual(store.engineNotice?.status?.fix, .allowPaste)
         XCTAssertFalse(offerIsVisible, "Unexpected copy fallback takes precedence over the login offer.")
+        // Nothing was delivered, so the next opening would resume "lantern"; clear it for an empty picker.
+        store.type("")
+        try await eventually { store.settled && store.query.isEmpty }
 
         decision = IbisPasted
         try await openRealPicker()
-        store.type("lantern")
-        try await eventually { store.settled && store.canRun(.deliver) }
-        XCTAssertTrue(offerIsVisible)
+        // Offers wait for the empty picker, before any typing.
+        try await eventually { store.settled && offerIsVisible }
         store.dismissNotice(try XCTUnwrap(store.engineNotice))
         try await eventually { store.settled && !offerIsVisible }
 

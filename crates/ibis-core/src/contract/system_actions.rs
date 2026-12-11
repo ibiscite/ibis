@@ -245,3 +245,69 @@ pub struct SpotlightChangeRequest {
 pub struct SpotlightChangeResult {
     pub enabled: bool,
 }
+
+/// Uninstall takes out what Ibis added to other apps; repair puts it right.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum MaintenanceAction {
+    Uninstall,
+    Repair,
+}
+
+/// Without `apply`, the plan. With the plan's fingerprint, it is carried out,
+/// unless what would change has changed since the plan was shown.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MaintenanceRequest {
+    pub action: MaintenanceAction,
+    pub apply: Option<Fingerprint>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum MaintenanceKind {
+    Word,
+    Obsidian,
+    AiApp,
+    Cache,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum MaintenanceOutcome {
+    Planned,
+    Done,
+    Failed,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+pub struct MaintenanceStep {
+    pub kind: MaintenanceKind,
+    /// What it acts on: an app's name, a vault's folder, or the cache folder.
+    pub target: String,
+    /// What happens, in a few words.
+    pub action: String,
+    pub outcome: MaintenanceOutcome,
+    #[serde(default)]
+    pub detail: String,
+    /// The step in the shell's language, ready to list.
+    #[serde(default)]
+    pub line: String,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct MaintenanceResult {
+    pub action: MaintenanceAction,
+    pub steps: Vec<MaintenanceStep>,
+    /// Pass back as `apply` to carry out exactly this plan.
+    pub plan: Fingerprint,
+    pub applied: bool,
+    /// The dialog to show, in the shell's language: a title, a message that
+    /// lists the steps, and the confirm button. No button means there is
+    /// nothing to confirm, only to acknowledge.
+    pub title: String,
+    pub message: String,
+    pub confirm: Option<String>,
+    /// The other button: Cancel beside a confirm button, OK alone.
+    pub dismiss: String,
+}

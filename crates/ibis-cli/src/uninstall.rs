@@ -28,6 +28,11 @@ pub(super) fn commands() -> [Command; 2] {
         .short('y')
         .action(ArgAction::SetTrue)
         .help("Do it without asking; needed when no one can answer, such as in a script");
+    let confirmed = Arg::new("plan")
+        .long("plan")
+        .value_name("FINGERPRINT")
+        .requires("yes")
+        .help("Go ahead only if the plan is still the one --dry-run showed with this fingerprint");
     [
         Command::new("uninstall")
             .about(
@@ -38,11 +43,13 @@ pub(super) fn commands() -> [Command; 2] {
                  Mac, drag Ibis to the Bin; Windows, Settings > Apps; Ubuntu, App Center or apt remove.",
             )
             .arg(dry_run.clone())
-            .arg(yes.clone()),
+            .arg(yes.clone())
+            .arg(confirmed.clone()),
         Command::new("repair")
             .about("Put right what Ibis set up: the Word pane, the Obsidian plugin, AI app entries, and its caches")
             .arg(dry_run)
-            .arg(yes),
+            .arg(yes)
+            .arg(confirmed),
     ]
 }
 
@@ -95,7 +102,9 @@ fn plan(home: Option<&Home>, repair: bool) -> Vec<Step> {
                 "Word".into(),
                 "take out the Ibis pane and its certificate",
             ));
-        } else if set_up && repair && !status.ready() {
+        } else if set_up && repair && (!status.ready() || status.unreadable) {
+            // An add-in copy Ibis cannot read may be old: setting up again
+            // replaces it, or says what keeps Ibis out.
             steps.push(Step::new(Kind::Word, "Word".into(), "set up the Ibis pane again"));
         }
     }
@@ -204,6 +213,16 @@ pub(super) fn run<R: BufRead, E: Write>(
     let (dry_run, yes) = (args.get_flag("dry-run"), args.get_flag("yes"));
     let home = Home::here();
     let mut steps = plan(home.as_ref(), repair);
+    let fingerprint = fingerprint(name, &steps);
+    // The plan carried out is the one computed here, and it must be the plan the person saw.
+    if let Some(confirmed) = args.get_one::<String>("plan")
+        && confirmed != fingerprint.as_str()
+    {
+        return Err(Failure::new(
+            ibis_core::contract::ErrorCode::BadInput,
+            "the plan changed since it was shown, so nothing was changed. Look at the plan again.",
+        ));
+    }
     let go = !dry_run && !steps.is_empty() && (yes || (interactive && ask(input, errors, &steps, repair)));
     if !dry_run && !steps.is_empty() && !go && !interactive {
         return Err(Failure::new(
@@ -216,7 +235,16 @@ pub(super) fn run<R: BufRead, E: Write>(
             apply(step, home.as_ref(), repair);
         }
     }
-    Ok(report(name, &steps, dry_run || !go))
+    Ok(report(name, &steps, dry_run || !go, &fingerprint))
+}
+
+/// What a plan is, for confirming it: the command, and each step's kind, target and action.
+fn fingerprint(name: &str, steps: &[Step]) -> ibis_core::contract::Fingerprint {
+    let shape: Vec<_> = steps
+        .iter()
+        .map(|step| json!({ "kind": step.kind, "target": step.target, "action": step.action }))
+        .collect();
+    ibis_core::contract::Fingerprint::of_bytes(json!({ "command": name, "steps": shape }).to_string().as_bytes())
 }
 
 fn ask<R: BufRead, E: Write>(input: &mut R, errors: &mut E, steps: &[Step], repair: bool) -> bool {
@@ -233,7 +261,7 @@ fn ask<R: BufRead, E: Write>(input: &mut R, errors: &mut E, steps: &[Step], repa
     input.read_line(&mut answer).is_ok() && matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes")
 }
 
-fn report(name: &str, steps: &[Step], unchanged: bool) -> DispatchResult {
+fn report(name: &str, steps: &[Step], unchanged: bool, plan: &ibis_core::contract::Fingerprint) -> DispatchResult {
     let mut text = String::new();
     if steps.is_empty() {
         text.push_str(if name == "repair" {
@@ -264,7 +292,7 @@ fn report(name: &str, steps: &[Step], unchanged: bool) -> DispatchResult {
     }
     let failed = steps.iter().any(|step| step.outcome == "failed");
     DispatchResult {
-        data: json!({ "action": name, "dry_run": unchanged, "steps": steps }),
+        data: json!({ "action": name, "dry_run": unchanged, "plan": plan, "steps": steps }),
         text: Some(text.trim_end().to_owned()),
         source_findings: false,
         exit_code: if failed { ExitCode::Findings } else { ExitCode::Ok },

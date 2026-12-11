@@ -8,7 +8,7 @@
            xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0"
            xsi:type="TaskPaneApp">
   <Id>c34400e2-53c9-4fdf-9fca-b33df84f7e78</Id>
-  <Version>0.4.2.0</Version>
+  <Version>0.4.3.0</Version>
   <ProviderName>Ibis</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="Ibis"/>

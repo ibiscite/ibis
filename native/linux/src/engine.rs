@@ -20,7 +20,7 @@ use ibis_core::contract::settings::{
     SettingsReadRequest, SettingsResult, ZoteroPresence,
 };
 use ibis_core::contract::system_actions::{
-    AiAdditionState, SystemAction, SystemActionRequest, SystemActionResult, SystemReferenceChange,
+    AiAdditionState, MaintenanceRequest, MaintenanceResult, SystemAction, SystemActionRequest, SystemActionResult, SystemReferenceChange,
 };
 use ibis_core::destination::CopyReason;
 use ibis_engine::{ShellRow, catalogue, protocol, shell_methods};
@@ -129,6 +129,8 @@ pub enum Turn {
     ReadAiAdditions,
     SetPreference(Preference, PreferenceValue),
     SetEditorEndpoint(bool),
+    /// Where the person writes, from Welcome; the first that takes keys sets the key format.
+    ChooseWritingPlaces(Vec<ibis_core::contract::settings::WritingPlace>),
     SetUnpaywallEmail(Option<String>),
     SetKey(PickerActionId, Option<String>),
     OpenSettingsFile,
@@ -222,6 +224,10 @@ impl Stream {
         }
     }
 
+    pub fn maintain(&mut self, request: &MaintenanceRequest) -> io::Result<MaintenanceResult> {
+        self.call::<shell_methods::Maintenance>(request)
+    }
+
     pub fn ai_settings(&mut self, request: Option<&SettingsAiChangeRequest>) -> io::Result<SettingsAiResult> {
         match request {
             Some(request) => self.call::<shell_methods::SettingsAiChange>(request),
@@ -257,6 +263,10 @@ impl Stream {
                 .map(Reply::Settings),
             Turn::SetEditorEndpoint(on) => self
                 .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::SetEditorEndpoint { on })
+                .map(Box::new)
+                .map(Reply::Settings),
+            Turn::ChooseWritingPlaces(places) => self
+                .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::ChooseWritingPlaces { places })
                 .map(Box::new)
                 .map(Reply::Settings),
             Turn::SetUnpaywallEmail(email) => self
@@ -642,6 +652,7 @@ mod tests {
                 "picker/deliver" => decode::<PickerDeliverResult>(reply.clone(), *id).map(drop),
                 "system/action" => decode::<SystemActionResult>(reply.clone(), *id).map(drop),
                 "system/reference-change" => decode::<SystemReferenceChanged>(reply.clone(), *id).map(drop),
+                "system/maintenance" => decode::<MaintenanceResult>(reply.clone(), *id).map(drop),
                 _ => continue,
             };
             match decoded {

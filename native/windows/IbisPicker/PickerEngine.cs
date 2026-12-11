@@ -169,6 +169,9 @@ internal sealed class PickerEngine : IDisposable
             ? CallAsync(EngineMethods.SettingsImport, new SettingsBackupRequest(file), cancellation)
             : CallAsync(EngineMethods.SettingsExport, new SettingsBackupRequest(file), cancellation);
 
+    public Task<MaintenanceResult> MaintainAsync(MaintenanceRequest request, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.SystemMaintenance, request, cancellation);
+
     public Task<DiagnosticsReport> DiagnosticsAsync(ShellFacts facts, CancellationToken cancellation) =>
         CallAsync(EngineMethods.DiagnosticsReport, new DiagnosticsRequest(facts), cancellation);
 

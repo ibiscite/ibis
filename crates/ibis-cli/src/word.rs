@@ -164,7 +164,19 @@ pub(super) fn run(
         }
         #[cfg(any(target_os = "macos", windows))]
         "status" => {
-            report(&install::status(&folder()?), json, output)?;
+            let directory = folder()?;
+            let status = install::status(&directory);
+            #[cfg(target_os = "macos")]
+            if json && let Some((manifest, targets)) = install::add_in_copies(&directory) {
+                let mut value = serde_json::to_value(status).map_err(|_| EngineError::new(ErrorCode::Internal))?;
+                value["ready"] = status.ready().into();
+                value["state"] = status.state().into();
+                value["manifest"] = manifest.display().to_string().into();
+                value["add_in_files"] = targets.iter().map(|target| target.display().to_string()).collect();
+                writeln!(output, "{value}").map_err(|_| EngineError::new(ErrorCode::Internal))?;
+                return Ok(ExitCode::Ok);
+            }
+            report(&status, json, output)?;
             Ok(ExitCode::Ok)
         }
         #[cfg(any(target_os = "macos", windows))]
@@ -389,6 +401,10 @@ pub(crate) struct Status {
     pub renew: bool,
     /// Word lists an older add-in than this Ibis serves.
     pub outdated: bool,
+    /// Word lists the add-in, but this command cannot read Word's copy (on
+    /// a Mac, privacy protection can allow a look but not a read), so it
+    /// cannot tell whether it is current.
+    pub unreadable: bool,
 }
 
 impl Status {
@@ -902,6 +918,11 @@ fn response(reader: &mut impl io::BufRead, port: u16, libraries: &Libraries<'_>)
     if only("origin") != Some(format!("https://{localhost}").as_bytes()) {
         return Err(refuse(FORBIDDEN, "origin"));
     }
+    // A pane loaded from an earlier server: its words and picker session are
+    // gone, so it reloads rather than show refusals.
+    if only("x-ibis-server").is_some_and(|served| served != server_id().as_bytes()) {
+        return Err(refuse("409 Conflict", "restarted"));
+    }
     if !only("content-type").is_some_and(|kind| kind.eq_ignore_ascii_case(b"application/json")) {
         return Err(refuse("415 Unsupported Media Type", "content-type"));
     }
@@ -940,11 +961,23 @@ fn response(reader: &mut impl io::BufRead, port: u16, libraries: &Libraries<'_>)
     Ok(Some(("application/json", encoded.into())))
 }
 
+/// This server process, as the pane learns it from its words.
+fn server_id() -> &'static str {
+    static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    ID.get_or_init(|| {
+        let started = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_nanos());
+        format!("{}-{started}", std::process::id())
+    })
+}
+
 /// The pane's words as a module, in the language this server speaks.
 fn words_module() -> String {
     let pane = ibis_engine::picker::word_pane_words(ibis_engine::catalogue::language());
     format!(
-        "export const language = {};\nexport const direction = {};\nexport const terms = {};\nexport const picker = {};\nexport default {};\n",
+        "export const server = {};\nexport const language = {};\nexport const direction = {};\nexport const terms = {};\nexport const picker = {};\nexport default {};\n",
+        json!(server_id()),
         json!(pane.language),
         json!(pane.direction),
         json!(pane.terms),

@@ -2214,6 +2214,9 @@ fn shell_replies_are_captured_for_the_shells() {
     );
     assert_eq!(reply(&grant)["result"]["enabled"], true);
     transcripts.push(("system-spotlight-change", grant));
+    let repair = shell_turn(engine, "system/maintenance", json!({"action":"repair"}));
+    assert_eq!(reply(&repair)["result"]["applied"], false);
+    transcripts.push(("system-maintenance", repair));
 
     let complete = json!({"action":"complete"});
     transcripts.push((
@@ -4080,4 +4083,22 @@ fn each_connection_speaks_the_language_its_shell_names() {
     let mut english = PrivateEngine::start(&home);
     let page = english.call("settings/detail", services);
     assert_eq!(page["groups"][0]["rows"][0]["label"], "Crossref and DataCite");
+}
+
+#[test]
+fn settings_repair_shows_the_plan_and_carries_out_only_that_plan() {
+    let home = Home::new();
+    let mut engine = PrivateEngine::start(&home);
+    let plan = engine.call("system/maintenance", json!({"action":"repair","apply":null}));
+    assert_eq!(plan["applied"], false, "{plan}");
+    // A fresh home has nothing to repair: the dialog says so with one button.
+    assert_eq!(plan["steps"], json!([]), "{plan}");
+    assert_eq!(plan["title"], "Nothing needs repair", "{plan}");
+    assert!(plan.get("confirm").is_none_or(Value::is_null), "{plan}");
+    // A plan that is not the one shown is refused, and nothing runs.
+    let stale = engine.reply("system/maintenance", json!({"action":"repair","apply":"0".repeat(64)}));
+    assert!(stale.get("error").is_some(), "{stale}");
+    let done = engine.call("system/maintenance", json!({"action":"repair","apply":plan["plan"]}));
+    assert_eq!(done["applied"], true, "{done}");
+    engine.close();
 }

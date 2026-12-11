@@ -88,8 +88,32 @@ fn element(der: &[u8]) -> Option<(u8, &[u8], &[u8])> {
 /// The add-in manifest this Ibis serves, for its port.
 #[cfg(any(target_os = "macos", windows))]
 pub(super) fn manifest() -> String {
-    include_str!("../../../../plugins/word/manifest.xml")
-        .replace("localhost:37477", &format!("localhost:{}", super::PORT))
+    versioned(
+        &include_str!("../../../../plugins/word/manifest.xml")
+            .replace("localhost:37477", &format!("localhost:{}", super::PORT)),
+    )
+}
+
+/// Word for Mac keeps an add-in's buttons by its id and version, so a manifest
+/// whose content changed under the same version loses them. The last part of
+/// the version follows the content.
+#[cfg(any(target_os = "macos", windows, test))]
+pub(super) fn versioned(manifest: &str) -> String {
+    let Some((head, rest)) = manifest.split_once("<Version>") else {
+        return manifest.to_owned();
+    };
+    let Some((version, tail)) = rest.split_once("</Version>") else {
+        return manifest.to_owned();
+    };
+    let Some((release, _)) = version.rsplit_once('.') else {
+        return manifest.to_owned();
+    };
+    // FNV-1a over everything but the version, folded into a part Office accepts.
+    let hash = head.bytes().chain(tail.bytes()).fold(0x811c_9dc5_u32, |hash, byte| {
+        (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+    });
+    let part = (hash ^ (hash >> 16)) & 0xffff;
+    format!("{head}<Version>{release}.{part}</Version>{tail}")
 }
 
 /// Writes the manifest beside the certificate and returns its path.

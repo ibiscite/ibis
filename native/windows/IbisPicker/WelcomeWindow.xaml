@@ -4,34 +4,21 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Grid x:Name="Layout" Loaded="SizeOnOpen" PreviewKeyDown="WelcomeKeyDown"
           TabFocusNavigation="Cycle" Background="{ThemeResource SettingsBackgroundBrush}">
-        <Grid.Resources>
-            <ResourceDictionary>
-                <ResourceDictionary.ThemeDictionaries>
-                    <ResourceDictionary x:Key="Default">
-                        <BitmapImage x:Key="WelcomeMark" UriSource="ms-appx:///Assets/WelcomeMark.png" />
-                    </ResourceDictionary>
-                    <ResourceDictionary x:Key="Dark">
-                        <BitmapImage x:Key="WelcomeMark" UriSource="ms-appx:///Assets/WelcomeMarkDark.png" />
-                    </ResourceDictionary>
-                </ResourceDictionary.ThemeDictionaries>
-            </ResourceDictionary>
-        </Grid.Resources>
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <ScrollViewer HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
-            <StackPanel Padding="32,30,32,16" Spacing="16" MaxWidth="640">
-                <StackPanel Spacing="8">
-                    <Image Source="{ThemeResource WelcomeMark}" Height="50" Width="50" Margin="0,0,0,4"
-                           AutomationProperties.AccessibilityView="Raw" />
-                    <TextBlock x:Name="Heading" Style="{StaticResource TitleTextBlockStyle}"
-                               AutomationProperties.HeadingLevel="Level1"
-                               TextWrapping="Wrap" TextAlignment="Center" />
-                    <TextBlock x:Name="Line" TextWrapping="Wrap" TextAlignment="Center"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                </StackPanel>
-                <ContentControl x:Name="StepRows" HorizontalContentAlignment="Stretch" IsTabStop="False" />
+        <!-- One page at a time: the hero, title and line over the page's own cards, centred. -->
+        <ScrollViewer x:Name="Scroller" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel Padding="32,28,32,20" Spacing="12" MaxWidth="560" VerticalAlignment="Center">
+                <ContentControl x:Name="Hero" HorizontalAlignment="Center" IsTabStop="False" Margin="0,0,0,4" />
+                <TextBlock x:Name="Heading" Style="{StaticResource TitleTextBlockStyle}"
+                           AutomationProperties.HeadingLevel="Level1"
+                           TextWrapping="Wrap" TextAlignment="Center" />
+                <TextBlock x:Name="Line" TextWrapping="Wrap" TextAlignment="Center"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <ContentControl x:Name="StepRows" HorizontalContentAlignment="Stretch" IsTabStop="False"
+                                Margin="0,8,0,0" />
                 <InfoBar x:Name="Status" Severity="Error" IsClosable="False"
                          AutomationProperties.LiveSetting="Polite" />
             </StackPanel>
@@ -42,12 +29,13 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <TextBlock x:Name="Progress" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                <Button x:Name="Back" Grid.Column="1" Click="GoBack" MinWidth="72" />
-                <Button x:Name="Next" Grid.Column="2" Click="GoNext" MinWidth="72"
+                <Button x:Name="Back" Click="GoBack" MinWidth="72" HorizontalAlignment="Left" />
+                <PipsPager x:Name="Pips" Grid.Column="1" VerticalAlignment="Center" IsTabStop="False"
+                           PreviousButtonVisibility="Collapsed" NextButtonVisibility="Collapsed"
+                           IsHitTestVisible="False" />
+                <Button x:Name="Next" Grid.Column="2" Click="GoNext" MinWidth="96" HorizontalAlignment="Right"
                         Style="{StaticResource AccentButtonStyle}" />
             </Grid>
         </Border>

@@ -27,6 +27,7 @@ pub(super) fn status(directory: &Path) -> Status {
         port_busy: serving && !ibis_serves(directory),
         renew: certificate && certificate::ending(&directory.join(CERT)),
         outdated: add_in && add_in_current(directory) == Some(false),
+        unreadable: add_in && add_in_current(directory).is_none(),
     }
 }
 
@@ -51,6 +52,21 @@ pub(super) fn setup(directory: &Path) -> Result<Status, Failure> {
     }
     install_add_in(&manifest)?;
     Ok(status(directory))
+}
+
+/// The fresh manifest and where Word, PowerPoint and Excel keep a copy of the
+/// add-in. macOS can keep this command from even seeing into their containers,
+/// so the Mac app checks each place itself and replaces an older copy (it holds
+/// the access); a place with no copy stays empty.
+#[cfg(target_os = "macos")]
+pub(super) fn add_in_copies(directory: &Path) -> Option<(PathBuf, Vec<PathBuf>)> {
+    let manifest = certificate::write_manifest(directory).ok()?;
+    let targets = std::iter::once("com.microsoft.Word")
+        .chain(ALSO)
+        .filter_map(container_documents)
+        .map(|documents| documents.join("wef").join("ibis-word.xml"))
+        .collect::<Vec<_>>();
+    Some((manifest, targets))
 }
 
 /// Brings an older installed add-in up to the one this Ibis serves, quietly:
@@ -230,7 +246,7 @@ fn install_add_in(manifest: &Path) -> Result<(), Failure> {
     let trouble = |error: std::io::Error| {
         if error.kind() == std::io::ErrorKind::PermissionDenied {
             unavailable(&format!(
-                "macOS kept Ibis out of Word's add-ins folder. In Finder, copy {} into {}, then restart Word.",
+                "macOS kept Ibis out of Word's add-ins folder. Allow Ibis in System Settings > Privacy & Security > App Management, or in Finder copy {} into {}. Then restart Word.",
                 manifest.display(),
                 folder.display()
             ))
