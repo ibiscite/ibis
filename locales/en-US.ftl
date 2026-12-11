@@ -2562,6 +2562,7 @@ settings-welcome-try-line = This one uses sample papers, so nothing of yours cha
 settings-welcome-try-prompt = Press { $value }, type “shannon”, then press Return.
 settings-welcome-try-prompt-button = Click Open Ibis, type “shannon”, then press Return.
 settings-welcome-try-done = That’s it. Press { $value } in any app to cite from your own library.
+settings-welcome-try-done-open = That’s it. Open Ibis any time to cite from your own library.
 settings-welcome-try-again = Try Again
 settings-welcome-skip = Skip
 settings-welcome-tour-title = Keys worth knowing

@@ -343,7 +343,7 @@ private struct WelcomeView: View {
             Group {
                 if setup.landed != nil {
                     Label {
-                        Text(SettingsDeclaration.text(declaration.tryDone, keys ?? PickerWords.text(.shortcut)))
+                        Text(keys.map { SettingsDeclaration.text(declaration.tryDone, $0) } ?? text(declaration.tryDoneOpen))
                     } icon: {
                         Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
                             .symbolEffect(.bounce, options: .nonRepeating, isActive: !reduceMotion)

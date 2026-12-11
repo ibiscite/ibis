@@ -679,7 +679,10 @@ impl PickerApplication {
             {
                 if let Some(welcome) = window.picker.welcome.get().filter(|welcome| welcome.is_visible()) {
                     if from_shortcut && welcome.waiting_for_shortcut() {
-                        welcome.hide();
+                        // Welcome's Try it page: the real shortcut opens the practice picker over sample papers.
+                        window.present(token);
+                        window.picker.enqueue(Input::WelcomePractice);
+                        return;
                     } else {
                         welcome.present(
                             self.live_shortcut.borrow().as_deref(),
@@ -835,6 +838,7 @@ enum Input {
     ReadAiAdditions,
     SetPreference(Preference, PreferenceValue),
     SetEditorEndpoint(bool),
+    ChooseWritingPlaces(Vec<ibis_core::contract::settings::WritingPlace>),
     SetUnpaywallEmail(Option<String>),
     SetKey(PickerActionId, Option<String>),
     OpenSettingsFile,
@@ -853,6 +857,8 @@ enum Input {
     AskSuggestion,
     EditReference(ItemRef, Option<u64>),
     StartPractice,
+    /// Welcome's Try it page: practice over sample papers, whatever the picker shows.
+    WelcomePractice,
     Search(String),
     Move(i32),
     Highlight(ItemRef),
@@ -1866,9 +1872,13 @@ impl Picker {
                     self,
                     move || {
                         window.present();
-                        picker.search.grab_focus();
-                        picker.summoned();
+                        picker.enqueue(Input::WelcomePractice);
                     }
+                ),
+                glib::clone!(
+                    #[weak(rename_to = picker)]
+                    self,
+                    move |places| picker.enqueue(Input::ChooseWritingPlaces(places))
                 ),
                 glib::clone!(
                     #[weak(rename_to = picker)]
@@ -2157,6 +2167,7 @@ impl Picker {
                     | Input::Discover
                     | Input::Edit(_)
                     | Input::SetPreference(..)
+                    | Input::ChooseWritingPlaces(_)
                     | Input::SetUnpaywallEmail(_)
                     | Input::SetKey(..)
                     | Input::OpenSettingsFile
@@ -2256,6 +2267,7 @@ impl Picker {
                 Input::ReadAiAdditions => Turn::ReadAiAdditions,
                 Input::SetPreference(key, value) => Turn::SetPreference(key, value),
                 Input::SetEditorEndpoint(on) => Turn::SetEditorEndpoint(on),
+                Input::ChooseWritingPlaces(places) => Turn::ChooseWritingPlaces(places),
                 Input::SetUnpaywallEmail(email) => Turn::SetUnpaywallEmail(email),
                 Input::SetKey(command, binding) => Turn::SetKey(command, binding),
                 Input::OpenSettingsFile => Turn::OpenSettingsFile,
@@ -2269,8 +2281,9 @@ impl Picker {
                 Input::ChooseLibrary(path) => Turn::ChooseLibrary(path),
                 Input::ChooseZotero => Turn::ChooseZotero,
                 Input::Discover => Turn::Discover,
-                Input::StartPractice => {
-                    if self.practice.get() || !self.sample_button.is_visible() {
+                Input::StartPractice | Input::WelcomePractice => {
+                    let welcome = matches!(input, Input::WelcomePractice);
+                    if self.practice.get() || (!welcome && !self.sample_button.is_visible()) {
                         continue;
                     }
                     self.practice.set(true);
@@ -2476,6 +2489,7 @@ impl Picker {
             turn,
             Turn::SetPreference(..)
                 | Turn::SetEditorEndpoint(_)
+                | Turn::ChooseWritingPlaces(_)
                 | Turn::SetUnpaywallEmail(_)
                 | Turn::SetKey(..)
                 | Turn::OpenSettingsFile
@@ -2760,6 +2774,7 @@ impl Picker {
                                     | Input::ReadAiAdditions
                                     | Input::SetPreference(..)
                                     | Input::SetEditorEndpoint(_)
+                                    | Input::ChooseWritingPlaces(_)
                                     | Input::SetUnpaywallEmail(_)
                                     | Input::SetKey(..)
                                     | Input::OpenSettingsFile
@@ -2888,6 +2903,19 @@ impl Picker {
                         picker.practice_button.set_visible(can_complete || done);
                         picker.choose_library.set_label(&word("setup-own-library"));
                         picker.choose_library.set_visible(true);
+                    }
+                    // On Welcome's Try it page the citation lands in the page; the picker steps back once it shows there.
+                    if let Some(citation) = result.completed.as_deref()
+                        && picker.welcome.get().is_some_and(|view| view.practice_landed(citation))
+                    {
+                        let landed = Rc::clone(&picker);
+                        glib::timeout_add_local_once(Duration::from_millis(450), move || {
+                            landed.hide();
+                            if let Some(window) = landed.search.root().and_downcast::<gtk::Window>() {
+                                window.set_visible(false);
+                            }
+                            landed.leave_practice();
+                        });
                     }
                     picker.present_reply(result.state, stream);
                 }

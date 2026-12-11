@@ -136,6 +136,7 @@ struct Onboarding: Hashable, Sendable {
     let tour: [OnboardingTip]
     let tryDone: String
     let tryDoneButton: String
+    let tryDoneOpen: String
     let tryOpen: String
     let tryPrompt: String
     let tryPromptButton: String
@@ -2966,6 +2967,7 @@ enum SettingsDeclaration {
         ],
         tryDone: "settings-welcome-try-done",
         tryDoneButton: "settings-welcome-try-again",
+        tryDoneOpen: "settings-welcome-try-done-open",
         tryOpen: "picker-native-open",
         tryPrompt: "settings-welcome-try-prompt",
         tryPromptButton: "settings-welcome-try-prompt-button",
@@ -3561,6 +3563,7 @@ enum SettingsDeclaration {
         "settings-welcome-tour-title": .settingsWelcomeTourTitle,
         "settings-welcome-try-again": .settingsWelcomeTryAgain,
         "settings-welcome-try-done": .settingsWelcomeTryDone,
+        "settings-welcome-try-done-open": .settingsWelcomeTryDoneOpen,
         "settings-welcome-try-line": .settingsWelcomeTryLine,
         "settings-welcome-try-prompt": .settingsWelcomeTryPrompt,
         "settings-welcome-try-prompt-button": .settingsWelcomeTryPromptButton,

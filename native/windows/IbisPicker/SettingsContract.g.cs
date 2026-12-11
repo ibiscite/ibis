@@ -13,7 +13,7 @@ internal sealed record DemoStep(string Hint, DemoEvent Id, PickerKeyChord? Keys,
 internal sealed record DemoTab(string? Action, string? App, string Cue, string? Format, DemoTabId Id, string? Manuscript, WritingPlace? Place, string SlideLine, string SlideTitle, string? Text, string Title);
 internal enum DemoTabId { Latex, Markdown, Word, Check, Share, Ai }
 internal sealed record DemoTurn(DemoRole Role, string Text, string? Tool);
-internal sealed record Onboarding(string Change, string Create, Demo Demo, string Done, string File, string Finish, string HelloFound, string HelloNote, string Home, string Job, SettingsRow Library, string Login, string LoginLine, string Office, string OfficeButton, string OfficeLine, string Open, OnboardingAction[] Optional, string OptionalTitle, string Practice, string Sample, SettingsRow Shortcut, string Skip, OnboardingStep[] Steps, string Title, OnboardingTip[] Tour, string TryDone, string TryDoneButton, string TryOpen, string TryPrompt, string TryPromptButton, string TrySentence, OnboardingWriting[] Writing, string WritingFooter, string Zotero);
+internal sealed record Onboarding(string Change, string Create, Demo Demo, string Done, string File, string Finish, string HelloFound, string HelloNote, string Home, string Job, SettingsRow Library, string Login, string LoginLine, string Office, string OfficeButton, string OfficeLine, string Open, OnboardingAction[] Optional, string OptionalTitle, string Practice, string Sample, SettingsRow Shortcut, string Skip, OnboardingStep[] Steps, string Title, OnboardingTip[] Tour, string TryDone, string TryDoneButton, string TryDoneOpen, string TryOpen, string TryPrompt, string TryPromptButton, string TrySentence, OnboardingWriting[] Writing, string WritingFooter, string Zotero);
 internal sealed record OnboardingAction(SettingsAction Action, string Button, SettingsRow Row);
 internal sealed record OnboardingStep(OnboardingStepId Id, string Line, string Title);
 internal enum OnboardingStepId { Hello, Library, Practice, Writing, Tour }
@@ -2636,6 +2636,7 @@ internal static partial class SettingsDeclaration {
         ],
         "settings-welcome-try-done",
         "settings-welcome-try-again",
+        "settings-welcome-try-done-open",
         "picker-native-open",
         "settings-welcome-try-prompt",
         "settings-welcome-try-prompt-button",
@@ -3192,6 +3193,7 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-tour-title"] = "Keys worth knowing",
             ["settings-welcome-try-again"] = "Try Again",
             ["settings-welcome-try-done"] = "That’s it. Press {IBIS_VALUE} in any app to cite from your own library.",
+            ["settings-welcome-try-done-open"] = "That’s it. Open Ibis any time to cite from your own library.",
             ["settings-welcome-try-line"] = "This one uses sample papers, so nothing of yours changes.",
             ["settings-welcome-try-prompt"] = "Press {IBIS_VALUE}, type “shannon”, then press Return.",
             ["settings-welcome-try-prompt-button"] = "Click Open Ibis, type “shannon”, then press Return.",
@@ -3861,6 +3863,7 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-tour-title"] = "Keys worth knowing",
             ["settings-welcome-try-again"] = "Try Again",
             ["settings-welcome-try-done"] = "That’s it. Press {IBIS_VALUE} in any app to cite from your own library.",
+            ["settings-welcome-try-done-open"] = "That’s it. Open Ibis any time to cite from your own library.",
             ["settings-welcome-try-line"] = "This one uses sample papers, so nothing of yours changes.",
             ["settings-welcome-try-prompt"] = "Press {IBIS_VALUE}, type “shannon”, then press Return.",
             ["settings-welcome-try-prompt-button"] = "Click Open Ibis, type “shannon”, then press Return.",
@@ -4530,6 +4533,7 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-tour-title"] = "Keys worth knowing",
             ["settings-welcome-try-again"] = "Try Again",
             ["settings-welcome-try-done"] = "That’s it. Press {IBIS_VALUE} in any app to cite from your own library.",
+            ["settings-welcome-try-done-open"] = "That’s it. Open Ibis any time to cite from your own library.",
             ["settings-welcome-try-line"] = "This one uses sample papers, so nothing of yours changes.",
             ["settings-welcome-try-prompt"] = "Press {IBIS_VALUE}, type “shannon”, then press Return.",
             ["settings-welcome-try-prompt-button"] = "Click Open Ibis, type “shannon”, then press Return.",
@@ -5199,6 +5203,7 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-tour-title"] = "Keys worth knowing",
             ["settings-welcome-try-again"] = "Try Again",
             ["settings-welcome-try-done"] = "That’s it. Press {IBIS_VALUE} in any app to cite from your own library.",
+            ["settings-welcome-try-done-open"] = "That’s it. Open Ibis any time to cite from your own library.",
             ["settings-welcome-try-line"] = "This one uses sample papers, so nothing of yours changes.",
             ["settings-welcome-try-prompt"] = "Press {IBIS_VALUE}, type “shannon”, then press Return.",
             ["settings-welcome-try-prompt-button"] = "Click Open Ibis, type “shannon”, then press Return.",
@@ -5868,6 +5873,7 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-tour-title"] = "Keys worth knowing",
             ["settings-welcome-try-again"] = "Try Again",
             ["settings-welcome-try-done"] = "That’s it. Press {IBIS_VALUE} in any app to cite from your own library.",
+            ["settings-welcome-try-done-open"] = "That’s it. Open Ibis any time to cite from your own library.",
             ["settings-welcome-try-line"] = "This one uses sample papers, so nothing of yours changes.",
             ["settings-welcome-try-prompt"] = "Press {IBIS_VALUE}, type “shannon”, then press Return.",
             ["settings-welcome-try-prompt-button"] = "Click Open Ibis, type “shannon”, then press Return.",

@@ -2051,6 +2051,8 @@ pub struct Onboarding {
     pub try_open: &'static str,
     /// After the citation lands, with the opening shortcut as `{ $value }`.
     pub try_done: &'static str,
+    /// After the citation lands, when no shortcut is set.
+    pub try_done_open: &'static str,
     pub try_done_button: &'static str,
     pub skip: &'static str,
     /// Where do you write? Several may be chosen; the first that takes keys
@@ -2171,6 +2173,7 @@ fn onboarding(platform: Platform) -> Onboarding {
         try_prompt_button: "settings-welcome-try-prompt-button",
         try_open: "picker-native-open",
         try_done: "settings-welcome-try-done",
+        try_done_open: "settings-welcome-try-done-open",
         try_done_button: "settings-welcome-try-again",
         skip: "settings-welcome-skip",
         writing_footer: "settings-welcome-writing-footer",
@@ -2941,6 +2944,7 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         onboarding.try_prompt_button,
         onboarding.try_open,
         onboarding.try_done,
+        onboarding.try_done_open,
         onboarding.try_done_button,
         onboarding.skip,
         onboarding.writing_footer,

@@ -849,6 +849,7 @@ enum PickerWord {
     case settingsWelcomeTourTitle
     case settingsWelcomeTryAgain
     case settingsWelcomeTryDone
+    case settingsWelcomeTryDoneOpen
     case settingsWelcomeTryLine
     case settingsWelcomeTryPrompt
     case settingsWelcomeTryPromptButton
@@ -1806,6 +1807,7 @@ enum PickerWords {
             .settingsWelcomeTourTitle: "Keys worth knowing",
             .settingsWelcomeTryAgain: "Try Again",
             .settingsWelcomeTryDone: "That’s it. Press {IBIS_VALUE} in any app to cite from your own library.",
+            .settingsWelcomeTryDoneOpen: "That’s it. Open Ibis any time to cite from your own library.",
             .settingsWelcomeTryLine: "This one uses sample papers, so nothing of yours changes.",
             .settingsWelcomeTryPrompt: "Press {IBIS_VALUE}, type “shannon”, then press Return.",
             .settingsWelcomeTryPromptButton: "Click Open Ibis, type “shannon”, then press Return.",
@@ -2699,6 +2701,7 @@ enum PickerWords {
             .settingsWelcomeTourTitle: "Keys worth knowing",
             .settingsWelcomeTryAgain: "Try Again",
             .settingsWelcomeTryDone: "That’s it. Press {IBIS_VALUE} in any app to cite from your own library.",
+            .settingsWelcomeTryDoneOpen: "That’s it. Open Ibis any time to cite from your own library.",
             .settingsWelcomeTryLine: "This one uses sample papers, so nothing of yours changes.",
             .settingsWelcomeTryPrompt: "Press {IBIS_VALUE}, type “shannon”, then press Return.",
             .settingsWelcomeTryPromptButton: "Click Open Ibis, type “shannon”, then press Return.",
@@ -3592,6 +3595,7 @@ enum PickerWords {
             .settingsWelcomeTourTitle: "Keys worth knowing",
             .settingsWelcomeTryAgain: "Try Again",
             .settingsWelcomeTryDone: "That’s it. Press {IBIS_VALUE} in any app to cite from your own library.",
+            .settingsWelcomeTryDoneOpen: "That’s it. Open Ibis any time to cite from your own library.",
             .settingsWelcomeTryLine: "This one uses sample papers, so nothing of yours changes.",
             .settingsWelcomeTryPrompt: "Press {IBIS_VALUE}, type “shannon”, then press Return.",
             .settingsWelcomeTryPromptButton: "Click Open Ibis, type “shannon”, then press Return.",
@@ -4485,6 +4489,7 @@ enum PickerWords {
             .settingsWelcomeTourTitle: "Keys worth knowing",
             .settingsWelcomeTryAgain: "Try Again",
             .settingsWelcomeTryDone: "That’s it. Press {IBIS_VALUE} in any app to cite from your own library.",
+            .settingsWelcomeTryDoneOpen: "That’s it. Open Ibis any time to cite from your own library.",
             .settingsWelcomeTryLine: "This one uses sample papers, so nothing of yours changes.",
             .settingsWelcomeTryPrompt: "Press {IBIS_VALUE}, type “shannon”, then press Return.",
             .settingsWelcomeTryPromptButton: "Click Open Ibis, type “shannon”, then press Return.",
@@ -5378,6 +5383,7 @@ enum PickerWords {
             .settingsWelcomeTourTitle: "Keys worth knowing",
             .settingsWelcomeTryAgain: "Try Again",
             .settingsWelcomeTryDone: "That’s it. Press {IBIS_VALUE} in any app to cite from your own library.",
+            .settingsWelcomeTryDoneOpen: "That’s it. Open Ibis any time to cite from your own library.",
             .settingsWelcomeTryLine: "This one uses sample papers, so nothing of yours changes.",
             .settingsWelcomeTryPrompt: "Press {IBIS_VALUE}, type “shannon”, then press Return.",
             .settingsWelcomeTryPromptButton: "Click Open Ibis, type “shannon”, then press Return.",
