@@ -4077,6 +4077,7 @@ public sealed partial record SettingsCatalogueResult(
 [JsonDerivedType(typeof(SettingsChangeRequestSetAppDelivery), "set-app-delivery")]
 [JsonDerivedType(typeof(SettingsChangeRequestChooseFile), "choose-file")]
 [JsonDerivedType(typeof(SettingsChangeRequestChooseZotero), "choose-zotero")]
+[JsonDerivedType(typeof(SettingsChangeRequestKeepBib), "keep-bib")]
 [JsonDerivedType(typeof(SettingsChangeRequestCreateFile), "create-file")]
 [JsonDerivedType(typeof(SettingsChangeRequestRestoreNightly), "restore-nightly")]
 [JsonDerivedType(typeof(SettingsChangeRequestResetAll), "reset-all")]
@@ -4135,6 +4136,8 @@ public sealed partial record SettingsChangeRequestSetAppDelivery(
 public sealed partial record SettingsChangeRequestChooseFile(
     [property: JsonPropertyName("file"), JsonRequired] string File) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestChooseZotero : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestKeepBib(
+    [property: JsonPropertyName("file")] string? File = null) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestCreateFile(
     [property: JsonPropertyName("file"), JsonRequired] string File) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestRestoreNightly : SettingsChangeRequest;
@@ -4305,6 +4308,7 @@ public sealed partial record SettingsDetailRow(
 [JsonDerivedType(typeof(SettingsDetailTargetAssistant), "assistant")]
 [JsonDerivedType(typeof(SettingsDetailTargetImport), "import")]
 [JsonDerivedType(typeof(SettingsDetailTargetImportPreflight), "import-preflight")]
+[JsonDerivedType(typeof(SettingsDetailTargetKeptBib), "kept-bib")]
 [JsonDerivedType(typeof(SettingsDetailTargetExport), "export")]
 [JsonDerivedType(typeof(SettingsDetailTargetInstallCli), "install-cli")]
 [JsonDerivedType(typeof(SettingsDetailTargetProjectLicence), "project-licence")]
@@ -4342,6 +4346,7 @@ public sealed partial record SettingsDetailTargetAssistant(
 public sealed partial record SettingsDetailTargetImport : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetImportPreflight(
     [property: JsonPropertyName("file")] string? File = null) : SettingsDetailTarget;
+public sealed partial record SettingsDetailTargetKeptBib : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetExport : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetInstallCli : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetProjectLicence : SettingsDetailTarget;
@@ -4369,7 +4374,7 @@ public sealed partial record SettingsFile(
     [property: JsonPropertyName("note")] string? Note = null);
 
 [JsonConverter(typeof(SettingsFilePurposeConverter))]
-public enum SettingsFilePurpose { ImportSettings, ExportSettings, ImportStyle, ImportPreflight, InstallDirectory }
+public enum SettingsFilePurpose { ImportSettings, ExportSettings, ImportStyle, ImportPreflight, InstallDirectory, KeptBib }
 
 internal sealed class SettingsFilePurposeConverter : JsonConverter<SettingsFilePurpose>
 {
@@ -4380,6 +4385,7 @@ internal sealed class SettingsFilePurposeConverter : JsonConverter<SettingsFileP
         "import-style" => SettingsFilePurpose.ImportStyle,
         "import-preflight" => SettingsFilePurpose.ImportPreflight,
         "install-directory" => SettingsFilePurpose.InstallDirectory,
+        "kept-bib" => SettingsFilePurpose.KeptBib,
         _ => null,
     };
 
@@ -4390,6 +4396,7 @@ internal sealed class SettingsFilePurposeConverter : JsonConverter<SettingsFileP
         SettingsFilePurpose.ImportStyle => "import-style",
         SettingsFilePurpose.ImportPreflight => "import-preflight",
         SettingsFilePurpose.InstallDirectory => "install-directory",
+        SettingsFilePurpose.KeptBib => "kept-bib",
         _ => throw new JsonException($"Unknown SettingsFilePurpose {value}"),
     };
 
@@ -4688,6 +4695,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("default_format")] string? DefaultFormat = null,
     [property: JsonPropertyName("default_key_format")] string? DefaultKeyFormat = null,
     [property: JsonPropertyName("found_libraries")] FoundLibrary[]? FoundLibraries = null,
+    [property: JsonPropertyName("kept_bib")] string? KeptBib = null,
     [property: JsonPropertyName("key_refusal")] string? KeyRefusal = null,
     [property: JsonPropertyName("notice")] string? Notice = null,
     [property: JsonPropertyName("previous_nightly_zotero")] PreviousNightlyZotero? PreviousNightlyZotero = null,
@@ -4701,7 +4709,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("zotero_selection")] SettingsZoteroSelection? ZoteroSelection = null);
 
 [JsonConverter(typeof(SettingsRowIdConverter))]
-public enum SettingsRowId { Shortcut, GeneralShortcut, ShortcutSettings, AboutUpdates, AboutDiagnostics, ReloadLibrary, LibraryDetails, ImportPreflight, ZoteroProfile, DefaultFormat, DefaultKeyFormat, AppFormats, CitationLocale, DoubleClickSends, CommandsInSearch, ShowItemType, PickerSize, RememberSearch, SearchIcon, PickerPlacement, ShortcutPortal, AiPermission, OnlinePermission, EditorPermission, ResetPickerKeys, ImportSettings, ExportSettings, CopyDiagnostics, AboutVersion, AboutLicence, OpenSourceLicences, AboutLinks, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, UpdateChannel, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, SearchLibrary, Accent, InterfaceLanguage, BibliographyFormat, PinnedStyles, CustomStyles, Projects, RecentCitations, LearnSearch, ClearHistory, ClearSearchHistory, ScreenAccess, PauseAi, InstallCli, ConnectionWord, ConnectionLibreOffice, ConnectionEditors, ConnectionAi, ConnectionOnline, ConnectionDoi, ConnectionRetractions, ConnectionLinks, OnlineServices, UnpaywallEmail, PreviewPanel, SmallSurprises, MonochromeMenuBar, ShowTips, ShowCopyReceipt, ShowCopiedText, SettingsFile, ResetSettings, OpenPicker, WordPane, TryPractice, EditorEndpoint, ShowShortcutCard, KeyPage, KeyPeek, KeyFormat, KeyWhyFormat, KeyKeepOrder, KeyUndo, KeyRedo, KeyStartOver, KeyReopenLast, KeyDeliverBibliography, KeyReferenceList, KeyCitationDetails, KeyClearSearch, KeySearchFromScreen, KeyRespondToNotice, KeyDismissNotice, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyAddReference, KeyQuickLookPdf, KeySortRelevance, KeySortYear, KeySortDateAdded, KeyCitedSinceOpening, KeyLargerText, KeySmallerText, KeyResetTextSize, KeyLargerPicker, KeyKeepOpen, KeyResetPosition, KeySettings, KeyActions, KeyKeyboardHelp, KeyCopy, KeyPractice, KeyOpenIbisWindow, KeyShareReferences, KeyVerifyCitations, KeyLookupOnline, KeyRetractionCheck, KeyFindFreeCopy, KeyDeadLinkCheck, KeyArchiveLink, KeySaveArchiveLink, KeyCopyOnlineResult, KeyWordBibliography, KeyWordRefresh, KeyWordRestyle }
+public enum SettingsRowId { Shortcut, GeneralShortcut, ShortcutSettings, AboutUpdates, AboutDiagnostics, ReloadLibrary, LibraryDetails, ImportPreflight, KeptBib, ZoteroProfile, DefaultFormat, DefaultKeyFormat, AppFormats, CitationLocale, DoubleClickSends, CommandsInSearch, ShowItemType, PickerSize, RememberSearch, SearchIcon, PickerPlacement, ShortcutPortal, AiPermission, OnlinePermission, EditorPermission, ResetPickerKeys, ImportSettings, ExportSettings, CopyDiagnostics, AboutVersion, AboutLicence, OpenSourceLicences, AboutLinks, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, UpdateChannel, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, SearchLibrary, Accent, InterfaceLanguage, BibliographyFormat, PinnedStyles, CustomStyles, Projects, RecentCitations, LearnSearch, ClearHistory, ClearSearchHistory, ScreenAccess, PauseAi, InstallCli, ConnectionWord, ConnectionLibreOffice, ConnectionEditors, ConnectionAi, ConnectionOnline, ConnectionDoi, ConnectionRetractions, ConnectionLinks, OnlineServices, UnpaywallEmail, PreviewPanel, SmallSurprises, MonochromeMenuBar, ShowTips, ShowCopyReceipt, ShowCopiedText, SettingsFile, ResetSettings, OpenPicker, WordPane, TryPractice, EditorEndpoint, ShowShortcutCard, KeyPage, KeyPeek, KeyFormat, KeyWhyFormat, KeyKeepOrder, KeyUndo, KeyRedo, KeyStartOver, KeyReopenLast, KeyDeliverBibliography, KeyReferenceList, KeyCitationDetails, KeyClearSearch, KeySearchFromScreen, KeyRespondToNotice, KeyDismissNotice, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyAddReference, KeyQuickLookPdf, KeySortRelevance, KeySortYear, KeySortDateAdded, KeyCitedSinceOpening, KeyLargerText, KeySmallerText, KeyResetTextSize, KeyLargerPicker, KeyKeepOpen, KeyResetPosition, KeySettings, KeyActions, KeyKeyboardHelp, KeyCopy, KeyPractice, KeyOpenIbisWindow, KeyShareReferences, KeyVerifyCitations, KeyLookupOnline, KeyRetractionCheck, KeyFindFreeCopy, KeyDeadLinkCheck, KeyArchiveLink, KeySaveArchiveLink, KeyCopyOnlineResult, KeyWordBibliography, KeyWordRefresh, KeyWordRestyle }
 
 internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
 {
@@ -4715,6 +4723,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         "reload-library" => SettingsRowId.ReloadLibrary,
         "library-details" => SettingsRowId.LibraryDetails,
         "import-preflight" => SettingsRowId.ImportPreflight,
+        "kept-bib" => SettingsRowId.KeptBib,
         "zotero-profile" => SettingsRowId.ZoteroProfile,
         "default-format" => SettingsRowId.DefaultFormat,
         "default-key-format" => SettingsRowId.DefaultKeyFormat,
@@ -4859,6 +4868,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         SettingsRowId.ReloadLibrary => "reload-library",
         SettingsRowId.LibraryDetails => "library-details",
         SettingsRowId.ImportPreflight => "import-preflight",
+        SettingsRowId.KeptBib => "kept-bib",
         SettingsRowId.ZoteroProfile => "zotero-profile",
         SettingsRowId.DefaultFormat => "default-format",
         SettingsRowId.DefaultKeyFormat => "default-key-format",

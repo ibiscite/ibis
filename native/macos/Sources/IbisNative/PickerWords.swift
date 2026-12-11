@@ -632,6 +632,8 @@ enum PickerWord {
     case settingsItemType
     case settingsItemTypeLine
     case settingsItemTypeWords
+    case settingsKeptBib
+    case settingsKeptBibLine
     case settingsKeyHelp
     case settingsKeyLine
     case settingsKeyNoticeAction
@@ -1605,6 +1607,8 @@ enum PickerWords {
             .settingsItemType: "اعرض نوع العنصر",
             .settingsItemTypeLine: "اعرض أيقونة لنوع كل مرجع بجانب عنوانه.",
             .settingsItemTypeWords: "أيقونة كتاب مقال نوع حقول الصف icon book article type",
+            .settingsKeptBib: "Keep a .bib of Your Libraries",
+            .settingsKeptBibLine: "One .bib that Zettlr, Typst and LaTeX editors read, rewritten as your libraries change.",
             .settingsKeyHelp: "اضغط تركيبة مفاتيح جديدة لتغييره، أو أعِده إلى الافتراضي. يرفض Ibis تركيبة يستخدمها النظام أو مفتاح آخر في Ibis.",
             .settingsKeyLine: "يعمل حين يكون المنتقي مفتوحًا.",
             .settingsKeyNoticeAction: "إجراء الإشعار",
@@ -2514,6 +2518,8 @@ enum PickerWords {
             .settingsItemType: "Show item type",
             .settingsItemTypeLine: "Show an icon for each reference’s type beside its title.",
             .settingsItemTypeWords: "icon book article kind type row fields",
+            .settingsKeptBib: "Keep a .bib of Your Libraries",
+            .settingsKeptBibLine: "One .bib that Zettlr, Typst and LaTeX editors read, rewritten as your libraries change.",
             .settingsKeyHelp: "Press a new key combination to change it, or reset it to the default. Ibis refuses a combination the system or another Ibis key already uses.",
             .settingsKeyLine: "Works while the picker is open.",
             .settingsKeyNoticeAction: "Notice Action",
@@ -3423,6 +3429,8 @@ enum PickerWords {
             .settingsItemType: "Mostrar tipo de elemento",
             .settingsItemTypeLine: "Muestra un icono junto al título para identificar el tipo de referencia.",
             .settingsItemTypeWords: "icono libro artículo tipo fila campos",
+            .settingsKeptBib: "Keep a .bib of Your Libraries",
+            .settingsKeptBibLine: "One .bib that Zettlr, Typst and LaTeX editors read, rewritten as your libraries change.",
             .settingsKeyHelp: "Pulsa una combinación de teclas para cambiar el atajo o restablece el valor por omisión. Ibis no acepta combinaciones que ya usa el sistema u otro atajo de Ibis.",
             .settingsKeyLine: "Funciona mientras el selector está abierto.",
             .settingsKeyNoticeAction: "Acción del aviso",
@@ -4332,6 +4340,8 @@ enum PickerWords {
             .settingsItemType: "文献の種類を表示",
             .settingsItemTypeLine: "タイトルの横に参考文献の種類を示すアイコンを表示します。",
             .settingsItemTypeWords: "アイコン 書籍 論文 種類 行 フィールド",
+            .settingsKeptBib: "Keep a .bib of Your Libraries",
+            .settingsKeptBibLine: "One .bib that Zettlr, Typst and LaTeX editors read, rewritten as your libraries change.",
             .settingsKeyHelp: "新しいキーの組み合わせを押すと変更できます。デフォルトに戻すこともできます。システムやIbisがすでに使っている組み合わせは設定できません。",
             .settingsKeyLine: "ピッカーを開いている間に使えます。",
             .settingsKeyNoticeAction: "通知のアクション",
@@ -5241,6 +5251,8 @@ enum PickerWords {
             .settingsItemType: "显示条目类型",
             .settingsItemTypeLine: "在每条参考文献的标题旁显示其类型图标。",
             .settingsItemTypeWords: "图标 书籍 文章 类型 行 字段 icon book article kind type row fields",
+            .settingsKeptBib: "Keep a .bib of Your Libraries",
+            .settingsKeptBibLine: "One .bib that Zettlr, Typst and LaTeX editors read, rewritten as your libraries change.",
             .settingsKeyHelp: "按下新的组合键进行更改，或将其恢复为默认值。如果系统或 Ibis 的其他按键已使用某个组合，Ibis 会拒绝它。",
             .settingsKeyLine: "在选取器打开时有效。",
             .settingsKeyNoticeAction: "通知操作",

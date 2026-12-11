@@ -2323,6 +2323,27 @@ verify-incomplete = Some citations could not be read or checked
 pdf-index-queued = PDFs · { $queued } queued, { $known } already queued or indexed, { $unavailable } unavailable.
 pdf-index-status = PDF indexing · { $waiting } waiting, { $ready } ready, { $failed } failed.
 pdf-index-ocr = Recognized { $page } of { $total } pages in the current PDF.
+settings-kept-bib = Keep a .bib of Your Libraries
+settings-kept-bib-line = One .bib that Zettlr, Typst and LaTeX editors read, rewritten as your libraries change.
+settings-kept-bib-help = Ibis writes every reference that has a citation key, sorted by key, and rewrites the file when your libraries change. Apps that read a .bib, such as Zettlr, Typst, VS Code and Neovim, then see the same references as the picker.
+settings-kept-bib-none = No file chosen
+settings-kept-bib-choose = Choose File…
+settings-kept-bib-change = Change…
+settings-kept-bib-waiting = Ibis writes it the next time the picker opens.
+settings-kept-bib-written = { $references ->
+    [one] 1 reference
+   *[other] { $references } references
+}{ $left ->
+    [0] {""}
+    [one] {" "}· 1 without a citation key left out
+   *[other] {" "}· { $left } without a citation key left out
+}
+settings-kept-bib-not-ours = Not written: this .bib was not made by Ibis. Choose a new file.
+settings-kept-bib-open-zotero = Waiting for Zotero: Better BibTeX wrote this file, so open Zotero to update it.
+settings-kept-bib-unwritable = Not written: Ibis can’t write to this folder.
+settings-kept-bib-failed = Not written. Ibis tries again when your libraries change.
+settings-kept-bib-stop = Stop Keeping
+settings-kept-bib-stop-line = The file stays where it is; Ibis stops rewriting it.
 import-preflight-title = Check Import File
 import-preflight-help = See which entries Ibis can import from a BibTeX, RIS or EndNote XML file.
 import-preflight-choose = Choose Import File

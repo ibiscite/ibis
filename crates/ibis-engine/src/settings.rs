@@ -626,6 +626,10 @@ pub struct Device {
     pub zotero_profile: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zotero_better_bibtex: Option<bool>,
+    /// A `.bib` of the open libraries that Ibis keeps current, for apps that
+    /// read one file (`crate::kept`); absent means none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kept_bib: Option<std::path::PathBuf>,
     /// The editor endpoint; absent means off (decision 0008).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub editor_endpoint: Option<EditorEndpoint>,

@@ -180,6 +180,7 @@ pub(crate) fn read(
             }
         }
         Target::Export {} => backup(false),
+        Target::KeptBib {} => kept_bib(&saved),
         Target::InstallCli {} => install_page()?,
         Target::ProjectLicence {} => licence(None)?,
         Target::Licences {} => licences()?,
@@ -1202,6 +1203,70 @@ fn backup(importing: bool) -> Page {
         title,
         vec![Row::new("backup", crate::catalogue::say(None, help, &[])).button(button, Effect::PickFile { purpose })],
     )
+}
+
+/// The `.bib` Ibis keeps of the open libraries: which file, how the last
+/// write went, and how to change or stop it.
+fn kept_bib(saved: &SettingsResult) -> Page {
+    let say = |id: &str| crate::catalogue::say(None, id, &[]);
+    let choose = Effect::PickFile {
+        purpose: SettingsFilePurpose::KeptBib,
+    };
+    let Some(file) = saved.kept_bib.as_deref() else {
+        return Page::new(
+            "settings-kept-bib",
+            vec![
+                Row::new("file", say("settings-kept-bib-none"))
+                    .help(say("settings-kept-bib-help"))
+                    .button("settings-kept-bib-choose", choose),
+            ],
+        );
+    };
+    let path = Path::new(file);
+    let name = path
+        .file_name()
+        .map_or_else(|| file.to_owned(), |name| name.to_string_lossy().into_owned());
+    let mut row = Row::new("file", name).button("settings-kept-bib-change", choose);
+    row.help = path.parent().map(|folder| folder.display().to_string());
+    if let Some(outcome) = crate::kept::outcome(path) {
+        row.timestamp = outcome
+            .at
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .map(|since| since.as_secs());
+        row = row.value(kept_bib_outcome(&outcome));
+    } else {
+        row = row.value(say("settings-kept-bib-waiting"));
+    }
+    Page::new(
+        "settings-kept-bib",
+        vec![
+            row,
+            Row::new("stop", say("settings-kept-bib-stop-line")).button(
+                "settings-kept-bib-stop",
+                change(Change::KeepBib { file: None }),
+            ),
+        ],
+    )
+}
+
+fn kept_bib_outcome(outcome: &crate::kept::Outcome) -> String {
+    use ibis_core::contract::ErrorReason;
+    let Some(error) = &outcome.error else {
+        return crate::catalogue::counted(
+            "settings-kept-bib-written",
+            &[],
+            &[("references", outcome.references), ("left", outcome.left_out)],
+        )
+        .unwrap_or_default();
+    };
+    let id = match error.reason {
+        Some(ErrorReason::DestinationExists) => "settings-kept-bib-not-ours",
+        Some(ErrorReason::ZoteroNeedsOpening) => "settings-kept-bib-open-zotero",
+        Some(ErrorReason::DestinationUnwritable) => "settings-kept-bib-unwritable",
+        _ => "settings-kept-bib-failed",
+    };
+    crate::catalogue::say(None, id, &[])
 }
 
 fn licences() -> Result<Page, EngineError> {

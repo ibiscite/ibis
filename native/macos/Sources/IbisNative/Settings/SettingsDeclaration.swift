@@ -876,6 +876,19 @@ enum SettingsDeclaration {
                         SettingsRow(
                             binding: .action(key: .openPage),
                             capability: .always,
+                            control: .detail(button: "settings-connection-open", target: .keptBib),
+                            enabledWhen: nil,
+                            help: "settings-kept-bib-line",
+                            helpLine: "settings-kept-bib-line",
+                            id: .keptBib,
+                            label: "settings-kept-bib",
+                            searchWords: [],
+                            settingsKey: nil,
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .action(key: .openPage),
+                            capability: .always,
                             control: .detail(button: "import-preflight-choose", target: .importPreflight(file: nil)),
                             enabledWhen: nil,
                             help: "import-preflight-help",
@@ -2340,9 +2353,10 @@ enum SettingsDeclaration {
     static let onlineActions = pages[1].groups[1].rows[0]
     static let onlineServices = pages[1].groups[1].rows[1]
     static let unpaywallEmail = pages[1].groups[1].rows[2]
-    static let importPreflight = pages[1].groups[2].rows[0]
-    static let reloadLibrary = pages[1].groups[2].rows[1]
-    static let zoteroProfile = pages[1].groups[2].rows[2]
+    static let keptBib = pages[1].groups[2].rows[0]
+    static let importPreflight = pages[1].groups[2].rows[1]
+    static let reloadLibrary = pages[1].groups[2].rows[2]
+    static let zoteroProfile = pages[1].groups[2].rows[3]
     static let citingPage = pages[2]
     static let paste = pages[2].groups[0].rows[0]
     static let pasteAccess = pages[2].groups[0].rows[1]
@@ -3298,6 +3312,8 @@ enum SettingsDeclaration {
         "settings-item-type": .settingsItemType,
         "settings-item-type-line": .settingsItemTypeLine,
         "settings-item-type-words": .settingsItemTypeWords,
+        "settings-kept-bib": .settingsKeptBib,
+        "settings-kept-bib-line": .settingsKeptBibLine,
         "settings-key-help": .settingsKeyHelp,
         "settings-key-line": .settingsKeyLine,
         "settings-key-notice-action": .settingsKeyNoticeAction,

@@ -1043,6 +1043,13 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
             ),
             more(vec![
                 action(
+                    R::KeptBib,
+                    "settings-kept-bib",
+                    "settings-kept-bib-line",
+                    "settings-connection-open",
+                    A::OpenPage,
+                ),
+                action(
                     R::ImportPreflight,
                     "import-preflight-title",
                     "import-preflight-help",
@@ -2564,6 +2571,7 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                     let target = match row.id {
                         RowId::LibraryDetails => Detail::Library {},
                         RowId::ImportPreflight => Detail::ImportPreflight { file: None },
+                        RowId::KeptBib => Detail::KeptBib {},
                         RowId::ZoteroProfile => Detail::ZoteroProfile {},
                         RowId::DefaultFormat => Detail::DefaultFormat {},
                         RowId::DefaultKeyFormat => Detail::DefaultKeyFormat {},
