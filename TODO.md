@@ -123,6 +123,6 @@ The Mac app is the general reference, not the final word. Windows and Linux are 
 - More suggestion-row kinds: an identifier on the clipboard, the page of the PDF in front, the paper open in the browser.
 - System search everywhere: a D-Bus activation file so GNOME search works before Ibis starts, per-result icons; macOS Spotlight actions and App Intents; a Windows Command Palette extension; KRunner and Hyprland (Walker, layer-shell) once Linux grows past GNOME.
 - A browse view inspired by Zotero 8's library list, only if it stays smaller than opening Zotero.
-- Writing apps: a Cite as You Write guide for editors, LyX through its lyxpipe, front-app detection on Linux.
+- Writing apps: check the editor recipes in docs/compatibility.md and LyX's server pipe by hand (Mac, Windows named pipe, Flathub LyX); Linux app IDs are from Flathub and common packages, unchecked on a real desktop.
 - Online trial-ID lookup (ClinicalTrials.gov), Wikipedia `archive-url` and `access-date`.
 - GTK 4.16 and later read CSS variables, so the scaled CSS in `native/linux/src/icons.rs` can shrink.

@@ -30,19 +30,26 @@ pub fn server_pipe(preferences: &str, home: Option<&Path>) -> Option<PathBuf> {
     })
 }
 
-/// LyX's user folders here, newest version last.
+/// Where Flathub's LyX keeps the `~/.lyx` it sees.
+const FLATPAK_HOME: &str = ".var/app/org.lyx.LyX";
+
+/// LyX's user folders here, newest version last; on Linux the Flathub
+/// build's folders follow the others.
 fn user_dirs(home: &Path) -> Vec<PathBuf> {
-    let (parent, prefix) = if cfg!(target_os = "macos") {
-        (home.join("Library/Application Support"), "LyX-")
+    if cfg!(target_os = "macos") {
+        listed(&home.join("Library/Application Support"), "LyX-")
     } else if cfg!(windows) {
-        let Some(appdata) = std::env::var_os("APPDATA") else {
-            return Vec::new();
-        };
-        (PathBuf::from(appdata), "LyX")
+        std::env::var_os("APPDATA").map_or_else(Vec::new, |appdata| listed(Path::new(&appdata), "LyX"))
     } else {
-        (home.to_owned(), ".lyx")
-    };
-    let mut dirs: Vec<PathBuf> = std::fs::read_dir(&parent)
+        let mut dirs = listed(home, ".lyx");
+        dirs.append(&mut listed(&home.join(FLATPAK_HOME), ".lyx"));
+        dirs
+    }
+}
+
+/// The folders in `parent` whose names start with `prefix`, sorted.
+fn listed(parent: &Path, prefix: &str) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(parent)
         .into_iter()
         .flatten()
         .flatten()
@@ -52,6 +59,16 @@ fn user_dirs(home: &Path) -> Vec<PathBuf> {
         .collect();
     dirs.sort();
     dirs
+}
+
+/// A pipe as this side sees it: Flathub's LyX names `~/.lyx/...` for what
+/// sits in its own folder.
+fn outside(pipe: PathBuf, home: &Path, dir: &Path) -> PathBuf {
+    let app = home.join(FLATPAK_HOME);
+    match (dir.starts_with(&app), pipe.strip_prefix(home.join(".lyx"))) {
+        (true, Ok(rest)) => app.join(".lyx").join(rest),
+        _ => pipe,
+    }
 }
 
 /// The pipes a LyX here may listen on, newest version first: each
@@ -67,6 +84,7 @@ fn pipes() -> Vec<PathBuf> {
         .flat_map(|dir| {
             let preferences = std::fs::read_to_string(dir.join("preferences")).unwrap_or_default();
             server_pipe(&preferences, Some(&home))
+                .map(|pipe| outside(pipe, &home, &dir))
                 .into_iter()
                 .chain([dir.join(".lyxpipe")])
         })
@@ -126,6 +144,20 @@ mod tests {
         let preferences = "\\bind_file \"cua\"\n\\serverpipe \"~/.lyx/lyxpipe\"\n";
         assert_eq!(server_pipe(preferences, Some(home)), Some(home.join(".lyx/lyxpipe")));
         assert_eq!(server_pipe("\\serverpipe \"\"\n", Some(home)), None);
+        // Flathub's LyX sees its own folder as `~/.lyx`.
+        let flatpak = home.join(FLATPAK_HOME).join(".lyx");
+        assert_eq!(
+            outside(home.join(".lyx/lyxpipe"), home, &flatpak),
+            flatpak.join("lyxpipe")
+        );
+        assert_eq!(
+            outside(home.join(".lyx/lyxpipe"), home, &home.join(".lyx")),
+            home.join(".lyx/lyxpipe")
+        );
+        assert_eq!(
+            outside(PathBuf::from("/tmp/lyxpipe"), home, &flatpak),
+            PathBuf::from("/tmp/lyxpipe")
+        );
         assert_eq!(
             command(&["vale2026".into(), "fen2025".into()]).as_deref(),
             Some("LYXCMD:ibis:citation-insert:vale2026,fen2025\n")

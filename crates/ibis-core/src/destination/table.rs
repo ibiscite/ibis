@@ -21,7 +21,7 @@ pub struct App {
 
 use OutputClass::{Formatted, Key};
 use PasteSafety::{NonstandardShortcut, Normal, RemoteDesktop, Terminal, VirtualMachine};
-use System::{Macos, Web, Windows};
+use System::{Linux, Macos, Web, Windows};
 
 const fn app(
     system: System,
@@ -193,6 +193,59 @@ pub const APPS: &[App] = &[
     app(Windows, "rstudio.exe", "RStudio", PANDOC, Normal),
     app(Macos, "co.posit.positron", "Positron", PANDOC, Normal),
     app(Windows, "positron.exe", "Positron", PANDOC, Normal),
+    // Linux: a Flatpak's ID as Flathub publishes it, or the program's file
+    // name for a distribution or vendor package (desktop_focus.rs). On Linux
+    // these choose only the format; the desktop decides pasting.
+    browser(Linux, "org.mozilla.firefox", "Firefox"),
+    browser(Linux, "firefox", "Firefox"),
+    browser(Linux, "firefox-bin", "Firefox"),
+    browser(Linux, "com.google.chrome", "Chrome"),
+    browser(Linux, "chrome", "Chrome"),
+    browser(Linux, "org.chromium.chromium", "Chromium"),
+    browser(Linux, "chromium", "Chromium"),
+    browser(Linux, "com.brave.browser", "Brave"),
+    browser(Linux, "brave", "Brave"),
+    browser(Linux, "com.microsoft.edge", "Edge"),
+    browser(Linux, "msedge", "Edge"),
+    browser(Linux, "com.vivaldi.vivaldi", "Vivaldi"),
+    browser(Linux, "vivaldi-bin", "Vivaldi"),
+    browser(Linux, "org.gnome.epiphany", "Web"),
+    browser(Linux, "epiphany", "Web"),
+    app(Linux, "com.visualstudio.code", "Visual Studio Code", PANDOC, Normal),
+    app(Linux, "code", "Visual Studio Code", PANDOC, Normal),
+    app(Linux, "com.vscodium.codium", "VSCodium", PANDOC, Normal),
+    app(Linux, "codium", "VSCodium", PANDOC, Normal),
+    app(Linux, "com.sublimetext.three", "Sublime Text", PANDOC, Normal),
+    app(Linux, "sublime_text", "Sublime Text", PANDOC, Normal),
+    app(Linux, "dev.zed.zed", "Zed", PANDOC, Normal),
+    app(Linux, "zed-editor", "Zed", PANDOC, Normal),
+    app(Linux, "org.libreoffice.libreoffice", "LibreOffice", FORMATTED, Normal),
+    app(Linux, "soffice.bin", "LibreOffice", FORMATTED, Normal),
+    app(Linux, "org.mozilla.thunderbird", "Thunderbird", FORMATTED, Normal),
+    app(Linux, "thunderbird", "Thunderbird", FORMATTED, Normal),
+    app(Linux, "thunderbird-bin", "Thunderbird", FORMATTED, Normal),
+    app(Linux, "md.obsidian.obsidian", "Obsidian", PANDOC, Normal),
+    app(Linux, "obsidian", "Obsidian", PANDOC, Normal),
+    app(Linux, "io.typora.typora", "Typora", PANDOC, Normal),
+    app(Linux, "typora", "Typora", PANDOC, Normal),
+    app(Linux, "com.zettlr.zettlr", "Zettlr", PANDOC, Normal),
+    app(Linux, "zettlr", "Zettlr", PANDOC, Normal),
+    app(Linux, "com.logseq.logseq", "Logseq", WIKI_LINK, Normal),
+    app(Linux, "logseq", "Logseq", WIKI_LINK, Normal),
+    app(Linux, "org.lyx.lyx", "LyX", None, Normal),
+    app(Linux, "lyx", "LyX", None, Normal),
+    app(Linux, "org.texstudio.texstudio", "TeXstudio", BIBLATEX, Normal),
+    app(Linux, "texstudio", "TeXstudio", BIBLATEX, Normal),
+    app(Linux, "net.xm1math.texmaker", "Texmaker", BIBLATEX, Normal),
+    app(Linux, "texmaker", "Texmaker", BIBLATEX, Normal),
+    app(Linux, "org.kde.kile", "Kile", BIBLATEX, Normal),
+    app(Linux, "kile", "Kile", BIBLATEX, Normal),
+    app(Linux, "org.tug.texworks", "TeXworks", BIBLATEX, Normal),
+    app(Linux, "texworks", "TeXworks", BIBLATEX, Normal),
+    // Setzer runs under Python, so only its Flatpak names it.
+    app(Linux, "org.cvfosammmm.setzer", "Setzer", BIBLATEX, Normal),
+    app(Linux, "rstudio", "RStudio", PANDOC, Normal),
+    app(Linux, "positron", "Positron", PANDOC, Normal),
     // Terminals: a paste runs as typed input.
     app(Macos, "com.apple.terminal", "Terminal", None, Terminal),
     app(Macos, "com.googlecode.iterm2", "iTerm2", None, Terminal),

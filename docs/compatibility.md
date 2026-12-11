@@ -242,6 +242,13 @@ choose on any site is remembered for that site. Without the macOS
 Accessibility permission, on Linux, or when the site cannot be read, the
 browser is one app.
 
+On Linux the app in front chooses the format too: Ibis knows common writing
+apps by their Flathub ID or, for a distribution package, by their program
+name. Obsidian, Typora, Zettlr, VS Code, VSCodium, Sublime Text, Zed, RStudio
+and Positron take Pandoc keys; TeXstudio, Texmaker, Kile, TeXworks and Setzer
+take BibLaTeX keys; Logseq takes `[[@key]]`; LibreOffice, Thunderbird and
+browsers take formatted text. The desktop still decides whether Enter pastes.
+
 ### Word and LibreOffice
 
 Paste gives fixed text that never updates. Editable citations keep the
@@ -403,7 +410,8 @@ pipe** (for example `~/.lyx/lyxpipe`) and restart LyX. With LyX in front,
 Enter in the picker then sends `citation-insert` with the chosen keys, and LyX
 makes a real citation inset at its cursor; the citation is on the clipboard
 too. Ibis reads the pipe from LyX's preferences, or uses the `.lyxpipe` in
-LyX's user folder, and never changes them. With the server off, or a
+LyX's user folder (for the Flathub build, its folder under
+`~/.var/app/org.lyx.LyX`), and never changes them. With the server off, or a
 reference without a citation key, the picker pastes the citation as text, as
 in any other app. This is checked against a stand-in pipe; it has not yet been
 checked by hand in LyX.

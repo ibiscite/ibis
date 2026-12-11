@@ -431,3 +431,24 @@ fn the_tex_and_r_writing_apps_get_keys() {
         assert_eq!(decide(&target(app), ON), Decision::Paste);
     }
 }
+
+#[test]
+fn linux_writing_apps_get_their_format_however_they_were_installed() {
+    let linux = |id: &str| AppId {
+        system: System::Linux,
+        id: id.into(),
+    };
+    for (app, output) in [
+        (linux("md.obsidian.Obsidian"), Some(OutputClass::Key("pandoc"))),
+        (linux("obsidian"), Some(OutputClass::Key("pandoc"))),
+        (linux("org.texstudio.TeXstudio"), Some(OutputClass::Key("autocite"))),
+        (linux("com.logseq.Logseq"), Some(OutputClass::Key("wiki-link"))),
+        (linux("Typora"), Some(OutputClass::Key("pandoc"))),
+        (linux("org.libreoffice.LibreOffice"), Some(OutputClass::Formatted)),
+    ] {
+        assert_eq!(lookup(&app).and_then(|entry| entry.output), output, "{}", app.id);
+    }
+    assert!(is_browser(&linux("org.mozilla.firefox")));
+    assert!(is_lyx(&linux("org.lyx.LyX")) && is_lyx(&linux("lyx")));
+    assert!(lookup(&linux("org.example.InventedEditor")).is_none());
+}

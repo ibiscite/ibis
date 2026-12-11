@@ -208,7 +208,7 @@ pub fn takes_word_fields(app: &AppId) -> bool {
 pub fn is_lyx(app: &AppId) -> bool {
     matches!(
         (app.system, app.normalized().as_str()),
-        (System::Macos, "org.lyx.lyx") | (System::Windows, "lyx.exe")
+        (System::Macos, "org.lyx.lyx") | (System::Windows, "lyx.exe") | (System::Linux, "lyx" | "org.lyx.lyx")
     )
 }
 

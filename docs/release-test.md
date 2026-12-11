@@ -45,12 +45,15 @@ what it held before.
 | Word (live field, see section 3) | | | n/a |
 | LibreOffice Writer | | | |
 | Obsidian (test vault, Ibis plugin on) | | | |
+| LyX with its server pipe on (real citation inset) | | | |
 | Browser text box (Google Docs or an issue form) | | | |
 | Terminal (copies instead of pasting) | | | |
 
 Then, on each system:
 
 - Two references in one citation (Tab adds, Return inserts).
+- On Ubuntu, the format follows the app in front: Pandoc keys in VS Code or
+  Obsidian, BibLaTeX keys in TeXstudio, formatted text in LibreOffice.
 - A page locator (`p. 12`) and a prefix.
 - Change the format inline; the next citation keeps the new format.
 - Cmd/Ctrl+E reopens the last citation for editing.
