@@ -119,9 +119,10 @@ EOF
       ;;
     windows)
       schtasks //Delete //F //TN IbisSweep >/dev/null 2>&1
-      # Runs while the computer is idle, so its console window bothers nobody.
+      # A headless console: with Windows Terminal as the default terminal,
+      # bash alone would open a window each time the computer goes idle.
       $scheduled && schtasks //Create //F //TN IbisSweep //SC ONIDLE //I 15 \
-        //TR "\"$(cygpath -w "$(command -v bash)")\" -lc \"bash '$runner' --scheduled >> '$log' 2>&1\"" >/dev/null
+        //TR "\"$(cygpath -w -W)\\System32\\conhost.exe\" --headless \"$(cygpath -w "$(command -v bash)")\" -lc \"bash '$runner' --scheduled >> '$log' 2>&1\"" >/dev/null
       ;;
   esac
   if [ "$action" = install ]; then

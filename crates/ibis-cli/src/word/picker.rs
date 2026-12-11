@@ -30,6 +30,13 @@ impl Shell {
         if let Some(config) = config {
             command.env("IBIS_CONFIG_DIR", config);
         }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt as _;
+            // The pane server may run without a console; its engines must not open one.
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
         let mut child = command
             .arg("__picker_daemon")
             .stdin(Stdio::piped())

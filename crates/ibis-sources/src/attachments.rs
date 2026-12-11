@@ -424,6 +424,7 @@ mod tests {
 
     #[test]
     fn file_links_mendeley_backslashes_and_tex_escapes_name_the_file() {
+        #[cfg_attr(windows, allow(unused_variables))]
         let pdf = |path: &str| Some((String::new(), path.to_owned(), "application/pdf".to_owned()));
         #[cfg(not(windows))]
         {
