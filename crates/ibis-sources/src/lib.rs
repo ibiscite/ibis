@@ -24,7 +24,7 @@
 //! ```
 /// Libraries an outside program reads for Ibis (decision 0056, step 4).
 pub mod adapter;
-mod attachments;
+pub mod attachments;
 mod bibtex;
 /// Edits to a `.bib` file that keep every byte they do not change (decision 0055).
 pub use bibtex::edit as bibtex_edit;

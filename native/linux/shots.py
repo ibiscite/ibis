@@ -378,6 +378,34 @@ def check_citation_history(settings, cited, window, out, appearance):
     assert check.named(cited, check.say("home-no-citations")), "Cited did not stay empty"
     print("The accessible Clear button removed saved citations and kept Citation history enabled.")
 
+    # A Privacy row that sums up a page shows its state and opens that page.
+    online = check.say("settings-online-actions")
+    row = next((node for node in check.walk(settings)
+                if check.plain(node.name) == online and node.getState().contains(pyatspi.STATE_SHOWING)), None)
+    while row is not None and row.getRole() != pyatspi.ROLE_LIST_ITEM:
+        row = row.parent
+    assert row is not None, "Online actions had no row"
+    assert any(check.plain(node.name) == check.say("settings-state-off") for node in check.walk(row)), \
+        "Online actions did not say Off"
+    # GTK gives an activatable row no accessible action, so press it with the pointer, as a person does.
+    pause = check.say("settings-pause-ai")
+
+    def opened():
+        return not any(check.plain(node.name) == pause and node.getState().contains(pyatspi.STATE_SHOWING)
+                       for node in check.walk(settings))
+
+    for _ in range(3):
+        box = row.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+        check.output("xdotool", "windowactivate", "--sync", window)
+        settle()
+        check.output("xdotool", "mousemove", "--window", window, str(box.x + box.width // 2),
+                     str(box.y + box.height // 2), "click", "1")
+        settle()
+        if opened():
+            break
+    assert opened(), "Online actions did not open its page"
+    print("Online actions said Off and opened its page.")
+
 
 def check_tidy(window, frame, desktop, library, out, appearance):
     # Cited redraws once its history is read; click after that.

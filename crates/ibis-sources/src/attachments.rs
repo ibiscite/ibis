@@ -138,6 +138,46 @@ pub(crate) fn append(
     references
 }
 
+/// One attachment a `file` field names: the text between its `;`, as
+/// written, and the file's location when it is a path relative to the
+/// library's folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileToken {
+    pub written: String,
+    pub relative: Option<String>,
+}
+
+/// Each attachment a `file` field's value names, in order.
+pub fn file_tokens(field: &str) -> Vec<FileToken> {
+    let mut rest = Some(field);
+    let mut tokens = Vec::new();
+    while let Ok(Some(written)) = next_encoded(&mut rest, b';') {
+        if tokens.len() >= MAX_RECORD_TOKENS {
+            break;
+        }
+        let relative = decode(&written.replace("\\;", ";")).and_then(|(_, location, _)| {
+            (matches!(location_kind(&location), LocationKind::File)
+                && !Path::new(&location).is_absolute()
+                && !windows_drive(&location)
+                && !location.starts_with(['/', '\\']))
+            .then_some(location)
+        });
+        tokens.push(FileToken {
+            written: written.to_owned(),
+            relative,
+        });
+    }
+    tokens
+}
+
+/// `token` naming `new` where it named the relative path `old`, when `old`
+/// is written there plainly, once.
+pub fn relocated(token: &str, old: &str, new: &str) -> Option<String> {
+    let escape = |path: &str| path.replace(':', "\\:").replace(';', "\\;");
+    let (old, new) = (escape(old), escape(new));
+    (token.matches(old.as_str()).count() == 1).then(|| token.replacen(old.as_str(), &new, 1))
+}
+
 enum LocationKind {
     File,
     Online,
@@ -424,6 +464,7 @@ mod tests {
 
     #[test]
     fn file_links_mendeley_backslashes_and_tex_escapes_name_the_file() {
+        #[cfg_attr(windows, allow(unused_variables))]
         let pdf = |path: &str| Some((String::new(), path.to_owned(), "application/pdf".to_owned()));
         #[cfg(not(windows))]
         {

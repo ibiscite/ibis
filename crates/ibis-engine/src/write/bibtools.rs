@@ -6,7 +6,9 @@
 //! block, so BibDesk and JabRef groups survive, and refuses to write a file
 //! the reader could not read back.
 
-use super::{KeyStyle, Proposals, Target, WriteError, WriteProblem, bib};
+pub use super::files::RenamedFile;
+pub use super::saved::FreePdf;
+use super::{KeyStyle, Proposals, Target, WriteError, WriteProblem, bib, files, saved};
 use crate::request::{BibRequest, EntryFields, KeyPattern, PersonName};
 use crate::{Cancellation, Engine};
 use ibis_core::citable::CitableFields;
@@ -67,6 +69,16 @@ pub struct BibChange {
     /// Entries of the file read from that cannot be read, so were left out.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skipped: Vec<Skipped>,
+    /// Attached files renamed with the change, and named back by its undo.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<RenamedFile>,
+    /// Free PDFs the change saves and attaches; its undo removes them while
+    /// they are as saved.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub free_pdfs: Vec<FreePdf>,
+    /// Keys whose free PDF could not be downloaded, so were left as they were.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_saved: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -102,6 +114,10 @@ struct Plan {
     duplicates: Vec<Duplicate>,
     missing: Vec<String>,
     skipped: Vec<Skipped>,
+    files: Vec<RenamedFile>,
+    free_pdfs: Vec<FreePdf>,
+    /// The text before `free_pdfs` were attached.
+    without_pdfs: String,
     /// `renamed` names keys of entries already in the file.
     in_place: bool,
 }
@@ -668,8 +684,14 @@ impl Engine {
                 capitals,
                 sort,
                 set,
+                files,
+                pdfs,
                 ..
             } => {
+                // Files are matched to entries by key, so keys stay as they are.
+                if ((*files || *pdfs) && keys.is_some()) || (*files && *pdfs) {
+                    return Err(bad_input());
+                }
                 if let Some(pattern) = keys {
                     let file = BibFile::read(before).map_err(|_| bad_input())?;
                     let renames = renames(path, &file, KeyStyle::from(*pattern))?;
@@ -719,6 +741,22 @@ impl Engine {
                             Err(error) => return Ok(Err(error)),
                         };
                     }
+                }
+                if *files {
+                    (plan.after, plan.files) = files::plan(path, &plan.after);
+                }
+                if *pdfs {
+                    let wanted = saved::wanted(path, &plan.after);
+                    let ready = crate::online::unpaywall_ready(self, cancel)?;
+                    let dois = wanted.iter().map(|(_, doi)| doi.clone()).collect();
+                    let checks = crate::online::open_access_checks(self, ready, dois, cancel)?;
+                    let found = wanted
+                        .into_iter()
+                        .zip(checks)
+                        .filter_map(|((key, _), check)| Some((key, check.open_access?)))
+                        .collect();
+                    plan.without_pdfs.clone_from(&plan.after);
+                    (plan.after, plan.free_pdfs) = saved::plan(path, &plan.after, &found);
                 }
             }
             BibRequest::Replace {
@@ -832,6 +870,9 @@ impl Engine {
             duplicates: plan.duplicates,
             missing: plan.missing,
             skipped: plan.skipped,
+            files: plan.files,
+            free_pdfs: plan.free_pdfs,
+            not_saved: Vec::new(),
         };
         let Some(apply) = apply else {
             return Ok(BibResult::Preview(change));
@@ -842,9 +883,31 @@ impl Engine {
         if before == plan.after && !create {
             return Ok(BibResult::Preview(change));
         }
+        let mut after = plan.after;
+        let alongside = if !change.free_pdfs.is_empty() {
+            let downloaded = self.download_free_pdfs(path, &change.free_pdfs, cancel)?;
+            change.not_saved = change
+                .free_pdfs
+                .iter()
+                .filter(|pdf| !downloaded.iter().any(|(saved, _)| saved.key == pdf.key))
+                .map(|pdf| pdf.key.clone())
+                .collect();
+            if downloaded.is_empty() {
+                return Ok(refused(WriteProblem::NotDownloaded.into()));
+            }
+            if !change.not_saved.is_empty() {
+                let file = BibFile::read(&plan.without_pdfs).map_err(|_| bad_input())?;
+                let saved: Vec<FreePdf> = downloaded.iter().map(|(pdf, _)| pdf.clone()).collect();
+                after = saved::attach(&file, &saved);
+                change.free_pdfs = saved;
+            }
+            Alongside::Saved(downloaded)
+        } else {
+            Alongside::Renamed(&change.files)
+        };
         let written = self
             .project_store()
-            .and_then(|store| write(&store, path, before, &plan.after, create, cancel));
+            .and_then(|store| write(&store, path, before, &after, create, alongside, cancel));
         match written {
             Ok(undo) => {
                 change.undo = Some(undo);
@@ -853,6 +916,40 @@ impl Engine {
             Err(error) => Ok(refused(error)),
         }
     }
+}
+
+impl Engine {
+    /// Each free PDF downloaded beside `bib`; one that cannot be is left out.
+    fn download_free_pdfs(
+        &self,
+        bib: &Path,
+        pdfs: &[FreePdf],
+        cancel: &Cancellation,
+    ) -> Result<Vec<(FreePdf, tempfile::NamedTempFile)>, EngineError> {
+        let http = self.online_http(cancel)?;
+        let base = files::folder(bib).ok_or_else(bad_input)?;
+        let mut downloaded = Vec::new();
+        for pdf in pdfs {
+            cancel.check()?;
+            let Some(directory) = files::joined(&base, &pdf.to).and_then(|to| to.parent().map(Path::to_path_buf))
+            else {
+                continue;
+            };
+            if std::fs::create_dir_all(&directory).is_err() {
+                continue;
+            }
+            if let Ok(file) = crate::online::download_pdf(&http, &pdf.url, &directory, cancel) {
+                downloaded.push((pdf.clone(), file));
+            }
+        }
+        Ok(downloaded)
+    }
+}
+
+/// Files a change moves or adds with the `.bib` it writes.
+enum Alongside<'a> {
+    Renamed(&'a [RenamedFile]),
+    Saved(Vec<(FreePdf, tempfile::NamedTempFile)>),
 }
 
 fn new_target(path: &Path) -> Result<Target, WriteError> {
@@ -871,13 +968,15 @@ fn new_target(path: &Path) -> Result<Target, WriteError> {
     })
 }
 
-/// Write `after` in place of `before`, keeping a backup, or create the file.
+/// Write `after` in place of `before`, keeping a backup, or create the file;
+/// rename `renamed` first, and name them back if the file is not written.
 fn write(
     store: &Proposals,
     path: &Path,
     before: &str,
     after: &str,
     create: bool,
+    alongside: Alongside<'_>,
     cancel: &Cancellation,
 ) -> Result<Fingerprint, WriteError> {
     let _lock = store.lock()?;
@@ -889,7 +988,24 @@ fn write(
             .map_err(|_| WriteProblem::NotWritten)?;
         return Ok(bib::created(path, after));
     }
-    bib::replace(store, &bib::target(path)?, before, after, cancel)
+    let target = bib::target(path)?;
+    match alongside {
+        Alongside::Renamed([]) => bib::replace(store, &target, before, after, cancel),
+        Alongside::Renamed(renamed) => {
+            bib::check_write(&target, before, cancel)?;
+            let done = files::rename(path, renamed)?;
+            bib::replace(store, &target, before, after, cancel)
+                .map(|token| files::token(&token))
+                .inspect_err(|_| files::undo_renames(&done))
+        }
+        Alongside::Saved(downloaded) => {
+            bib::check_write(&target, before, cancel)?;
+            let done = saved::save(path, downloaded)?;
+            bib::replace(store, &target, before, after, cancel)
+                .map(|token| saved::token(&token, &done))
+                .inspect_err(|_| saved::remove(&done))
+        }
+    }
 }
 
 #[cfg(test)]
@@ -960,6 +1076,8 @@ mod tests {
             journals: false,
             capitals: false,
             sort: false,
+            files: false,
+            pdfs: false,
             set,
             apply,
         };
@@ -1006,6 +1124,96 @@ mod tests {
     }
 
     #[test]
+    fn attached_files_take_their_references_names_never_replacing_one_and_undo_names_them_back() {
+        const LINKED: &str = "@article{lee2026,\n  title = {An Invented Atlas},\n  author = {Lee, Ana},\n  year = 2026,\n  file = {:papers/scan_001.pdf:PDF},\n}\n\n\
+            @article{vale2024,\n  title = {Lanterns},\n  author = {Vale, Mira},\n  year = 2024,\n  file = {papers/shared.pdf},\n}\n\n\
+            @article{fen2023,\n  title = {Bridges},\n  author = {Fen, Tavi},\n  year = 2023,\n  file = {papers/shared.pdf},\n}\n\n\
+            @article{ora2025,\n  title = {Gone},\n  author = {Ora, Lin},\n  year = 2025,\n  file = {papers/missing.pdf},\n}\n\n\
+            @article{kai2021,\n  title = {Already},\n  author = {Kai, Rho},\n  year = 2021,\n  file = {Kai 2021 - Already.pdf},\n}\n";
+        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let path = dir.path().join("refs.bib");
+        let papers = dir.path().join("papers");
+        std::fs::create_dir(&papers).unwrap_or_else(|error| panic!("{error}"));
+        for (name, bytes) in [
+            ("papers/scan_001.pdf", "atlas"),
+            ("papers/shared.pdf", "shared"),
+            ("papers/Lee 2026 - An Invented Atlas.pdf", "someone else's"),
+            ("Kai 2021 - Already.pdf", "already"),
+            ("refs.bib", LINKED),
+        ] {
+            std::fs::write(dir.path().join(name), bytes).unwrap_or_else(|error| panic!("{error}"));
+        }
+        let engine = engine(dir.path());
+        let cancel = Cancellation::default();
+        let fix = |keys, apply| BibRequest::Fix {
+            path: path.clone(),
+            keys,
+            documents: Vec::new(),
+            journals: false,
+            capitals: false,
+            sort: false,
+            files: true,
+            pdfs: false,
+            set: Vec::new(),
+            apply,
+        };
+        let read = |name: &str| std::fs::read_to_string(dir.path().join(name)).ok();
+        let preview = change(
+            engine
+                .bib(&fix(None, None), &cancel)
+                .unwrap_or_else(|error| panic!("{error:?}")),
+        );
+        assert_eq!(
+            preview.files,
+            [RenamedFile {
+                key: "lee2026".into(),
+                from: "papers/scan_001.pdf".into(),
+                to: "papers/Lee 2026 - An Invented Atlas 2.pdf".into(),
+            }]
+        );
+        assert!(
+            preview
+                .changes
+                .diff
+                .contains("+  file = {:papers/Lee 2026 - An Invented Atlas 2.pdf:PDF},\n"),
+            "{}",
+            preview.changes.diff
+        );
+        assert_eq!(read("papers/scan_001.pdf").as_deref(), Some("atlas"));
+        assert!(engine.bib(&fix(Some(KeyPattern::AuthorYear), None), &cancel).is_err());
+
+        let applied = change(
+            engine
+                .bib(&fix(None, Some(preview.changes.confirm.clone())), &cancel)
+                .unwrap_or_else(|error| panic!("{error:?}")),
+        );
+        assert_eq!(read("papers/scan_001.pdf"), None);
+        assert_eq!(
+            read("papers/Lee 2026 - An Invented Atlas 2.pdf").as_deref(),
+            Some("atlas")
+        );
+        assert_eq!(
+            read("papers/Lee 2026 - An Invented Atlas.pdf").as_deref(),
+            Some("someone else's")
+        );
+        assert_eq!(read("papers/shared.pdf").as_deref(), Some("shared"));
+
+        let undo = applied.undo.unwrap_or_else(|| panic!("no undo"));
+        engine
+            .bib(
+                &BibRequest::Undo {
+                    path: path.clone(),
+                    token: undo,
+                },
+                &cancel,
+            )
+            .unwrap_or_else(|error| panic!("{error:?}"));
+        assert_eq!(read("refs.bib").as_deref(), Some(LINKED));
+        assert_eq!(read("papers/scan_001.pdf").as_deref(), Some("atlas"));
+        assert_eq!(read("papers/Lee 2026 - An Invented Atlas 2.pdf"), None);
+    }
+
+    #[test]
     fn a_fix_is_previewed_applied_only_as_confirmed_and_undone_exactly() {
         let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
         let path = dir.path().join("refs.bib");
@@ -1019,6 +1227,8 @@ mod tests {
             journals: false,
             capitals: true,
             sort: true,
+            files: false,
+            pdfs: false,
             set: Vec::new(),
             apply,
         };
@@ -1132,6 +1342,8 @@ mod tests {
             journals: false,
             capitals: false,
             sort: true,
+            files: false,
+            pdfs: false,
             set: Vec::new(),
             apply: None,
         };

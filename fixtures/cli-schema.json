@@ -14194,6 +14194,11 @@
                 },
                 "type": "array"
               },
+              "files": {
+                "default": false,
+                "description": "Rename each attached file in the file's folder after its\nreference, `Lee 2026 - An Invented Atlas.pdf`, and point the entry\nat it. Not with `keys`.",
+                "type": "boolean"
+              },
               "journals": {
                 "default": false,
                 "description": "Give each journal the spelling the file uses most.",
@@ -14213,6 +14218,11 @@
               },
               "path": {
                 "type": "string"
+              },
+              "pdfs": {
+                "default": false,
+                "description": "Ask Unpaywall for a free PDF of each entry with a DOI and no file\non this computer, save it beside the file and attach it. The\nPDFs are downloaded only when the change is applied. Not with\n`keys` or `files`.",
+                "type": "boolean"
               },
               "set": {
                 "default": [],
@@ -14425,6 +14435,20 @@
                 },
                 "type": "array"
               },
+              "files": {
+                "description": "Attached files renamed with the change, and named back by its undo.",
+                "items": {
+                  "$ref": "#/$defs/RenamedFile"
+                },
+                "type": "array"
+              },
+              "free_pdfs": {
+                "description": "Free PDFs the change saves and attaches; its undo removes them while\nthey are as saved.",
+                "items": {
+                  "$ref": "#/$defs/FreePdf"
+                },
+                "type": "array"
+              },
               "kept": {
                 "description": "Keys left as they were because a group in a `@comment` lists them.",
                 "items": {
@@ -14434,6 +14458,13 @@
               },
               "missing": {
                 "description": "Keys the manuscript cites that the file has no entry for.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "not_saved": {
+                "description": "Keys whose free PDF could not be downloaded, so were left as they were.",
                 "items": {
                   "type": "string"
                 },
@@ -14687,6 +14718,61 @@
             "pattern": "^[0-9a-f]{64}$",
             "type": "string"
           },
+          "FreePdf": {
+            "description": "One free PDF to save, as Unpaywall names it.",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "license": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "to": {
+                "description": "The new file's path from the library's folder.",
+                "type": "string"
+              },
+              "url": {
+                "description": "Where the free copy is.",
+                "type": "string"
+              },
+              "version": {
+                "description": "submittedVersion, acceptedVersion or publishedVersion, when known.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "key",
+              "url",
+              "to"
+            ],
+            "type": "object"
+          },
+          "RenamedFile": {
+            "description": "One attached file renamed, as paths from the library's folder.",
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "from",
+              "to"
+            ],
+            "type": "object"
+          },
           "RenamedKey": {
             "properties": {
               "cited_in": {
@@ -14791,6 +14877,11 @@
               {
                 "const": "kept-by-better-bibtex",
                 "description": "Better BibTeX rewrites this `.bib` from Zotero, so an added entry would be lost.",
+                "type": "string"
+              },
+              {
+                "const": "not-downloaded",
+                "description": "None of the free PDFs a change would save could be downloaded.",
                 "type": "string"
               }
             ]
@@ -31596,6 +31687,20 @@
                 },
                 "type": "array"
               },
+              "files": {
+                "description": "Attached files renamed with the change, and named back by its undo.",
+                "items": {
+                  "$ref": "#/$defs/RenamedFile"
+                },
+                "type": "array"
+              },
+              "free_pdfs": {
+                "description": "Free PDFs the change saves and attaches; its undo removes them while\nthey are as saved.",
+                "items": {
+                  "$ref": "#/$defs/FreePdf"
+                },
+                "type": "array"
+              },
               "kept": {
                 "description": "Keys left as they were because a group in a `@comment` lists them.",
                 "items": {
@@ -31605,6 +31710,13 @@
               },
               "missing": {
                 "description": "Keys the manuscript cites that the file has no entry for.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "not_saved": {
+                "description": "Keys whose free PDF could not be downloaded, so were left as they were.",
                 "items": {
                   "type": "string"
                 },
@@ -34648,6 +34760,41 @@
             ],
             "type": "object"
           },
+          "FreePdf": {
+            "description": "One free PDF to save, as Unpaywall names it.",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "license": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "to": {
+                "description": "The new file's path from the library's folder.",
+                "type": "string"
+              },
+              "url": {
+                "description": "Where the free copy is.",
+                "type": "string"
+              },
+              "version": {
+                "description": "submittedVersion, acceptedVersion or publishedVersion, when known.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "key",
+              "url",
+              "to"
+            ],
+            "type": "object"
+          },
           "HealthStatus": {
             "oneOf": [
               {
@@ -37573,6 +37720,26 @@
               }
             ]
           },
+          "RenamedFile": {
+            "description": "One attached file renamed, as paths from the library's folder.",
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "from",
+              "to"
+            ],
+            "type": "object"
+          },
           "RenamedKey": {
             "properties": {
               "cited_in": {
@@ -39081,6 +39248,11 @@
               {
                 "const": "kept-by-better-bibtex",
                 "description": "Better BibTeX rewrites this `.bib` from Zotero, so an added entry would be lost.",
+                "type": "string"
+              },
+              {
+                "const": "not-downloaded",
+                "description": "None of the free PDFs a change would save could be downloaded.",
                 "type": "string"
               }
             ]

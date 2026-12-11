@@ -437,13 +437,38 @@ pub fn protect_capitals(file: &BibFile<'_>) -> String {
 
 /// Each literal value of `fields` passed through `change`; `None` keeps it.
 pub fn map_fields(file: &BibFile<'_>, fields: &[&str], mut change: impl FnMut(&str, &str) -> Option<String>) -> String {
+    map_entry_fields(file, fields, |_, name, value| change(name, value))
+}
+
+/// [`map_fields`], also telling `change` each entry's key.
+pub fn map_entry_fields(
+    file: &BibFile<'_>,
+    fields: &[&str],
+    mut change: impl FnMut(&str, &str, &str) -> Option<String>,
+) -> String {
     let replaced: Vec<_> = file
         .entries()
         .iter()
         .enumerate()
-        .filter_map(|(index, entry)| literal_changes(entry, fields, &mut change).map(|text| (index, text)))
+        .filter_map(|(index, entry)| {
+            literal_changes(entry, fields, |name, value| change(&entry.key, name, value)).map(|text| (index, text))
+        })
         .collect();
     file.with_entries(&replaced)
+}
+
+/// Each entry's key and its literal value of `field`, braces or quotes taken off.
+pub fn field_values<'f>(file: &'f BibFile<'_>, field: &str) -> Vec<(&'f str, &'f str)> {
+    file.entries()
+        .iter()
+        .flat_map(|entry| {
+            entry
+                .fields()
+                .filter(|(name, _)| *name == field)
+                .filter_map(|(_, written)| inner(written))
+                .map(|value| (entry.key.as_str(), value))
+        })
+        .collect()
 }
 
 /// Journal names written several ways take the spelling the file uses most,

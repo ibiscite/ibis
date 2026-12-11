@@ -177,8 +177,8 @@ final class HomeWindowTests: XCTestCase {
         XCTAssertNotNil(report.note)
         let review = try XCTUnwrap(store.reviewing)
         XCTAssertEqual(review.apply(review.changes.confirm),
-                       .fix(apply: review.changes.confirm, capitals: nil, documents: nil, journals: nil, keys: nil,
-                            path: library.path, set: report.fixes, sort: nil))
+                       .fix(apply: review.changes.confirm, capitals: nil, documents: nil, files: nil, journals: nil, keys: nil,
+                            path: library.path, pdfs: nil, set: report.fixes, sort: nil))
         XCTAssertEqual(try Data(contentsOf: library), original)
         store.applyReview()
         try await eventually { store.receipt != nil && !store.busy }

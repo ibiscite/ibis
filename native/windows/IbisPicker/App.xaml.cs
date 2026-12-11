@@ -53,10 +53,27 @@ public partial class App : Application
         return !first;
     }
 
+    /// <summary>Names the process a relaunch after an update waits for, so the new version takes over
+    /// once the old one has quit.</summary>
+    internal const string AfterArgument = "--after";
+
     [STAThread]
     private static void Main(string[] args)
     {
         bool startup = args.Contains(WindowsLoginItem.StartupArgument, StringComparer.OrdinalIgnoreCase);
+        int after = Array.FindIndex(args, argument => argument == AfterArgument);
+        if (after >= 0 && after + 1 < args.Length && int.TryParse(args[after + 1], out int previous))
+        {
+            try
+            {
+                using var old = System.Diagnostics.Process.GetProcessById(previous);
+                old.WaitForExit(TimeSpan.FromSeconds(15));
+            }
+            catch (ArgumentException)
+            {
+                // It has already quit.
+            }
+        }
         using var identity = WindowsIdentity.GetCurrent();
         string name = $@"Local\org.ibiscite.IbisPicker.{identity.User!.Value}";
         // Create the event first so a second launch can signal during window construction.

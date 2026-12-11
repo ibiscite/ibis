@@ -875,8 +875,12 @@ pub enum PickerRowAction {
     OpenPdfInZotero,
     OpenAtPage,
     QuickLookPdf,
-    /// The local PDF selected in Finder.
+    /// The local PDF selected in Finder, File Explorer or the file manager.
     RevealPdf,
+    /// The local PDF's full path, as text.
+    CopyPdfPath,
+    /// A copy of the local PDF, saved where the person chooses.
+    SavePdfCopy,
     /// The item selected in Zotero (`zotero://select`).
     RevealInZotero,
     /// The entry selected in BibDesk (`x-bdsk://`), for a `.bib` library on macOS.
@@ -902,6 +906,13 @@ pub enum PickerRowEffect {
     /// Show this `file:` URI selected in the file manager.
     Reveal {
         uri: String,
+    },
+    /// Ask where to save a copy of the row's PDF, suggesting `name`, then
+    /// send [`PickerIntent::SavePdfCopy`] with the chosen path. The save
+    /// dialog's own question about replacing a file is the confirmation.
+    SaveCopy {
+        item: ItemRef,
+        name: String,
     },
 }
 
@@ -1275,6 +1286,12 @@ pub enum PickerIntent {
         id: super::Fingerprint,
         decision: PickerOutputDecision,
         file: Option<String>,
+    },
+    /// Save a copy of the row's PDF at `destination`, a path the person
+    /// chose in a save dialog after [`PickerRowEffect::SaveCopy`].
+    SavePdfCopy {
+        item: ItemRef,
+        destination: String,
     },
     /// The window hid without delivering. The warm session can resume it.
     Dismiss,

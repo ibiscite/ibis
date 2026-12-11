@@ -176,8 +176,23 @@ extension PickerStore {
                 NSWorkspace.shared.activateFileViewerSelecting([file])
                 return true
             } ?? false
+        case .saveCopy(let item, let name): saveCopy(of: item, suggesting: name)
         }
         if !succeeded { reportFailedAction() }
+    }
+
+    /// The save panel asks before replacing a file; the engine then copies.
+    private func saveCopy(of item: ItemRef, suggesting name: String) -> Bool {
+        guard let panel else { return false }
+        let save = NSSavePanel()
+        save.nameFieldStringValue = name
+        save.canCreateDirectories = true
+        save.beginSheetModal(for: panel) { [weak self] response in
+            if response == .OK, let path = save.url?.path {
+                self?.send(.savePdfCopy(destination: path, item: item))
+            }
+        }
+        return true
     }
 
     func referenceMenu(for item: ItemRef) -> [(label: String, perform: () -> Void)] {

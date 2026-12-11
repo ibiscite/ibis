@@ -380,6 +380,9 @@ refusal-backup-failed = A backup of the file could not be written; nothing was c
     .app = Check that Ibis can write to its settings folder and that there is free disk space, then try again.
 refusal-not-written = The file could not be written; nothing was changed.
     .app = Check that the library file is writable and that there is free disk space, then try again.
+refusal-not-downloaded = None of the free PDFs could be downloaded; nothing was changed.
+    .cli = The sites may show the PDF only on their web page. Open the reference's link to save it yourself.
+    .app = The sites may show the PDF only on their web page. Open the reference's link to save it yourself.
 refusal-adding-disabled = { reason-ai-adding-disabled }
 refusal-zotero-authorization = { reason-zotero-add-authorization }
 refusal-zotero-write = { reason-online-zotero }
@@ -735,7 +738,7 @@ settings-updates-automatic-line =
 settings-updates-automatic-description =
     { $platform ->
         [macos] Installs a new version while you are not using Ibis. When this is off, a new version waits until you choose Restart to Update.
-       *[other] Ibis asks GitHub a few times a day and tells you when a new version is out. Nothing downloads or installs until you choose Install Update.
+       *[other] Ibis asks GitHub a few times a day and tells you when a new version is out. Nothing downloads or installs until you press Install.
     }
 settings-updates-damaged = The download didn’t match what the release lists, so Ibis removed it. Try again later.
 settings-updates-folder-locked = Ibis can’t write to its own folder. Get the new version from its release page.
@@ -888,6 +891,10 @@ settings-permission-editor-unavailable = Enabled · listener unavailable
 settings-permission-citing = Review Pasting
 settings-permission-on = Allowed
 settings-permission-off = Off
+# Short state words beside a row that opens a page of its own.
+settings-state-on = On
+settings-state-off = Off
+settings-state-paused = Paused
 settings-reset-page = Reset This Page
 settings-reset-page-line = Restore the defaults for the settings on this page.
 settings-page-reset-done = Page reset.
@@ -2551,6 +2558,8 @@ home-place-paragraph = Paragraph { $line }
 home-place-line = Line { $line }
 home-review-changes = Review Changes
 home-tidy-file = Tidy References File…
+home-rename-files = Rename Attached Files…
+home-free-pdfs = Get Free PDFs…
 home-show-diff = Show Diff
 home-change-added = Added
 home-change-removed = Removed
@@ -3569,6 +3578,9 @@ picker-row-open-pdf-in-zotero = Open PDF in Zotero
 picker-row-reveal-pdf = Show PDF in Finder
 picker-row-reveal-pdf-windows = Show PDF in File Explorer
 picker-row-reveal-pdf-linux = Show PDF in Folder
+picker-row-copy-pdf-path = Copy PDF Path
+picker-row-save-pdf-copy = Save PDF As…
+picker-row-pdf-copy-saved = Saved a copy of the PDF.
 picker-row-show-in-bibdesk = Show in BibDesk
 picker-row-quick-look-pdf = Quick Look PDF
 picker-row-no-local-pdf = This reference has no local PDF to preview.
@@ -3963,6 +3975,9 @@ cli-bib-applied = Wrote { $name }. To undo: ibis bib undo { $name } { $undo }
 cli-bib-undone = The file is as it was before the change.
 cli-bib-renamed = { $key } becomes { $new }.
 cli-bib-renamed-cited = { $key } becomes { $new }; change its citations in { $documents }.
+cli-bib-file-renamed = The file { $from } becomes { $to }.
+cli-bib-free-pdf = { $key }: a free PDF ({ $version }) from { $url } is saved as { $to }.
+cli-bib-not-saved = { $key }: the free PDF could not be downloaded; open the reference's link to save it yourself.
 cli-bib-kept = { $key } keeps its key: a group in a @comment block lists it.
 cli-bib-duplicate = { $key } is left out: the file already has this work as { $existing }.
 cli-bib-missing = { $key } is cited but the file has no entry for it.
