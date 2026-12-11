@@ -376,12 +376,13 @@ def bibliography_delivery(frame, citation, _reopen):
     action = say("picker-deliver-entry")
     expected = citation("muller2019", "--style", "apa", "--bibliography")
     assert expected == f"Müller, J., & Nuñez, I. (2019). {title}. Invented Press."
+    sentinel = b"before bibliography"
     for source in ("Commands menu", "palette"):
-        subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"before bibliography",
+        subprocess.run(["xclip", "-selection", "clipboard", "-target", "UTF8_STRING", "-in"], input=sentinel,
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
         type_text("harbour")
-        wait(lambda: selected(frame, title) and named(frame, "(Müller & Nuñez, 2019)"),
-             "the APA citation did not appear")
+        preview = wait(lambda: selected(frame, title) and named(frame, "(Müller & Nuñez, 2019)"),
+                       "the APA citation did not appear").name
         if source == "Commands menu":
             click(frame, say("palette-actions-title"))
             click(frame, action)
@@ -390,7 +391,19 @@ def bibliography_delivery(frame, citation, _reopen):
             type_text(f">{action.lower()}")
             wait(lambda: selected(frame, action), "the bibliography command was not selected")
             key("Return")
-        wait(lambda: clipboard() == expected.encode(), f"the {source} did not copy the APA bibliography entry")
+        try:
+            copied = wait(lambda: (data := clipboard("UTF8_STRING")) != sentinel and data,
+                          f"the {source} did not replace the clipboard")
+            assert copied.rstrip(b"\r\n") == expected.encode(), f"the {source} copied different text"
+        except AssertionError as error:
+            observed = {}
+            for target in ("TARGETS", "UTF8_STRING"):
+                try:
+                    observed[target] = clipboard(target)
+                except subprocess.CalledProcessError:
+                    observed[target] = None
+            raise AssertionError(f"{error}. Citation preview {preview!r}, expected entry {expected!r}, "
+                                 f"clipboard {observed!r}") from error
         for target in ("text/html", "text/rtf"):
             assert title.encode() in clipboard(target), f"the {source} did not copy the entry as {target}"
         wait(lambda: (search := named(frame, say("picker-search-label")))

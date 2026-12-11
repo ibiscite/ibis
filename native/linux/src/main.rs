@@ -2309,7 +2309,9 @@ impl Picker {
                 }
                 Input::DeliverBibliography { ticket, shown } => {
                     let current = self.ticket.borrow().as_ref().is_some_and(|preview| preview.ticket == ticket);
-                    if !current || self.practice.get() || !self.deliver.get() {
+                    // Bibliography delivery uses the shown preview directly. Only ordinary Return
+                    // runs Enter first and sets the resulting state's `deliver` flag.
+                    if !current || self.practice.get() {
                         continue;
                     }
                     let Some(preview) = self.ticket.take() else { continue };
