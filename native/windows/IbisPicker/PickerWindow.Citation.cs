@@ -138,7 +138,7 @@ public sealed partial class PickerWindow
 
     private void OpenReferences(FrameworkElement anchor)
     {
-        if (InputPending || shownState is not { Citation: { Length: > 1 } entries })
+        if (InputPending || shownState is not { Citation: { Length: > 1 } entries } state)
             return;
 
         referencesMenu.Items.Clear();
@@ -150,15 +150,17 @@ public sealed partial class PickerWindow
             if (entry.Added)
                 menu.Icon = new SymbolIcon(Symbol.Accept);
             var item = entry.Row.Id;
-            menu.Items.Add(MenuItem(SettingsDeclaration.Text("editPage"), () => EditDetails(item)));
-            if (entry.Added)
+            menu.Items.Add(MenuItem(SettingsDeclaration.Text("editPage"), () => EditDetails(item, entry.Occurrence)));
+            if (entry.Occurrence is { } occurrence)
             {
+                if (state.Screen.RepeatReference is { } label)
+                    menu.Items.Add(MenuItem(label, () => SubmitAct(new PickerIntentRepeat(occurrence))));
                 if (index > 0)
-                    menu.Items.Add(MenuItem(SettingsDeclaration.Text("moveEarlier"), () => SubmitAct(new PickerIntentReorder(item, -1))));
+                    menu.Items.Add(MenuItem(SettingsDeclaration.Text("moveEarlier"), () => SubmitAct(new PickerIntentReorder(item, -1, Occurrence: occurrence))));
                 if (index < entries.Length - 1 && entries[index + 1].Added)
-                    menu.Items.Add(MenuItem(SettingsDeclaration.Text("moveLater"), () => SubmitAct(new PickerIntentReorder(item, 1))));
+                    menu.Items.Add(MenuItem(SettingsDeclaration.Text("moveLater"), () => SubmitAct(new PickerIntentReorder(item, 1, Occurrence: occurrence))));
                 menu.Items.Add(new MenuFlyoutSeparator());
-                menu.Items.Add(MenuItem(SettingsDeclaration.Text("remove"), () => SubmitAct(new PickerIntentRemove(item))));
+                menu.Items.Add(MenuItem(SettingsDeclaration.Text("remove"), () => SubmitAct(new PickerIntentRemove(item, Occurrence: occurrence))));
             }
             referencesMenu.Items.Add(menu);
         }
@@ -174,21 +176,33 @@ public sealed partial class PickerWindow
         referencesMenu.ShowAt(anchor);
     }
 
-    private void EditDetails(ItemRef? item = null)
+    private void EditDetails(ItemRef? item = null, ulong? occurrence = null)
     {
         if (InputPending || shownState is not { } state || catalog is null)
             return;
         ClosePeek();
-        var entry = item is null ? state.Citation.LastOrDefault() : state.Citation.FirstOrDefault(entry => entry.Row.Id == item);
+        var entry = item is null ? state.Citation.LastOrDefault() : state.Citation.FirstOrDefault(
+            entry => entry.Row.Id == item && (occurrence is null || entry.Occurrence == occurrence));
         if (entry is null)
             return;
 
         var id = entry.Row.Id;
+        occurrence = entry.Occurrence;
         editor = new CitationDetailsEditor(entry, catalog.Locators, details =>
         {
-            bool provisional = shownState?.Citation.Any(entry => entry.Row.Id == id && !entry.Added) == true;
-            SubmitAct(new PickerIntentDetails(details, id), clearSearch: provisional);
+            bool provisional = occurrence is null && shownState?.Citation.Any(entry => entry.Row.Id == id && !entry.Added) == true;
+            SubmitAct(new PickerIntentDetails(details, id, Occurrence: occurrence), clearSearch: provisional);
         }, detailsFlyout.Hide);
+        if (state.Citation.Length == 1 && occurrence is { } added && state.Screen.RepeatReference is { } label)
+        {
+            var repeat = new Button { Content = label };
+            repeat.Click += (_, _) =>
+            {
+                detailsFlyout.Hide();
+                SubmitAct(new PickerIntentRepeat(added));
+            };
+            editor.Content.Children.Add(repeat);
+        }
         editor.Content.PreviewKeyDown += (_, args) =>
         {
             if (PickerKeys.Pressed(args.Key, args.KeyStatus.ScanCode) is { } key &&
@@ -207,7 +221,8 @@ public sealed partial class PickerWindow
     {
         if (editor is not { } editing || catalog is not { } choices)
             return;
-        int index = Array.FindIndex(state.Citation, entry => entry.Row.Id == editing.Item);
+        int index = Array.FindIndex(state.Citation, entry => entry.Row.Id == editing.Item &&
+            (editing.Occurrence is null || entry.Occurrence == editing.Occurrence));
         if (index < 0)
         {
             detailsFlyout.Hide();
@@ -221,7 +236,8 @@ public sealed partial class PickerWindow
             // An invalid form can prevent the engine from issuing a ticket for examples.
             // Its edit fix can still return this reference to the format's default form.
             editing.ShowForms(state.Screen.Notice?.Status is { Cause: PickerProblemKind.InvalidCitation, Fix: PickerFix.EditCitation } problem &&
-                problem.Item == editing.Item && state.Forms.Contains(CitationForm.Normal)
+                problem.Item == editing.Item && (problem.Occurrence is null || problem.Occurrence == state.Citation[index].Occurrence) &&
+                state.Forms.Contains(CitationForm.Normal)
                 ? choices.Forms.Where(option => option.Form == current || option.Form == CitationForm.Normal).ToArray()
                 : []);
             return;

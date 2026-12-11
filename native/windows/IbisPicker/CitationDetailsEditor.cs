@@ -18,11 +18,13 @@ internal sealed class CitationDetailsEditor
     private bool showingForms;
 
     internal ItemRef Item { get; }
+    internal ulong? Occurrence { get; }
     internal StackPanel Content { get; } = new() { Width = 300, Spacing = 8 };
 
     internal CitationDetailsEditor(PickerEntry entry, PickerLocator[] locators, Action<PickerDetails> changed, Action close)
     {
         Item = entry.Row.Id;
+        Occurrence = entry.Occurrence;
         details = entry.Details;
         this.changed = changed;
 

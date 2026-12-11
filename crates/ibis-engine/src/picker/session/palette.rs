@@ -22,7 +22,7 @@ impl PickerSession {
         let (intent, feedback) = match command.action {
             Action::Toggle => {
                 let item = self.highlight.clone().ok_or(ErrorCode::BadInput)?;
-                let feedback = if self.added.iter().any(|(row, _)| row.id == item) {
+                let feedback = if self.added_index(&item, None).is_some() {
                     "palette-removed"
                 } else {
                     "palette-added"

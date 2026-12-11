@@ -487,6 +487,7 @@ fn problem_status(
         text: crate::catalogue::say(language, message, args),
         fix,
         item,
+        occurrence: None,
     }
 }
 
@@ -934,6 +935,7 @@ fn source_status(health: health::SourceHealth, language: Language) -> Vec<Picker
                 text,
                 fix,
                 item: None,
+                occurrence: None,
             })
         })
         .collect()
@@ -1234,6 +1236,11 @@ fn preview(
             Recovery::ChooseForm | Recovery::EditCitation => (P::InvalidCitation, Some(PickerFix::EditCitation)),
             _ => (P::InvalidCitation, None),
         };
+        let occurrence = problem
+            .info
+            .citation_index
+            .and_then(|index| entries.get(index))
+            .and_then(|entry| entry.occurrence);
         let item = problem.info.item.map(|item| *item);
         PickerStatus {
             kind: PickerStatusKind::Citation,
@@ -1246,6 +1253,7 @@ fn preview(
                 .unwrap_or_else(|| crate::catalogue::say(language, "picker-native-citation-unavailable", &[])),
             fix,
             item,
+            occurrence,
         }
     };
     let result = result.map_err(|error| status(error.problem()))?;

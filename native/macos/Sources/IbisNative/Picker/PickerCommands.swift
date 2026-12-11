@@ -232,14 +232,15 @@ extension PickerStore {
         restoreSearchFocus()
     }
 
-    func runFix(_ fix: PickerFix?, item: ItemRef? = nil) {
+    func runFix(_ fix: PickerFix?, target: CitationTarget? = nil) {
         switch fix {
         case .chooseLibrary: panel?.chooseLibrary()
         case .locateLibrary: panel?.chooseLibrary(locate: true)
         case .reloadLibrary: reload()
         case .clearSearch: clearSearch()
         case .chooseFormat: openFormatMenu()
-        case .editLocator, .editCitation: edit(item)
+        case .editLocator, .editCitation:
+            if let target { edit(target) } else { edit() }
         case .openZotero: panel?.openSource()
         case .allowPaste: PermissionHelper.shared.show()
         case .allowScreenRecording: allowScreenRecording()

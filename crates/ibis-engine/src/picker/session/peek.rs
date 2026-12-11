@@ -41,7 +41,7 @@ impl PickerSession {
         }
         let row = self
             .rows()
-            .chain(self.added.iter().map(|(row, _)| row))
+            .chain(self.added().map(|(row, _)| row))
             .find(|row| row.id == request.item)
             .cloned()
             .ok_or(ErrorCode::BadInput)?;

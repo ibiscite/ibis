@@ -473,7 +473,7 @@ public sealed partial class PickerWindow
             return false;
 
         if (!args.KeyStatus.WasKeyDown)
-            SubmitAct(new PickerIntentRemove(last.Row.Id));
+            SubmitAct(new PickerIntentRemove(last.Row.Id, Occurrence: last.Occurrence));
         return true;
     }
 
@@ -665,7 +665,7 @@ public sealed partial class PickerWindow
                         return;
                     case PickerFix.EditLocator:
                     case PickerFix.EditCitation:
-                        EditDetails(shown.Status?.Item);
+                        EditDetails(shown.Status?.Item, shown.Status?.Occurrence);
                         return;
                 }
                 break;

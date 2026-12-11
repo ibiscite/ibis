@@ -621,7 +621,7 @@ final class EngineClientTests: XCTestCase {
         let details = PickerDetails(form: .narrative, locator: Locator(term: .page, value: "chapter 12"),
                                     prefix: nil, suffix: nil)
         _ = try await client.act(.useFormat(id: "apa"))
-        let edited = try await client.act(.details(details: details, item: row.id, keepSearch: nil))
+        let edited = try await client.act(.details(details: details, item: row.id, keepSearch: nil, occurrence: nil))
         XCTAssertEqual(edited.citation.map(\.added), [true])
         let preview = try XCTUnwrap(edited.screen.preview)
         XCTAssertTrue(preview.text.contains("chapter 12"), preview.text)
@@ -674,7 +674,7 @@ final class EngineClientTests: XCTestCase {
         let copyOnly = try await client.open(fixture.opening)
         XCTAssertFalse(copyOnly.pasteEnabled)
         _ = try await client.act(.useFormat(id: "apa"))
-        let copyPreviewReply = try await client.act(.details(details: details, item: row.id, keepSearch: nil))
+        let copyPreviewReply = try await client.act(.details(details: details, item: row.id, keepSearch: nil, occurrence: nil))
         let copyPreview = try XCTUnwrap(copyPreviewReply.screen.preview)
         let enabled = try await preferences.setPreference(.paste, .boolean(true))
         XCTAssertTrue(enabled.preferences.paste)

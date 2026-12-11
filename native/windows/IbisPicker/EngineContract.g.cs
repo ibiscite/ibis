@@ -2620,7 +2620,8 @@ public sealed partial record PickerEntry(
     [property: JsonPropertyName("added"), JsonRequired] bool Added,
     [property: JsonPropertyName("details"), JsonRequired] PickerDetails Details,
     [property: JsonPropertyName("row"), JsonRequired] PickerRow Row,
-    [property: JsonPropertyName("note")] string? Note = null);
+    [property: JsonPropertyName("note")] string? Note = null,
+    [property: JsonPropertyName("occurrence")] ulong? Occurrence = null);
 
 public sealed partial record PickerFilter(
     [property: JsonPropertyName("label"), JsonRequired] string Label,
@@ -2778,6 +2779,7 @@ public sealed partial record PickerHistoryDocument(
 [JsonDerivedType(typeof(PickerIntentRowAction), "row-action")]
 [JsonDerivedType(typeof(PickerIntentCiteHighlight), "cite-highlight")]
 [JsonDerivedType(typeof(PickerIntentToggle), "toggle")]
+[JsonDerivedType(typeof(PickerIntentRepeat), "repeat")]
 [JsonDerivedType(typeof(PickerIntentRemove), "remove")]
 [JsonDerivedType(typeof(PickerIntentReorder), "reorder")]
 [JsonDerivedType(typeof(PickerIntentDetails), "details")]
@@ -2832,15 +2834,20 @@ public sealed partial record PickerIntentRowAction(
 public sealed partial record PickerIntentCiteHighlight : PickerIntent;
 public sealed partial record PickerIntentToggle(
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : PickerIntent;
+public sealed partial record PickerIntentRepeat(
+    [property: JsonPropertyName("occurrence"), JsonRequired] ulong Occurrence) : PickerIntent;
 public sealed partial record PickerIntentRemove(
-    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : PickerIntent;
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("occurrence")] ulong? Occurrence = null) : PickerIntent;
 public sealed partial record PickerIntentReorder(
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
-    [property: JsonPropertyName("step"), JsonRequired] long Step) : PickerIntent;
+    [property: JsonPropertyName("step"), JsonRequired] long Step,
+    [property: JsonPropertyName("occurrence")] ulong? Occurrence = null) : PickerIntent;
 public sealed partial record PickerIntentDetails(
     [property: JsonPropertyName("details"), JsonRequired] PickerDetails Details,
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
-    [property: JsonPropertyName("keep_search")] bool? KeepSearch = null) : PickerIntent;
+    [property: JsonPropertyName("keep_search")] bool? KeepSearch = null,
+    [property: JsonPropertyName("occurrence")] ulong? Occurrence = null) : PickerIntent;
 public sealed partial record PickerIntentKeepOrder(
     [property: JsonPropertyName("on"), JsonRequired] bool On) : PickerIntent;
 public sealed partial record PickerIntentUseFormat(
@@ -3501,6 +3508,7 @@ public sealed partial record PickerScreen(
     [property: JsonPropertyName("preview_pending")] bool? PreviewPending = null,
     [property: JsonPropertyName("reference_list")] PickerReferenceList? ReferenceList = null,
     [property: JsonPropertyName("remembered_format_owner")] string? RememberedFormatOwner = null,
+    [property: JsonPropertyName("repeat_reference")] string? RepeatReference = null,
     [property: JsonPropertyName("scope_suggestions")] PickerScopeSuggestion[]? ScopeSuggestions = null,
     [property: JsonPropertyName("search_prompt")] string? SearchPrompt = null,
     [property: JsonPropertyName("shown_preview")] PickerShownPreview? ShownPreview = null);
@@ -3640,6 +3648,7 @@ public sealed partial record PickerStatus(
     [property: JsonPropertyName("text"), JsonRequired] string Text,
     [property: JsonPropertyName("fix")] PickerFix? Fix = null,
     [property: JsonPropertyName("item")] ItemRef? Item = null,
+    [property: JsonPropertyName("occurrence")] ulong? Occurrence = null,
     [property: JsonPropertyName("subject")] string? Subject = null);
 
 [JsonConverter(typeof(PickerStatusKindConverter))]

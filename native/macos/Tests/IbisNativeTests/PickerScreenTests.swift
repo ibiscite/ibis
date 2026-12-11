@@ -200,7 +200,7 @@ final class PickerScreenTests: XCTestCase {
         for (query, suggested) in [("coastcast", LocatorTerm.timestamp), ("quaycode", .section), ("brinebook", .page)] {
             store.type(query)
             try await eventually { store.settled && store.rows.count == 1 && store.highlight != nil }
-            let item = try XCTUnwrap(store.highlight)
+            let item = try XCTUnwrap(store.citation.first?.target)
             XCTAssertEqual(store.locatorKind(for: item), suggested)
             store.chooseLocatorKind(item, .chapter)
             XCTAssertEqual(store.locatorKind(for: item), .chapter)

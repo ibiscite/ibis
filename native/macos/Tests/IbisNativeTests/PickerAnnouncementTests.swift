@@ -123,7 +123,7 @@ final class PickerAnnouncementTests: XCTestCase {
         XCTAssertNil(addition.selection)
         XCTAssertEqual(addition.delay, .zero)
 
-        let removal = try XCTUnwrap(PickerAnnouncement.between(added, before, after: .remove(item: lantern.id)))
+        let removal = try XCTUnwrap(PickerAnnouncement.between(added, before, after: .remove(item: lantern.id, occurrence: nil)))
         XCTAssertEqual(removal.citation, [PickerWords.text(.removedToken, "Lanterns at North Quay")])
     }
 
@@ -131,7 +131,7 @@ final class PickerAnnouncementTests: XCTestCase {
         let before = state(highlight: lantern, entries: [entry(lantern)])
         let removalNotice = notice("Removed Lanterns at North Quay", kind: .removal)
         let removed = state(highlight: lantern, notice: removalNotice, canUndo: true)
-        let removal = try XCTUnwrap(PickerAnnouncement.between(before, removed, after: .remove(item: lantern.id)))
+        let removal = try XCTUnwrap(PickerAnnouncement.between(before, removed, after: .remove(item: lantern.id, occurrence: nil)))
         XCTAssertTrue(removal.citation.isEmpty)
         XCTAssertEqual(removal.notice, removalNotice.text)
 
@@ -180,7 +180,7 @@ final class PickerAnnouncementTests: XCTestCase {
                         deliveryPlan: DeliveryPlan(action: .copy, reason: nil, recovery: nil, shortTitle: "", targetLabel: nil, title: ""),
                         empty: nil, emptySearchHint: nil, enterAction: nil, expanded: true, filters: [],
                         formatAccessibilityLabel: "", formatContext: nil, formatName: "", formatOwner: nil,
-                        keys: [], noMatchActions: [], notice: notice, preview: nil, previewPending: nil, referenceList: nil, rememberedFormatOwner: nil,
+                        keys: [], noMatchActions: [], notice: notice, preview: nil, previewPending: nil, referenceList: nil, rememberedFormatOwner: nil, repeatReference: nil,
                         rowMenus: [], scopeSuggestions: nil, searchPrompt: "",
                         sections: [PickerSection(kind: .best, rows: [lantern, bridge])],
                         showActionRow: true, shownPreview: nil, sort: .relevance, sortOptions: [], tokens: []), status: [],
@@ -188,7 +188,7 @@ final class PickerAnnouncementTests: XCTestCase {
     }
 
     private func entry(_ row: PickerRow, added: Bool = true, note: String? = nil) -> PickerEntry {
-        PickerEntry(added: added, details: .empty, note: note, row: row)
+        PickerEntry(added: added, details: .empty, note: note, occurrence: nil, row: row)
     }
 
     private func notice(_ text: String, kind: PickerNoticeKind = .copy, opening: UInt64 = 1) -> PickerNotice {

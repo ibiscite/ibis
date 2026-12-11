@@ -2,7 +2,7 @@ use crate::word;
 use adw::prelude::*;
 use gtk::glib;
 use ibis_core::contract::picker::{PickerEntry, PickerForm, PickerIntent, PickerLocator};
-use ibis_core::contract::{CitationForm, Locator};
+use ibis_core::contract::{CitationForm, ItemRef, Locator};
 use std::rc::Rc;
 
 /// The references in a citation, drawn as a GTK menu: each reference opens its
@@ -10,7 +10,8 @@ use std::rc::Rc;
 pub fn menu(
     entries: &[PickerEntry],
     keep_order: Option<bool>,
-    edit: impl Fn(usize) + 'static,
+    repeat_reference: Option<&str>,
+    edit: impl Fn(ItemRef, Option<u64>) + 'static,
     send: impl Fn(PickerIntent) + 'static,
 ) -> gtk::Stack {
     let edit = Rc::new(edit);
@@ -53,16 +54,25 @@ pub fn menu(
             actions.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         }
         let edit = Rc::clone(&edit);
-        add_button(&actions, "picker-native-edit-page", move || edit(index));
-        if entry.added {
+        let work = entry.row.id.clone();
+        let occurrence = entry.occurrence;
+        add_button(&actions, &word("picker-native-edit-page"), move || {
+            edit(work.clone(), occurrence)
+        });
+        if let Some(occurrence) = occurrence {
+            if let Some(label) = repeat_reference {
+                let send = Rc::clone(&send);
+                add_button(&actions, label, move || send(PickerIntent::Repeat { occurrence }));
+            }
             for (label, step) in [("picker-native-move-earlier", -1), ("picker-native-move-later", 1)] {
                 let neighbor = index.checked_add_signed(step as isize).and_then(|i| entries.get(i));
                 if neighbor.is_some_and(|entry| entry.added) {
                     let item = entry.row.id.clone();
                     let send = Rc::clone(&send);
-                    add_button(&actions, label, move || {
+                    add_button(&actions, &word(label), move || {
                         send(PickerIntent::Reorder {
                             item: item.clone(),
+                            occurrence: Some(occurrence),
                             step,
                         })
                     });
@@ -70,8 +80,11 @@ pub fn menu(
             }
             let item = entry.row.id.clone();
             let send = Rc::clone(&send);
-            add_button(&actions, "key-remove-from-citation", move || {
-                send(PickerIntent::Remove { item: item.clone() })
+            add_button(&actions, &word("key-remove-from-citation"), move || {
+                send(PickerIntent::Remove {
+                    item: item.clone(),
+                    occurrence: Some(occurrence),
+                })
             });
         }
         pages.add_named(&actions, Some(&page_name));
@@ -119,7 +132,7 @@ fn item(name: &str, arrow: Option<&str>) -> gtk::Button {
 }
 
 fn add_button(parent: &gtk::Box, label: &str, perform: impl Fn() + 'static) {
-    let button = item(&word(label), None);
+    let button = item(label, None);
     button.connect_clicked(move |_| perform());
     parent.append(&button);
 }
@@ -196,6 +209,7 @@ pub fn editor(
         .collect();
     let forms: Vec<_> = forms.iter().map(|option| option.form).collect();
     let item = entry.row.id.clone();
+    let occurrence = entry.occurrence;
     let saved = entry.details.clone();
     let changed = Rc::new(gtk::glib::clone!(
         #[weak]
@@ -224,6 +238,7 @@ pub fn editor(
             }
             send(PickerIntent::Details {
                 item: item.clone(),
+                occurrence,
                 details,
                 keep_search: None,
             });

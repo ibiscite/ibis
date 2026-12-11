@@ -310,8 +310,8 @@
         {
           "outcome": "Put several references in one citation, repeat a source and change its order.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
-          "windows": {"state": "open"},
-          "linux": {"state": "open", "note": "GTK adds, removes and reorders references. The engine still deduplicates repeated sources."}
+          "windows": {"state": "open", "note": "Citation Details exposes the shared repeat action. The repeated-locator flow needs a WinUI run."},
+          "linux": {"state": "open", "note": "GTK adds, removes and reorders references. The shared repeat action is in Citation Details and needs a native run."}
         },
         {
           "outcome": "Feel a trackpad tick when adding a reference to a citation.",

@@ -2179,6 +2179,7 @@ struct PickerEntry: Codable, Hashable, Sendable {
     let added: Bool
     let details: PickerDetails
     let note: String?
+    let occurrence: UInt64?
     let row: PickerRow
 }
 
@@ -2385,9 +2386,10 @@ enum PickerIntent: Encodable, Hashable, Sendable {
     case rowAction(action: PickerRowAction, item: ItemRef)
     case citeHighlight
     case toggle(item: ItemRef)
-    case remove(item: ItemRef)
-    case reorder(item: ItemRef, step: Int64)
-    case details(details: PickerDetails, item: ItemRef, keepSearch: Bool?)
+    case `repeat`(occurrence: UInt64)
+    case remove(item: ItemRef, occurrence: UInt64?)
+    case reorder(item: ItemRef, occurrence: UInt64?, step: Int64)
+    case details(details: PickerDetails, item: ItemRef, keepSearch: Bool?, occurrence: UInt64?)
     case keepOrder(on: Bool)
     case useFormat(id: String?)
     case undo
@@ -2423,6 +2425,7 @@ enum PickerIntent: Encodable, Hashable, Sendable {
         case runAction = "run_action"
         case seen = "seen"
         case action = "action"
+        case occurrence = "occurrence"
         case details = "details"
         case keepSearch = "keep_search"
         case on = "on"
@@ -2490,18 +2493,24 @@ enum PickerIntent: Encodable, Hashable, Sendable {
         case let .toggle(item):
             try container.encode("toggle", forKey: .intent)
             try container.encode(item, forKey: .item)
-        case let .remove(item):
+        case let .`repeat`(occurrence):
+            try container.encode("repeat", forKey: .intent)
+            try container.encode(occurrence, forKey: .occurrence)
+        case let .remove(item, occurrence):
             try container.encode("remove", forKey: .intent)
             try container.encode(item, forKey: .item)
-        case let .reorder(item, step):
+            try container.encodeIfPresent(occurrence, forKey: .occurrence)
+        case let .reorder(item, occurrence, step):
             try container.encode("reorder", forKey: .intent)
             try container.encode(item, forKey: .item)
+            try container.encodeIfPresent(occurrence, forKey: .occurrence)
             try container.encode(step, forKey: .step)
-        case let .details(details, item, keepSearch):
+        case let .details(details, item, keepSearch, occurrence):
             try container.encode("details", forKey: .intent)
             try container.encode(details, forKey: .details)
             try container.encode(item, forKey: .item)
             try container.encodeIfPresent(keepSearch, forKey: .keepSearch)
+            try container.encodeIfPresent(occurrence, forKey: .occurrence)
         case let .keepOrder(on):
             try container.encode("keep-order", forKey: .intent)
             try container.encode(on, forKey: .on)
@@ -3105,6 +3114,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
     let previewPending: Bool?
     let referenceList: PickerReferenceList?
     let rememberedFormatOwner: String?
+    let repeatReference: String?
     let rowMenus: [PickerRowMenu]
     let scopeSuggestions: [PickerScopeSuggestion]?
     let searchPrompt: String?
@@ -3137,6 +3147,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
         case previewPending = "preview_pending"
         case referenceList = "reference_list"
         case rememberedFormatOwner = "remembered_format_owner"
+        case repeatReference = "repeat_reference"
         case rowMenus = "row_menus"
         case scopeSuggestions = "scope_suggestions"
         case searchPrompt = "search_prompt"
@@ -3246,6 +3257,7 @@ struct PickerStatus: Codable, Hashable, Sendable {
     let fix: PickerFix?
     let item: ItemRef?
     let kind: PickerStatusKind
+    let occurrence: UInt64?
     let subject: String?
     let text: String
 }

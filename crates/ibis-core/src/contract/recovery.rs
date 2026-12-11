@@ -133,6 +133,7 @@ pub struct RecoveryInfo {
     recovery: Recovery,
     /// Internal draft context for adapters that can focus a reference.
     pub item: Option<Box<ItemRef>>,
+    pub citation_index: Option<usize>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -158,6 +159,7 @@ impl From<PresentedRecovery> for RecoveryInfo {
             message: info.message,
             recovery: info.recovery,
             item: None,
+            citation_index: None,
         }
     }
 }
@@ -183,6 +185,7 @@ impl RecoveryInfo {
             },
             recovery,
             item: None,
+            citation_index: None,
         }
     }
     pub fn argument(mut self, name: &str, value: impl Into<String>) -> Self {
@@ -191,8 +194,9 @@ impl RecoveryInfo {
     }
 
     /// The reference to edit when a recovery belongs to one draft item.
-    pub fn for_item(mut self, item: ItemRef) -> Self {
+    pub fn for_citation_item(mut self, index: usize, item: ItemRef) -> Self {
         self.item = Some(Box::new(item));
+        self.citation_index = Some(index);
         self
     }
 }

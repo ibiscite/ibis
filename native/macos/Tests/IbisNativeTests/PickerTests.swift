@@ -238,12 +238,12 @@ final class PickerTests: XCTestCase {
 
         // Details edit one reference; a second added one keeps its own.
         let added = try XCTUnwrap(store.added.first)
-        store.changeDetails(added.row.id, to: added.details.with(suffix: " under glass"))
+        store.changeDetails(added.target, to: added.details.with(suffix: " under glass"))
         try await eventually { store.settled && store.state?.screen.preview?.text.contains("under glass") == true }
         store.toggle(added.row.id == second ? first : second)
         try await eventually { store.settled && store.added.count == 2 }
         XCTAssertEqual(store.entry(added.row.id)?.details.suffix, " under glass")
-        store.remove(try XCTUnwrap(store.added.last?.row.id))
+        store.remove(try XCTUnwrap(store.added.last?.target))
         try await eventually { store.settled && store.added.count == 1 }
         store.undo()
         try await eventually { store.settled && store.added.count == 2 }
@@ -528,7 +528,7 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && !store.rows.isEmpty }
         store.add()
         try await eventually { store.settled && store.added.count == 1 }
-        let item = try XCTUnwrap(store.added.first?.row.id)
+        let item = try XCTUnwrap(store.added.first?.target)
         store.changeLocator(item, value: "1")
         try await eventually { store.settled && store.entry(item)?.details.locator?.value == "1" }
         // "2" is typed, then deleted, before its reply: the field and the citation stay on "1".
@@ -552,7 +552,7 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && !store.rows.isEmpty }
         store.add()
         try await eventually { store.settled && store.added.count == 1 }
-        let item = try XCTUnwrap(store.added.first?.row.id)
+        let item = try XCTUnwrap(store.added.first?.target)
         store.chooseLocatorKind(item, .chapter)
         XCTAssertTrue(store.settled, "A kind with no value sends nothing.")
         XCTAssertEqual(store.locatorKind(for: item), .chapter)
@@ -1049,7 +1049,7 @@ final class PickerTests: XCTestCase {
             (.actions, { try send("r", key: UInt16(kVK_ANSI_R), flags: [.command], to: panel) }),
             (.delivery, {
                 let problem = PickerStatus(cause: .libraryRefreshFailed, fix: .reloadLibrary, item: nil,
-                                           kind: .library, subject: nil, text: "The library could not be refreshed.")
+                                           kind: .library, occurrence: nil, subject: nil, text: "The library could not be refreshed.")
                 store.actOnNotice(PickerNotice(action: .fix, actionLabel: PickerWords.text(.reload), assistantOutput: nil,
                                                command: .reload, dismissible: false, kind: .problem,
                                                opening: 0, placement: .banner, prompt: nil, status: problem, text: problem.text))

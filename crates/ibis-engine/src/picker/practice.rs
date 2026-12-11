@@ -57,6 +57,7 @@ impl PickerPractice {
                     row: row.clone(),
                     details: PickerDetails::default(),
                     added: false,
+                    occurrence: None,
                     note: None,
                 });
                 self.preview(row)
