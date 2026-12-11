@@ -1867,7 +1867,8 @@ fn shell_replies_are_captured_for_the_shells() {
         "picker/format-menu",
         json!({"query":"","revision":state["revision"]}),
     );
-    let groups = reply(&ranked_menu)["result"]["groups"].as_array().unwrap();
+    let menu = reply(&ranked_menu);
+    let groups = menu["result"]["groups"].as_array().unwrap();
     let ids = |group: usize| {
         groups[group]["formats"]
             .as_array()
