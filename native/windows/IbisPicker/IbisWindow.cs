@@ -35,6 +35,7 @@ public sealed partial class IbisWindow : Window
         Title = SettingsDeclaration.Text("app");
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Window.ico"));
         SystemBackdrop = new MicaBackdrop();
+        WindowChrome.Extend(this, WindowTitleBar, Title, tall: false);
         RetryButton.Content = SettingsDeclaration.Text("tryAgain");
         Navigation.Loaded += WindowLoaded;
         Navigation.SelectionChanged += NavigationSelectionChanged;
@@ -560,13 +561,13 @@ public sealed partial class IbisWindow : Window
         double scale = Navigation.XamlRoot?.RasterizationScale ?? 1.0;
         var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
         AppWindow.ResizeClient(new SizeInt32(Math.Min((int)Math.Ceiling(900 * scale), work.Width),
-            Math.Min((int)Math.Ceiling(600 * scale), work.Height)));
+            Math.Min((int)Math.Ceiling((600 + WindowChrome.Height(tall: false)) * scale), work.Height)));
         var size = AppWindow.Size;
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
             var client = AppWindow.ClientSize;
             presenter.PreferredMinimumWidth = (int)Math.Ceiling(720 * scale) + size.Width - client.Width;
-            presenter.PreferredMinimumHeight = (int)Math.Ceiling(480 * scale) + size.Height - client.Height;
+            presenter.PreferredMinimumHeight = (int)Math.Ceiling((480 + WindowChrome.Height(tall: false)) * scale) + size.Height - client.Height;
         }
         AppWindow.Move(new PointInt32(work.X + Math.Max(0, (work.Width - size.Width) / 2),
             work.Y + Math.Max(0, (work.Height - size.Height) / 2)));

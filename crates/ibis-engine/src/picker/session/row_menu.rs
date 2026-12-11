@@ -11,6 +11,14 @@ pub(super) struct LocalPdfs {
     available: bool,
 }
 
+/// The file page last found for a printed page, so typing does not reread the PDF.
+pub(super) struct FilePage {
+    snapshot: Arc<ibis_core::contract::Snapshot>,
+    item: ItemRef,
+    printed: NonZeroU32,
+    page: NonZeroU32,
+}
+
 fn link(record: &Record) -> Option<String> {
     record
         .csl
@@ -118,6 +126,49 @@ impl PickerSession {
             .library
             .as_ref()
             .is_some_and(|library| matches!(library.kind, LibraryKind::Zotero))
+    }
+
+    /// The file page to open for printed page `printed` of `item`'s PDF: from
+    /// its page labels or a learned offset, else the printed number itself.
+    pub(super) fn file_page(&mut self, engine: &Engine, item: &ItemRef, printed: NonZeroU32) -> NonZeroU32 {
+        let Ok(snapshot) = engine.snapshot() else {
+            return printed;
+        };
+        if let Some(known) = &self.file_page
+            && known.item == *item
+            && known.printed == printed
+            && Arc::ptr_eq(&known.snapshot, &snapshot)
+        {
+            return known.page;
+        }
+        let page = engine
+            .printed_page(
+                item,
+                &printed.to_string(),
+                self.pdf_places.as_ref(),
+                &Cancellation::default(),
+            )
+            .unwrap_or(printed);
+        self.file_page = Some(FilePage {
+            snapshot,
+            item: item.clone(),
+            printed,
+            page,
+        });
+        page
+    }
+
+    /// Where the picker keeps learned page offsets, while Recent citations is on.
+    pub(crate) fn set_pdf_places(&mut self, places: Option<crate::picker::PdfPlaces>) {
+        if self.pdf_places != places {
+            self.file_page = None;
+        }
+        self.pdf_places = places;
+    }
+
+    /// A preview taught a new offset: find printed pages again.
+    pub(crate) fn forget_file_pages(&mut self) {
+        self.file_page = None;
     }
 
     pub(super) fn quick_look_available(&mut self, engine: &Engine) -> bool {
@@ -356,7 +407,11 @@ impl PickerSession {
                     engine,
                     item,
                     zotero,
-                    if action == OpenAtPage { page } else { None },
+                    if action == OpenAtPage {
+                        page.map(|page| self.file_page(engine, item, page))
+                    } else {
+                        None
+                    },
                     &cancel,
                 )?,
             },

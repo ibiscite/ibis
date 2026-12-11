@@ -21,7 +21,7 @@ first three sections on every system. Build new parts the
 | Linux app (GNOME) | 70% | Settings and Ibis window match the Mac; paste on Wayland checked; package on 24.04 and 26.04; updates |
 | Word add-in | 70% | Mac: the Ibis buttons gone on a fresh Word start (see Pending); Windows passes in real Word |
 | Collaboration (missing citation, pasted refs, shared .bib, Word handoff) | 40% | Missing citation lands (#2924); the other three not started |
-| Settings | 84% | Windows and Linux rows match the Mac; one control style per card and visual pickers; Repair and Remove Ibis checked on each device |
+| Settings | 92% | Mac and Windows look checks of the new choices; Repair and Remove Ibis checked on each device |
 | Install, update, uninstall | 72% | Windows and Linux updates tried on a device after the first Nightly that publishes their feeds (Windows updates in place since #2950); Remove Ibis tried on each device |
 | End-to-end user test | 20% | Mac sections 1 to 3 passed; Windows and Ubuntu from scratch; Remove Ibis at the end with the maintainer |
 | **Overall** | **74%** | |
@@ -42,7 +42,7 @@ Unfinished or unchecked when work stopped. First things first.
 - [ ] Windows checks not run: Japanese IME in the picker (Up, Down, Return, Escape stay with the input method); table of authorities in real Word; Cite Selection without Better BibTeX; the maintainer's LibreOffice plugin in Writer; latency of picker open, search and paste; fix the foreground check in `native/windows/qualification/shots.py`.
 - [ ] Recheck on the real Ubuntu: the row menu (Menu key, Shift+F10, right-click) takes the keyboard and shows shortcut hints (the results subtree never takes focus, so the menu now hangs off Search). Its items are unnamed in AT-SPI (GTK model menus); check Orca reads them.
 - [ ] Five tests fail on main on the Predator (Windows): 2 Obsidian plugin, 1 PDF page image, 2 closed-Zotero annotation.
-- [ ] Settings: one control style per card, visual pickers, grouped switches; hands-on check on Mac and Windows.
+- [ ] Settings: hands-on check on Mac and Windows of the side-by-side choices, visual pickers and indented dependent rows (#2960).
 - [ ] Files: real-machine checks of Copy PDF Path, Save PDF As, Rename Attached Files and Get Free PDFs; file-action rules in docs/patterns.md.
 - [ ] Welcome (five pages): real Mac and Windows captures.
 
@@ -102,8 +102,7 @@ The Mac app is the general reference, not the final word. Windows and Linux are 
 ## 5. Experience
 
 - [ ] Onboarding, settings and OS permissions: fast and obvious for keyboard and pointer users alike, on every system.
-- [ ] Settings, one control style per card (the maintainer's design review): two or three choices side by side, more in a menu, actions as plain buttons, accent only on a page's main action. A tested start, with the engine rule, GNOME toggle groups and Windows `Segmented`, is in the project files at `settings/segmented-choices.patch`. Then visual pickers (accent swatches, Light/Dark/System thumbnails, density and text-size previews) and master switches with their dependent rows indented and dimmed while off. Post before and after shots on the design review.
-- [ ] Settings: say on the picker or in a notice when newer settings wait in the backup folder, as the update notice does.
+- [ ] Settings, the rest of the design review: accent only on a page's main action.
 - [ ] Accessibility: VoiceOver, Narrator/NVDA and Orca; text input including Japanese IME.
 - [ ] Welcome's five pages captured on a real Mac, Windows and Ubuntu (built, GNOME checked in the container only).
 - [ ] Ibis window visuals on all three: Library start page, document report, findings with their next action, Review Changes sized to its list.
@@ -117,7 +116,7 @@ The Mac app is the general reference, not the final word. Windows and Linux are 
 - Open any identifier (`ibis open`); web citing with an archive snapshot; law and medicine sources.
 - A Zotero collection from a manuscript's citations; Wikipedia `{{cite Q}}` from a Wikidata QID.
 - Secret Gist beside Upload to Zenodo; a Highlights list in each reference's menu.
-- Files, left from the files work: device checks of Copy PDF Path, Save PDF As, Rename Attached Files and Get Free PDFs on each OS (Mac drag-out must hand over a copy); open a PDF at its printed page; say why a cloud-only file is missing; BibDesk `bdsk-file-N` and Mendeley `:Users/` paths; EPUB, HTML and DOCX text for `.bib` libraries; OCR on Linux.
+- Files, left from the files work: device checks of Copy PDF Path, Save PDF As, Rename Attached Files and Get Free PDFs on each OS (Mac drag-out must hand over a copy); on real machines, Open at Page landing on the printed page, a cloud-only iCloud or OneDrive file named as such, and scanned-PDF reading on Ubuntu with Tesseract installed.
 - Grow `verify`: US case citations through CourtListener, shared service budgets, journal and coauthor matching.
 - More suggestion-row kinds: an identifier on the clipboard, the page of the PDF in front, the paper open in the browser.
 - System search everywhere: a D-Bus activation file so GNOME search works before Ibis starts, per-result icons; macOS Spotlight actions and App Intents; a Windows Command Palette extension; KRunner and Hyprland (Walker, layer-shell) once Linux grows past GNOME.

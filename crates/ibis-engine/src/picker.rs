@@ -26,6 +26,7 @@ mod reference_list;
 mod screen_text;
 pub(crate) mod session;
 mod words;
+pub(crate) use actions::library_display_name;
 pub use draft::{Drafts, KEPT_FOR as DRAFT_KEPT_FOR, PickerDraft, PickerResume};
 pub use format_scope::{change_format, read_format, scope_is_current};
 pub(crate) use format_scope::{is_picker_format, set_format_pin};

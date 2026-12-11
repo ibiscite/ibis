@@ -10,8 +10,8 @@ use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use ibis_core::contract::{Fingerprint, ItemRef};
 use ibis_core::contract::home::{
-    HomeCitedGroup, HomeDocument, HomeExportFormat, HomeJobState, HomeModel, HomePackSource,
-    HomeReference, HomeReport, HomeResult, HomeSection, HomeWork,
+    HomeCitedGroup, HomeDocument, HomeExportFormat, HomeJobState, HomeLibraryOverview, HomeModel,
+    HomePackSource, HomeReference, HomeReport, HomeResult, HomeSection, HomeWork,
 };
 use ibis_core::contract::system_actions::{AiAdditionDecision, AiAdditionState, SystemReferenceChange};
 use ibis_engine::request::{BibRequest, CitedAs, ItemSelector};
@@ -86,6 +86,10 @@ struct Home {
     ai_additions: RefCell<Option<AiAdditionState>>,
     ai_offset: Cell<usize>,
     reports: RefCell<[Option<HomeReport>; 4]>,
+    /// The Library page's account of the library, shown while no document is open.
+    overview: RefCell<Option<HomeLibraryOverview>>,
+    /// A job changed the library, so the Library page reads it again.
+    overview_stale: Cell<bool>,
     messages: RefCell<[Option<String>; 4]>,
     job: RefCell<Option<HomeJobState>>,
     busy: Cell<bool>,
@@ -227,6 +231,8 @@ impl IbisWindow {
             ai_additions: RefCell::default(),
             ai_offset: Cell::new(0),
             reports: RefCell::default(),
+            overview: RefCell::default(),
+            overview_stale: Cell::new(false),
             messages: RefCell::default(),
             job: RefCell::default(),
             busy: Cell::new(false),
@@ -524,8 +530,30 @@ impl Home {
         match self.section.get() {
             HomeSection::Cited => self.run(HomeWork::Cited {}),
             HomeSection::AddedByAi => self.read_ai_additions(self.ai_offset.get(), None),
+            HomeSection::ThisDocument if self.document.borrow().is_none() => self.read_overview(),
             HomeSection::ThisDocument | HomeSection::Share => {}
         }
+    }
+
+    /// The Library page: a quick read, not a window job.
+    fn read_overview(self: &Rc<Self>) {
+        if self.busy.replace(true) {
+            return;
+        }
+        let destination = HomeSection::ThisDocument;
+        self.render();
+        let home = self.clone();
+        let library = self.library_file.borrow().clone();
+        glib::spawn_future_local(async move {
+            match home.call(move |stream| stream.home_overview(library)).await {
+                Ok(overview) => {
+                    home.overview.replace(Some(overview));
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => return,
+                Err(error) => home.messages.borrow_mut()[slot(destination)] = Some(problem(&error)),
+            }
+            home.end(destination);
+        });
     }
 
     fn read_ai_additions(self: &Rc<Self>, offset: usize, change: Option<SystemReferenceChange>) {
@@ -741,6 +769,10 @@ impl Home {
             return;
         }
         let destination = self.section.get();
+        // A check or a new library changes what the Library page says.
+        if self.document.borrow().is_none() {
+            self.overview_stale.set(true);
+        }
         self.busy.set(true);
         self.cancel_requested.set(false);
         self.job.replace(None);
@@ -885,6 +917,7 @@ impl Home {
                 self.library_file.replace(Some(path.clone()));
                 (self.hooks.use_library)(path);
                 say(message);
+                self.overview_stale.set(true);
             }
         }
         self.end(destination);
@@ -912,7 +945,10 @@ impl Home {
 
     /// The library, when it is a `.bib` file Ibis may tidy.
     fn bib_file(&self) -> Option<PathBuf> {
-        let file = self.library_file.borrow();
+        let file = self.library_file.borrow().clone().or_else(|| {
+            let overview = self.overview.borrow();
+            overview.as_ref().filter(|overview| overview.bib).and_then(|overview| overview.path.clone())
+        });
         let path = PathBuf::from(file.as_deref()?);
         path.extension()
             .is_some_and(|extension| extension.eq_ignore_ascii_case("bib"))
@@ -1069,6 +1105,7 @@ impl Home {
             self.open(path);
         } else if self.section.get() != destination
             || (destination == HomeSection::Cited && self.cited_refresh_pending.get())
+            || (self.overview_stale.take() && self.section.get() == HomeSection::ThisDocument)
         {
             self.refresh();
         }
@@ -1117,7 +1154,10 @@ impl Home {
             }
             return;
         };
-        if let Some(row) = model.sections.iter().find(|row| row.section == section) {
+        if section == HomeSection::ThisDocument && self.document.borrow().is_none() {
+            // With no document, the window starts on its Library page.
+            self.title.set_title(&model.words.library);
+        } else if let Some(row) = model.sections.iter().find(|row| row.section == section) {
             self.title.set_title(&row.title);
         }
         if let Some(message) = &self.messages.borrow()[slot(section)] {
@@ -1182,6 +1222,94 @@ impl Home {
         }
     }
 
+    /// The page the window starts on with no document: the library and what can be done
+    /// to it, then the documents opened before, as GNOME's own apps start on their recents.
+    fn library_page(self: &Rc<Self>, model: &HomeModel) {
+        let words = &model.words;
+        let library = adw::PreferencesGroup::builder().title(&words.library).build();
+        if let Some(overview) = self.overview.borrow().as_ref() {
+            let row = adw::ActionRow::builder()
+                .title(glib::markup_escape_text(&overview.name).as_str())
+                .subtitle(glib::markup_escape_text(overview.path.as_deref().unwrap_or(&overview.kind)).as_str())
+                .subtitle_lines(1)
+                .build();
+            row.add_prefix(&gtk::Image::from_icon_name(if overview.path.is_some() {
+                "x-office-document-symbolic"
+            } else {
+                "accessories-dictionary-symbolic"
+            }));
+            if let Some(references) = &overview.references {
+                row.add_suffix(&gtk::Label::builder().label(references).css_classes(["dim-label"]).build());
+            }
+            library.add(&row);
+            if let Some(problem) = &overview.problem {
+                let row = adw::ActionRow::builder()
+                    .title(glib::markup_escape_text(problem).as_str())
+                    .build();
+                row.add_prefix(&gtk::Image::from_icon_name("dialog-warning-symbolic"));
+                library.add(&row);
+            } else {
+                // Check Library reports what to fix; Tidy File shows its changes first.
+                let row = adw::ActionRow::builder()
+                    .title(glib::markup_escape_text(&overview.checked).as_str())
+                    .build();
+                if overview.bib {
+                    let tidy = gtk::Button::builder().label(&words.tidy_file).valign(gtk::Align::Center).build();
+                    self.on_click(&tidy, |home| home.tidy_library());
+                    row.add_suffix(&tidy);
+                }
+                let check = gtk::Button::builder().label(&words.check_library).valign(gtk::Align::Center).build();
+                self.on_click(&check, |home| home.run(HomeWork::CheckLibrary {}));
+                row.add_suffix(&check);
+                library.add(&row);
+            }
+        } else {
+            library.add(&adw::ActionRow::builder().child(&gtk::Spinner::builder().spinning(true).build()).build());
+        }
+        self.page.append(&library);
+
+        let documents = adw::PreferencesGroup::builder()
+            .title(&words.documents)
+            .description(&words.drop_document)
+            .build();
+        let readable = &model.document_extensions;
+        let recent = gtk::RecentManager::default()
+            .items()
+            .into_iter()
+            .filter_map(|item| gio::File::for_uri(&item.uri()).path())
+            .filter(|path| {
+                path.extension()
+                    .is_some_and(|ext| readable.iter().any(|known| ext.eq_ignore_ascii_case(known.as_str())))
+                    && path.exists()
+            })
+            .take(8);
+        for path in recent {
+            let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+            let row = adw::ActionRow::builder()
+                .title(glib::markup_escape_text(&name).as_str())
+                .subtitle(glib::markup_escape_text(&path.parent().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default()).as_str())
+                .subtitle_lines(1)
+                .activatable(true)
+                .build();
+            row.add_prefix(&gtk::Image::from_icon_name("x-office-document-symbolic"));
+            row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+            let home = Rc::downgrade(self);
+            let path = path.to_string_lossy().into_owned();
+            row.connect_activated(move |_| {
+                if let Some(home) = home.upgrade() {
+                    home.open(path.clone());
+                }
+            });
+            documents.add(&row);
+        }
+        let choose = button(&words.choose_document, false);
+        choose.set_halign(gtk::Align::Start);
+        choose.set_margin_top(6);
+        self.on_click(&choose, |home| home.choose_document());
+        documents.add(&choose);
+        self.page.append(&documents);
+    }
+
     fn document_section(self: &Rc<Self>, model: &HomeModel, actions: &gio::SimpleActionGroup) {
         let words = &model.words;
         if let Some(document) = self.document.borrow().as_ref() {
@@ -1207,26 +1335,7 @@ impl Home {
             }
             self.page.append(&line);
         } else {
-            let drop = gtk::Box::builder()
-                .orientation(gtk::Orientation::Vertical)
-                .spacing(12)
-                .css_classes(["card"])
-                .build();
-            let inner = gtk::Box::builder()
-                .orientation(gtk::Orientation::Vertical)
-                .spacing(12)
-                .margin_top(18)
-                .margin_bottom(18)
-                .margin_start(18)
-                .margin_end(18)
-                .build();
-            inner.append(&dim(&words.drop_document));
-            let choose = button(&words.choose_document, true);
-            choose.set_halign(gtk::Align::Start);
-            self.on_click(&choose, |home| home.choose_document());
-            inner.append(&choose);
-            drop.append(&inner);
-            self.page.append(&drop);
+            self.library_page(model);
         }
         let line = buttons();
         let start = button(&words.start_references, false);

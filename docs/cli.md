@@ -1425,8 +1425,9 @@ same: reloading an unchanged library keeps it. Changing the library, the
 attachment, its indexed text or its PDF file retires the id; run `attachments`
 again after a replacement or reindex. A file that cannot be read at the moment
 is reported as such, not as a retired id. It holds no path
-or file location. Links have no text, and EPUB and web snapshots have text only from Zotero's index. Zotero shows
-Reindex Item for a file with no text.
+or file location. Links have no text. In Zotero, EPUB and web snapshots have text only from Zotero's index; Zotero shows
+Reindex Item for a file with no text. In `.bib` libraries, plain text, Markdown, Word, OpenDocument,
+web pages and EPUB books are read by the document reader, without pages.
 
 AI apps need a separate choice for each library, off by default. In the Ibis
 settings file (**Settings › Advanced › Open Settings File**), set

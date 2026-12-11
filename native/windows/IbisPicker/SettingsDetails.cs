@@ -43,8 +43,7 @@ public sealed partial class SettingsWindow
 
     private void DisplayDetail()
     {
-        Navigation.IsBackButtonVisible = NavigationViewBackButtonVisible.Visible;
-        Navigation.IsBackEnabled = true;
+        ShowBack(true);
         Layout.Content = FrameSettingsContent(DetailContent(detailPath.Peek(), inline: false));
         Layout.ChangeView(null, 0, null, disableAnimation: true);
     }

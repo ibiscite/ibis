@@ -82,6 +82,14 @@ impl Kind {
     }
 }
 
+/// A web page or e-book, read for its words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Markup {
+    Html,
+    Epub,
+}
+
 /// Where a paragraph is. Only the body, tables included, is formatted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -240,6 +248,10 @@ pub enum Command {
     },
     /// Read an office document's body as plain text.
     OfficeText,
+    /// Read a web page's or e-book's words.
+    MarkupText {
+        kind: Markup,
+    },
     /// Write a Word brief again with table of authorities fields.
     MarkAuthorities {
         marks: Vec<AuthorityMark>,
@@ -253,6 +265,8 @@ pub enum Answer {
     Scanned(Manuscript),
     Office(OfficeScan),
     Text(OfficeText),
+    /// A web page's or e-book's words, in reading order.
+    Sections(Vec<String>),
     /// The new document's length; its bytes follow the answer's line.
     Written(u64),
     Refused(Refusal),
@@ -432,6 +446,25 @@ impl DocumentReader {
         }
     }
 
+    /// A web page's or e-book's words, in reading order.
+    pub fn markup_text(
+        &self,
+        document: &[u8],
+        kind: Markup,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Vec<String>, Refusal> {
+        match self.ask(&Command::MarkupText { kind }, document, cancelled)? {
+            (Answer::Sections(sections), rest) if rest.is_empty() => {
+                let size: usize = sections.iter().map(String::len).sum();
+                if size > MAX_TEXT_BYTES {
+                    return Err(Refusal::Damaged);
+                }
+                Ok(sections)
+            }
+            _ => Err(Refusal::Damaged),
+        }
+    }
+
     /// The Word brief again with a table of authorities entry field at each
     /// mark and, where the brief asks for it, the table of `table`'s categories.
     pub fn mark_authorities(
@@ -593,6 +626,10 @@ pub mod child {
             },
             Command::OfficeText => match office::text(document) {
                 Ok(text) => (Answer::Text(text), Vec::new()),
+                Err(refusal) => refused(refusal),
+            },
+            Command::MarkupText { kind } => match office::markup(document, *kind) {
+                Ok(sections) => (Answer::Sections(sections), Vec::new()),
                 Err(refusal) => refused(refusal),
             },
             Command::MarkAuthorities { marks, table } => match office::mark_authorities(document, marks, table) {

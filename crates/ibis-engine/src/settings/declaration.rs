@@ -140,6 +140,14 @@ pub struct StatusAction {
 pub enum ChoiceStyle {
     Menu,
     Segmented,
+    /// A colour swatch per option, as system accent pickers show: the system's
+    /// own accent, then Ibis's scarlet.
+    Swatches,
+    /// A small picture per option of what it gives: the window light, dark, or
+    /// half of each for following the system; or result rows at each density.
+    Thumbnails,
+    /// "Aa" per option, at the size of text it gives.
+    Samples,
 }
 
 /// Where a row's value lives: a saved preference, a fact the shell owns, or an action.
@@ -843,7 +851,9 @@ fn row(preference: Preference) -> Row {
             Control::Toggle {
                 default: DEFAULTS.show_copied_text,
             },
-            None,
+            Some(Condition::On {
+                key: Preference::ShowCopyReceipt,
+            }),
             Capability::Always,
         ),
         Preference::Paste => (
@@ -2695,6 +2705,17 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                 group.collapsed = matches!(group.id, "more" | "row-fields");
                 for row in &mut group.rows {
                     row.settings_key = settings_key(row, platform);
+                    // One control per kind of choice: a look is shown, two or three words sit
+                    // side by side, more wait in a menu.
+                    if let Control::Choice { options, style, .. } = &mut row.control {
+                        *style = match row.id {
+                            RowId::Accent => ChoiceStyle::Swatches,
+                            RowId::Appearance | RowId::Density => ChoiceStyle::Thumbnails,
+                            RowId::TextSize => ChoiceStyle::Samples,
+                            _ if options.len() <= 3 => ChoiceStyle::Segmented,
+                            _ => ChoiceStyle::Menu,
+                        };
+                    }
                     let target = match row.id {
                         RowId::LibraryDetails => Detail::Library {},
                         RowId::ImportPreflight => Detail::ImportPreflight { file: None },

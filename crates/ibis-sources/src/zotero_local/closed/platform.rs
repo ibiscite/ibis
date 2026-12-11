@@ -269,8 +269,11 @@ pub(super) fn open_regular(path: &Path) -> Result<Option<File>, ClosedError> {
 
 fn regular(file: File) -> Result<File, ClosedError> {
     let m = file.metadata().map_err(|_| ClosedError::Unreadable)?;
-    if !m.is_file() || m.file_type().is_symlink() || !resident(&m) {
+    if !m.is_file() || m.file_type().is_symlink() {
         return Err(ClosedError::UnsafeSource);
+    }
+    if !resident(&m) {
+        return Err(ClosedError::CloudOnly);
     }
     Ok(file)
 }

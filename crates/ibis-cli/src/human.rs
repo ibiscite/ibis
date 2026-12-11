@@ -348,6 +348,8 @@ fn outline_summary(data: &ibis_engine::OutlineResult) -> String {
                 ibis_engine::TextAvailability::TooLarge => cli("cli-outline-too-large", &[]),
                 ibis_engine::TextAvailability::Missing => cli("cli-outline-missing", &[]),
                 ibis_engine::TextAvailability::NotLocal => cli("cli-outline-not-local", &[]),
+                ibis_engine::TextAvailability::CloudOnly => cli("cli-outline-cloud-only", &[]),
+                ibis_engine::TextAvailability::NotDownloaded => cli("cli-outline-not-downloaded", &[]),
                 ibis_engine::TextAvailability::NotPdf => cli("cli-outline-not-pdf", &[]),
                 ibis_engine::TextAvailability::Damaged => cli("cli-outline-damaged", &[]),
                 ibis_engine::TextAvailability::Locked => cli("cli-outline-locked", &[]),

@@ -958,6 +958,7 @@ settings-backup-on = On
 settings-backup-off = Off
 settings-backup-review = Use these settings here?
 settings-backup-review-line = You can undo right after. Keep Mine leaves this computer as it is.
+settings-backup-review-body = Open Settings to review them. Nothing changes until you choose.
 settings-backup-apply = Apply
 settings-backup-keep-mine = Keep Mine
 settings-import = Import settings
@@ -3268,6 +3269,8 @@ cli-outline-too-large = no text: larger than Ibis reads
 cli-outline-not-yet = no text: Ibis cannot read this file yet
 cli-outline-missing = no text: no file where the library says
 cli-outline-not-local = no text: not a plain file on this computer, such as a link or an online-only file
+cli-outline-cloud-only = no text: the file is kept online only; download it to this computer, then try again
+cli-outline-not-downloaded = no text: Zotero has not downloaded this file; open it in Zotero once, then try again
 cli-outline-not-pdf = no text: the file is not a PDF
 cli-outline-damaged = no text: the PDF is damaged
 cli-outline-locked = no text: the PDF needs a password to open
@@ -3523,6 +3526,8 @@ library-window-pdf-not-local = PDF can’t be read as a local file
 library-window-file-not-pdf = File isn’t a PDF
 library-window-pdf-damaged = PDF is damaged
 library-window-pdf-locked = PDF needs a password
+library-window-pdf-cloud-only = PDF is kept online only; download it to this computer
+library-window-pdf-not-downloaded = Zotero hasn’t downloaded this PDF; open it in Zotero once
 library-window-pdf-no-text = This PDF has no text to search; it may be a scan that needs OCR.
 library-window-pdf-timed-out = Reading PDF text timed out
 library-window-pdf-outside-library = PDF is outside the library’s folders
@@ -4305,3 +4310,15 @@ language-name-ar = العربية
 language-name-zh-Hans = 简体中文
 language-name-es = Español
 language-name-ja = 日本語
+home-library-kind-zotero = Zotero library
+home-library-kind-file = Library file
+home-library-references = { $count ->
+    [one] One reference
+   *[other] { $count } references
+}
+home-library-checked-never = Not checked yet
+home-library-checked-today = Checked today
+home-library-checked-days = { $count ->
+    [one] Checked yesterday
+   *[other] Checked { $count } days ago
+}

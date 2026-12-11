@@ -250,6 +250,9 @@ enum SettingsCapability: String, Hashable, Sendable {
 enum SettingsChoiceStyle: String, Hashable, Sendable {
     case menu = "menu"
     case segmented = "segmented"
+    case swatches = "swatches"
+    case thumbnails = "thumbnails"
+    case samples = "samples"
 }
 enum SettingsCondition: Hashable, Sendable {
     case on(key: SettingsPreference)
@@ -412,7 +415,7 @@ enum SettingsDeclaration {
                                     SettingsOption(id: "light", label: "look-light"),
                                     SettingsOption(id: "dark", label: "look-dark")
                                 ],
-                                style: .segmented
+                                style: .thumbnails
                             ),
                             enabledWhen: nil,
                             help: "look-appearance-description",
@@ -432,7 +435,7 @@ enum SettingsDeclaration {
                                     SettingsOption(id: "system", label: "look-system"),
                                     SettingsOption(id: "ibis", label: "settings-accent-ibis")
                                 ],
-                                style: .menu
+                                style: .swatches
                             ),
                             enabledWhen: nil,
                             help: "settings-accent-line",
@@ -453,7 +456,7 @@ enum SettingsDeclaration {
                                     SettingsOption(id: "default", label: "look-default-text"),
                                     SettingsOption(id: "larger", label: "look-larger-text")
                                 ],
-                                style: .segmented
+                                style: .samples
                             ),
                             enabledWhen: nil,
                             help: "look-text-size-description",
@@ -473,7 +476,7 @@ enum SettingsDeclaration {
                                     SettingsOption(id: "comfortable", label: "general-density-comfortable"),
                                     SettingsOption(id: "compact", label: "general-density-compact")
                                 ],
-                                style: .menu
+                                style: .thumbnails
                             ),
                             enabledWhen: nil,
                             help: "general-rows-description",
@@ -494,7 +497,7 @@ enum SettingsDeclaration {
                                     SettingsOption(id: "standard", label: "settings-picker-standard"),
                                     SettingsOption(id: "large", label: "settings-picker-large")
                                 ],
-                                style: .menu
+                                style: .segmented
                             ),
                             enabledWhen: nil,
                             help: "settings-picker-size-line",
@@ -1316,7 +1319,7 @@ enum SettingsDeclaration {
                                     SettingsOption(id: "rich-text", label: "settings-bibliography-rich-text"),
                                     SettingsOption(id: "plain-text", label: "settings-bibliography-plain-text")
                                 ],
-                                style: .menu
+                                style: .segmented
                             ),
                             enabledWhen: nil,
                             help: "settings-bibliography-format-line",
@@ -1376,7 +1379,7 @@ enum SettingsDeclaration {
                                     SettingsOption(id: "magnifier", label: "settings-search-icon-magnifier"),
                                     SettingsOption(id: "none", label: "settings-search-icon-none")
                                 ],
-                                style: .menu
+                                style: .segmented
                             ),
                             enabledWhen: nil,
                             help: "settings-search-icon-line",
@@ -1443,7 +1446,7 @@ enum SettingsDeclaration {
                             binding: .preference(key: .showCopiedText),
                             capability: .always,
                             control: .toggle(default: true),
-                            enabledWhen: nil,
+                            enabledWhen: .on(key: .showCopyReceipt),
                             help: "general-show-copied-text-description",
                             helpLine: "general-show-copied-text-description",
                             id: .showCopiedText,

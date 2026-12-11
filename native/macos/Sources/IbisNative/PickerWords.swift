@@ -113,10 +113,12 @@ enum PickerWord {
     case libraryNoLocalPdf
     case libraryNoPhysicalPage
     case libraryPassageChanged
+    case libraryPdfCloudOnly
     case libraryPdfDamaged
     case libraryPdfLocked
     case libraryPdfMissing
     case libraryPdfNoText
+    case libraryPdfNotDownloaded
     case libraryPdfNotIndexed
     case libraryPdfNotLocal
     case libraryPdfOutsideLibrary
@@ -1085,10 +1087,12 @@ enum PickerWords {
             .libraryNoLocalPdf: "لا ملف PDF محلي",
             .libraryNoPhysicalPage: "تعذّر على Ibis تحديد موضع هذا المقطع في ملف PDF.",
             .libraryPassageChanged: "تغيّر ملف PDF هذا أو المقطع. ابحث مجددًا للعثور عليه.",
+            .libraryPdfCloudOnly: "ملف PDF محفوظ على الإنترنت فقط؛ نزّله إلى هذا الحاسوب",
             .libraryPdfDamaged: "ملف PDF تالف",
             .libraryPdfLocked: "ملف PDF يحتاج إلى كلمة مرور",
             .libraryPdfMissing: "ملف PDF مفقود",
             .libraryPdfNoText: "لا نص في ملف PDF هذا للبحث فيه؛ ربما هو مسح ضوئي يحتاج إلى التعرّف الضوئي على الحروف.",
+            .libraryPdfNotDownloaded: "لم ينزّل Zotero ملف PDF هذا؛ افتحه في Zotero مرة واحدة",
             .libraryPdfNotIndexed: "لم يُفهرس نص PDF",
             .libraryPdfNotLocal: "لا يمكن قراءة PDF كملف محلي",
             .libraryPdfOutsideLibrary: "ملف PDF خارج مجلدات المكتبة",
@@ -1993,10 +1997,12 @@ enum PickerWords {
             .libraryNoLocalPdf: "No local PDF file",
             .libraryNoPhysicalPage: "Ibis couldn’t determine where this passage is in the PDF.",
             .libraryPassageChanged: "This PDF or passage has changed. Search again to find it.",
+            .libraryPdfCloudOnly: "PDF is kept online only; download it to this computer",
             .libraryPdfDamaged: "PDF is damaged",
             .libraryPdfLocked: "PDF needs a password",
             .libraryPdfMissing: "PDF file missing",
             .libraryPdfNoText: "This PDF has no text to search; it may be a scan that needs OCR.",
+            .libraryPdfNotDownloaded: "Zotero hasn’t downloaded this PDF; open it in Zotero once",
             .libraryPdfNotIndexed: "PDF text hasn’t been indexed",
             .libraryPdfNotLocal: "PDF can’t be read as a local file",
             .libraryPdfOutsideLibrary: "PDF is outside the library’s folders",
@@ -2901,10 +2907,12 @@ enum PickerWords {
             .libraryNoLocalPdf: "Sin archivo PDF local",
             .libraryNoPhysicalPage: "Ibis no pudo determinar dónde se encuentra este pasaje en el PDF.",
             .libraryPassageChanged: "El PDF o el fragmento han cambiado. Vuelve a buscar el fragmento.",
+            .libraryPdfCloudOnly: "El PDF solo está en la nube; descárgalo en este ordenador",
             .libraryPdfDamaged: "El PDF está dañado",
             .libraryPdfLocked: "El PDF necesita una contraseña",
             .libraryPdfMissing: "Falta el archivo PDF",
             .libraryPdfNoText: "Este PDF no tiene texto para buscar. Puede ser un escaneo que necesite OCR.",
+            .libraryPdfNotDownloaded: "Zotero no ha descargado este PDF; ábrelo una vez en Zotero",
             .libraryPdfNotIndexed: "El texto del PDF no está indexado",
             .libraryPdfNotLocal: "El PDF no se puede leer como un archivo local",
             .libraryPdfOutsideLibrary: "El PDF está fuera de las carpetas de la biblioteca",
@@ -3809,10 +3817,12 @@ enum PickerWords {
             .libraryNoLocalPdf: "ローカルのPDFファイルなし",
             .libraryNoPhysicalPage: "PDF内でこの一節の位置を特定できませんでした。",
             .libraryPassageChanged: "PDFまたは該当箇所が変更されました。検索し直してください。",
+            .libraryPdfCloudOnly: "PDFはオンラインにのみあります。このコンピュータにダウンロードしてください",
             .libraryPdfDamaged: "PDFが破損しています",
             .libraryPdfLocked: "PDFにはパスワードが必要です",
             .libraryPdfMissing: "PDFファイルが見つかりません",
             .libraryPdfNoText: "このPDFに検索できるテキストがありません。スキャン画像の場合はOCRが必要です。",
+            .libraryPdfNotDownloaded: "ZoteroはこのPDFをまだダウンロードしていません。Zoteroで一度開いてください",
             .libraryPdfNotIndexed: "PDFテキストの索引が未作成",
             .libraryPdfNotLocal: "PDFをローカルファイルとして読み込めません",
             .libraryPdfOutsideLibrary: "PDFはライブラリのフォルダの外にあります",
@@ -4717,10 +4727,12 @@ enum PickerWords {
             .libraryNoLocalPdf: "没有本地 PDF 文件",
             .libraryNoPhysicalPage: "Ibis 无法确定此段落在 PDF 中的位置。",
             .libraryPassageChanged: "此 PDF 或段落已更改。请重新搜索以找到它。",
+            .libraryPdfCloudOnly: "PDF 仅保存在云端；请先下载到这台电脑",
             .libraryPdfDamaged: "PDF 已损坏",
             .libraryPdfLocked: "PDF 需要密码",
             .libraryPdfMissing: "PDF 文件缺失",
             .libraryPdfNoText: "此 PDF 没有可搜索的文本；它可能是需要 OCR 的扫描件。",
+            .libraryPdfNotDownloaded: "Zotero 尚未下载此 PDF；请在 Zotero 中打开一次",
             .libraryPdfNotIndexed: "尚未为 PDF 文本建立索引",
             .libraryPdfNotLocal: "无法将 PDF 作为本地文件读取",
             .libraryPdfOutsideLibrary: "PDF 位于文库文件夹之外",

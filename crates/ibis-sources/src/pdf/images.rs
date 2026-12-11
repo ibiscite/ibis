@@ -66,6 +66,7 @@ impl PdfReader {
         })
         .map_err(|error| match error {
             ClosedError::NotFound => Refusal::Missing,
+            ClosedError::CloudOnly => Refusal::CloudOnly,
             ClosedError::TimedOut | ClosedError::Cancelled => Refusal::TimedOut,
             _ => Refusal::NotLocal,
         })?

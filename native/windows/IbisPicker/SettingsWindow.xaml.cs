@@ -57,8 +57,7 @@ public sealed partial class SettingsWindow : Window
             PaneFooterContent.Visibility = Navigation.IsPaneOpen ? Visibility.Visible : Visibility.Collapsed);
         SystemBackdrop = new MicaBackdrop();
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Window.ico"));
-        if (AppWindowTitleBar.IsCustomizationSupported())
-            AppWindow.TitleBar.PreferredTheme = TitleBarTheme.UseDefaultAppMode;
+        WindowChrome.Extend(this, WindowTitleBar, Title);
         Activated += (_, args) =>
         {
             if (args.WindowActivationState != WindowActivationState.Deactivated)
@@ -77,12 +76,19 @@ public sealed partial class SettingsWindow : Window
 
     private static Style Style(string key) => (Style)Application.Current.Resources[key];
 
-    private void UpdatePaneToggle(NavigationView sender, NavigationViewDisplayModeChangedEventArgs args)
+    // Narrow, the sidebar folds away and its button moves into the title bar, as Windows Settings does.
+    private void UpdatePaneToggle(NavigationView sender, NavigationViewDisplayModeChangedEventArgs args) =>
+        WindowTitleBar.IsPaneToggleButtonVisible = args.DisplayMode == NavigationViewDisplayMode.Minimal;
+
+    private void TitleBarPaneToggleRequested(TitleBar sender, object args) => Navigation.IsPaneOpen = !Navigation.IsPaneOpen;
+
+    private void TitleBarBackRequested(TitleBar sender, object args)
     {
-        bool minimal = args.DisplayMode == NavigationViewDisplayMode.Minimal;
-        sender.IsPaneToggleButtonVisible = minimal;
-        PaneToggleSpace.Visibility = minimal ? Visibility.Visible : Visibility.Collapsed;
+        DismissSearch();
+        PopDetail();
     }
+
+    private void ShowBack(bool visible) => WindowTitleBar.IsBackButtonVisible = visible;
 
     private void RevealSelectedPage(NavigationView sender, object args)
     {
@@ -94,11 +100,6 @@ public sealed partial class SettingsWindow : Window
     {
         Rows.Navigate = ShowPage;
         Rows.ShowDetail = ShowDetail;
-        Navigation.BackRequested += (_, _) =>
-        {
-            DismissSearch();
-            PopDetail();
-        };
         foreach (var page in SettingsDeclaration.Pages)
         {
             string title = Text(page.Title);
@@ -150,8 +151,12 @@ public sealed partial class SettingsWindow : Window
                     AutomationProperties.SetHeadingLevel(subheading, AutomationHeadingLevel.Level2);
                     content.Children.Add(subheading);
                 }
+                SettingsPreference? previous = null;
                 foreach (var row in group.Rows)
                 {
+                    // A row that only works while the switch above it is on sits indented under it.
+                    bool follows = row.EnabledWhen is SettingsCondition.On condition && previous == condition.Key;
+                    previous = row.Binding is SettingsBinding.Preference bound ? bound.Key : null;
                     if (row.Control is SettingsControl.Detail { Button: null } detail)
                     {
                         var view = DetailContent(detail.Target, inline: true);
@@ -161,6 +166,8 @@ public sealed partial class SettingsWindow : Window
                     }
                     if (Rows.Add(row, target) is not { } rendered)
                         continue;
+                    if (follows)
+                        rendered.Card.Margin = new Thickness(24, rendered.Card.Margin.Top, rendered.Card.Margin.Right, rendered.Card.Margin.Bottom);
 
                     rows[row.Id] = new SearchHit(page.Id, Text(row.Label), rendered.Card, rendered.Focus, fold);
                 }
@@ -238,8 +245,7 @@ public sealed partial class SettingsWindow : Window
         activePage = id;
         var parent = SettingsDeclaration.Pages.First(p => p.Id == id).Parent;
         displayedPageItem = pages[parent ?? id].Item;
-        Navigation.IsBackEnabled = parent is not null;
-        Navigation.IsBackButtonVisible = parent is null ? NavigationViewBackButtonVisible.Collapsed : NavigationViewBackButtonVisible.Visible;
+        ShowBack(parent is not null);
         lastPage = parent ?? id;
         PageTitle.Text = titles[id];
         Layout.Content = pages[id].Content;
@@ -332,14 +338,14 @@ public sealed partial class SettingsWindow : Window
         // 840 by 540 on Windows, so the settings cards fit; resizable down to 560 by 400.
         var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
         AppWindow.ResizeClient(new SizeInt32(Math.Min((int)Math.Ceiling(LayoutTokens.SettingsWindowsWidth * scale), work.Width),
-            Math.Min((int)Math.Ceiling(LayoutTokens.SettingsHeight * scale), work.Height)));
+            Math.Min((int)Math.Ceiling((LayoutTokens.SettingsHeight + WindowChrome.Height()) * scale), work.Height)));
         var size = AppWindow.Size;
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
             // The presenter's limits count the title bar and frame.
             var client = AppWindow.ClientSize;
             presenter.PreferredMinimumWidth = (int)Math.Ceiling(LayoutTokens.SettingsMinWidth * scale) + size.Width - client.Width;
-            presenter.PreferredMinimumHeight = (int)Math.Ceiling(LayoutTokens.SettingsMinHeight * scale) + size.Height - client.Height;
+            presenter.PreferredMinimumHeight = (int)Math.Ceiling((LayoutTokens.SettingsMinHeight + WindowChrome.Height()) * scale) + size.Height - client.Height;
         }
         AppWindow.Move(new PointInt32(work.X + Math.Max(0, (work.Width - size.Width) / 2),
             work.Y + Math.Max(0, (work.Height - size.Height) / 2)));

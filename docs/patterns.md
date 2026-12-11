@@ -200,6 +200,12 @@ essential lives only in a tooltip.
   Windows `ContentDialog` puts the primary button first (left) and Close last.
 - Materials: macOS Liquid Glass for the panel; Windows Mica for windows and
   Acrylic for the transient picker and flyouts; GNOME plain libadwaita surfaces.
+  Windows windows draw their own `TitleBar` (icon, name, back and sidebar
+  buttons) so Mica runs under the caption, as in Windows 11 Settings.
+- Touch, lightly: nothing is reachable only by hover or right click. Press and
+  hold opens the row menu (Windows `ContextRequested`, GNOME
+  `GestureLongPress`), and after a tap Windows shows every row's buttons until
+  the mouse returns.
 - Empty states: `ContentUnavailableView` / centred title, line and one button
   / `AdwStatusPage`.
 - Keys: Cmd on the Mac, Ctrl elsewhere. Settings is Cmd+, / Ctrl+,. Help is

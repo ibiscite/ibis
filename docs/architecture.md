@@ -261,7 +261,8 @@ adapter, without publishing a library or opening its attachments.
 
 The PDF reader owns a private on-disk indexing queue keyed by the opened
 file's identity and modification stamp. The warm engine resumes queued PDFs.
-The worker publishes text after a stable read. On Mac, the Vision helper
+The worker publishes text after a stable read. A page helper (Vision on Mac,
+Windows OCR on Windows, Poppler and Tesseract on Linux when both are installed)
 receives the same bounded PDF input and returns one physical page per call,
 so each recognized page can be checkpointed. Model startup and recognition
 share a three-minute per-page limit in the worker. File access and MCP

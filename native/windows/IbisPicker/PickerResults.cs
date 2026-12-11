@@ -1,8 +1,10 @@
 using System.ComponentModel;
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
 
@@ -362,21 +364,37 @@ public sealed partial class PickerWindow
         Search.Focus(FocusState.Programmatic);
     }
 
-    private readonly HashSet<ListViewItem> hoverRows = [];
+    private readonly Dictionary<ListViewItem, Action> hoverRows = [];
+    private bool touchInput;
 
-    /// <summary>The target shows while the pointer is over the row or the row has focus, as well as on the active row.</summary>
+    /// <summary>
+    /// The target shows while the pointer is over the row or the row has focus, as well as on the active row.
+    /// Touch and pen have no hover, so after a tap every row shows its target until the mouse is back.
+    /// </summary>
     private void TrackRowHover(ListViewItem container)
     {
-        if (!hoverRows.Add(container))
+        if (hoverRows.ContainsKey(container))
             return;
         TrackRowMenu(container);
         bool over = false;
-        void Show() => (container.Content as PickerResult)?.MarkHovered(over || container.FocusState != FocusState.Unfocused);
-        container.PointerEntered += (_, _) => { over = true; Show(); };
+        void Show() => (container.Content as PickerResult)?.MarkHovered(over || touchInput || container.FocusState != FocusState.Unfocused);
+        hoverRows[container] = Show;
+        container.PointerEntered += (_, args) => { over = true; NoteInput(args); Show(); };
+        container.PointerPressed += (_, args) => NoteInput(args);
         container.PointerExited += (_, _) => { over = false; Show(); };
         container.PointerCanceled += (_, _) => { over = false; Show(); };
         container.GotFocus += (_, _) => Show();
         container.LostFocus += (_, _) => Show();
+    }
+
+    private void NoteInput(PointerRoutedEventArgs args)
+    {
+        bool touch = args.Pointer.PointerDeviceType is PointerDeviceType.Touch or PointerDeviceType.Pen;
+        if (touch == touchInput)
+            return;
+        touchInput = touch;
+        foreach (var show in hoverRows.Values)
+            show();
     }
     private void HighlightCiteClicked(object sender, RoutedEventArgs args)
     {
