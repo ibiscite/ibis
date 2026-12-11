@@ -40,7 +40,9 @@ pub struct FreePdf {
 /// Each entry's key and DOI where the entry has no file on this computer.
 pub(super) fn wanted(bib: &Path, text: &str) -> Vec<(String, String)> {
     let Some(base) = folder(bib) else { return Vec::new() };
-    let Ok(file) = BibFile::read(text) else { return Vec::new() };
+    let Ok(file) = BibFile::read(text) else {
+        return Vec::new();
+    };
     let values = tools::field_values(&file, "file");
     let attached: BTreeSet<&str> = values
         .iter()
@@ -69,7 +71,9 @@ pub(super) fn wanted(bib: &Path, text: &str) -> Vec<(String, String)> {
 pub(super) fn plan(bib: &Path, text: &str, found: &BTreeMap<String, OpenAccess>) -> (String, Vec<FreePdf>) {
     let unchanged = || (text.to_owned(), Vec::new());
     let Some(base) = folder(bib) else { return unchanged() };
-    let Ok(file) = BibFile::read(text) else { return unchanged() };
+    let Ok(file) = BibFile::read(text) else {
+        return unchanged();
+    };
     let folder = attachments_folder(&base, &file);
     let Some(directory) = joined(&base, &folder).or_else(|| folder.is_empty().then(|| base.clone())) else {
         return unchanged();
@@ -186,7 +190,12 @@ pub(super) fn added(bib: &Path, before: &str, after: &str) -> Option<Vec<(PathBu
     for (key, value) in once_each(tools::field_values(&new, "file")) {
         let earlier: BTreeSet<String> = old
             .get(key)
-            .map(|value| file_tokens(value).into_iter().filter_map(|token| token.relative).collect())
+            .map(|value| {
+                file_tokens(value)
+                    .into_iter()
+                    .filter_map(|token| token.relative)
+                    .collect()
+            })
             .unwrap_or_default();
         for relative in file_tokens(value).into_iter().filter_map(|token| token.relative) {
             if !earlier.contains(&relative) {

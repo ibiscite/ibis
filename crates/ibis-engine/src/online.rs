@@ -1,7 +1,7 @@
 //! Explicit, opt-in requests. Resolving a batch is local. Only its DOI or URL
 //! strings reach the transport, and a lookup stays in memory until separately added.
-pub(crate) mod gist;
 mod download;
+pub(crate) mod gist;
 pub(crate) mod http;
 mod integrate;
 mod legal;
@@ -31,6 +31,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use url::Url;
 
+pub(crate) use download::pdf as download_pdf;
 use http::{Http, json, location};
 pub use integrate::{AddRequest, AddUndo, Added, AdditionPreview, Destination, UndoRequest, Undone};
 pub(crate) use integrate::{add, undo, zotero_item};
@@ -42,7 +43,6 @@ pub use review::{
     IdentifierIssue, IdentifierProblem, OpenAccessCheck, OpenAccessResult, OpenAccessStatus, SuggestedChange,
     Suggestions, fixes,
 };
-pub(crate) use download::pdf as download_pdf;
 pub(crate) use review::{identifiers, names, open_access, open_access_checks, unpaywall_ready};
 
 const CSL: &str = "application/vnd.citationstyles.csl+json";

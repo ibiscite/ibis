@@ -32,7 +32,9 @@ pub struct RenamedFile {
 pub(super) fn plan(bib: &Path, text: &str) -> (String, Vec<RenamedFile>) {
     let unchanged = || (text.to_owned(), Vec::new());
     let Some(base) = folder(bib) else { return unchanged() };
-    let Ok(file) = BibFile::read(text) else { return unchanged() };
+    let Ok(file) = BibFile::read(text) else {
+        return unchanged();
+    };
     let records = records(bib, text);
     let values = once_each(tools::field_values(&file, "file"));
     let mut uses: BTreeMap<String, usize> = BTreeMap::new();
@@ -148,9 +150,7 @@ pub(super) fn folder(bib: &Path) -> Option<PathBuf> {
 pub(super) fn once_each<'f>(values: Vec<(&'f str, &'f str)>) -> BTreeMap<&'f str, &'f str> {
     let mut seen: BTreeMap<&str, Option<&str>> = BTreeMap::new();
     for (key, value) in values {
-        seen.entry(key)
-            .and_modify(|each| *each = None)
-            .or_insert(Some(value));
+        seen.entry(key).and_modify(|each| *each = None).or_insert(Some(value));
     }
     seen.into_iter()
         .filter_map(|(key, value)| Some((key, value?)))

@@ -6,9 +6,9 @@
 //! block, so BibDesk and JabRef groups survive, and refuses to write a file
 //! the reader could not read back.
 
-use super::{KeyStyle, Proposals, Target, WriteError, WriteProblem, bib, files, saved};
 pub use super::files::RenamedFile;
 pub use super::saved::FreePdf;
+use super::{KeyStyle, Proposals, Target, WriteError, WriteProblem, bib, files, saved};
 use crate::request::{BibRequest, EntryFields, KeyPattern, PersonName};
 use crate::{Cancellation, Engine};
 use ibis_core::citable::CitableFields;
@@ -1188,13 +1188,25 @@ mod tests {
                 .unwrap_or_else(|error| panic!("{error:?}")),
         );
         assert_eq!(read("papers/scan_001.pdf"), None);
-        assert_eq!(read("papers/Lee 2026 - An Invented Atlas 2.pdf").as_deref(), Some("atlas"));
-        assert_eq!(read("papers/Lee 2026 - An Invented Atlas.pdf").as_deref(), Some("someone else's"));
+        assert_eq!(
+            read("papers/Lee 2026 - An Invented Atlas 2.pdf").as_deref(),
+            Some("atlas")
+        );
+        assert_eq!(
+            read("papers/Lee 2026 - An Invented Atlas.pdf").as_deref(),
+            Some("someone else's")
+        );
         assert_eq!(read("papers/shared.pdf").as_deref(), Some("shared"));
 
         let undo = applied.undo.unwrap_or_else(|| panic!("no undo"));
         engine
-            .bib(&BibRequest::Undo { path: path.clone(), token: undo }, &cancel)
+            .bib(
+                &BibRequest::Undo {
+                    path: path.clone(),
+                    token: undo,
+                },
+                &cancel,
+            )
             .unwrap_or_else(|error| panic!("{error:?}"));
         assert_eq!(read("refs.bib").as_deref(), Some(LINKED));
         assert_eq!(read("papers/scan_001.pdf").as_deref(), Some("atlas"));

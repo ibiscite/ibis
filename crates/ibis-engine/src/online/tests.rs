@@ -246,7 +246,11 @@ fn serve(mut socket: TcpStream) -> Request {
             "",
             r#"{"is_oa":true,"oa_status":"bronze","best_oa_location":{"url":"https://example.invalid/gated","url_for_pdf":"https://example.invalid/gated.pdf","version":"publishedVersion"}}"#,
         ),
-        "/lanterns.pdf" => ("200 OK", "Content-Type: application/pdf\r\n", "%PDF-1.4\ninvented lanterns\n%%EOF\n"),
+        "/lanterns.pdf" => (
+            "200 OK",
+            "Content-Type: application/pdf\r\n",
+            "%PDF-1.4\ninvented lanterns\n%%EOF\n",
+        ),
         "/gated.pdf" => ("200 OK", "Content-Type: text/html\r\n", "<html>Sign in to read</html>"),
         "/works/10.5555/okay" => ("200 OK", "", r#"{"message":{"type":"journal-article"}}"#),
         "/redirect" => ("302 Found", "Location: /alive\r\n", ""),
@@ -1551,10 +1555,18 @@ fn free_pdfs_are_saved_beside_the_library_attached_and_removed_by_undo_while_unc
     };
     let saved_as = "papers/Lee 2026 - Lantern Use.pdf";
     assert_eq!(
-        preview.free_pdfs.iter().map(|pdf| (pdf.key.as_str(), pdf.to.as_str())).collect::<Vec<_>>(),
+        preview
+            .free_pdfs
+            .iter()
+            .map(|pdf| (pdf.key.as_str(), pdf.to.as_str()))
+            .collect::<Vec<_>>(),
         [("fen2023", "papers/Fen 2023 - Gated.pdf"), ("lee2026", saved_as)]
     );
-    assert!(preview.changes.diff.contains(&format!("+  file = {{{saved_as}}},\n")), "{}", preview.changes.diff);
+    assert!(
+        preview.changes.diff.contains(&format!("+  file = {{{saved_as}}},\n")),
+        "{}",
+        preview.changes.diff
+    );
     assert!(!folder.path().join(saved_as).exists());
 
     let Ok(BibResult::Applied(applied)) = engine.bib(&fix(Some(preview.changes.confirm.clone())), &cancel) else {
@@ -1563,14 +1575,25 @@ fn free_pdfs_are_saved_beside_the_library_attached_and_removed_by_undo_while_unc
     // The site that sent a web page in place of the PDF is named, and its entry left as it was.
     assert_eq!(applied.not_saved, ["fen2023"]);
     let saved = folder.path().join(saved_as);
-    assert_eq!(std::fs::read_to_string(&saved).unwrap(), "%PDF-1.4\ninvented lanterns\n%%EOF\n");
+    assert_eq!(
+        std::fs::read_to_string(&saved).unwrap(),
+        "%PDF-1.4\ninvented lanterns\n%%EOF\n"
+    );
     let written = std::fs::read_to_string(&path).unwrap();
     assert!(written.contains(&format!("file = {{{saved_as}}}")));
     assert!(!written.contains("Gated.pdf"));
     assert!(!folder.path().join("papers/Fen 2023 - Gated.pdf").exists());
 
     // Undo leaves a PDF the person has since changed, and the file with it.
-    let undo = |token| engine.bib(&BibRequest::Undo { path: path.clone(), token }, &cancel);
+    let undo = |token| {
+        engine.bib(
+            &BibRequest::Undo {
+                path: path.clone(),
+                token,
+            },
+            &cancel,
+        )
+    };
     let token = applied.undo.unwrap();
     std::fs::write(&saved, "%PDF-1.4 annotated").unwrap();
     assert!(matches!(undo(token.clone()), Ok(BibResult::Refused { .. })));
