@@ -62,6 +62,7 @@ pub enum SettingsRowId {
     ReloadLibrary,
     LibraryDetails,
     ImportPreflight,
+    KeptBib,
     ZoteroProfile,
     DefaultFormat,
     DefaultKeyFormat,
@@ -714,6 +715,11 @@ pub enum SettingsChangeRequest {
         file: String,
     },
     ChooseZotero {},
+    /// Keep a `.bib` of the open libraries at this absolute path, current
+    /// as they change; none stops. An existing file must be one Ibis wrote.
+    KeepBib {
+        file: Option<String>,
+    },
     CreateFile {
         file: String,
     },
@@ -861,6 +867,8 @@ pub enum SettingsDetailTarget {
     ImportPreflight {
         file: Option<String>,
     },
+    /// The `.bib` Ibis keeps of the open libraries: its file and last write.
+    KeptBib {},
     Export {},
     /// Keep a copy in a synced folder, and review copies other computers keep there.
     BackupFolder {},
@@ -1027,6 +1035,8 @@ pub enum SettingsFilePurpose {
     ImportStyle,
     ImportPreflight,
     InstallDirectory,
+    /// Where Ibis keeps a `.bib` of the open libraries: a save panel for a `.bib`.
+    KeptBib,
     /// A folder for the settings copy: shells open a folder chooser and send
     /// `SetBackupFolder` with the chosen folder.
     BackupFolder,
@@ -1133,6 +1143,9 @@ pub struct SettingsResult {
     pub online_services: Vec<OnlineService>,
     /// The email sent to Unpaywall, if one is set.
     pub unpaywall_email: Option<String>,
+    /// The `.bib` Ibis keeps of the open libraries, if one is chosen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_bib: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zotero_presence: Option<ZoteroPresence>,
     #[serde(skip_serializing_if = "Option::is_none")]

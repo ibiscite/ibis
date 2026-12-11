@@ -28371,13 +28371,17 @@
           },
           "items": {
             "default": [],
-            "description": "The references. Omit with `document`.",
+            "description": "The references. Omit with `document` or `library`.",
             "items": {
               "$ref": "#/$defs/ItemSelector"
             },
             "maxItems": 100000,
             "minItems": 1,
             "type": "array"
+          },
+          "library": {
+            "description": "Every reference in the open libraries, in place of `items` and\n`document`.",
+            "type": "boolean"
           }
         },
         "title": "ExportBibRequest",

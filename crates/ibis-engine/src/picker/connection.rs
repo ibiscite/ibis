@@ -1028,6 +1028,9 @@ impl<'a> Connection<'a> {
         {
             self.services.problems.note(method.as_str(), *error);
         }
+        if self.source.is_some() {
+            crate::kept::check(&self.engine, self.owner().view().settings.device.kept_bib.as_deref());
+        }
         Ok(Turned::Reply(result.map_err(|error| self.refusal(error))))
     }
 

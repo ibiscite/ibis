@@ -2839,6 +2839,41 @@
           "export": {
             "aliases": [],
             "arguments": {
+              "all": {
+                "action": "SetTrue",
+                "allowHyphenValues": false,
+                "allowNegativeNumbers": false,
+                "arity": {
+                  "max": 0,
+                  "min": 0
+                },
+                "conflicts": [
+                  "document",
+                  "from"
+                ],
+                "default": [
+                  "false"
+                ],
+                "delimiter": null,
+                "exclusive": false,
+                "global": false,
+                "help": "Every reference in the open libraries, as Settings › Libraries › Keep a .bib does",
+                "hidden": false,
+                "ignoreCase": false,
+                "index": null,
+                "last": false,
+                "long": "all",
+                "longAliases": [],
+                "possibleValues": {},
+                "requireEquals": false,
+                "required": false,
+                "short": null,
+                "shortAliases": [],
+                "spelling": "--all",
+                "terminator": null,
+                "trailingVarArg": false,
+                "valueNames": []
+              },
               "biblatex": {
                 "action": "SetTrue",
                 "allowHyphenValues": false,
@@ -3077,6 +3112,7 @@
                   "min": 1
                 },
                 "conflicts": [
+                  "all",
                   "document",
                   "from",
                   "keys-from"
@@ -3113,6 +3149,7 @@
                   "min": 1
                 },
                 "conflicts": [
+                  "all",
                   "document",
                   "from"
                 ],

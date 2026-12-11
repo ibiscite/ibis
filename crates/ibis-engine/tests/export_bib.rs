@@ -229,3 +229,43 @@ fn a_library_larger_than_one_citation_request_exports_whole() {
     assert!(exported.left_out.is_empty());
     assert_eq!(exported.bibtex.matches("@misc{").count(), count);
 }
+
+#[test]
+fn the_whole_library_is_kept_in_one_file_that_follows_its_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path());
+    let target = dir.path().join("library.bib");
+    let all = export(&engine, json!({"library":true,"destination":target})).unwrap();
+    assert!(all.written);
+    assert_eq!(all.keys, ["aster2023clouds", "vale2024lanterns"]);
+    // Only one way of naming the references at a time.
+    let both = export(&engine, json!({"library":true,"items":keys(&["aster2023clouds"])}));
+    assert_eq!(both.unwrap_err().code, ErrorCode::BadInput);
+    // The keeper Settings uses writes the same bytes, then nothing while the library stands still.
+    let kept = ibis_engine::kept::write(&engine, &target);
+    assert_eq!((kept.references, kept.left_out, kept.error), (2, 0, None));
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), all.bibtex);
+    // A new reference in the library reaches the kept file on the next write.
+    std::fs::write(
+        dir.path().join("refs.bib"),
+        format!("{LIBRARY}@book{{fen2025bridges,\n  author = {{Fen, Rui}},\n  title = {{Invented Bridges}},\n  year = {{2025}}\n}}\n"),
+    )
+    .unwrap();
+    engine
+        .dispatch(
+            Method::Libraries,
+            &json!({"action":"open-file","path":dir.path().join("refs.bib")}),
+            &Cancellation::default(),
+        )
+        .unwrap();
+    let kept = ibis_engine::kept::write(&engine, &target);
+    assert_eq!(kept.references, 3);
+    assert!(std::fs::read_to_string(&target).unwrap().contains("fen2025bridges"));
+    // A .bib someone wrote by hand is refused before it is ever chosen.
+    let hand = dir.path().join("hand.bib");
+    std::fs::write(&hand, LIBRARY).unwrap();
+    assert_eq!(
+        ibis_engine::kept::accepts(&hand).unwrap_err().reason,
+        Some(ErrorReason::DestinationExists)
+    );
+}

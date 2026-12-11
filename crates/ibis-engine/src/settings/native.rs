@@ -282,6 +282,16 @@ pub fn change_settings(
             super::custom_styles::import(Path::new(&file))?;
             return read_settings(SettingsReadRequest::Read {}, owner, opened);
         }
+        SettingsChangeRequest::KeepBib { file } => {
+            let file = file.map(|file| crate::kept::accepts(Path::new(&file))).transpose()?;
+            let (saved, ()) = owner
+                .change(|settings| {
+                    settings.device.kept_bib = file;
+                    Ok(())
+                })
+                .map_err(|problem: SettingsError| problem.code())?;
+            return Ok(result(&saved, owner.path(), opened));
+        }
         SettingsChangeRequest::InstallCli { directory } => {
             let mut saved = read_settings(SettingsReadRequest::Read {}, owner, opened)?;
             super::detail::install_cli(directory.as_deref())?;
@@ -1151,6 +1161,7 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
         found_libraries: None,
         online_services: portable.online_services.iter().copied().collect(),
         unpaywall_email: portable.unpaywall_email.clone(),
+        kept_bib: settings.device.kept_bib.as_ref().map(|file| file.display().to_string()),
         editor_endpoint: SettingsEditorEndpoint {
             on: editor_on,
             address: None,
@@ -2086,6 +2097,7 @@ mod tests {
                 | SettingsChangeRequest::SetZoteroProfile { .. }
                 | SettingsChangeRequest::SetZoteroBetterBibtex { .. }
                 | SettingsChangeRequest::SetOutsideFiles { .. }
+                | SettingsChangeRequest::KeepBib { .. }
                 | SettingsChangeRequest::ResetAll {}
                 | SettingsChangeRequest::SetBackupFolder { .. }
                 | SettingsChangeRequest::ApplyFolderBackup {}
