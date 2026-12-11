@@ -923,7 +923,7 @@ public sealed partial class PickerWindow : Window
         SetNoticeBar(LibraryScreen ? null : message, warning ? InfoBarSeverity.Warning : InfoBarSeverity.Informational, action, title);
         // A tip is a "Did you know?", not news: a neutral bulb instead of the accent-filled info badge.
         if (notice?.Kind == PickerNoticeKind.Tip)
-            NoticeBar.IconSource = new FontIconSource { Glyph = "\uE82F" };
+            NoticeBar.IconSource = TipIcon;
         NoticeBar.IsClosable = notice is { Dismissible: true }
             && (notice.Prompt is not null || notice.AssistantOutput is not null || notice.Kind == PickerNoticeKind.OnlineResult);
     }
@@ -947,6 +947,9 @@ public sealed partial class PickerWindow : Window
         if (NoticeBar.Severity == InfoBarSeverity.Success)
             SetNoticeBar(null);
     }
+
+    // Segoe Fluent Icons' Lightbulb.
+    private static readonly FontIconSource TipIcon = new() { Glyph = "\uEA80" };
 
     private void SetNoticeBar(string? message, InfoBarSeverity severity = InfoBarSeverity.Informational,
         Microsoft.UI.Xaml.Controls.Primitives.ButtonBase? action = null, string? title = null)
