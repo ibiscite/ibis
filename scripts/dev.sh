@@ -7,6 +7,8 @@
 #   scripts/dev.sh smoke    build, then open the picker, search and cite for real
 # Screens land in OUT_DIR/{light,dark}/ID.png with the same IDs on every
 # system (fixtures/review-scenarios.json), so they compare side by side.
+# On Linux with GTK older than 4.22, the app builds and runs its checks in a
+# GNOME 50 container (native/linux/Containerfile) under Docker.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -22,6 +24,27 @@ case "$(uname -s)" in
 esac
 
 bundle=target/winui-picker
+gtk=target/debug/ibis-gtk
+
+# Run a command in the GNOME 50 container with the repository, the Rust
+# toolchain and the proxy of the host. The app builds into its own target.
+gnome() {
+  docker info >/dev/null 2>&1 || { sudo -n dockerd >/tmp/dockerd.log 2>&1 & sleep 3; }
+  if ! docker image inspect ibis-gnome50 >/dev/null 2>&1; then
+    context=$(mktemp -d); cp native/linux/Containerfile "$context/Dockerfile"
+    cp "${SSL_CERT_FILE:-/dev/null}" "$context/ca.crt" 2>/dev/null || : >"$context/ca.crt"
+    docker build -q --network host --build-arg https_proxy="${HTTPS_PROXY:-}" -t ibis-gnome50 "$context"
+    rm -rf "$context"
+  fi
+  docker run --rm --init --network host -e HTTPS_PROXY -e https_proxy="${HTTPS_PROXY:-}" -e LC_ALL=C.UTF-8 \
+    -e CARGO_TARGET_DIR=/work/target/gnome50 -e CARGO_PROFILE_DEV_DEBUG=0 \
+    ${SSL_CERT_FILE:+-e CARGO_HTTP_CAINFO=/etc/ssl/certs/ca-certificates.crt} \
+    -v "${CARGO_HOME:-$HOME/.cargo}:/root/.cargo" -v "${RUSTUP_HOME:-$HOME/.rustup}:/root/.rustup" \
+    -v "$PWD:/work" -w /work ibis-gnome50 "$@"
+}
+if [[ $system == linux ]] && ! pkg-config --atleast-version=4.22 gtk4 2>/dev/null && command -v docker >/dev/null; then
+  system=gnome; gtk=target/gnome50/debug/ibis-gtk
+fi
 windows_app=$bundle/IbisPicker.exe
 
 case "$system:$command" in
@@ -41,6 +64,16 @@ case "$system:$command" in
     exec xvfb-run -a dbus-run-session -- "${PYTHON:-python3}" native/linux/shots.py target/debug/ibis-gtk "$out" ${1:+--only "$@"} ;;
   linux:smoke) "$0" build
     exec xvfb-run -a dbus-run-session -- "${PYTHON:-python3}" native/linux/check-picker.py target/debug/ibis-gtk --first-citation ;;
+
+  gnome:build)
+    cargo build --locked -p ibis
+    gnome /root/.cargo/bin/cargo build --locked --manifest-path native/linux/Cargo.toml
+    exec ln -sf ../../debug/ibis target/gnome50/debug/ibis ;;
+  gnome:run) echo "No display in the container: use shots or smoke." >&2; exit 2 ;;
+  gnome:shots) out=${1:-.local/shots/linux}; shift || true
+    gnome xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- python3 native/linux/shots.py "$gtk" "$out" ${1:+--only "$@"} ;;
+  gnome:smoke) "$0" build
+    gnome xvfb-run -a dbus-run-session -- python3 native/linux/check-picker.py "$gtk" --first-citation ;;
 
   windows:build)
     cargo build --locked -p ibis -p ibis-native-ffi
