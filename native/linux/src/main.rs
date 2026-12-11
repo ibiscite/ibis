@@ -1694,6 +1694,19 @@ impl Picker {
                     picker.enqueue(Input::Edit(PickerIntent::Add));
                     return glib::Propagation::Stop;
                 }
+                // Tab in search adds what is typed and highlighted, as on every system and in the Word
+                // pane. With nothing typed it moves to the next control.
+                if !picker.practice.get()
+                    && modifiers.is_empty()
+                    && key == gdk::Key::Tab
+                    && picker.palette.borrow().is_none()
+                    && !picker.search.text().trim().is_empty()
+                    && picker.highlighted.borrow().is_some()
+                {
+                    held_submit.set(Some(code));
+                    picker.enqueue(Input::Edit(PickerIntent::Add));
+                    return glib::Propagation::Stop;
+                }
                 if keys::matches(&picker.copy_keys.borrow(), key, modifiers) {
                     held_submit.set(Some(code));
                     picker.submit(None, true);
@@ -2050,8 +2063,15 @@ impl Picker {
             self.search.grab_focus();
             return true;
         }
+        // Escape clears the search first, then any references not yet delivered, so they never leak
+        // into the next citation, and then hides. Clicking away keeps them to resume.
         if !self.practice.get() && !self.search.text().is_empty() {
             self.search.set_text("");
+            self.search.grab_focus();
+            return true;
+        }
+        if !self.practice.get() && self.entries.borrow().iter().any(|entry| entry.added) {
+            self.enqueue(Input::Edit(PickerIntent::StartOver));
             self.search.grab_focus();
             return true;
         }
@@ -2340,6 +2360,15 @@ impl Picker {
                     PickerActionId::Redo => Turn::Edit(PickerIntent::Redo),
                     PickerActionId::StartOver if self.start_over.is_enabled() => Turn::Edit(PickerIntent::StartOver),
                     PickerActionId::ReopenLast => Turn::Edit(PickerIntent::ReopenLast),
+                    PickerActionId::SortRelevance => Turn::Edit(PickerIntent::Sort {
+                        sort: ibis_core::contract::picker::PickerSort::Relevance,
+                    }),
+                    PickerActionId::SortYear => Turn::Edit(PickerIntent::Sort {
+                        sort: ibis_core::contract::picker::PickerSort::Year,
+                    }),
+                    PickerActionId::SortDateAdded => Turn::Edit(PickerIntent::Sort {
+                        sort: ibis_core::contract::picker::PickerSort::DateAdded,
+                    }),
                     PickerActionId::KeepOrder => {
                         let Some(on) = self.ordering.get() else { continue };
                         Turn::Edit(PickerIntent::KeepOrder { on: !on })
@@ -3888,8 +3917,11 @@ impl Picker {
     fn run_command(self: &Rc<Self>, command: PickerActionId) {
         use PickerActionId::*;
         match command {
-            _ if PickerActionId::ONLINE.contains(&command) => self.enqueue(Input::Online(command)),
-            Page | Toggle | Undo | Redo | KeepOrder | StartOver | ReopenLast => self.enqueue(Input::Command(command)),
+            LookupOnline | RetractionCheck | FindFreeCopy | DeadLinkCheck | ArchiveLink | SaveArchiveLink
+            | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult => self.enqueue(Input::Online(command)),
+            Page | Toggle | Undo | Redo | KeepOrder | StartOver | ReopenLast | SortRelevance | SortYear | SortDateAdded => {
+                self.enqueue(Input::Command(command))
+            }
             DeliverBibliography => {
                 if let Some(input) = self.bibliography_submission() {
                     self.enqueue(input);
@@ -3936,7 +3968,12 @@ impl Picker {
                 );
                 let _ = self.search.activate_action("app.ibis-window", None);
             }
-            _ => {}
+            // Run before this by Return, the palette and notices, or not on GNOME yet (TODO.md, Linux
+            // app). Every command is named, so a new one fails to build until GNOME decides.
+            RespondToNotice | DismissNotice | QuickLookPdf | Library | VerifyCitations | OpenReference | OpenAtPage
+            | RevealInZotero | Settings | Actions | KeyboardHelp | LargerPicker | Copy | Deliver | ReferenceList
+            | FocusFooter | AllowPaste | AllowFileAccess | WordBibliography | WordRefresh | WordRestyle
+            | CitationDetails | AddReference | CitedSinceOpening | KeepOpen | ResetPosition => {}
         }
     }
 

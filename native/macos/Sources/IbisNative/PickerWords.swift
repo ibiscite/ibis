@@ -734,6 +734,14 @@ enum PickerWord {
     case settingsRememberSearchWords
     case settingsRemembered
     case settingsRememberedLine
+    case settingsRemoveIbis
+    case settingsRemoveIbisButton
+    case settingsRemoveIbisLine
+    case settingsRemoveIbisWords
+    case settingsRepairIbis
+    case settingsRepairIbisButton
+    case settingsRepairIbisLine
+    case settingsRepairIbisWords
     case settingsResetAll
     case settingsResetAllButton
     case settingsResetAllLine
@@ -877,11 +885,13 @@ enum PickerWord {
     case settingsWordOutdated
     case settingsWordPortBusy
     case settingsWordReady
+    case settingsWordRefreshBlocked
     case settingsWordRemove
     case settingsWordRemoving
     case settingsWordRenew
     case settingsWordRestart
     case settingsWordSetUp
+    case settingsWordShowFiles
     case settingsWordStopped
     case settingsWordTitle
     case settingsWordTryAgain
@@ -1695,6 +1705,14 @@ enum PickerWords {
             .settingsRememberSearchWords: "إعادة فتح الاستعلام السابق السجل history query",
             .settingsRemembered: "التطبيقات والمواقع المحفوظة",
             .settingsRememberedLine: "راجع أو انسَ الخيارات التي حفظتها لتطبيقات ومواقع بعينها.",
+            .settingsRemoveIbis: "Remove Ibis",
+            .settingsRemoveIbisButton: "Remove…",
+            .settingsRemoveIbisLine: "Takes Ibis out of Word, Obsidian and AI apps and keeps your libraries and settings.",
+            .settingsRemoveIbisWords: "remove uninstall delete clean up",
+            .settingsRepairIbis: "Repair Ibis",
+            .settingsRepairIbisButton: "Repair…",
+            .settingsRepairIbisLine: "Sets up again what Ibis added to Word, Obsidian and AI apps, if anything stopped working.",
+            .settingsRepairIbisWords: "repair fix broken reinstall word obsidian add-in plugin",
             .settingsResetAll: "أعد ضبط كل الإعدادات",
             .settingsResetAllButton: "أعد ضبط كل الإعدادات",
             .settingsResetAllLine: "يعيد كل إعداد كما جاء به Ibis، عدا مكتبتك.",
@@ -1838,11 +1856,13 @@ enum PickerWords {
             .settingsWordOutdated: "في Word لوحة Ibis أقدم",
             .settingsWordPortBusy: "برنامج آخر يستخدم المنفذ 37477 الذي تحتاجه لوحة Ibis · أنهِه، ثم حاول مجددًا",
             .settingsWordReady: "جاهزة · في Word، انقر Ibis في علامة التبويب «الصفحة الرئيسية»",
+            .settingsWordRefreshBlocked: "Word needs the add-in refreshed · macOS kept Ibis from replacing Word’s older copy. Allow Ibis in System Settings › Privacy & Security › App Management, or copy the new file over the old one. Then restart Word.",
             .settingsWordRemove: "أزل",
             .settingsWordRemoving: "تجري الإزالة · أكّد نافذة الأمان، وقد تكون خلف هذه النافذة",
             .settingsWordRenew: "جدّد…",
             .settingsWordRestart: "أعد التشغيل",
             .settingsWordSetUp: "أعِدّ Word…",
+            .settingsWordShowFiles: "Show Files",
             .settingsWordStopped: "متوقفة · لا تستطيع لوحة Ibis في Word الوصول إلى Ibis",
             .settingsWordTitle: "Microsoft Word",
             .settingsWordTryAgain: "حاول مجددًا",
@@ -2592,6 +2612,14 @@ enum PickerWords {
             .settingsRememberSearchWords: "reopen previous query history",
             .settingsRemembered: "Remembered apps and sites",
             .settingsRememberedLine: "Review or forget the choices you saved for individual apps and sites.",
+            .settingsRemoveIbis: "Remove Ibis",
+            .settingsRemoveIbisButton: "Remove…",
+            .settingsRemoveIbisLine: "Takes Ibis out of Word, Obsidian and AI apps and keeps your libraries and settings.",
+            .settingsRemoveIbisWords: "remove uninstall delete clean up",
+            .settingsRepairIbis: "Repair Ibis",
+            .settingsRepairIbisButton: "Repair…",
+            .settingsRepairIbisLine: "Sets up again what Ibis added to Word, Obsidian and AI apps, if anything stopped working.",
+            .settingsRepairIbisWords: "repair fix broken reinstall word obsidian add-in plugin",
             .settingsResetAll: "Reset all settings",
             .settingsResetAllButton: "Reset All Settings",
             .settingsResetAllLine: "Puts every setting back as Ibis came, apart from your library.",
@@ -2735,11 +2763,13 @@ enum PickerWords {
             .settingsWordOutdated: "Word has an older Ibis pane",
             .settingsWordPortBusy: "Another program is using port 37477, which the Ibis pane needs · Quit it, then try again",
             .settingsWordReady: "Ready · In Word, click Ibis on the Home tab. If it isn’t there, open it once from Add-ins › Developer Add-ins.",
+            .settingsWordRefreshBlocked: "Word needs the add-in refreshed · macOS kept Ibis from replacing Word’s older copy. Allow Ibis in System Settings › Privacy & Security › App Management, or copy the new file over the old one. Then restart Word.",
             .settingsWordRemove: "Remove",
             .settingsWordRemoving: "Removing · Confirm the security prompt, which may be behind this window",
             .settingsWordRenew: "Renew…",
             .settingsWordRestart: "Restart",
             .settingsWordSetUp: "Set Up Word…",
+            .settingsWordShowFiles: "Show Files",
             .settingsWordStopped: "Stopped · The Ibis pane in Word can’t reach Ibis",
             .settingsWordTitle: "Microsoft Word",
             .settingsWordTryAgain: "Try Again",
@@ -3489,6 +3519,14 @@ enum PickerWords {
             .settingsRememberSearchWords: "reabrir el historial de consultas anterior",
             .settingsRemembered: "Apps y sitios con opciones guardadas",
             .settingsRememberedLine: "Revisa o borra las opciones que has guardado para cada app o sitio web.",
+            .settingsRemoveIbis: "Remove Ibis",
+            .settingsRemoveIbisButton: "Remove…",
+            .settingsRemoveIbisLine: "Takes Ibis out of Word, Obsidian and AI apps and keeps your libraries and settings.",
+            .settingsRemoveIbisWords: "remove uninstall delete clean up",
+            .settingsRepairIbis: "Repair Ibis",
+            .settingsRepairIbisButton: "Repair…",
+            .settingsRepairIbisLine: "Sets up again what Ibis added to Word, Obsidian and AI apps, if anything stopped working.",
+            .settingsRepairIbisWords: "repair fix broken reinstall word obsidian add-in plugin",
             .settingsResetAll: "Restablecer todos los ajustes",
             .settingsResetAllButton: "Restablecer todos los ajustes",
             .settingsResetAllLine: "Restaura los ajustes que tenía Ibis al instalarse y conserva tu biblioteca.",
@@ -3632,11 +3670,13 @@ enum PickerWords {
             .settingsWordOutdated: "Word tiene una versión anterior del panel de Ibis",
             .settingsWordPortBusy: "Otro programa está usando el puerto 37477, que necesita el panel de Ibis. Ciérralo e inténtalo de nuevo.",
             .settingsWordReady: "Listo · En Word, haz clic en Ibis en la pestaña Inicio",
+            .settingsWordRefreshBlocked: "Word needs the add-in refreshed · macOS kept Ibis from replacing Word’s older copy. Allow Ibis in System Settings › Privacy & Security › App Management, or copy the new file over the old one. Then restart Word.",
             .settingsWordRemove: "Quitar",
             .settingsWordRemoving: "Eliminando · Confirma el aviso de seguridad, que podría estar detrás de esta ventana",
             .settingsWordRenew: "Renovar…",
             .settingsWordRestart: "Reanudar",
             .settingsWordSetUp: "Configurar Word…",
+            .settingsWordShowFiles: "Show Files",
             .settingsWordStopped: "Detenido · El panel de Ibis en Word no puede conectarse a Ibis",
             .settingsWordTitle: "Microsoft Word",
             .settingsWordTryAgain: "Volver a intentar",
@@ -4386,6 +4426,14 @@ enum PickerWords {
             .settingsRememberSearchWords: "再表示 前回 検索語 履歴",
             .settingsRemembered: "設定を記憶したアプリとサイト",
             .settingsRememberedLine: "アプリやサイトごとに記憶した設定を確認したり、解除したりできます。",
+            .settingsRemoveIbis: "Remove Ibis",
+            .settingsRemoveIbisButton: "Remove…",
+            .settingsRemoveIbisLine: "Takes Ibis out of Word, Obsidian and AI apps and keeps your libraries and settings.",
+            .settingsRemoveIbisWords: "remove uninstall delete clean up",
+            .settingsRepairIbis: "Repair Ibis",
+            .settingsRepairIbisButton: "Repair…",
+            .settingsRepairIbisLine: "Sets up again what Ibis added to Word, Obsidian and AI apps, if anything stopped working.",
+            .settingsRepairIbisWords: "repair fix broken reinstall word obsidian add-in plugin",
             .settingsResetAll: "すべての設定をリセット",
             .settingsResetAllButton: "すべての設定をリセット",
             .settingsResetAllLine: "ライブラリ以外の設定をデフォルトに戻します。",
@@ -4529,11 +4577,13 @@ enum PickerWords {
             .settingsWordOutdated: "Wordに古いIbis作業ウインドウがあります",
             .settingsWordPortBusy: "Ibis作業ウインドウに必要なポート 37477を別のプログラムが使っています。終了してから、もう一度お試しください。",
             .settingsWordReady: "準備完了 · Wordの「ホーム」タブでIbisをクリック",
+            .settingsWordRefreshBlocked: "Word needs the add-in refreshed · macOS kept Ibis from replacing Word’s older copy. Allow Ibis in System Settings › Privacy & Security › App Management, or copy the new file over the old one. Then restart Word.",
             .settingsWordRemove: "削除",
             .settingsWordRemoving: "削除中 · セキュリティの確認画面で許可してください。このウインドウの背後に表示されている場合があります。",
             .settingsWordRenew: "更新…",
             .settingsWordRestart: "再起動",
             .settingsWordSetUp: "Wordアドインを設定…",
+            .settingsWordShowFiles: "Show Files",
             .settingsWordStopped: "停止中 · WordのIbis作業ウインドウからIbisに接続できません",
             .settingsWordTitle: "Microsoft Word",
             .settingsWordTryAgain: "再試行",
@@ -5283,6 +5333,14 @@ enum PickerWords {
             .settingsRememberSearchWords: "重新打开 上次 查询 历史 reopen previous query history",
             .settingsRemembered: "记住的应用和网站",
             .settingsRememberedLine: "检查或忘记你为各个应用和网站保存的选项。",
+            .settingsRemoveIbis: "Remove Ibis",
+            .settingsRemoveIbisButton: "Remove…",
+            .settingsRemoveIbisLine: "Takes Ibis out of Word, Obsidian and AI apps and keeps your libraries and settings.",
+            .settingsRemoveIbisWords: "remove uninstall delete clean up",
+            .settingsRepairIbis: "Repair Ibis",
+            .settingsRepairIbisButton: "Repair…",
+            .settingsRepairIbisLine: "Sets up again what Ibis added to Word, Obsidian and AI apps, if anything stopped working.",
+            .settingsRepairIbisWords: "repair fix broken reinstall word obsidian add-in plugin",
             .settingsResetAll: "重置所有设置",
             .settingsResetAllButton: "重置所有设置",
             .settingsResetAllLine: "除你的文献库外，将所有设置恢复为 Ibis 的初始状态。",
@@ -5426,11 +5484,13 @@ enum PickerWords {
             .settingsWordOutdated: "Word 中的 Ibis 窗格版本较旧",
             .settingsWordPortBusy: "端口 37477 已被占用，Ibis 窗格需要它 · 请退出占用该端口的程序后重试",
             .settingsWordReady: "就绪 · 在 Word 中，点按“开始”选项卡上的 Ibis",
+            .settingsWordRefreshBlocked: "Word needs the add-in refreshed · macOS kept Ibis from replacing Word’s older copy. Allow Ibis in System Settings › Privacy & Security › App Management, or copy the new file over the old one. Then restart Word.",
             .settingsWordRemove: "移除",
             .settingsWordRemoving: "正在移除 · 请确认安全提示，它可能在此窗口后面",
             .settingsWordRenew: "续期…",
             .settingsWordRestart: "重新启动",
             .settingsWordSetUp: "设置 Word…",
+            .settingsWordShowFiles: "Show Files",
             .settingsWordStopped: "已停止 · Word 中的 Ibis 窗格无法连接到 Ibis",
             .settingsWordTitle: "Microsoft Word",
             .settingsWordTryAgain: "重试",

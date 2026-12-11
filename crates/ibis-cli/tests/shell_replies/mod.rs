@@ -13,8 +13,8 @@ use ibis_core::contract::settings::{
     WelcomeLookupRequest, WelcomeLookupResult,
 };
 use ibis_core::contract::system_actions::{
-    SpotlightChangeRequest, SpotlightChangeResult, SystemActionRequest, SystemActionResult, SystemReferenceChange,
-    SystemReferenceChanged,
+    MaintenanceRequest, MaintenanceResult, SpotlightChangeRequest, SpotlightChangeResult, SystemActionRequest,
+    SystemActionResult, SystemReferenceChange, SystemReferenceChanged,
 };
 use ibis_core::contract::{ErrorCode, FormDetails};
 use ibis_engine::settings::declaration::{SearchRequest, SearchResult};
@@ -191,6 +191,7 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                 ShellMethod::SystemAction => decode::<SystemActionRequest, SystemActionResult>(turn),
                 ShellMethod::SystemReferenceChange => decode::<SystemReferenceChange, SystemReferenceChanged>(turn),
                 ShellMethod::SpotlightChange => decode::<SpotlightChangeRequest, SpotlightChangeResult>(turn),
+                ShellMethod::Maintenance => decode::<MaintenanceRequest, MaintenanceResult>(turn),
                 ShellMethod::SettingsSearch => decode::<SearchRequest, SearchResult>(turn),
                 ShellMethod::SettingsDetail => {
                     decode::<SettingsDetailRequest, ibis_engine::settings::detail::SettingsDetailResult>(turn)

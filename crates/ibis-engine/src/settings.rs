@@ -330,7 +330,7 @@ pub const DEFAULTS: Defaults = Defaults {
     show_tips: true,
     show_copy_receipt: true,
     show_copied_text: true,
-    give_back_clipboard: false,
+    give_back_clipboard: true,
     word_fields: true,
     row_authors: true,
     row_year: true,

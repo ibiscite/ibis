@@ -213,9 +213,12 @@ enum SettingsAction: String, Hashable, Sendable {
     case restartToUpdate = "restart-to-update"
     case openSettingsFile = "open-settings-file"
     case resetSettings = "reset-settings"
+    case repairIbis = "repair-ibis"
+    case removeIbis = "remove-ibis"
     case openPicker = "open-picker"
     case setUpWord = "set-up-word"
     case removeWord = "remove-word"
+    case revealWordAddIn = "reveal-word-add-in"
     case tryPractice = "try-practice"
     case setEditorEndpoint = "set-editor-endpoint"
     case setUnpaywallEmail = "set-unpaywall-email"
@@ -799,6 +802,32 @@ enum SettingsDeclaration {
                             searchWords: [],
                             settingsKey: nil,
                             target: nil
+                        ),
+                        SettingsRow(
+                            binding: .action(key: .repairIbis),
+                            capability: .always,
+                            control: .action(button: "settings-repair-ibis-button"),
+                            enabledWhen: nil,
+                            help: "settings-repair-ibis-line",
+                            helpLine: "settings-repair-ibis-line",
+                            id: .repairIbis,
+                            label: "settings-repair-ibis",
+                            searchWords: ["settings-repair-ibis-words"],
+                            settingsKey: nil,
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .action(key: .removeIbis),
+                            capability: .always,
+                            control: .action(button: "settings-remove-ibis-button"),
+                            enabledWhen: nil,
+                            help: "settings-remove-ibis-line",
+                            helpLine: "settings-remove-ibis-line",
+                            id: .removeIbis,
+                            label: "settings-remove-ibis",
+                            searchWords: ["settings-remove-ibis-words"],
+                            settingsKey: nil,
+                            target: nil
                         )
                     ],
                     title: "settings-troubleshooting"
@@ -1268,7 +1297,7 @@ enum SettingsDeclaration {
                         SettingsRow(
                             binding: .preference(key: .giveBackClipboard),
                             capability: .clipboardRestore,
-                            control: .toggle(default: false),
+                            control: .toggle(default: true),
                             enabledWhen: .on(key: .paste),
                             help: "picker-native-settings-give-back-description",
                             helpLine: "picker-native-settings-give-back-line",
@@ -2298,6 +2327,11 @@ enum SettingsDeclaration {
                                         action: SettingsStatusAction(id: .setUpWord, label: "settings-word-update"),
                                         id: "outdated",
                                         text: "settings-word-outdated"
+                                    ),
+                                    SettingsStatusState(
+                                        action: SettingsStatusAction(id: .revealWordAddIn, label: "settings-word-show-files"),
+                                        id: "refresh-blocked",
+                                        text: "settings-word-refresh-blocked"
                                     )
                                 ]
                             ),
@@ -2378,6 +2412,8 @@ enum SettingsDeclaration {
     static let exportSettings = pages[0].groups[5].rows[2]
     static let copyDiagnostics = pages[0].groups[6].rows[0]
     static let resetSettings = pages[0].groups[6].rows[1]
+    static let repairIbis = pages[0].groups[6].rows[2]
+    static let removeIbis = pages[0].groups[6].rows[3]
     static let librariesPage = pages[1]
     static let library = pages[1].groups[0].rows[0]
     static let libraryDetails = pages[1].groups[0].rows[1]
@@ -2841,6 +2877,11 @@ enum SettingsDeclaration {
                                 action: SettingsStatusAction(id: .setUpWord, label: "settings-word-update"),
                                 id: "outdated",
                                 text: "settings-word-outdated"
+                            ),
+                            SettingsStatusState(
+                                action: SettingsStatusAction(id: .revealWordAddIn, label: "settings-word-show-files"),
+                                id: "refresh-blocked",
+                                text: "settings-word-refresh-blocked"
                             )
                         ]
                     ),
@@ -3461,6 +3502,14 @@ enum SettingsDeclaration {
         "settings-remember-search-words": .settingsRememberSearchWords,
         "settings-remembered": .settingsRemembered,
         "settings-remembered-line": .settingsRememberedLine,
+        "settings-remove-ibis": .settingsRemoveIbis,
+        "settings-remove-ibis-button": .settingsRemoveIbisButton,
+        "settings-remove-ibis-line": .settingsRemoveIbisLine,
+        "settings-remove-ibis-words": .settingsRemoveIbisWords,
+        "settings-repair-ibis": .settingsRepairIbis,
+        "settings-repair-ibis-button": .settingsRepairIbisButton,
+        "settings-repair-ibis-line": .settingsRepairIbisLine,
+        "settings-repair-ibis-words": .settingsRepairIbisWords,
         "settings-reset-all": .settingsResetAll,
         "settings-reset-all-button": .settingsResetAllButton,
         "settings-reset-all-line": .settingsResetAllLine,
@@ -3604,11 +3653,13 @@ enum SettingsDeclaration {
         "settings-word-outdated": .settingsWordOutdated,
         "settings-word-port-busy": .settingsWordPortBusy,
         "settings-word-ready": .settingsWordReady,
+        "settings-word-refresh-blocked": .settingsWordRefreshBlocked,
         "settings-word-remove": .settingsWordRemove,
         "settings-word-removing": .settingsWordRemoving,
         "settings-word-renew": .settingsWordRenew,
         "settings-word-restart": .settingsWordRestart,
         "settings-word-set-up": .settingsWordSetUp,
+        "settings-word-show-files": .settingsWordShowFiles,
         "settings-word-stopped": .settingsWordStopped,
         "settings-word-title": .settingsWordTitle,
         "settings-word-try-again": .settingsWordTryAgain,

@@ -206,8 +206,9 @@ proptest! {
             prop_assert!(shorthand.get("prefix").is_none(), "{typed:?} in {entry:?}: {shorthand}");
             let value = &shorthand["locator"]["locator"]["value"];
             prop_assert!(value.is_null() || value == "22", "{typed:?} in {entry:?}: {shorthand}");
-            // A title holding ", 22" itself leaves the comma its own: no page, shown as typed.
-            if asked && !entry.title.contains(", 22") {
+            // A title holding ", 22" or a locator of its own ("§ 22") keeps the comma: no page,
+            // shown as typed.
+            if asked && !entry.title.contains(", 22") && !entry.title.contains("§ 22") {
                 prop_assert_eq!(value, "22", "{:?} in {:?}: {}", typed, entry, shorthand);
             }
         }
