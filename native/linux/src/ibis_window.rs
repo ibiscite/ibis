@@ -920,7 +920,7 @@ impl Home {
     /// Rename the `.bib`'s attached files after their references, shown first.
     fn rename_files(self: &Rc<Self>) {
         let Some(path) = self.bib_file() else { return };
-        self.preview(move |apply| BibRequest::Fix {
+        self.preview(None, move |apply| BibRequest::Fix {
             path: path.clone(),
             keys: None,
             documents: Vec::new(),
@@ -937,7 +937,7 @@ impl Home {
     /// Save free PDFs beside the `.bib` and attach them, shown first.
     fn free_pdfs(self: &Rc<Self>) {
         let Some(path) = self.bib_file() else { return };
-        self.preview(move |apply| BibRequest::Fix {
+        self.preview(None, move |apply| BibRequest::Fix {
             path: path.clone(),
             keys: None,
             documents: Vec::new(),
