@@ -223,7 +223,7 @@ end run"#;
     // field of a new footnote, or the field at the selection in the text.
     const PLACEHOLDER: &str = r#"
 on run argv
-  set {docName, code, inNote, expectedPath} to argv
+  set {docName, code, inNote, expectedPath, heading} to argv
   tell application "Microsoft Word"
     if (count of documents) is 0 then error number -600
     set d to active document
@@ -254,6 +254,10 @@ on run argv
         set p to selection start of selection
       end if
     end if
+    if heading is not "" and code contains "ZOTERO_BIBL" then
+      my titleBibliography(d, heading)
+      set p to selection start of selection
+    end if
     make new field at text object of selection with properties {field type:field print date}
     set lo to p - 1
     if lo < 0 then set lo to 0
@@ -269,7 +273,34 @@ on run argv
     end repeat
     error number -1728
   end tell
-end run"#;
+end run
+
+-- The bibliography's hanging indent formats its whole paragraph, so it gets a paragraph
+-- of its own after the one holding the caret, under the heading the style names its list
+-- by, as in the pane. A heading the person wrote just above stays the only one.
+on titleBibliography(d, heading)
+  tell application "Microsoft Word"
+    set here to paragraph 1 of text object of selection
+    if outline level of here is not outline level body text then return
+    if (content of text object of here) is not in {return, linefeed, ""} then
+      set selection start of selection to (end of content of text object of here) - 1
+      set selection end of selection to selection start of selection
+      type paragraph selection
+    end if
+    set p to selection start of selection
+    if p > 0 then
+      set prior to paragraph 1 of (create range d start (p - 1) end (p - 1))
+      if outline level of prior is not outline level body text then return
+      if (content of text object of prior) is not in {return, linefeed, ""} then type paragraph selection
+    end if
+    set titleStart to selection start of selection
+    type text selection text heading
+    type paragraph selection
+    set style of paragraph 1 of (create range d start titleStart end titleStart) to style heading1
+    -- The list itself keeps the body's look, not the heading's.
+    set style of paragraph 1 of text object of selection to style normal
+  end tell
+end titleBibliography"#;
 
     // Only the placeholder, still empty, goes: a field or note that moved into
     // its place, or that someone wrote in meanwhile, stays.
@@ -437,11 +468,17 @@ end run"#
             Ok(Snapshot::new(name, pieces, fields))
         }
 
-        fn placeholder(&mut self, code: &str, footnote: bool) -> Result<String, Problem> {
+        fn placeholder(&mut self, code: &str, footnote: bool, heading: Option<&str>) -> Result<String, Problem> {
             let name = self.name.clone().ok_or(Problem::NoDocument)?;
             osascript(
                 &format!("{BOUND_DOCUMENT}{PLACEHOLDER}"),
-                &[&name, code, if footnote { "1" } else { "0" }, &self.expected_path],
+                &[
+                    &name,
+                    code,
+                    if footnote { "1" } else { "0" },
+                    &self.expected_path,
+                    heading.unwrap_or(""),
+                ],
                 ScriptKind::Change,
             )
         }
@@ -675,8 +712,11 @@ mod windows {
             Ok(Snapshot::new(text(&data["name"]), pieces, fields))
         }
 
-        fn placeholder(&mut self, code: &str, footnote: bool) -> Result<String, Problem> {
-            let id = self.ask("placeholder", json!({ "code": code, "footnote": footnote }))?;
+        fn placeholder(&mut self, code: &str, footnote: bool, heading: Option<&str>) -> Result<String, Problem> {
+            let id = self.ask(
+                "placeholder",
+                json!({ "code": code, "footnote": footnote, "heading": heading }),
+            )?;
             id.as_str().map(str::to_owned).ok_or(Problem::Word(None))
         }
 

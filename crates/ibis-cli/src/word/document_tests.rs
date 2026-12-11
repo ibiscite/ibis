@@ -18,6 +18,8 @@ struct Paper {
     meddle_after: Option<usize>,
     reads: usize,
     insertions: usize,
+    /// Headings placed above new bibliographies.
+    headings: Vec<String>,
     unconfirmed_write: bool,
 }
 
@@ -73,8 +75,9 @@ impl Document for Paper {
         Ok(Snapshot::new(self.name.clone(), self.pieces.clone(), fields))
     }
 
-    fn placeholder(&mut self, code: &str, footnote: bool) -> Result<String, Problem> {
+    fn placeholder(&mut self, code: &str, footnote: bool, heading: Option<&str>) -> Result<String, Problem> {
         self.insertions += 1;
+        self.headings.extend(heading.map(str::to_owned));
         self.fields.push((code.to_owned(), String::new()));
         self.noted.push(footnote);
         Ok(self.id(self.fields.len() - 1))
@@ -239,6 +242,8 @@ fn a_bibliography_lists_what_the_document_cites() {
     let insert = Command::Insert(cite("vale2024"));
     run(&mut paper, insert, Some("apa"), false, &mut ask(&engine)).unwrap();
     run(&mut paper, Command::Bibliography, None, false, &mut ask(&engine)).unwrap();
+    // APA calls its list References; a citation alone gets no heading.
+    assert_eq!(paper.headings, ["References"]);
     assert!(paper.fields[1].0.contains("ZOTERO_BIBL"));
     assert!(paper.fields[1].1.contains("Lanterns"), "{}", paper.fields[1].1);
     let again = run(&mut paper, Command::Refresh, None, false, &mut ask(&engine)).unwrap();

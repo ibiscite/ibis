@@ -203,8 +203,10 @@ impl Problem {
 pub(crate) trait Document {
     fn read(&mut self) -> Result<Snapshot, Problem>;
     /// Adds an empty field with `code` at the end of the selection, in a new
-    /// footnote when `footnote`, and returns its id.
-    fn placeholder(&mut self, code: &str, footnote: bool) -> Result<String, Problem>;
+    /// footnote when `footnote`, and returns its id. A bibliography with a
+    /// `heading` gets its own paragraph under that heading, unless one the
+    /// person wrote is just above.
+    fn placeholder(&mut self, code: &str, footnote: bool, heading: Option<&str>) -> Result<String, Problem>;
     /// Removes the placeholder `id`, only while it is still empty.
     fn remove(&mut self, id: &str, code: &str) -> Result<(), Problem>;
     /// Writes the preference pieces, when given, then each edit into a field
@@ -333,7 +335,12 @@ pub(crate) fn run(
     } else {
         false
     };
-    let id = document.placeholder(code, notes)?;
+    // A new bibliography goes under a heading of its own, as the style names its list.
+    let heading = match set {
+        FieldSet::Bibliography => Some(ask(&snapshot, None)?.bibliography_heading),
+        _ => None,
+    };
+    let id = document.placeholder(code, notes, heading.as_deref())?;
     let written = (|| {
         let next = document.read()?;
         let existing: Vec<_> = next.fields.iter().filter(|field| field.id != id).collect();

@@ -65,10 +65,50 @@ function Find-Field($doc, $id) {
   }
 }
 
+# Built-in style ids: Normal, then Heading 1 to 9.
+$NormalStyle = -1
+function Heading-Style($level) { -1 - $level }
+
+# Where the document's own sections start: the highest heading level it uses, as in the pane.
+function Top-Heading($doc) {
+  foreach ($level in 1..9) {
+    $find = $doc.Content.Find
+    $find.ClearFormatting()
+    $find.Style = Heading-Style $level
+    $find.Text = ''
+    $find.Format = $true
+    if ($find.Execute()) { return $level }
+  }
+  1
+}
+
+# The bibliography's heading above its empty paragraph at $range, after a blank line when text
+# comes before it, unless the person wrote a heading just above. Returns the range the heading
+# took, or $null, and leaves $range at the bibliography's paragraph.
+function Add-Heading($doc, [ref]$range, $heading) {
+  $paragraph = $range.Value.Paragraphs.Item(1)
+  if ($paragraph.OutlineLevel -lt 10) { return $null } # wdOutlineLevelBodyText
+  $before = $paragraph.Previous(1)
+  if ($null -ne $before -and $before.OutlineLevel -lt 10) { return $null }
+  $level = Top-Heading $doc
+  $start = $range.Value.Start
+  $blank = $null -ne $before -and [string]$before.Range.Text.Trim()
+  $text = if ($blank) { "`r$heading`r" } else { "$heading`r" }
+  $doc.Range($start, $start).InsertBefore($text)
+  $body = $start + $text.Length
+  if ($blank) { $doc.Range($start, $start).Paragraphs.Item(1).Style = $NormalStyle }
+  $doc.Range($body - 1, $body - 1).Paragraphs.Item(1).Style = Heading-Style $level
+  # The list itself keeps the body's look, not the heading's.
+  $doc.Range($body, $body).Paragraphs.Item(1).Style = $NormalStyle
+  $range.Value = $doc.Range($body, $body)
+  $doc.Range($start, $body)
+}
+
 function Add-Placeholder($doc, $request) {
   $range = $doc.ActiveWindow.Selection.Range
   if ($range.StoryType -ne 1) { throw 'Place the selection in the main text.' }
   $range.Collapse(0) # wdCollapseEnd
+  $titled = $null
   try {
     if ($request.footnote) {
       $note = $doc.Footnotes.Add($range)
@@ -84,6 +124,8 @@ function Add-Placeholder($doc, $request) {
         $range = $paragraph.Paragraphs.Last.Range
         $range.Collapse(1) # wdCollapseStart
       }
+      # A new bibliography goes under a heading of its own, as the style names its list.
+      if ($request.heading) { $titled = Add-Heading $doc ([ref]$range) $request.heading }
     } elseif ($range.Start -gt 0) {
       # A citation typed against a word or a closing mark gets a space, as in the pane.
       $before = $doc.Range($range.Start - 1, $range.Start).Text
@@ -113,6 +155,7 @@ function Add-Placeholder($doc, $request) {
     throw 'Word did not keep the new field.'
   } catch {
     if ($note) { $note.Delete() } elseif ($field) { $field.Delete() }
+    if ($titled) { $null = $titled.Delete() }
     throw
   }
 }
