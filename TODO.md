@@ -35,7 +35,7 @@ _Updated 2026-12-11._
 ## 2. Engine
 
 - [ ] Move remaining app-side logic into the engine so every feature behaves the same on all three systems. Only OS-only features (Spotlight, Shortcuts) stay per app.
-- [ ] Push picker changes to apps instead of polling (the Zotero highlight is polled every 100 ms on Mac and Windows).
+- [ ] Push picker changes to apps instead of polling (the suggestion row is polled every 100 ms on every system).
 - [ ] Relay hardening (review of the one-way-in change): its own timeout for forward, grant and acknowledgement; the app doing the native write holds the delivery fence through its last effect (a held Word insert today ends after it); an editor request stays on the daemon that issued its id when the picker runs on a private engine.
 - [ ] One write result for project and Zotero writes, like the picker's delivery receipt.
 - [ ] Simplify the concepts behind MCP, the CLI, AI agents, PDF preview and file access, so each is one small layer over the same engine methods.
@@ -65,8 +65,11 @@ The Mac app is the general reference, not the final word. Windows and Linux are 
 
 ## Ideas
 
-- Small controls such as image OCR inside the search bar, possibly shown only when useful.
 - Open any identifier (`ibis open`); web citing with an archive snapshot; law and medicine sources.
-- Cite what is selected in Zotero (BBT `item.citationkey("selected")`); a Zotero collection from a manuscript's citations; Wikipedia `{{cite Q}}` from a Wikidata QID.
+- A Zotero collection from a manuscript's citations; Wikipedia `{{cite Q}}` from a Wikidata QID.
 - Secret Gist beside Upload to Zenodo; a Highlights list in each reference's menu.
 - Grow `verify`: US case citations through CourtListener, shared service budgets, journal and coauthor matching.
+- More suggestion-row kinds: an identifier on the clipboard, the page of the PDF in front, the paper open in the browser.
+- System search everywhere: a D-Bus activation file so GNOME search works before Ibis starts, per-result icons; macOS Spotlight actions and App Intents; a Windows Command Palette extension; KRunner and Hyprland (Walker, layer-shell) once Linux grows past GNOME.
+- A browse view inspired by Zotero 8's library list, only if it stays smaller than opening Zotero.
+- GTK 4.16 and later read CSS variables, so the scaled CSS in `native/linux/src/icons.rs` can shrink.

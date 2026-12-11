@@ -52,6 +52,7 @@ impl Process {
             editor: None,
             zotero: None,
             previous_zotero: false,
+            presentation: None,
             app: None,
         };
         // One engine serves shells in different languages, and a connection
@@ -107,6 +108,8 @@ pub struct Stream {
     zotero: Option<ZoteroPresence>,
     previous_zotero: bool,
     app: Option<crate::desktop_focus::App>,
+    /// What the last opening told the engine, so a later check repeats it.
+    presentation: Option<PickerPresentation>,
 }
 
 pub enum Turn {
@@ -139,6 +142,8 @@ pub enum Turn {
     ChooseZotero,
     Discover,
     Edit(PickerIntent),
+    /// Ask whether the suggestion the opening started reading is ready.
+    AskSuggestion,
     Forms(PickerFormsRequest),
     PracticeOpen,
     Practice(PickerPracticeRequest),
@@ -296,6 +301,10 @@ impl Stream {
                     .map(|opened| Reply::Opened(Box::new(opened), Some(Box::new(saved))))
             }
             Turn::Edit(intent) => self.act(&intent),
+            Turn::AskSuggestion => match self.presentation.clone() {
+                Some(presentation) => self.act(&PickerIntent::Presentation { presentation }),
+                None => self.act(&PickerIntent::Preview),
+            },
             Turn::Forms(request) => self.call::<shell_methods::Forms>(&request).map(Reply::Forms),
             Turn::PracticeOpen => self
                 .call::<shell_methods::PracticeOpen>(&PickerPracticeOpenRequest {
@@ -352,6 +361,15 @@ impl Stream {
         summoned: bool,
         paste_ready: bool,
     ) -> io::Result<PickerOpenResult> {
+        let presentation = editor.is_none().then_some(PickerPresentation {
+            copy: (!paste_ready).then_some(CopyReason::PasteUnavailable),
+            paste_ready,
+            target_name: self.app.as_ref().and_then(|app| app.name.clone()),
+            zotero_presence: self.zotero,
+            has_previous_zotero: self.previous_zotero,
+            bound_word_document: false,
+        });
+        self.presentation = presentation.clone();
         let opened = self.call::<shell_methods::Open>(&PickerOpenRequest {
             app_run: None,
             history_document: None,
@@ -364,14 +382,7 @@ impl Stream {
             identity: None,
             site: None,
             language: catalogue::language(),
-            presentation: editor.is_none().then_some(PickerPresentation {
-                copy: (!paste_ready).then_some(CopyReason::PasteUnavailable),
-                paste_ready,
-                target_name: self.app.as_ref().and_then(|app| app.name.clone()),
-                zotero_presence: self.zotero,
-                has_previous_zotero: self.previous_zotero,
-                bound_word_document: false,
-            }),
+            presentation: presentation.clone(),
             reload,
             resume: true,
             rows_first: true,
