@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { promisify } from "node:util";
 import { citations, citedRecords, citeClues, documentLanguage, documentOptions, fields, findClues, run, survey, unlink, workKey } from "./client.mjs";
-import { document, textDocument } from "./office.mjs";
+import { document, otherManagers, textDocument } from "./office.mjs";
 
 const LIBRARY = `@book{vale2024, author = {Vale, Avery}, title = {Lanterns of the North}, year = {2024}, publisher = {Imaginary Press}}
 @article{fen2023, author = {Fen, Rowan}, title = {Clouds over invented hills}, journal = {Journal of Made-up Weather}, shortjournal = {J Made-up Weather}, year = {2023}, volume = {4}, pages = {1--9}, url = {https://example.org/clouds}}
@@ -878,4 +878,18 @@ test("PowerPoint keeps no record of a citation it could not place", async () => 
   slides.refuse = true;
   await assert.rejects(run("insert", { style: "apa", key: "vale2024" }, slides.doc(), ibis), /Click where the citation goes/);
   assert.equal(slides.values["ibis-fields"], undefined);
+});
+
+test("other reference managers' citations are counted by app and left alone", () => {
+  assert.deepEqual(
+    otherManagers([
+      " ADDIN ZOTERO_ITEM CSL_CITATION {} ",
+      " ADDIN CSL_CITATION {\"citationItems\":[]}",
+      " ADDIN CSL_CITATION {} ",
+      " ADDIN EN.CITE <EndNote></EndNote>",
+      " ADDIN EN.REFLIST ",
+      " HYPERLINK \"https://example.org\" ",
+    ]),
+    { Mendeley: 2, EndNote: 1 },
+  );
 });

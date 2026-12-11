@@ -4178,6 +4178,12 @@ word-pane-updates-made =
 word-pane-no-updates = No updates needed.
 # Citations whose text the writer edited by hand, which a refresh left alone.
 word-pane-kept-edited = { $count } kept as edited.
+# Citations another reference manager ($app, such as Mendeley or EndNote) put in the document. Ibis does not change them.
+word-pane-other-citations =
+    { $count ->
+        [one] { $count } citation from { $app } stays as it is. Update it in { $app }.
+       *[other] { $count } citations from { $app } stay as they are. Update them in { $app }.
+    }
 
 ## Each language's name in that language, for Settings' Language menu.
 ## Translations leave these out, so every reader finds their own language.
