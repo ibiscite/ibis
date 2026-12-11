@@ -825,6 +825,7 @@ enum Input {
     Move(i32),
     Highlight(ItemRef),
     UseFormat(String),
+    FormatMenu,
     FormatPreview,
     WhyFormat,
     /// The engine's formatted citation and entry for the reference Peek shows.
@@ -1454,6 +1455,12 @@ impl Picker {
             }
         });
         let picker = Rc::downgrade(self);
+        self.format.connect_menu(move || {
+            if let Some(picker) = picker.upgrade() {
+                picker.queue_format_read(Input::FormatMenu);
+            }
+        });
+        let picker = Rc::downgrade(self);
         self.format.connect_why(move || {
             if let Some(picker) = picker.upgrade() {
                 picker.enqueue(Input::WhyFormat);
@@ -2058,10 +2065,13 @@ impl Picker {
         self.next();
     }
 
-    fn queue_format_preview(self: &Rc<Self>) {
+    fn queue_format_read(self: &Rc<Self>, input: Input) {
         let mut pending = self.pending.borrow_mut();
-        if !pending.iter().any(|input| matches!(input, Input::FormatPreview)) {
-            pending.push_back(Input::FormatPreview);
+        if !pending
+            .iter()
+            .any(|queued| std::mem::discriminant(queued) == std::mem::discriminant(&input))
+        {
+            pending.push_back(input);
         }
         drop(pending);
         self.next();
@@ -2211,11 +2221,17 @@ impl Picker {
                 Input::Move(step) => Turn::Move(step),
                 Input::Highlight(item) => Turn::Highlight(item),
                 Input::UseFormat(id) => Turn::UseFormat(id),
-                Input::FormatPreview => {
-                    let Some(request) = self.format.preview_request() else {
+                Input::FormatMenu => {
+                    let Some((generation, request)) = self.format.menu_request() else {
                         continue;
                     };
-                    Turn::FormatPreview(request)
+                    Turn::FormatMenu(generation, request)
+                }
+                Input::FormatPreview => {
+                    let Some((generation, request)) = self.format.preview_request() else {
+                        continue;
+                    };
+                    Turn::FormatPreview(generation, request)
                 }
                 Input::WhyFormat => {
                     let Some(request) = self.format.why_request() else {
@@ -2334,7 +2350,10 @@ impl Picker {
         let reading_ai_additions = matches!(turn, Turn::ReadAiAdditions);
         let updating_unpaywall_email = matches!(turn, Turn::SetUnpaywallEmail(_));
         let clearing_history = matches!(turn, Turn::ClearHistory);
-        let previewing_format = matches!(turn, Turn::FormatPreview(_) | Turn::WhyFormat(_));
+        let reading_format = matches!(
+            turn,
+            Turn::FormatMenu(..) | Turn::FormatPreview(..) | Turn::WhyFormat(_)
+        );
         let editing = match &turn {
             Turn::Forms(request) => Some(request.item),
             _ => None,
@@ -2355,7 +2374,7 @@ impl Picker {
             && !reading_settings
             && !reading_ai_additions
             && !changing_preference
-            && !previewing_format
+            && !reading_format
             && editing.is_none()
         {
             self.ticket.take();
@@ -2635,14 +2654,7 @@ impl Picker {
                     picker.library_extensions.replace(opened.library_extensions);
                     picker.locators.replace(opened.locators);
                     picker.forms.replace(opened.forms);
-                    picker.format.load(
-                        &opened.formats,
-                        glib::clone!(
-                            #[weak]
-                            picker,
-                            move || picker.queue_format_preview()
-                        ),
-                    );
+                    picker.format.load(&opened.formats);
                     picker.choose_library.set_visible(needs_library);
                     picker.choose_library.set_sensitive(true);
                     if picker.settings.get().is_none_or(|view| !view.is_visible())
@@ -2763,7 +2775,23 @@ impl Picker {
                     picker.stream.set(Some(stream));
                     picker.next();
                 }
-                Ok(Reply::FormatPreview(request, result)) => {
+                Ok(Reply::FormatMenu(generation, request, result)) => {
+                    if picker.presentation.get() == presentation && picker.search_revision.get() == submitted_revision {
+                        picker.format.show_menu(
+                            generation,
+                            &request,
+                            result.groups,
+                            glib::clone!(
+                                #[weak]
+                                picker,
+                                move || picker.queue_format_read(Input::FormatPreview)
+                            ),
+                        );
+                    }
+                    picker.stream.set(Some(stream));
+                    picker.next();
+                }
+                Ok(Reply::FormatPreview(generation, request, result)) => {
                     // The citation and its entry take two lines each, as on the Mac; the tooltip has the rest.
                     let text = result.citation.map(|citation| {
                         [Some(citation.text), result.entry.map(|entry| entry.text)]
@@ -2773,7 +2801,9 @@ impl Picker {
                             .collect::<Vec<_>>()
                             .join("\n")
                     });
-                    picker.format.show_preview(&request, text.as_deref());
+                    if picker.presentation.get() == presentation && picker.search_revision.get() == submitted_revision {
+                        picker.format.show_preview(generation, &request, text.as_deref());
+                    }
                     picker.stream.set(Some(stream));
                     picker.next();
                 }
@@ -2878,7 +2908,7 @@ impl Picker {
                         } else {
                             picker.show_library_problem(&error.to_string());
                         }
-                    } else if !previewing_format && picker.search.text() == submitted_query {
+                    } else if !reading_format && picker.search.text() == submitted_query {
                         // The engine's own words for what it refused.
                         picker.set_status(&error.to_string());
                     }
@@ -2896,23 +2926,14 @@ impl Picker {
             return;
         }
 
-        self.format.show_ranked(
-            state.format_choices.as_ref(),
-            glib::clone!(
-                #[weak(rename_to = picker)]
-                self,
-                move || picker.queue_format_preview()
-            ),
-        );
-        self.format.confirm(&state);
+        if self.format.confirm(&state) {
+            self.queue_format_read(Input::FormatMenu);
+        }
         self.search.set_placeholder_text(state.screen.search_prompt.as_deref());
         if let Some(prompt) = &state.screen.search_prompt {
             self.search.update_property(&[gtk::accessible::Property::Label(prompt)]);
         }
         self.revision.set(state.revision);
-        if self.format.preview_request().is_some() {
-            self.queue_format_preview();
-        }
         self.start_over
             .set_enabled(action(&state.screen, PickerActionId::StartOver).is_some_and(|action| action.enabled));
         self.deliver.set(state.deliver);

@@ -8,10 +8,11 @@ use ibis_core::contract::home::{
 use ibis_core::contract::picker::{
     DeliveryId, DeliveryIntent, DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerAction, PickerActionId,
     PickerChangeFormatRequest, PickerDeliverRequest, PickerDeliveryReceiptRequest, PickerEditorWaitRequest,
-    PickerEditorWaitResult, PickerFormatPreviewRequest, PickerFormatPreviewResult, PickerFormsRequest, PickerIntent,
-    PickerOpenRequest, PickerOpenResult, PickerPeek, PickerPeekRequest, PickerPracticeOpenRequest,
-    PickerPracticeRequest, PickerPracticeResult, PickerPresentation, PickerRow, PickerScreen, PickerState,
-    PickerWaitLibraryRequest, PickerWhyFormat, PickerWhyFormatRequest, ShellError,
+    PickerEditorWaitResult, PickerFormatMenu, PickerFormatMenuRequest, PickerFormatPreviewRequest,
+    PickerFormatPreviewResult, PickerFormsRequest, PickerIntent, PickerOpenRequest, PickerOpenResult, PickerPeek,
+    PickerPeekRequest, PickerPracticeOpenRequest, PickerPracticeRequest, PickerPracticeResult, PickerPresentation,
+    PickerRow, PickerScreen, PickerState, PickerWaitLibraryRequest, PickerWhyFormat, PickerWhyFormatRequest,
+    ShellError,
 };
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsChangeRequest,
@@ -145,7 +146,8 @@ pub enum Turn {
     Move(i32),
     Highlight(ItemRef),
     UseFormat(String),
-    FormatPreview(PickerFormatPreviewRequest),
+    FormatMenu(u64, PickerFormatMenuRequest),
+    FormatPreview(u64, PickerFormatPreviewRequest),
     WhyFormat(PickerWhyFormatRequest),
     Peek(PickerPeekRequest),
     Diagnostics(ShellFacts),
@@ -163,7 +165,8 @@ pub enum Reply {
     State(Box<PickerState>),
     Copy(ibis_core::contract::picker::PickerDeliverResult),
     Forms(ibis_core::contract::FormDetails),
-    FormatPreview(PickerFormatPreviewRequest, PickerFormatPreviewResult),
+    FormatMenu(u64, PickerFormatMenuRequest, PickerFormatMenu),
+    FormatPreview(u64, PickerFormatPreviewRequest, PickerFormatPreviewResult),
     WhyFormat(PickerWhyFormatRequest, PickerWhyFormat),
     Peek(PickerPeekRequest, PickerPeek),
     /// The diagnostics report as plain text: codes and counts, never library data.
@@ -310,9 +313,12 @@ impl Stream {
             Turn::RunPalette(item) => self.act(&PickerIntent::RunPalette { item }),
             Turn::Online(command) => self.act(&PickerIntent::Online { command }),
             Turn::UseFormat(id) => self.act(&PickerIntent::UseFormat { id: Some(id) }),
-            Turn::FormatPreview(request) => self
+            Turn::FormatMenu(generation, request) => self
+                .call::<shell_methods::FormatMenu>(&request)
+                .map(|result| Reply::FormatMenu(generation, request, result)),
+            Turn::FormatPreview(generation, request) => self
                 .call::<shell_methods::FormatPreview>(&request)
-                .map(|result| Reply::FormatPreview(request, result)),
+                .map(|result| Reply::FormatPreview(generation, request, result)),
             Turn::WhyFormat(request) => self
                 .call::<shell_methods::WhyFormat>(&request)
                 .map(|result| Reply::WhyFormat(request, result)),
@@ -597,9 +603,7 @@ mod tests {
                 "picker/open" | "picker/wait-library" => decode::<PickerOpenResult>(reply.clone(), *id).map(drop),
                 "picker/editor-wait" => decode::<PickerEditorWaitResult>(reply.clone(), *id).map(drop),
                 "picker/act" => decode::<PickerState>(reply.clone(), *id).map(drop),
-                "picker/format-menu" => {
-                    decode::<ibis_core::contract::picker::PickerFormatMenu>(reply.clone(), *id).map(drop)
-                }
+                "picker/format-menu" => decode::<PickerFormatMenu>(reply.clone(), *id).map(drop),
                 "picker/format-preview" => decode::<PickerFormatPreviewResult>(reply.clone(), *id).map(drop),
                 "picker/why-format" => decode::<PickerWhyFormat>(reply.clone(), *id).map(drop),
                 "picker/peek" => decode::<PickerPeek>(reply.clone(), *id).map(drop),
