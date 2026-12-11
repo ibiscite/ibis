@@ -136,6 +136,12 @@ function pickerSession(opening) {
   }
   return {
     open: () => enqueue(() => opened.state),
+    // Opening again, keeping the citation, reads what changed in the library
+    // and what was just highlighted in Zotero.
+    reopen: () => enqueue(async () => {
+      opened = await send("picker/open", { ...opening(), resume: true });
+      return opened.state;
+    }),
     act: (intent) => enqueue(() => send("picker/act", intent)),
     // Typing goes as the latest query once the turn before it ends.
     type(query) {
@@ -827,7 +833,32 @@ export function mountPane(page, office, word, host, platform) {
     insert.disabled = !state.citation.length;
     addButton.disabled = !highlighted;
     offerPdf(highlighted);
+    showSuggestion(state);
   }
+  // A passage just highlighted in Zotero's reader, ready to cite with its page.
+  const suggestion = get("suggestion");
+  const citeSuggestion = get("suggestion-cite");
+  let suggestionPoll;
+  function showSuggestion(state) {
+    const card = state.query ? null : state.suggestion;
+    suggestion.hidden = !card;
+    if (card) {
+      get("suggestion-title").textContent = card.title || words.untitled;
+      const excerpt = get("suggestion-excerpt");
+      excerpt.textContent = card.excerpt;
+      excerpt.title = card.excerpt;
+      get("suggestion-page").textContent = card.page ?? "";
+      citeSuggestion.textContent = card.action_label;
+    }
+    // Zotero is read beside the pane; ask again until the read ends.
+    clearTimeout(suggestionPoll);
+    if (state.suggestion_pending) {
+      suggestionPoll = setTimeout(() => {
+        if (cite.idle()) void library.act({ intent: "presentation", presentation: { word_pane: true } }).catch(() => {});
+      }, 150);
+    }
+  }
+  citeSuggestion.addEventListener("click", () => void perform(citeSuggestion, () => library.act({ intent: "cite-suggestion" }), () => query.control));
   const opening = () => ({
     app: officeApp(office, host, platform),
     file: null,
@@ -1520,6 +1551,16 @@ export function mountPane(page, office, word, host, platform) {
     });
   }
   void cite.open().then(library.render).catch(showError);
+  // Back from Zotero with nothing typed, the pane looks again for a fresh highlight.
+  let reopened = Date.now();
+  page.defaultView.addEventListener("focus", () => {
+    if (busy || query.value || !pdfPanel.hidden || Date.now() - reopened < 2000 || !cite.idle()) return;
+    reopened = Date.now();
+    void cite.reopen().then((state) => {
+      library.render(state);
+      formatIn(shownStyle ?? newStyle());
+    }).catch(() => {});
+  });
   welcome.hidden = true;
   controls.hidden = false;
   const saved = get(readView(page));

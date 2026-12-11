@@ -1600,25 +1600,33 @@ impl<'a> Connection<'a> {
         if self.session.has_remark() {
             result.state = self.session.refresh(&self.engine);
         }
+        // Over Zotero, or in the Word pane, the picker offers what was just
+        // highlighted in Zotero's reader. The pane cites it in the document's
+        // own style, so its card holds no format and no citation text.
+        let word_pane = self.session.word_pane();
         if ready
             && matches!(self.source, Some(settings::LibrarySetting::Zotero(_)))
             && let Some(target) = self
                 .target
                 .as_ref()
-                .filter(|app| ibis_core::destination::finds_in_app(app))
+                .filter(|app| word_pane || ibis_core::destination::finds_in_app(app))
             && let Ok(saved) = saved.cites()
         {
-            let history = self.history();
-            let last = history
-                .refs
-                .lock()
-                .apps()
-                .map(|id| AppId {
-                    system: target.system,
-                    id: id.into(),
-                })
-                .find(|app| !ibis_core::destination::finds_in_app(app));
-            let format = crate::format::choose(saved, last.as_ref()).id;
+            let format = if word_pane {
+                None
+            } else {
+                let history = self.history();
+                let last = history
+                    .refs
+                    .lock()
+                    .apps()
+                    .map(|id| AppId {
+                        system: target.system,
+                        id: id.into(),
+                    })
+                    .find(|app| !ibis_core::destination::finds_in_app(app));
+                crate::format::choose(saved, last.as_ref()).id
+            };
             result.state.suggestion_pending = self.session.read_suggestion(&self.engine, format);
         }
         self.show_assistant_output(&mut result.state);
