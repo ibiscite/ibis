@@ -1096,7 +1096,7 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                     action(
                         R::LibraryDetails,
                         "settings-library-details",
-                        "picker-native-settings-library-description",
+                        "settings-library-details-description",
                         "settings-connection-open",
                         A::OpenPage,
                     ),

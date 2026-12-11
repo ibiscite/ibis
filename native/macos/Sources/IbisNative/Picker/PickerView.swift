@@ -336,8 +336,11 @@ private struct ResultsList: View {
             // The engine bounds the results. A regular stack gives the scroll
             // view exact offsets even when headings and rows differ in height.
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(store.resultSections, id: \.kind) { section in
-                    if !store.inPalette && (store.resultSections.count > 1 || ![.best, .closest].contains(section.kind)) {
+                ForEach(Array(store.resultSections.enumerated()), id: \.offset) { _, section in
+                    if store.inPalette, let title = section.title {
+                        // Commands stand under their job's heading while browsing.
+                        SectionHeading(title: title).pickerTextColumn()
+                    } else if !store.inPalette && (store.resultSections.count > 1 || ![.best, .closest].contains(section.kind)) {
                         // A count helps only where the rows are a search's; the recent lists are short by design.
                         SectionHeading(title: section.kind.label,
                                        overflowCount: layout.maximumOffset > 0 && section.kind.countsMatches
@@ -501,9 +504,11 @@ private struct PickerPaletteRow: View {
 
     var body: some View {
         let key = PickerActionKey(action.keys.first)?.glyph
-        // Commands have no symbol: an empty icon column keeps their names on the text column.
+        // Each command shows what it does at a glance, as an Actions menu does.
         PickerIconLine(alignment: .center) {
-            Color.clear.frame(height: 0)
+            Image(systemName: action.id.symbol).macTextStyle(.body)
+                .foregroundStyle(MacLayout.selectionInk(highlighted && isKey, otherwise: .secondary))
+                .accessibilityHidden(true)
         } content: {
             Text(action.label)
                 .measured("palette \(action.label)")

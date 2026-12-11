@@ -182,7 +182,7 @@ final class PickerAnnouncementTests: XCTestCase {
                         formatAccessibilityLabel: "", formatContext: nil, formatName: "", formatOwner: nil,
                         keys: [], noMatchActions: [], notice: notice, preview: nil, previewPending: nil, referenceList: nil, rememberedFormatOwner: nil, repeatReference: nil,
                         rowMenus: [], scopeSuggestions: nil, searchPrompt: "",
-                        sections: [PickerSection(kind: .best, rows: [lantern, bridge])],
+                        sections: [PickerSection(kind: .best, rows: [lantern, bridge], title: nil)],
                         showActionRow: true, shownPreview: nil, sort: .relevance, sortOptions: [], tokens: []), status: [],
                     suggestion: nil, suggestionPending: false)
     }

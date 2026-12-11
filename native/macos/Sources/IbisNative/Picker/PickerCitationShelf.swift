@@ -43,7 +43,9 @@ struct PickerCitationShelf: View {
                         .macTextStyle(.caption).fontWeight(.semibold).monospacedDigit()
                         .padding(.horizontal, scale.tightSpacing)
                         .frame(minWidth: badge, minHeight: badge)
-                        .background(.quaternary, in: Capsule())
+                        // Primary figures on the system fill read in light and dark; quaternary faded out in dark.
+                        .foregroundStyle(.primary)
+                        .background(.fill.secondary, in: Capsule())
                         .centredOnCaps(of: citationFont)
                         .accessibilityHidden(true)
                 }
