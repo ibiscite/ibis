@@ -31,11 +31,14 @@ impl Delivery {
         );
         let was_enabled = self.enabled.replace(saved.preferences.paste);
         if !saved.preferences.paste {
-            self.stop();
+            self.stop_paste();
             if was_enabled && let Some(path) = self.profile.borrow().as_ref() {
                 let _ = std::fs::remove_file(path);
             }
-        } else if desktop_focus::is_wayland(display) {
+        }
+        // The app in front picks formats, recent citations and Zotero's
+        // suggestion, so it is followed with Paste off too.
+        if desktop_focus::is_wayland(display) {
             self.focus.watch_wayland();
         }
     }
@@ -91,11 +94,16 @@ impl Delivery {
         self.keyboard.replace(keyboard);
     }
 
-    pub fn stop(&self) {
+    /// Stop pasting; the app in front is still followed.
+    pub fn stop_paste(&self) {
         if let Some(request) = self.request.take() {
             request.abort();
         }
         self.keyboard.take();
+    }
+
+    pub fn stop(&self) {
+        self.stop_paste();
         self.focus.deactivate();
     }
 }

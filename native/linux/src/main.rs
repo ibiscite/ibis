@@ -1895,7 +1895,7 @@ impl Picker {
         if key == Preference::Paste {
             self.delivery.wanted.set(value == PreferenceValue::Switch(true));
             if value == PreferenceValue::Switch(false) {
-                self.delivery.stop();
+                self.delivery.stop_paste();
                 self.delivery_shown.set(None);
             }
         }
