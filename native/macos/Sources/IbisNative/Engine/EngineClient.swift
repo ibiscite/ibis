@@ -77,6 +77,14 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
+    /// The Library page's account of the library: a quick read, never a window job.
+    func homeOverview(_ language: Language, libraryFile: URL?) async throws -> HomeLibraryOverview {
+        try await onQueue {
+            try self.read(HomeOverviewMethod.self,
+                          HomeOverviewRequest(language: language, libraryFile: libraryFile?.path), restoring: false)
+        }
+    }
+
     func changeReference(_ request: SystemReferenceChange) async throws {
         try await onQueue {
             let link = try self.connect(restoring: false)

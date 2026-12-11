@@ -213,7 +213,7 @@ private struct HomeLibraryView: View {
             }
         }
         .formStyle(.grouped)
-        .onAppear { if store.overview == nil, !store.busy { store.refresh() } }
+        .onAppear { if store.overview == nil { store.refresh() } }
     }
 }
 

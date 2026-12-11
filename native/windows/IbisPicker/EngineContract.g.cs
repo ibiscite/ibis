@@ -132,6 +132,9 @@ internal static class EngineMethods
     /// <summary>The window's sections, supported files and controls.</summary>
     internal static EngineMethod<HomeReadRequest, HomeModel> HomeModel { get; } =
         new("home/model", true, EngineContractJson.Default.HomeReadRequest, EngineContractJson.Default.HomeModel);
+    /// <summary>The Library page the window starts on with no document.</summary>
+    internal static EngineMethod<HomeOverviewRequest, HomeLibraryOverview> HomeOverview { get; } =
+        new("home/overview", true, EngineContractJson.Default.HomeOverviewRequest, EngineContractJson.Default.HomeLibraryOverview);
     /// <summary>The number of proposals waiting for approval. Start a window job on this connection.</summary>
     internal static EngineMethod<HomeStartRequest, HomeJobState> HomeStart { get; } =
         new("home/start", false, EngineContractJson.Default.HomeStartRequest, EngineContractJson.Default.HomeJobState);
@@ -142,7 +145,7 @@ internal static class EngineMethods
     internal static EngineMethod<HomeJobRequest, HomeJobState> HomeCancel { get; } =
         new("home/cancel", false, EngineContractJson.Default.HomeJobRequest, EngineContractJson.Default.HomeJobState);
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "picker/capture-policy", "picker/open", "picker/editor-wait", "picker/wait-library", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/pdf-place", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "home/model", "home/start", "home/poll", "home/cancel"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "picker/capture-policy", "picker/open", "picker/editor-wait", "picker/wait-library", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/pdf-place", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "home/model", "home/overview", "home/start", "home/poll", "home/cancel"];
 }
 
 // Computed members that shells add in partial records never reach the wire.
@@ -155,7 +158,9 @@ internal static class EngineMethods
 [JsonSerializable(typeof(FormDetails))]
 [JsonSerializable(typeof(HomeJobRequest))]
 [JsonSerializable(typeof(HomeJobState))]
+[JsonSerializable(typeof(HomeLibraryOverview))]
 [JsonSerializable(typeof(HomeModel))]
+[JsonSerializable(typeof(HomeOverviewRequest))]
 [JsonSerializable(typeof(HomeReadRequest))]
 [JsonSerializable(typeof(HomeStartRequest))]
 [JsonSerializable(typeof(PasteChoice))]
@@ -1634,6 +1639,10 @@ public sealed partial record HomeModel(
     [property: JsonPropertyName("sections"), JsonRequired] HomeSectionRow[] Sections,
     [property: JsonPropertyName("words"), JsonRequired] HomeWords Words);
 
+public sealed partial record HomeOverviewRequest(
+    [property: JsonPropertyName("language"), JsonRequired] Language Language,
+    [property: JsonPropertyName("library_file")] string? LibraryFile = null);
+
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "source", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(HomePackSourceDraft), "draft")]
 [JsonDerivedType(typeof(HomePackSourceDocument), "document")]
@@ -1673,7 +1682,6 @@ public sealed partial record HomeReport(
 [JsonDerivedType(typeof(HomeResultBibliography), "bibliography")]
 [JsonDerivedType(typeof(HomeResultOpen), "open")]
 [JsonDerivedType(typeof(HomeResultLibrary), "library")]
-[JsonDerivedType(typeof(HomeResultOverview), "overview")]
 public abstract partial record HomeResult;
 public sealed partial record HomeResultDocument(
     [property: JsonPropertyName("document"), JsonRequired] HomeDocument Document) : HomeResult;
@@ -1696,8 +1704,6 @@ public sealed partial record HomeResultOpen(
 public sealed partial record HomeResultLibrary(
     [property: JsonPropertyName("message"), JsonRequired] string Message,
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeResult;
-public sealed partial record HomeResultOverview(
-    [property: JsonPropertyName("overview"), JsonRequired] HomeLibraryOverview Overview) : HomeResult;
 
 [JsonConverter(typeof(HomeSectionConverter))]
 public enum HomeSection { ThisDocument, Cited, AddedByAi, Share }
@@ -1842,7 +1848,6 @@ public sealed partial record HomeWords(
 [JsonDerivedType(typeof(HomeWorkArchiveLink), "archive-link")]
 [JsonDerivedType(typeof(HomeWorkStartReferences), "start-references")]
 [JsonDerivedType(typeof(HomeWorkCheckLibrary), "check-library")]
-[JsonDerivedType(typeof(HomeWorkLibraryOverview), "library-overview")]
 public abstract partial record HomeWork;
 public sealed partial record HomeWorkChooseDocument(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeWork;
@@ -1895,7 +1900,6 @@ public sealed partial record HomeWorkArchiveLink(
 public sealed partial record HomeWorkStartReferences(
     [property: JsonPropertyName("destination"), JsonRequired] string Destination) : HomeWork;
 public sealed partial record HomeWorkCheckLibrary : HomeWork;
-public sealed partial record HomeWorkLibraryOverview : HomeWork;
 
 [JsonConverter(typeof(InterfaceLanguageConverter))]
 public enum InterfaceLanguage { System, EnUS, Ar, ZhHans, Es, Ja }

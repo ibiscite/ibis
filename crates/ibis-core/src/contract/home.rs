@@ -242,10 +242,6 @@ pub enum HomeWork {
     /// Check every DOI and ISBN of the open library, ask ORCID for fuller
     /// names and Unpaywall for free copies, as far as each is switched on.
     CheckLibrary {},
-    /// The Library page the window starts on with no document: the source,
-    /// how many references it holds, when Check Library last ran, and
-    /// whether its file can be tidied.
-    LibraryOverview {},
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
@@ -332,12 +328,21 @@ pub enum HomeResult {
         path: String,
         message: String,
     },
-    Overview {
-        overview: HomeLibraryOverview,
-    },
 }
 
-/// The library the window works on, for its start page.
+/// Asks for the Library page the window starts on with no document. A quick
+/// read, not a job, so it never holds up what the person does next.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HomeOverviewRequest {
+    pub language: Language,
+    /// The library the window works on, when the shell chose one.
+    pub library_file: Option<String>,
+}
+
+/// The library the window works on, for its start page: the source, how many
+/// references it holds, when Check Library last ran, and whether its file can
+/// be tidied.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct HomeLibraryOverview {
     /// The name people know it by, such as “Zotero” or a file's name.

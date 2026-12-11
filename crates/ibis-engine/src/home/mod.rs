@@ -110,6 +110,42 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
     }
 }
 
+/// The library a window request names, else the one in settings.
+fn library_source(
+    library_file: Option<String>,
+    saved: &settings::Settings,
+) -> Result<Option<settings::LibrarySetting>, EngineError> {
+    match library_file {
+        Some(path) if !Path::new(&path).is_absolute() => Err(ErrorCode::BadInput.into()),
+        Some(path) => Ok(Some(settings::LibrarySetting::Bibtex(path.into()))),
+        None => Ok(saved.portable.library.clone()),
+    }
+}
+
+/// The Library page the window starts on with no document (`home/overview`).
+pub fn overview(
+    request: HomeOverviewRequest,
+    engine: Engine,
+    settings: PathBuf,
+) -> Result<HomeLibraryOverview, EngineError> {
+    let loaded = settings::load(&settings);
+    let defaults = settings::Settings::default();
+    let saved = loaded.cites().unwrap_or(&defaults);
+    let source = library_source(request.library_file, saved)?;
+    let work = Work {
+        engine: engine.with_online_settings(settings.clone()),
+        settings,
+        opening: None,
+        words: Words(request.language),
+        cancel: Cancellation::default(),
+        progress: Arc::new(Mutex::new(Progress {
+            phase: "home-opening",
+            opened_document: None,
+        })),
+    };
+    Ok(work.library_overview(source.as_ref(), saved.device.zotero_profile.as_deref()))
+}
+
 #[derive(Default)]
 pub(crate) struct Session {
     last: Option<Job>,
@@ -270,20 +306,8 @@ impl Work {
         }
         let defaults = settings::Settings::default();
         let saved = loaded.cites().unwrap_or(&defaults);
-        let source = request
-            .library_file
-            .map(|path| {
-                if !Path::new(&path).is_absolute() {
-                    return Err(self.words.error(ErrorCode::BadInput.into()));
-                }
-                Ok(settings::LibrarySetting::Bibtex(path.into()))
-            })
-            .transpose()?
-            .or_else(|| saved.portable.library.clone());
+        let source = library_source(request.library_file, saved).map_err(|error| self.words.error(error))?;
         let work = request.work;
-        if matches!(work, LibraryOverview {}) {
-            return Ok(self.library_overview(source.as_ref(), saved.device.zotero_profile.as_deref()));
-        }
         if !matches!(
             work,
             ChooseDocument { .. } | StartReferences { .. } | ArchiveLink { .. }
@@ -378,7 +402,6 @@ impl Work {
                 }
                 result
             }
-            LibraryOverview {} => unreachable!("answered before the library loads"),
         }
     }
 }

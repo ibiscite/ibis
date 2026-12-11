@@ -52,18 +52,20 @@ impl Work {
     /// The start page's account of the library: read now, so its count and
     /// any problem are current. A library that cannot be read is reported,
     /// not an error, so the page still offers its ways out.
-    pub(super) fn library_overview(&self, source: Option<&LibrarySetting>, profile: Option<&str>) -> HomeResult {
+    pub(super) fn library_overview(
+        &self,
+        source: Option<&LibrarySetting>,
+        profile: Option<&str>,
+    ) -> HomeLibraryOverview {
         let Some(source) = source else {
-            return HomeResult::Overview {
-                overview: HomeLibraryOverview {
-                    name: self.words.get("library-none-chosen"),
-                    kind: String::new(),
-                    path: None,
-                    references: None,
-                    checked: self.words.get("home-library-checked-never"),
-                    problem: Some(self.words.get("picker-native-choose-sources")),
-                    bib: false,
-                },
+            return HomeLibraryOverview {
+                name: self.words.get("library-none-chosen"),
+                kind: String::new(),
+                path: None,
+                references: None,
+                checked: self.words.get("home-library-checked-never"),
+                problem: Some(self.words.get("picker-native-choose-sources")),
+                bib: false,
             };
         };
         let (name, kind, path, bib) = match source {
@@ -101,16 +103,14 @@ impl Work {
                     .counted("home-library-checked-days", &[("count", days as usize)]),
             },
         };
-        HomeResult::Overview {
-            overview: HomeLibraryOverview {
-                name,
-                kind,
-                path,
-                references,
-                checked,
-                problem,
-                bib,
-            },
+        HomeLibraryOverview {
+            name,
+            kind,
+            path,
+            references,
+            checked,
+            problem,
+            bib,
         }
     }
 

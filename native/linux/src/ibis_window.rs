@@ -530,9 +530,30 @@ impl Home {
         match self.section.get() {
             HomeSection::Cited => self.run(HomeWork::Cited {}),
             HomeSection::AddedByAi => self.read_ai_additions(self.ai_offset.get(), None),
-            HomeSection::ThisDocument if self.document.borrow().is_none() => self.run(HomeWork::LibraryOverview {}),
+            HomeSection::ThisDocument if self.document.borrow().is_none() => self.read_overview(),
             HomeSection::ThisDocument | HomeSection::Share => {}
         }
+    }
+
+    /// The Library page: a quick read, not a window job.
+    fn read_overview(self: &Rc<Self>) {
+        if self.busy.replace(true) {
+            return;
+        }
+        let destination = HomeSection::ThisDocument;
+        self.render();
+        let home = self.clone();
+        let library = self.library_file.borrow().clone();
+        glib::spawn_future_local(async move {
+            match home.call(move |stream| stream.home_overview(library)).await {
+                Ok(overview) => {
+                    home.overview.replace(Some(overview));
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => return,
+                Err(error) => home.messages.borrow_mut()[slot(destination)] = Some(problem(&error)),
+            }
+            home.end(destination);
+        });
     }
 
     fn read_ai_additions(self: &Rc<Self>, offset: usize, change: Option<SystemReferenceChange>) {
@@ -749,7 +770,7 @@ impl Home {
         }
         let destination = self.section.get();
         // A check or a new library changes what the Library page says.
-        if self.document.borrow().is_none() && !matches!(work, HomeWork::LibraryOverview {}) {
+        if self.document.borrow().is_none() {
             self.overview_stale.set(true);
         }
         self.busy.set(true);
@@ -897,9 +918,6 @@ impl Home {
                 (self.hooks.use_library)(path);
                 say(message);
                 self.overview_stale.set(true);
-            }
-            HomeResult::Overview { overview } => {
-                self.overview.replace(Some(overview));
             }
         }
         self.end(destination);

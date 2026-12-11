@@ -1009,6 +1009,9 @@ impl<'a> Connection<'a> {
             ShellMethod::HomeModel => {
                 answer::<shell_methods::HomeModel>(params, |request| Ok(crate::home::model(request)))
             }
+            ShellMethod::HomeOverview => answer::<shell_methods::HomeOverview>(params, |request| {
+                crate::home::overview(request, (self.services.engine)()?, self.settings.clone())
+            }),
             ShellMethod::HomeStart => answer::<shell_methods::HomeStart>(params, |request| {
                 let opening = matches!(request.work, ibis_core::contract::home::HomeWork::CitedSinceOpening {})
                     .then(|| self.history().opening_groups(&self.settings));

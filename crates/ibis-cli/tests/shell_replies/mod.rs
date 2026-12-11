@@ -208,6 +208,10 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                 ShellMethod::WelcomeLookup => decode::<WelcomeLookupRequest, WelcomeLookupResult>(turn),
                 ShellMethod::Diagnostics => decode::<DiagnosticsRequest, DiagnosticsReport>(turn),
                 ShellMethod::HomeModel => decode::<HomeReadRequest, HomeModel>(turn),
+                ShellMethod::HomeOverview => decode::<
+                    ibis_core::contract::home::HomeOverviewRequest,
+                    ibis_core::contract::home::HomeLibraryOverview,
+                >(turn),
                 ShellMethod::HomeStart => decode::<HomeStartRequest, HomeJobState>(turn),
                 ShellMethod::HomePoll | ShellMethod::HomeCancel => decode::<HomeJobRequest, HomeJobState>(turn),
             };

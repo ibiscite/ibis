@@ -323,9 +323,12 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
 #[test]
 fn library_overview_counts_the_library_and_remembers_the_last_check() {
     let mut fixture = Fixture::new();
-    let overview = |fixture: &mut Fixture| match fixture.run(HomeWork::LibraryOverview {}).result {
-        Some(HomeResult::Overview { overview }) => overview,
-        _ => panic!("no overview"),
+    let overview = |fixture: &mut Fixture| {
+        let request = HomeOverviewRequest {
+            language: Language::default(),
+            library_file: Some(fixture.library.to_str().unwrap().into()),
+        };
+        super::overview(request, Fixture::engine().unwrap(), fixture.settings.clone()).unwrap()
     };
     let before = overview(&mut fixture);
     assert_eq!(before.name, "test");

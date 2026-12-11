@@ -13,6 +13,7 @@ final class HomeStore: ObservableObject {
     @Published private(set) var document: HomeDocument?
     /// The Library page's account of the library, shown while no document is open.
     @Published private(set) var overview: HomeLibraryOverview?
+    private var overviewTask: Task<Void, Never>?
     @Published private(set) var groups: [HomeCitedGroup] = []
     @Published private(set) var citedSinceOpening = false
     @Published private(set) var reports: [HomeSection: HomeReport] = [:]
@@ -249,7 +250,7 @@ final class HomeStore: ObservableObject {
     func refresh() {
         switch section {
         case .cited: run(citedSinceOpening ? .citedSinceOpening : .cited)
-        case .thisDocument: if document == nil { run(.libraryOverview) }
+        case .thisDocument: readOverview()
         case .addedByAi, .share: break
         }
     }
@@ -401,6 +402,18 @@ final class HomeStore: ObservableObject {
     }
 
     func checkLibrary() { run(.checkLibrary, in: .cited) }
+
+    /// Reads the Library page beside any job, so it never holds up what the person does next.
+    private func readOverview() {
+        guard document == nil, model != nil else { return }
+        overviewTask?.cancel()
+        let source = libraryFile
+        overviewTask = Task { [weak self, engine] in
+            guard let overview = try? await engine.homeOverview(PickerWords.language, libraryFile: source),
+                  !Task.isCancelled else { return }
+            self?.overview = overview
+        }
+    }
 
     /// Check Library from the Library page: its findings show on that page.
     func checkLibraryHere() { run(.checkLibrary, in: .thisDocument) }
@@ -749,8 +762,6 @@ final class HomeStore: ObservableObject {
         case let .open(uri):
             if let url = URL(string: uri), NSWorkspace.shared.open(url) {}
             else { messages[destination] = PickerWords.text(.requestFailed) }
-        case let .overview(overview):
-            self.overview = overview
         case let .library(message, path):
             let file = URL(fileURLWithPath: path)
             libraryFile = file
@@ -769,9 +780,9 @@ final class HomeStore: ObservableObject {
             run(.checkDocument(path: next.path), in: destination)
         } else if let pending = pendingBibliography.take(), !busy, !pending.items.isEmpty {
             run(.reviewBibliography(items: pending.items, style: style?.id), in: pending.section)
-        } else if document == nil, !busy, section == .thisDocument {
+        } else if document == nil {
             // A check, a tidy or a new library changes what the Library page says.
-            if case .libraryOverview = work {} else { run(.libraryOverview) }
+            readOverview()
         }
     }
 
