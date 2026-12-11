@@ -56,6 +56,17 @@ else
 fi
 install -D -m 644 "$root/brand/exports/png/ibis-app-icon-512.png" "$stage/usr/share/icons/hicolor/512x512/apps/$id.png"
 install -D -m 644 "$root/native/linux/ibis-mark-symbolic.svg" "$stage/usr/share/icons/hicolor/scalable/status/$id-symbolic.svg"
+# GNOME Shell's overview searches the libraries chosen in Ibis while it runs
+# (system_search.rs), at the object GApplication keeps under its ID's path.
+provider="$stage/usr/share/gnome-shell/search-providers/$id.search-provider.ini"
+mkdir -p "$(dirname "$provider")"
+cat > "$provider" <<PROVIDER
+[Shell Search Provider]
+DesktopId=$id.desktop
+BusName=$id
+ObjectPath=/${id//.//}/search
+Version=2
+PROVIDER
 for crate in gtk4 libadwaita; do
   if ! grep -q "^  $crate " "$notices/THIRD-PARTY-NOTICES.txt"; then
     echo "The package notices must include $crate. Run native/linux/deb/notices.py." >&2

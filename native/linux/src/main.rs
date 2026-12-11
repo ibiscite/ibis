@@ -13,6 +13,7 @@ mod layout_tokens;
 mod portal;
 mod settings;
 mod shortcut;
+mod system_search;
 mod tray;
 
 use adw::prelude::*;
@@ -218,6 +219,20 @@ impl PickerApplication {
                         }
                     }
                 }
+            }
+        });
+        // GNOME Shell finds references while Ibis runs; a chosen one opens
+        // the picker on it.
+        let opener = Rc::downgrade(self);
+        let application = app.downgrade();
+        system_search::serve(app, move |query| {
+            let (Some(state), Some(app)) = (opener.upgrade(), application.upgrade()) else {
+                return;
+            };
+            state.show(&app, None, None, false);
+            if let Some(window) = state.window.borrow().as_ref() {
+                window.picker.search.set_text(&query);
+                window.picker.search.set_position(-1);
             }
         });
         let quit = gio::SimpleAction::new("quit", None);
