@@ -2619,6 +2619,7 @@ settings-welcome-obsidian-more = More vaults are in Settings › Citing.
 picker-native-cite = Cite…
 picker-native-review-additions = Review…
 settings-welcome-login = Open at Login
+settings-welcome-online-line = To add a reference, Ibis looks up the DOI, PubMed ID, arXiv ID, ISBN or title you paste. Only what you paste is sent.
 settings-welcome-login-line = Ibis waits in the menu bar for your shortcut, so it opens at once.
 settings-welcome-office = Office Add-in
 settings-welcome-office-line = Cite from Word, PowerPoint and Excel. Ibis needs to be running.

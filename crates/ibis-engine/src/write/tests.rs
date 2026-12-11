@@ -19,6 +19,8 @@ impl Fixture {
         let bib = dir.path().join("lanterns.bib");
         let settings = dir.path().join("settings.json");
         fs::write(&bib, BIB).unwrap();
+        // Tests stay offline: no lookup reaches a real server.
+        fs::write(&settings, r#"{"online_actions":false}"#).unwrap();
         let engine = Engine::new().unwrap().without_file_watches();
         engine.open_file(&bib, &Cancellation::default()).unwrap();
         Self {
@@ -201,7 +203,7 @@ fn an_identifier_alone_is_refused_for_what_its_lookup_found() {
             )
             .unwrap_err()
     };
-    // Online actions are off in a new profile, so the DOI cannot be looked up.
+    // With Online actions off, the DOI cannot be looked up.
     let off = add("10.5555/invented-lanterns");
     assert_eq!(off.kind, WriteProblem::LookupOff);
     let words = crate::catalogue::problem(off.problem(), crate::catalogue::Audience::Agent);

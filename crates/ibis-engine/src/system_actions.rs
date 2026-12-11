@@ -759,6 +759,8 @@ mod tests {
             settings
                 .change(|saved| {
                     saved.portable.library = Some(settings::LibrarySetting::Bibtex(library.clone()));
+                    // Tests stay offline: no lookup reaches a real server.
+                    saved.portable.online_actions = Some(false);
                     Ok::<_, settings::SettingsError>(())
                 })
                 .unwrap();

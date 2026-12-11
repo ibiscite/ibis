@@ -127,6 +127,8 @@ public sealed partial class WelcomeWindow : Window
                 panel.Children.Add(Tour());
                 foreach (var item in Words.Optional.Where(item => item.Action == SettingsAction.AllowPaste))
                     Rows.Add(item.Row, panel);
+                // Basic lookups are on from the first run; the line says what they send.
+                Rows.Add(Words.Online, panel);
                 panel.Children.Add(Secondary(SettingsDeclaration.Text(Words.Home)));
                 break;
         }

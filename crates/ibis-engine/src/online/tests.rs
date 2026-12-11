@@ -63,6 +63,8 @@ impl Server {
                 r#"{"online_actions":true,"unpaywall_email":"reader@example.org","online_services":["crossref","pubmed","arxiv","open-library","openalex","wayback","websites","unpaywall","orcid"]}"#,
             )
             .unwrap();
+        } else {
+            std::fs::write(&settings, r#"{"online_actions":false}"#).unwrap();
         }
         let mut engine = Engine::new()
             .unwrap()
@@ -432,7 +434,7 @@ fn dispatch(engine: &Engine, method: Method, params: Value) -> Value {
 }
 
 #[test]
-fn every_online_action_refuses_before_contacting_a_server_by_default() {
+fn every_online_action_refuses_before_contacting_a_server_when_online_actions_are_off() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), false);

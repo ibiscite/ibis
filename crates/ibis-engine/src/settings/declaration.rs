@@ -2097,6 +2097,9 @@ pub struct Onboarding {
     pub office_line: &'static str,
     pub office_button: &'static str,
     pub optional: Vec<OnboardingAction>,
+    /// On the last page: basic online lookups, on from the first run, with
+    /// what they send.
+    pub online: Row,
     /// Welcome's pages in order, the same on every system: hello, library,
     /// try it, where you write, then the tour.
     pub steps: Vec<OnboardingStep>,
@@ -2227,6 +2230,10 @@ fn onboarding(platform: Platform) -> Onboarding {
         .into_iter()
         .filter(|item| platform.supports(item.row.capability))
         .collect(),
+        online: Row {
+            help_line: "settings-welcome-online-line",
+            ..row(Preference::OnlineActions)
+        },
         steps: steps(),
         hello_found: "settings-welcome-hello-found",
         hello_note: "settings-welcome-intro-note",
@@ -2998,7 +3005,7 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
     ] {
         add(id)?;
     }
-    for row in [&onboarding.library, &onboarding.shortcut] {
+    for row in [&onboarding.library, &onboarding.shortcut, &onboarding.online] {
         row_words(row).into_iter().try_for_each(&mut add)?;
     }
     for item in &onboarding.optional {

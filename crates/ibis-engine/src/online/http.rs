@@ -166,6 +166,8 @@ impl Http {
         });
         #[cfg(test)]
         let url = local.as_ref().unwrap_or(url);
+        #[cfg(test)]
+        offline_in_tests(url)?;
         let authorization = format!("Bearer {token}");
         let request = match method {
             "POST" => self.agent.post(url.as_str()),
@@ -193,6 +195,8 @@ impl Http {
         });
         #[cfg(test)]
         let url = local.as_ref().unwrap_or(url);
+        #[cfg(test)]
+        offline_in_tests(url)?;
         let request = self.agent.get(url.as_str()).header("Accept", accept);
         // The Wayback Machine often takes 4-8 seconds to answer the first time.
         let request = if matches!(url.host_str(), Some("archive.org" | "web.archive.org")) {
@@ -252,6 +256,17 @@ fn system_proxy() -> Option<Proxy> {
             .build()
             .ok()
     })
+}
+
+/// Unit tests never reach a real server, whatever a test's settings allow.
+#[cfg(test)]
+fn offline_in_tests(url: &Url) -> Result<(), EngineError> {
+    match url.host() {
+        Some(url::Host::Ipv4(ip)) if ip.is_loopback() => Ok(()),
+        Some(url::Host::Ipv6(ip)) if ip.is_loopback() => Ok(()),
+        Some(url::Host::Domain("localhost")) => Ok(()),
+        _ => Err(super::offline()),
+    }
 }
 
 pub(super) fn agent(proxy: Option<Proxy>, #[cfg(test)] local: Option<u16>) -> Agent {

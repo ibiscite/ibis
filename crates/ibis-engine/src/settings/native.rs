@@ -229,6 +229,7 @@ pub fn change_settings(
         }
         SettingsChangeRequest::SetOnlineService { service, on } => {
             return change(owner, opened, |portable| {
+                portable.settle_online();
                 if on {
                     portable.online_services.insert(service);
                 } else {
@@ -1180,7 +1181,7 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
         zotero_presence: None,
         previous_nightly_zotero: None,
         found_libraries: None,
-        online_services: portable.online_services.iter().copied().collect(),
+        online_services: portable.online_services().into_iter().collect(),
         row_states: row_states(&preferences, editor_on, settings.device.pause_ai),
         unpaywall_email: portable.unpaywall_email.clone(),
         kept_bib: settings.device.kept_bib.as_ref().map(|file| file.display().to_string()),
@@ -1372,6 +1373,7 @@ pub fn set_key(owner: &Owner, key: &str, value: serde_json::Value) -> Result<(),
                 let services: std::collections::BTreeSet<OnlineService> =
                     serde_json::from_value(value).map_err(|_| ErrorCode::BadInput)?;
                 return change(owner, None, |portable| {
+                    portable.settle_online();
                     portable.online_services = services;
                     Ok(())
                 })
@@ -1993,13 +1995,13 @@ mod tests {
             on: true,
         })
         .unwrap();
-        assert_eq!(saved.online_services, [OnlineService::Unpaywall]);
+        // The basic lookups a new profile has stay on beside it.
+        let mut expected: Vec<_> = OnlineService::LOOKUP.into();
+        expected.push(OnlineService::Unpaywall);
+        assert_eq!(saved.online_services, expected);
         assert_eq!(saved.unpaywall_email.as_deref(), Some("reader@example.org"));
         let settings = owner.read().cites().unwrap().clone();
-        assert!(
-            !settings.portable.online_service(OnlineService::Unpaywall),
-            "needs Online actions"
-        );
+        assert!(settings.portable.online_service(OnlineService::Unpaywall));
         let backup = super::super::backup::export(&settings, "0.0.0").unwrap();
         assert!(
             !backup.contains("reader@example.org") && !backup.contains("unpaywall"),
@@ -2024,6 +2026,14 @@ mod tests {
 
     #[test]
     fn online_actions_bring_the_basic_lookups_the_first_time() {
+        // A new profile looks up references online; the extras wait for their switch.
+        let fresh = crate::settings::Portable::default();
+        assert!(
+            OnlineService::LOOKUP
+                .iter()
+                .all(|service| fresh.online_service(*service))
+        );
+        assert!(!fresh.online_service(OnlineService::Wayback) && !fresh.online_service(OnlineService::Orcid));
         let directory = tempfile::tempdir().unwrap();
         let owner = Owner::open(directory.path().join("settings.json"));
         let set = |on| {

@@ -13,6 +13,7 @@ pub struct Welcome {
     shortcut: adw::ActionRow,
     paste: Option<Rc<PreferenceRow>>,
     paste_access: Option<PasteAccess>,
+    online: Option<Rc<PreferenceRow>>,
     pages: Rc<Pages>,
 }
 
@@ -176,6 +177,7 @@ impl Welcome {
         let shortcut = action_row(&onboarding.shortcut, words);
         let mut paste = None;
         let mut paste_access = None;
+        let mut online = None;
         let try_practice: Rc<dyn Fn()> = Rc::new(try_practice);
         let select_preference: Rc<dyn Fn(Preference, PreferenceValue)> = Rc::new(select_preference);
         let allow_paste: Rc<dyn Fn(&gtk::Window)> = Rc::new(allow_paste);
@@ -279,6 +281,11 @@ impl Welcome {
                             paste_access = Some(access);
                         }
                     }
+                    // Basic lookups are on from the first run; this says what they send.
+                    online = PreferenceRow::new(&onboarding.online, words, select_preference.clone());
+                    if let Some(online) = &online {
+                        group.add(&online.row);
+                    }
                     content.append(&group);
                     symbol("input-keyboard-symbolic")
                 }
@@ -340,6 +347,7 @@ impl Welcome {
             shortcut,
             paste,
             paste_access,
+            online,
             pages,
         }
     }
@@ -396,6 +404,9 @@ impl Welcome {
         self.pages.update();
         if let Some(paste) = &self.paste {
             paste.confirm(&state.preferences.value(Preference::Paste));
+        }
+        if let Some(online) = &self.online {
+            online.confirm(&state.preferences.value(Preference::OnlineActions));
         }
     }
 

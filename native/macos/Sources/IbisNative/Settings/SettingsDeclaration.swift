@@ -124,6 +124,7 @@ struct Onboarding: Hashable, Sendable {
     let office: String
     let officeButton: String
     let officeLine: String
+    let online: SettingsRow
     let open: String
     let optional: [OnboardingAction]
     let optionalTitle: String
@@ -888,7 +889,7 @@ enum SettingsDeclaration {
                         SettingsRow(
                             binding: .preference(key: .onlineActions),
                             capability: .always,
-                            control: .toggle(default: false),
+                            control: .toggle(default: true),
                             enabledWhen: nil,
                             help: "settings-online-actions-help",
                             helpLine: "settings-online-actions-help",
@@ -2801,6 +2802,19 @@ enum SettingsDeclaration {
         office: "settings-welcome-office",
         officeButton: "settings-welcome-office-button",
         officeLine: "settings-welcome-office-line",
+        online: SettingsRow(
+            binding: .preference(key: .onlineActions),
+            capability: .always,
+            control: .toggle(default: true),
+            enabledWhen: nil,
+            help: "settings-online-actions-help",
+            helpLine: "settings-welcome-online-line",
+            id: .onlineActions,
+            label: "settings-online-actions",
+            searchWords: ["settings-online-actions-words"],
+            settingsKey: "online_actions",
+            target: nil
+        ),
         open: "picker-native-open",
         optional: [
             OnboardingAction(
@@ -3603,6 +3617,7 @@ enum SettingsDeclaration {
         "settings-welcome-office-button": .settingsWelcomeOfficeButton,
         "settings-welcome-office-footer": .settingsWelcomeOfficeFooter,
         "settings-welcome-office-line": .settingsWelcomeOfficeLine,
+        "settings-welcome-online-line": .settingsWelcomeOnlineLine,
         "settings-welcome-optional": .settingsWelcomeOptional,
         "settings-welcome-paste-sentence": .settingsWelcomePasteSentence,
         "settings-welcome-practice": .settingsWelcomePractice,

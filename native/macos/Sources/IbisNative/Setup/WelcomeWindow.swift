@@ -570,7 +570,8 @@ private struct WelcomeView: View {
         .padding(.horizontal, MacLayout.formInset)
     }
 
-    /// Open at Login, on, so Ibis is there when the shortcut is pressed; the footer says where it waits.
+    /// Open at Login, on, so Ibis is there when the shortcut is pressed, and online
+    /// lookups; the footer says where Ibis waits.
     private var home: some View {
         Section {
             if loginItem.status != .unavailable {
@@ -587,6 +588,20 @@ private struct WelcomeView: View {
                 }
                 // When macOS refuses or waits for approval, say so, as Settings does.
                 LoginItemNotice(item: loginItem)
+            }
+            // Basic lookups are on from the first run; the line says what they send.
+            if case let .preference(key) = declaration.online.binding {
+                LabeledContent {
+                    Toggle(isOn: Binding(get: { model.preference(key)?.isOn ?? false },
+                                         set: { model.change(key, .boolean($0)) })) {
+                        Text(text(declaration.online.label))
+                    }
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                } label: {
+                    Text(text(declaration.online.label))
+                    Text(text(declaration.online.helpLine))
+                }
             }
         } footer: {
             Text(text(declaration.home)).foregroundStyle(supportingInk)
