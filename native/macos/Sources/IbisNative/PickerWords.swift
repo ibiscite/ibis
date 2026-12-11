@@ -566,6 +566,12 @@ enum PickerWord {
     case settingsAppFormatsLine
     case settingsAppRememberedFormat
     case settingsAppearanceWords
+    case settingsBackup
+    case settingsBackupFolder
+    case settingsBackupFolderButton
+    case settingsBackupFolderLine
+    case settingsBackupFolderShort
+    case settingsBackupFolderWords
     case settingsBibliographyFormat
     case settingsBibliographyFormatLine
     case settingsBibliographyPlainText
@@ -1538,6 +1544,12 @@ enum PickerWords {
             .settingsAppFormatsLine: "أدِر التنسيقات التي تذكّرتها لتطبيقات ومواقع بعينها.",
             .settingsAppRememberedFormat: "{IBIS_VALUE}، محفوظ لهذا التطبيق أو الموقع.",
             .settingsAppearanceWords: "الوضع الداكن الفاتح السمة النظام dark light theme system",
+            .settingsBackup: "Backup and sync",
+            .settingsBackupFolder: "Backup folder",
+            .settingsBackupFolderButton: "Set Up…",
+            .settingsBackupFolderLine: "Keeps a copy of your settings in a folder you choose, such as one in iCloud Drive, Dropbox or OneDrive. Your other computers offer it to you; nothing changes until you say so.",
+            .settingsBackupFolderShort: "Keep your settings in a synced folder your other computers can use.",
+            .settingsBackupFolderWords: "sync cloud icloud dropbox onedrive another computer copy",
             .settingsBibliographyFormat: "تنسيق قائمة المراجع",
             .settingsBibliographyFormatLine: "اختر كيف ينسخ Ibis مدخلات قائمة المراجع من المنتقي.",
             .settingsBibliographyPlainText: "نص عادي",
@@ -2446,6 +2458,12 @@ enum PickerWords {
             .settingsAppFormatsLine: "Manage formats you remembered for individual apps and sites.",
             .settingsAppRememberedFormat: "{IBIS_VALUE}, remembered for this app or site.",
             .settingsAppearanceWords: "dark mode light theme system",
+            .settingsBackup: "Backup and sync",
+            .settingsBackupFolder: "Backup folder",
+            .settingsBackupFolderButton: "Set Up…",
+            .settingsBackupFolderLine: "Keeps a copy of your settings in a folder you choose, such as one in iCloud Drive, Dropbox or OneDrive. Your other computers offer it to you; nothing changes until you say so.",
+            .settingsBackupFolderShort: "Keep your settings in a synced folder your other computers can use.",
+            .settingsBackupFolderWords: "sync cloud icloud dropbox onedrive another computer copy",
             .settingsBibliographyFormat: "Bibliography format",
             .settingsBibliographyFormatLine: "Choose how Ibis copies bibliography entries from the picker.",
             .settingsBibliographyPlainText: "Plain Text",
@@ -3354,6 +3372,12 @@ enum PickerWords {
             .settingsAppFormatsLine: "Gestiona los formatos que has guardado para cada app o sitio web.",
             .settingsAppRememberedFormat: "{IBIS_VALUE}, guardado para esta app o sitio web.",
             .settingsAppearanceWords: "aspecto tema sistema claro oscuro modo",
+            .settingsBackup: "Backup and sync",
+            .settingsBackupFolder: "Backup folder",
+            .settingsBackupFolderButton: "Set Up…",
+            .settingsBackupFolderLine: "Keeps a copy of your settings in a folder you choose, such as one in iCloud Drive, Dropbox or OneDrive. Your other computers offer it to you; nothing changes until you say so.",
+            .settingsBackupFolderShort: "Keep your settings in a synced folder your other computers can use.",
+            .settingsBackupFolderWords: "sync cloud icloud dropbox onedrive another computer copy",
             .settingsBibliographyFormat: "Formato de bibliografía",
             .settingsBibliographyFormatLine: "Elige en qué formato se copian las entradas bibliográficas desde el selector.",
             .settingsBibliographyPlainText: "Texto sin formato",
@@ -4262,6 +4286,12 @@ enum PickerWords {
             .settingsAppFormatsLine: "アプリやサイトごとに記憶した形式を管理します。",
             .settingsAppRememberedFormat: "{IBIS_VALUE} · このアプリまたはサイト用に記憶済み",
             .settingsAppearanceWords: "ダークモード ライト テーマ システム",
+            .settingsBackup: "Backup and sync",
+            .settingsBackupFolder: "Backup folder",
+            .settingsBackupFolderButton: "Set Up…",
+            .settingsBackupFolderLine: "Keeps a copy of your settings in a folder you choose, such as one in iCloud Drive, Dropbox or OneDrive. Your other computers offer it to you; nothing changes until you say so.",
+            .settingsBackupFolderShort: "Keep your settings in a synced folder your other computers can use.",
+            .settingsBackupFolderWords: "sync cloud icloud dropbox onedrive another computer copy",
             .settingsBibliographyFormat: "文献リストの形式",
             .settingsBibliographyFormatLine: "ピッカーから文献リストの項目をコピーするときの形式を選びます。",
             .settingsBibliographyPlainText: "プレーンテキスト",
@@ -5170,6 +5200,12 @@ enum PickerWords {
             .settingsAppFormatsLine: "管理你为各个应用和网站记住的格式。",
             .settingsAppRememberedFormat: "{IBIS_VALUE}，已为此应用或网站记住。",
             .settingsAppearanceWords: "深色模式 浅色 主题 系统 dark mode light theme system",
+            .settingsBackup: "Backup and sync",
+            .settingsBackupFolder: "Backup folder",
+            .settingsBackupFolderButton: "Set Up…",
+            .settingsBackupFolderLine: "Keeps a copy of your settings in a folder you choose, such as one in iCloud Drive, Dropbox or OneDrive. Your other computers offer it to you; nothing changes until you say so.",
+            .settingsBackupFolderShort: "Keep your settings in a synced folder your other computers can use.",
+            .settingsBackupFolderWords: "sync cloud icloud dropbox onedrive another computer copy",
             .settingsBibliographyFormat: "参考文献格式",
             .settingsBibliographyFormatLine: "选择 Ibis 从选取器拷贝参考文献条目的方式。",
             .settingsBibliographyPlainText: "纯文本",
