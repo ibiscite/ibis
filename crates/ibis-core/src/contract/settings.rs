@@ -64,6 +64,7 @@ pub enum SettingsRowId {
     ImportPreflight,
     ZoteroProfile,
     DefaultFormat,
+    DefaultKeyFormat,
     AppFormats,
     CitationLocale,
     DoubleClickSends,
@@ -728,6 +729,9 @@ pub enum SettingsChangeRequest {
     SetDefaultFormat {
         format: Option<String>,
     },
+    SetDefaultKeyFormat {
+        format: Option<String>,
+    },
     /// Where the person writes, in the order chosen in Welcome. The first
     /// place that takes keys sets the key format; nothing else changes.
     ChooseWritingPlaces {
@@ -771,6 +775,7 @@ pub enum SettingsDetailTarget {
     ZoteroProfile {},
     ZoteroGroups {},
     DefaultFormat {},
+    DefaultKeyFormat {},
     CitationLocale {},
     PinnedStyles {},
     CustomStyles {},
@@ -909,6 +914,7 @@ pub struct SettingsResult {
     pub preferences: Preferences,
     pub changed_rows: Vec<SettingsRowId>,
     pub default_format: Option<String>,
+    pub default_key_format: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub projects: Vec<SettingsProject>,
     pub app_formats: Vec<SettingsAppFormat>,

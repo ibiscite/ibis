@@ -3623,6 +3623,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     case importStyle(file: String)
     case installCli(directory: String?)
     case setDefaultFormat(format: String?)
+    case setDefaultKeyFormat(format: String?)
     case chooseWritingPlaces(places: [WritingPlace])
     case setCitationLocale(locale: String?)
     case setAppFormat(app: AppId, format: String?)
@@ -3702,6 +3703,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case "import-style": self = .importStyle(file: try container.decode(String.self, forKey: .file))
         case "install-cli": self = .installCli(directory: try container.decodeIfPresent(String.self, forKey: .directory))
         case "set-default-format": self = .setDefaultFormat(format: try container.decodeIfPresent(String.self, forKey: .format))
+        case "set-default-key-format": self = .setDefaultKeyFormat(format: try container.decodeIfPresent(String.self, forKey: .format))
         case "choose-writing-places": self = .chooseWritingPlaces(places: try container.decode([WritingPlace].self, forKey: .places))
         case "set-citation-locale": self = .setCitationLocale(locale: try container.decodeIfPresent(String.self, forKey: .locale))
         case "set-app-format": self = .setAppFormat(app: try container.decode(AppId.self, forKey: .app), format: try container.decodeIfPresent(String.self, forKey: .format))
@@ -3820,6 +3822,9 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
             try container.encodeIfPresent(directory, forKey: .directory)
         case let .setDefaultFormat(format):
             try container.encode("set-default-format", forKey: .operation)
+            try container.encodeIfPresent(format, forKey: .format)
+        case let .setDefaultKeyFormat(format):
+            try container.encode("set-default-key-format", forKey: .operation)
             try container.encodeIfPresent(format, forKey: .format)
         case let .chooseWritingPlaces(places):
             try container.encode("choose-writing-places", forKey: .operation)
@@ -4043,6 +4048,7 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
     case zoteroProfile
     case zoteroGroups
     case defaultFormat
+    case defaultKeyFormat
     case citationLocale
     case pinnedStyles
     case customStyles
@@ -4085,6 +4091,7 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
         case "zotero-profile": self = .zoteroProfile
         case "zotero-groups": self = .zoteroGroups
         case "default-format": self = .defaultFormat
+        case "default-key-format": self = .defaultKeyFormat
         case "citation-locale": self = .citationLocale
         case "pinned-styles": self = .pinnedStyles
         case "custom-styles": self = .customStyles
@@ -4127,6 +4134,8 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
             try container.encode("zotero-groups", forKey: .kind)
         case .defaultFormat:
             try container.encode("default-format", forKey: .kind)
+        case .defaultKeyFormat:
+            try container.encode("default-key-format", forKey: .kind)
         case .citationLocale:
             try container.encode("citation-locale", forKey: .kind)
         case .pinnedStyles:
@@ -4452,6 +4461,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let changedRows: [SettingsRowId]
     let citationLocale: String?
     let defaultFormat: String?
+    let defaultKeyFormat: String?
     let editorEndpoint: SettingsEditorEndpoint
     let file: SettingsFile
     let keyRefusal: String?
@@ -4488,6 +4498,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case changedRows = "changed_rows"
         case citationLocale = "citation_locale"
         case defaultFormat = "default_format"
+        case defaultKeyFormat = "default_key_format"
         case editorEndpoint = "editor_endpoint"
         case file = "file"
         case keyRefusal = "key_refusal"
@@ -4527,6 +4538,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case importPreflight = "import-preflight"
     case zoteroProfile = "zotero-profile"
     case defaultFormat = "default-format"
+    case defaultKeyFormat = "default-key-format"
     case appFormats = "app-formats"
     case citationLocale = "citation-locale"
     case doubleClickSends = "double-click-sends"

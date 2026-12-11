@@ -283,6 +283,17 @@ pub fn change_settings(
                 Ok(())
             });
         }
+        SettingsChangeRequest::SetDefaultKeyFormat { format } => {
+            if let Some(id) = format.as_deref() {
+                crate::outputs::find(id)
+                    .filter(|entry| key_format(entry))
+                    .ok_or(ErrorCode::BadInput)?;
+            }
+            return change(owner, opened, |portable| {
+                portable.key_output = format;
+                Ok(())
+            });
+        }
         SettingsChangeRequest::ChooseWritingPlaces { places } => {
             let format = places.iter().find_map(|place| declaration::key_format(*place));
             return change(owner, opened, |portable| {
@@ -686,6 +697,10 @@ fn document_format(entry: &outputs::OutputInfo) -> bool {
     matches!(entry.output, OutputSpec::Csl { .. }) && !entry.exports_records
 }
 
+pub(super) fn key_format(entry: &outputs::OutputInfo) -> bool {
+    matches!(entry.output, OutputSpec::Key { .. }) && !entry.exports_records && !entry.zotero_items
+}
+
 fn zotero_profiles() -> Result<Vec<String>, EngineError> {
     discovery::zotero_profile_choices(false, &Cancellation::default()).map(|(profiles, _)| profiles)
 }
@@ -707,12 +722,16 @@ pub(super) fn settings_catalogue_with<'a>(
 ) -> Result<SettingsCatalogueResult, EngineError> {
     let options = match request {
         SettingsCatalogueRequest::Styles { query } => {
-            format_options(query.as_deref(), priority, crate::picker::is_picker_format)
+            format_options_with_styles(query.as_deref(), priority, crate::picker::is_picker_format)
         }
-        SettingsCatalogueRequest::Formats { query } => format_options(query.as_deref(), priority, document_format),
-        SettingsCatalogueRequest::AppFormats { query } => format_options(query.as_deref(), priority, |entry| {
-            !entry.exports_records && !entry.zotero_items
-        }),
+        SettingsCatalogueRequest::Formats { query } => {
+            format_options_with_styles(query.as_deref(), priority, document_format)
+        }
+        SettingsCatalogueRequest::AppFormats { query } => {
+            format_options_with_styles(query.as_deref(), priority, |entry| {
+                !entry.exports_records && !entry.zotero_items
+            })
+        }
         SettingsCatalogueRequest::Locales { query } => ibis_csl::locales()
             .map_err(|_| ErrorCode::SourceUnavailable)?
             .into_iter()
@@ -738,14 +757,33 @@ pub(super) fn settings_catalogue_with<'a>(
     Ok(SettingsCatalogueResult { options })
 }
 
-fn format_options<'a>(
+fn format_options_with_styles<'a>(
+    query: Option<&str>,
+    priority: impl IntoIterator<Item = &'a str>,
+    eligible: impl Fn(&outputs::OutputInfo) -> bool,
+) -> Vec<SettingsCatalogueOption> {
+    let mut options = format_options(query, priority, eligible);
+    let mut seen = options
+        .iter()
+        .map(|option| option.id.clone())
+        .collect::<std::collections::BTreeSet<_>>();
+    options.extend(outputs::search_styles(query.unwrap_or_default()).filter_map(|style| {
+        seen.insert(style.id.clone()).then_some(SettingsCatalogueOption {
+            id: style.id,
+            label: style.title,
+        })
+    }));
+    options
+}
+
+pub(super) fn format_options<'a>(
     query: Option<&str>,
     priority: impl IntoIterator<Item = &'a str>,
     eligible: impl Fn(&outputs::OutputInfo) -> bool,
 ) -> Vec<SettingsCatalogueOption> {
     let query = query.unwrap_or_default();
     let mut seen = std::collections::BTreeSet::new();
-    let mut options = priority
+    priority
         .into_iter()
         .filter_map(outputs::find)
         .chain(outputs::offered())
@@ -762,14 +800,7 @@ fn format_options<'a>(
             ) && seen.insert(option.id.clone()))
             .then_some(option)
         })
-        .collect::<Vec<_>>();
-    options.extend(outputs::search_styles(query).filter_map(|style| {
-        seen.insert(style.id.clone()).then_some(SettingsCatalogueOption {
-            id: style.id,
-            label: style.title,
-        })
-    }));
-    options
+        .collect()
 }
 
 fn matches_choice(query: &str, fields: &[&str]) -> bool {
@@ -822,6 +853,9 @@ fn reset_row(portable: &mut Portable, device: &mut Device, row: &declaration::Ro
         Binding::Action {
             key: A::ChooseDefaultFormat,
         } => portable.output = None,
+        Binding::Action {
+            key: A::ChooseDefaultKeyFormat,
+        } => portable.key_output = None,
         Binding::Action { key: A::EditAppFormats } => device.app_outputs.retain(|entry| {
             entry.app.system != crate::SYSTEM && entry.app.system != ibis_core::destination::System::Web
         }),
@@ -882,6 +916,9 @@ fn changed_rows(
                 Binding::Action {
                     key: A::ChooseDefaultFormat,
                 } => settings.portable.output.is_some(),
+                Binding::Action {
+                    key: A::ChooseDefaultKeyFormat,
+                } => settings.portable.key_output.is_some(),
                 Binding::Action { key: A::EditAppFormats } => has_formats,
                 Binding::Action {
                     key: A::ChooseCitationLocale,
@@ -976,6 +1013,7 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
         preferences,
         changed_rows,
         default_format: portable.output.clone(),
+        default_key_format: portable.key_output.clone(),
         projects: settings
             .device
             .writings
@@ -1128,6 +1166,7 @@ pub fn set_key(owner: &Owner, key: &str, value: serde_json::Value) -> Result<(),
     } else {
         match key {
             "output" => SettingsChangeRequest::SetDefaultFormat { format: choice()? },
+            "key_output" => SettingsChangeRequest::SetDefaultKeyFormat { format: choice()? },
             "citation_locale" => SettingsChangeRequest::SetCitationLocale { locale: choice()? },
             "zotero_profile" => SettingsChangeRequest::SetZoteroProfile { profile: choice()? },
             "zotero_better_bibtex" => SettingsChangeRequest::SetZoteroBetterBibtex { enabled: boolean()? },
@@ -1879,6 +1918,7 @@ mod tests {
                 | SettingsChangeRequest::SaveProject { .. }
                 | SettingsChangeRequest::RemoveProject { .. }
                 | SettingsChangeRequest::SetDefaultFormat { .. }
+                | SettingsChangeRequest::SetDefaultKeyFormat { .. }
                 | SettingsChangeRequest::ChooseWritingPlaces { .. }
                 | SettingsChangeRequest::SetAppFormat { .. }
                 | SettingsChangeRequest::ForgetApp { .. }

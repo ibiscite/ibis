@@ -15,6 +15,7 @@ DOWN, SPACE = 0x28, 0x20
 AUTHORS = "Show authors"
 LANGUAGE = "Interface language"
 WORD_FIELDS = "Editable citations in Word"
+KEY_FORMAT = "Default citation key format"
 NO_MATCH = "zzibisqualificationzz"
 
 
@@ -155,6 +156,25 @@ def exercise(app, env, module, driver, pictures):
                 wait(process, lambda: setting(cli, env, "get", "row_authors") == "false",
                      "Show authors to persist as false in the disposable profile")
                 print("Keyboard toggled Show authors off and the engine read back false", flush=True)
+
+            phase = f"opening the {layout} citation key format detail"
+            find_hit(KEY_FORMAT)
+            wait(process, lambda: (s := state()).get("page") == "Citing" and s.get("focus") == "Choose\N{HORIZONTAL ELLIPSIS}",
+                 "Citing with the key format's Choose button focused")
+            press(check.ENTER)
+            wait(process, lambda: state().get("page") == KEY_FORMAT, KEY_FORMAT)
+            detail = None
+
+            def choice_visible():
+                nonlocal detail
+                detail = state(detailChoice="Suggested format")
+                return detail.get("detailChoiceVisible")
+
+            try:
+                wait(process, choice_visible, "Suggested format's Select button in the detail viewport")
+            except AssertionError as error:
+                raise AssertionError(f"{error}; last button and viewport: {detail}") from error
+            print(f"{layout}: the key format detail's Select button is fully visible", flush=True)
 
             phase = f"closing {layout} Settings"
             press(check.ESCAPE)

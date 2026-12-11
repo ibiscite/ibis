@@ -1894,6 +1894,16 @@ fn shell_replies_are_captured_for_the_shells() {
         json!({"operation":"set-pinned-style","pinned":true,"style":"apa"})
     );
     transcripts.push(("settings-detail", detail));
+    let key_format = shell_turn(
+        engine,
+        "settings/detail",
+        json!({"target":{"kind":"default-key-format"},"query":"typst"}),
+    );
+    assert_eq!(
+        reply(&key_format)["result"]["groups"][0]["rows"][0]["controls"][0]["action"]["request"],
+        json!({"operation":"set-default-key-format","format":"typst"})
+    );
+    transcripts.push(("settings-detail.key-format", key_format));
     let licences = shell_turn(engine, "settings/licences", json!({"operation":"list"}));
     assert!(
         reply(&licences)["result"]["components"]
@@ -3185,6 +3195,55 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
         }
         reopened.close();
     }
+}
+
+#[test]
+fn the_default_key_format_is_saved_separately_from_the_document_style() {
+    let home = Home::new();
+    let file = home.library();
+    let mut engine = PrivateEngine::start(&home);
+    let key_format = |query| json!({"target":{"kind":"default-key-format"},"query":query});
+    engine.call(
+        "settings/change",
+        json!({"operation":"set-default-format","format":"ieee"}),
+    );
+    let search = engine.call("settings/detail", key_format("typst"));
+    let row = &search["groups"][0]["rows"][0];
+    assert_eq!(row["id"], "typst");
+    let request = row["controls"][0]["action"]["request"].clone();
+    let changed = engine.call("settings/change", request);
+    assert_eq!(changed["default_key_format"], "typst");
+    assert_eq!(changed["default_format"], "ieee");
+    let no_style = engine.call("settings/detail", key_format("chicago"));
+    assert_eq!(no_style["groups"][0]["rows"][0]["id"], "empty");
+    let refused = engine.reply(
+        "settings/change",
+        json!({"operation":"set-default-key-format","format":"apa"}),
+    );
+    assert_eq!(refused["error"]["data"]["code"], "bad-input", "{refused}");
+    engine.close();
+
+    // An independent process uses the saved choice for a key-based destination.
+    let citation = home
+        .command()
+        .arg("--file")
+        .arg(&file)
+        .args(["cite", "lantern", "--for-app", "obsidian.exe"])
+        .output()
+        .unwrap();
+    assert!(citation.status.success(), "{citation:?}");
+    assert_eq!(String::from_utf8_lossy(&citation.stdout).trim(), "@lantern");
+
+    let mut reopened = PrivateEngine::start(&home);
+    let saved = reopened.call("settings/detail", key_format("typst"));
+    assert_eq!(saved["groups"][0]["rows"][0]["value"], "Selected");
+    let reset = reopened.call(
+        "settings/change",
+        json!({"operation":"reset-row","row":"default-key-format"}),
+    );
+    assert!(reset["default_key_format"].is_null());
+    assert_eq!(reset["default_format"], "ieee");
+    reopened.close();
 }
 
 #[test]

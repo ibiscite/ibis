@@ -1,6 +1,6 @@
 //! A projection of live Settings into the same small set of controls for every shell.
 
-use super::native::{settings_catalogue, settings_catalogue_with};
+use super::native::{format_options, key_format, settings_catalogue, settings_catalogue_with};
 use ibis_core::contract::picker::PickerFix;
 use ibis_core::contract::settings::{
     SettingsChangeRequest as Change, SettingsDetailAction as Effect, SettingsDetailControl as Control,
@@ -60,7 +60,11 @@ pub(crate) fn read(
     };
     let catalogue_filtered = matches!(
         request.target,
-        Target::DefaultFormat {} | Target::CitationLocale {} | Target::PinnedStyles {} | Target::AppFormat { .. }
+        Target::DefaultFormat {}
+            | Target::DefaultKeyFormat {}
+            | Target::CitationLocale {}
+            | Target::PinnedStyles {}
+            | Target::AppFormat { .. }
     );
     let mut page = match request.target {
         Target::Library {} => library(&saved, &ibis_sources::zotero_source::better_bibtex()).search("settings-search"),
@@ -85,6 +89,21 @@ pub(crate) fn read(
             )?,
             query.as_deref(),
             |format| Change::SetDefaultFormat { format },
+        ),
+        Target::DefaultKeyFormat {} => choices(
+            "settings-default-key-format",
+            "key_output",
+            "settings-format-default",
+            saved.default_key_format.as_deref(),
+            SettingsCatalogueResult {
+                options: format_options(
+                    query.as_deref(),
+                    priority().chain(saved.default_key_format.as_deref()),
+                    key_format,
+                ),
+            },
+            query.as_deref(),
+            |format| Change::SetDefaultKeyFormat { format },
         ),
         Target::CitationLocale {} => choices(
             "settings-citation-locale",
