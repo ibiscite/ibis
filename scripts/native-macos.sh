@@ -12,6 +12,7 @@ case "$mode" in
   *)
     printf '%s\n' 'Usage: scripts/native-macos.sh build|run [--file LIBRARY] [--show]' \
       '       scripts/native-macos.sh test [--filter TEST]' \
+      '       scripts/native-macos.sh test --skip-shell-replies|--replay-shell-replies' \
       '       scripts/native-macos.sh package TARGET NOTICES [SPARKLE_ARCHIVE]  build the app and disk image' \
       '       scripts/native-macos.sh package-app TARGET NOTICES SPARKLE_ARCHIVE VERSION  build only the Nightly app' \
       '       scripts/native-macos.sh install  rebuild, replace /Applications/Ibis.app and open it' \
@@ -20,6 +21,23 @@ case "$mode" in
     exit 2
     ;;
 esac
+
+skip_shell_replies=false
+replay_shell_replies=false
+if [[ "$mode" == test ]]; then
+  case "${1:-}" in
+    --skip-shell-replies)
+      skip_shell_replies=true
+      shift
+      set -- --skip ContractFixtureTests "$@"
+      ;;
+    --replay-shell-replies)
+      replay_shell_replies=true
+      shift
+      set -- --skip-build --filter ContractFixtureTests "$@"
+      ;;
+  esac
+fi
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
@@ -151,28 +169,35 @@ fi
 export IBIS_NATIVE_RUST_ARCHIVE="$rust_bin/libibis_native_ffi.a"
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-3}"
 
-# The optional arrays are empty for the repo build (including Bash 3.2).
-# The bundled licence inventory reads workspace metadata offline. A build
-# of just these two packages does not fetch all of that metadata on its own.
-cargo fetch --locked
-cargo build --locked -p ibis -p ibis-native-ffi ${rust_build[@]+"${rust_build[@]}"}
-# SwiftPM treats both files as linker flags, so it cannot see their contents
-# change. Remove only what links them, the app and the test bundle, so those
-# relink and the compiled Swift is kept.
-fingerprint=$(shasum -a 256 "$IBIS_NATIVE_RUST_ARCHIVE" ${build_mark:+"$build_mark"})
-link_stamp="$scratch/ibis-link-inputs.sha256"
-if [[ ! -f "$link_stamp" || "$(cat "$link_stamp")" != "$fingerprint" ]]; then
-  if [[ -d "$scratch" ]]; then
-    find "$scratch" \( -path '*/Products/*' -o -path '*-apple-macosx/*' \) \
-      \( \( -name IbisNative -type f \) -o \( -name '*.xctest' -type d \) \) -prune -exec rm -rf {} +
+if [[ "$replay_shell_replies" == false ]]; then
+  # The optional arrays are empty for the repo build (including Bash 3.2).
+  # The bundled licence inventory reads workspace metadata offline. A build
+  # of just these two packages does not fetch all of that metadata on its own.
+  cargo fetch --locked
+  cargo build --locked -p ibis -p ibis-native-ffi ${rust_build[@]+"${rust_build[@]}"}
+  # SwiftPM treats both files as linker flags, so it cannot see their contents
+  # change. Remove only what links them, the app and the test bundle, so those
+  # relink and the compiled Swift is kept.
+  fingerprint=$(shasum -a 256 "$IBIS_NATIVE_RUST_ARCHIVE" ${build_mark:+"$build_mark"})
+  link_stamp="$scratch/ibis-link-inputs.sha256"
+  if [[ ! -f "$link_stamp" || "$(cat "$link_stamp")" != "$fingerprint" ]]; then
+    if [[ -d "$scratch" ]]; then
+      find "$scratch" \( -path '*/Products/*' -o -path '*-apple-macosx/*' \) \
+        \( \( -name IbisNative -type f \) -o \( -name '*.xctest' -type d \) \) -prune -exec rm -rf {} +
+    fi
+    mkdir -p "$scratch"
+    printf '%s\n' "$fingerprint" > "$link_stamp"
   fi
-  mkdir -p "$scratch"
-  printf '%s\n' "$fingerprint" > "$link_stamp"
 fi
 if [[ "$mode" == test ]]; then
-  cargo test --locked -p ibis-native-ffi
-  # The contract tests decode the shell replies this captures into target/shell-replies.
-  cargo test --locked -p ibis --test daemon shell_replies
+  if [[ "$replay_shell_replies" == false ]]; then
+    unset IBIS_SHELL_REPLIES_DIR
+    cargo test --locked -p ibis-native-ffi
+  fi
+  if [[ "$skip_shell_replies" == false && -z "${IBIS_SHELL_REPLIES_DIR:-}" ]]; then
+    echo 'Capturing shell replies with the local engine.'
+    cargo test --locked -p ibis --test daemon shell_replies
+  fi
   hang_log="$CARGO_TARGET_DIR/native-macos/test-hang.txt"
   # The native CI evidence step uploads this directory even on failure.
   if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
