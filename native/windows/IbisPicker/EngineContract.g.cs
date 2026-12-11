@@ -99,9 +99,6 @@ internal static class EngineMethods
     /// <summary>Grant or revoke local system indexing of a saved library.</summary>
     internal static EngineMethod<SpotlightChangeRequest, SpotlightChangeResult> SystemSpotlightChange { get; } =
         new("system/spotlight-change", false, EngineContractJson.Default.SpotlightChangeRequest, EngineContractJson.Default.SpotlightChangeResult);
-    /// <summary>Uninstall or repair what Ibis added to other apps: the plan, then that plan carried out.</summary>
-    internal static EngineMethod<MaintenanceRequest, MaintenanceResult> SystemMaintenance { get; } =
-        new("system/maintenance", false, EngineContractJson.Default.MaintenanceRequest, EngineContractJson.Default.MaintenanceResult);
     /// <summary>Settings rows matching typed words, ranked the same on every system.</summary>
     internal static EngineMethod<SettingsSearchRequest, SettingsSearchResult> SettingsSearch { get; } =
         new("settings/search", true, EngineContractJson.Default.SettingsSearchRequest, EngineContractJson.Default.SettingsSearchResult);
@@ -111,6 +108,9 @@ internal static class EngineMethods
     /// <summary>The settings file, made if missing, and a note when Ibis cannot use it.</summary>
     internal static EngineMethod<SettingsFileRequest, SettingsFile> SettingsFile { get; } =
         new("settings/file", true, EngineContractJson.Default.SettingsFileRequest, EngineContractJson.Default.SettingsFile);
+    /// <summary>Windows and Linux updates: check, download and put a newer build in place.</summary>
+    internal static EngineMethod<UpdatesRequest, UpdatesResult> AppUpdates { get; } =
+        new("app/updates", false, EngineContractJson.Default.UpdatesRequest, EngineContractJson.Default.UpdatesResult);
     /// <summary>Format, locale and local Zotero profile choices for Settings.</summary>
     internal static EngineMethod<SettingsCatalogueRequest, SettingsCatalogueResult> SettingsCatalogue { get; } =
         new("settings/catalogue", true, EngineContractJson.Default.SettingsCatalogueRequest, EngineContractJson.Default.SettingsCatalogueResult);
@@ -142,7 +142,7 @@ internal static class EngineMethods
     internal static EngineMethod<HomeJobRequest, HomeJobState> HomeCancel { get; } =
         new("home/cancel", false, EngineContractJson.Default.HomeJobRequest, EngineContractJson.Default.HomeJobState);
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "picker/capture-policy", "picker/open", "picker/editor-wait", "picker/wait-library", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/pdf-place", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/maintenance", "settings/search", "settings/detail", "settings/file", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "home/model", "home/start", "home/poll", "home/cancel"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "picker/capture-policy", "picker/open", "picker/editor-wait", "picker/wait-library", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/pdf-place", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "home/model", "home/start", "home/poll", "home/cancel"];
 }
 
 // Computed members that shells add in partial records never reach the wire.
@@ -158,8 +158,6 @@ internal static class EngineMethods
 [JsonSerializable(typeof(HomeModel))]
 [JsonSerializable(typeof(HomeReadRequest))]
 [JsonSerializable(typeof(HomeStartRequest))]
-[JsonSerializable(typeof(MaintenanceRequest))]
-[JsonSerializable(typeof(MaintenanceResult))]
 [JsonSerializable(typeof(PasteChoice))]
 [JsonSerializable(typeof(PickerCapturePolicyRequest))]
 [JsonSerializable(typeof(PickerChangeFormatRequest))]
@@ -217,6 +215,8 @@ internal static class EngineMethods
 [JsonSerializable(typeof(SystemActionResult))]
 [JsonSerializable(typeof(SystemReferenceChange))]
 [JsonSerializable(typeof(SystemReferenceChanged))]
+[JsonSerializable(typeof(UpdatesRequest))]
+[JsonSerializable(typeof(UpdatesResult))]
 [JsonSerializable(typeof(WelcomeLookupRequest))]
 [JsonSerializable(typeof(WelcomeLookupResult))]
 internal sealed partial class EngineContractJson : JsonSerializerContext;
@@ -2121,112 +2121,6 @@ internal sealed class LocatorTermConverter : JsonConverter<LocatorTerm>
     public override void Write(Utf8JsonWriter writer, LocatorTerm value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
-
-[JsonConverter(typeof(MaintenanceActionConverter))]
-public enum MaintenanceAction { Uninstall, Repair }
-
-internal sealed class MaintenanceActionConverter : JsonConverter<MaintenanceAction>
-{
-    internal static MaintenanceAction? Parse(string? wire) => wire switch
-    {
-        "uninstall" => MaintenanceAction.Uninstall,
-        "repair" => MaintenanceAction.Repair,
-        _ => null,
-    };
-
-    internal static string Wire(MaintenanceAction value) => value switch
-    {
-        MaintenanceAction.Uninstall => "uninstall",
-        MaintenanceAction.Repair => "repair",
-        _ => throw new JsonException($"Unknown MaintenanceAction {value}"),
-    };
-
-    public override MaintenanceAction Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown MaintenanceAction");
-
-    public override void Write(Utf8JsonWriter writer, MaintenanceAction value, JsonSerializerOptions options) =>
-        writer.WriteStringValue(Wire(value));
-}
-
-[JsonConverter(typeof(MaintenanceKindConverter))]
-public enum MaintenanceKind { Word, Obsidian, AiApp, Cache }
-
-internal sealed class MaintenanceKindConverter : JsonConverter<MaintenanceKind>
-{
-    internal static MaintenanceKind? Parse(string? wire) => wire switch
-    {
-        "word" => MaintenanceKind.Word,
-        "obsidian" => MaintenanceKind.Obsidian,
-        "ai-app" => MaintenanceKind.AiApp,
-        "cache" => MaintenanceKind.Cache,
-        _ => null,
-    };
-
-    internal static string Wire(MaintenanceKind value) => value switch
-    {
-        MaintenanceKind.Word => "word",
-        MaintenanceKind.Obsidian => "obsidian",
-        MaintenanceKind.AiApp => "ai-app",
-        MaintenanceKind.Cache => "cache",
-        _ => throw new JsonException($"Unknown MaintenanceKind {value}"),
-    };
-
-    public override MaintenanceKind Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown MaintenanceKind");
-
-    public override void Write(Utf8JsonWriter writer, MaintenanceKind value, JsonSerializerOptions options) =>
-        writer.WriteStringValue(Wire(value));
-}
-
-[JsonConverter(typeof(MaintenanceOutcomeConverter))]
-public enum MaintenanceOutcome { Planned, Done, Failed }
-
-internal sealed class MaintenanceOutcomeConverter : JsonConverter<MaintenanceOutcome>
-{
-    internal static MaintenanceOutcome? Parse(string? wire) => wire switch
-    {
-        "planned" => MaintenanceOutcome.Planned,
-        "done" => MaintenanceOutcome.Done,
-        "failed" => MaintenanceOutcome.Failed,
-        _ => null,
-    };
-
-    internal static string Wire(MaintenanceOutcome value) => value switch
-    {
-        MaintenanceOutcome.Planned => "planned",
-        MaintenanceOutcome.Done => "done",
-        MaintenanceOutcome.Failed => "failed",
-        _ => throw new JsonException($"Unknown MaintenanceOutcome {value}"),
-    };
-
-    public override MaintenanceOutcome Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown MaintenanceOutcome");
-
-    public override void Write(Utf8JsonWriter writer, MaintenanceOutcome value, JsonSerializerOptions options) =>
-        writer.WriteStringValue(Wire(value));
-}
-
-public sealed partial record MaintenanceRequest(
-    [property: JsonPropertyName("action"), JsonRequired] MaintenanceAction Action,
-    [property: JsonPropertyName("apply")] string? Apply = null);
-
-public sealed partial record MaintenanceResult(
-    [property: JsonPropertyName("action"), JsonRequired] MaintenanceAction Action,
-    [property: JsonPropertyName("applied"), JsonRequired] bool Applied,
-    [property: JsonPropertyName("dismiss"), JsonRequired] string Dismiss,
-    [property: JsonPropertyName("message"), JsonRequired] string Message,
-    [property: JsonPropertyName("plan"), JsonRequired] string Plan,
-    [property: JsonPropertyName("steps"), JsonRequired] MaintenanceStep[] Steps,
-    [property: JsonPropertyName("title"), JsonRequired] string Title,
-    [property: JsonPropertyName("confirm")] string? Confirm = null);
-
-public sealed partial record MaintenanceStep(
-    [property: JsonPropertyName("action"), JsonRequired] string Action,
-    [property: JsonPropertyName("kind"), JsonRequired] MaintenanceKind Kind,
-    [property: JsonPropertyName("outcome"), JsonRequired] MaintenanceOutcome Outcome,
-    [property: JsonPropertyName("target"), JsonRequired] string Target,
-    [property: JsonPropertyName("detail")] string? Detail = null,
-    [property: JsonPropertyName("line")] string? Line = null);
 
 [JsonConverter(typeof(NoticeFeedbackConverter))]
 public enum NoticeFeedback { Shown, Answered, Dismissed }
@@ -4193,6 +4087,7 @@ public sealed partial record SettingsCatalogueResult(
 [JsonDerivedType(typeof(SettingsChangeRequestSetAppDelivery), "set-app-delivery")]
 [JsonDerivedType(typeof(SettingsChangeRequestChooseFile), "choose-file")]
 [JsonDerivedType(typeof(SettingsChangeRequestChooseZotero), "choose-zotero")]
+[JsonDerivedType(typeof(SettingsChangeRequestKeepBib), "keep-bib")]
 [JsonDerivedType(typeof(SettingsChangeRequestCreateFile), "create-file")]
 [JsonDerivedType(typeof(SettingsChangeRequestRestoreNightly), "restore-nightly")]
 [JsonDerivedType(typeof(SettingsChangeRequestResetAll), "reset-all")]
@@ -4254,6 +4149,8 @@ public sealed partial record SettingsChangeRequestSetAppDelivery(
 public sealed partial record SettingsChangeRequestChooseFile(
     [property: JsonPropertyName("file"), JsonRequired] string File) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestChooseZotero : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestKeepBib(
+    [property: JsonPropertyName("file")] string? File = null) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestCreateFile(
     [property: JsonPropertyName("file"), JsonRequired] string File) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestRestoreNightly : SettingsChangeRequest;
@@ -4428,6 +4325,7 @@ public sealed partial record SettingsDetailRow(
 [JsonDerivedType(typeof(SettingsDetailTargetAssistant), "assistant")]
 [JsonDerivedType(typeof(SettingsDetailTargetImport), "import")]
 [JsonDerivedType(typeof(SettingsDetailTargetImportPreflight), "import-preflight")]
+[JsonDerivedType(typeof(SettingsDetailTargetKeptBib), "kept-bib")]
 [JsonDerivedType(typeof(SettingsDetailTargetExport), "export")]
 [JsonDerivedType(typeof(SettingsDetailTargetBackupFolder), "backup-folder")]
 [JsonDerivedType(typeof(SettingsDetailTargetInstallCli), "install-cli")]
@@ -4466,6 +4364,7 @@ public sealed partial record SettingsDetailTargetAssistant(
 public sealed partial record SettingsDetailTargetImport : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetImportPreflight(
     [property: JsonPropertyName("file")] string? File = null) : SettingsDetailTarget;
+public sealed partial record SettingsDetailTargetKeptBib : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetExport : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetBackupFolder : SettingsDetailTarget;
 public sealed partial record SettingsDetailTargetInstallCli : SettingsDetailTarget;
@@ -4494,7 +4393,7 @@ public sealed partial record SettingsFile(
     [property: JsonPropertyName("note")] string? Note = null);
 
 [JsonConverter(typeof(SettingsFilePurposeConverter))]
-public enum SettingsFilePurpose { ImportSettings, ExportSettings, ImportStyle, ImportPreflight, InstallDirectory, BackupFolder }
+public enum SettingsFilePurpose { ImportSettings, ExportSettings, ImportStyle, ImportPreflight, InstallDirectory, KeptBib, BackupFolder }
 
 internal sealed class SettingsFilePurposeConverter : JsonConverter<SettingsFilePurpose>
 {
@@ -4505,6 +4404,7 @@ internal sealed class SettingsFilePurposeConverter : JsonConverter<SettingsFileP
         "import-style" => SettingsFilePurpose.ImportStyle,
         "import-preflight" => SettingsFilePurpose.ImportPreflight,
         "install-directory" => SettingsFilePurpose.InstallDirectory,
+        "kept-bib" => SettingsFilePurpose.KeptBib,
         "backup-folder" => SettingsFilePurpose.BackupFolder,
         _ => null,
     };
@@ -4516,6 +4416,7 @@ internal sealed class SettingsFilePurposeConverter : JsonConverter<SettingsFileP
         SettingsFilePurpose.ImportStyle => "import-style",
         SettingsFilePurpose.ImportPreflight => "import-preflight",
         SettingsFilePurpose.InstallDirectory => "install-directory",
+        SettingsFilePurpose.KeptBib => "kept-bib",
         SettingsFilePurpose.BackupFolder => "backup-folder",
         _ => throw new JsonException($"Unknown SettingsFilePurpose {value}"),
     };
@@ -4826,6 +4727,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("default_format")] string? DefaultFormat = null,
     [property: JsonPropertyName("default_key_format")] string? DefaultKeyFormat = null,
     [property: JsonPropertyName("found_libraries")] FoundLibrary[]? FoundLibraries = null,
+    [property: JsonPropertyName("kept_bib")] string? KeptBib = null,
     [property: JsonPropertyName("key_refusal")] string? KeyRefusal = null,
     [property: JsonPropertyName("notice")] string? Notice = null,
     [property: JsonPropertyName("previous_nightly_zotero")] PreviousNightlyZotero? PreviousNightlyZotero = null,
@@ -4839,7 +4741,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("zotero_selection")] SettingsZoteroSelection? ZoteroSelection = null);
 
 [JsonConverter(typeof(SettingsRowIdConverter))]
-public enum SettingsRowId { Shortcut, GeneralShortcut, ShortcutSettings, AboutUpdates, AboutDiagnostics, ReloadLibrary, LibraryDetails, ImportPreflight, ZoteroProfile, DefaultFormat, DefaultKeyFormat, AppFormats, CitationLocale, DoubleClickSends, CommandsInSearch, ShowItemType, PickerSize, RememberSearch, SearchIcon, PickerPlacement, ShortcutPortal, AiPermission, OnlinePermission, EditorPermission, ResetPickerKeys, ImportSettings, ExportSettings, BackupFolder, CopyDiagnostics, AboutVersion, AboutLicence, OpenSourceLicences, AboutLinks, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, UpdateChannel, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, SearchLibrary, Accent, InterfaceLanguage, BibliographyFormat, PinnedStyles, CustomStyles, Projects, RecentCitations, LearnSearch, ClearHistory, ClearSearchHistory, ScreenAccess, PauseAi, InstallCli, ConnectionWord, ConnectionLibreOffice, ConnectionEditors, ConnectionAi, ConnectionOnline, ConnectionDoi, ConnectionRetractions, ConnectionLinks, OnlineServices, UnpaywallEmail, PreviewPanel, SmallSurprises, MonochromeMenuBar, ShowTips, ShowCopyReceipt, ShowCopiedText, SettingsFile, ResetSettings, RepairIbis, RemoveIbis, OpenPicker, WordPane, TryPractice, EditorEndpoint, ShowShortcutCard, KeyPage, KeyPeek, KeyFormat, KeyWhyFormat, KeyKeepOrder, KeyUndo, KeyRedo, KeyStartOver, KeyReopenLast, KeyDeliverBibliography, KeyReferenceList, KeyCitationDetails, KeyClearSearch, KeySearchFromScreen, KeyRespondToNotice, KeyDismissNotice, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyAddReference, KeyQuickLookPdf, KeySortRelevance, KeySortYear, KeySortDateAdded, KeyCitedSinceOpening, KeyLargerText, KeySmallerText, KeyResetTextSize, KeyLargerPicker, KeyKeepOpen, KeyResetPosition, KeySettings, KeyActions, KeyKeyboardHelp, KeyCopy, KeyPractice, KeyOpenIbisWindow, KeyShareReferences, KeyVerifyCitations, KeyLookupOnline, KeyRetractionCheck, KeyFindFreeCopy, KeyDeadLinkCheck, KeyArchiveLink, KeySaveArchiveLink, KeyCopyOnlineResult, KeyWordBibliography, KeyWordRefresh, KeyWordRestyle }
+public enum SettingsRowId { Shortcut, GeneralShortcut, ShortcutSettings, AboutUpdates, AboutDiagnostics, ReloadLibrary, LibraryDetails, ImportPreflight, KeptBib, ZoteroProfile, DefaultFormat, DefaultKeyFormat, AppFormats, CitationLocale, DoubleClickSends, CommandsInSearch, ShowItemType, PickerSize, RememberSearch, SearchIcon, PickerPlacement, ShortcutPortal, AiPermission, OnlinePermission, EditorPermission, ResetPickerKeys, ImportSettings, ExportSettings, BackupFolder, CopyDiagnostics, AboutVersion, AboutLicence, OpenSourceLicences, AboutLinks, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, UpdateChannel, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, SearchLibrary, Accent, InterfaceLanguage, BibliographyFormat, PinnedStyles, CustomStyles, Projects, RecentCitations, LearnSearch, ClearHistory, ClearSearchHistory, ScreenAccess, PauseAi, InstallCli, ConnectionWord, ConnectionLibreOffice, ConnectionEditors, ConnectionAi, ConnectionOnline, ConnectionDoi, ConnectionRetractions, ConnectionLinks, OnlineServices, UnpaywallEmail, PreviewPanel, SmallSurprises, MonochromeMenuBar, ShowTips, ShowCopyReceipt, ShowCopiedText, SettingsFile, ResetSettings, OpenPicker, WordPane, TryPractice, EditorEndpoint, ShowShortcutCard, KeyPage, KeyPeek, KeyFormat, KeyWhyFormat, KeyKeepOrder, KeyUndo, KeyRedo, KeyStartOver, KeyReopenLast, KeyDeliverBibliography, KeyReferenceList, KeyCitationDetails, KeyClearSearch, KeySearchFromScreen, KeyRespondToNotice, KeyDismissNotice, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyAddReference, KeyQuickLookPdf, KeySortRelevance, KeySortYear, KeySortDateAdded, KeyCitedSinceOpening, KeyLargerText, KeySmallerText, KeyResetTextSize, KeyLargerPicker, KeyKeepOpen, KeyResetPosition, KeySettings, KeyActions, KeyKeyboardHelp, KeyCopy, KeyPractice, KeyOpenIbisWindow, KeyShareReferences, KeyVerifyCitations, KeyLookupOnline, KeyRetractionCheck, KeyFindFreeCopy, KeyDeadLinkCheck, KeyArchiveLink, KeySaveArchiveLink, KeyCopyOnlineResult, KeyWordBibliography, KeyWordRefresh, KeyWordRestyle }
 
 internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
 {
@@ -4853,6 +4755,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         "reload-library" => SettingsRowId.ReloadLibrary,
         "library-details" => SettingsRowId.LibraryDetails,
         "import-preflight" => SettingsRowId.ImportPreflight,
+        "kept-bib" => SettingsRowId.KeptBib,
         "zotero-profile" => SettingsRowId.ZoteroProfile,
         "default-format" => SettingsRowId.DefaultFormat,
         "default-key-format" => SettingsRowId.DefaultKeyFormat,
@@ -4930,8 +4833,6 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         "show-copied-text" => SettingsRowId.ShowCopiedText,
         "settings-file" => SettingsRowId.SettingsFile,
         "reset-settings" => SettingsRowId.ResetSettings,
-        "repair-ibis" => SettingsRowId.RepairIbis,
-        "remove-ibis" => SettingsRowId.RemoveIbis,
         "open-picker" => SettingsRowId.OpenPicker,
         "word-pane" => SettingsRowId.WordPane,
         "try-practice" => SettingsRowId.TryPractice,
@@ -5000,6 +4901,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         SettingsRowId.ReloadLibrary => "reload-library",
         SettingsRowId.LibraryDetails => "library-details",
         SettingsRowId.ImportPreflight => "import-preflight",
+        SettingsRowId.KeptBib => "kept-bib",
         SettingsRowId.ZoteroProfile => "zotero-profile",
         SettingsRowId.DefaultFormat => "default-format",
         SettingsRowId.DefaultKeyFormat => "default-key-format",
@@ -5077,8 +4979,6 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         SettingsRowId.ShowCopiedText => "show-copied-text",
         SettingsRowId.SettingsFile => "settings-file",
         SettingsRowId.ResetSettings => "reset-settings",
-        SettingsRowId.RepairIbis => "repair-ibis",
-        SettingsRowId.RemoveIbis => "remove-ibis",
         SettingsRowId.OpenPicker => "open-picker",
         SettingsRowId.WordPane => "word-pane",
         SettingsRowId.TryPractice => "try-practice",
@@ -5384,6 +5284,32 @@ internal sealed class TextSizeConverter : JsonConverter<TextSize>
         writer.WriteStringValue(Wire(value));
 }
 
+[JsonConverter(typeof(UpdateChannelConverter))]
+public enum UpdateChannel { Stable, Nightly }
+
+internal sealed class UpdateChannelConverter : JsonConverter<UpdateChannel>
+{
+    internal static UpdateChannel? Parse(string? wire) => wire switch
+    {
+        "stable" => UpdateChannel.Stable,
+        "nightly" => UpdateChannel.Nightly,
+        _ => null,
+    };
+
+    internal static string Wire(UpdateChannel value) => value switch
+    {
+        UpdateChannel.Stable => "stable",
+        UpdateChannel.Nightly => "nightly",
+        _ => throw new JsonException($"Unknown UpdateChannel {value}"),
+    };
+
+    public override UpdateChannel Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown UpdateChannel");
+
+    public override void Write(Utf8JsonWriter writer, UpdateChannel value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
 public sealed partial record UpdateFacts(
     [property: JsonPropertyName("staged"), JsonRequired] bool Staged,
     [property: JsonPropertyName("last_failure")] UpdateFailure? LastFailure = null,
@@ -5400,6 +5326,66 @@ public sealed partial record UpdateGrantCheck(
     [property: JsonPropertyName("from_build"), JsonRequired] string FromBuild,
     [property: JsonPropertyName("to_build"), JsonRequired] string ToBuild,
     [property: JsonPropertyName("before")] bool? Before = null);
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(UpdatesRequestRead), "read")]
+[JsonDerivedType(typeof(UpdatesRequestCheck), "check")]
+[JsonDerivedType(typeof(UpdatesRequestInstall), "install")]
+[JsonDerivedType(typeof(UpdatesRequestSetChecks), "set-checks")]
+[JsonDerivedType(typeof(UpdatesRequestSetChannel), "set-channel")]
+public abstract partial record UpdatesRequest;
+public sealed partial record UpdatesRequestRead : UpdatesRequest;
+public sealed partial record UpdatesRequestCheck(
+    [property: JsonPropertyName("now"), JsonRequired] bool Now) : UpdatesRequest;
+public sealed partial record UpdatesRequestInstall : UpdatesRequest;
+public sealed partial record UpdatesRequestSetChecks(
+    [property: JsonPropertyName("on"), JsonRequired] bool On) : UpdatesRequest;
+public sealed partial record UpdatesRequestSetChannel(
+    [property: JsonPropertyName("channel"), JsonRequired] UpdateChannel Channel) : UpdatesRequest;
+
+public sealed partial record UpdatesResult(
+    [property: JsonPropertyName("available"), JsonRequired] bool Available,
+    [property: JsonPropertyName("channel"), JsonRequired] UpdateChannel Channel,
+    [property: JsonPropertyName("checks"), JsonRequired] bool Checks,
+    [property: JsonPropertyName("restart"), JsonRequired] bool Restart,
+    [property: JsonPropertyName("state"), JsonRequired] UpdatesState State,
+    [property: JsonPropertyName("text"), JsonRequired] string Text,
+    [property: JsonPropertyName("checked_at")] ulong? CheckedAt = null,
+    [property: JsonPropertyName("file")] string? File = null,
+    [property: JsonPropertyName("notes")] string? Notes = null,
+    [property: JsonPropertyName("version")] string? Version = null);
+
+[JsonConverter(typeof(UpdatesStateConverter))]
+public enum UpdatesState { Never, Checked, Available, Failed, Ready }
+
+internal sealed class UpdatesStateConverter : JsonConverter<UpdatesState>
+{
+    internal static UpdatesState? Parse(string? wire) => wire switch
+    {
+        "never" => UpdatesState.Never,
+        "checked" => UpdatesState.Checked,
+        "available" => UpdatesState.Available,
+        "failed" => UpdatesState.Failed,
+        "ready" => UpdatesState.Ready,
+        _ => null,
+    };
+
+    internal static string Wire(UpdatesState value) => value switch
+    {
+        UpdatesState.Never => "never",
+        UpdatesState.Checked => "checked",
+        UpdatesState.Available => "available",
+        UpdatesState.Failed => "failed",
+        UpdatesState.Ready => "ready",
+        _ => throw new JsonException($"Unknown UpdatesState {value}"),
+    };
+
+    public override UpdatesState Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown UpdatesState");
+
+    public override void Write(Utf8JsonWriter writer, UpdatesState value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
 
 public sealed partial record WarningCount(
     [property: JsonPropertyName("code"), JsonRequired] string Code,

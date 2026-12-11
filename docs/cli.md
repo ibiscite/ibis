@@ -422,6 +422,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | --- | --- |
 | `KEY…` | Citation keys of the references |
 | `--keys-from FILE` | Read one citation key per line from FILE, or - for stdin; ignore blanks and # comments |
+| `--all` | Every reference in the open libraries, as Settings › Libraries › Keep a .bib does |
 | `--document MANUSCRIPT` | Use the references this manuscript cites |
 | `--from BIB_FILE` | Take the references from this .bib file instead of the open libraries |
 | `--to PATH` | Keep this .bib file, such as one in an Overleaf Git or Dropbox folder |

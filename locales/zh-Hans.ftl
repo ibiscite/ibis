@@ -1114,13 +1114,31 @@ settings-updates-checking = 正在检查…
 settings-updates-available = Ibis { $value } 现已推出
 settings-updates-downloading = 正在下载 Ibis { $value }…
 settings-updates-failed = 无法检查。Ibis 稍后会重试。
-settings-updates-ready = Ibis { $value } 已准备就绪
+settings-updates-ready =
+    { $platform ->
+       *[other] Ibis { $value } 已准备就绪
+    }
 settings-updates-check-now = 立即检查
-settings-updates-restart = 重新启动以更新
-settings-updates-install = 安装并重新启动
-settings-updates-automatic = 让 Ibis 保持最新
-settings-updates-automatic-line = 在你不使用 Ibis 时安装新版本。
-settings-updates-automatic-description = 在你不使用 Ibis 时安装新版本。关闭此选项后，新版本会等到你选择“重新启动以更新”时再安装。
+settings-updates-restart =
+    { $platform ->
+       *[other] 重新启动以更新
+    }
+settings-updates-install =
+    { $platform ->
+       *[other] 安装并重新启动
+    }
+settings-updates-automatic =
+    { $platform ->
+       *[other] 让 Ibis 保持最新
+    }
+settings-updates-automatic-line =
+    { $platform ->
+       *[other] 在你不使用 Ibis 时安装新版本。
+    }
+settings-updates-automatic-description =
+    { $platform ->
+       *[other] 在你不使用 Ibis 时安装新版本。关闭此选项后，新版本会等到你选择“重新启动以更新”时再安装。
+    }
 settings-paste-access-line =
     { $platform ->
         [macos] 允许 Ibis 在你来自的应用中按 ⌘V。
@@ -2202,6 +2220,7 @@ library-window-pdf-missing = PDF 文件缺失
 library-window-pdf-not-local = 无法将 PDF 作为本地文件读取
 library-window-file-not-pdf = 文件不是 PDF
 library-window-pdf-damaged = PDF 已损坏
+library-window-pdf-locked = PDF 需要密码
 library-window-pdf-no-text = 此 PDF 没有可搜索的文本；它可能是需要 OCR 的扫描件。
 library-window-pdf-timed-out = 读取 PDF 文本超时
 library-window-pdf-outside-library = PDF 位于文库文件夹之外

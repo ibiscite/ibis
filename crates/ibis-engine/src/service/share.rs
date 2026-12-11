@@ -80,6 +80,11 @@ pub struct ShareResult {
     /// not on this computer or over 256 MiB.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub without_pdf: Vec<usize>,
+    /// Places of references with some of their attached files packed, and
+    /// others left out: missing, outside the library's folders, or not
+    /// plain local files.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files_left_out: Vec<usize>,
 }
 impl ShareResult {
     /// Every reference is in every file it was asked for.
@@ -90,6 +95,7 @@ impl ShareResult {
             && self.not_in_set.is_empty()
             && self.not_in_csv.is_empty()
             && self.without_pdf.is_empty()
+            && self.files_left_out.is_empty()
     }
 }
 
@@ -156,7 +162,7 @@ impl Engine {
                 for (_, path, pdf) in self
                     .attachment_paths(&state, &[(0, pick.clone())], false, true, cancel)?
                     .into_iter()
-                    .flatten()
+                    .flat_map(|(_, found)| found)
                 {
                     cancel.check()?;
                     if let Some(path) = pdf.then(|| ibis_sources::openable_file(&path)).flatten()
@@ -188,7 +194,7 @@ impl Engine {
         Ok(self
             .pdfs(&state, &[(0, pick.clone())], false, cancel)?
             .into_iter()
-            .flatten()
+            .flat_map(|(_, pdfs)| pdfs)
             .collect())
     }
 
@@ -370,9 +376,16 @@ impl Engine {
         let without_pdf: Vec<usize> = found
             .iter()
             .zip(&picks)
-            .filter(|(files, _)| files.is_empty())
+            .filter(|((_, files), _)| files.is_empty())
             .map(|(_, (index, _))| *index)
             .collect();
+        let files_left_out: Vec<usize> = found
+            .iter()
+            .zip(&picks)
+            .filter(|((expected, files), _)| !files.is_empty() && files.len() < *expected)
+            .map(|(_, (index, _))| *index)
+            .collect();
+        let found: Vec<Vec<PackPdf>> = found.into_iter().map(|(_, files)| files).collect();
         let data = request.reference_files;
         let (bibtex, not_in_ris, not_in_csv) = if data {
             (bibtex, not_in_ris, not_in_csv)
@@ -440,6 +453,7 @@ impl Engine {
             not_in_set: if data { place(&in_set) } else { Vec::new() },
             not_in_csv,
             without_pdf,
+            files_left_out,
         };
         ensure_budget(&result)?;
         if let Some(destination) = &destination {
@@ -467,18 +481,20 @@ impl Engine {
         picks: &[(usize, SnapshotObject)],
         any: bool,
         cancel: &Cancellation,
-    ) -> Result<Vec<Vec<PackPdf>>, EngineError> {
+    ) -> Result<Vec<(usize, Vec<PackPdf>)>, EngineError> {
         let cancelled: Arc<dyn Fn() -> bool + Send + Sync> = {
             let cancel = cancel.clone();
             Arc::new(move || cancel.is_cancelled())
         };
         let found = self.attachment_paths(state, picks, any, self.outside_library(), cancel)?;
         let mut sized = Vec::with_capacity(found.len());
-        for paths in found {
+        for (mut expected, paths) in found {
             let mut pdfs: Vec<PackPdf> = Vec::new();
             for (key, path, pdf) in paths {
                 cancel.check()?;
+                // Two attachments naming one file pack it once.
                 if pdfs.iter().any(|pdf| pdf.path == path) {
+                    expected = expected.saturating_sub(1);
                     continue;
                 }
                 let opened = if pdf {
@@ -497,15 +513,15 @@ impl Engine {
                     });
                 }
             }
-            sized.push(pdfs);
+            sized.push((expected, pdfs));
         }
         cancel.check()?;
         Ok(sized)
     }
 
     /// Where each pick's attachments are, as its library names them: the
-    /// key, the path, and whether the library calls it a PDF. `outside`
-    /// allows paths beyond the library's folders.
+    /// key, the path, and whether the library calls it a PDF; and how many
+    /// files it names. `outside` allows paths beyond the library's folders.
     #[allow(clippy::type_complexity, reason = "One list of attachments per pick.")]
     fn attachment_paths(
         &self,
@@ -514,8 +530,8 @@ impl Engine {
         any: bool,
         outside: bool,
         cancel: &Cancellation,
-    ) -> Result<Vec<Vec<(String, PathBuf, bool)>>, EngineError> {
-        let mut found: Vec<Vec<(String, PathBuf, bool)>> = vec![Vec::new(); picks.len()];
+    ) -> Result<Vec<(usize, Vec<(String, PathBuf, bool)>)>, EngineError> {
+        let mut found: Vec<(usize, Vec<(String, PathBuf, bool)>)> = vec![(0, Vec::new()); picks.len()];
         let mut by_file: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
         for (at, (_, pick)) in picks.iter().enumerate() {
             cancel.check()?;
@@ -527,12 +543,13 @@ impl Engine {
                     let mut zotero = ibis_sources::zotero_source::LocalZotero::on_port(*port);
                     for attachment in self.listed(state, &owner, pick).unwrap_or_default() {
                         cancel.check()?;
-                        if (any || attachment.is_pdf())
-                            && !attachment.link_only
-                            && let Ok(Some(path)) = reading.file(&mut zotero, pick.object.id(), &attachment, outside)
-                        {
+                        if !(any || attachment.is_pdf()) || attachment.link_only {
+                            continue;
+                        }
+                        found[at].0 += 1;
+                        if let Ok(Some(path)) = reading.file(&mut zotero, pick.object.id(), &attachment, outside) {
                             let pdf = attachment.is_pdf();
-                            found[at].push((attachment.key, path, pdf));
+                            found[at].1.push((attachment.key, path, pdf));
                         }
                     }
                 }
@@ -561,11 +578,12 @@ impl Engine {
                         (attachment.key, pdf)
                     })
                     .collect();
+                found[at].0 = kept.len();
                 for (key, file) in attachments {
                     if let Some(&(_, pdf)) = kept.iter().find(|(kept, _)| *kept == key)
                         && let Ok(Some(path)) = file
                     {
-                        found[at].push((key, path, pdf));
+                        found[at].1.push((key, path, pdf));
                     }
                 }
             }

@@ -155,6 +155,8 @@ pub enum TextAvailability {
     NotPdf,
     /// The PDF is damaged or could not be parsed.
     Damaged,
+    /// The PDF needs a password to open.
+    Locked,
     /// The PDF has no searchable text.
     NoText,
     Indexing,
@@ -173,6 +175,7 @@ impl From<Refusal> for TextAvailability {
             Refusal::NotPdf => Self::NotPdf,
             Refusal::TooLarge => Self::TooLarge,
             Refusal::Damaged => Self::Damaged,
+            Refusal::Locked => Self::Locked,
             Refusal::NoText => Self::NoText,
             Refusal::Indexing => Self::Indexing,
             Refusal::TimedOut => Self::TimedOut,

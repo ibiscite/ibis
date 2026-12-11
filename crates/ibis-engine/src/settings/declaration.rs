@@ -1071,6 +1071,13 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
             ),
             more(vec![
                 action(
+                    R::KeptBib,
+                    "settings-kept-bib",
+                    "settings-kept-bib-line",
+                    "settings-connection-open",
+                    A::OpenPage,
+                ),
+                action(
                     R::ImportPreflight,
                     "import-preflight-title",
                     "import-preflight-help",
@@ -2332,7 +2339,9 @@ impl Platform {
             Capability::PastePermission => matches!(self, Self::MacOS | Self::Linux),
             Capability::PickerAppearance => matches!(self, Self::MacOS | Self::Windows | Self::Linux),
             // GNOME lets only the focused app set the clipboard, so a hidden picker cannot put it back.
-            Capability::ClipboardRestore | Capability::Updates => matches!(self, Self::MacOS),
+            Capability::ClipboardRestore => matches!(self, Self::MacOS),
+            // Sparkle on the Mac; the engine's updater and the system installer on GNOME.
+            Capability::Updates => matches!(self, Self::MacOS | Self::Linux),
             Capability::SettingsFile => true,
             Capability::ScreenReading => matches!(self, Self::MacOS),
             Capability::WordPane => matches!(self, Self::MacOS | Self::Windows),
@@ -2630,6 +2639,7 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                     let target = match row.id {
                         RowId::LibraryDetails => Detail::Library {},
                         RowId::ImportPreflight => Detail::ImportPreflight { file: None },
+                        RowId::KeptBib => Detail::KeptBib {},
                         RowId::ZoteroProfile => Detail::ZoteroProfile {},
                         RowId::DefaultFormat => Detail::DefaultFormat {},
                         RowId::DefaultKeyFormat => Detail::DefaultKeyFormat {},

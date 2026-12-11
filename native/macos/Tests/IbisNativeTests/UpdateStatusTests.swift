@@ -185,13 +185,13 @@ final class UpdateStatusTests: XCTestCase {
     func testEachBuildFollowsItsOwnChannelUntilThePersonPicksTheOther() {
         let nightly = "https://ibiscite.org/updates/nightly/appcast-arm64.xml"
         let stable = "https://ibiscite.org/updates/stable/appcast-arm64.xml"
-        XCTAssertEqual(UpdateChannel.chosen(stored: nil, feed: nightly), "nightly")
-        XCTAssertEqual(UpdateChannel.chosen(stored: nil, feed: stable), "stable")
-        XCTAssertEqual(UpdateChannel.chosen(stored: "beta", feed: stable), "stable")
-        XCTAssertEqual(UpdateChannel.chosen(stored: "nightly", feed: stable), "nightly")
-        XCTAssertEqual(UpdateChannel.feed(nightly, for: "stable"), stable)
-        XCTAssertEqual(UpdateChannel.feed(stable, for: "nightly"), nightly)
-        XCTAssertEqual(UpdateChannel.feed(stable, for: "stable"), stable)
+        XCTAssertEqual(FeedChannel.chosen(stored: nil, feed: nightly), "nightly")
+        XCTAssertEqual(FeedChannel.chosen(stored: nil, feed: stable), "stable")
+        XCTAssertEqual(FeedChannel.chosen(stored: "beta", feed: stable), "stable")
+        XCTAssertEqual(FeedChannel.chosen(stored: "nightly", feed: stable), "nightly")
+        XCTAssertEqual(FeedChannel.feed(nightly, for: "stable"), stable)
+        XCTAssertEqual(FeedChannel.feed(stable, for: "nightly"), nightly)
+        XCTAssertEqual(FeedChannel.feed(stable, for: "stable"), stable)
     }
 
     @MainActor

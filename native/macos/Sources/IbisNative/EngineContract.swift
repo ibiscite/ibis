@@ -226,6 +226,13 @@ enum SettingsFileMethod: ReconnectableRPC {
     typealias Reply = SettingsFile
 }
 
+/// Windows and Linux updates: check, download and put a newer build in place.
+enum AppUpdatesMethod: PickerRPC {
+    static let name = "app/updates"
+    typealias Parameters = UpdatesRequest
+    typealias Reply = UpdatesResult
+}
+
 /// Format, locale and local Zotero profile choices for Settings.
 enum SettingsCatalogueMethod: ReconnectableRPC {
     static let name = "settings/catalogue"
@@ -3750,6 +3757,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     case setAppDelivery(app: String, choice: AppPaste?)
     case chooseFile(file: String)
     case chooseZotero
+    case keepBib(file: String?)
     case createFile(file: String)
     case restoreNightly
     case resetAll
@@ -3834,6 +3842,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case "set-app-delivery": self = .setAppDelivery(app: try container.decode(String.self, forKey: .app), choice: try container.decodeIfPresent(AppPaste.self, forKey: .choice))
         case "choose-file": self = .chooseFile(file: try container.decode(String.self, forKey: .file))
         case "choose-zotero": self = .chooseZotero
+        case "keep-bib": self = .keepBib(file: try container.decodeIfPresent(String.self, forKey: .file))
         case "create-file": self = .createFile(file: try container.decode(String.self, forKey: .file))
         case "restore-nightly": self = .restoreNightly
         case "reset-all": self = .resetAll
@@ -3910,6 +3919,9 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
             try container.encode(file, forKey: .file)
         case .chooseZotero:
             try container.encode("choose-zotero", forKey: .operation)
+        case let .keepBib(file):
+            try container.encode("keep-bib", forKey: .operation)
+            try container.encodeIfPresent(file, forKey: .file)
         case let .createFile(file):
             try container.encode("create-file", forKey: .operation)
             try container.encode(file, forKey: .file)
@@ -4224,6 +4236,7 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
     case assistant(id: String)
     case `import`
     case importPreflight(file: String?)
+    case keptBib
     case export
     case backupFolder
     case installCli
@@ -4268,6 +4281,7 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
         case "assistant": self = .assistant(id: try container.decode(String.self, forKey: .id))
         case "import": self = .`import`
         case "import-preflight": self = .importPreflight(file: try container.decodeIfPresent(String.self, forKey: .file))
+        case "kept-bib": self = .keptBib
         case "export": self = .export
         case "backup-folder": self = .backupFolder
         case "install-cli": self = .installCli
@@ -4329,6 +4343,8 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
         case let .importPreflight(file):
             try container.encode("import-preflight", forKey: .kind)
             try container.encodeIfPresent(file, forKey: .file)
+        case .keptBib:
+            try container.encode("kept-bib", forKey: .kind)
         case .export:
             try container.encode("export", forKey: .kind)
         case .backupFolder:
@@ -4383,6 +4399,7 @@ enum SettingsFilePurpose: String, Codable, Hashable, Sendable {
     case importStyle = "import-style"
     case importPreflight = "import-preflight"
     case installDirectory = "install-directory"
+    case keptBib = "kept-bib"
     case backupFolder = "backup-folder"
 }
 
@@ -4652,6 +4669,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let editorEndpoint: SettingsEditorEndpoint
     let file: SettingsFile
     let foundLibraries: [FoundLibrary]?
+    let keptBib: String?
     let keyRefusal: String?
     let keys: [SettingsKey]
     let libraries: [SettingsLibrary]
@@ -4691,6 +4709,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case editorEndpoint = "editor_endpoint"
         case file = "file"
         case foundLibraries = "found_libraries"
+        case keptBib = "kept_bib"
         case keyRefusal = "key_refusal"
         case keys = "keys"
         case libraries = "libraries"
@@ -4726,6 +4745,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case reloadLibrary = "reload-library"
     case libraryDetails = "library-details"
     case importPreflight = "import-preflight"
+    case keptBib = "kept-bib"
     case zoteroProfile = "zotero-profile"
     case defaultFormat = "default-format"
     case defaultKeyFormat = "default-key-format"
@@ -5230,6 +5250,11 @@ enum TextSize: String, Codable, Hashable, Sendable {
     case larger = "larger"
 }
 
+enum UpdateChannel: String, Codable, Hashable, Sendable {
+    case stable = "stable"
+    case nightly = "nightly"
+}
+
 struct UpdateFacts: Codable, Hashable, Sendable {
     let lastFailure: UpdateFailure?
     let lastGrantCheck: UpdateGrantCheck?
@@ -5268,6 +5293,74 @@ struct UpdateGrantCheck: Codable, Hashable, Sendable {
         case fromBuild = "from_build"
         case toBuild = "to_build"
     }
+}
+
+enum UpdatesRequest: Encodable, Hashable, Sendable {
+    case read
+    case check(now: Bool)
+    case install
+    case setChecks(on: Bool)
+    case setChannel(channel: UpdateChannel)
+
+    private enum CodingKeys: String, CodingKey {
+        case kind = "kind"
+        case now = "now"
+        case on = "on"
+        case channel = "channel"
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .read:
+            try container.encode("read", forKey: .kind)
+        case let .check(now):
+            try container.encode("check", forKey: .kind)
+            try container.encode(now, forKey: .now)
+        case .install:
+            try container.encode("install", forKey: .kind)
+        case let .setChecks(on):
+            try container.encode("set-checks", forKey: .kind)
+            try container.encode(on, forKey: .on)
+        case let .setChannel(channel):
+            try container.encode("set-channel", forKey: .kind)
+            try container.encode(channel, forKey: .channel)
+        }
+    }
+}
+
+struct UpdatesResult: Codable, Hashable, Sendable {
+    let available: Bool
+    let channel: UpdateChannel
+    let checkedAt: UInt64?
+    let checks: Bool
+    let file: String?
+    let notes: String?
+    let restart: Bool
+    let state: UpdatesState
+    let text: String
+    let version: String?
+
+    enum CodingKeys: String, CodingKey {
+        case available = "available"
+        case channel = "channel"
+        case checkedAt = "checked_at"
+        case checks = "checks"
+        case file = "file"
+        case notes = "notes"
+        case restart = "restart"
+        case state = "state"
+        case text = "text"
+        case version = "version"
+    }
+}
+
+enum UpdatesState: String, Codable, Hashable, Sendable {
+    case never = "never"
+    case checked = "checked"
+    case available = "available"
+    case failed = "failed"
+    case ready = "ready"
 }
 
 struct WarningCount: Codable, Hashable, Sendable {

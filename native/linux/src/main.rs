@@ -178,6 +178,7 @@ impl PickerApplication {
             glib::ControlFlow::Continue
         });
         self.wait_for_editors(app);
+        settings::updates::watch(app);
         let state = Rc::downgrade(self);
         let application = app.downgrade();
         glib::spawn_future_local(async move {

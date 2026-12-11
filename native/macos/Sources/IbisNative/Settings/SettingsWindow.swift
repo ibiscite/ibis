@@ -414,12 +414,16 @@ final class SettingsModel: ObservableObject {
 
     func pickFile(_ purpose: SettingsFilePurpose) {
         guard let hostWindow, hostWindow.attachedSheet == nil, !busy, !choosingFile else { return }
-        let panel: NSSavePanel = purpose == .exportSettings ? NSSavePanel() : NSOpenPanel()
+        let saving = purpose == .exportSettings || purpose == .keptBib
+        let panel: NSSavePanel = saving ? NSSavePanel() : NSOpenPanel()
         let styleType = UTType(filenameExtension: "csl") ?? .xml
         switch purpose {
         case .importPreflight:
             panel.allowedContentTypes = ["bib", "bibtex", "biblatex", "ris", "xml"].compactMap { UTType(filenameExtension: $0) }
         case .importStyle: panel.allowedContentTypes = [styleType]
+        case .keptBib:
+            panel.allowedContentTypes = [UTType(filenameExtension: "bib")].compactMap { $0 }
+            panel.nameFieldStringValue = "Library.bib"
         default: panel.allowedContentTypes = [.json]
         }
         if purpose == .exportSettings {
@@ -442,6 +446,7 @@ final class SettingsModel: ObservableObject {
                 if case .importPreflight? = details.last { details[details.count - 1] = target }
                 else { details.append(target) }
             case .importStyle: apply(.importStyle(file: file.path))
+            case .keptBib: apply(.keepBib(file: file.path))
             case .installDirectory: apply(.installCli(directory: file.path))
             case .backupFolder: apply(.setBackupFolder(folder: file.path))
             default: backup(file, importing: purpose == .importSettings)

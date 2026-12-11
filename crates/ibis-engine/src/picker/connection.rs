@@ -948,6 +948,9 @@ impl<'a> Connection<'a> {
             ShellMethod::SpotlightChange => answer::<shell_methods::SpotlightChange>(params, |request| {
                 crate::system_actions::change_spotlight(request, &self.owner(), self.services.engine)
             }),
+            ShellMethod::Updates => {
+                answer::<shell_methods::Updates>(params, |request| crate::updates::answer(request, &self.owner()))
+            }
             ShellMethod::SettingsFile => {
                 answer::<shell_methods::SettingsFile>(params, |_request| settings::native::settings_file(&self.owner()))
             }
@@ -1025,6 +1028,9 @@ impl<'a> Connection<'a> {
             && !noted
         {
             self.services.problems.note(method.as_str(), *error);
+        }
+        if self.source.is_some() {
+            crate::kept::check(&self.engine, self.owner().view().settings.device.kept_bib.as_deref());
         }
         Ok(Turned::Reply(result.map_err(|error| self.refusal(error))))
     }

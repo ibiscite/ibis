@@ -118,6 +118,8 @@ pub enum Refusal {
     TooLarge,
     /// The PDF could not be parsed.
     Damaged,
+    /// The PDF needs a password to open.
+    Locked,
     /// The PDF has no searchable text.
     NoText,
     /// The background reader is preparing text.
