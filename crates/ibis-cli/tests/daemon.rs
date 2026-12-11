@@ -2820,6 +2820,63 @@ fn native_settings_read_back_a_change_whose_reply_was_lost() {
     reconnected.close();
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn an_open_picker_updates_why_it_copies_when_paste_is_enabled() {
+    let home = Home::new();
+    let library = home.library();
+    let mut picker = PrivateEngine::start(&home);
+    let set_paste = |picker: &mut PrivateEngine, on: bool| {
+        picker.call("settings/change", json!({"operation":"set","key":"paste","value":on}));
+    };
+    set_paste(&mut picker, false);
+    picker.call(
+        "picker/open",
+        json!({
+            "file":library,"language":"en-US",
+            "presentation":{"copy":"paste-unavailable","paste_ready":false}
+        }),
+    );
+    let search =
+        |picker: &mut PrivateEngine, query: &str| picker.call("picker/act", json!({"intent":"type","query":query}));
+    let original = search(&mut picker, "lantern");
+    let shown = &original["screen"]["delivery_plan"];
+    assert_eq!(shown["action"], "copy");
+    assert_eq!(shown["reason"], "paste-off");
+
+    set_paste(&mut picker, true);
+    let updated = search(&mut picker, "invented");
+    assert_eq!(updated["screen"]["delivery_plan"]["action"], "copy");
+    assert_eq!(updated["screen"]["delivery_plan"]["reason"], "paste-unavailable");
+
+    // Return can carry the reason that was visible before the picker redrew.
+    let preview = &updated["screen"]["preview"];
+    let grant = picker.call(
+        "picker/deliver",
+        json!({
+            "ticket":preview["ticket"],"content_hash":preview["content_hash"],
+            "delivery":"0123456789abcdef0123456789abcdef",
+            "intent":{"action":"return","shown":shown["action"],"shown_reason":shown["reason"],
+                      "refusal":"paste-unavailable"}
+        }),
+    );
+    assert_eq!(grant["plan"]["action"], "copy");
+    assert_eq!(grant["plan"]["reason"], "paste-unavailable");
+    assert_eq!(grant["text"], preview["text"]);
+    write_frame(&mut picker.input, &json!(true)).unwrap();
+    let receipt = picker.call(
+        "picker/delivery-receipt",
+        json!({
+            "effect":{"outcome":"copied","reason":grant["plan"]["reason"]},
+            "attempted_paste":false,"language":"en-US"
+        }),
+    );
+    let text = receipt["text"].as_str().unwrap();
+    assert!(text.contains("Ctrl+V") && !text.contains("off in Settings"), "{text}");
+    assert!(!home.config().join(PICKER_PROFILE).join("deliveries.json").exists());
+    picker.close();
+}
+
 #[test]
 fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
     for saved_library in [false, true] {

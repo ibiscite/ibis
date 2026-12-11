@@ -301,6 +301,40 @@ fn record_sharing_removes_device_paths_after_value_delimiters() {
 }
 
 #[test]
+fn a_comma_in_a_suffix_protects_each_part_of_the_name() {
+    let case = case(
+        "bibtex",
+        json!({"type":"book","title":"Invented atlas","author":[
+            {"family":"Synthetic","given":"Example","suffix":", Jr."},
+            {"family":"Vale","given":"Ada"}
+        ]}),
+        Some("atlas"),
+    );
+    for dialect in [syntax::BibDialect::Bibtex, syntax::BibDialect::Biblatex] {
+        let mut request = case.request.clone();
+        request.output = dialect.output();
+        let text = syntax::cite(&case.library, &request).unwrap().text;
+        assert!(
+            text.contains("  author = {{Synthetic}, {, Jr.}, {Example} and Vale, Ada},"),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn classic_bibtex_preserves_a_prefix_when_the_suffix_contains_a_comma() {
+    let case = case(
+        "bibtex",
+        json!({"type":"book","title":"Invented atlas","author":[
+            {"family":"Synthetic","given":"Example","non-dropping-particle":"van","suffix":", Jr."}
+        ]}),
+        Some("atlas"),
+    );
+    let text = syntax::cite(&case.library, &case.request).unwrap().text;
+    assert!(text.contains("  author = {van Synthetic, {, Jr.}, Example},"), "{text}");
+}
+
+#[test]
 fn bibtex_dates_keep_the_valid_prefix_without_writing_an_empty_date() {
     for (parts, expected) in [
         (json!([[2020.5]]), None),
