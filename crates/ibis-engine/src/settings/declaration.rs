@@ -143,9 +143,11 @@ pub enum ChoiceStyle {
     /// A colour swatch per option, as system accent pickers show: the system's
     /// own accent, then Ibis's scarlet.
     Swatches,
-    /// A small picture of the window per option: light, dark, or half of each
-    /// for following the system.
+    /// A small picture per option of what it gives: the window light, dark, or
+    /// half of each for following the system; or result rows at each density.
     Thumbnails,
+    /// "Aa" per option, at the size of text it gives.
+    Samples,
 }
 
 /// Where a row's value lives: a saved preference, a fact the shell owns, or an action.
@@ -2708,7 +2710,8 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                     if let Control::Choice { options, style, .. } = &mut row.control {
                         *style = match row.id {
                             RowId::Accent => ChoiceStyle::Swatches,
-                            RowId::Appearance => ChoiceStyle::Thumbnails,
+                            RowId::Appearance | RowId::Density => ChoiceStyle::Thumbnails,
+                            RowId::TextSize => ChoiceStyle::Samples,
                             _ if options.len() <= 3 => ChoiceStyle::Segmented,
                             _ => ChoiceStyle::Menu,
                         };
