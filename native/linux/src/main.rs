@@ -933,6 +933,8 @@ struct Picker {
     applying_query: Cell<bool>,
     /// The selected text last used as the query, so a selection left behind is used once.
     used_selection: RefCell<Option<String>>,
+    /// An input method, such as Japanese or Chinese, is composing text not committed yet.
+    composing: Rc<Cell<bool>>,
     practice: Cell<bool>,
     practice_action: RefCell<Option<(PickerActionId, bool)>>,
     /// Try Sample References, the empty list's primary action.
@@ -1311,6 +1313,7 @@ impl Picker {
             action_keys: RefCell::default(),
             applying_query: Cell::default(),
             used_selection: RefCell::default(),
+            composing: Rc::default(),
             practice: Cell::default(),
             practice_action: RefCell::default(),
             sample_button,
@@ -1671,6 +1674,12 @@ impl Picker {
         ));
         self.results.add_controller(secondary);
 
+        // GTK keeps the composing text out of the entry's text, so only committed text searches.
+        // Its keys go to the input method too: Return picks a candidate, arrows move through them.
+        if let Some(text) = self.search.delegate().and_downcast::<gtk::Text>() {
+            let composing = self.composing.clone();
+            text.connect_preedit_changed(move |_, preedit| composing.set(!preedit.is_empty()));
+        }
         let pressed = gtk::EventControllerKey::new();
         pressed.set_propagation_phase(gtk::PropagationPhase::Capture);
         let held_submit = Rc::new(Cell::new(None));
@@ -1687,6 +1696,9 @@ impl Picker {
                 }
                 if held_submit.get() == Some(code) {
                     return glib::Propagation::Stop;
+                }
+                if picker.composing.get() {
+                    return glib::Propagation::Proceed;
                 }
                 let modifiers = modifiers & gtk::accelerator_get_default_mod_mask();
                 // Holding Alt alone, as the Mac holds Command, shows which Alt+number delivers each row.

@@ -212,11 +212,20 @@ struct NativeTextField: NSViewRepresentable {
             (textView.hasMarkedText() ? nil : parent.command)?(commandSelector) ?? false
         }
 
-        @objc func searchChanged(_ sender: NSSearchField) { parent.change(sender.stringValue) }
+        // Only committed text counts: while an input method composes (Japanese, Chinese, Korean),
+        // the marked text is not the person's words yet. Committing it changes the text again.
+        @objc func searchChanged(_ sender: NSSearchField) {
+            guard !composing(sender) else { return }
+            parent.change(sender.stringValue)
+        }
 
         func controlTextDidChange(_ notification: Notification) {
-            guard let field = notification.object as? NSTextField else { return }
+            guard let field = notification.object as? NSTextField, !composing(field) else { return }
             parent.change(field.stringValue)
+        }
+
+        private func composing(_ field: NSTextField) -> Bool {
+            (field.currentEditor() as? NSTextView)?.hasMarkedText() == true
         }
     }
 }
