@@ -124,6 +124,34 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                         focus = updates.Channel(card, label, choice.Options);
                     return;
                 }
+                if (choice.Style is SettingsChoiceStyle.Segmented or SettingsChoiceStyle.Swatches
+                    or SettingsChoiceStyle.Thumbnails)
+                {
+                    // Two or three choices side by side, as Windows Settings shows them; a look is shown, not named.
+                    var segments = new Segmented { IsEnabled = false };
+                    foreach (var option in choice.Options)
+                        segments.Items.Add(new SegmentedItem
+                        {
+                            Content = Look(choice.Style, option.Id, Text(option.Label)),
+                            Tag = option.Id,
+                        });
+                    AutomationProperties.SetName(segments, label);
+                    bool showing = false;
+                    segments.SelectionChanged += (_, _) =>
+                    {
+                        if (!showing && segments.SelectedItem is SegmentedItem { Tag: string chosen })
+                            ChangePreference(preference, new PreferenceValueString(chosen));
+                    };
+                    preferences.Add(new PreferenceRow(row.EnabledWhen, segments, state =>
+                    {
+                        string value = Choice(state, preference);
+                        showing = true;
+                        segments.SelectedItem = segments.Items.OfType<SegmentedItem>().FirstOrDefault(item => (string)item.Tag == value);
+                        showing = false;
+                    }));
+                    card.Content = focus = segments;
+                    return;
+                }
                 var menu = new ComboBox { IsEnabled = false, MinWidth = 160 };
                 foreach (var option in choice.Options)
                     menu.Items.Add(new ComboBoxItem { Content = Text(option.Label), Tag = option.Id });
@@ -211,6 +239,54 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         if (library)
             parent.Children.Add(FoundPanel());
         return new RenderedRow(card, focus);
+    }
+
+    /// <summary>A choice's word, with the accent swatch or the small window it gives where the engine asks for one.</summary>
+    private static object Look(SettingsChoiceStyle style, string id, string word)
+    {
+        if (style == SettingsChoiceStyle.Segmented)
+            return word;
+        var text = new TextBlock { Text = word, HorizontalAlignment = HorizontalAlignment.Center };
+        if (style == SettingsChoiceStyle.Swatches)
+        {
+            var colour = id == "ibis"
+                ? Windows.UI.Color.FromArgb(255, 0xC2, 0x3A, 0x1C)
+                : new Windows.UI.ViewManagement.UISettings().GetColorValue(Windows.UI.ViewManagement.UIColorType.Accent);
+            var dot = new Microsoft.UI.Xaml.Shapes.Ellipse
+            {
+                Width = 14,
+                Height = 14,
+                Fill = new Microsoft.UI.Xaml.Media.SolidColorBrush(colour),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { dot, text } };
+        }
+        var picture = new Grid { Width = 56, Height = 36, CornerRadius = new CornerRadius(4) };
+        picture.ColumnDefinitions.Add(new ColumnDefinition());
+        picture.ColumnDefinitions.Add(new ColumnDefinition());
+        static Microsoft.UI.Xaml.Media.SolidColorBrush Shade(byte value, byte alpha = 255) =>
+            new(Windows.UI.Color.FromArgb(alpha, value, value, value));
+        // Light, dark, or light with its right half dark for following Windows.
+        var left = Shade(id == "dark" ? (byte)0x29 : (byte)0xF7);
+        var right = Shade(id == "light" ? (byte)0xF7 : (byte)0x29);
+        var halves = new[] { new Border { Background = left }, new Border { Background = right } };
+        Grid.SetColumn(halves[1], 1);
+        picture.Children.Add(halves[0]);
+        picture.Children.Add(halves[1]);
+        var lines = new StackPanel { Spacing = 4, Margin = new Thickness(7) };
+        var accent = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
+        foreach (var (length, coloured) in new[] { (26.0, false), (32.0, true), (20.0, false) })
+            lines.Children.Add(new Border
+            {
+                Width = length,
+                Height = 4,
+                CornerRadius = new CornerRadius(2),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Background = coloured ? accent : Shade(0x80, 0x60),
+            });
+        Grid.SetColumnSpan(lines, 2);
+        picture.Children.Add(lines);
+        return new StackPanel { Spacing = 4, Margin = new Thickness(0, 4, 0, 4), Children = { picture, text } };
     }
 
     /// <summary>Rows that sum up a page of their own; the engine gives each a state word.</summary>

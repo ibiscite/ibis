@@ -150,8 +150,12 @@ public sealed partial class SettingsWindow : Window
                     AutomationProperties.SetHeadingLevel(subheading, AutomationHeadingLevel.Level2);
                     content.Children.Add(subheading);
                 }
+                SettingsPreference? previous = null;
                 foreach (var row in group.Rows)
                 {
+                    // A row that only works while the switch above it is on sits indented under it.
+                    bool follows = row.EnabledWhen is SettingsCondition.On condition && previous == condition.Key;
+                    previous = row.Binding is SettingsBinding.Preference bound ? bound.Key : null;
                     if (row.Control is SettingsControl.Detail { Button: null } detail)
                     {
                         var view = DetailContent(detail.Target, inline: true);
@@ -161,6 +165,8 @@ public sealed partial class SettingsWindow : Window
                     }
                     if (Rows.Add(row, target) is not { } rendered)
                         continue;
+                    if (follows)
+                        rendered.Card.Margin = new Thickness(24, rendered.Card.Margin.Top, rendered.Card.Margin.Right, rendered.Card.Margin.Bottom);
 
                     rows[row.Id] = new SearchHit(page.Id, Text(row.Label), rendered.Card, rendered.Focus, fold);
                 }

@@ -245,7 +245,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
               library: menuState.library(selection: store.librarySelection), pasteEnabled: menuState.pasteEnabled,
               pasteGranted: PermissionHelper.shared.isGranted, aiPaused: menuState.aiPaused,
               aiConnected: connectedAssistant, monochrome: menuState.monochrome, lastAiRequest: lastAiRequest,
-              pdfIndexStatus: pdfIndexStatus, recent: menuState.recent)
+              pdfIndexStatus: pdfIndexStatus, recent: menuState.recent, newerSettings: menuState.newerSettings)
     }, updateEntry: { [weak self] in
         self?.updates.status?.menuEntry
     }, perform: { [weak self] action in self?.runStatusAction(action) })

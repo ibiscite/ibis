@@ -15,7 +15,7 @@ use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsDetailTarget, SettingsEditorEndpoint, SettingsFile, SettingsResult,
 };
 use ibis_engine::catalogue;
-use ibis_engine::settings::declaration::{Action, Binding, Control, Declaration, Hit, LINK_ROWS, Native, Row, RowId};
+use ibis_engine::settings::declaration::{Action, Binding, ChoiceStyle, Condition, Control, Declaration, Hit, LINK_ROWS, Native, Row, RowId};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -161,7 +161,14 @@ impl Settings {
                     }
                 }
                 // One renderer per kind; the engine declares here only the kinds this window draws.
+                let mut previous = None;
                 for row in &group.rows {
+                    // A row that only works while the switch above it is on sits indented under it.
+                    let follows = matches!(row.enabled_when, Some(Condition::On { key }) if previous == Some(key));
+                    previous = match row.binding {
+                        Binding::Preference { key } => Some(key),
+                        _ => None,
+                    };
                     let rendered = match row.control {
                         Control::Shortcut { .. } if let Binding::PickerKey { command } = row.binding => {
                             let key = KeyRow::new(row, &declaration.words, command);
@@ -259,6 +266,9 @@ impl Settings {
                                 continue;
                             };
                             let rendered = preference.row.clone();
+                            if follows {
+                                rendered.add_prefix(&gtk::Box::builder().width_request(12).build());
+                            }
                             preferences.push(preference);
                             rendered
                         }
@@ -514,6 +524,11 @@ impl Settings {
         }
         for preference in &self.preferences {
             preference.confirm(&state.preferences.value(preference.key));
+            if let Some(key) = preference.depends_on
+                && state.preferences.value(key) == PreferenceValue::Switch(false)
+            {
+                preference.set_enabled(false);
+            }
         }
         self.keys.saved(state);
         for (row, label) in &self.states {
@@ -1169,6 +1184,8 @@ impl KeyRows {
 /// A row bound to one saved preference: a switch or a menu of choices.
 struct PreferenceRow {
     key: Preference,
+    /// The switch this row waits on: dimmed while that switch is off.
+    depends_on: Option<Preference>,
     row: adw::ActionRow,
     help_line: String,
     control: PreferenceControl,
@@ -1183,6 +1200,8 @@ enum PreferenceControl {
         action: gio::SimpleAction,
         options: Vec<(&'static str, String)>,
     },
+    /// Two or three choices side by side.
+    Segmented(adw::ToggleGroup),
 }
 
 impl PreferenceRow {
@@ -1209,6 +1228,26 @@ impl PreferenceRow {
                 shown.add_suffix(&switch);
                 shown.set_activatable_widget(Some(&switch));
                 PreferenceControl::Toggle(switch)
+            }
+            Control::Choice {
+                options,
+                style: ref style @ (ChoiceStyle::Segmented | ChoiceStyle::Swatches | ChoiceStyle::Thumbnails),
+                ..
+            } => {
+                let group = adw::ToggleGroup::builder().valign(gtk::Align::Center).build();
+                for option in options {
+                    // A label of its own keeps the whole word: the row's title wraps instead.
+                    let word = gtk::Label::new(Some(words[option.label].as_str()));
+                    let child: gtk::Widget = match style {
+                        ChoiceStyle::Swatches => look(gtk::Orientation::Horizontal, swatch(option.id), &word),
+                        ChoiceStyle::Thumbnails => look(gtk::Orientation::Vertical, thumbnail(option.id), &word),
+                        _ => word.upcast(),
+                    };
+                    group.add(adw::Toggle::builder().name(option.id).child(&child).build());
+                }
+                group.upcast_ref::<gtk::Widget>().update_property(&[gtk::accessible::Property::Label(label)]);
+                shown.add_suffix(&group);
+                PreferenceControl::Segmented(group)
             }
             Control::Choice { options, .. } => {
                 let options: Vec<_> = options
@@ -1249,6 +1288,7 @@ impl PreferenceRow {
         };
         let preference = Rc::new(Self {
             key,
+            depends_on: row.enabled_when.as_ref().map(|Condition::On { key }| *key),
             row: shown,
             help_line,
             control,
@@ -1281,6 +1321,20 @@ impl PreferenceRow {
                     }
                 ));
             }
+            PreferenceControl::Segmented(group) => {
+                group.connect_active_name_notify(glib::clone!(
+                    #[weak]
+                    preference,
+                    move |group| {
+                        if !preference.applying.get()
+                            && let Some(id) = group.active_name()
+                        {
+                            preference.set_enabled(false);
+                            select(preference.key, PreferenceValue::Choice(id.as_str().into()));
+                        }
+                    }
+                ));
+            }
         }
         preference.set_enabled(false);
         Some(preference)
@@ -1303,8 +1357,11 @@ impl PreferenceRow {
                 action.set_state(&known.map_or("", |(id, _)| *id).to_variant());
                 button.set_label(known.map_or("", |(_, label)| label.as_str()));
             }
+            (PreferenceControl::Segmented(group), PreferenceValue::Choice(saved)) => {
+                group.set_active_name(Some(saved.as_str()));
+            }
             (PreferenceControl::Toggle(_), PreferenceValue::Choice(_))
-            | (PreferenceControl::Choice { .. }, PreferenceValue::Switch(_)) => (),
+            | (PreferenceControl::Choice { .. } | PreferenceControl::Segmented(_), PreferenceValue::Switch(_)) => (),
         }
         self.applying.set(false);
         self.row.set_subtitle(&self.help_line);
@@ -1317,6 +1374,93 @@ impl PreferenceRow {
             action.set_enabled(enabled);
         }
     }
+}
+
+/// A choice shown as what it looks like, with its word beside or under it.
+fn look(orientation: gtk::Orientation, picture: gtk::DrawingArea, word: &gtk::Label) -> gtk::Widget {
+    let shown = gtk::Box::builder()
+        .orientation(orientation)
+        .spacing(6)
+        .margin_top(4)
+        .margin_bottom(4)
+        .margin_start(4)
+        .margin_end(4)
+        .build();
+    shown.append(&picture);
+    shown.append(word);
+    shown.upcast()
+}
+
+/// The accent a choice gives: the desktop's own, or Ibis's scarlet.
+fn swatch(id: &'static str) -> gtk::DrawingArea {
+    let area = gtk::DrawingArea::builder()
+        .content_width(16)
+        .content_height(16)
+        .valign(gtk::Align::Center)
+        .build();
+    area.set_draw_func(move |_, cairo, width, height| {
+        let colour = if id == "ibis" {
+            gdk::RGBA::new(194.0 / 255.0, 58.0 / 255.0, 28.0 / 255.0, 1.0)
+        } else {
+            adw::StyleManager::default().accent_color_rgba()
+        };
+        let radius = f64::from(width.min(height)) / 2.0;
+        cairo.arc(f64::from(width) / 2.0, f64::from(height) / 2.0, radius, 0.0, std::f64::consts::TAU);
+        cairo.set_source_rgba(
+            f64::from(colour.red()),
+            f64::from(colour.green()),
+            f64::from(colour.blue()),
+            1.0,
+        );
+        let _ = cairo.fill();
+    });
+    area
+}
+
+/// A small window in the look a choice gives: light, dark, or light with its right half dark for the system's.
+fn thumbnail(id: &'static str) -> gtk::DrawingArea {
+    let area = gtk::DrawingArea::builder().content_width(56).content_height(36).build();
+    area.set_draw_func(move |_, cairo, width, height| {
+        let (width, height) = (f64::from(width), f64::from(height));
+        let accent = adw::StyleManager::default().accent_color_rgba();
+        let window = |cairo: &gtk::cairo::Context, dark: bool| {
+            let (paper, ink) = if dark { (0.16, 1.0) } else { (0.97, 0.0) };
+            rounded(cairo, 0.0, 0.0, width, height, 5.0);
+            cairo.set_source_rgb(paper, paper, paper);
+            let _ = cairo.fill();
+            for (line, length, coloured) in [(0.0, 0.62, false), (1.0, 0.74, true), (2.0, 0.5, false)] {
+                rounded(cairo, 7.0, 7.0 + line * 8.0, (width - 14.0) * length, 4.0, 2.0);
+                if coloured {
+                    cairo.set_source_rgba(
+                        f64::from(accent.red()),
+                        f64::from(accent.green()),
+                        f64::from(accent.blue()),
+                        0.85,
+                    );
+                } else {
+                    cairo.set_source_rgba(ink, ink, ink, 0.18);
+                }
+                let _ = cairo.fill();
+            }
+        };
+        window(cairo, id == "dark");
+        if id == "system" {
+            cairo.rectangle(width / 2.0, 0.0, width / 2.0, height);
+            cairo.clip();
+            window(cairo, true);
+        }
+    });
+    area
+}
+
+fn rounded(cairo: &gtk::cairo::Context, x: f64, y: f64, width: f64, height: f64, radius: f64) {
+    use std::f64::consts::FRAC_PI_2;
+    cairo.new_sub_path();
+    cairo.arc(x + width - radius, y + radius, radius, -FRAC_PI_2, 0.0);
+    cairo.arc(x + width - radius, y + height - radius, radius, 0.0, FRAC_PI_2);
+    cairo.arc(x + radius, y + height - radius, radius, FRAC_PI_2, 2.0 * FRAC_PI_2);
+    cairo.arc(x + radius, y + radius, radius, 2.0 * FRAC_PI_2, 3.0 * FRAC_PI_2);
+    cairo.close_path();
 }
 
 fn show_problem(row: &adw::ActionRow, message: &str) {

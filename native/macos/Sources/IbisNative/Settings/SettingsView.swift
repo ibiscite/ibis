@@ -332,12 +332,20 @@ private struct SettingsPaneView: View {
         }
     }
 
+    /// A row that only works while the switch right above it is on sits indented under it.
+    private func follows(_ row: SettingsRow, in rows: [SettingsRow]) -> Bool {
+        guard case let .on(key) = row.enabledWhen, let index = rows.firstIndex(where: { $0.id == row.id }), index > 0,
+              case let .preference(above) = rows[index - 1].binding else { return false }
+        return above == key
+    }
+
     private func settingsRows(_ rows: [SettingsRow]) -> some View {
         ForEach(rows, id: \.id) { row in
             let landing = model.revealed.flatMap { $0.row == row.id ? $0 : nil }
             SettingsRowView(row: row, model: model, shortcuts: shortcuts, loginItem: loginItem,
                             libraries: libraries, fixLibrary: fixLibrary, focus: $focused)
                 .frame(minHeight: MacLayout.settingsRowHeight)
+                .padding(.leading, follows(row, in: rows) ? MacLayout.settingsDependentIndent : 0)
                 .listRowBackground(flashed?.row == row.id ? Color.accentColor.opacity(MacLayout.flashOpacity) : nil)
                 .background {
                     if let landing {
@@ -497,6 +505,7 @@ struct SettingsRowView: View {
                     switch style {
                     case .segmented: picker.pickerStyle(.segmented)
                     case .menu: picker.pickerStyle(.menu)
+                    case .swatches, .thumbnails: SettingsLookPicker(options: options, selection: choice, style: style)
                     }
                 }
             }

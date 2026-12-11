@@ -38,7 +38,7 @@ internal abstract record SettingsBinding {
     }
 }
 internal enum SettingsCapability { Always, NativePaste, PastePermission, ClipboardRestore, LoginItem, PickerAppearance, PreviewPanel, ColourMenuBar, ShortcutCard, ShortcutPortal, ScreenReading, Updates, SettingsFile, WordPane, PickerPlacement }
-internal enum SettingsChoiceStyle { Menu, Segmented }
+internal enum SettingsChoiceStyle { Menu, Segmented, Swatches, Thumbnails }
 internal abstract record SettingsCondition {
     internal abstract void Match(System.Action<On> onOn);
     internal sealed record On(SettingsPreference Key) : SettingsCondition {
@@ -263,7 +263,7 @@ internal static partial class SettingsDeclaration {
                                     new SettingsOption("light", "look-light"),
                                     new SettingsOption("dark", "look-dark")
                                 ],
-                                SettingsChoiceStyle.Segmented
+                                SettingsChoiceStyle.Thumbnails
                             ),
                             null,
                             "look-appearance-description",
@@ -283,7 +283,7 @@ internal static partial class SettingsDeclaration {
                                     new SettingsOption("system", "look-system"),
                                     new SettingsOption("ibis", "settings-accent-ibis")
                                 ],
-                                SettingsChoiceStyle.Menu
+                                SettingsChoiceStyle.Swatches
                             ),
                             null,
                             "settings-accent-line",
@@ -324,7 +324,7 @@ internal static partial class SettingsDeclaration {
                                     new SettingsOption("comfortable", "general-density-comfortable"),
                                     new SettingsOption("compact", "general-density-compact")
                                 ],
-                                SettingsChoiceStyle.Menu
+                                SettingsChoiceStyle.Segmented
                             ),
                             null,
                             "general-rows-description",
@@ -345,7 +345,7 @@ internal static partial class SettingsDeclaration {
                                     new SettingsOption("standard", "settings-picker-standard"),
                                     new SettingsOption("large", "settings-picker-large")
                                 ],
-                                SettingsChoiceStyle.Menu
+                                SettingsChoiceStyle.Segmented
                             ),
                             null,
                             "settings-picker-size-line",
@@ -520,7 +520,7 @@ internal static partial class SettingsDeclaration {
                                     new SettingsOption("magnifier", "settings-search-icon-magnifier"),
                                     new SettingsOption("none", "settings-search-icon-none")
                                 ],
-                                SettingsChoiceStyle.Menu
+                                SettingsChoiceStyle.Segmented
                             ),
                             null,
                             "settings-search-icon-line",
@@ -587,7 +587,7 @@ internal static partial class SettingsDeclaration {
                             new SettingsBinding.Preference(SettingsPreference.ShowCopiedText),
                             SettingsCapability.Always,
                             new SettingsControl.Toggle(true),
-                            null,
+                            new SettingsCondition.On(SettingsPreference.ShowCopyReceipt),
                             "general-show-copied-text-description",
                             "general-show-copied-text-description",
                             SettingsRowId.ShowCopiedText,
@@ -708,7 +708,7 @@ internal static partial class SettingsDeclaration {
                                     new SettingsOption("rich-text", "settings-bibliography-rich-text"),
                                     new SettingsOption("plain-text", "settings-bibliography-plain-text")
                                 ],
-                                SettingsChoiceStyle.Menu
+                                SettingsChoiceStyle.Segmented
                             ),
                             null,
                             "settings-bibliography-format-line",
