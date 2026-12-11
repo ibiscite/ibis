@@ -121,8 +121,7 @@ fn screen_text_searches_like_typing_and_empty_text_preserves_the_search() {
         .find(|action| action.id == PickerActionId::SearchFromScreen);
     match crate::SYSTEM {
         System::Macos => assert_eq!(crate::keys::written(&action.unwrap().keys), ["Shift+Command+s"]),
-        System::Windows => assert_eq!(crate::keys::written(&action.unwrap().keys), ["Control+Shift+s"]),
-        _ => assert!(action.is_none()),
+        _ => assert_eq!(crate::keys::written(&action.unwrap().keys), ["Control+Shift+s"]),
     }
 }
 

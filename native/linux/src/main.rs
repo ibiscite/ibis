@@ -11,6 +11,7 @@ mod keys;
 #[allow(dead_code)]
 mod layout_tokens;
 mod portal;
+mod screen_text;
 mod settings;
 mod shortcut;
 mod system_search;
@@ -868,6 +869,9 @@ type FirstOpen = Box<dyn FnOnce(bool)>;
 
 struct Picker {
     search: gtk::Entry,
+    /// Small tools beside an empty Search; they fade once typing starts.
+    search_tools: SearchTools,
+    reading_screen: Cell<bool>,
     results: gtk::ListBox,
     preview: gtk::Label,
     /// "N References" under the citation once it holds more than one.
@@ -1211,6 +1215,8 @@ impl Picker {
         header.add_css_class("ibis-header");
         header.set_title_widget(Some(&search));
         header.set_decoration_layout(Some(":close"));
+        let search_tools = SearchTools::new(&search);
+        header.pack_end(&search_tools.revealer);
         let toolbar = adw::ToolbarView::new();
         toolbar.add_top_bar(&header);
         // The header's bottom line is the first of the band dividers.
@@ -1237,6 +1243,8 @@ impl Picker {
             .build();
         window.add_action(&start_over);
         let picker = Rc::new(Self {
+            search_tools,
+            reading_screen: Cell::new(false),
             search,
             results,
             preview,
@@ -1497,6 +1505,14 @@ impl Picker {
             self,
             move |_| picker.open_chooser(picker.locating.get())
         ));
+        for (id, button) in &self.search_tools.buttons {
+            let id = *id;
+            button.connect_clicked(glib::clone!(
+                #[weak(rename_to = picker)]
+                self,
+                move |_| picker.run_command(id)
+            ));
+        }
         for (index, button) in self.empty_others.iter().enumerate() {
             button.connect_clicked(glib::clone!(
                 #[weak(rename_to = picker)]
@@ -3021,6 +3037,7 @@ impl Picker {
                 .map(Binding::from)
                 .collect(),
         );
+        self.search_tools.update(&state.screen, self.practice.get());
         self.action_keys.replace(
             // Escape's steps stay with Escape, and the keys in `keys::ACTIONS` are the app's.
             [
@@ -3034,6 +3051,7 @@ impl Picker {
                 PickerActionId::Format,
                 PickerActionId::Reload,
                 PickerActionId::LocateLibrary,
+                PickerActionId::SearchFromScreen,
             ]
             .into_iter()
             .filter_map(|id| {
@@ -3684,6 +3702,7 @@ impl Picker {
             ClearSearch => self.search.set_text(""),
             ChooseLibrary => self.open_chooser(false),
             LocateLibrary => self.open_chooser(true),
+            SearchFromScreen => self.search_from_screen(),
             OpenSource => self.open_source(),
             Reload => self.enqueue(Input::Reload),
             LargerText => self.step_text_size(1),
@@ -3719,6 +3738,39 @@ impl Picker {
             }
             _ => {}
         }
+    }
+
+    /// Hide the picker while GNOME's screenshot tool takes an area, then search
+    /// for the lines Tesseract reads there.
+    fn search_from_screen(self: &Rc<Self>) {
+        if self.reading_screen.replace(true) {
+            return;
+        }
+        let Some(window) = self.search.root().and_downcast::<gtk::Window>() else {
+            self.reading_screen.set(false);
+            return;
+        };
+        window.set_visible(false);
+        glib::spawn_future_local(glib::clone!(
+            #[weak(rename_to = picker)]
+            self,
+            async move {
+                let read = screen_text::read(catalogue::language().tag()).await;
+                picker.reading_screen.set(false);
+                window.present();
+                picker.search.grab_focus_without_selecting();
+                let problem = match read {
+                    Ok(lines) => {
+                        picker.enqueue(Input::Edit(PickerIntent::ScreenText { lines }));
+                        return;
+                    }
+                    Err(screen_text::Failure::Cancelled) => return,
+                    Err(screen_text::Failure::NoCapture) => "picker-native-screen-capture-unavailable",
+                    Err(screen_text::Failure::NoReader) => "picker-native-screen-reader-missing",
+                };
+                picker.set_status(&word(problem));
+            }
+        ));
     }
 
     /// Choose a library file. Locating a missing one starts in its old folder.
@@ -4211,6 +4263,61 @@ impl Picker {
         self.search.set_sensitive(false);
         self.format.button.set_sensitive(false);
         self.set_status(&word("picker-native-engine-disconnected"));
+    }
+}
+
+/// Tools for pointer users at the end of an empty Search, each one of the
+/// engine's commands with its own key; typing fades them out.
+struct SearchTools {
+    revealer: gtk::Revealer,
+    buttons: Vec<(PickerActionId, gtk::Button)>,
+}
+
+impl SearchTools {
+    const COMMANDS: [(PickerActionId, &'static str); 2] = [
+        (PickerActionId::SearchFromScreen, "applets-screenshooter-symbolic"),
+        (PickerActionId::ChooseLibrary, "document-open-symbolic"),
+    ];
+
+    fn new(search: &gtk::Entry) -> Self {
+        let row = gtk::Box::builder().spacing(2).valign(gtk::Align::Center).build();
+        let buttons: Vec<_> = Self::COMMANDS
+            .iter()
+            .map(|&(id, icon)| {
+                let button = gtk::Button::builder()
+                    .icon_name(icon)
+                    .css_classes(["flat"])
+                    .focus_on_click(false)
+                    .visible(false)
+                    .build();
+                row.append(&button);
+                (id, button)
+            })
+            .collect();
+        let revealer = gtk::Revealer::builder()
+            .transition_type(gtk::RevealerTransitionType::Crossfade)
+            .transition_duration(150)
+            .reveal_child(true)
+            .child(&row)
+            .build();
+        search.connect_changed(glib::clone!(
+            #[weak]
+            revealer,
+            move |search| revealer.set_reveal_child(search.text().is_empty())
+        ));
+        Self { revealer, buttons }
+    }
+
+    /// Show the tools the engine offers now, named as its commands are.
+    fn update(&self, screen: &ibis_core::contract::picker::PickerScreen, practice: bool) {
+        for (id, button) in &self.buttons {
+            let offered = action(screen, *id).filter(|action| action.enabled && !practice);
+            button.set_visible(offered.is_some());
+            if let Some(action) = offered {
+                button.set_tooltip_text(Some(&action.label));
+                button.update_property(&[gtk::accessible::Property::Label(&action.label)]);
+            }
+        }
     }
 }
 
