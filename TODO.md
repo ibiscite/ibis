@@ -83,6 +83,12 @@ The Mac app is the general reference, not the final word. Windows and Linux are 
 
 - [ ] Onboarding, settings and OS permissions: fast and obvious for keyboard and pointer users alike, on every system.
 - [ ] Accessibility: VoiceOver, Narrator/NVDA and Orca; text input including Japanese IME.
+- [ ] Welcome's five pages captured on a real Mac, Windows and Ubuntu (built, GNOME checked in the container only).
+- [ ] Ibis window visuals on all three: Library start page, document report, findings with their next action, Review Changes sized to its list.
+- [ ] Windows Settings: the Open Ibis shortcut button renders disabled; title bar should carry Mica (WinUI TitleBar).
+- [ ] A/B with real shots: empty picker recents with one quiet tip line; chosen count badge vs chips; result rows by item type; format chooser Use Once/Remember split; palette groups; missing library keeps searching others.
+- [ ] GNOME: chosen band padding and chip size; palette band says "Select a reference first." twice.
+- [ ] Mac: the first Return after an offer; the Word pane's "Invalid parameters" banner.
 
 ## Ideas
 
