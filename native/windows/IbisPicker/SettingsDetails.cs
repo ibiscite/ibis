@@ -45,13 +45,13 @@ public sealed partial class SettingsWindow
     {
         Navigation.IsBackButtonVisible = NavigationViewBackButtonVisible.Visible;
         Navigation.IsBackEnabled = true;
-        Layout.Content = DetailContent(detailPath.Peek(), inline: false);
+        Layout.Content = FrameSettingsContent(DetailContent(detailPath.Peek(), inline: false));
         Layout.ChangeView(null, 0, null, disableAnimation: true);
     }
 
     private StackPanel DetailContent(SettingsDetailTarget target, bool inline)
     {
-        var view = new StackPanel { Spacing = 4, MaxWidth = 600, Padding = inline ? new Thickness(0) : new Thickness(24, 0, 24, 24) };
+        var view = new StackPanel { Spacing = 4, Padding = inline ? new Thickness(0) : new Thickness(24, 0, 24, 24) };
         var search = new TextBox { Visibility = Visibility.Collapsed };
         var problem = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var rows = new StackPanel { Spacing = 4 };
