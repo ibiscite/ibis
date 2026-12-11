@@ -9,7 +9,7 @@ Rough progress toward "every existing feature works on all three systems",
 updated when a milestone lands. A Nightly ships everywhere once each row
 reaches about 90% and the [release test](docs/release-test.md) passes its
 first three sections on every system. Build new parts the
-[standard way](docs/platform-patterns.md) for each system.
+[standard way](docs/patterns.md) for each system.
 
 | Area | Done | Left before a release |
 | --- | --- | --- |
@@ -65,7 +65,7 @@ The Mac app is the general reference, not the final word. Windows and Linux are 
 - [ ] Windows: picker, Settings and the Ibis window (Tidy File and Check Library's Review Changes, Apply and Undo are new and untried on a device) matching the Mac; Word pane preferences; tray status; per-user install and updates.
 - [ ] Linux: picker, Settings and the Ibis window matching the Mac; tray and background behaviour; paste on Wayland and X11; package and desktop launch on Ubuntu 24.04 and 26.04.
 - [ ] Mac: picker empty states, citation details, native Settings rows and library navigation; Developer ID signing before 1.0.
-- [ ] Install, update and remove on every system: updates on Windows and Linux (see [standard patterns](docs/platform-patterns.md)), one Remove Ibis with Reset and Repair in Settings, and `ibis uninstall`; removing takes out what Ibis added to Word and Obsidian first.
+- [ ] Install, update and remove on every system: updates on Windows and Linux (see [standard patterns](docs/patterns.md)), one Remove Ibis with Reset and Repair in Settings, and `ibis uninstall`; removing takes out what Ibis added to Word and Obsidian first.
 - [ ] Screenshots of the same states on all three systems, side by side, reviewed by a second model before design changes land.
 
 ## 5. Experience
