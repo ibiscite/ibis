@@ -3900,6 +3900,8 @@ impl Picker {
     /// The engine's height step and the saved size preset, fitted to the display.
     fn fit_frame(&self) {
         use layout_tokens as layout;
+        /// A heading and three compact rows.
+        const LIST_FEWEST: u32 = 28 + 3 * layout::PICKER_COMPACT_ROW;
         let Some(window) = self.search.root().and_downcast::<gtk::Window>() else {
             return;
         };
@@ -3919,13 +3921,11 @@ impl Picker {
             _ if self.tall.get() => layout::PICKER_RESULTS_HEIGHT,
             _ => layout::PICKER_EMPTY_HEIGHT,
         };
-        let mut height = f64::from(height) * scale;
-        if let Some(monitor) = window
+        let screen = window
             .surface()
             .and_then(|surface| surface.display().monitor_at_surface(&surface))
-        {
-            height = height.min(f64::from(monitor.geometry().height()) - 2.0 * f64::from(layout::PICKER_INSET));
-        }
+            .map(|monitor| f64::from(monitor.geometry().height()) - 2.0 * f64::from(layout::PICKER_INSET));
+        let height = screen.map_or(f64::from(height) * scale, |screen| (f64::from(height) * scale).min(screen));
         let size = ((f64::from(width) * scale) as i32, height as i32);
         if let Some(clamp) = self.toast.child().and_downcast::<adw::Clamp>()
             && clamp.maximum_size() != size.0
@@ -3940,7 +3940,12 @@ impl Picker {
         if let Some(list) = self.results.ancestor(gtk::ScrolledWindow::static_type()).and_downcast::<gtk::ScrolledWindow>() {
             let (_, whole, _, _) = self.toast.measure(gtk::Orientation::Vertical, size.0);
             let (_, body, _, _) = list.measure(gtk::Orientation::Vertical, size.0);
-            let room = (size.1 - (whole - body)).max(1);
+            // The preview, a notice and the action row never squeeze the list
+            // below a few rows: the frame grows instead, as far as the screen allows.
+            let chrome = whole - body;
+            let fewest = (f64::from(LIST_FEWEST) * scale) as i32;
+            let fewest = screen.map_or(fewest, |screen| fewest.min(screen as i32 - chrome));
+            let room = (size.1 - chrome).max(fewest).max(1);
             if list.max_content_height() != room {
                 list.set_max_content_height(room);
             }
