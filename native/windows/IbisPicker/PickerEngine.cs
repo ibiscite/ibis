@@ -176,8 +176,9 @@ internal sealed class PickerEngine : IDisposable
     public Task<HomeJobState> PollHomeAsync(ulong id, bool cancel, CancellationToken cancellation) =>
         CallAsync(cancel ? EngineMethods.HomeCancel : EngineMethods.HomePoll, new HomeJobRequest(id), cancellation);
 
-    public Task<BibResult> PreviewLibraryFixesAsync(string path, EntryFields[] fixes, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.BibRun, new BibRequestFix(path, Set: fixes), cancellation);
+    /// <summary>Check, preview, make or undo a change to a .bib file.</summary>
+    public Task<BibResult> BibAsync(BibRequest request, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.BibRun, request, cancellation);
 
     public async Task<bool> CopyAsync(PickerPreviewResult preview, Func<string, bool> write, CancellationToken cancellation) =>
         (await DeliverAsync(preview, new DeliveryIntentCopy(), grant => write(grant.Text) ? 1u : 0u,
