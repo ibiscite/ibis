@@ -386,6 +386,8 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--journals` | Give each journal the spelling the file uses most |
 | `--protect-capitals` | Put capitals a style would lowercase in braces, such as {DNA} |
 | `--sort` | Sort entries by key |
+| `--rename-files` | Rename attached files in the .bib file's folder after their references, such as Lee 2026 - Title.pdf |
+| `--free-pdfs` | Save free PDFs Unpaywall finds for entries without a file beside the .bib, and attach them (online) |
 | `--dois` | Tidy DOIs, and add ones Crossref finds by exact title and year (online) |
 | `--names` | Write authors' full given names where ORCID has them (online) |
 | `--yes` | Write the change without asking |

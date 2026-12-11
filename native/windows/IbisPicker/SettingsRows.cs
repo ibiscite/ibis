@@ -22,6 +22,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     }
 
     private readonly List<PreferenceRow> preferences = [];
+    private readonly SettingsUpdates updates = new();
     private readonly List<KeyRow> keys = [];
     private readonly List<Button> fileActions = [];
     private DispatcherQueueTimer? undoTimer;
@@ -107,6 +108,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                 {
                     if (row.Binding is SettingsBinding.Native { Key: SettingsNative.LoginItem })
                         card.Content = focus = LoginItemSwitch(card, label, helpLine);
+                    else if (row.Binding is SettingsBinding.Native { Key: SettingsNative.AutomaticUpdates })
+                        focus = updates.Checks(card, label);
                     return;
                 }
                 var toggle = new ToggleSwitch { IsEnabled = false, OnContent = "", OffContent = "", MinWidth = 0 };
@@ -118,7 +121,11 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             onChoice: choice =>
             {
                 if (key is not { } preference)
+                {
+                    if (row.Binding is SettingsBinding.Native { Key: SettingsNative.UpdateChannel })
+                        focus = updates.Channel(card, label, choice.Options);
                     return;
+                }
                 var menu = new ComboBox { IsEnabled = false, MinWidth = 160 };
                 foreach (var option in choice.Options)
                     menu.Items.Add(new ComboBoxItem { Content = Text(option.Label), Tag = option.Id });
@@ -161,11 +168,17 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             {
                 if (detail.Button is { } buttonLabel && ShowDetail is { } show)
                     card.Content = focus = Button(Text(buttonLabel), () => show(detail.Target));
+                else if (detail.Button is null && LinkRows.Contains(row.Id))
+                    focus = Link(card, row.Target, () => ShowDetail?.Invoke(detail.Target), row.Id);
             },
             onStatus: status =>
             {
                 if (row.Binding is SettingsBinding.Native { Key: SettingsNative.WordPane })
                     focus = WordPaneControls(card, label, helpLine, status.States);
+                else if (row.Binding is SettingsBinding.Native { Key: SettingsNative.Updates })
+                    focus = updates.Status(card, label, helpLine);
+                else if (row.Target is { } target)
+                    focus = Link(card, target, null, null);
             },
             onText: _ => { },
             onAction: action =>
@@ -244,6 +257,41 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         if (library)
             parent.Children.Add(FoundPanel());
         return new RenderedRow(card, focus);
+    }
+
+    /// <summary>Rows that sum up a page of their own; the engine gives each a state word.</summary>
+    private static readonly HashSet<SettingsRowId> LinkRows =
+        [SettingsRowId.AiPermission, SettingsRowId.OnlinePermission, SettingsRowId.EditorPermission, SettingsRowId.PauseAi];
+
+    private readonly List<(SettingsRowId Row, TextBlock State)> rowStates = [];
+
+    /// <summary>A card that opens a page, as Windows Settings does: its state dimmed, then a chevron.
+    /// It opens the target page where there is one, and the row's detail otherwise.</summary>
+    private SettingsCard Link(SettingsCard card, SettingsPageId? target, Action? detail, SettingsRowId? stated)
+    {
+        card.IsClickEnabled = true;
+        var state = new TextBlock
+        {
+            Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        card.Content = state;
+        if (stated is { } id)
+            rowStates.Add((id, state));
+        card.Click += (_, _) =>
+        {
+            if (target is { } page && Navigate is { } navigate)
+                navigate(page);
+            else
+                detail?.Invoke();
+        };
+        return card;
+    }
+
+    private void UpdateRowStates()
+    {
+        foreach (var (row, state) in rowStates)
+            state.Text = saved?.RowStates?.FirstOrDefault(shown => shown.Row == row)?.Text ?? "";
     }
 
     /// <summary>The Word pane's state in the engine's words, with its one action while one is due.</summary>
@@ -746,6 +794,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             previousZotero = false;
 
         UpdatePreferences();
+        UpdateRowStates();
         UpdateKeys();
         UpdateOpening();
         UpdateLibrary();

@@ -18,7 +18,7 @@ use ibis_core::contract::system_actions::{
     MaintenanceAction, MaintenanceOutcome, MaintenanceRequest, MaintenanceResult,
 };
 use ibis_engine::catalogue;
-use ibis_engine::settings::declaration::{Action, Binding, Control, Declaration, Hit, Native, PageId, Row};
+use ibis_engine::settings::declaration::{Action, Binding, Control, Declaration, Hit, LINK_ROWS, Native, PageId, Row, RowId};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -38,6 +38,10 @@ pub struct Settings {
     unpaywall_email: Option<Rc<UnpaywallEmailRow>>,
     settings_act: Rc<dyn Fn(SettingsAct)>,
     updates: Rc<updates::Updates>,
+    /// The dim state words beside rows that open a page of their own.
+    states: Vec<(RowId, gtk::Label)>,
+    /// The opening shortcut beside the desktop approval row.
+    portal: Option<gtk::Label>,
 }
 
 /// Settings actions whose controls do not bind a portable preference.
@@ -180,6 +184,8 @@ impl Settings {
         let mut file = None;
         let mut editor = None;
         let mut unpaywall_email = None;
+        let mut states = Vec::new();
+        let mut portal = None;
         let updates = updates::Updates::new();
         let settings_act: Rc<dyn Fn(SettingsAct)> = Rc::new(settings_act);
         let text = |id| declaration.words[id].as_str();
@@ -256,6 +262,26 @@ impl Settings {
                             shown.set_activatable_widget(Some(&press));
                             let settings_act = Rc::clone(&settings_act);
                             press.connect_clicked(move |_| settings_act(SettingsAct::ClearHistory));
+                            shown
+                        }
+                        // A row that sums up a page of its own: its state, dimmed, and a chevron, as GNOME Settings does.
+                        Control::Detail { button: None, ref target } if LINK_ROWS.contains(&row.id) => {
+                            let shown = action_row(row, &declaration.words);
+                            let state = link_suffix(&shown);
+                            states.push((row.id, state));
+                            let page = row
+                                .target
+                                .and_then(|target| declaration.pages.iter().find(|page| page.id == target))
+                                .map(|page| page.title);
+                            let (detail, target) = (detail.clone(), target.clone());
+                            shown.connect_activated(glib::clone!(
+                                #[weak]
+                                pages,
+                                move |_| match page {
+                                    Some(page) => pages.set_visible_child_name(page),
+                                    None => detail.open(target.clone()),
+                                }
+                            ));
                             shown
                         }
                         Control::Detail { button, ref target } => {
@@ -475,8 +501,11 @@ impl Settings {
                             if let Some(target) = row.target
                                 && let Some(target) = declaration.pages.iter().find(|page| page.id == target).map(|page| page.title)
                             {
-                                shown.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-                                shown.set_activatable(true);
+                                let state = link_suffix(&shown);
+                                // The desktop's approval is the opening shortcut; the row shows it.
+                                if matches!(row.binding, Binding::Native { key: Native::ShortcutPortal }) {
+                                    portal = Some(state);
+                                }
                                 shown.connect_activated(glib::clone!(
                                     #[weak]
                                     pages,
@@ -541,6 +570,8 @@ impl Settings {
             unpaywall_email,
             settings_act,
             updates,
+            states,
+            portal,
         }
     }
 
@@ -587,6 +618,13 @@ impl Settings {
         show_shortcut(&self.shortcut, status);
     }
 
+    /// The shortcut the desktop approved, beside the approval row.
+    pub fn set_live_shortcut(&self, shortcut: Option<&str>) {
+        if let Some(portal) = &self.portal {
+            portal.set_label(&shortcut.map_or_else(|| word("shortcuts-not-assigned"), str::to_owned));
+        }
+    }
+
     pub fn saved(&self, state: &SettingsResult) {
         if let Some(undo) = &state.reset_undo {
             let toast = adw::Toast::builder()
@@ -603,6 +641,10 @@ impl Settings {
             preference.confirm(&state.preferences.value(preference.key));
         }
         self.keys.saved(state);
+        for (row, label) in &self.states {
+            let text = state.row_states.iter().find(|shown| shown.row == *row);
+            label.set_label(text.map_or("", |shown| shown.text.as_str()));
+        }
         if let Some(editor) = &self.editor {
             editor.saved(&state.editor_endpoint);
         }
@@ -1060,6 +1102,20 @@ fn action_row(row: &Row, words: &BTreeMap<&'static str, String>) -> adw::ActionR
         .tooltip_text(&help)
         .use_markup(false)
         .build()
+}
+
+/// A dim state word and a chevron at the end of a row that opens a page; the row activates as a whole.
+fn link_suffix(row: &adw::ActionRow) -> gtk::Label {
+    let state = gtk::Label::builder()
+        .css_classes(["dim-label"])
+        .valign(gtk::Align::Center)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .max_width_chars(20)
+        .build();
+    row.add_suffix(&state);
+    row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+    row.set_activatable(true);
+    state
 }
 
 fn show_shortcut(row: &adw::ActionRow, status: Option<&str>) {

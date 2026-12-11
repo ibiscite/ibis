@@ -52,6 +52,8 @@ pub enum WriteProblem {
     StringConflict,
     /// Better BibTeX rewrites this `.bib` from Zotero, so an added entry would be lost.
     KeptByBetterBibtex,
+    /// None of the free PDFs a change would save could be downloaded.
+    NotDownloaded,
 }
 
 impl WriteProblem {
@@ -72,6 +74,7 @@ impl WriteProblem {
             | Self::FolderChanged
             | Self::BackupFailed
             | Self::NotWritten
+            | Self::NotDownloaded
             | Self::ZoteroWrite
             | Self::LookupUnavailable => R::Retry,
             Self::Decided | Self::Cancelled => R::Close,

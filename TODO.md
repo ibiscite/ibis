@@ -21,10 +21,10 @@ first three sections on every system. Build new parts the
 | Linux app (GNOME) | 70% | Settings and Ibis window match the Mac; paste on Wayland checked; package on 24.04 and 26.04; updates |
 | Word add-in | 70% | Mac: the Ibis buttons gone on a fresh Word start (see Pending); Windows passes in real Word |
 | Collaboration (missing citation, pasted refs, shared .bib, Word handoff) | 40% | Missing citation lands (#2924); the other three not started |
-| Settings | 84% | Windows and Linux rows match the Mac; Repair and Remove Ibis checked on each device |
-| Install, update, uninstall | 68% | Updates on Windows and Linux; Remove Ibis tried on each device |
+| Settings | 84% | Windows and Linux rows match the Mac; one control style per card and visual pickers; Repair and Remove Ibis checked on each device |
+| Install, update, uninstall | 72% | Windows and Linux updates tried on a device after the first Nightly that publishes their feeds (Windows updates in place since #2950); Remove Ibis tried on each device |
 | End-to-end user test | 20% | Mac sections 1 to 3 passed; Windows and Ubuntu from scratch; Remove Ibis at the end with the maintainer |
-| **Overall** | **73%** | |
+| **Overall** | **74%** | |
 
 _Updated 2026-12-11, 21:30 UTC, at the wrap-up._
 
@@ -103,6 +103,8 @@ The Mac app is the general reference, not the final word. Windows and Linux are 
 ## 5. Experience
 
 - [ ] Onboarding, settings and OS permissions: fast and obvious for keyboard and pointer users alike, on every system.
+- [ ] Settings, one control style per card (the maintainer's design review): two or three choices side by side, more in a menu, actions as plain buttons, accent only on a page's main action. A tested start, with the engine rule, GNOME toggle groups and Windows `Segmented`, is in the project files at `settings/segmented-choices.patch`. Then visual pickers (accent swatches, Light/Dark/System thumbnails, density and text-size previews) and master switches with their dependent rows indented and dimmed while off. Post before and after shots on the design review.
+- [ ] Settings: say on the picker or in a notice when newer settings wait in the backup folder, as the update notice does.
 - [ ] Accessibility: VoiceOver, Narrator/NVDA and Orca; text input including Japanese IME.
 
 ## Ideas
@@ -110,6 +112,7 @@ The Mac app is the general reference, not the final word. Windows and Linux are 
 - Open any identifier (`ibis open`); web citing with an archive snapshot; law and medicine sources.
 - A Zotero collection from a manuscript's citations; Wikipedia `{{cite Q}}` from a Wikidata QID.
 - Secret Gist beside Upload to Zenodo; a Highlights list in each reference's menu.
+- Files, left from the files work: device checks of Copy PDF Path, Save PDF As, Rename Attached Files and Get Free PDFs on each OS (Mac drag-out must hand over a copy); open a PDF at its printed page; say why a cloud-only file is missing; BibDesk `bdsk-file-N` and Mendeley `:Users/` paths; EPUB, HTML and DOCX text for `.bib` libraries; OCR on Linux.
 - Grow `verify`: US case citations through CourtListener, shared service budgets, journal and coauthor matching.
 - More suggestion-row kinds: an identifier on the clipboard, the page of the PDF in front, the paper open in the browser.
 - System search everywhere: a D-Bus activation file so GNOME search works before Ibis starts, per-result icons; macOS Spotlight actions and App Intents; a Windows Command Palette extension; KRunner and Hyprland (Walker, layer-shell) once Linux grows past GNOME.

@@ -1,0 +1,240 @@
+//! Free PDFs saved beside a `.bib` library and attached to their entries in
+//! the same change, removed again by its undo while they are as saved.
+//!
+//! Only an entry with a DOI and no attached file on this computer gets one.
+//! The PDF goes in the folder the library's attachments already use, or a
+//! `PDFs` folder beside the `.bib`, under its reference's name.
+
+use super::files::{folder, free_name, inside, joined, once_each, records, split};
+use super::{WriteError, WriteProblem};
+use crate::online::OpenAccess;
+use ibis_core::contract::Fingerprint;
+use ibis_sources::attachments::file_tokens;
+use ibis_sources::bibtex_edit::BibFile;
+use ibis_sources::bibtex_tools as tools;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+/// The folder beside the `.bib` for PDFs when its attachments use none yet.
+const NEW_FOLDER: &str = "PDFs/";
+
+/// One free PDF to save, as Unpaywall names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FreePdf {
+    pub key: String,
+    /// Where the free copy is.
+    pub url: String,
+    /// The new file's path from the library's folder.
+    pub to: String,
+    /// submittedVersion, acceptedVersion or publishedVersion, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license: Option<String>,
+}
+
+/// Each entry's key and DOI where the entry has no file on this computer.
+pub(super) fn wanted(bib: &Path, text: &str) -> Vec<(String, String)> {
+    let Some(base) = folder(bib) else { return Vec::new() };
+    let Ok(file) = BibFile::read(text) else {
+        return Vec::new();
+    };
+    let values = tools::field_values(&file, "file");
+    let attached: BTreeSet<&str> = values
+        .iter()
+        .filter(|(_, value)| {
+            file_tokens(value).iter().any(|token| {
+                token
+                    .relative
+                    .as_ref()
+                    .is_none_or(|relative| inside(&base, relative).is_some())
+            })
+        })
+        .map(|(key, _)| *key)
+        .collect();
+    records(bib, text)
+        .into_iter()
+        .filter(|(key, _)| !attached.contains(key.as_str()))
+        .filter_map(|(key, record)| {
+            let doi = record.csl.to_map().get("DOI")?.as_str()?.trim().to_owned();
+            (!doi.is_empty()).then_some((key, doi))
+        })
+        .collect()
+}
+
+/// `text` with a free PDF attached to each entry `found` has one for, and
+/// the PDFs to save.
+pub(super) fn plan(bib: &Path, text: &str, found: &BTreeMap<String, OpenAccess>) -> (String, Vec<FreePdf>) {
+    let unchanged = || (text.to_owned(), Vec::new());
+    let Some(base) = folder(bib) else { return unchanged() };
+    let Ok(file) = BibFile::read(text) else {
+        return unchanged();
+    };
+    let folder = attachments_folder(&base, &file);
+    let Some(directory) = joined(&base, &folder).or_else(|| folder.is_empty().then(|| base.clone())) else {
+        return unchanged();
+    };
+    let records = records(bib, text);
+    let mut claimed = BTreeSet::new();
+    let mut pdfs = Vec::new();
+    for (key, access) in found {
+        let (Some(record), Some(url)) = (records.get(key), access.pdf_url.as_ref().filter(|_| access.is_oa)) else {
+            continue;
+        };
+        let name = crate::service::reference_file_name(record, Path::new("free.pdf"));
+        let Some(name) = free_name(&directory, &folder, None, &name, &mut claimed) else {
+            continue;
+        };
+        pdfs.push(FreePdf {
+            key: key.clone(),
+            url: url.clone(),
+            to: format!("{folder}{name}"),
+            version: access.version.clone(),
+            license: access.license.clone(),
+        });
+    }
+    (attach(&file, &pdfs), pdfs)
+}
+
+/// `file`'s text with each of `pdfs` attached to its entry, after any file
+/// the entry names, written as the file writes attachments.
+pub(super) fn attach(file: &BibFile<'_>, pdfs: &[FreePdf]) -> String {
+    let jabref = tools::field_values(file, "file")
+        .iter()
+        .any(|(_, value)| value.starts_with(':'));
+    let replaced: Vec<(usize, String)> = file
+        .entries()
+        .iter()
+        .enumerate()
+        .filter_map(|(index, entry)| {
+            let pdf = pdfs.iter().find(|pdf| pdf.key == entry.key)?;
+            let token = if jabref {
+                format!(":{}:PDF", pdf.to)
+            } else {
+                pdf.to.clone()
+            };
+            let value = match entry.literal("file") {
+                Some(Ok(existing)) if !existing.trim().is_empty() => format!("{existing};{token}"),
+                _ => token,
+            };
+            Some((index, entry.edited_text(&[("file", Some(format!("{{{value}}}")))])))
+        })
+        .collect();
+    file.with_entries(&replaced)
+}
+
+/// Put each downloaded PDF at its place, never over a file; all or none.
+/// Each saved file comes back with its fingerprint, for the undo token.
+pub(super) fn save(
+    bib: &Path,
+    downloaded: Vec<(FreePdf, tempfile::NamedTempFile)>,
+) -> Result<Vec<(PathBuf, Fingerprint)>, WriteError> {
+    let base = folder(bib).ok_or(WriteProblem::Changed)?;
+    let mut saved = Vec::new();
+    for (pdf, file) in downloaded {
+        let placed = place(&base, &pdf.to, file);
+        match placed {
+            Ok(done) => saved.push(done),
+            Err(error) => {
+                remove(&saved);
+                return Err(error);
+            }
+        }
+    }
+    Ok(saved)
+}
+
+fn place(base: &Path, relative: &str, file: tempfile::NamedTempFile) -> Result<(PathBuf, Fingerprint), WriteError> {
+    let to = joined(base, relative).ok_or(WriteProblem::Invalid)?;
+    let parent = to.parent().ok_or(WriteProblem::Invalid)?;
+    std::fs::create_dir_all(parent).map_err(|_| WriteProblem::NotWritten)?;
+    if std::fs::canonicalize(parent).ok().as_deref() != Some(parent) {
+        return Err(WriteProblem::Changed.into());
+    }
+    let fingerprint = fingerprint(file.path()).ok_or(WriteProblem::NotWritten)?;
+    file.persist_noclobber(&to).map_err(|_| WriteProblem::Changed)?;
+    Ok((to, fingerprint))
+}
+
+/// Remove files this change saved.
+pub(super) fn remove(saved: &[(PathBuf, Fingerprint)]) {
+    for (path, _) in saved {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+/// The undo token of a change that saved files: it names each file's bytes,
+/// so the undo removes them only while they are as saved.
+pub(super) fn token(text_token: &Fingerprint, saved: &[(PathBuf, Fingerprint)]) -> Fingerprint {
+    let mut bytes = text_token.as_str().as_bytes().to_vec();
+    bytes.extend_from_slice(b"\0saved files");
+    for (_, fingerprint) in saved {
+        bytes.extend_from_slice(fingerprint.as_str().as_bytes());
+    }
+    Fingerprint::of_bytes(&bytes)
+}
+
+/// The files `after` attaches that `before` did not, in the folder of
+/// `bib`, with their fingerprints now.
+pub(super) fn added(bib: &Path, before: &str, after: &str) -> Option<Vec<(PathBuf, Fingerprint)>> {
+    let base = folder(bib)?;
+    let (Ok(old), Ok(new)) = (BibFile::read(before), BibFile::read(after)) else {
+        return None;
+    };
+    let old = once_each(tools::field_values(&old, "file"));
+    let mut added = Vec::new();
+    for (key, value) in once_each(tools::field_values(&new, "file")) {
+        let earlier: BTreeSet<String> = old
+            .get(key)
+            .map(|value| {
+                file_tokens(value)
+                    .into_iter()
+                    .filter_map(|token| token.relative)
+                    .collect()
+            })
+            .unwrap_or_default();
+        for relative in file_tokens(value).into_iter().filter_map(|token| token.relative) {
+            if !earlier.contains(&relative) {
+                let path = inside(&base, &relative)?;
+                let fingerprint = fingerprint(&path)?;
+                added.push((path, fingerprint));
+            }
+        }
+    }
+    Some(added)
+}
+
+/// The folder most of the library's attachments are in, from its folder,
+/// ending in a separator, or [`NEW_FOLDER`] when none is.
+fn attachments_folder(base: &Path, file: &BibFile<'_>) -> String {
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    for (_, value) in tools::field_values(file, "file") {
+        for relative in file_tokens(value).into_iter().filter_map(|token| token.relative) {
+            if inside(base, &relative).is_some() {
+                *counts.entry(split(&relative).0.to_owned()).or_default() += 1;
+            }
+        }
+    }
+    counts
+        .into_iter()
+        .max_by_key(|(_, count)| *count)
+        .map_or_else(|| NEW_FOLDER.to_owned(), |(folder, _)| folder)
+}
+
+fn fingerprint(path: &Path) -> Option<Fingerprint> {
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut digest = Sha256::new();
+    let mut buffer = vec![0u8; 64 * 1024];
+    loop {
+        match file.read(&mut buffer).ok()? {
+            0 => break,
+            read => digest.update(&buffer[..read]),
+        }
+    }
+    let hex: String = digest.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
+    Some(Fingerprint::of_bytes(hex.as_bytes()))
+}

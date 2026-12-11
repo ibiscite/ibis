@@ -132,6 +132,10 @@ pub struct HomeWords {
     /// Review Changes: one view for every change to a library file.
     pub review_changes: String,
     pub tidy_file: String,
+    /// Rename the `.bib` file's attached files after their references, shown first.
+    pub rename_files: String,
+    /// Save free PDFs beside the `.bib` file and attach them, shown first.
+    pub free_pdfs: String,
     pub show_diff: String,
     pub change_added: String,
     pub change_removed: String,

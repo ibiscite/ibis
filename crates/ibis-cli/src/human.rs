@@ -459,6 +459,29 @@ fn bib_notes(change: &BibChange) -> Vec<String> {
             ],
         ));
     }
+    notes.extend(change.free_pdfs.iter().map(|pdf| {
+        cli(
+            "cli-bib-free-pdf",
+            &[
+                ("key", &field(&pdf.key)),
+                ("version", &field(pdf.version.as_deref().unwrap_or("unknown"))),
+                ("url", &field(&pdf.url)),
+                ("to", &field(&pdf.to)),
+            ],
+        )
+    }));
+    notes.extend(
+        change
+            .not_saved
+            .iter()
+            .map(|key| cli("cli-bib-not-saved", &[("key", &field(key))])),
+    );
+    notes.extend(change.files.iter().map(|file| {
+        cli(
+            "cli-bib-file-renamed",
+            &[("from", &field(&file.from)), ("to", &field(&file.to))],
+        )
+    }));
     notes.extend(
         change
             .kept

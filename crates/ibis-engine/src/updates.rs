@@ -580,6 +580,12 @@ pub fn answer(
     }
     let offered = memory.release.clone().filter(|release| newer(release, Some(installed)));
     tidy_downloads(&folder, offered.as_ref().map(|release| release.build));
+    if package == Package::WindowsZip && !matches!(request, UpdatesRequest::Install {}) {
+        // The copies the last update set aside, once nothing runs them.
+        if let Some(app) = std::env::current_exe().ok().as_deref().and_then(Path::parent) {
+            tidy_install(app);
+        }
+    }
     let ready = offered.as_ref().and_then(|release| {
         let file = folder.join(release.build.to_string()).join(package.asset());
         verify(&file, release).is_ok().then_some(file)
