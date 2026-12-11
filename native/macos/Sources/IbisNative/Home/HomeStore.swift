@@ -409,7 +409,7 @@ final class HomeStore: ObservableObject {
             defer { end(section: destination) }
             do {
                 switch try await engine.bib(request(nil)) {
-                case let .preview(changes, _, _, _, _, _, _, _):
+                case let .preview(changes, _, _, _, _, _, _, _, _, _):
                     reviewing = ChangeReview(changes: changes, apply: { request($0) })
                 case .refused:
                     messages[destination] = PickerWords.text(.requestFailed)
@@ -427,7 +427,7 @@ final class HomeStore: ObservableObject {
             do {
                 let request = review.apply(review.changes.confirm)
                 switch try await engine.bib(request) {
-                case let .applied(changes, _, _, _, _, _, _, undo):
+                case let .applied(changes, _, _, _, _, _, _, _, _, undo):
                     reviewing = nil
                     if let undo {
                         receipt = ChangeReceipt(text: changes.summary, path: request.path, undo: undo)
