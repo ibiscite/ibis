@@ -21027,6 +21027,11 @@
                 "const": "timed-out",
                 "description": "Reading the PDF took longer than ten seconds.",
                 "type": "string"
+              },
+              {
+                "const": "outside-library",
+                "description": "The file is outside the library's folders, and Settings does not\nallow reading files there.",
+                "type": "string"
               }
             ]
           }
@@ -37588,6 +37593,11 @@
               {
                 "const": "timed-out",
                 "description": "Reading the PDF took longer than ten seconds.",
+                "type": "string"
+              },
+              {
+                "const": "outside-library",
+                "description": "The file is outside the library's folders, and Settings does not\nallow reading files there.",
                 "type": "string"
               }
             ]

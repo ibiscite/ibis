@@ -160,6 +160,9 @@ pub enum TextAvailability {
     Indexing,
     /// Reading the PDF took longer than ten seconds.
     TimedOut,
+    /// The file is outside the library's folders, and Settings does not
+    /// allow reading files there.
+    OutsideLibrary,
 }
 
 impl From<Refusal> for TextAvailability {
@@ -369,14 +372,21 @@ impl Engine {
         let mut attachments = Vec::new();
         for attachment in self.listed(&state, &owner, &parent)? {
             cancel.check()?;
-            // One text too large to read leaves the others to list.
+            // One text too large to read, or one file outside the library's
+            // folders, leaves the others to list.
+            let mut outside = false;
             let text = match self.text(&owner, &parent, &attachment, cancel) {
                 Err(failure) if failure.code == ErrorCode::ResourceLimit => None,
+                Err(failure) if failure.reason == Some(ErrorReason::AttachmentOutsideLibrary) => {
+                    outside = true;
+                    None
+                }
                 text => Some(text?),
             };
             let cite_pages_known = matches!(&text, Some(TextState::Text(text)) if text.cite_pages.is_some());
             let id = attachment_id(&parent, &attachment, &revision, text.as_ref());
             let (availability, pages, pages_with_text, pages_known) = match &text {
+                None if outside => (TextAvailability::OutsideLibrary, None, None, false),
                 None => (TextAvailability::TooLarge, None, None, false),
                 Some(TextState::Text(text)) => (
                     TextAvailability::Available,

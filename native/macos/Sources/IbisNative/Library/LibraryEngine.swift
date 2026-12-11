@@ -25,6 +25,7 @@ enum LibraryAttachmentText: String, Hashable, Sendable {
     case damaged
     case noText = "no-text"
     case timedOut = "timed-out"
+    case outsideLibrary = "outside-library"
     case unknown
 
     var canSearch: Bool { self == .available }
@@ -43,6 +44,7 @@ enum LibraryAttachmentText: String, Hashable, Sendable {
         case .damaged: word = .libraryPdfDamaged
         case .noText: word = .libraryPdfNoText
         case .timedOut: word = .libraryPdfTimedOut
+        case .outsideLibrary: word = .libraryPdfOutsideLibrary
         }
         return PickerWords.text(word)
     }

@@ -351,6 +351,7 @@ fn outline_summary(data: &ibis_engine::OutlineResult) -> String {
                 ibis_engine::TextAvailability::Indexing => cli("reason-pdf-indexing", &[]),
                 ibis_engine::TextAvailability::TimedOut => cli("cli-outline-timed-out", &[]),
                 ibis_engine::TextAvailability::NotYet => cli("cli-outline-not-yet", &[]),
+                ibis_engine::TextAvailability::OutsideLibrary => cli("cli-outline-outside-library", &[]),
             };
             format!(
                 "{}\t{}\t{}\t{text}",

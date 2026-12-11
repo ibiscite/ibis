@@ -2202,6 +2202,7 @@ library-window-file-not-pdf = 文件不是 PDF
 library-window-pdf-damaged = PDF 已损坏
 library-window-pdf-no-text = 此 PDF 没有可搜索的文本；它可能是需要 OCR 的扫描件。
 library-window-pdf-timed-out = 读取 PDF 文本超时
+library-window-pdf-outside-library = PDF 位于文库文件夹之外
 library-window-passage-changed = 此 PDF 或段落已更改。请重新搜索以找到它。
 library-window-reference-changed = 此参考文献已更改。请在选取器中找到它并重新打开。
 library-window-no-physical-page = Ibis 无法确定此段落在 PDF 中的位置。
