@@ -25,6 +25,16 @@ fn zotero_finds_and_copies_even_when_an_old_rule_approves_paste() {
     }
 }
 
+#[test]
+fn zotero_is_known_on_linux_however_it_was_installed() {
+    for id in ["zotero", "zotero-bin", "zotero.desktop", "org.zotero.Zotero"] {
+        assert!(finds_in_app(&AppId {
+            system: System::Linux,
+            id: id.into(),
+        }));
+    }
+}
+
 fn mac(id: &str) -> AppId {
     AppId {
         system: System::Macos,

@@ -213,7 +213,8 @@ pub fn finds_in_app(app: &AppId) -> bool {
         (app.system, app.normalized().as_str()),
         (System::Macos, "org.zotero.zotero")
             | (System::Windows, "zotero.exe")
-            | (System::Linux, "zotero" | "zotero.desktop")
+            // The zotero.org download runs `zotero-bin`; Flathub names the app by its ID.
+            | (System::Linux, "zotero" | "zotero-bin" | "zotero.desktop" | "org.zotero.zotero")
     )
 }
 
