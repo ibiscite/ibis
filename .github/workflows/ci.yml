@@ -160,8 +160,13 @@ jobs:
             native/linux -> ../../target
           save-if: false
       - run: cargo fetch --locked
-      - run: cargo build --locked -p ibis
+      - name: Capture the engine replies
+        run: cargo test --locked -p ibis --test daemon shell_replies_are_captured_for_the_shells -- --exact
       - run: cargo build --locked --manifest-path native/linux/Cargo.toml
+      - name: Decode the captured replies in GTK
+        run: >-
+          cargo test --locked --manifest-path native/linux/Cargo.toml --bin ibis-gtk
+          engine::tests::captured_shell_replies_decode_into_the_picker_types -- --exact
       - name: Test the GTK first citation and copy fallback
         env:
           LC_ALL: C.UTF-8
