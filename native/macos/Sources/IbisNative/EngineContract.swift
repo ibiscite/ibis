@@ -198,6 +198,13 @@ enum SystemSpotlightChangeMethod: PickerRPC {
     typealias Reply = SpotlightChangeResult
 }
 
+/// Uninstall or repair what Ibis added to other apps: the plan, then that plan carried out.
+enum SystemMaintenanceMethod: PickerRPC {
+    static let name = "system/maintenance"
+    typealias Parameters = MaintenanceRequest
+    typealias Reply = MaintenanceResult
+}
+
 /// Settings rows matching typed words, ranked the same on every system.
 enum SettingsSearchMethod: ReconnectableRPC {
     static let name = "settings/search"
@@ -302,6 +309,53 @@ enum HomeCancelMethod: PickerRPC {
     typealias Parameters = HomeJobRequest
     typealias Reply = HomeJobState
 }
+
+/// Every shell method, so the contract fixture tests decode each captured reply by its own type.
+let pickerMethods: [any PickerRPC.Type] = [
+    PickerHelloMethod.self,
+    PickerCapturePolicyMethod.self,
+    PickerOpenMethod.self,
+    PickerEditorWaitMethod.self,
+    PickerWaitLibraryMethod.self,
+    PickerPracticeOpenMethod.self,
+    PickerPracticeMethod.self,
+    PickerActMethod.self,
+    PickerFormatMethod.self,
+    PickerFormatMenuMethod.self,
+    PickerFormatPreviewMethod.self,
+    PickerWhyFormatMethod.self,
+    PickerPeekMethod.self,
+    PickerPdfPlaceMethod.self,
+    PickerChangeFormatMethod.self,
+    PickerFormsMethod.self,
+    PickerDeliverMethod.self,
+    PickerDeliveryReceiptMethod.self,
+    BibRunMethod.self,
+    PickerProjectUndoMethod.self,
+    SettingsReadMethod.self,
+    SettingsChangeMethod.self,
+    SettingsAiMethod.self,
+    SettingsAiChangeMethod.self,
+    SystemActionMethod.self,
+    SystemReferenceChangeMethod.self,
+    SystemSpotlightChangeMethod.self,
+    SystemMaintenanceMethod.self,
+    SettingsSearchMethod.self,
+    SettingsDetailMethod.self,
+    SettingsFileMethod.self,
+    AppUpdatesMethod.self,
+    SettingsCatalogueMethod.self,
+    SettingsLicencesMethod.self,
+    SettingsImportMethod.self,
+    SettingsExportMethod.self,
+    WelcomeLookupMethod.self,
+    DiagnosticsReportMethod.self,
+    HomeModelMethod.self,
+    HomeOverviewMethod.self,
+    HomeStartMethod.self,
+    HomePollMethod.self,
+    HomeCancelMethod.self,
+]
 
 struct AboutLink: Codable, Hashable, Sendable {
     let label: String
@@ -1938,6 +1992,49 @@ enum LocatorTerm: String, Codable, Hashable, Sendable {
     case verse = "verse"
     case version = "version"
     case volume = "volume"
+}
+
+enum MaintenanceAction: String, Codable, Hashable, Sendable {
+    case uninstall = "uninstall"
+    case repair = "repair"
+}
+
+enum MaintenanceKind: String, Codable, Hashable, Sendable {
+    case word = "word"
+    case obsidian = "obsidian"
+    case aiApp = "ai-app"
+    case cache = "cache"
+}
+
+enum MaintenanceOutcome: String, Codable, Hashable, Sendable {
+    case planned = "planned"
+    case done = "done"
+    case failed = "failed"
+}
+
+struct MaintenanceRequest: Codable, Hashable, Sendable {
+    let action: MaintenanceAction
+    let apply: Fingerprint?
+}
+
+struct MaintenanceResult: Codable, Hashable, Sendable {
+    let action: MaintenanceAction
+    let applied: Bool
+    let confirm: String?
+    let dismiss: String
+    let message: String
+    let plan: Fingerprint
+    let steps: [MaintenanceStep]
+    let title: String
+}
+
+struct MaintenanceStep: Codable, Hashable, Sendable {
+    let action: String
+    let detail: String?
+    let kind: MaintenanceKind
+    let line: String?
+    let outcome: MaintenanceOutcome
+    let target: String
 }
 
 enum NoticeFeedback: String, Codable, Hashable, Sendable {
@@ -4865,6 +4962,8 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case showCopiedText = "show-copied-text"
     case settingsFile = "settings-file"
     case resetSettings = "reset-settings"
+    case repairIbis = "repair-ibis"
+    case removeIbis = "remove-ibis"
     case openPicker = "open-picker"
     case wordPane = "word-pane"
     case tryPractice = "try-practice"

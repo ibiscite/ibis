@@ -64,54 +64,12 @@ final class ContractFixtureTests: XCTestCase {
 
     /// The generated reply type for each shell method; a file for any other method fails.
     private func decode(_ turn: Turn) throws -> any Encodable {
-        func reply<M: PickerRPC>(_ method: M.Type) throws -> M.Reply {
+        func reply<M: PickerRPC>(_ method: M.Type) throws -> Any {
             try EngineClient.reply(method, id: turn.id, from: turn.frame)
         }
-        switch turn.method {
-        case PickerHelloMethod.name: return try reply(PickerHelloMethod.self)
-        case PickerCapturePolicyMethod.name: return try reply(PickerCapturePolicyMethod.self)
-        case PickerOpenMethod.name: return try reply(PickerOpenMethod.self)
-        case PickerEditorWaitMethod.name: return try reply(PickerEditorWaitMethod.self)
-        case PickerWaitLibraryMethod.name: return try reply(PickerWaitLibraryMethod.self)
-        case PickerPracticeOpenMethod.name: return try reply(PickerPracticeOpenMethod.self)
-        case PickerPracticeMethod.name: return try reply(PickerPracticeMethod.self)
-        case PickerActMethod.name: return try reply(PickerActMethod.self)
-        case PickerFormatMethod.name: return try reply(PickerFormatMethod.self)
-        case PickerFormatMenuMethod.name: return try reply(PickerFormatMenuMethod.self)
-        case PickerFormatPreviewMethod.name: return try reply(PickerFormatPreviewMethod.self)
-        case PickerWhyFormatMethod.name: return try reply(PickerWhyFormatMethod.self)
-        case PickerPeekMethod.name: return try reply(PickerPeekMethod.self)
-        case PickerPdfPlaceMethod.name: return try reply(PickerPdfPlaceMethod.self)
-        case PickerChangeFormatMethod.name: return try reply(PickerChangeFormatMethod.self)
-        case PickerFormsMethod.name: return try reply(PickerFormsMethod.self)
-        case PickerDeliverMethod.name: return try reply(PickerDeliverMethod.self)
-        case PickerDeliveryReceiptMethod.name: return try reply(PickerDeliveryReceiptMethod.self)
-        case BibRunMethod.name: return try reply(BibRunMethod.self)
-        case PickerProjectUndoMethod.name: return try reply(PickerProjectUndoMethod.self)
-        case BibRunMethod.name: return try reply(BibRunMethod.self)
-        case SettingsReadMethod.name: return try reply(SettingsReadMethod.self)
-        case SettingsChangeMethod.name: return try reply(SettingsChangeMethod.self)
-        case SettingsAiMethod.name: return try reply(SettingsAiMethod.self)
-        case SettingsAiChangeMethod.name: return try reply(SettingsAiChangeMethod.self)
-        case SystemActionMethod.name: return try reply(SystemActionMethod.self)
-        case SystemReferenceChangeMethod.name: return try reply(SystemReferenceChangeMethod.self)
-        case SystemSpotlightChangeMethod.name: return try reply(SystemSpotlightChangeMethod.self)
-        case SettingsSearchMethod.name: return try reply(SettingsSearchMethod.self)
-        case SettingsFileMethod.name: return try reply(SettingsFileMethod.self)
-        case AppUpdatesMethod.name: return try reply(AppUpdatesMethod.self)
-        case SettingsCatalogueMethod.name: return try reply(SettingsCatalogueMethod.self)
-        case SettingsDetailMethod.name: return try reply(SettingsDetailMethod.self)
-        case SettingsLicencesMethod.name: return try reply(SettingsLicencesMethod.self)
-        case SettingsImportMethod.name: return try reply(SettingsImportMethod.self)
-        case SettingsExportMethod.name: return try reply(SettingsExportMethod.self)
-        case WelcomeLookupMethod.name: return try reply(WelcomeLookupMethod.self)
-        case DiagnosticsReportMethod.name: return try reply(DiagnosticsReportMethod.self)
-        case HomeModelMethod.name: return try reply(HomeModelMethod.self)
-        case HomeStartMethod.name: return try reply(HomeStartMethod.self)
-        case HomePollMethod.name: return try reply(HomePollMethod.self)
-        case HomeCancelMethod.name: return try reply(HomeCancelMethod.self)
-        default: throw UnknownMethod()
-        }
+        guard let method = pickerMethods.first(where: { $0.name == turn.method }),
+              let decoded = try reply(method) as? any Encodable else { throw UnknownMethod() }
+        return decoded
     }
 
     func testEveryShellReplyDecodesWithEveryValue() throws {

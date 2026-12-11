@@ -348,7 +348,7 @@ public sealed partial class SettingsWindow : Window
 
     private void SettingsKeyDown(object sender, KeyRoutedEventArgs args)
     {
-        if (args.Key == VirtualKey.Escape && !SearchBox.IsSuggestionListOpen && !Rows.LibraryMenuOpen)
+        if (args.Key == VirtualKey.Escape && !SearchBox.IsSuggestionListOpen && !Rows.LibraryMenuOpen && !Rows.Recording)
         {
             args.Handled = true;
             if (Navigation.DisplayMode == NavigationViewDisplayMode.Minimal && Navigation.IsPaneOpen)

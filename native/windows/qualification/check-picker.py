@@ -18,8 +18,8 @@ from time import monotonic, sleep
 
 ROOT = Path(__file__).resolve().parents[3]
 # The picker's keyboard order by AutomationId (the XAML x:Name). Tab walks it
-# from search round to search again; Shift+Tab from search goes to the
-# citation preview and walks back from there.
+# round to search again (Tab in a typed search adds instead); Shift+Tab from
+# search goes to the citation preview and walks back from there.
 TAB_ORDER = (("Search", "the search field"), ("Results", "the highlighted result"),
              ("CitationPreviewButton", "the citation preview button"),
              ("FormatChooser", "the Format button"), ("ActionsButton", "the Actions button"),
@@ -354,10 +354,12 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         print("UIA verified the Best matches heading", flush=True)
 
         around = [control for control, _ in TAB_ORDER] + [TAB_ORDER[0][0]]
-        walk(around, [(TAB, False), (TAB, True)], "Tab")
-        # Shift+Tab from search goes to the citation in the footer, as on the Mac, then walks back.
+        # Tab in a typed search adds the highlighted reference, so the walk starts elsewhere:
+        # Shift+Tab from search goes to the citation in the footer, as on the Mac, then back to
+        # the results, and Tab walks on from there round to search.
         footer = around.index("CitationPreviewButton")
-        walk([around[0]] + around[footer::-1], [(SHIFT, False), (TAB, False), (TAB, True), (SHIFT, True)], "Shift+Tab")
+        walk([around[0]] + around[footer:0:-1], [(SHIFT, False), (TAB, False), (TAB, True), (SHIFT, True)], "Shift+Tab")
+        walk(around[1:], [(TAB, False), (TAB, True)], "Tab")
         expect_selection(TITLES[0], first)
 
         send_checked(lambda: press(CTRL, 0xBC), "invented")

@@ -1323,11 +1323,17 @@ final class PickerStore: ObservableObject {
     }
 
     /// ⇧↩ leaves a search ready to replace or use for another reference.
-    func add() {
+    /// ⇧↩ keeps the search, selected so typing replaces it; Tab clears it, as the Word pane does.
+    func add(clearing: Bool = false) {
         guard !isSearchingScreen, !practicing, !rows.isEmpty, editing == nil,
               !inPalette else { return }
         send(.add)
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        if clearing {
+            type("")
+            focusSearch()
+            return
+        }
         focusSearch(caretAtEnd: false)
         searchField?.currentEditor()?.selectAll(nil)
     }
@@ -1494,9 +1500,17 @@ final class PickerStore: ObservableObject {
         if clientProblem != nil { dismissClientProblem(); restoreSearchFocus(); return true }
         if inPalette { send(.closePalette); focusSearch(); return true }
         if returningToSearch, searchField != nil { focusSearch(); return true }
-        guard !practicing, !query.isEmpty else { return false }
-        query = ""
-        send(.clearSearch)
+        guard !practicing else { return false }
+        // Escape clears the search first, then any references not yet delivered, so they never
+        // leak into the next citation, and then hides. Clicking away keeps them to resume.
+        if !query.isEmpty {
+            query = ""
+            send(.clearSearch)
+            focusSearch()
+            return true
+        }
+        guard !added.isEmpty else { return false }
+        send(.startOver)
         focusSearch()
         return true
     }

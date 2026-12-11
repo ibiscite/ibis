@@ -174,7 +174,18 @@ public sealed partial class PickerWindow
                 or PickerActionId.ArchiveLink or PickerActionId.SaveArchiveLink or PickerActionId.AddLookupBibtex
                 or PickerActionId.AddLookupZotero or PickerActionId.UndoLookup or PickerActionId.CopyOnlineResult => !opening,
             PickerActionId.WordBibliography or PickerActionId.WordRefresh or PickerActionId.WordRestyle => !opening,
-            _ => false,
+            PickerActionId.SortRelevance or PickerActionId.SortYear or PickerActionId.SortDateAdded => Search.IsEnabled && !opening,
+            PickerActionId.OpenIbisWindow => !Practicing,
+            PickerActionId.EnableOnlineLookup => !opening,
+            // No runner on Windows yet (TODO.md, Windows app). Every command is named, so a new one
+            // fails to build until Windows decides.
+            PickerActionId.RespondToNotice or PickerActionId.QuickLookPdf or PickerActionId.RowMenu
+                or PickerActionId.Library or PickerActionId.ShareReferences or PickerActionId.VerifyCitations
+                or PickerActionId.OpenReference or PickerActionId.OpenAtPage or PickerActionId.RevealInZotero
+                or PickerActionId.KeyboardHelp or PickerActionId.LargerPicker or PickerActionId.ReferenceList
+                or PickerActionId.AllowPaste or PickerActionId.AllowFileAccess or PickerActionId.CitationDetails
+                or PickerActionId.AddReference or PickerActionId.CitedSinceOpening
+                or PickerActionId.ResetPosition => false,
         };
     }
 
@@ -287,6 +298,7 @@ public sealed partial class PickerWindow
             case PickerActionId.AddLookupBibtex:
             case PickerActionId.AddLookupZotero:
             case PickerActionId.UndoLookup:
+            case PickerActionId.EnableOnlineLookup:
                 SubmitAct(new PickerIntentOnline(id));
                 break;
             case PickerActionId.CopyOnlineResult:
@@ -296,6 +308,18 @@ public sealed partial class PickerWindow
                     data.SetText(result.Text);
                     Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
                 }
+                break;
+            case PickerActionId.SortRelevance:
+                SubmitAct(new PickerIntentSort(PickerSort.Relevance));
+                break;
+            case PickerActionId.SortYear:
+                SubmitAct(new PickerIntentSort(PickerSort.Year));
+                break;
+            case PickerActionId.SortDateAdded:
+                SubmitAct(new PickerIntentSort(PickerSort.DateAdded));
+                break;
+            case PickerActionId.OpenIbisWindow:
+                OpenIbisWindow();
                 break;
             case PickerActionId.DismissNotice:
                 if (notice is { } dismissed)
@@ -319,9 +343,16 @@ public sealed partial class PickerWindow
         notificationArea?.Notify(report);
     }
 
+    // VK_PROCESSKEY: Windows reports this key while an input method owns the keystroke.
+    private const int VkProcessKey = 0xE5;
+
     // PreviewKeyDown sees Backspace before the search box handles text editing.
     private void PickerKeyDown(object sender, KeyRoutedEventArgs args)
     {
+        // While an input method composes, its keys are its own: Enter picks a candidate, arrows move
+        // through them, Escape cancels the composition. The picker acts on none of them.
+        if (composing || (int)args.Key == VkProcessKey)
+            return;
         // Alt held alone shows the Alt+number on each visible row; any other key ends the wait. Alt repeats.
         if (args.Key != VirtualKey.Menu)
             HoldNumbers(false);
@@ -395,6 +426,15 @@ public sealed partial class PickerWindow
         if (pressed == "Escape" && !inSearch && Search.IsEnabled)
         {
             Search.Focus(FocusState.Programmatic);
+            return true;
+        }
+        // Tab in search adds what is typed and highlighted and clears the search, as on every system
+        // and in the Word pane. With nothing typed it moves to the next control.
+        if (pressed == "Tab" && inSearch && palette is null && !Practicing && Search.Text.Trim().Length > 0
+            && shownState?.Highlight is not null)
+        {
+            if (!args.KeyStatus.WasKeyDown)
+                SubmitAct(new PickerIntentAdd(), clearSearch: true);
             return true;
         }
         // Shift+F10 or the menu key opens the highlighted row's menu, not the text box's.
@@ -482,6 +522,15 @@ public sealed partial class PickerWindow
         if (inSearch && Search.IsEnabled && pressed is "Up" or "Down")
         {
             SubmitAct(new PickerIntentMove(pressed == "Up" ? -1 : 1));
+            return true;
+        }
+        // Escape clears the search first, then any references not yet delivered, so they never leak
+        // into the next citation, and then hides. Clicking away keeps them to resume.
+        if (pressed == "Escape" && inSearch && !Practicing && Search.Text.Length == 0 &&
+            shownState?.Citation.Any(entry => entry.Added) == true)
+        {
+            if (!args.KeyStatus.WasKeyDown)
+                SubmitAct(new PickerIntentStartOver());
             return true;
         }
         if (pressed == "Escape" && Search.Text.Length == 0)

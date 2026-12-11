@@ -933,6 +933,8 @@ struct Picker {
     applying_query: Cell<bool>,
     /// The selected text last used as the query, so a selection left behind is used once.
     used_selection: RefCell<Option<String>>,
+    /// An input method, such as Japanese or Chinese, is composing text not committed yet.
+    composing: Rc<Cell<bool>>,
     practice: Cell<bool>,
     practice_action: RefCell<Option<(PickerActionId, bool)>>,
     /// Try Sample References, the empty list's primary action.
@@ -990,6 +992,8 @@ struct Picker {
     row_menu: RefCell<Option<ItemRef>>,
     /// Each row's own commands: copy its key, DOI or entry, open its PDF.
     row_menus: RefCell<Vec<PickerRowMenu>>,
+    /// A row's menu is open; it sits under Search, so Search's keys leave it alone.
+    row_menu_open: Cell<bool>,
     /// The references Share These References hands to the Ibis window.
     share: RefCell<Vec<HomeReference>>,
     pending: RefCell<VecDeque<Input>>,
@@ -1309,6 +1313,7 @@ impl Picker {
             action_keys: RefCell::default(),
             applying_query: Cell::default(),
             used_selection: RefCell::default(),
+            composing: Rc::default(),
             practice: Cell::default(),
             practice_action: RefCell::default(),
             sample_button,
@@ -1365,6 +1370,7 @@ impl Picker {
             row_actions: RefCell::default(),
             row_menu: RefCell::default(),
             row_menus: RefCell::default(),
+            row_menu_open: Cell::default(),
             share: RefCell::default(),
             restarted: Cell::new(false),
             tall: Cell::new(false),
@@ -1668,6 +1674,12 @@ impl Picker {
         ));
         self.results.add_controller(secondary);
 
+        // GTK keeps the composing text out of the entry's text, so only committed text searches.
+        // Its keys go to the input method too: Return picks a candidate, arrows move through them.
+        if let Some(text) = self.search.delegate().and_downcast::<gtk::Text>() {
+            let composing = self.composing.clone();
+            text.connect_preedit_changed(move |_, preedit| composing.set(!preedit.is_empty()));
+        }
         let pressed = gtk::EventControllerKey::new();
         pressed.set_propagation_phase(gtk::PropagationPhase::Capture);
         let held_submit = Rc::new(Cell::new(None));
@@ -1679,8 +1691,14 @@ impl Picker {
             #[upgrade_or]
             glib::Propagation::Proceed,
             move |_, key, code, modifiers| {
+                if picker.row_menu_open.get() {
+                    return glib::Propagation::Proceed;
+                }
                 if held_submit.get() == Some(code) {
                     return glib::Propagation::Stop;
+                }
+                if picker.composing.get() {
+                    return glib::Propagation::Proceed;
                 }
                 let modifiers = modifiers & gtk::accelerator_get_default_mod_mask();
                 // Holding Alt alone, as the Mac holds Command, shows which Alt+number delivers each row.
@@ -1689,6 +1707,19 @@ impl Picker {
                 if !picker.practice.get()
                     && modifiers == gdk::ModifierType::SHIFT_MASK
                     && matches!(key, gdk::Key::Return | gdk::Key::KP_Enter)
+                {
+                    held_submit.set(Some(code));
+                    picker.enqueue(Input::Edit(PickerIntent::Add));
+                    return glib::Propagation::Stop;
+                }
+                // Tab in search adds what is typed and highlighted, as on every system and in the Word
+                // pane. With nothing typed it moves to the next control.
+                if !picker.practice.get()
+                    && modifiers.is_empty()
+                    && key == gdk::Key::Tab
+                    && picker.palette.borrow().is_none()
+                    && !picker.search.text().trim().is_empty()
+                    && picker.highlighted.borrow().is_some()
                 {
                     held_submit.set(Some(code));
                     picker.enqueue(Input::Edit(PickerIntent::Add));
@@ -2050,8 +2081,15 @@ impl Picker {
             self.search.grab_focus();
             return true;
         }
+        // Escape clears the search first, then any references not yet delivered, so they never leak
+        // into the next citation, and then hides. Clicking away keeps them to resume.
         if !self.practice.get() && !self.search.text().is_empty() {
             self.search.set_text("");
+            self.search.grab_focus();
+            return true;
+        }
+        if !self.practice.get() && self.entries.borrow().iter().any(|entry| entry.added) {
+            self.enqueue(Input::Edit(PickerIntent::StartOver));
             self.search.grab_focus();
             return true;
         }
@@ -2340,6 +2378,15 @@ impl Picker {
                     PickerActionId::Redo => Turn::Edit(PickerIntent::Redo),
                     PickerActionId::StartOver if self.start_over.is_enabled() => Turn::Edit(PickerIntent::StartOver),
                     PickerActionId::ReopenLast => Turn::Edit(PickerIntent::ReopenLast),
+                    PickerActionId::SortRelevance => Turn::Edit(PickerIntent::Sort {
+                        sort: ibis_core::contract::picker::PickerSort::Relevance,
+                    }),
+                    PickerActionId::SortYear => Turn::Edit(PickerIntent::Sort {
+                        sort: ibis_core::contract::picker::PickerSort::Year,
+                    }),
+                    PickerActionId::SortDateAdded => Turn::Edit(PickerIntent::Sort {
+                        sort: ibis_core::contract::picker::PickerSort::DateAdded,
+                    }),
                     PickerActionId::KeepOrder => {
                         let Some(on) = self.ordering.get() else { continue };
                         Turn::Edit(PickerIntent::KeepOrder { on: !on })
@@ -3560,7 +3607,12 @@ impl Picker {
                 move |_, _| picker.run_command(id)
             ));
             group.add_action(&run);
-            place.append(Some(&action.label), Some(&format!("row.{name}")));
+            let entry = gio::MenuItem::new(Some(&action.label), Some(&format!("row.{name}")));
+            // The menu shows the key beside the command, as GNOME menus do.
+            if let Some(accel) = action.keys.first().and_then(keys::accelerator) {
+                entry.set_attribute_value("accel", Some(&accel.to_variant()));
+            }
+            place.append_item(&entry);
         }
         menu.append_section(None, &section);
         let commands = gio::Menu::new();
@@ -3581,9 +3633,19 @@ impl Picker {
         }
         menu.append_section(None, &commands);
         menu.append_section(None, &opens);
-        row.insert_action_group("row", Some(&group));
+        // Search holds the menu, pointing at the row: the results sit in a subtree that never takes
+        // focus (search drives them), and a menu there could not take the keyboard either.
+        self.search.insert_action_group("row", Some(&group));
         let popover = gtk::PopoverMenu::from_model(Some(&menu));
-        popover.set_parent(&row);
+        popover.set_parent(&self.search);
+        if let Some(bounds) = row.compute_bounds(&self.search) {
+            popover.set_pointing_to(Some(&gdk::Rectangle::new(
+                bounds.x() as i32,
+                bounds.y() as i32,
+                bounds.width() as i32,
+                bounds.height() as i32,
+            )));
+        }
         popover.set_has_arrow(false);
         popover.set_halign(gtk::Align::Start);
         popover.connect_closed(glib::clone!(
@@ -3591,12 +3653,14 @@ impl Picker {
             self,
             move |popover| {
                 // A menu item closes the menu before it runs its action, and the
-                // actions live on the row: unparent once the action has run.
+                // actions live on its parent: unparent once the action has run.
+                picker.row_menu_open.set(false);
                 let popover = popover.clone();
                 glib::idle_add_local_once(move || popover.unparent());
                 picker.search.grab_focus_without_selecting();
             }
         ));
+        self.row_menu_open.set(true);
         popover.popup();
     }
 
@@ -3888,8 +3952,11 @@ impl Picker {
     fn run_command(self: &Rc<Self>, command: PickerActionId) {
         use PickerActionId::*;
         match command {
-            _ if PickerActionId::ONLINE.contains(&command) => self.enqueue(Input::Online(command)),
-            Page | Toggle | Undo | Redo | KeepOrder | StartOver | ReopenLast => self.enqueue(Input::Command(command)),
+            LookupOnline | RetractionCheck | FindFreeCopy | DeadLinkCheck | ArchiveLink | SaveArchiveLink
+            | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult => self.enqueue(Input::Online(command)),
+            Page | Toggle | Undo | Redo | KeepOrder | StartOver | ReopenLast | SortRelevance | SortYear | SortDateAdded => {
+                self.enqueue(Input::Command(command))
+            }
             DeliverBibliography => {
                 if let Some(input) = self.bibliography_submission() {
                     self.enqueue(input);
@@ -3936,7 +4003,12 @@ impl Picker {
                 );
                 let _ = self.search.activate_action("app.ibis-window", None);
             }
-            _ => {}
+            // Run before this by Return, the palette and notices, or not on GNOME yet (TODO.md, Linux
+            // app). Every command is named, so a new one fails to build until GNOME decides.
+            RespondToNotice | DismissNotice | QuickLookPdf | Library | VerifyCitations | OpenReference | OpenAtPage
+            | RevealInZotero | Settings | Actions | KeyboardHelp | LargerPicker | Copy | Deliver | ReferenceList
+            | FocusFooter | AllowPaste | AllowFileAccess | WordBibliography | WordRefresh | WordRestyle
+            | CitationDetails | AddReference | CitedSinceOpening | KeepOpen | ResetPosition => {}
         }
     }
 

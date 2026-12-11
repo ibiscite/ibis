@@ -37,6 +37,8 @@ public sealed partial class PickerWindow : Window
     private bool active;
     private bool opening;
     private string inputQuery = "";
+    /// An input method, such as Japanese or Chinese, is composing text that is not committed yet.
+    private bool composing;
     private PendingSearch? pendingSearch;
     private PickerRequestException? searchRefusal;
     private long shownInputRevision = -1;
@@ -296,11 +298,15 @@ public sealed partial class PickerWindow : Window
     }
 
     /// <summary>Open for the app now in front and let the engine restore a recently dismissed draft.</summary>
+    /// <summary>Set by a summon until its search is shown or typed into.</summary>
+    private bool selectKeptQuery;
+
     private void OpenForTarget(bool summoned = true)
     {
         reopenFor = capture;
         if (summoned)
             highlightCardHidden = false;
+        selectKeptQuery = summoned;
         BeginLibraryOpen(keepTyping: summoned);
         Enqueue(client => OpenLibrary(client, reload: false, summoned: summoned));
     }
@@ -334,12 +340,23 @@ public sealed partial class PickerWindow : Window
         UpdateSettingsRows();
     }
 
-    private void QueryChanged(object sender, TextChangedEventArgs args)
+    private void CompositionStarted(TextBox sender, TextCompositionStartedEventArgs args) => composing = true;
+
+    // The committed text searches once the composition ends; TextChanged may come before or after.
+    private void CompositionEnded(TextBox sender, TextCompositionEndedEventArgs args)
     {
-        if (!Search.IsEnabled || Search.Text == inputQuery)
+        composing = false;
+        DispatcherQueue.TryEnqueue(() => QueryChanged(Search, null));
+    }
+
+    private void QueryChanged(object sender, TextChangedEventArgs? args)
+    {
+        // Only committed text searches, so half-typed readings never flash results.
+        if (composing || !Search.IsEnabled || Search.Text == inputQuery)
             return;
 
         inputQuery = Search.Text;
+        selectKeptQuery = false;
         ShowSearchTools();
         CancelResultAnnouncement();
         if (!highlightCardHidden)
@@ -374,6 +391,12 @@ public sealed partial class PickerWindow : Window
         {
             Search.Text = text;
             Search.SelectionStart = text.Length;
+        }
+        // A search kept from last time comes back selected, so the first key replaces it.
+        if (selectKeptQuery && text.Length > 0)
+        {
+            selectKeptQuery = false;
+            Search.SelectAll();
         }
     }
 
