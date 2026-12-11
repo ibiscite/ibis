@@ -196,7 +196,7 @@ final class ObsidianPaneTests: XCTestCase {
         let defaults = TestDefaults()
         let pane = ObsidianPane(profile: profile, defaults: defaults)
         // The command reads the test's own settings, never the machine's vaults.
-        pane.start(binary: fixture.binary, environment: ["IBIS_CONFIG_DIR": fixture.configuration.path])
+        pane.start(binary: fixture.binary, environment: fixture.sealed)
         XCTAssertNil(pane.working, "a fresh install reads no vault at launch")
         pane.look()
         XCTAssertTrue(pane.listed, "Obsidian's own list names the vault")
@@ -216,7 +216,7 @@ final class ObsidianPaneTests: XCTestCase {
 
         // The next launch updates in the background and returns at once.
         let relaunched = ObsidianPane(profile: profile, defaults: defaults)
-        relaunched.start(binary: fixture.binary)
+        relaunched.start(binary: fixture.binary, environment: fixture.sealed)
         XCTAssertEqual(relaunched.working, .all, "launch returns while the update still runs")
         try await eventually { relaunched.working == nil && relaunched.vaults.first?.installed == true }
 

@@ -34,6 +34,9 @@ final class Fixture {
         try? FileManager.default.removeItem(at: root)
     }
 
+    /// The environment that keeps a child command on this fixture's settings, never the machine's.
+    var sealed: [String: String] { ["IBIS_CONFIG_DIR": configuration.path] }
+
     func client(binary: URL? = nil) -> EngineClient {
         EngineClient(binary: binary ?? self.binary, configuration: configuration)
     }
