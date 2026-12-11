@@ -137,9 +137,10 @@ export function swiftBindings(schemas) {
     ...Object.keys(params.$defs ?? {}),
     ...[result, error].flatMap(({ title, $defs }) => [title, ...Object.keys($defs ?? {})]),
   ]));
+  // Named for the method, so a request type can be named for what it holds.
+  const methodName = (method) => `${method.split("/").map((part) => camel(part[0].toUpperCase() + part.slice(1))).join("")}Method`;
   const calls = methods.map(({ method, turn, docs, params, result }) => {
-    // Named for the method, so a request type can be named for what it holds.
-    const name = `${method.split("/").map((part) => camel(part[0].toUpperCase() + part.slice(1))).join("")}Method`;
+    const name = methodName(method);
     return [
       ...docs.split("\n").filter(Boolean).map((line) => `/// ${line.trim()}`),
       `enum ${name}: ${turn === "read" ? "ReconnectableRPC" : "PickerRPC"} {`,
@@ -154,6 +155,12 @@ export function swiftBindings(schemas) {
     "protocol PickerRPC {\n    static var name: String { get }\n    associatedtype Parameters: Encodable\n    associatedtype Reply: Decodable\n}",
     "/// A method that only reads, or opens again: safe to send again after a reconnect.\nprotocol ReconnectableRPC: PickerRPC {}",
     ...calls,
+    [
+      "/// Every shell method, so the contract fixture tests decode each captured reply by its own type.",
+      "let pickerMethods: [any PickerRPC.Type] = [",
+      ...methods.map(({ method }) => `    ${methodName(method)}.self,`),
+      "]",
+    ].join("\n"),
     ...types.map(({ name, shape }) => declaration(name, shape, decodable.has(name))),
     "",
   ].join("\n\n");
