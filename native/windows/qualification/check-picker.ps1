@@ -19,14 +19,20 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             $root.FindFirst($descendants, $condition)
         }
         function Find-PopupItem($name, $type) {
-            $item = Find-Named $name $type
-            if ($item -and -not $item.Current.IsOffscreen) { return $item }
-            $owned = [System.Windows.Automation.PropertyCondition]::new($a::ProcessIdProperty, $Owner)
             $condition = [System.Windows.Automation.PropertyCondition]::new($a::NameProperty, $name)
             if ($type) {
                 $control = [System.Windows.Automation.PropertyCondition]::new($a::ControlTypeProperty, $type)
                 $condition = [System.Windows.Automation.AndCondition]::new([System.Windows.Automation.Condition[]]@($condition, $control))
             }
+            Find-PopupElement $condition
+        }
+        function Find-PopupId($id) {
+            Find-PopupElement ([System.Windows.Automation.PropertyCondition]::new($a::AutomationIdProperty, $id))
+        }
+        function Find-PopupElement($condition) {
+            $item = $root.FindFirst($descendants, $condition)
+            if ($item -and -not $item.Current.IsOffscreen) { return $item }
+            $owned = [System.Windows.Automation.PropertyCondition]::new($a::ProcessIdProperty, $Owner)
             foreach ($popup in $a::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $owned)) {
                 $item = $popup.FindFirst($descendants, $condition)
                 if ($item -and -not $item.Current.IsOffscreen) { return $item }
@@ -204,29 +210,35 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         if ($Action -cin @('OpenFormatPreview', 'ReadFormatPreview') -and $root.Current.Name -ceq 'Ibis Picker') {
             $format = Find-Id 'FormatChooser'
             if ($Action -ceq 'OpenFormatPreview') { Expand-Control $format }
-            $filter = Find-PopupItem 'Search formats' ([System.Windows.Automation.ControlType]::Edit)
+            $filter = Find-PopupId 'FormatSearch'
             if (-not $filter) { return @{ open = $false; format = $format.Current.Name } }
             $value = $filter.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-            if ($null -ne $ReviewQuery -and $value.Current.Value -cne $ReviewQuery) {
-                $value.SetValue($ReviewQuery)
+            if ($null -ne $ReviewQuery.query -and $value.Current.Value -cne $ReviewQuery.query) {
+                $value.SetValue($ReviewQuery.query)
             }
-            $choice = if ($value.Current.Value -cin @('APA', 'Pandoc')) { Find-PopupItem $value.Current.Value }
+            $choice = if ($ReviewQuery.choice) { Find-PopupId "FormatChoice-$($ReviewQuery.choice)" }
             $selection = $null
             $highlight = if ($choice -and $choice.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selection) -and
                              $selection.Current.IsSelected) { $choice.Current.Name }
-            $owned = [System.Windows.Automation.PropertyCondition]::new($a::ProcessIdProperty, $Owner)
-            $text = [System.Windows.Automation.PropertyCondition]::new($a::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
-            $preview = @(foreach ($popup in $a::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $owned)) {
-                foreach ($item in $popup.FindAll($descendants, $text)) {
-                    # The popover text starts with the fixture citation. Skip the citation bar's TextBlock.
-                    if (-not $item.Current.IsOffscreen -and $item.Current.AutomationId -cne 'Preview' -and
-                        $item.Current.Name -cmatch '^(\(Vale\b|\[@vale2024\])') {
-                        $item.Current.Name
-                    }
+            $page = Find-PopupId 'FormatPreviewPage'
+            $scroll = $null
+            $scrollPercent = if ($page -and $page.TryGetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern, [ref]$scroll)) {
+                $scroll.Current.VerticalScrollPercent
+            }
+            $preview = @{}
+            foreach ($part in 'Sentence', 'Heading', 'Bibliography', 'Note', 'Unavailable') {
+                $item = Find-PopupId "FormatPreview$part"
+                if (-not $item) { continue }
+                $text = $null
+                if ($item.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$text)) {
+                    $preview[$part] = $text.DocumentRange.GetText(-1).TrimEnd([char[]]"`r`n")
+                } else {
+                    $preview[$part] = $item.Current.Name
                 }
-            })
+            }
             return @{ open = $true; format = $format.Current.Name; highlight = $highlight; preview = $preview
-                      empty = [bool](Find-PopupItem 'No matching formats') }
+                      pageFocused = [bool]($page -and $page.Current.HasKeyboardFocus); scrollPercent = $scrollPercent
+                      empty = [bool](Find-PopupId 'FormatNoMatches') }
         }
 
         if ($Action) {
@@ -242,13 +254,13 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                             $expanded = $menu.Current.ExpandCollapseState -eq 'Expanded'
                             if ($expanded) {
                                 $name = if ($Action -eq 'ChoosePandoc') { 'Pandoc' } else { 'APA' }
-                                $filter = Find-PopupItem 'Search formats'
+                                $filter = Find-PopupId 'FormatSearch'
                                 if ($filter) {
                                     $value = $filter.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
                                     if ($value.Current.Value -cne $name) {
                                         $value.SetValue($name)
                                     } else {
-                                        $choice = Find-PopupItem $name
+                                        $choice = Find-PopupId "FormatChoice-$($name.ToLowerInvariant())"
                                         if ($choice) {
                                             $choice.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
                                             $chosen = $true

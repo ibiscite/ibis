@@ -2,8 +2,12 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Markup;
+using Microsoft.UI.Xaml.Media;
 using Windows.System;
+using Windows.UI.Text;
 
 namespace IbisPicker;
 
@@ -23,19 +27,14 @@ public sealed partial class PickerWindow
     private readonly ListView formatList = new() { SelectionMode = ListViewSelectionMode.Single, Padding = new Thickness(0) };
     // The live preview sits under a divider; its ink follows the picker's theme.
     private readonly Border formatPreviewBand = Themed.Divided();
-    private readonly TextBlock formatPreview = Themed.SecondaryText();
     private readonly StackPanel formatMore = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
+    private const int FormatHeadingHeight = 28;
     private long formatPreviewRequest;
 
     private void ConfigureFormats()
     {
-        formatPreview.MaxLines = 3;
-        formatPreview.TextWrapping = TextWrapping.Wrap;
-        formatPreview.TextTrimming = TextTrimming.CharacterEllipsis;
-        formatPreview.IsTextSelectionEnabled = true;
-        formatPreviewBand.Child = formatPreview;
         formatPreviewBand.Visibility = Visibility.Collapsed;
-        AutomationProperties.SetLiveSetting(formatPreview, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+        AutomationProperties.SetAutomationId(formatSearch, "FormatSearch");
         var content = new Grid { RowSpacing = 8, Width = LayoutTokens.PickerFormatPopover };
         for (int row = 0; row < 5; row++)
             content.RowDefinitions.Add(new RowDefinition { Height = row == 2 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
@@ -163,7 +162,11 @@ public sealed partial class PickerWindow
             formatList.Items.Add(FormatItem(format, state));
         }
         if (formatList.Items.Count == 0)
-            formatList.Items.Add(FormatHeading(SettingsDeclaration.Text("noFormats")));
+        {
+            var empty = FormatHeading(SettingsDeclaration.Text("noFormats"));
+            AutomationProperties.SetAutomationId(empty, "FormatNoMatches");
+            formatList.Items.Add(empty);
+        }
         MoveFormat(0);
 
         void Section(string label, IEnumerable<string?> ids)
@@ -187,7 +190,7 @@ public sealed partial class PickerWindow
             Content = text,
             IsHitTestVisible = false,
             IsTabStop = false,
-            MinHeight = 28,
+            MinHeight = FormatHeadingHeight,
             Padding = new Thickness(12, 8, 12, 2),
         };
         AutomationProperties.SetHeadingLevel(heading, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level2);
@@ -211,6 +214,7 @@ public sealed partial class PickerWindow
             MinHeight = LayoutTokens.PickerFormatRow, Height = LayoutTokens.PickerFormatRow,
             HorizontalContentAlignment = HorizontalAlignment.Stretch };
         AutomationProperties.SetName(item, format.Name);
+        AutomationProperties.SetAutomationId(item, $"FormatChoice-{format.Id}");
         if (current)
             AutomationProperties.SetItemStatus(item, SettingsDeclaration.Text("cited"));
         return item;
@@ -266,8 +270,7 @@ public sealed partial class PickerWindow
     {
         formatPreviewRequest++;
         formatPreviewBand.Visibility = Visibility.Collapsed;
-        formatPreview.Text = "";
-        ToolTipService.SetToolTip(formatPreview, null);
+        formatPreviewBand.Child = null;
     }
 
     private void PreviewFormat(string id)
@@ -282,25 +285,153 @@ public sealed partial class PickerWindow
             if (!Current())
                 return;
 
-            string? text;
+            PickerFormatPreviewResult? result;
             try
             {
-                var result = await engine.PreviewFormatAsync(new PickerFormatPreviewRequest(id, revision), closing.Token);
-                text = result.Entry is { } entry && result.Citation is { } citation
-                    ? $"{citation.Text}\n{entry.Text}"
-                    : result.Citation?.Text;
+                result = await engine.PreviewFormatAsync(new PickerFormatPreviewRequest(id, revision), closing.Token);
             }
             catch (PickerRequestException)
             {
-                text = null;
+                result = null;
             }
             if (Current())
-            {
-                formatPreview.Text = text ?? SettingsDeclaration.Text("formatPreviewUnavailable");
-                formatPreviewBand.Visibility = Visibility.Visible;
-                ToolTipService.SetToolTip(formatPreview, formatPreview.Text);
-            }
+                ShowFormatPreview(result);
         });
+    }
+
+    private static readonly FontFamily SampleFont = new("Cambria");
+
+    private void ShowFormatPreview(PickerFormatPreviewResult? result)
+    {
+        if (result?.Citation is { } citation)
+        {
+            var sample = result.Sample;
+            var page = new StackPanel { Spacing = 4 };
+            var sentence = new Paragraph();
+            if (sample?.NoteMark is { } mark)
+            {
+                sentence.Inlines.Add(new Run { Text = sample.Before });
+                var marker = new Run { Text = mark };
+                Typography.SetVariants(marker, FontVariants.Superscript);
+                sentence.Inlines.Add(marker);
+            }
+            else
+            {
+                ShowDisplay(sentence.Inlines, citation.Display, citation.Text, singleLine: false);
+                if (sample is not null)
+                    sentence.Inlines.Insert(0, new Run { Text = sample.Before + " " });
+            }
+            if (sample is not null)
+                sentence.Inlines.Add(new Run { Text = sample.After });
+            var sentenceText = SampleText("FormatPreviewSentence", sentence);
+            AutomationProperties.SetLiveSetting(sentenceText, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+            page.Children.Add(sentenceText);
+
+            if (result.Entry is { } entry)
+            {
+                if (sample?.Heading is { } title)
+                {
+                    var heading = new TextBlock
+                    {
+                        Text = title, FontFamily = SampleFont, FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+                        Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap,
+                    };
+                    AutomationProperties.SetAutomationId(heading, "FormatPreviewHeading");
+                    AutomationProperties.SetHeadingLevel(heading, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level2);
+                    page.Children.Add(heading);
+                }
+                page.Children.Add(SampleBibliography(entry, sample?.HangingIndent == true));
+            }
+            if (sample?.NoteMark is { } noteMark)
+            {
+                var note = new Paragraph();
+                ShowDisplay(note.Inlines, citation.Display, citation.Text, singleLine: false);
+                note.Inlines.Insert(0, new Run { Text = noteMark + " " });
+                var separator = Themed.Divided();
+                separator.Child = SampleText("FormatPreviewNote", note);
+                page.Children.Add(separator);
+            }
+
+            var paper = (Border)XamlReader.Load("""
+                <Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        CornerRadius="6" Padding="10,8" />
+                """);
+            paper.Child = page;
+            var scroll = new ScrollViewer
+            {
+                Content = paper, MaxHeight = FormatPreviewHeight(), IsTabStop = true,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            };
+            AutomationProperties.SetAutomationId(scroll, "FormatPreviewPage");
+            formatPreviewBand.Child = scroll;
+        }
+        else
+        {
+            var unavailable = Themed.SecondaryText();
+            unavailable.Text = SettingsDeclaration.Text("formatPreviewUnavailable");
+            unavailable.TextWrapping = TextWrapping.Wrap;
+            AutomationProperties.SetAutomationId(unavailable, "FormatPreviewUnavailable");
+            formatPreviewBand.Child = unavailable;
+        }
+        formatPreviewBand.Visibility = Visibility.Visible;
+    }
+
+    private double FormatPreviewHeight()
+    {
+        // Keep a heading and one format row visible even when the citation footer grows.
+        var content = (Grid)formatFlyout.Content;
+        var available = new Windows.Foundation.Size(content.Width, double.PositiveInfinity);
+        formatSearch.Measure(available);
+        formatRemember.Measure(available);
+        formatMore.Measure(available);
+        double reserved = formatSearch.DesiredSize.Height + formatRemember.DesiredSize.Height + formatMore.DesiredSize.Height
+            + FormatHeadingHeight + LayoutTokens.PickerFormatRow + content.RowSpacing * (content.RowDefinitions.Count - 1)
+            + formatPreviewBand.Padding.Top + formatPreviewBand.BorderThickness.Top;
+        return Math.Clamp(content.MaxHeight - reserved, 0, 148);
+    }
+
+    private static RichTextBlock SampleBibliography(PickerPeekText entry, bool hanging)
+    {
+        var text = SampleText("FormatPreviewBibliography");
+        foreach (var node in entry.Display.Nodes)
+        {
+            var entries = node.Blocks.Where(block => block.Kind == DisplayBlockKind.Entry).ToArray();
+            foreach (var block in entries)
+                AddParagraph(node.Content[(int)block.Start..(int)block.End]);
+            // A bounded preview can end partway through an entry, which removes its block.
+            if (entries.Length == 0 && node.Content.Any(run => !string.IsNullOrWhiteSpace(run.Text)))
+                AddParagraph(node.Content);
+        }
+        if (text.Blocks.Count == 0)
+            AddParagraph([new DisplayRun(entry.Text)]);
+        return text;
+
+        void AddParagraph(DisplayRun[] runs)
+        {
+            var paragraph = new Paragraph();
+            if (hanging)
+            {
+                const double indent = 24;
+                paragraph.Margin = new Thickness(indent, 0, 0, 0);
+                paragraph.TextIndent = -indent;
+            }
+            AppendDisplayRuns(paragraph.Inlines, runs, singleLine: false);
+            text.Blocks.Add(paragraph);
+        }
+    }
+
+    private static RichTextBlock SampleText(string id, Paragraph? paragraph = null)
+    {
+        var text = new RichTextBlock
+        {
+            FontFamily = SampleFont, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true,
+        };
+        if (paragraph is not null)
+            text.Blocks.Add(paragraph);
+        AutomationProperties.SetAutomationId(text, id);
+        return text;
     }
 
     private void ExplainFormat()

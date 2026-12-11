@@ -79,39 +79,49 @@ public sealed partial class PickerWindow
     /// Mac draws them. Runs of a reference not yet added take the quiet brush.
     /// </summary>
     internal static void ShowDisplay(TextBlock target, DisplayTree display, string fallback, bool singleLine,
+        Func<ulong, bool>? quiet = null, Microsoft.UI.Xaml.Media.Brush? quietBrush = null) =>
+        ShowDisplay(target.Inlines, display, fallback, singleLine, quiet, quietBrush);
+
+    private static void ShowDisplay(InlineCollection inlines, DisplayTree display, string fallback, bool singleLine,
         Func<ulong, bool>? quiet = null, Microsoft.UI.Xaml.Media.Brush? quietBrush = null)
     {
-        target.Inlines.Clear();
+        inlines.Clear();
         if (!display.Nodes.Any(node => node.Content.Length > 0))
         {
-            target.Text = singleLine ? fallback.Replace('\n', ' ') : fallback;
+            inlines.Add(new Run { Text = singleLine ? fallback.Replace('\n', ' ') : fallback });
             return;
         }
         foreach (var node in display.Nodes)
         {
             bool provisional = quiet is not null && node.Item is { } index && quiet(index);
-            foreach (var part in node.Content)
+            AppendDisplayRuns(inlines, node.Content, singleLine, provisional ? quietBrush : null);
+        }
+    }
+
+    private static void AppendDisplayRuns(InlineCollection inlines, IEnumerable<DisplayRun> parts, bool singleLine,
+        Microsoft.UI.Xaml.Media.Brush? brush = null)
+    {
+        foreach (var part in parts)
+        {
+            string[] lines = singleLine ? [part.Text.Replace('\n', ' ')] : part.Text.Split('\n');
+            for (int line = 0; line < lines.Length; line++)
             {
-                string[] lines = singleLine ? [part.Text.Replace('\n', ' ')] : part.Text.Split('\n');
-                for (int line = 0; line < lines.Length; line++)
-                {
-                    if (line > 0)
-                        target.Inlines.Add(new LineBreak());
-                    var run = new Run { Text = lines[line] };
-                    if (provisional && quietBrush is not null)
-                        run.Foreground = quietBrush;
-                    if (part.Bold == true)
-                        run.FontWeight = Microsoft.UI.Text.FontWeights.Bold;
-                    if (part.Italic == true)
-                        run.FontStyle = FontStyle.Italic;
-                    if (part.Underline == true)
-                        run.TextDecorations = TextDecorations.Underline;
-                    if (part.SmallCaps == true)
-                        Typography.SetCapitals(run, FontCapitals.SmallCaps);
-                    if (part.Script is Script.Superscript or Script.Subscript)
-                        Typography.SetVariants(run, part.Script == Script.Superscript ? FontVariants.Superscript : FontVariants.Subscript);
-                    target.Inlines.Add(run);
-                }
+                if (line > 0)
+                    inlines.Add(new LineBreak());
+                var run = new Run { Text = lines[line] };
+                if (brush is not null)
+                    run.Foreground = brush;
+                if (part.Bold == true)
+                    run.FontWeight = Microsoft.UI.Text.FontWeights.Bold;
+                if (part.Italic == true)
+                    run.FontStyle = FontStyle.Italic;
+                if (part.Underline == true)
+                    run.TextDecorations = TextDecorations.Underline;
+                if (part.SmallCaps == true)
+                    Typography.SetCapitals(run, FontCapitals.SmallCaps);
+                if (part.Script is Script.Superscript or Script.Subscript)
+                    Typography.SetVariants(run, part.Script == Script.Superscript ? FontVariants.Superscript : FontVariants.Subscript);
+                inlines.Add(run);
             }
         }
     }
