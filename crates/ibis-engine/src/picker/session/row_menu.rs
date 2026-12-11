@@ -1,5 +1,6 @@
 use super::*;
 use crate::request::{ItemSelector, ZoteroLinkRequest, ZoteroLinkTarget};
+use crate::service::Reach;
 use ibis_core::contract::diagnostics::ZoteroRead;
 use std::num::NonZeroU32;
 use std::sync::Arc;
@@ -139,7 +140,7 @@ impl PickerSession {
             Some(ZoteroRead::Live) => true,
             Some(ZoteroRead::Cached) => false,
             Some(ZoteroRead::Closed) => engine
-                .reference_pdfs(item, &Cancellation::default())
+                .reference_pdfs(item, Reach::Read, &Cancellation::default())
                 .is_ok_and(|pdfs| !pdfs.is_empty()),
             None => snapshot.objects().iter().any(|object| {
                 let LibraryObject::Attachment(attachment) = &object.object else {
@@ -296,7 +297,7 @@ impl PickerSession {
             },
             // Zotero's reader is its own action; this one is the system's PDF app.
             OpenPdf | RevealPdf if zotero || action == RevealPdf => {
-                let Some(uri) = engine.reference_pdfs(item, &cancel)?.into_iter().next() else {
+                let Some(uri) = engine.reference_pdfs(item, Reach::Open, &cancel)?.into_iter().next() else {
                     self.set_remark(crate::catalogue::say(
                         self.language,
                         "picker-row-no-local-pdf-open",
@@ -320,7 +321,7 @@ impl PickerSession {
                 uri: bibdesk_link(row.citation_key.as_deref().ok_or(ErrorCode::NotFound)?),
             },
             QuickLookPdf => {
-                let uris = engine.reference_pdfs(item, &cancel)?;
+                let uris = engine.reference_pdfs(item, Reach::Read, &cancel)?;
                 if uris.is_empty() {
                     if let Some(pdfs) = &mut self.local_pdfs
                         && &pdfs.item == item

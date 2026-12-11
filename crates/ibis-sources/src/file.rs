@@ -848,6 +848,63 @@ pub(crate) fn attachment_path(
     })
 }
 
+/// Kinds of document the person may open or reveal from a reference. A
+/// library names its files, so a field that calls an app, script or shortcut
+/// a PDF must not make Ibis launch it.
+const DOCUMENT_EXTENSIONS: &[&str] = &[
+    "pdf", "epub", "djvu", "djv", "ps", "xps", "oxps", "mobi", "azw3", "fb2", "cbz", "html", "htm", "xhtml", "mht",
+    "mhtml", "txt", "md", "rtf", "doc", "docx", "odt", "pages", "ppt", "pptx", "odp", "key", "xls", "xlsx", "ods",
+    "csv", "tex", "bib", "png", "jpg", "jpeg", "gif", "tif", "tiff", "webp", "heic", "svg", "mp3", "m4a", "wav", "mp4",
+    "m4v", "mov", "webm",
+];
+
+/// Where a file the person asked to open or reveal really is, when it is a
+/// document file that exists: links are followed, and the file may be
+/// anywhere, including a network folder or an online-only placeholder that
+/// the system downloads as it opens. Only for the person's own actions:
+/// reading text, packs and AI apps keep [`attachment_file`]'s rules.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "The system opens the file, not Ibis: only its kind is checked."
+)]
+pub fn openable_file(path: &Path) -> Option<PathBuf> {
+    let path = path.to_path_buf();
+    io::bounded(move || {
+        let resolved = std::fs::canonicalize(&path).map_err(|_| SourceError::Missing)?;
+        let document = std::fs::metadata(&resolved).is_ok_and(|found| found.is_file())
+            && resolved
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| DOCUMENT_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str()));
+        Ok(document.then(|| plain_path(&resolved)))
+    })
+    .ok()
+    .flatten()
+}
+
+/// A resolved path in the form other apps take: on Windows, `\\?\C:\` becomes
+/// `C:\` and `\\?\UNC\server\share` becomes `\\server\share`.
+#[cfg(windows)]
+fn plain_path(path: &Path) -> PathBuf {
+    use std::path::{Component, Prefix};
+    let mut parts = path.components();
+    if let Some(Component::Prefix(prefix)) = parts.next()
+        && let Prefix::VerbatimUNC(server, share) = prefix.kind()
+    {
+        let mut plain = PathBuf::from(format!(r"\\{}\{}\", server.to_string_lossy(), share.to_string_lossy()));
+        for part in parts.filter(|part| !matches!(part, std::path::Component::RootDir)) {
+            plain.push(part);
+        }
+        return plain;
+    }
+    plain_disk(path)
+}
+
+#[cfg(not(windows))]
+fn plain_path(path: &Path) -> PathBuf {
+    path.to_path_buf()
+}
+
 #[cfg(windows)]
 pub(crate) fn plain_disk(path: &Path) -> PathBuf {
     use std::path::{Component, Prefix};
