@@ -43,6 +43,7 @@ _Updated 2026-12-11._
 
 - [ ] Zotero and Better BibTeX: test with real-shaped libraries (a test profile, never the maintainer's own data) and edge cases: Zotero closed, BBT missing, group libraries, large libraries, changed keys.
 - [ ] Word add-in: make it behave like the picker (same search, rows, formats and keys). Test on Windows and Mac and note where they differ.
+  - Plan: the pane becomes a fourth picker shell. `ibis word serve` relays `POST /picker` frames to an `ibis __picker_daemon` child per pane, so the engine's picker session (rows, preview, keys, actions, locators) drives the Cite tab. A grant's `word` citation goes into the document through `client.mjs` fields. Then the pane's own search code goes.
 - [ ] Word parity, remaining: caret editing, bibliography editor, delayed updates, Keep or Restore for manual edits, refresh against current libraries, notes, LibreOffice round trips.
 - [ ] Obsidian, editors and RStudio insertion on Windows and Linux as on macOS.
 - [ ] MCP setup in real AI clients.
