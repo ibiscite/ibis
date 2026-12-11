@@ -97,6 +97,10 @@ pub(super) fn record(
     if http::link(text).is_ok() {
         return web::record(&engine.online_http(cancel)?, text, cancel).map(|record| (record, None));
     }
+    // Several references: one lookup saves one record, so none is guessed.
+    if crate::service::verification::is_list_of_references(text) {
+        return Err(input());
+    }
     // A whole reference, as pasted from a reference list: its DOI, or the one
     // work with its title, author and year. Never the first search hit.
     if let Some(found) = crate::service::verification::pasted_reference(engine, text, cancel) {
