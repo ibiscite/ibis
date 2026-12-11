@@ -2237,7 +2237,11 @@ fn steps() -> Vec<OnboardingStep> {
         step(Hello, "onboarding-title", "about-mission"),
         step(Library, "settings-welcome-setup", "settings-welcome-library-line"),
         step(Practice, "settings-welcome-try-title", "settings-welcome-try-line"),
-        step(Writing, "settings-welcome-writing-title", "settings-welcome-writing-line"),
+        step(
+            Writing,
+            "settings-welcome-writing-title",
+            "settings-welcome-writing-line",
+        ),
         step(Tour, "settings-welcome-tour-title", "settings-welcome-tour-line"),
     ]
 }
@@ -2261,7 +2265,11 @@ fn tour(platform: Platform) -> Vec<OnboardingTip> {
             "settings-welcome-tip-several",
             "settings-welcome-tip-several-line",
         ),
-        tip(PickerActionId::Peek, "settings-welcome-tip-peek", "settings-welcome-tip-peek-line"),
+        tip(
+            PickerActionId::Peek,
+            "settings-welcome-tip-peek",
+            "settings-welcome-tip-peek-line",
+        ),
         tip(
             PickerActionId::Format,
             "settings-welcome-tip-format",
