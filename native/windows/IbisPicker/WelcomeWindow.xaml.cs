@@ -310,7 +310,7 @@ public sealed partial class WelcomeWindow : Window
 
     private void WelcomeKeyDown(object sender, KeyRoutedEventArgs args)
     {
-        if (args.Key == VirtualKey.Escape && !Rows.LibraryMenuOpen)
+        if (args.Key == VirtualKey.Escape && !Rows.LibraryMenuOpen && !Rows.Recording)
         {
             args.Handled = true;
             Close();

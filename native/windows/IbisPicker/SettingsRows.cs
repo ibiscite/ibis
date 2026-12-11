@@ -51,11 +51,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     private int pendingPreferences;
     private PickerActionId? recording;
     private PickerActionId? pendingKey;
-    private SettingsCard? openingCard;
-    private Button? openingRecord;
-    private Button? openingReset;
-    private InfoBar? openingWarning;
-    private string openingHelpLine = "";
+    // General and Shortcuts both show the opening shortcut; each page has its own controls.
+    private readonly List<OpeningRow> openingRows = [];
     private string? openingProblem;
     private bool recordingOpening;
     private bool openingPending;
@@ -64,6 +61,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     private static string Text(string id) => SettingsDeclaration.Text(id);
 
     internal bool LibraryMenuOpen => libraryChoices.IsOpen;
+    /// <summary>A shortcut recorder is listening, so Escape cancels it rather than closing the window.</summary>
+    internal bool Recording => recordingOpening || recording is not null;
     internal bool IsClosed => closed;
     internal string? LiveShortcut => opening.Label();
     internal bool HasLibrary => saved?.Libraries.Length > 0;
@@ -150,13 +149,13 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                 }
                 if (row.Binding is not SettingsBinding.Native { Key: SettingsNative.OpeningShortcut })
                     return;
-                warning = openingWarning = new InfoBar
+                var openingWarning = warning = new InfoBar
                 {
                     IsClosable = false,
                     Severity = InfoBarSeverity.Warning,
                     Message = Text(shortcut.Unavailable ?? "missingShortcut"),
                 };
-                focus = OpeningControls(card, label, helpLine);
+                focus = OpeningControls(card, label, helpLine, openingWarning);
             },
             onLibrary: _ =>
             {
@@ -380,13 +379,12 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     }
 
     /// <summary>The shortcut that opens Ibis: Windows registers it, and the engine saves it.</summary>
-    private Button OpeningControls(SettingsCard card, string label, string helpLine)
+    private Button OpeningControls(SettingsCard card, string label, string helpLine, InfoBar warning)
     {
-        openingCard = card;
-        openingHelpLine = helpLine;
-        var record = openingRecord = new Button { MinWidth = 120, IsEnabled = false };
+        var record = new Button { MinWidth = 120, IsEnabled = false };
         AutomationProperties.SetName(record, label);
-        var reset = openingReset = Button(Text("shortcuts-use-default"), () => ChangeOpening(null));
+        var reset = Button(Text("shortcuts-use-default"), () => ChangeOpening(null));
+        openingRows.Add(new OpeningRow(card, record, reset, warning, helpLine));
         reset.Visibility = Visibility.Collapsed;
         record.Click += (_, _) =>
         {
@@ -458,24 +456,27 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         openingPending = false;
         openingProblem = problem;
         UpdateOpening();
-        if (problem is not null && openingCard is { } card && FrameworkElementAutomationPeer.FromElement(card) is { } peer)
+        if (problem is not null && openingRows.FirstOrDefault(row => row.Card.XamlRoot is not null) is { Card: var card } &&
+            FrameworkElementAutomationPeer.FromElement(card) is { } peer)
             peer.RaiseNotificationEvent(AutomationNotificationKind.Other, AutomationNotificationProcessing.ImportantMostRecent, problem, "OpeningShortcut");
     }
 
     private void UpdateOpening()
     {
-        if (openingRecord is not { } record || openingReset is not { } reset || openingCard is not { } card)
-            return;
         string shown = recordingOpening ? Text("recordShortcut") : LiveShortcut ?? Text("shortcutNotAssigned");
-        record.Content = shown;
-        AutomationProperties.SetItemStatus(record, shown);
-        record.IsEnabled = editable && !openingPending;
-        reset.Visibility = saved?.Shortcut is not null ? Visibility.Visible : Visibility.Collapsed;
-        reset.IsEnabled = editable && !openingPending;
-        card.Description = openingProblem ?? openingHelpLine;
-        if (openingWarning is { } warning)
+        foreach (var (card, record, reset, warning, helpLine) in openingRows)
+        {
+            record.Content = shown;
+            AutomationProperties.SetItemStatus(record, shown);
+            record.IsEnabled = editable && !openingPending;
+            reset.Visibility = saved?.Shortcut is not null ? Visibility.Visible : Visibility.Collapsed;
+            reset.IsEnabled = editable && !openingPending;
+            card.Description = openingProblem ?? helpLine;
             warning.IsOpen = LiveShortcut is null && openingProblem is null;
+        }
     }
+
+    private sealed record OpeningRow(SettingsCard Card, Button Record, Button Reset, InfoBar Warning, string HelpLine);
 
     private void Record(PickerActionId? command)
     {
