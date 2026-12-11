@@ -79,6 +79,7 @@ reason-not-ibis = The program given as the Ibis app is not Ibis.
 reason-no-answer = The Ibis app started but did not answer.
     .cli = Open Ibis once by hand, then try again.
 reason-online-actions-off = Online actions are off. Turn on Online actions in Settings → Permissions.
+    .cli = Or run: ibis settings set online_actions true
 reason-online-service-off = The online service this needs is off. Turn it on in Settings → Online actions → Online services.
 reason-unpaywall-email-missing = Unpaywall needs your email address. Add it in Settings → Online actions → Online services.
     .cli = Set it with: ibis settings set unpaywall_email you@example.org
