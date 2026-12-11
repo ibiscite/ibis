@@ -70,7 +70,7 @@ Spotlight, Raycast, PowerToys Command Palette and GNOME Search agree on these.
 | --- | --- | --- | --- |
 | Show a file | "Show in Finder" (`NSWorkspace.activateFileViewerSelecting`) | "Show in File Explorer" (`explorer /select,`) | "Show in Folder" (`GtkFileLauncher.open_containing_folder`) |
 | Open a file | Default app (`NSWorkspace.open`) | Default app (`Launcher.LaunchFileAsync`) | Default app (`GtkFileLauncher.launch`) |
-| Save a copy | `NSSavePanel` sheet, the system asks before replacing | `FileSavePicker`, the system asks before replacing | `GtkFileDialog.save`, the portal asks before replacing |
+| Save a copy | `NSSavePanel` sheet, the system asks before replacing | The common Save dialog (`IFileSaveDialog`), which asks before replacing | `GtkFileDialog.save`, the portal asks before replacing |
 
 - The person's own Open, Show and Copy work on their files wherever they are.
   AI apps and packs read only inside library folders unless the setting allows
