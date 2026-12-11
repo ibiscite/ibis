@@ -11,14 +11,14 @@ reaches about 90%.
 
 | Area | Done | Next milestone |
 | --- | --- | --- |
-| Engine (shared core) | 85% | One way in for every app; push changes instead of polling |
+| Engine (shared core) | 88% | Push picker changes instead of polling; relay hardening |
 | CLI and MCP | 80% | MCP setup checked in real AI apps |
 | Zotero and Better BibTeX | 75% | Edge cases on a real-shaped test profile |
-| Mac app | 80% | Uses the shared relay; old-engine handover fixed |
-| Windows app | 50% | Picker and Settings match the Mac; Ibis window complete |
-| Linux app (GNOME) | 55% | GTK 4.22 and libadwaita 1.9; Wayland only |
-| Word add-in | 55% | Behaves like the picker on Windows and Mac |
-| **Overall** | **65%** | |
+| Mac app | 85% | Hands-on check beside an older engine; trim leftovers |
+| Windows app | 55% | Settings match the Mac; Ibis window complete |
+| Linux app (GNOME) | 62% | Wayland only; Settings and Ibis window match the Mac |
+| Word add-in | 58% | The pane shows the picker session (server side done) |
+| **Overall** | **69%** | |
 
 _Updated 2026-12-11._
 
