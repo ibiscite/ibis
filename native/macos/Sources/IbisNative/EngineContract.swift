@@ -1291,6 +1291,16 @@ struct HomeJobState: Codable, Hashable, Sendable {
     }
 }
 
+struct HomeLibraryOverview: Codable, Hashable, Sendable {
+    let bib: Bool
+    let checked: String
+    let kind: String
+    let name: String
+    let path: String?
+    let problem: String?
+    let references: String?
+}
+
 struct HomeModel: Codable, Hashable, Sendable {
     let cloudFolders: [HomeCloudFolder]
     let documentExtensions: [String]
@@ -1386,6 +1396,7 @@ enum HomeResult: Codable, Hashable, Sendable {
     case bibliography(html: String?, rtf: String?, text: String)
     case open(uri: String)
     case library(message: String, path: String)
+    case overview(overview: HomeLibraryOverview)
 
     private enum CodingKeys: String, CodingKey {
         case outcome = "outcome"
@@ -1398,6 +1409,7 @@ enum HomeResult: Codable, Hashable, Sendable {
         case text = "text"
         case uri = "uri"
         case path = "path"
+        case overview = "overview"
     }
 
     init(from decoder: Decoder) throws {
@@ -1410,6 +1422,7 @@ enum HomeResult: Codable, Hashable, Sendable {
         case "bibliography": self = .bibliography(html: try container.decodeIfPresent(String.self, forKey: .html), rtf: try container.decodeIfPresent(String.self, forKey: .rtf), text: try container.decode(String.self, forKey: .text))
         case "open": self = .open(uri: try container.decode(String.self, forKey: .uri))
         case "library": self = .library(message: try container.decode(String.self, forKey: .message), path: try container.decode(String.self, forKey: .path))
+        case "overview": self = .overview(overview: try container.decode(HomeLibraryOverview.self, forKey: .overview))
         default: throw DecodingError.dataCorruptedError(forKey: .outcome, in: container, debugDescription: "Unknown HomeResult")
         }
     }
@@ -1445,6 +1458,9 @@ enum HomeResult: Codable, Hashable, Sendable {
             try container.encode("library", forKey: .outcome)
             try container.encode(message, forKey: .message)
             try container.encode(path, forKey: .path)
+        case let .overview(overview):
+            try container.encode("overview", forKey: .outcome)
+            try container.encode(overview, forKey: .overview)
         }
     }
 }
@@ -1678,6 +1694,7 @@ enum HomeWork: Codable, Hashable, Sendable {
     case archiveLink(url: String)
     case startReferences(destination: String)
     case checkLibrary
+    case libraryOverview
 
     private enum CodingKeys: String, CodingKey {
         case action = "action"
@@ -1718,6 +1735,7 @@ enum HomeWork: Codable, Hashable, Sendable {
         case "archive-link": self = .archiveLink(url: try container.decode(String.self, forKey: .url))
         case "start-references": self = .startReferences(destination: try container.decode(String.self, forKey: .destination))
         case "check-library": self = .checkLibrary
+        case "library-overview": self = .libraryOverview
         default: throw DecodingError.dataCorruptedError(forKey: .action, in: container, debugDescription: "Unknown HomeWork")
         }
     }
@@ -1793,6 +1811,8 @@ enum HomeWork: Codable, Hashable, Sendable {
             try container.encode(destination, forKey: .destination)
         case .checkLibrary:
             try container.encode("check-library", forKey: .action)
+        case .libraryOverview:
+            try container.encode("library-overview", forKey: .action)
         }
     }
 }

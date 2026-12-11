@@ -4270,3 +4270,15 @@ language-name-ar = العربية
 language-name-zh-Hans = 简体中文
 language-name-es = Español
 language-name-ja = 日本語
+home-library-kind-zotero = Zotero library
+home-library-kind-file = Library file
+home-library-references = { $count ->
+    [one] One reference
+   *[other] { $count } references
+}
+home-library-checked-never = Not checked yet
+home-library-checked-today = Checked today
+home-library-checked-days = { $count ->
+    [one] Checked yesterday
+   *[other] Checked { $count } days ago
+}

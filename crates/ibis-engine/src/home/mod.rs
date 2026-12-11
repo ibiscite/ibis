@@ -281,6 +281,9 @@ impl Work {
             .transpose()?
             .or_else(|| saved.portable.library.clone());
         let work = request.work;
+        if matches!(work, LibraryOverview {}) {
+            return Ok(self.library_overview(source.as_ref(), saved.device.zotero_profile.as_deref()));
+        }
         if !matches!(
             work,
             ChooseDocument { .. } | StartReferences { .. } | ArchiveLink { .. }
@@ -365,10 +368,17 @@ impl Work {
             ),
             ArchiveLink { url } => self.archive(url),
             StartReferences { destination } => self.start_references(destination),
-            CheckLibrary {} => self.check_library(match &source {
-                Some(settings::LibrarySetting::Bibtex(path)) => Some(path.as_path()),
-                _ => None,
-            }),
+            CheckLibrary {} => {
+                let result = self.check_library(match &source {
+                    Some(settings::LibrarySetting::Bibtex(path)) => Some(path.as_path()),
+                    _ => None,
+                });
+                if result.is_ok() {
+                    self.checked_now(source.as_ref());
+                }
+                result
+            }
+            LibraryOverview {} => unreachable!("answered before the library loads"),
         }
     }
 }

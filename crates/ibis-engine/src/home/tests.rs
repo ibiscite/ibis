@@ -319,3 +319,27 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
     assert_eq!(keys, ["vale2026lantern"]);
     assert!(additions.entries[0].item.key.ends_with("lantern2026"));
 }
+
+#[test]
+fn library_overview_counts_the_library_and_remembers_the_last_check() {
+    let mut fixture = Fixture::new();
+    let overview = |fixture: &mut Fixture| match fixture.run(HomeWork::LibraryOverview {}).result {
+        Some(HomeResult::Overview { overview }) => overview,
+        _ => panic!("no overview"),
+    };
+    let before = overview(&mut fixture);
+    assert_eq!(before.name, "test");
+    assert_eq!(before.path.as_deref(), fixture.library.to_str());
+    assert_eq!(before.references.as_deref(), Some("One reference"));
+    assert_eq!(before.checked, "Not checked yet");
+    assert!(before.bib && before.problem.is_none());
+
+    fixture.report(HomeWork::CheckLibrary {});
+    assert_eq!(overview(&mut fixture).checked, "Checked today");
+
+    // A library that has gone is reported on the page, not as a failed job.
+    fs::remove_file(&fixture.library).unwrap();
+    let gone = overview(&mut fixture);
+    assert!(gone.references.is_none());
+    assert!(gone.problem.is_some());
+}

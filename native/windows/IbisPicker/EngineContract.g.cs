@@ -1619,6 +1619,15 @@ public sealed partial record HomeJobState(
     [property: JsonPropertyName("opened_document")] HomeDocument? OpenedDocument = null,
     [property: JsonPropertyName("result")] HomeResult? Result = null);
 
+public sealed partial record HomeLibraryOverview(
+    [property: JsonPropertyName("bib"), JsonRequired] bool Bib,
+    [property: JsonPropertyName("checked"), JsonRequired] string Checked,
+    [property: JsonPropertyName("kind"), JsonRequired] string Kind,
+    [property: JsonPropertyName("name"), JsonRequired] string Name,
+    [property: JsonPropertyName("path")] string? Path = null,
+    [property: JsonPropertyName("problem")] string? Problem = null,
+    [property: JsonPropertyName("references")] string? References = null);
+
 public sealed partial record HomeModel(
     [property: JsonPropertyName("cloud_folders"), JsonRequired] HomeCloudFolder[] CloudFolders,
     [property: JsonPropertyName("document_extensions"), JsonRequired] string[] DocumentExtensions,
@@ -1664,6 +1673,7 @@ public sealed partial record HomeReport(
 [JsonDerivedType(typeof(HomeResultBibliography), "bibliography")]
 [JsonDerivedType(typeof(HomeResultOpen), "open")]
 [JsonDerivedType(typeof(HomeResultLibrary), "library")]
+[JsonDerivedType(typeof(HomeResultOverview), "overview")]
 public abstract partial record HomeResult;
 public sealed partial record HomeResultDocument(
     [property: JsonPropertyName("document"), JsonRequired] HomeDocument Document) : HomeResult;
@@ -1686,6 +1696,8 @@ public sealed partial record HomeResultOpen(
 public sealed partial record HomeResultLibrary(
     [property: JsonPropertyName("message"), JsonRequired] string Message,
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeResult;
+public sealed partial record HomeResultOverview(
+    [property: JsonPropertyName("overview"), JsonRequired] HomeLibraryOverview Overview) : HomeResult;
 
 [JsonConverter(typeof(HomeSectionConverter))]
 public enum HomeSection { ThisDocument, Cited, AddedByAi, Share }
@@ -1830,6 +1842,7 @@ public sealed partial record HomeWords(
 [JsonDerivedType(typeof(HomeWorkArchiveLink), "archive-link")]
 [JsonDerivedType(typeof(HomeWorkStartReferences), "start-references")]
 [JsonDerivedType(typeof(HomeWorkCheckLibrary), "check-library")]
+[JsonDerivedType(typeof(HomeWorkLibraryOverview), "library-overview")]
 public abstract partial record HomeWork;
 public sealed partial record HomeWorkChooseDocument(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeWork;
@@ -1882,6 +1895,7 @@ public sealed partial record HomeWorkArchiveLink(
 public sealed partial record HomeWorkStartReferences(
     [property: JsonPropertyName("destination"), JsonRequired] string Destination) : HomeWork;
 public sealed partial record HomeWorkCheckLibrary : HomeWork;
+public sealed partial record HomeWorkLibraryOverview : HomeWork;
 
 [JsonConverter(typeof(InterfaceLanguageConverter))]
 public enum InterfaceLanguage { System, EnUS, Ar, ZhHans, Es, Ja }

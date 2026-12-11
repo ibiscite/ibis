@@ -112,7 +112,7 @@ struct HomeContent: View {
                 switch store.section {
                 case .thisDocument, .share:
                     if store.document != nil { HomeDocumentView(store: store, words: model.words) }
-                    else { emptyDocument(model.words) }
+                    else { HomeLibraryView(store: store, words: model.words) }
                 case .cited: HomeCitedView(store: store, words: model.words)
                 case .addedByAi: HomeAddedByAiView(store: store, additions: store.aiAdditions, words: model.words)
                 }
@@ -146,15 +146,74 @@ struct HomeContent: View {
             }
         }
     }
+}
 
-    private func emptyDocument(_ words: HomeWords) -> some View {
-        ContentUnavailableView {
-            Label(words.checkDocument, systemImage: "doc.text.magnifyingglass")
-        } description: {
-            Text(words.dropDocument)
-        } actions: {
-            Button(words.chooseDocument) { store.chooseDocument() }
+/// The page the window starts on with no document: the library and what can
+/// be done to it, then the documents opened before, as Pages and Xcode start.
+private struct HomeLibraryView: View {
+    @ObservedObject var store: HomeStore
+    let words: HomeWords
+
+    var body: some View {
+        Form {
+            HomeStatusRows(store: store, words: words)
+            Section(words.library) {
+                if let overview = store.overview {
+                    LabeledContent {
+                        if let references = overview.references { Text(references) }
+                    } label: {
+                        Text(overview.name)
+                        if !overview.kind.isEmpty {
+                            Text(overview.path ?? overview.kind).truncationMode(.middle).lineLimit(1)
+                        }
+                    }
+                    .help(overview.path ?? overview.kind)
+                    if let problem = overview.problem {
+                        Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+                    } else {
+                        // Check Library reports what to fix; Tidy File shows its changes first.
+                        LabeledContent {
+                            HStack {
+                                if overview.bib {
+                                    Button(words.tidyFile, action: store.tidyLibrary)
+                                }
+                                Button(words.checkLibrary, action: store.checkLibraryHere)
+                            }
+                            .disabled(store.busy)
+                        } label: {
+                            Text(overview.checked)
+                        }
+                    }
+                } else {
+                    ProgressView().controlSize(.small)
+                }
+            }
+            if let findings = store.reports[.thisDocument]?.findings, !findings.isEmpty {
+                Section(words.needsAttention) {
+                    ForEach(findings, id: \.self) { finding in
+                        HomeFindingRow(store: store, finding: finding, words: words)
+                    }
+                }
+            }
+            Section {
+                ForEach(store.sidebarDocuments, id: \.self) { url in
+                    Button {
+                        _ = store.open(url)
+                    } label: {
+                        Label(url.lastPathComponent, systemImage: "doc.text")
+                    }
+                    .buttonStyle(.plain)
+                    .help(url.path)
+                }
+                Button(words.chooseDocument, action: store.chooseDocument)
+            } header: {
+                Text(words.documents)
+            } footer: {
+                Text(words.dropDocument).macTextStyle(.caption).foregroundStyle(supportingInk)
+            }
         }
+        .formStyle(.grouped)
+        .onAppear { if store.overview == nil, !store.busy { store.refresh() } }
     }
 }
 

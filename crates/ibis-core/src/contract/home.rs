@@ -242,6 +242,10 @@ pub enum HomeWork {
     /// Check every DOI and ISBN of the open library, ask ORCID for fuller
     /// names and Unpaywall for free copies, as far as each is switched on.
     CheckLibrary {},
+    /// The Library page the window starts on with no document: the source,
+    /// how many references it holds, when Check Library last ran, and
+    /// whether its file can be tidied.
+    LibraryOverview {},
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
@@ -328,6 +332,28 @@ pub enum HomeResult {
         path: String,
         message: String,
     },
+    Overview {
+        overview: HomeLibraryOverview,
+    },
+}
+
+/// The library the window works on, for its start page.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct HomeLibraryOverview {
+    /// The name people know it by, such as “Zotero” or a file's name.
+    pub name: String,
+    /// What kind of source it is, such as “Zotero library”.
+    pub kind: String,
+    /// The file, for a library read from one.
+    pub path: Option<String>,
+    /// Such as “1,204 references”; none while it cannot be read.
+    pub references: Option<String>,
+    /// Such as “Checked 3 days ago” or “Not checked yet”.
+    pub checked: String,
+    /// Why it cannot be read now, or that none is chosen.
+    pub problem: Option<String>,
+    /// A `.bib` the window can tidy and fix in Review Changes.
+    pub bib: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]

@@ -11,6 +11,8 @@ final class HomeStore: ObservableObject {
     @Published private(set) var model: HomeModel?
     @Published private(set) var section: HomeSection = .thisDocument
     @Published private(set) var document: HomeDocument?
+    /// The Library page's account of the library, shown while no document is open.
+    @Published private(set) var overview: HomeLibraryOverview?
     @Published private(set) var groups: [HomeCitedGroup] = []
     @Published private(set) var citedSinceOpening = false
     @Published private(set) var reports: [HomeSection: HomeReport] = [:]
@@ -247,7 +249,8 @@ final class HomeStore: ObservableObject {
     func refresh() {
         switch section {
         case .cited: run(citedSinceOpening ? .citedSinceOpening : .cited)
-        case .thisDocument, .addedByAi, .share: break
+        case .thisDocument: if document == nil { run(.libraryOverview) }
+        case .addedByAi, .share: break
         }
     }
 
@@ -398,6 +401,9 @@ final class HomeStore: ObservableObject {
     }
 
     func checkLibrary() { run(.checkLibrary, in: .cited) }
+
+    /// Check Library from the Library page: its findings show on that page.
+    func checkLibraryHere() { run(.checkLibrary, in: .thisDocument) }
 
     /// Asks the engine what `request` would change, and opens Review Changes.
     func preview(in destination: HomeSection? = nil, _ request: @escaping (Fingerprint?) -> BibRequest) {
@@ -743,6 +749,8 @@ final class HomeStore: ObservableObject {
         case let .open(uri):
             if let url = URL(string: uri), NSWorkspace.shared.open(url) {}
             else { messages[destination] = PickerWords.text(.requestFailed) }
+        case let .overview(overview):
+            self.overview = overview
         case let .library(message, path):
             let file = URL(fileURLWithPath: path)
             libraryFile = file
@@ -761,6 +769,9 @@ final class HomeStore: ObservableObject {
             run(.checkDocument(path: next.path), in: destination)
         } else if let pending = pendingBibliography.take(), !busy, !pending.items.isEmpty {
             run(.reviewBibliography(items: pending.items, style: style?.id), in: pending.section)
+        } else if document == nil, !busy, section == .thisDocument {
+            // A check, a tidy or a new library changes what the Library page says.
+            if case .libraryOverview = work {} else { run(.libraryOverview) }
         }
     }
 
