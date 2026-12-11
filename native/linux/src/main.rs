@@ -984,6 +984,8 @@ struct Picker {
     row_menu: RefCell<Option<ItemRef>>,
     /// Each row's own commands: copy its key, DOI or entry, open its PDF.
     row_menus: RefCell<Vec<PickerRowMenu>>,
+    /// A row's menu is open; it sits under Search, so Search's keys leave it alone.
+    row_menu_open: Cell<bool>,
     /// The references Share These References hands to the Ibis window.
     share: RefCell<Vec<HomeReference>>,
     pending: RefCell<VecDeque<Input>>,
@@ -1359,6 +1361,7 @@ impl Picker {
             row_actions: RefCell::default(),
             row_menu: RefCell::default(),
             row_menus: RefCell::default(),
+            row_menu_open: Cell::default(),
             share: RefCell::default(),
             restarted: Cell::new(false),
             tall: Cell::new(false),
@@ -1673,6 +1676,9 @@ impl Picker {
             #[upgrade_or]
             glib::Propagation::Proceed,
             move |_, key, code, modifiers| {
+                if picker.row_menu_open.get() {
+                    return glib::Propagation::Proceed;
+                }
                 if held_submit.get() == Some(code) {
                     return glib::Propagation::Stop;
                 }
@@ -3555,7 +3561,12 @@ impl Picker {
                 move |_, _| picker.run_command(id)
             ));
             group.add_action(&run);
-            place.append(Some(&action.label), Some(&format!("row.{name}")));
+            let entry = gio::MenuItem::new(Some(&action.label), Some(&format!("row.{name}")));
+            // The menu shows the key beside the command, as GNOME menus do.
+            if let Some(accel) = action.keys.first().and_then(keys::accelerator) {
+                entry.set_attribute_value("accel", Some(&accel.to_variant()));
+            }
+            place.append_item(&entry);
         }
         menu.append_section(None, &section);
         let commands = gio::Menu::new();
@@ -3576,9 +3587,19 @@ impl Picker {
         }
         menu.append_section(None, &commands);
         menu.append_section(None, &opens);
-        row.insert_action_group("row", Some(&group));
+        // Search holds the menu, pointing at the row: the results sit in a subtree that never takes
+        // focus (search drives them), and a menu there could not take the keyboard either.
+        self.search.insert_action_group("row", Some(&group));
         let popover = gtk::PopoverMenu::from_model(Some(&menu));
-        popover.set_parent(&row);
+        popover.set_parent(&self.search);
+        if let Some(bounds) = row.compute_bounds(&self.search) {
+            popover.set_pointing_to(Some(&gdk::Rectangle::new(
+                bounds.x() as i32,
+                bounds.y() as i32,
+                bounds.width() as i32,
+                bounds.height() as i32,
+            )));
+        }
         popover.set_has_arrow(false);
         popover.set_halign(gtk::Align::Start);
         popover.connect_closed(glib::clone!(
@@ -3586,12 +3607,14 @@ impl Picker {
             self,
             move |popover| {
                 // A menu item closes the menu before it runs its action, and the
-                // actions live on the row: unparent once the action has run.
+                // actions live on its parent: unparent once the action has run.
+                picker.row_menu_open.set(false);
                 let popover = popover.clone();
                 glib::idle_add_local_once(move || popover.unparent());
                 picker.search.grab_focus_without_selecting();
             }
         ));
+        self.row_menu_open.set(true);
         popover.popup();
     }
 

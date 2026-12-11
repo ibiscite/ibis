@@ -236,6 +236,10 @@ public sealed partial class PickerWindow : Window
             openedLibrary = opened.Libraries.FirstOrDefault();
             Search.IsEnabled = ready;
             ApplyReply(state, libraryRevision, input);
+            // A kept search comes back selected, as on the Mac and GNOME, so typing replaces it;
+            // keys typed while it opened are newer and stay as typed.
+            if (summoned && input == inputRevision && Search.Text.Length > 0)
+                Search.SelectAll();
             if (summoned)
                 ShowKeptReceipt();
         }
