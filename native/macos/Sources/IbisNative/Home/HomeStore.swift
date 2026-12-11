@@ -79,6 +79,8 @@ final class HomeStore: ObservableObject {
         let changes: ChangeSet
         /// The same request with the confirmation that makes exactly this change.
         let apply: (Fingerprint) -> BibRequest
+        /// The document to check again once the change is made or undone.
+        var recheck: String?
         var id: Fingerprint { changes.confirm }
     }
 
@@ -87,6 +89,7 @@ final class HomeStore: ObservableObject {
         let text: String
         let path: String
         let undo: Fingerprint
+        var recheck: String?
     }
 
     weak var window: NSWindow?
@@ -388,7 +391,8 @@ final class HomeStore: ObservableObject {
     func checkLibrary() { run(.checkLibrary, in: .cited) }
 
     /// Asks the engine what `request` would change, and opens Review Changes.
-    func preview(in destination: HomeSection? = nil, _ request: @escaping (Fingerprint?) -> BibRequest) {
+    func preview(in destination: HomeSection? = nil, recheck: String? = nil,
+                 _ request: @escaping (Fingerprint?) -> BibRequest) {
         guard !busy else { return }
         let destination = destination ?? section
         busy = true
@@ -398,7 +402,7 @@ final class HomeStore: ObservableObject {
             do {
                 switch try await engine.bib(request(nil)) {
                 case let .preview(changes, _, _, _, _, _, _):
-                    reviewing = ChangeReview(changes: changes, apply: { request($0) })
+                    reviewing = ChangeReview(changes: changes, apply: { request($0) }, recheck: recheck)
                 case .refused:
                     messages[destination] = PickerWords.text(.requestFailed)
                 default: break
@@ -407,20 +411,30 @@ final class HomeStore: ObservableObject {
         }
     }
 
+    /// A finding's own fix: the change shown first, then the document checked again.
+    func fix(_ finding: HomeFinding) {
+        guard case let .add(file, item, key, _)? = finding.fix else { return }
+        preview(in: .thisDocument, recheck: finding.document) {
+            .add(apply: $0, entries: [CitedAs(item: .id(value: item), key: key)], path: file)
+        }
+    }
+
     func applyReview() {
         guard let review = reviewing, !busy else { return }
         busy = true
         Task {
-            defer { busy = false }
+            var recheck: String?
             do {
                 let request = review.apply(review.changes.confirm)
                 switch try await engine.bib(request) {
                 case let .applied(changes, _, _, _, _, _, undo):
                     reviewing = nil
                     if let undo {
-                        receipt = ChangeReceipt(text: changes.summary, path: request.path, undo: undo)
+                        receipt = ChangeReceipt(text: changes.summary, path: request.path, undo: undo,
+                                                recheck: review.recheck)
                     }
                     if let file = libraryFile { useLibrary(file) }
+                    recheck = review.recheck
                 case .refused:
                     reviewing = nil
                     messages[section] = PickerWords.text(.requestFailed)
@@ -430,6 +444,8 @@ final class HomeStore: ObservableObject {
                 reviewing = nil
                 messages[section] = problem(error)
             }
+            busy = false
+            if let recheck { run(.checkDocument(path: recheck), in: .thisDocument) }
         }
     }
 
@@ -437,14 +453,18 @@ final class HomeStore: ObservableObject {
         guard let receipt, !busy else { return }
         busy = true
         Task {
-            defer { busy = false }
+            var recheck: String?
             do {
                 if case .refused = try await engine.bib(.undo(path: receipt.path, token: receipt.undo)) {
                     messages[section] = PickerWords.text(.requestFailed)
+                } else {
+                    recheck = receipt.recheck
                 }
                 self.receipt = nil
                 if let file = libraryFile { useLibrary(file) }
             } catch { messages[section] = problem(error) }
+            busy = false
+            if let recheck { run(.checkDocument(path: recheck), in: .thisDocument) }
         }
     }
 

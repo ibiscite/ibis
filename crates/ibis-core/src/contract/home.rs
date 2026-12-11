@@ -404,6 +404,27 @@ pub struct HomeFinding {
     /// A page to open for the finding, such as a free copy.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
+    /// The one clear change that settles the finding, offered beside it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fix: Option<HomeFix>,
+}
+
+/// A change a finding offers. Nothing is written until the person presses
+/// it; then the shell shows the change, makes it on Apply with Undo, and
+/// checks the document again.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "fix", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum HomeFix {
+    /// Add the one library reference a missing key clearly names to the
+    /// manuscript's own `.bib`, under that key: send a `bib/run` add of
+    /// `key` and `item` to `file`, which shows the entry before it writes.
+    Add {
+        /// Such as “Add to refs.bib”.
+        label: String,
+        file: String,
+        key: String,
+        item: ItemRef,
+    },
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]

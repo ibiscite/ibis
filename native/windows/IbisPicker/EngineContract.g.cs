@@ -1548,6 +1548,7 @@ public sealed partial record HomeFinding(
     [property: JsonPropertyName("kind"), JsonRequired] HomeFindingKind Kind,
     [property: JsonPropertyName("text"), JsonRequired] string Text,
     [property: JsonPropertyName("archive_url")] string? ArchiveUrl = null,
+    [property: JsonPropertyName("fix")] HomeFix? Fix = null,
     [property: JsonPropertyName("link")] string? Link = null,
     [property: JsonPropertyName("location")] string? Location = null,
     [property: JsonPropertyName("place")] Place? Place = null);
@@ -1589,6 +1590,15 @@ internal sealed class HomeFindingKindConverter : JsonConverter<HomeFindingKind>
     public override void Write(Utf8JsonWriter writer, HomeFindingKind value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "fix", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(HomeFixAdd), "add")]
+public abstract partial record HomeFix;
+public sealed partial record HomeFixAdd(
+    [property: JsonPropertyName("file"), JsonRequired] string File,
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("key"), JsonRequired] string Key,
+    [property: JsonPropertyName("label"), JsonRequired] string Label) : HomeFix;
 
 public sealed partial record HomeJobRequest(
     [property: JsonPropertyName("id"), JsonRequired] ulong Id);

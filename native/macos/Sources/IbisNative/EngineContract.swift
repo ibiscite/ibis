@@ -1204,6 +1204,7 @@ enum HomeExportFormat: String, Codable, Hashable, Sendable {
 struct HomeFinding: Codable, Hashable, Sendable {
     let archiveUrl: String?
     let document: String
+    let fix: HomeFix?
     let kind: HomeFindingKind
     let link: String?
     let location: String?
@@ -1213,6 +1214,7 @@ struct HomeFinding: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case archiveUrl = "archive_url"
         case document = "document"
+        case fix = "fix"
         case kind = "kind"
         case link = "link"
         case location = "location"
@@ -1230,6 +1232,38 @@ enum HomeFindingKind: String, Codable, Hashable, Sendable {
     case identifier = "identifier"
     case name = "name"
     case freeCopy = "free-copy"
+}
+
+enum HomeFix: Codable, Hashable, Sendable {
+    case add(file: String, item: ItemRef, key: String, label: String)
+
+    private enum CodingKeys: String, CodingKey {
+        case fix = "fix"
+        case file = "file"
+        case item = "item"
+        case key = "key"
+        case label = "label"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .fix) {
+        case "add": self = .add(file: try container.decode(String.self, forKey: .file), item: try container.decode(ItemRef.self, forKey: .item), key: try container.decode(String.self, forKey: .key), label: try container.decode(String.self, forKey: .label))
+        default: throw DecodingError.dataCorruptedError(forKey: .fix, in: container, debugDescription: "Unknown HomeFix")
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .add(file, item, key, label):
+            try container.encode("add", forKey: .fix)
+            try container.encode(file, forKey: .file)
+            try container.encode(item, forKey: .item)
+            try container.encode(key, forKey: .key)
+            try container.encode(label, forKey: .label)
+        }
+    }
 }
 
 struct HomeJobRequest: Codable, Hashable, Sendable {

@@ -2522,6 +2522,7 @@ home-check-marker = Unreadable citation marker
 home-check-missing = { $key } isn’t in your library
 home-check-near = Did you mean { $keys }?
 home-check-candidate = Perhaps { $work }.
+home-fix-add = Add to { $file }
 home-check-ambiguous = { $key } matches more than one reference
 home-check-damaged = The entry for { $key } can’t be read
 home-check-renamed = { $key } is now { $current }

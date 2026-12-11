@@ -312,6 +312,26 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
     )
     .unwrap();
     let report = fixture.report(HomeWork::CheckDocument { path });
+    // The finding carries its own fix; the typo's finding carries none.
+    let fixes: Vec<_> = report
+        .findings
+        .iter()
+        .filter_map(|finding| {
+            let HomeFix::Add { label, file, key, item } = finding.fix.as_ref()?;
+            Some((label, file, key, item))
+        })
+        .collect();
+    assert_eq!(
+        fixes.len(),
+        1,
+        "{:?}",
+        report.findings.iter().map(|f| &f.text).collect::<Vec<_>>()
+    );
+    let (label, file, key, item) = fixes[0];
+    assert_eq!(label, "Add to refs.bib");
+    assert_eq!(file, &refs);
+    assert_eq!(key, "vale2026lantern");
+    assert!(item.key.ends_with("lantern2026"));
     let additions = report.additions.unwrap();
     assert_eq!(additions.file, refs);
     let keys: Vec<&str> = additions.entries.iter().map(|added| added.key.as_str()).collect();

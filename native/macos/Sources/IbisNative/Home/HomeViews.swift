@@ -265,6 +265,8 @@ private struct HomeFindingRow: View {
         LabeledContent {
             if let url = finding.archiveUrl {
                 Button(words.archiveSnapshot) { store.archive(url) }.disabled(store.busy)
+            } else if case let .add(_, _, _, label)? = finding.fix {
+                Button(label) { store.fix(finding) }.disabled(store.busy)
             } else {
                 Button(words.openDocument) { store.openDocument(finding.document) }
             }

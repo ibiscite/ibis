@@ -147,6 +147,7 @@ fn finding(kind: HomeFindingKind, text: String, link: Option<String>) -> HomeFin
         location: None,
         document: String::new(),
         archive_url: None,
+        fix: None,
         link,
     }
 }

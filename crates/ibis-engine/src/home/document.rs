@@ -44,7 +44,7 @@ impl Work {
         };
         let read = checked.read;
         let additions = additions(Path::new(&document.path), &read.findings);
-        let mut findings = self.findings(&document, read.findings);
+        let mut findings = self.findings(&document, read.findings, additions.as_ref());
         if let Some(links) = &links {
             for object in links.snapshot.objects() {
                 self.cancel.check().map_err(|error| self.words.error(error))?;
@@ -183,7 +183,7 @@ impl Work {
                 });
                 Ok(report(
                     summary,
-                    self.findings(&document, read.findings),
+                    self.findings(&document, read.findings, None),
                     written.then_some(destination),
                 ))
             }
@@ -307,6 +307,7 @@ impl Work {
             place,
             archive_url: None,
             link: None,
+            fix: None,
         }
     }
 
@@ -320,7 +321,14 @@ impl Work {
         self.words.with(id, &[("line", &place.line.to_string())])
     }
 
-    fn findings(&self, document: &HomeDocument, findings: Vec<Finding>) -> Vec<HomeFinding> {
+    /// Each finding in words, and a missing key the library clearly has
+    /// with the fix that adds it to the manuscript's own `.bib`.
+    fn findings(
+        &self,
+        document: &HomeDocument,
+        findings: Vec<Finding>,
+        additions: Option<&(std::path::PathBuf, Vec<HomeAddition>)>,
+    ) -> Vec<HomeFinding> {
         findings
             .into_iter()
             .map(|finding| {
@@ -332,7 +340,23 @@ impl Work {
                 if let Some(help) = &finding.help {
                     text = self.words.missing_help(text, help);
                 }
-                self.finding(document, text, finding.place, finding_kind(finding.problem))
+                let fix = additions.and_then(|(file, entries)| {
+                    let key = finding
+                        .key
+                        .as_deref()
+                        .filter(|_| finding.problem == DocumentProblem::Missing)?;
+                    let added = entries.iter().find(|added| added.key == key)?;
+                    let name = file.file_name().unwrap_or_default().to_string_lossy();
+                    Some(HomeFix::Add {
+                        label: self.words.with("home-fix-add", &[("file", &name)]),
+                        file: file.display().to_string(),
+                        key: added.key.clone(),
+                        item: added.item.clone(),
+                    })
+                });
+                let mut shown = self.finding(document, text, finding.place, finding_kind(finding.problem));
+                shown.fix = fix;
+                shown
             })
             .collect()
     }
