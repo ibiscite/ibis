@@ -5,11 +5,18 @@
     <Grid x:Name="Layout" Loaded="SizeOnOpen" PreviewKeyDown="WelcomeKeyDown"
           TabFocusNavigation="Cycle" Background="{ThemeResource SettingsBackgroundBrush}">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
+        <!-- Mica runs under the title bar, as in Windows 11 apps. -->
+        <TitleBar x:Name="WindowTitleBar">
+            <TitleBar.IconSource>
+                <ImageIconSource ImageSource="ms-appx:///Assets/Window.ico" />
+            </TitleBar.IconSource>
+        </TitleBar>
         <!-- One page at a time: the hero, title and line over the page's own cards, centred. -->
-        <ScrollViewer x:Name="Scroller" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+        <ScrollViewer x:Name="Scroller" Grid.Row="1" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
             <StackPanel Padding="32,28,32,20" Spacing="12" MaxWidth="560" VerticalAlignment="Center">
                 <ContentControl x:Name="Hero" HorizontalAlignment="Center" IsTabStop="False" Margin="0,0,0,4" />
                 <TextBlock x:Name="Heading" Style="{StaticResource TitleTextBlockStyle}"
@@ -23,7 +30,7 @@
                          AutomationProperties.LiveSetting="Polite" />
             </StackPanel>
         </ScrollViewer>
-        <Border Grid.Row="1" BorderThickness="0,1,0,0"
+        <Border Grid.Row="2" BorderThickness="0,1,0,0"
                 BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
             <Grid Padding="24,14" ColumnSpacing="8">
                 <Grid.ColumnDefinitions>
