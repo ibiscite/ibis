@@ -421,13 +421,18 @@ impl<'s> Model<'s> {
             Op::Highlight(index) => Highlight { item: item(index) },
             Op::Add => Add,
             Op::Toggle(index) => Toggle { item: item(index) },
-            Op::Remove(index) => Remove { item: item(index) },
+            Op::Remove(index) => Remove {
+                item: item(index),
+                occurrence: None,
+            },
             Op::Reorder(index, step) => Reorder {
                 item: item(index),
+                occurrence: None,
                 step: *step,
             },
             Op::Page(index, page) => Details {
                 item: item(index),
+                occurrence: None,
                 keep_search: None,
                 details: PickerDetails {
                     locator: Some(Locator {

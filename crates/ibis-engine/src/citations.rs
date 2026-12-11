@@ -161,7 +161,7 @@ pub(crate) fn draft_request(draft: Draft) -> Result<CitationRequest, SessionErro
                     problem.info.message.id = "app-command-locator-conflict".into();
                     problem.info = problem
                         .info
-                        .for_item(item.id)
+                        .for_citation_item(index, item.id)
                         .argument("number", (index + 1).to_string());
                     return Err(SessionError::Presented(problem));
                 }
@@ -529,7 +529,7 @@ fn field_failure(error: ibis_core::locator::FieldError, index: usize, item: Item
     let label = crate::catalogue::text(&id, None, &[]).unwrap_or_default();
     problem.info = problem
         .info
-        .for_item(item)
+        .for_citation_item(index, item)
         .argument("number", (index + 1).to_string())
         .argument("label", label);
     SessionError::Presented(problem)
@@ -749,7 +749,7 @@ impl Worker {
                 let label = crate::catalogue::text(&crate::catalogue::id("form", form), None, &[]).unwrap_or_default();
                 failure.info = failure
                     .info
-                    .for_item(request.items[item].item.clone())
+                    .for_citation_item(item, request.items[item].item.clone())
                     .argument("form", label)
                     .argument(
                         "reference",
@@ -776,7 +776,7 @@ impl Worker {
                     ItemOutcome::Refused { item, error } => {
                         let mut problem = error.problem();
                         if let Some(entry) = request.items.get(*item) {
-                            problem.info = problem.info.for_item(entry.item.clone());
+                            problem.info = problem.info.for_citation_item(*item, entry.item.clone());
                         }
                         Some(SessionError::Presented(problem))
                     }

@@ -869,7 +869,7 @@ extension PickerRowFlagKind {
 struct CitationFields: View {
     private var scale: PickerScale { PickerScale(store.textSize) }
     @ObservedObject var store: PickerStore
-    let item: ItemRef
+    let item: CitationTarget
     var showsTitle = false
 
     var body: some View {
@@ -943,7 +943,7 @@ struct CitationFields: View {
     private func finishEditing() {
         // Let AppKit finish the field editor's key event before removing it.
         DispatchQueue.main.async {
-            if store.editing == item { store.closeEditing() }
+            if store.editingTarget == item { store.closeEditing() }
         }
     }
 

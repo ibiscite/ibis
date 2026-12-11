@@ -8,7 +8,7 @@ use crate::{Cancellation, Engine, outputs};
 use ibis_core::contract::picker::*;
 use ibis_core::contract::*;
 use ibis_core::destination::CopyReason;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant, SystemTime};
 
 use super::actions::ScreenInput;
@@ -36,17 +36,24 @@ fn tidy(mut details: PickerDetails) -> PickerDetails {
     details
 }
 
+#[derive(Clone)]
+struct Added {
+    occurrence: u64,
+    row: PickerRow,
+    details: PickerDetails,
+}
+
 enum PickerUndo {
     Selection {
-        added: Vec<(PickerRow, PickerDetails)>,
+        added: Vec<Added>,
         keep_order: bool,
         restore_format: Option<Option<String>>,
     },
     Removal {
         index: usize,
-        entry: Box<(PickerRow, PickerDetails)>,
+        entry: Box<Added>,
     },
-    RemoveAgain(ItemRef),
+    RemoveAgain(u64),
 }
 
 struct CachedPreview {
@@ -84,7 +91,8 @@ pub struct PickerSession {
     local_pdfs: Option<row_menu::LocalPdfs>,
     /// The row the person highlighted, until a search moves the highlight.
     chosen: Option<ItemRef>,
-    added: Vec<(PickerRow, PickerDetails)>,
+    added: Vec<Added>,
+    next_occurrence: u64,
     keep_order: bool,
     undo: Option<PickerUndo>,
     redo: Option<PickerUndo>,
@@ -145,7 +153,7 @@ impl PickerSession {
 
     pub(super) fn stage_output_insert(&mut self, rows: Vec<PickerRow>) {
         self.save_undo();
-        self.added = rows.into_iter().map(|row| (row, PickerDetails::default())).collect();
+        self.replace_added(rows.into_iter().map(|row| (row, PickerDetails::default())));
         self.keep_order = true;
         self.rendered = None;
         self.entries.clear();
@@ -227,6 +235,7 @@ impl PickerSession {
             notice_generation,
             revision,
             choices,
+            next_occurrence: self.next_occurrence,
             ..Self::default()
         };
         if ready {
@@ -257,7 +266,7 @@ impl PickerSession {
             && !self.added.is_empty()
             && let Ok(snapshot) = engine.snapshot()
         {
-            for (row, _) in &mut self.added {
+            for Added { row, .. } in &mut self.added {
                 if let Some(updated) = snapshot
                     .get(&row.id)
                     .and_then(|item| super::row(item, self.language, self.choices.details))
@@ -430,8 +439,8 @@ impl PickerSession {
         }
     }
 
-    pub(super) fn added(&self) -> impl Iterator<Item = &(PickerRow, PickerDetails)> {
-        self.added.iter()
+    pub(super) fn added(&self) -> impl Iterator<Item = (&PickerRow, &PickerDetails)> {
+        self.added.iter().map(|entry| (&entry.row, &entry.details))
     }
 
     pub(super) fn keeps_order(&self) -> bool {
@@ -447,7 +456,7 @@ impl PickerSession {
             items: self
                 .pending()
                 .into_iter()
-                .map(|(row, details, _)| (row.id, details))
+                .map(|entry| (entry.row.id, entry.details))
                 .collect(),
             keep_order: self.keep_order,
             held: self.format(),
@@ -474,7 +483,7 @@ impl PickerSession {
     /// A saved citation comes back: only formats Ibis offers, and forms that format has.
     pub(super) fn restored(&mut self, added: Vec<(PickerRow, PickerDetails)>, keep_order: bool, held: Option<String>) {
         self.held = held.filter(|id| outputs::find(id).is_some_and(|output| !output.zotero_items));
-        self.added = added;
+        self.replace_added(added);
         self.retain_supported_forms();
         self.keep_order = keep_order;
         self.undo = None;
@@ -794,7 +803,7 @@ impl PickerSession {
                     };
                     let held = card.format.clone().map(|format| self.held.replace(format));
                     self.save_selection_undo(held);
-                    self.added = vec![(row, details)];
+                    self.replace_added([(row, details)]);
                     self.keep_order = false;
                 }
             }
@@ -803,22 +812,35 @@ impl PickerSession {
                     self.set_remark(crate::catalogue::say(self.language, "picker-online-save-to-stage", &[]));
                     return Ok(self.state(engine));
                 }
-                if !self.remove_added(&item) {
+                if let Some(index) = self.added_index(&item, None) {
+                    self.remove_added(index);
+                } else {
                     let Some(row) = self.rows().find(|row| row.id == item).cloned() else {
                         return Ok(self.state(engine));
                     };
                     self.save_undo();
                     let details = self.typed_details(&row.id);
-                    self.added.push((row, details));
+                    self.stage(row, details);
                 }
             }
-            Remove { item } => {
-                if !self.remove_added(&item) && self.highlight.as_ref() == Some(&item) {
+            Repeat { occurrence } => {
+                if self.can_repeat(self.format().as_deref())
+                    && let Some(entry) = self.added.iter().find(|entry| entry.occurrence == occurrence)
+                {
+                    let row = entry.row.clone();
+                    self.save_undo();
+                    self.stage(row, PickerDetails::default());
+                }
+            }
+            Remove { item, occurrence } => {
+                if let Some(index) = self.added_index(&item, occurrence) {
+                    self.remove_added(index);
+                } else if occurrence.is_none() && self.highlight.as_ref() == Some(&item) {
                     self.clear_selection();
                 }
             }
-            Reorder { item, step } => {
-                if let Some(index) = self.added.iter().position(|(row, _)| row.id == item) {
+            Reorder { item, occurrence, step } => {
+                if let Some(index) = self.added_index(&item, occurrence) {
                     let next = index as i64 + i64::from(step);
                     if next != index as i64 && (0..self.added.len() as i64).contains(&next) {
                         self.save_undo();
@@ -829,6 +851,7 @@ impl PickerSession {
             }
             Details {
                 item,
+                occurrence,
                 details,
                 keep_search,
             } => {
@@ -836,17 +859,18 @@ impl PickerSession {
                 if self.is_editor() {
                     details.form = None;
                 }
-                if let Some((_, current)) = self.added.iter_mut().find(|(row, _)| row.id == item) {
+                if let Some(index) = self.added_index(&item, occurrence) {
+                    let current = &mut self.added[index].details;
                     if *current != details {
                         self.redo = None;
                     }
                     *current = details;
-                } else if self.pending().iter().any(|(row, _, _)| row.id == item) {
+                } else if occurrence.is_none() && self.pending().iter().any(|entry| entry.row.id == item) {
                     // Changing a typed or highlighted reference keeps it and
                     // every other reference typed beside it.
                     self.add_pending(engine, false, keep_search == Some(true))?;
-                    if let Some((_, current)) = self.added.iter_mut().find(|(row, _)| row.id == item) {
-                        *current = details;
+                    if let Some(index) = self.added_index(&item, None) {
+                        self.added[index].details = details;
                     }
                 }
             }
@@ -905,10 +929,12 @@ impl PickerSession {
                 self.online.reset();
                 self.search(engine)?;
                 self.clear_selection();
-                self.added = list
+                let language = self.language;
+                let row_details = self.choices.details;
+                let rows = list
                     .items
                     .iter()
-                    .filter_map(|id| super::row(list.snapshot.get(id)?, self.language, self.choices.details))
+                    .filter_map(|id| super::row(list.snapshot.get(id)?, language, row_details))
                     .map(|row| {
                         (
                             row,
@@ -917,8 +943,8 @@ impl PickerSession {
                                 ..PickerDetails::default()
                             },
                         )
-                    })
-                    .collect();
+                    });
+                self.replace_added(rows);
                 self.keep_order = false;
                 self.prepared_reference_list = Some(list.epoch);
             }
@@ -966,7 +992,7 @@ impl PickerSession {
             self.clear_selection();
             return Ok(());
         }
-        let shelf: Vec<_> = self.added.iter().map(|(row, _)| row.id.clone()).collect();
+        let shelf: Vec<_> = self.added.iter().map(|entry| entry.row.id.clone()).collect();
         let context = crate::recents::learning::Context {
             app: self.opening.target_app.as_ref(),
             document: self.opening.history_document.as_ref().map(|doc| doc.identity.as_str()),
@@ -1029,14 +1055,38 @@ impl PickerSession {
 
     fn rows(&self) -> impl Iterator<Item = &PickerRow> {
         let showing_chosen = self.reference_query().trim().is_empty();
-        let chosen = self.added.iter().filter(move |_| showing_chosen).map(|(row, _)| row);
+        let chosen = showing_chosen.then(|| self.chosen_rows()).into_iter().flatten();
         let results = self
             .found
             .iter()
             .flat_map(|found| &found.sections)
             .flat_map(|section| &section.rows)
-            .filter(move |row| !showing_chosen || !self.added.iter().any(|(added, _)| added.id == row.id));
+            .filter(move |row| !showing_chosen || self.added_index(&row.id, None).is_none());
         chosen.chain(results)
+    }
+
+    fn chosen_rows(&self) -> impl Iterator<Item = &PickerRow> {
+        let mut seen = HashSet::new();
+        self.added.iter().filter_map(move |entry| {
+            let row = &entry.row;
+            seen.insert(&row.id).then_some(row)
+        })
+    }
+
+    fn stage(&mut self, row: PickerRow, details: PickerDetails) {
+        self.next_occurrence += 1;
+        self.added.push(Added {
+            occurrence: self.next_occurrence,
+            row,
+            details,
+        });
+    }
+
+    fn replace_added(&mut self, entries: impl IntoIterator<Item = (PickerRow, PickerDetails)>) {
+        self.added.clear();
+        for (row, details) in entries {
+            self.stage(row, details);
+        }
     }
 
     /// Moves the citation as it stands into what was added. With nothing typed
@@ -1048,8 +1098,8 @@ impl PickerSession {
         let mut pending: Vec<_> = self
             .pending()
             .into_iter()
-            .filter(|(_, _, added)| !added)
-            .map(|(row, details, _)| (row, details))
+            .filter(|entry| !entry.added)
+            .map(|entry| (entry.row, entry.details))
             .collect();
         if highlighted
             && pending.is_empty()
@@ -1057,7 +1107,7 @@ impl PickerSession {
                 .highlight
                 .as_ref()
                 .and_then(|id| self.rows().find(|row| &row.id == id))
-            && !self.added.iter().chain(&pending).any(|(added, _)| added.id == row.id)
+            && self.added_index(&row.id, None).is_none()
         {
             pending.push((row.clone(), self.typed_details(&row.id)));
         }
@@ -1069,7 +1119,9 @@ impl PickerSession {
             return Ok(());
         }
         self.save_undo();
-        self.added.extend(pending);
+        for (row, details) in pending {
+            self.stage(row, details);
+        }
         if keep_search {
             Ok(())
         } else {
@@ -1104,11 +1156,14 @@ impl PickerSession {
                 restore_format: restore_format.map(|held| std::mem::replace(&mut self.held, held)),
             },
             PickerUndo::Removal { index, entry } => {
-                let id = entry.0.id.clone();
+                let id = entry.occurrence;
                 self.added.insert(index, *entry);
                 PickerUndo::RemoveAgain(id)
             }
-            PickerUndo::RemoveAgain(id) => self.take_added(&id)?,
+            PickerUndo::RemoveAgain(id) => {
+                let index = self.added.iter().position(|entry| entry.occurrence == id)?;
+                self.take_added(index)
+            }
         };
         self.retain_supported_forms();
         Some(inverse)
@@ -1134,21 +1189,32 @@ impl PickerSession {
     /// The citation as it stands: what was added, then each finished typed
     /// reference, then the highlighted one while a reference is being typed or
     /// the citation would otherwise be empty.
-    fn pending(&self) -> Vec<(PickerRow, PickerDetails, bool)> {
+    fn pending(&self) -> Vec<PickerEntry> {
         self.pending_decided().0
     }
 
     /// The pending citation, and whether it is decided: a highlighted row it
     /// cites is the person's choice or the engine's unambiguous best match for
     /// what is being typed.
-    fn pending_decided(&self) -> (Vec<(PickerRow, PickerDetails, bool)>, bool) {
+    fn pending_decided(&self) -> (Vec<PickerEntry>, bool) {
         let mut entries: Vec<_> = self
             .added
             .iter()
-            .map(|(row, details)| (row.clone(), details.clone(), true))
+            .map(|entry| PickerEntry {
+                row: entry.row.clone(),
+                details: entry.details.clone(),
+                added: true,
+                occurrence: Some(entry.occurrence),
+                note: None,
+            })
             .collect();
-        let has = |entries: &[(PickerRow, PickerDetails, bool)], id: &ItemRef| {
-            entries.iter().any(|(row, _, _)| &row.id == id)
+        let has = |entries: &[PickerEntry], id: &ItemRef| entries.iter().any(|entry| &entry.row.id == id);
+        let proposed = |row: &PickerRow, details| PickerEntry {
+            row: row.clone(),
+            details,
+            added: false,
+            occurrence: None,
+            note: None,
         };
         let segments = self.found.iter().flat_map(|found| &found.segments);
         // A pasted list cites every reference it names, in order, wherever it was typed.
@@ -1165,7 +1231,7 @@ impl PickerSession {
                 .chain(segment.row.as_ref().filter(|_| segment.complete))
             {
                 if !has(&entries, &row.id) {
-                    entries.push((row.clone(), details.clone(), false));
+                    entries.push(proposed(row, details.clone()));
                 }
             }
         }
@@ -1191,7 +1257,7 @@ impl PickerSession {
                 .filter(|segment| !segment.complete)
                 .and_then(|segment| segment.row.as_ref());
             decided = self.chosen.as_ref() == Some(&row.id) || best.is_some_and(|best| best.id == row.id);
-            entries.push((row.clone(), self.typed_details(&row.id), false));
+            entries.push(proposed(row, self.typed_details(&row.id)));
         }
         (entries, decided)
     }
@@ -1235,8 +1301,8 @@ impl PickerSession {
             return;
         }
         let forms = self.forms();
-        for (_, details) in &mut self.added {
-            details.form = details.form.filter(|form| forms.contains(form));
+        for entry in &mut self.added {
+            entry.details.form = entry.details.form.filter(|form| forms.contains(form));
         }
     }
 
@@ -1291,25 +1357,43 @@ impl PickerSession {
         (!parts.is_empty()).then(|| parts.join(" · "))
     }
 
-    fn remove_added(&mut self, item: &ItemRef) -> bool {
-        let Some(edit) = self.take_added(item) else {
-            return false;
-        };
-        self.redo = None;
-        self.undo = Some(edit);
-        true
+    fn added_index(&self, item: &ItemRef, occurrence: Option<u64>) -> Option<usize> {
+        self.added
+            .iter()
+            .position(|entry| entry.row.id == *item && occurrence.is_none_or(|id| id == entry.occurrence))
     }
 
-    fn take_added(&mut self, item: &ItemRef) -> Option<PickerUndo> {
-        let index = self.added.iter().position(|(row, _)| row.id == *item)?;
-        let (row, details) = self.added.remove(index);
+    fn can_repeat(&self, format: Option<&str>) -> bool {
+        use ibis_core::syntax::{FieldSupport, capabilities};
+
+        self.opening.ready()
+            && !self.is_editor()
+            && !self.has_prepared_reference_list()
+            && format
+                .and_then(outputs::find)
+                .is_some_and(|output| match &output.output {
+                    OutputSpec::Csl { .. } => !output.entries,
+                    key @ OutputSpec::Key { .. } => capabilities(key)
+                        .is_ok_and(|caps| matches!(caps.locator, FieldSupport::Native | FieldSupport::Flattened)),
+                    _ => false,
+                })
+    }
+
+    fn remove_added(&mut self, index: usize) {
+        self.redo = None;
+        self.undo = Some(self.take_added(index));
+    }
+
+    fn take_added(&mut self, index: usize) -> PickerUndo {
+        let entry = self.added.remove(index);
+        let row = &entry.row;
         let name = row.first_author.clone().unwrap_or_else(|| row.title.clone());
         let text = crate::catalogue::say(self.language, "undo-removed", &[("reference", &name)]);
         self.removal_notice = Some((Instant::now(), text));
-        Some(PickerUndo::Removal {
+        PickerUndo::Removal {
             index,
-            entry: Box::new((row, details)),
-        })
+            entry: Box::new(entry),
+        }
     }
 
     /// Alternate text for the currently shown state. One bounded cache per
@@ -1362,7 +1446,7 @@ impl PickerSession {
             }
         } else {
             let mut draft = super::citation_draft(
-                entries.iter().map(|(row, details, _)| (row, details)),
+                entries.iter().map(|entry| (&entry.row, &entry.details)),
                 &id,
                 self.keep_order && entries.len() > 1,
             );
@@ -1384,7 +1468,7 @@ impl PickerSession {
                 super::bibliography(
                     engine,
                     &mut self.entries,
-                    entries.iter().map(|(row, _, _)| row),
+                    entries.iter().map(|entry| &entry.row),
                     &id,
                     self.keep_order,
                     self.choices.citation_locale.as_deref(),
@@ -1435,19 +1519,13 @@ impl PickerSession {
         self.format_previews.clear();
         self.peeks = peek::Peeks::default();
         let language = self.language;
-        let (pending, citation_decided) = self.pending_decided();
-        let entries: Vec<PickerEntry> = pending
-            .into_iter()
-            .map(|(row, details, added)| PickerEntry {
-                note: details.locator.as_ref().map(|locator| {
-                    let short = crate::catalogue::say(language, &catalogue::id("locator-short", locator.term), &[]);
-                    format!("{short} {}", locator.value)
-                }),
-                row,
-                details,
-                added,
-            })
-            .collect();
+        let (mut entries, citation_decided) = self.pending_decided();
+        for entry in &mut entries {
+            entry.note = entry.details.locator.as_ref().map(|locator| {
+                let short = crate::catalogue::say(language, &catalogue::id("locator-short", locator.term), &[]);
+                format!("{short} {}", locator.value)
+            });
+        }
         let format = self.format();
         let keep_order = self.keep_order && entries.len() > 1;
         let defer = std::mem::take(&mut self.defer_preview) && !self.practice;
@@ -1827,15 +1905,13 @@ impl PickerSession {
         let search_empty = self.query.trim().is_empty();
         if palette.is_none() && screen.search_prompt.is_some() && search_empty && !self.added.is_empty() {
             for section in &mut sections {
-                section
-                    .rows
-                    .retain(|row| !self.added.iter().any(|(added, _)| added.id == row.id));
+                section.rows.retain(|row| self.added_index(&row.id, None).is_none());
             }
             sections.insert(
                 0,
                 PickerSection {
                     kind: PickerSectionKind::Chosen,
-                    rows: self.added.iter().map(|(row, _)| row.clone()).collect(),
+                    rows: self.chosen_rows().cloned().collect(),
                 },
             );
         }
@@ -1848,6 +1924,8 @@ impl PickerSession {
                 .then(|| crate::catalogue::say(language, "picker-type-for-actions", &[]));
             screen.chosen_label = (!self.added.is_empty())
                 .then(|| catalogue::count_in(language, "picker-chosen-count", self.added.len()).unwrap_or_default());
+            screen.repeat_reference = (!self.added.is_empty() && self.can_repeat(format.as_deref()))
+                .then(|| crate::catalogue::say(language, "picker-native-repeat-reference", &[]));
             screen.filters = picker_filter_tokens(&self.query)
                 .map(|(start, token)| PickerFilter {
                     start,

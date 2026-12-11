@@ -540,15 +540,20 @@ fn locator_recovery_names_the_reference_that_needs_editing() {
     act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
     let state = act(&mut picker, &engine, json!({"intent":"add"}));
     let owner = state.citation[0].row.id.clone();
+    let original = state.citation[0].occurrence.unwrap();
+    let state = act(&mut picker, &engine, json!({"intent":"repeat","occurrence":original}));
+    let repeated = state.citation[1].occurrence.unwrap();
     let state = act(
         &mut picker,
         &engine,
-        json!({"intent":"details","item":owner,"details":{"locator":{"term":"page","value":"17 [appendix]"},
+        json!({"intent":"details","item":owner,"occurrence":repeated,
+            "details":{"locator":{"term":"page","value":"17 [appendix]"},
             "prefix":null,"suffix":"and compare","form":null}}),
     );
     let status = state.screen.notice.unwrap().status.unwrap();
     assert!(matches!(status.fix, Some(PickerFix::EditLocator)));
     assert_eq!(status.item, Some(owner));
+    assert_eq!(status.occurrence, Some(repeated));
 }
 
 #[test]
@@ -645,6 +650,141 @@ fn tab_adds_and_the_citation_keeps_its_own_order_with_undo() {
         resume,
     );
     assert!(state.citation.len() <= 1 && state.citation.iter().all(|entry| !entry.added));
+}
+
+#[test]
+fn repeated_reference_occurrences_keep_their_pages_through_delivery() {
+    let (dir, engine) = library(vec![
+        json!({"id":"taylor","type":"book","title":"Taylor field notes",
+            "author":[{"family":"Taylor"}],"issued":{"date-parts":[[2026]]}}),
+        json!({"id":"rivera","type":"book","title":"Rivera field notes",
+            "author":[{"family":"Rivera"}],"issued":{"date-parts":[[2024]]}}),
+    ]);
+    let mut picker = session(&engine, "apa");
+    let mut add = |query| {
+        act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        act(&mut picker, &engine, json!({"intent":"add"}))
+    };
+    let single = add("taylor p12");
+    assert!(single.screen.repeat_reference.is_some());
+    assert_eq!(single.screen.preview.as_ref().unwrap().text, "(Taylor, 2026, p. 12)");
+    let item = &single.citation[0].row.id;
+    let original = single.citation[0].occurrence.unwrap();
+    let pair = add("rivera");
+    let rivera = pair.citation[1].occurrence.unwrap();
+    act(&mut picker, &engine, json!({"intent":"keep-order","on":true}));
+    let repeated = act(&mut picker, &engine, json!({"intent":"repeat","occurrence":original}));
+    let later = repeated.citation[2].occurrence.unwrap();
+    assert_ne!(original, later);
+    assert_eq!(repeated.citation[2].row.id, *item);
+    assert_eq!(repeated.citation[2].details, PickerDetails::default());
+    assert_eq!(repeated.screen.chosen_label.as_deref(), Some("3 chosen"));
+    assert_eq!(repeated.screen.sections[0].rows.len(), 2, "one search row per work");
+
+    let page = |occurrence, value| {
+        json!({"intent":"details", "item":item, "occurrence":occurrence,
+        "details":{"locator":{"term":"page","value":value}}})
+    };
+    let ids = |state: &PickerState| {
+        state
+            .citation
+            .iter()
+            .map(|entry| entry.occurrence.unwrap())
+            .collect::<Vec<_>>()
+    };
+    let detailed = act(&mut picker, &engine, page(later, "47"));
+    let in_order = "(Taylor, 2026, p. 12; Rivera, 2024; Taylor, 2026, p. 47)";
+    let reversed = "(Taylor, 2026, p. 47; Rivera, 2024; Taylor, 2026, p. 12)";
+    let preview = detailed.screen.preview.unwrap();
+    assert_eq!(preview.text, in_order);
+    for (index, page) in [(0, "12"), (2, "47")] {
+        let run: String = preview
+            .display
+            .nodes
+            .iter()
+            .filter(|node| node.item == Some(index))
+            .flat_map(|node| node.content.iter().map(|part| part.text.as_str()))
+            .collect();
+        assert!(run.contains(&format!("p. {page}")), "{run}");
+    }
+    let reorder = |occurrence, step| json!({"intent":"reorder","item":item,"occurrence":occurrence,"step":step});
+    let moved = act(&mut picker, &engine, reorder(later, -1));
+    assert_eq!(ids(&moved), [original, later, rivera]);
+    assert_eq!(
+        moved.screen.preview.unwrap().text,
+        "(Taylor, 2026, p. 12, 2026, p. 47; Rivera, 2024)"
+    );
+    let undone = act(&mut picker, &engine, json!({"intent":"undo"}));
+    assert_eq!(ids(&undone), [original, rivera, later]);
+    assert_eq!(undone.screen.preview.unwrap().text, in_order);
+    let redone = act(&mut picker, &engine, json!({"intent":"redo"}));
+    assert_eq!(ids(&redone), [original, later, rivera]);
+    act(&mut picker, &engine, reorder(later, -1));
+    let moved = act(&mut picker, &engine, reorder(original, 1));
+    assert_eq!(ids(&moved), [later, rivera, original]);
+    assert_eq!(moved.screen.preview.unwrap().text, reversed);
+
+    let remove = json!({"intent":"remove","item":item,"occurrence":original});
+    let removed = act(&mut picker, &engine, remove.clone());
+    assert_eq!(ids(&removed), [later, rivera]);
+    let stale = act(&mut picker, &engine, page(original, "99"));
+    assert_eq!(stale.citation[0].note.as_deref(), Some("p. 47"));
+    act(&mut picker, &engine, page(later, "48"));
+    let restored = act(&mut picker, &engine, json!({"intent":"undo"}));
+    assert_eq!(ids(&restored), [later, rivera, original]);
+    assert_eq!(
+        restored.screen.preview.unwrap().text,
+        "(Taylor, 2026, p. 48; Rivera, 2024; Taylor, 2026, p. 12)"
+    );
+    let removed_again = act(&mut picker, &engine, json!({"intent":"redo"}));
+    assert_eq!(ids(&removed_again), [later, rivera]);
+    act(&mut picker, &engine, json!({"intent":"undo"}));
+    act(&mut picker, &engine, page(later, "47"));
+
+    let draft = picker.draft();
+    let resumed = picker.open(
+        &engine,
+        ready_library(),
+        scope("apa"),
+        Vec::new(),
+        Language::English,
+        Some(draft.into()),
+    );
+    assert!(ids(&resumed).iter().all(|id| *id > later));
+    let stale_remove = act(&mut picker, &engine, remove);
+    assert_eq!(ids(&stale_remove), ids(&resumed));
+    let preview = stale_remove.screen.preview.unwrap();
+    assert_eq!(preview.text, reversed);
+    let (acknowledged, _) = deliver(
+        &engine,
+        &dir.path().join("settings.json"),
+        PickerDeliverRequest {
+            ticket: preview.ticket,
+            content_hash: preview.content_hash,
+            intent: DeliveryIntent::Copy {},
+            delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
+        },
+        Context::default(),
+        |_| true,
+        |grant| {
+            assert_eq!(grant.text, reversed);
+            Ok(true)
+        },
+    )
+    .unwrap();
+    assert!(acknowledged.unwrap());
+
+    let mut entries_only = session(&engine, "ieee");
+    act(&mut entries_only, &engine, json!({"intent":"type","query":"taylor"}));
+    let state = act(&mut entries_only, &engine, json!({"intent":"add"}));
+    assert!(state.screen.repeat_reference.is_none());
+    let occurrence = state.citation[0].occurrence.unwrap();
+    let state = act(
+        &mut entries_only,
+        &engine,
+        json!({"intent":"repeat","occurrence":occurrence}),
+    );
+    assert_eq!(ids(&state), [occurrence]);
 }
 
 #[test]

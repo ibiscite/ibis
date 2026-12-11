@@ -157,9 +157,9 @@ impl PickerSession {
     }
 
     fn row_page(&self, item: &ItemRef) -> Option<NonZeroU32> {
-        self.pending().into_iter().find_map(|(row, details, _)| {
-            let locator = details.locator?;
-            (&row.id == item && locator.term == LocatorTerm::Page)
+        self.pending().into_iter().find_map(|entry| {
+            let locator = entry.details.locator?;
+            (&entry.row.id == item && locator.term == LocatorTerm::Page)
                 .then(|| locator.value.parse().ok())
                 .flatten()
         })
@@ -242,7 +242,7 @@ impl PickerSession {
         }
         let row = self
             .rows()
-            .chain(self.added.iter().map(|(row, _)| row))
+            .chain(self.added().map(|(row, _)| row))
             .find(|row| &row.id == item)
             .ok_or(ErrorCode::NotFound)?;
         let snapshot = engine.snapshot()?;

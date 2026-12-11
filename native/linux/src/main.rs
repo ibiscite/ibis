@@ -819,7 +819,7 @@ enum Input {
     Discover,
     Command(PickerActionId),
     Edit(PickerIntent),
-    EditReference(usize),
+    EditReference(ItemRef, Option<u64>),
     StartPractice,
     Search(String),
     Move(i32),
@@ -897,6 +897,7 @@ struct Picker {
     practice_status: gtk::Label,
     practice_can_complete: Cell<bool>,
     ordering: Cell<Option<bool>>,
+    repeat_reference: RefCell<Option<String>>,
     delivery: delivery::Delivery,
     delivery_shown: Cell<Option<(DeliveryAction, Option<CopyReason>)>>,
     copy_keys: RefCell<Vec<Binding>>,
@@ -1263,6 +1264,7 @@ impl Picker {
             practice_status,
             practice_can_complete: Cell::default(),
             ordering: Cell::default(),
+            repeat_reference: RefCell::default(),
             delivery: delivery::Delivery::default(),
             delivery_shown: Cell::default(),
             copy_keys: RefCell::default(),
@@ -2171,10 +2173,12 @@ impl Picker {
                     Turn::PracticeOpen
                 }
                 Input::Edit(intent) => Turn::Edit(intent),
-                Input::EditReference(index) => {
-                    if self.entries.borrow().get(index).is_none() {
+                Input::EditReference(item, occurrence) => {
+                    let Some(index) = self.entries.borrow().iter().position(|entry| {
+                        entry.row.id == item && entry.occurrence == occurrence
+                    }) else {
                         continue;
-                    }
+                    };
                     let Some(ticket) = self.ticket.borrow().as_ref().map(|preview| PickerFormsRequest {
                         ticket: preview.ticket.clone(),
                         content_hash: preview.content_hash.clone(),
@@ -2190,9 +2194,10 @@ impl Picker {
                         if self.close_details() {
                             continue;
                         }
-                        let len = self.entries.borrow().len();
-                        if len > 0 {
-                            self.pending.borrow_mut().push_front(Input::EditReference(len - 1));
+                        if let Some(entry) = self.entries.borrow().last() {
+                            self.pending
+                                .borrow_mut()
+                                .push_front(Input::EditReference(entry.row.id.clone(), entry.occurrence));
                         }
                         continue;
                     }
@@ -3079,6 +3084,7 @@ impl Picker {
                     .unwrap_or_default(),
             );
         }
+        self.repeat_reference.replace(state.screen.repeat_reference.take());
         self.entries.replace(state.citation);
         self.offered_forms.replace(state.forms);
         let palette = state.palette.is_some();
@@ -3609,6 +3615,13 @@ impl Picker {
                 feedback: NoticeFeedback::Answered,
             }));
         }
+        if notice.command == Some(PickerActionId::Page)
+            && let Some(status) = notice.status
+            && let Some(item) = status.item
+        {
+            self.enqueue(Input::EditReference(item, status.occurrence));
+            return;
+        }
         if let Some(command) = notice.command {
             self.run_command(command);
         }
@@ -4013,17 +4026,18 @@ impl Picker {
     fn citation_clicked(self: &Rc<Self>) {
         let entries = self.entries.borrow();
         if entries.len() == 1 && !entries[0].added {
-            self.enqueue(Input::EditReference(0));
+            self.enqueue(Input::EditReference(entries[0].row.id.clone(), entries[0].occurrence));
         } else if !entries.is_empty() {
             let list = details::menu(
                 &entries,
                 self.ordering.get(),
+                self.repeat_reference.borrow().as_deref(),
                 glib::clone!(
                     #[weak(rename_to = picker)]
                     self,
-                    move |index| {
+                    move |item, occurrence| {
                         picker.close_details();
-                        picker.enqueue(Input::EditReference(index));
+                        picker.enqueue(Input::EditReference(item, occurrence));
                     }
                 ),
                 glib::clone!(
@@ -4452,7 +4466,7 @@ fn runs_from_notice(command: PickerActionId) -> bool {
     use PickerActionId::*;
     matches!(
         command,
-        ChooseLibrary | LocateLibrary | OpenSource | Reload | ClearSearch | Format | Undo
+        ChooseLibrary | LocateLibrary | OpenSource | Reload | ClearSearch | Format | Page | Undo
     )
 }
 
@@ -4761,6 +4775,7 @@ mod tests {
             row: invented_row("2024"),
             details: Default::default(),
             added: true,
+            occurrence: Some(42),
             note: None,
         };
         let item = entry.row.id.clone();
@@ -4792,10 +4807,16 @@ mod tests {
             .into_iter()
             .zip([CitationForm::AuthorOnly, CitationForm::YearOnly])
         {
-            let PickerIntent::Details { item: actual, details, .. } = intent else {
+            let PickerIntent::Details {
+                item: actual,
+                details,
+                occurrence,
+                ..
+            } = intent else {
                 panic!("expected citation details")
             };
             assert_eq!(actual, item);
+            assert_eq!(occurrence, Some(42));
             assert_eq!(details.form, Some(expected));
         }
     }

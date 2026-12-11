@@ -532,7 +532,7 @@ impl PickerSession {
                 let (undo, item) = self.online.undo.clone().ok_or_else(required)?;
                 engine.call::<methods::UndoLookup>(UndoRequest { undo }, cancel)?;
                 self.online.undo = None;
-                self.added.retain(|(row, _)| Some(&row.id) != item.as_ref());
+                self.added.retain(|entry| Some(&entry.row.id) != item.as_ref());
                 if let Some(lookup) = &mut self.online.lookup
                     && (lookup.saved || lookup.existing && lookup.item == item)
                 {

@@ -79,7 +79,9 @@ final class PickerStore: ObservableObject {
     private var completedNoticeDeliveries: UInt64?
     var performNoticeOffer: ((NoticePrompt) -> Void)?
     /// The reference whose page and details are open in the popover.
-    @Published private(set) var editing: ItemRef?
+    @Published private(set) var editingTarget: CitationTarget?
+    private var promotedEditingOccurrence: UInt64?
+    var editing: ItemRef? { editingTarget?.item }
     @Published private(set) var libraryUndo: SettingsUndo?
     @Published private(set) var explainingFormat: FormatExplanation?
     private var explanationTask: Task<Void, Never>?
@@ -205,9 +207,9 @@ final class PickerStore: ObservableObject {
     private var pendingReturn: (query: String, delivery: ReturnDelivery, runAction: Bool)?
     /// Each reference's details as last sent, until that intent's own reply
     /// arrives, so an older reply never overwrites what is being typed.
-    private var sentDetails: [ItemRef: PickerDetails] = [:]
+    private var sentDetails: [CitationTarget: PickerDetails] = [:]
     /// A locator kind chosen while the value is still blank: nothing is sent yet, but the field shows it.
-    @Published private var chosenKind: [ItemRef: LocatorTerm] = [:]
+    @Published private var chosenKind: [CitationTarget: LocatorTerm] = [:]
     private var delivery: UUID?
     private var projectDeliveryNotice: String?
     private var targetName: String?
@@ -287,6 +289,18 @@ final class PickerStore: ObservableObject {
     }
 
     func entry(_ item: ItemRef) -> PickerEntry? { citation.first { $0.row.id == item } }
+    func entry(_ target: CitationTarget) -> PickerEntry? {
+        let occurrence = target.occurrence ?? (target == editingTarget ? promotedEditingOccurrence : nil)
+        return citation.first { $0.row.id == target.item && (occurrence == nil || $0.occurrence == occurrence) }
+    }
+
+    func citationTarget(for entry: PickerEntry) -> CitationTarget {
+        // The editor opened from search keeps its identity when typing adds the reference.
+        if let editingTarget, editingTarget.occurrence == nil, self.entry(editingTarget)?.target == entry.target {
+            return editingTarget
+        }
+        return entry.target
+    }
     func isAdded(_ item: ItemRef) -> Bool { added.contains { $0.row.id == item } }
 
     var screen: PickerScreen? { state?.screen }
@@ -389,7 +403,9 @@ final class PickerStore: ObservableObject {
         }
         switch notice.action {
         case .fix:
-            if let status = notice.status { runFix(status.fix, item: status.item) }
+            if let status = notice.status {
+                runFix(status.fix, target: status.item.map { CitationTarget(item: $0, occurrence: status.occurrence) })
+            }
         case .undo: undo()
         case .respond:
             if let output = notice.assistantOutput {
@@ -1130,7 +1146,7 @@ final class PickerStore: ObservableObject {
             : delivery != nil || libraryReady || inPalette || intent.opensPalette || intent.isNoticeFeedback || intent.isAddition else { return }
         // Passive notice changes carry no new search or delivery intent.
         if !intent.isNoticeFeedback { pendingReturn = nil }
-        if case let .details(details, item, _) = intent { sentDetails[item] = details }
+        if case let .details(details, _, _, _) = intent, let target = intent.detailsTarget { sentDetails[target] = details }
         if let last = outbox.last, intent.replaces(last.intent) {
             outbox[outbox.count - 1] = (intent, delivery)
         } else {
@@ -1172,8 +1188,8 @@ final class PickerStore: ObservableObject {
                 }
                 guard !Task.isCancelled else { return }
                 // A reply to the newest details sent for a reference ends its wait.
-                if case let .details(_, item, _) = intent, !outbox.contains(where: { $0.intent.changesDetails(of: item) }) {
-                    sentDetails[item] = nil
+                if let target = intent.detailsTarget, !outbox.contains(where: { $0.intent.detailsTarget == target }) {
+                    sentDetails[target] = nil
                 }
                 // An accepted action belongs to the click even if the picker has since hidden.
                 if case let .noticeFeedback(.answered, _, prompt) = intent {
@@ -1229,7 +1245,7 @@ final class PickerStore: ObservableObject {
                 pendingReturn = nil
                 // A refused search or move can leave a different row highlighted.
                 outbox.removeAll { $0.intent == .add || ($0.delivery != nil && intent != .preview) }
-                if case let .details(_, item, _) = intent { sentDetails[item] = nil }
+                if let target = intent.detailsTarget { sentDetails[target] = nil }
                 // The engine started a new session: show the citation it took back
                 // rather than one it no longer holds.
                 if error as? DaemonError == .changed, let opening {
@@ -1279,9 +1295,12 @@ final class PickerStore: ObservableObject {
             default: break
             }
         }
+        if let editingTarget, editingTarget.occurrence == nil, promotedEditingOccurrence == nil {
+            promotedEditingOccurrence = next.citation.first { $0.row.id == editingTarget.item }?.occurrence
+        }
         state = next
         if !showsList || (previous?.palette != nil) != inPalette { resetResultsScroll() }
-        if let editing, entry(editing) == nil { closeEditing(refocus: false) }
+        if let editingTarget, entry(editingTarget) == nil { closeEditing(refocus: false) }
         if previous?.format != next.format || previous?.formatScope != next.formatScope {
             renderedPeek = nil
         }
@@ -1289,7 +1308,7 @@ final class PickerStore: ObservableObject {
             closeWhyFormat(refocus: false)
         }
         refreshPeek()
-        if let editing { examples(for: editing) }
+        if let editingTarget { examples(for: editingTarget) }
         announcer.update(from: previous, to: next, after: intent) { [weak self] in $0.post(in: self) }
     }
 
@@ -1315,7 +1334,7 @@ final class PickerStore: ObservableObject {
     private func addPreservingQuery() async throws -> PickerState {
         guard let state else { return try await engine.act(.add) }
         if let item = state.highlight, isAdded(item) {
-            return try await engine.act(.remove(item: item))
+            return try await engine.act(.remove(item: item, occurrence: nil))
         }
         let pending = state.citation.filter { !$0.added }
         if pending.count <= 1, let item = pending.first?.row.id ?? state.highlight {
@@ -1354,8 +1373,8 @@ final class PickerStore: ObservableObject {
         }
     }
 
-    func remove(_ item: ItemRef) {
-        send(.remove(item: item))
+    func remove(_ target: CitationTarget) {
+        send(.remove(item: target.item, occurrence: entry(target)?.occurrence ?? target.occurrence))
         focusSearch()
     }
 
@@ -1374,7 +1393,14 @@ final class PickerStore: ObservableObject {
         optionHeld = held
     }
 
-    func reorder(_ item: ItemRef, by step: Int) { send(.reorder(item: item, step: Int64(step))) }
+    func reorder(_ target: CitationTarget, by step: Int) {
+        guard let occurrence = entry(target)?.occurrence else { return }
+        send(.reorder(item: target.item, occurrence: occurrence, step: Int64(step)))
+    }
+
+    func repeatReference(_ target: CitationTarget) {
+        if let occurrence = entry(target)?.occurrence { send(.repeat(occurrence: occurrence)) }
+    }
     func undo() {
         removalTask?.cancel()
         send(.undo)
@@ -1406,11 +1432,17 @@ final class PickerStore: ObservableObject {
     /// A reference's details as the popover shows them: what was last sent
     /// while its reply is on the way, else what the engine holds.
     func details(for item: ItemRef) -> PickerDetails {
-        sentDetails[item] ?? entry(item)?.details ?? .empty
+        guard let entry = entry(item) else { return .empty }
+        return details(for: citationTarget(for: entry))
+    }
+
+    func details(for target: CitationTarget) -> PickerDetails {
+        let entry = entry(target)
+        return sentDetails[entry?.target ?? target] ?? sentDetails[target] ?? entry?.details ?? .empty
     }
 
     /// The locator kind shown: one chosen on a blank value waits here until a value is typed.
-    func locatorKind(for item: ItemRef) -> LocatorTerm {
+    func locatorKind(for item: CitationTarget) -> LocatorTerm {
         if let term = chosenKind[item] ?? details(for: item).locator?.term { return term }
         switch entry(item)?.row.itemType {
         case "broadcast", "motion_picture", "song": return .timestamp
@@ -1419,14 +1451,14 @@ final class PickerStore: ObservableObject {
         }
     }
 
-    func changeDetails(_ item: ItemRef, to details: PickerDetails, keepSearch: Bool = false) {
+    func changeDetails(_ item: CitationTarget, to details: PickerDetails, keepSearch: Bool = false) {
         guard let entry = entry(item), details != self.details(for: item) else { return }
         if !entry.added, !keepSearch { query = "" }
-        send(.details(details: details, item: item, keepSearch: keepSearch ? true : nil))
+        send(.details(details: details, item: item.item, keepSearch: keepSearch ? true : nil, occurrence: entry.occurrence))
     }
 
     /// A new kind on a blank locator is kept until a value is typed; with a value it is sent.
-    func chooseLocatorKind(_ item: ItemRef, _ term: LocatorTerm) {
+    func chooseLocatorKind(_ item: CitationTarget, _ term: LocatorTerm) {
         let current = details(for: item)
         guard let value = current.locator?.value, !value.isEmpty else {
             chosenKind[item] = term
@@ -1436,7 +1468,7 @@ final class PickerStore: ObservableObject {
         changeDetails(item, to: current.with(locator: Locator(term: term, value: value)))
     }
 
-    func changeLocator(_ item: ItemRef, value: String) {
+    func changeLocator(_ item: CitationTarget, value: String) {
         let term = locatorKind(for: item)
         if !value.isEmpty { chosenKind[item] = nil }
         changeDetails(item, to: details(for: item).with(locator: Locator(term: term, value: value)))
@@ -1445,7 +1477,7 @@ final class PickerStore: ObservableObject {
     /// Delete in an empty search removes the last added reference. Undo returns it.
     func deleteInEmptyField() -> Bool {
         guard query.isEmpty, let last = added.last else { return false }
-        remove(last.row.id)
+        remove(last.target)
         return true
     }
 
@@ -1784,7 +1816,7 @@ final class PickerStore: ObservableObject {
         // The references take the arrows and Delete, so the search gives up the keyboard.
         panel?.makeFirstResponder(nil)
         citationDetailsOpen = true
-        if citation.count == 1, let item = citation.first?.row.id { edit(item) }
+        if citation.count == 1, let entry = citation.first { edit(entry.target) }
     }
 
     func closeCitationDetails() {
@@ -1863,11 +1895,12 @@ final class PickerStore: ObservableObject {
     /// The reader uses the same draft turn as locator editing. A delayed Return
     /// belongs only to the reference and printed page it asked the engine for.
     func usePeekPage(_ item: ItemRef, printedPage: String?, deliverNow: Bool = false) {
-        guard peek == item, !inPalette, !isOpening, !isDelivering, entry(item) != nil else { return }
-        let details = details(for: item)
+        guard peek == item, !inPalette, !isOpening, !isDelivering, let entry = entry(item) else { return }
+        let target = entry.target
+        let details = details(for: target)
         let locator = printedPage.map { Locator(term: .page, value: $0) }
         if locator != nil || details.locator?.term == .page {
-            changeDetails(item, to: details.with(locator: locator), keepSearch: true)
+            changeDetails(target, to: details.with(locator: locator), keepSearch: true)
         }
         guard deliverNow, let locator else { return }
         queueEnter(ReturnDelivery(copyOnly: optionHeld, shown: screen?.deliveryPlan), page: PickerEnterPage(item: item, locator: locator))
@@ -1900,21 +1933,31 @@ final class PickerStore: ObservableObject {
 
     /// ⌘L: the page and details of the reference Return would cite last.
     func edit(_ item: ItemRef? = nil) {
-        guard let item = item ?? citation.last?.row.id, entry(item) != nil else { return }
-        if editing == item, citation.count > 1 { closeEditing(refocus: false); return }
+        let entry = if let item { self.entry(item) } else { citation.last }
+        if let entry { edit(entry.target) }
+    }
+
+    func edit(_ target: CitationTarget) {
+        guard let entry = entry(target) else { return }
+        if let editingTarget, self.entry(editingTarget)?.target == entry.target, citation.count > 1 {
+            closeEditing(refocus: false)
+            return
+        }
         closeWhyFormat(refocus: false)
         closeFormatMenu(refocus: false)
         setPeek(nil)
         citationDetailsOpen = true
-        editing = item
+        promotedEditingOccurrence = nil
+        editingTarget = target
         formExamples = []
-        examples(for: item)
+        examples(for: target)
         DispatchQueue.main.async { [weak self] in self?.locatorField?.focus(caretAtEnd: true) }
     }
 
     func closeEditing(refocus: Bool = true) {
-        guard editing != nil else { return }
-        editing = nil
+        guard editingTarget != nil else { return }
+        editingTarget = nil
+        promotedEditingOccurrence = nil
         formsTask?.cancel()
         formExamples = []
         refreshPeek()
@@ -1966,16 +2009,25 @@ final class PickerStore: ObservableObject {
         }
     }
 
-    private func examples(for item: ItemRef) {
+    private func examples(for target: CitationTarget) {
         formsTask?.cancel()
         guard let preview = state?.screen.preview, !preview.ticket.isEmpty,
-              let index = citation.firstIndex(where: { $0.row.id == item }) else { return }
+              let entry = entry(target), let index = citation.firstIndex(where: { $0.target == entry.target }) else { return }
         let request = PickerFormsRequest(contentHash: preview.contentHash, item: UInt64(index), ticket: preview.ticket)
         formsTask = Task {
             guard let reply = try? await engine.forms(request), !Task.isCancelled else { return }
             formExamples = reply.forms
         }
     }
+}
+
+struct CitationTarget: Hashable {
+    let item: ItemRef
+    let occurrence: UInt64?
+}
+
+extension PickerEntry {
+    var target: CitationTarget { CitationTarget(item: row.id, occurrence: occurrence) }
 }
 
 private extension PickerIntent {
@@ -1997,16 +2049,17 @@ private extension PickerIntent {
         }
     }
 
-    func changesDetails(of item: ItemRef) -> Bool {
-        if case let .details(_, changed, _) = self { return changed == item }
-        return false
+    var detailsTarget: CitationTarget? {
+        if case let .details(_, item, _, occurrence) = self { return CitationTarget(item: item, occurrence: occurrence) }
+        return nil
     }
 
     /// Typing, and typing in one reference's details, keep only the newest text.
     func replaces(_ earlier: PickerIntent) -> Bool {
         switch (self, earlier) {
         case (.type, .type), (.noticeContext, .noticeContext), (.presentation, .presentation): true
-        case let (.details(_, item, keepSearch), .details(_, previous, keptSearch)): item == previous && keepSearch == keptSearch
+        case let (.details(_, _, keepSearch, _), .details(_, _, keptSearch, _)):
+            detailsTarget == earlier.detailsTarget && keepSearch == keptSearch
         default: false
         }
     }

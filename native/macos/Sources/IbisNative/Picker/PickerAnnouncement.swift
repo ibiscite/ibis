@@ -55,14 +55,14 @@ struct PickerAnnouncement: Equatable {
         guard let previous, let intent else { return [] }
         let before = intent == .startOver ? previous.citation : previous.citation.filter(\.added)
         let after = next.citation.filter(\.added)
-        let beforeIDs = Set(before.map(\.row.id))
-        let afterIDs = Set(after.map(\.row.id))
-        var messages = after.filter { !beforeIDs.contains($0.row.id) }.map {
+        let beforeIDs = Set(before.map(\.target))
+        let afterIDs = Set(after.map(\.target))
+        var messages = after.filter { !beforeIDs.contains($0.target) }.map {
             "\(title(for: $0)), \(PickerWords.text(.cited))"
         }
         // The removal notice already names the removed reference.
         if notice?.kind != .removal {
-            messages += before.filter { !afterIDs.contains($0.row.id) }.map {
+            messages += before.filter { !afterIDs.contains($0.target) }.map {
                 PickerWords.text(.removedToken, title(for: $0))
             }
         }

@@ -123,7 +123,7 @@ struct PickerCitationDetails: View {
     let focus: FocusState<PickerControl?>.Binding
     @Environment(\.pickerLayout) private var scale
     @FocusState private var referencesFocused: Bool
-    @State private var selectedReference: ItemRef?
+    @State private var selectedReference: CitationTarget?
     @State private var listHeight: CGFloat = 0
 
     var body: some View {
@@ -163,8 +163,8 @@ struct PickerCitationDetails: View {
 
     private var references: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(store.citation.enumerated()), id: \.element.row.id) { index, entry in
-                let item = entry.row.id
+            ForEach(Array(targets.enumerated()), id: \.element) { index, item in
+                let entry = store.citation[index]
                 let selected = currentReference == item
                 ResultRow(row: entry.row, highlighted: selected, emphasized: selected && referencesFocused,
                           added: entry.added, note: entry.note, number: nil, density: store.density,
@@ -177,7 +177,7 @@ struct PickerCitationDetails: View {
                     }
                     .contextMenu { CitationReferenceActions(store: store, item: item) }
                     .id(item)
-                if store.editing == item {
+                if store.editingTarget == item {
                     CitationFields(store: store, item: item)
                         .padding(.leading, scale.titleInset)
                         .padding(.trailing, scale.inset)
@@ -193,14 +193,16 @@ struct PickerCitationDetails: View {
         }
     }
 
-    private var currentReference: ItemRef? {
-        if let editing = store.editing { return editing }
-        if let selectedReference, store.entry(selectedReference) != nil { return selectedReference }
-        return store.citation.first?.row.id
+    private var targets: [CitationTarget] { store.citation.map { store.citationTarget(for: $0) } }
+
+    private var currentReference: CitationTarget? {
+        if let editing = store.editingTarget { return editing }
+        if let selectedReference, let entry = store.entry(selectedReference) { return store.citationTarget(for: entry) }
+        return targets.first
     }
 
-    private func remove(_ item: ItemRef) {
-        let items = store.citation.map(\.row.id)
+    private func remove(_ item: CitationTarget) {
+        let items = targets
         if let index = items.firstIndex(of: item) {
             selectedReference = items.dropFirst(index + 1).first ?? items.prefix(index).last
         }
@@ -209,13 +211,13 @@ struct PickerCitationDetails: View {
     }
 
     private func referenceKey(_ press: KeyPress) -> KeyPress.Result {
-        let items = store.citation.map(\.row.id)
+        let items = targets
         guard referencesFocused, store.editing == nil, let item = currentReference,
               let index = items.firstIndex(of: item) else { return .ignored }
         let backwards = press.key == .upArrow || press.key == .leftArrow
         if press.modifiers == .option, press.key != .return, press.key != .space {
             // ⌥ with an arrow moves the reference within the citation.
-            guard store.isAdded(item), [.upArrow, .downArrow, .leftArrow, .rightArrow].contains(press.key) else {
+            guard store.entry(item)?.added == true, [.upArrow, .downArrow, .leftArrow, .rightArrow].contains(press.key) else {
                 return .ignored
             }
             selectedReference = item
@@ -230,7 +232,7 @@ struct PickerCitationDetails: View {
                 if store.citationDetailsOpen, store.editing == nil { store.edit(item) }
             }
         case .delete, .deleteForward:
-            guard store.isAdded(item) else { return .ignored }
+            guard store.entry(item)?.added == true else { return .ignored }
             remove(item)
         default:
             selectedReference = items[min(max(0, index + (backwards ? -1 : 1)), items.count - 1)]
@@ -277,10 +279,14 @@ struct PickerCitationDetailsFooter: View {
 
 private struct CitationReferenceActions: View {
     @ObservedObject var store: PickerStore
-    let item: ItemRef
+    let item: CitationTarget
 
     var body: some View {
-        if let index = store.added.firstIndex(where: { $0.row.id == item }) {
+        if let occurrence = store.entry(item)?.occurrence,
+           let index = store.added.firstIndex(where: { $0.occurrence == occurrence }) {
+            if let label = store.screen?.repeatReference {
+                Button(label) { store.repeatReference(item) }
+            }
             if index > 0 { Button(PickerWords.text(.moveEarlier)) { store.reorder(item, by: -1) } }
             if index < store.added.count - 1 { Button(PickerWords.text(.moveLater)) { store.reorder(item, by: 1) } }
             Button(PickerWords.text(.remove), role: .destructive) { store.remove(item) }

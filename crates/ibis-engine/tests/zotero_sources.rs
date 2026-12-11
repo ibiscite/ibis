@@ -524,6 +524,7 @@ mod picker {
             };
             picker.act(PickerIntent::Details {
                 item: previous.clone(),
+                occurrence: None,
                 details: previous_details.clone(),
                 keep_search: None,
             });

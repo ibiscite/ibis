@@ -362,6 +362,8 @@ pub struct PickerStatus {
     pub text: String,
     pub fix: Option<PickerFix>,
     pub item: Option<ItemRef>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub occurrence: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -769,6 +771,9 @@ pub struct PickerScreen {
     pub search_prompt: Option<String>,
     pub empty_search_hint: Option<String>,
     pub chosen_label: Option<String>,
+    /// Label for the Repeat action on an added citation occurrence, when offered.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repeat_reference: Option<String>,
     pub filters: Vec<PickerFilter>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scope_suggestions: Option<Vec<PickerScopeSuggestion>>,
@@ -1104,6 +1109,9 @@ pub struct PickerEntry {
     pub details: PickerDetails,
     /// Added with Tab or by hand, rather than only typed or highlighted.
     pub added: bool,
+    /// Session-local identity of an added occurrence. A search suggestion has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub occurrence: Option<u64>,
     /// The locator as the row shows it, such as "p. 417".
     pub note: Option<String>,
 }
@@ -1166,16 +1174,25 @@ pub enum PickerIntent {
     Toggle {
         item: ItemRef,
     },
+    /// Add another occurrence of a staged reference with its own details.
+    Repeat {
+        occurrence: u64,
+    },
     Remove {
         item: ItemRef,
+        /// Omit for a work-level search action, which targets its first occurrence.
+        occurrence: Option<u64>,
     },
     /// Move a reference within the citation; the style then keeps this order.
     Reorder {
         item: ItemRef,
+        occurrence: Option<u64>,
         step: i32,
     },
     Details {
         item: ItemRef,
+        /// Omit when editing from search, including a reference yet to be added.
+        occurrence: Option<u64>,
         details: PickerDetails,
         #[serde(skip_serializing_if = "Option::is_none")]
         keep_search: Option<bool>,

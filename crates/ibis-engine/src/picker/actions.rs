@@ -484,6 +484,7 @@ impl ScreenInput<'_> {
             },
             empty_search_hint: None,
             chosen_label: None,
+            repeat_reference: None,
             filters: Vec::new(),
             scope_suggestions: None,
             sort: PickerSort::default(),

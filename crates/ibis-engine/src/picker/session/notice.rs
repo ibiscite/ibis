@@ -231,6 +231,7 @@ pub(super) fn copy_notice(text: String, fix: Option<PickerFix>) -> PickerNotice 
         text: text.clone(),
         fix: Some(fix),
         item: None,
+        occurrence: None,
     });
     PickerNotice {
         text,
