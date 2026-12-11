@@ -27,7 +27,7 @@ final class PickerFormatMode: ObservableObject {
     var menu: PickerFormatMenu? { loaded.flatMap { $0.0 == read ? $0.1 : nil } }
     private var formats: [PickerFormatOption] { menu?.groups.flatMap(\.formats) ?? [] }
     private var selected: PickerFormatOption? { formats.first { $0.id == selection } }
-    /// The chosen style's full name, which its row may truncate.
+    /// The chosen style's name, used as the preview heading.
     var selectedName: String? { selected?.name }
     var choice: Preview? {
         guard let id = selected?.id, let revision = read?.revision else { return nil }
@@ -176,7 +176,6 @@ struct PickerFormatChooser: View {
         } else if let result = mode.preview, let citation = result.citation, let sample = result.sample {
             VStack(alignment: .leading, spacing: scale.spacing) {
                 if let name = mode.selectedName {
-                    // The whole name, which the list cuts to a line.
                     Text(name).macTextStyle(.subheadline).fontWeight(.semibold)
                         .measured("format.preview")
                         .fixedSize(horizontal: false, vertical: true)
@@ -268,20 +267,21 @@ struct PickerFormatChooser: View {
     private func formatRow(_ option: PickerFormatOption) -> some View {
         let selected = mode.selection == option.id
         let pin = PickerWords.text(option.pinned ? .unpinFormat : .pinFormat)
-        // The format in use is checked in the icon column, as a menu checks its item. Names
-        // take one line, cut at the end; the preview's heading and the tooltip say them whole.
+        // The format in use is checked in the icon column, as a menu checks its item.
         return PickerIconLine(alignment: .center) {
             PickerSymbol(name: "checkmark").macTextStyle(.body)
                 .opacity(option.id == store.state?.format ? 1 : 0)
         } content: {
             Button { mode.select(option.id) } label: {
-                Text(option.name).macTextStyle(.body).lineLimit(1).truncationMode(.tail)
+                Text(option.name).macTextStyle(.body)
+                    .fixedSize(horizontal: false, vertical: true)
                     .measured("format.row \(option.id)")
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help(option.name)
+            .accessibilityLabel(option.name)
             .accessibilityAddTraits(selected ? .isSelected : [])
         } trailing: {
             RowButton(symbol: option.pinned ? "star.fill" : "star", label: option.pinned ? .unpinFormat : .pinFormat,
