@@ -24,7 +24,7 @@ _Updated 2026-12-11._
 
 ## 1. Base
 
-- [ ] One way for every app to reach the engine: the shared background engine, reached the same way by the Mac, Windows and Linux apps and the CLI. Drop the private fallback engine and per-app socket code.
+- [x] One way for every app to reach the engine: every app starts `ibis __picker_daemon` / `__library_daemon`, which relay to the warm engine or fall back to a private one.
 - [x] Delete the process layer: decision records, parity ledger, review-capture CI, Nix, fuzzing.
 - [x] Cut test matrices and property tests; keep citation output, library reading and per-app end-to-end checks.
 - [x] Delete engine code that only tests reached.
@@ -35,6 +35,8 @@ _Updated 2026-12-11._
 ## 2. Engine
 
 - [ ] Move remaining app-side logic into the engine so every feature behaves the same on all three systems. Only OS-only features (Spotlight, Shortcuts) stay per app.
+  - First slice: Return in one turn. Today each app runs Enter, reads `deliver`, then sends `picker/deliver` (GTK `next()` Submit branch, Mac PickerStore, WinUI). Let `picker/act` Enter carry the delivery id and intent and answer with the grant when it delivers, as a held turn, so the two-step dance and its retries leave every app.
+  - Then: inputs the app queues (search, move, highlight) coalesce in the engine session, not in three app queues.
 - [ ] Push picker changes to apps instead of polling (the Zotero highlight is polled every 100 ms on Mac and Windows).
 - [ ] Relay hardening (review of the one-way-in change): its own timeout for forward, grant and acknowledgement; the app doing the native write holds the delivery fence through its last effect (a held Word insert today ends after it); an editor request stays on the daemon that issued its id when the picker runs on a private engine.
 - [ ] One write result for project and Zotero writes, like the picker's delivery receipt.
