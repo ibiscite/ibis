@@ -349,9 +349,8 @@ pub const fn paste_default(linux: bool) -> bool {
     DEFAULTS.paste && !linux
 }
 
-pub const fn show_item_type_default(macos: bool) -> bool {
-    macos
-}
+/// Every shell draws the item-type mark now, so it is on everywhere.
+pub const SHOW_ITEM_TYPE_DEFAULT: bool = true;
 
 /// A choice as the file stores it: nothing when it is the default.
 pub fn unless_default<T: PartialEq>(value: T, default: T) -> Option<T> {
@@ -385,7 +384,7 @@ macro_rules! resolved {
             pub fn bibliography_format(&self) -> BibliographyFormat { self.bibliography_format.unwrap_or_default() }
             pub fn double_click_sends(&self) -> bool { self.double_click_sends.unwrap_or(DEFAULTS.double_click_sends) }
             pub fn commands_in_search(&self) -> bool { self.commands_in_search.unwrap_or(DEFAULTS.commands_in_search) }
-            pub fn show_item_type(&self) -> bool { self.show_item_type.unwrap_or(show_item_type_default(cfg!(target_os = "macos"))) }
+            pub fn show_item_type(&self) -> bool { self.show_item_type.unwrap_or(SHOW_ITEM_TYPE_DEFAULT) }
             pub fn remember_search(&self) -> bool { self.remember_search.unwrap_or(DEFAULTS.remember_search) }
             pub fn picker_size(&self) -> PickerSize { self.picker_size.unwrap_or_default() }
             pub fn search_icon(&self) -> SearchIcon { self.search_icon.unwrap_or_default() }

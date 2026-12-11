@@ -723,7 +723,7 @@ fn row(preference: Preference) -> Row {
             "settings-item-type-line",
             &["settings-item-type-words"] as &[_],
             Control::Toggle {
-                default: super::show_item_type_default(cfg!(target_os = "macos")),
+                default: super::SHOW_ITEM_TYPE_DEFAULT,
             },
             None,
             Capability::Always,
@@ -1211,7 +1211,7 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
         PageId::Picker => {
             let mut item_type = row(Preference::ShowItemType);
             item_type.control = Control::Toggle {
-                default: super::show_item_type_default(matches!(platform, Platform::MacOS)),
+                default: super::SHOW_ITEM_TYPE_DEFAULT,
             };
             vec![
                 section(
