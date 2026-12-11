@@ -9,7 +9,6 @@ import http.client
 import importlib.util
 import json
 import os
-import re
 import shutil
 import signal
 import subprocess
@@ -77,20 +76,14 @@ def choose_home_document(frame, document):
     check.wait(lambda: check.named(frame, document.name), f"{document.name} did not appear in This Document")
 
 
-def picture(window, out, appearance, state, include_popover=False):
+def picture(window, out, appearance, state, *, include_popover=False):
     settle()
     path = out / appearance / f"{state}.png"
     path.parent.mkdir(parents=True, exist_ok=True)
-    if include_popover:
-        # GTK maps the popover separately on X11, over the picker. Capture the
-        # displayed pixels within the picker bounds so the overlay is included.
-        info = check.output("xwininfo", "-id", window)
-        bounds = dict(re.findall(r"^  (Absolute upper-left [XY]|Width|Height):\s+(-?\d+)$", info, re.M))
-        x, y = (int(bounds[f"Absolute upper-left {axis}"]) for axis in "XY")
-        crop = f"{bounds['Width']}x{bounds['Height']}{x:+d}{y:+d}"
-        check.output("import", "-window", "root", "-crop", crop, "+repage", str(path))
-    else:
-        check.output("import", "-window", window, str(path))
+    # GTK maps the popover separately on X11. Read the displayed pixels within
+    # the picker bounds to include the overlay.
+    options = ["-screen"] if include_popover else []
+    check.output("import", "-window", window, *options, str(path))
     print(f"{appearance}/{state}.png")
 
 
