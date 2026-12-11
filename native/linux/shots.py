@@ -334,8 +334,10 @@ def capture(binary, scenario, appearance, out):
                         replace_query(query)
                         settle()
                     if "formatQuery" in scenario:
-                        citation = check.output(binary.with_name("ibis"), "cite", "okafor2019", "--file", str(library[0]),
-                                                "--style", "chicago-author-date", env=environment)
+                        records = json.loads(library[0].read_text(encoding="utf-8"))
+                        record = next(record for record in records if record["id"] == "okafor2019")
+                        citation = check.output(binary.with_name("ibis"), "cite", "--records", "--style", "chicago-author-date",
+                                                input=json.dumps([record]), env=environment)
                         open_format_popover(frame, scenario["formatQuery"], citation)
                         picture(window, out, appearance, scenario["id"], include_popover=True)
                         return
