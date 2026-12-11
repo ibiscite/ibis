@@ -3442,6 +3442,41 @@
                   "PATH"
                 ]
               },
+              "free-pdfs": {
+                "action": "SetTrue",
+                "allowHyphenValues": false,
+                "allowNegativeNumbers": false,
+                "arity": {
+                  "max": 0,
+                  "min": 0
+                },
+                "conflicts": [
+                  "key-style",
+                  "rename-files"
+                ],
+                "default": [
+                  "false"
+                ],
+                "delimiter": null,
+                "exclusive": false,
+                "global": false,
+                "help": "Save free PDFs Unpaywall finds for entries without a file beside the .bib, and attach them (online)",
+                "hidden": false,
+                "ignoreCase": false,
+                "index": null,
+                "last": false,
+                "long": "free-pdfs",
+                "longAliases": [],
+                "possibleValues": {},
+                "requireEquals": false,
+                "required": false,
+                "short": null,
+                "shortAliases": [],
+                "spelling": "--free-pdfs",
+                "terminator": null,
+                "trailingVarArg": false,
+                "valueNames": []
+              },
               "help": {
                 "action": "Help",
                 "allowHyphenValues": false,

@@ -457,7 +457,7 @@ enum ReviewState: String, CaseIterable {
                 } else {
                     guard let file = Self.inventedFile("Field Notes.bib", Self.inventedBib) else { exit(1) }
                     store.preview { .fix(apply: $0, capitals: true, documents: nil, files: nil, journals: true, keys: .authorYear,
-                                         path: file.path, set: nil, sort: true) }
+                                         path: file.path, pdfs: nil, set: nil, sort: true) }
                 }
                 await waitFor("the Review Changes sheet") {
                     window.attachedSheet?.isVisible == true && store.reviewSheet[.systemButton] != nil

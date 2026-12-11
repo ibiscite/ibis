@@ -897,6 +897,7 @@ impl Home {
                 capitals: false,
                 sort: false,
                 files: false,
+                pdfs: false,
                 set: set.clone(),
                 apply,
             });
@@ -929,6 +930,7 @@ impl Home {
             capitals: true,
             sort: false,
             files: false,
+            pdfs: false,
             set: Vec::new(),
             apply,
         });
@@ -945,6 +947,24 @@ impl Home {
             capitals: false,
             sort: false,
             files: true,
+            pdfs: false,
+            set: Vec::new(),
+            apply,
+        });
+    }
+
+    /// Save free PDFs beside the `.bib` and attach them, shown first.
+    fn free_pdfs(self: &Rc<Self>) {
+        let Some(path) = self.bib_file() else { return };
+        self.preview(move |apply| BibRequest::Fix {
+            path: path.clone(),
+            keys: None,
+            documents: Vec::new(),
+            journals: false,
+            capitals: false,
+            sort: false,
+            files: false,
+            pdfs: true,
             set: Vec::new(),
             apply,
         });
@@ -1308,6 +1328,12 @@ impl Home {
                 .build();
             self.on_click(&rename, |home| home.rename_files());
             row.add_suffix(&rename);
+            let free = gtk::Button::builder()
+                .label(&words.free_pdfs)
+                .valign(gtk::Align::Center)
+                .build();
+            self.on_click(&free, |home| home.free_pdfs());
+            row.add_suffix(&free);
             let check = gtk::Button::builder()
                 .label(&words.check_library)
                 .valign(gtk::Align::Center)

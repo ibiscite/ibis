@@ -53,7 +53,8 @@ pub(super) fn plan(bib: &Path, text: &str) -> (String, Vec<RenamedFile>) {
             let Some(from) = inside(&base, &relative) else { continue };
             let name = crate::service::reference_file_name(record, &from);
             let (folder, current) = split(&relative);
-            let Some(name) = free_name(&from, folder, current, &name, &mut claimed) else {
+            let Some(directory) = from.parent() else { continue };
+            let Some(name) = free_name(directory, folder, Some(current), &name, &mut claimed) else {
                 continue;
             };
             let Some(written) = relocated(&token.written, &relative, &format!("{folder}{name}")) else {
@@ -139,12 +140,12 @@ pub(super) fn token(text_token: &Fingerprint) -> Fingerprint {
     Fingerprint::of_bytes(&[text_token.as_str().as_bytes(), b"\0renamed files"].concat())
 }
 
-fn folder(bib: &Path) -> Option<PathBuf> {
+pub(super) fn folder(bib: &Path) -> Option<PathBuf> {
     std::fs::canonicalize(bib.parent()?).ok()
 }
 
 /// Each key's value, for keys one entry has.
-fn once_each<'f>(values: Vec<(&'f str, &'f str)>) -> BTreeMap<&'f str, &'f str> {
+pub(super) fn once_each<'f>(values: Vec<(&'f str, &'f str)>) -> BTreeMap<&'f str, &'f str> {
     let mut seen: BTreeMap<&str, Option<&str>> = BTreeMap::new();
     for (key, value) in values {
         seen.entry(key)
@@ -156,7 +157,7 @@ fn once_each<'f>(values: Vec<(&'f str, &'f str)>) -> BTreeMap<&'f str, &'f str> 
         .collect()
 }
 
-fn records(bib: &Path, text: &str) -> BTreeMap<String, Record> {
+pub(super) fn records(bib: &Path, text: &str) -> BTreeMap<String, Record> {
     ibis_sources::load_text(ibis_sources::library_id(bib), "library.bib", text)
         .map(|loaded| {
             loaded
@@ -175,7 +176,7 @@ fn records(bib: &Path, text: &str) -> BTreeMap<String, Record> {
 }
 
 /// A plain file at `relative` under `base`, never through a link.
-fn inside(base: &Path, relative: &str) -> Option<PathBuf> {
+pub(super) fn inside(base: &Path, relative: &str) -> Option<PathBuf> {
     let full = joined(base, relative)?;
     let metadata = std::fs::symlink_metadata(&full).ok()?;
     (metadata.is_file() && std::fs::canonicalize(&full).ok()? == full).then_some(full)
@@ -192,7 +193,7 @@ fn target(base: &Path, relative: &str) -> Option<PathBuf> {
 
 /// `base` with each part of `relative`, which climbs nowhere; part by part
 /// so a Windows path from `canonicalize` takes `/` written in the file.
-fn joined(base: &Path, relative: &str) -> Option<PathBuf> {
+pub(super) fn joined(base: &Path, relative: &str) -> Option<PathBuf> {
     let mut full = base.to_path_buf();
     for part in Path::new(relative).components() {
         let Component::Normal(part) = part else { return None };
@@ -202,14 +203,20 @@ fn joined(base: &Path, relative: &str) -> Option<PathBuf> {
 }
 
 /// `relative` as its folder, with the separator, and its file name.
-fn split(relative: &str) -> (&str, &str) {
+pub(super) fn split(relative: &str) -> (&str, &str) {
     let at = relative.rfind(['/', '\\']).map_or(0, |at| at + 1);
     relative.split_at(at)
 }
 
-/// `name`, or `name 2` and on, where no file is and no other rename goes;
+/// `name`, or `name 2` and on, where no file is and no other file goes;
 /// none when the file is already so named or the name would need escaping.
-fn free_name(from: &Path, folder: &str, current: &str, name: &str, claimed: &mut BTreeSet<String>) -> Option<String> {
+pub(super) fn free_name(
+    directory: &Path,
+    folder: &str,
+    current: Option<&str>,
+    name: &str,
+    claimed: &mut BTreeSet<String>,
+) -> Option<String> {
     if name.contains(['{', '}', '\\', ';', ':']) {
         return None;
     }
@@ -217,14 +224,13 @@ fn free_name(from: &Path, folder: &str, current: &str, name: &str, claimed: &mut
         Some((stem, extension)) if !stem.is_empty() => (stem, format!(".{extension}")),
         _ => (name, String::new()),
     };
-    let directory = from.parent()?;
     for n in 1..=MAX_SUFFIX {
         let candidate = if n == 1 {
             name.to_owned()
         } else {
             format!("{stem} {n}{extension}")
         };
-        if candidate.to_lowercase() == current.to_lowercase() {
+        if current.is_some_and(|current| candidate.to_lowercase() == current.to_lowercase()) {
             return None;
         }
         let path = format!("{folder}{candidate}").to_lowercase();

@@ -241,6 +241,13 @@ fn serve(mut socket: TcpStream) -> Request {
             "",
             r#"{"is_oa":true,"oa_status":"green","best_oa_location":{"url":"https://example.invalid/lanterns","url_for_pdf":"https://example.invalid/lanterns.pdf","license":"cc-by","version":"acceptedVersion"}}"#,
         ),
+        "/v2/10.5555/gated" => (
+            "200 OK",
+            "",
+            r#"{"is_oa":true,"oa_status":"bronze","best_oa_location":{"url":"https://example.invalid/gated","url_for_pdf":"https://example.invalid/gated.pdf","version":"publishedVersion"}}"#,
+        ),
+        "/lanterns.pdf" => ("200 OK", "Content-Type: application/pdf\r\n", "%PDF-1.4\ninvented lanterns\n%%EOF\n"),
+        "/gated.pdf" => ("200 OK", "Content-Type: text/html\r\n", "<html>Sign in to read</html>"),
         "/works/10.5555/okay" => ("200 OK", "", r#"{"message":{"type":"journal-article"}}"#),
         "/redirect" => ("302 Found", "Location: /alive\r\n", ""),
         "/alive" | "/get-only" if line.starts_with("GET ") => ("200 OK", "", ""),
@@ -1510,4 +1517,67 @@ fn a_secret_gist_holds_only_the_packs_text() {
             .unwrap()
             .contains("fen2026lanterns")
     );
+}
+
+#[test]
+fn free_pdfs_are_saved_beside_the_library_attached_and_removed_by_undo_while_unchanged() {
+    use crate::request::BibRequest;
+    use crate::write::bibtools::BibResult;
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let bib = "@article{lee2026,\n  title = {Lantern Use},\n  author = {Lee, Ana},\n  year = 2026,\n  doi = {10.5555/lanterns},\n}\n\n\
+        @article{fen2023,\n  title = {Gated},\n  author = {Fen, Tavi},\n  year = 2023,\n  doi = {10.5555/gated},\n}\n\n\
+        @article{kai2021,\n  title = {Kept},\n  author = {Kai, Rho},\n  year = 2021,\n  doi = {10.5555/kept},\n  file = {papers/kai.pdf},\n}\n";
+    let path = folder.path().join("refs.bib");
+    std::fs::write(&path, bib).unwrap();
+    std::fs::create_dir(folder.path().join("papers")).unwrap();
+    std::fs::write(folder.path().join("papers/kai.pdf"), "%PDF-1.4 kept").unwrap();
+    let fix = |apply| BibRequest::Fix {
+        path: path.clone(),
+        keys: None,
+        documents: Vec::new(),
+        journals: false,
+        capitals: false,
+        sort: false,
+        files: false,
+        pdfs: true,
+        set: Vec::new(),
+        apply,
+    };
+    let cancel = Cancellation::default();
+    let Ok(BibResult::Preview(preview)) = engine.bib(&fix(None), &cancel) else {
+        panic!("no preview");
+    };
+    let saved_as = "papers/Lee 2026 - Lantern Use.pdf";
+    assert_eq!(
+        preview.free_pdfs.iter().map(|pdf| (pdf.key.as_str(), pdf.to.as_str())).collect::<Vec<_>>(),
+        [("fen2023", "papers/Fen 2023 - Gated.pdf"), ("lee2026", saved_as)]
+    );
+    assert!(preview.changes.diff.contains(&format!("+  file = {{{saved_as}}},\n")), "{}", preview.changes.diff);
+    assert!(!folder.path().join(saved_as).exists());
+
+    let Ok(BibResult::Applied(applied)) = engine.bib(&fix(Some(preview.changes.confirm.clone())), &cancel) else {
+        panic!("not applied");
+    };
+    // The site that sent a web page in place of the PDF is named, and its entry left as it was.
+    assert_eq!(applied.not_saved, ["fen2023"]);
+    let saved = folder.path().join(saved_as);
+    assert_eq!(std::fs::read_to_string(&saved).unwrap(), "%PDF-1.4\ninvented lanterns\n%%EOF\n");
+    let written = std::fs::read_to_string(&path).unwrap();
+    assert!(written.contains(&format!("file = {{{saved_as}}}")));
+    assert!(!written.contains("Gated.pdf"));
+    assert!(!folder.path().join("papers/Fen 2023 - Gated.pdf").exists());
+
+    // Undo leaves a PDF the person has since changed, and the file with it.
+    let undo = |token| engine.bib(&BibRequest::Undo { path: path.clone(), token }, &cancel);
+    let token = applied.undo.unwrap();
+    std::fs::write(&saved, "%PDF-1.4 annotated").unwrap();
+    assert!(matches!(undo(token.clone()), Ok(BibResult::Refused { .. })));
+    assert!(saved.exists());
+    std::fs::write(&saved, "%PDF-1.4\ninvented lanterns\n%%EOF\n").unwrap();
+    assert!(matches!(undo(token), Ok(BibResult::Undone {})));
+    assert!(!saved.exists());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), bib);
+    assert!(folder.path().join("papers/kai.pdf").exists());
 }

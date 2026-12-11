@@ -474,6 +474,7 @@ private struct HomeCitedView: View {
                         HStack {
                             Button(words.tidyFile, action: store.tidyLibrary)
                             Button(words.renameFiles, action: store.renameFiles)
+                            Button(words.freePdfs, action: store.freePdfs)
                             Button(words.checkLibrary, action: store.checkLibrary)
                                 .onAppear { store.didShowCheckLibrary?() }
                         }

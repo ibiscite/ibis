@@ -422,8 +422,10 @@ public sealed partial record BibChange(
     [property: JsonPropertyName("changes"), JsonRequired] ChangeSet Changes,
     [property: JsonPropertyName("duplicates")] Duplicate[]? Duplicates = null,
     [property: JsonPropertyName("files")] RenamedFile[]? Files = null,
+    [property: JsonPropertyName("free_pdfs")] FreePdf[]? FreePdfs = null,
     [property: JsonPropertyName("kept")] string[]? Kept = null,
     [property: JsonPropertyName("missing")] string[]? Missing = null,
+    [property: JsonPropertyName("not_saved")] string[]? NotSaved = null,
     [property: JsonPropertyName("renamed")] RenamedKey[]? Renamed = null,
     [property: JsonPropertyName("skipped")] Skipped[]? Skipped = null,
     [property: JsonPropertyName("undo")] string? Undo = null);
@@ -447,6 +449,7 @@ public sealed partial record BibRequestFix(
     [property: JsonPropertyName("files")] bool? Files = null,
     [property: JsonPropertyName("journals")] bool? Journals = null,
     [property: JsonPropertyName("keys")] KeyPattern? Keys = null,
+    [property: JsonPropertyName("pdfs")] bool? Pdfs = null,
     [property: JsonPropertyName("set")] EntryFields[]? Set = null,
     [property: JsonPropertyName("sort")] bool? Sort = null) : BibRequest;
 public sealed partial record BibRequestReplace(
@@ -485,8 +488,10 @@ public sealed partial record BibResultPreview(
     [property: JsonPropertyName("changes"), JsonRequired] ChangeSet Changes,
     [property: JsonPropertyName("duplicates")] Duplicate[]? Duplicates = null,
     [property: JsonPropertyName("files")] RenamedFile[]? Files = null,
+    [property: JsonPropertyName("free_pdfs")] FreePdf[]? FreePdfs = null,
     [property: JsonPropertyName("kept")] string[]? Kept = null,
     [property: JsonPropertyName("missing")] string[]? Missing = null,
+    [property: JsonPropertyName("not_saved")] string[]? NotSaved = null,
     [property: JsonPropertyName("renamed")] RenamedKey[]? Renamed = null,
     [property: JsonPropertyName("skipped")] Skipped[]? Skipped = null,
     [property: JsonPropertyName("undo")] string? Undo = null) : BibResult;
@@ -494,8 +499,10 @@ public sealed partial record BibResultApplied(
     [property: JsonPropertyName("changes"), JsonRequired] ChangeSet Changes,
     [property: JsonPropertyName("duplicates")] Duplicate[]? Duplicates = null,
     [property: JsonPropertyName("files")] RenamedFile[]? Files = null,
+    [property: JsonPropertyName("free_pdfs")] FreePdf[]? FreePdfs = null,
     [property: JsonPropertyName("kept")] string[]? Kept = null,
     [property: JsonPropertyName("missing")] string[]? Missing = null,
+    [property: JsonPropertyName("not_saved")] string[]? NotSaved = null,
     [property: JsonPropertyName("renamed")] RenamedKey[]? Renamed = null,
     [property: JsonPropertyName("skipped")] Skipped[]? Skipped = null,
     [property: JsonPropertyName("undo")] string? Undo = null) : BibResult;
@@ -1480,6 +1487,13 @@ public sealed partial record FoundLibrary(
     [property: JsonPropertyName("found_in"), JsonRequired] string FoundIn,
     [property: JsonPropertyName("name"), JsonRequired] string Name);
 
+public sealed partial record FreePdf(
+    [property: JsonPropertyName("key"), JsonRequired] string Key,
+    [property: JsonPropertyName("to"), JsonRequired] string To,
+    [property: JsonPropertyName("url"), JsonRequired] string Url,
+    [property: JsonPropertyName("license")] string? License = null,
+    [property: JsonPropertyName("version")] string? Version = null);
+
 public sealed partial record HomeAddition(
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
     [property: JsonPropertyName("key"), JsonRequired] string Key);
@@ -1761,6 +1775,7 @@ public sealed partial record HomeWords(
     [property: JsonPropertyName("file_copied"), JsonRequired] string FileCopied,
     [property: JsonPropertyName("finish_document"), JsonRequired] string FinishDocument,
     [property: JsonPropertyName("finished_suffix"), JsonRequired] string FinishedSuffix,
+    [property: JsonPropertyName("free_pdfs"), JsonRequired] string FreePdfs,
     [property: JsonPropertyName("history"), JsonRequired] string History,
     [property: JsonPropertyName("history_all"), JsonRequired] string HistoryAll,
     [property: JsonPropertyName("history_since_opening"), JsonRequired] string HistorySinceOpening,
@@ -5410,7 +5425,7 @@ public sealed partial record WelcomeLookupResult(
     [property: JsonPropertyName("citation"), JsonRequired] string Citation);
 
 [JsonConverter(typeof(WriteProblemConverter))]
-public enum WriteProblem { UnknownProposal, ProposalUnreadable, StoreUnreadable, NotSaved, TooMany, TooLarge, Decided, Invalid, NoTarget, UnknownLibrary, UnknownReference, LibraryKind, AlreadyInLibrary, NotOpen, Changed, FolderChanged, KeyTaken, NoFreeKey, Damaged, Repeated, Unreadable, BackupFailed, NotWritten, Cancelled, AddingDisabled, ZoteroAuthorization, ZoteroWrite, LookupOff, LookupNotFound, LookupUnavailable, ZoteroReadOnly, StringConflict, KeptByBetterBibtex }
+public enum WriteProblem { UnknownProposal, ProposalUnreadable, StoreUnreadable, NotSaved, TooMany, TooLarge, Decided, Invalid, NoTarget, UnknownLibrary, UnknownReference, LibraryKind, AlreadyInLibrary, NotOpen, Changed, FolderChanged, KeyTaken, NoFreeKey, Damaged, Repeated, Unreadable, BackupFailed, NotWritten, Cancelled, AddingDisabled, ZoteroAuthorization, ZoteroWrite, LookupOff, LookupNotFound, LookupUnavailable, ZoteroReadOnly, StringConflict, KeptByBetterBibtex, NotDownloaded }
 
 internal sealed class WriteProblemConverter : JsonConverter<WriteProblem>
 {
@@ -5449,6 +5464,7 @@ internal sealed class WriteProblemConverter : JsonConverter<WriteProblem>
         "zotero-read-only" => WriteProblem.ZoteroReadOnly,
         "string-conflict" => WriteProblem.StringConflict,
         "kept-by-better-bibtex" => WriteProblem.KeptByBetterBibtex,
+        "not-downloaded" => WriteProblem.NotDownloaded,
         _ => null,
     };
 
@@ -5487,6 +5503,7 @@ internal sealed class WriteProblemConverter : JsonConverter<WriteProblem>
         WriteProblem.ZoteroReadOnly => "zotero-read-only",
         WriteProblem.StringConflict => "string-conflict",
         WriteProblem.KeptByBetterBibtex => "kept-by-better-bibtex",
+        WriteProblem.NotDownloaded => "not-downloaded",
         _ => throw new JsonException($"Unknown WriteProblem {value}"),
     };
 

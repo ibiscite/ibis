@@ -6,8 +6,9 @@
 //! block, so BibDesk and JabRef groups survive, and refuses to write a file
 //! the reader could not read back.
 
-use super::{KeyStyle, Proposals, Target, WriteError, WriteProblem, bib, files};
+use super::{KeyStyle, Proposals, Target, WriteError, WriteProblem, bib, files, saved};
 pub use super::files::RenamedFile;
+pub use super::saved::FreePdf;
 use crate::request::{BibRequest, EntryFields, KeyPattern, PersonName};
 use crate::{Cancellation, Engine};
 use ibis_core::citable::CitableFields;
@@ -71,6 +72,13 @@ pub struct BibChange {
     /// Attached files renamed with the change, and named back by its undo.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<RenamedFile>,
+    /// Free PDFs the change saves and attaches; its undo removes them while
+    /// they are as saved.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub free_pdfs: Vec<FreePdf>,
+    /// Keys whose free PDF could not be downloaded, so were left as they were.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_saved: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -107,6 +115,9 @@ struct Plan {
     missing: Vec<String>,
     skipped: Vec<Skipped>,
     files: Vec<RenamedFile>,
+    free_pdfs: Vec<FreePdf>,
+    /// The text before `free_pdfs` were attached.
+    without_pdfs: String,
     /// `renamed` names keys of entries already in the file.
     in_place: bool,
 }
@@ -674,10 +685,11 @@ impl Engine {
                 sort,
                 set,
                 files,
+                pdfs,
                 ..
             } => {
                 // Files are matched to entries by key, so keys stay as they are.
-                if *files && keys.is_some() {
+                if ((*files || *pdfs) && keys.is_some()) || (*files && *pdfs) {
                     return Err(bad_input());
                 }
                 if let Some(pattern) = keys {
@@ -732,6 +744,19 @@ impl Engine {
                 }
                 if *files {
                     (plan.after, plan.files) = files::plan(path, &plan.after);
+                }
+                if *pdfs {
+                    let wanted = saved::wanted(path, &plan.after);
+                    let ready = crate::online::unpaywall_ready(self, cancel)?;
+                    let dois = wanted.iter().map(|(_, doi)| doi.clone()).collect();
+                    let checks = crate::online::open_access_checks(self, ready, dois, cancel)?;
+                    let found = wanted
+                        .into_iter()
+                        .zip(checks)
+                        .filter_map(|((key, _), check)| Some((key, check.open_access?)))
+                        .collect();
+                    plan.without_pdfs.clone_from(&plan.after);
+                    (plan.after, plan.free_pdfs) = saved::plan(path, &plan.after, &found);
                 }
             }
             BibRequest::Replace {
@@ -846,6 +871,8 @@ impl Engine {
             missing: plan.missing,
             skipped: plan.skipped,
             files: plan.files,
+            free_pdfs: plan.free_pdfs,
+            not_saved: Vec::new(),
         };
         let Some(apply) = apply else {
             return Ok(BibResult::Preview(change));
@@ -856,9 +883,31 @@ impl Engine {
         if before == plan.after && !create {
             return Ok(BibResult::Preview(change));
         }
+        let mut after = plan.after;
+        let alongside = if !change.free_pdfs.is_empty() {
+            let downloaded = self.download_free_pdfs(path, &change.free_pdfs, cancel)?;
+            change.not_saved = change
+                .free_pdfs
+                .iter()
+                .filter(|pdf| !downloaded.iter().any(|(saved, _)| saved.key == pdf.key))
+                .map(|pdf| pdf.key.clone())
+                .collect();
+            if downloaded.is_empty() {
+                return Ok(refused(WriteProblem::NotDownloaded.into()));
+            }
+            if !change.not_saved.is_empty() {
+                let file = BibFile::read(&plan.without_pdfs).map_err(|_| bad_input())?;
+                let saved: Vec<FreePdf> = downloaded.iter().map(|(pdf, _)| pdf.clone()).collect();
+                after = saved::attach(&file, &saved);
+                change.free_pdfs = saved;
+            }
+            Alongside::Saved(downloaded)
+        } else {
+            Alongside::Renamed(&change.files)
+        };
         let written = self
             .project_store()
-            .and_then(|store| write(&store, path, before, &plan.after, create, &change.files, cancel));
+            .and_then(|store| write(&store, path, before, &after, create, alongside, cancel));
         match written {
             Ok(undo) => {
                 change.undo = Some(undo);
@@ -867,6 +916,40 @@ impl Engine {
             Err(error) => Ok(refused(error)),
         }
     }
+}
+
+impl Engine {
+    /// Each free PDF downloaded beside `bib`; one that cannot be is left out.
+    fn download_free_pdfs(
+        &self,
+        bib: &Path,
+        pdfs: &[FreePdf],
+        cancel: &Cancellation,
+    ) -> Result<Vec<(FreePdf, tempfile::NamedTempFile)>, EngineError> {
+        let http = self.online_http(cancel)?;
+        let base = files::folder(bib).ok_or_else(bad_input)?;
+        let mut downloaded = Vec::new();
+        for pdf in pdfs {
+            cancel.check()?;
+            let Some(directory) = files::joined(&base, &pdf.to).and_then(|to| to.parent().map(Path::to_path_buf))
+            else {
+                continue;
+            };
+            if std::fs::create_dir_all(&directory).is_err() {
+                continue;
+            }
+            if let Ok(file) = crate::online::download_pdf(&http, &pdf.url, &directory, cancel) {
+                downloaded.push((pdf.clone(), file));
+            }
+        }
+        Ok(downloaded)
+    }
+}
+
+/// Files a change moves or adds with the `.bib` it writes.
+enum Alongside<'a> {
+    Renamed(&'a [RenamedFile]),
+    Saved(Vec<(FreePdf, tempfile::NamedTempFile)>),
 }
 
 fn new_target(path: &Path) -> Result<Target, WriteError> {
@@ -893,7 +976,7 @@ fn write(
     before: &str,
     after: &str,
     create: bool,
-    renamed: &[RenamedFile],
+    alongside: Alongside<'_>,
     cancel: &Cancellation,
 ) -> Result<Fingerprint, WriteError> {
     let _lock = store.lock()?;
@@ -906,14 +989,23 @@ fn write(
         return Ok(bib::created(path, after));
     }
     let target = bib::target(path)?;
-    if renamed.is_empty() {
-        return bib::replace(store, &target, before, after, cancel);
+    match alongside {
+        Alongside::Renamed([]) => bib::replace(store, &target, before, after, cancel),
+        Alongside::Renamed(renamed) => {
+            bib::check_write(&target, before, cancel)?;
+            let done = files::rename(path, renamed)?;
+            bib::replace(store, &target, before, after, cancel)
+                .map(|token| files::token(&token))
+                .inspect_err(|_| files::undo_renames(&done))
+        }
+        Alongside::Saved(downloaded) => {
+            bib::check_write(&target, before, cancel)?;
+            let done = saved::save(path, downloaded)?;
+            bib::replace(store, &target, before, after, cancel)
+                .map(|token| saved::token(&token, &done))
+                .inspect_err(|_| saved::remove(&done))
+        }
     }
-    bib::check_write(&target, before, cancel)?;
-    let done = files::rename(path, renamed)?;
-    bib::replace(store, &target, before, after, cancel)
-        .map(|token| files::token(&token))
-        .inspect_err(|_| files::undo_renames(&done))
 }
 
 #[cfg(test)]
@@ -985,6 +1077,7 @@ mod tests {
             capitals: false,
             sort: false,
             files: false,
+            pdfs: false,
             set,
             apply,
         };
@@ -1060,6 +1153,7 @@ mod tests {
             capitals: false,
             sort: false,
             files: true,
+            pdfs: false,
             set: Vec::new(),
             apply,
         };
@@ -1122,6 +1216,7 @@ mod tests {
             capitals: true,
             sort: true,
             files: false,
+            pdfs: false,
             set: Vec::new(),
             apply,
         };
@@ -1236,6 +1331,7 @@ mod tests {
             capitals: false,
             sort: true,
             files: false,
+            pdfs: false,
             set: Vec::new(),
             apply: None,
         };

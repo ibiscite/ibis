@@ -382,13 +382,19 @@ final class HomeStore: ObservableObject {
     /// Tidies the `.bib` library: journal names and protected capitals, shown first.
     func tidyLibrary() {
         guard let path = bibFile?.path else { return }
-        preview { .fix(apply: $0, capitals: true, documents: nil, files: nil, journals: true, keys: nil, path: path, set: nil, sort: nil) }
+        preview { .fix(apply: $0, capitals: true, documents: nil, files: nil, journals: true, keys: nil, path: path, pdfs: nil, set: nil, sort: nil) }
     }
 
     /// Renames the `.bib` library's attached files after their references, shown first.
     func renameFiles() {
         guard let path = bibFile?.path else { return }
-        preview { .fix(apply: $0, capitals: nil, documents: nil, files: true, journals: nil, keys: nil, path: path, set: nil, sort: nil) }
+        preview { .fix(apply: $0, capitals: nil, documents: nil, files: true, journals: nil, keys: nil, path: path, pdfs: nil, set: nil, sort: nil) }
+    }
+
+    /// Saves free PDFs beside the `.bib` library and attaches them, shown first.
+    func freePdfs() {
+        guard let path = bibFile?.path else { return }
+        preview { .fix(apply: $0, capitals: nil, documents: nil, files: nil, journals: nil, keys: nil, path: path, pdfs: true, set: nil, sort: nil) }
     }
 
     func checkLibrary() { run(.checkLibrary, in: .cited) }
@@ -770,7 +776,7 @@ final class HomeStore: ObservableObject {
         task = nil
         if let report, let fixes = report.fixes, !fixes.isEmpty, let path = report.fixesFile {
             preview(in: destination) {
-                .fix(apply: $0, capitals: nil, documents: nil, files: nil, journals: nil, keys: nil, path: path, set: fixes, sort: nil)
+                .fix(apply: $0, capitals: nil, documents: nil, files: nil, journals: nil, keys: nil, path: path, pdfs: nil, set: fixes, sort: nil)
             }
         } else if let pendingDocument {
             self.pendingDocument = nil
@@ -848,7 +854,7 @@ extension BibRequest {
     var path: String {
         switch self {
         case let .check(path), let .undo(path, _): path
-        case let .fix(_, _, _, _, _, _, path, _, _): path
+        case let .fix(_, _, _, _, _, _, path, _, _, _): path
         case let .replace(_, _, _, path, _): path
         case let .merge(_, _, path): path
         case let .add(_, _, path): path

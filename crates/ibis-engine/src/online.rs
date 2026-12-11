@@ -1,6 +1,7 @@
 //! Explicit, opt-in requests. Resolving a batch is local. Only its DOI or URL
 //! strings reach the transport, and a lookup stays in memory until separately added.
 pub(crate) mod gist;
+mod download;
 pub(crate) mod http;
 mod integrate;
 mod legal;
@@ -41,7 +42,8 @@ pub use review::{
     IdentifierIssue, IdentifierProblem, OpenAccessCheck, OpenAccessResult, OpenAccessStatus, SuggestedChange,
     Suggestions, fixes,
 };
-pub(crate) use review::{identifiers, names, open_access};
+pub(crate) use download::pdf as download_pdf;
+pub(crate) use review::{identifiers, names, open_access, open_access_checks, unpaywall_ready};
 
 const CSL: &str = "application/vnd.citationstyles.csl+json";
 const JSON: &str = "application/json";

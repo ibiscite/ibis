@@ -555,6 +555,34 @@ pub(crate) fn open_access(
     request: CheckOnlineRequest,
     cancel: &Cancellation,
 ) -> Answer<OpenAccessResult> {
+    let ready = unpaywall_ready(engine, cancel)?;
+    let (dois, unresolved_citations) = inputs(engine, request.target, Kind::Doi, cancel)?;
+    let checks = open_access_checks(engine, ready, dois, cancel)?;
+    let text = lines(
+        checks.iter().map(open_access_line),
+        "No DOIs to check.",
+        unresolved_citations,
+    );
+    let findings = checks
+        .iter()
+        .any(|check| check.status == OpenAccessStatus::CouldNotCheck);
+    answer(
+        OpenAccessResult {
+            checks,
+            unresolved_citations,
+        },
+        text,
+        findings || unresolved_citations > 0,
+    )
+}
+
+/// Unpaywall, switched on with its email, and the client to ask it with.
+pub(crate) struct UnpaywallReady {
+    http: Http,
+    email: String,
+}
+
+pub(crate) fn unpaywall_ready(engine: &Engine, cancel: &Cancellation) -> Result<UnpaywallReady, EngineError> {
     let settings = engine.online_permission(cancel)?;
     let http = engine.online_http(cancel)?;
     let no_email = || EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::UnpaywallEmailMissing);
@@ -566,7 +594,18 @@ pub(crate) fn open_access(
     }
     http.require(OnlineService::Unpaywall)?;
     let email = http.email().ok_or_else(no_email)?.to_owned();
-    let (dois, unresolved_citations) = inputs(engine, request.target, Kind::Doi, cancel)?;
+    Ok(UnpaywallReady { http, email })
+}
+
+/// Where Unpaywall finds a free copy of each DOI, from what it said within
+/// the last while when it can.
+pub(crate) fn open_access_checks(
+    engine: &Engine,
+    ready: UnpaywallReady,
+    dois: Vec<String>,
+    cancel: &Cancellation,
+) -> Result<Vec<OpenAccessCheck>, EngineError> {
+    let settings = engine.online_permission(cancel)?;
     let kept = status::read(settings);
     let mut checks = Vec::new();
     for doi in dois.into_iter().take(MAX_ONLINE) {
@@ -585,7 +624,7 @@ pub(crate) fn open_access(
                 open_access: entry.open_access.clone(),
                 doi,
             },
-            None => unpaywall(&http, &email, doi),
+            None => unpaywall(&ready.http, &ready.email, doi),
         };
         checks.push(check);
     }
@@ -600,22 +639,7 @@ pub(crate) fn open_access(
             entry.open_access.clone_from(&check.open_access);
         }
     });
-    let text = lines(
-        checks.iter().map(open_access_line),
-        "No DOIs to check.",
-        unresolved_citations,
-    );
-    let findings = checks
-        .iter()
-        .any(|check| check.status == OpenAccessStatus::CouldNotCheck);
-    answer(
-        OpenAccessResult {
-            checks,
-            unresolved_citations,
-        },
-        text,
-        findings || unresolved_citations > 0,
-    )
+    Ok(checks)
 }
 
 fn unpaywall(http: &Http, email: &str, doi: String) -> OpenAccessCheck {

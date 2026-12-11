@@ -14219,6 +14219,11 @@
               "path": {
                 "type": "string"
               },
+              "pdfs": {
+                "default": false,
+                "description": "Ask Unpaywall for a free PDF of each entry with a DOI and no file\non this computer, save it beside the file and attach it. The\nPDFs are downloaded only when the change is applied. Not with\n`keys` or `files`.",
+                "type": "boolean"
+              },
               "set": {
                 "default": [],
                 "description": "New field values for entries by key, as an online review suggests\nthem: DOIs, ISBNs, links and fuller names.",
@@ -14437,6 +14442,13 @@
                 },
                 "type": "array"
               },
+              "free_pdfs": {
+                "description": "Free PDFs the change saves and attaches; its undo removes them while\nthey are as saved.",
+                "items": {
+                  "$ref": "#/$defs/FreePdf"
+                },
+                "type": "array"
+              },
               "kept": {
                 "description": "Keys left as they were because a group in a `@comment` lists them.",
                 "items": {
@@ -14446,6 +14458,13 @@
               },
               "missing": {
                 "description": "Keys the manuscript cites that the file has no entry for.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "not_saved": {
+                "description": "Keys whose free PDF could not be downloaded, so were left as they were.",
                 "items": {
                   "type": "string"
                 },
@@ -14699,6 +14718,41 @@
             "pattern": "^[0-9a-f]{64}$",
             "type": "string"
           },
+          "FreePdf": {
+            "description": "One free PDF to save, as Unpaywall names it.",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "license": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "to": {
+                "description": "The new file's path from the library's folder.",
+                "type": "string"
+              },
+              "url": {
+                "description": "Where the free copy is.",
+                "type": "string"
+              },
+              "version": {
+                "description": "submittedVersion, acceptedVersion or publishedVersion, when known.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "key",
+              "url",
+              "to"
+            ],
+            "type": "object"
+          },
           "RenamedFile": {
             "description": "One attached file renamed, as paths from the library's folder.",
             "properties": {
@@ -14823,6 +14877,11 @@
               {
                 "const": "kept-by-better-bibtex",
                 "description": "Better BibTeX rewrites this `.bib` from Zotero, so an added entry would be lost.",
+                "type": "string"
+              },
+              {
+                "const": "not-downloaded",
+                "description": "None of the free PDFs a change would save could be downloaded.",
                 "type": "string"
               }
             ]
@@ -31631,6 +31690,13 @@
                 },
                 "type": "array"
               },
+              "free_pdfs": {
+                "description": "Free PDFs the change saves and attaches; its undo removes them while\nthey are as saved.",
+                "items": {
+                  "$ref": "#/$defs/FreePdf"
+                },
+                "type": "array"
+              },
               "kept": {
                 "description": "Keys left as they were because a group in a `@comment` lists them.",
                 "items": {
@@ -31640,6 +31706,13 @@
               },
               "missing": {
                 "description": "Keys the manuscript cites that the file has no entry for.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "not_saved": {
+                "description": "Keys whose free PDF could not be downloaded, so were left as they were.",
                 "items": {
                   "type": "string"
                 },
@@ -34680,6 +34753,41 @@
             "required": [
               "processor",
               "bundle"
+            ],
+            "type": "object"
+          },
+          "FreePdf": {
+            "description": "One free PDF to save, as Unpaywall names it.",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "license": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "to": {
+                "description": "The new file's path from the library's folder.",
+                "type": "string"
+              },
+              "url": {
+                "description": "Where the free copy is.",
+                "type": "string"
+              },
+              "version": {
+                "description": "submittedVersion, acceptedVersion or publishedVersion, when known.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "key",
+              "url",
+              "to"
             ],
             "type": "object"
           },
@@ -39136,6 +39244,11 @@
               {
                 "const": "kept-by-better-bibtex",
                 "description": "Better BibTeX rewrites this `.bib` from Zotero, so an added entry would be lost.",
+                "type": "string"
+              },
+              {
+                "const": "not-downloaded",
+                "description": "None of the free PDFs a change would save could be downloaded.",
                 "type": "string"
               }
             ]

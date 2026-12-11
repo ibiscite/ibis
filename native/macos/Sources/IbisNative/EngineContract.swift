@@ -443,16 +443,31 @@ struct BibChange: Codable, Hashable, Sendable {
     let changes: ChangeSet
     let duplicates: [Duplicate]?
     let files: [RenamedFile]?
+    let freePdfs: [FreePdf]?
     let kept: [String]?
     let missing: [String]?
+    let notSaved: [String]?
     let renamed: [RenamedKey]?
     let skipped: [Skipped]?
     let undo: Fingerprint?
+
+    enum CodingKeys: String, CodingKey {
+        case changes = "changes"
+        case duplicates = "duplicates"
+        case files = "files"
+        case freePdfs = "free_pdfs"
+        case kept = "kept"
+        case missing = "missing"
+        case notSaved = "not_saved"
+        case renamed = "renamed"
+        case skipped = "skipped"
+        case undo = "undo"
+    }
 }
 
 enum BibRequest: Encodable, Hashable, Sendable {
     case check(path: String)
-    case fix(apply: Fingerprint?, capitals: Bool?, documents: [String]?, files: Bool?, journals: Bool?, keys: KeyPattern?, path: String, set: [EntryFields]?, sort: Bool?)
+    case fix(apply: Fingerprint?, capitals: Bool?, documents: [String]?, files: Bool?, journals: Bool?, keys: KeyPattern?, path: String, pdfs: Bool?, set: [EntryFields]?, sort: Bool?)
     case replace(apply: Fingerprint?, fields: [String], find: String, path: String, replace: String)
     case merge(apply: Fingerprint?, other: String, path: String)
     case add(apply: Fingerprint?, entries: [CitedAs], path: String)
@@ -468,6 +483,7 @@ enum BibRequest: Encodable, Hashable, Sendable {
         case files = "files"
         case journals = "journals"
         case keys = "keys"
+        case pdfs = "pdfs"
         case set = "set"
         case sort = "sort"
         case fields = "fields"
@@ -486,7 +502,7 @@ enum BibRequest: Encodable, Hashable, Sendable {
         case let .check(path):
             try container.encode("check", forKey: .action)
             try container.encode(path, forKey: .path)
-        case let .fix(apply, capitals, documents, files, journals, keys, path, set, sort):
+        case let .fix(apply, capitals, documents, files, journals, keys, path, pdfs, set, sort):
             try container.encode("fix", forKey: .action)
             try container.encodeIfPresent(apply, forKey: .apply)
             try container.encodeIfPresent(capitals, forKey: .capitals)
@@ -495,6 +511,7 @@ enum BibRequest: Encodable, Hashable, Sendable {
             try container.encodeIfPresent(journals, forKey: .journals)
             try container.encodeIfPresent(keys, forKey: .keys)
             try container.encode(path, forKey: .path)
+            try container.encodeIfPresent(pdfs, forKey: .pdfs)
             try container.encodeIfPresent(set, forKey: .set)
             try container.encodeIfPresent(sort, forKey: .sort)
         case let .replace(apply, fields, find, path, replace):
@@ -530,8 +547,8 @@ enum BibRequest: Encodable, Hashable, Sendable {
 
 enum BibResult: Codable, Hashable, Sendable {
     case checked(findings: [Finding])
-    case preview(changes: ChangeSet, duplicates: [Duplicate]?, files: [RenamedFile]?, kept: [String]?, missing: [String]?, renamed: [RenamedKey]?, skipped: [Skipped]?, undo: Fingerprint?)
-    case applied(changes: ChangeSet, duplicates: [Duplicate]?, files: [RenamedFile]?, kept: [String]?, missing: [String]?, renamed: [RenamedKey]?, skipped: [Skipped]?, undo: Fingerprint?)
+    case preview(changes: ChangeSet, duplicates: [Duplicate]?, files: [RenamedFile]?, freePdfs: [FreePdf]?, kept: [String]?, missing: [String]?, notSaved: [String]?, renamed: [RenamedKey]?, skipped: [Skipped]?, undo: Fingerprint?)
+    case applied(changes: ChangeSet, duplicates: [Duplicate]?, files: [RenamedFile]?, freePdfs: [FreePdf]?, kept: [String]?, missing: [String]?, notSaved: [String]?, renamed: [RenamedKey]?, skipped: [Skipped]?, undo: Fingerprint?)
     case undone
     case refused(line: UInt64?, refusal: WriteProblem)
 
@@ -541,8 +558,10 @@ enum BibResult: Codable, Hashable, Sendable {
         case changes = "changes"
         case duplicates = "duplicates"
         case files = "files"
+        case freePdfs = "free_pdfs"
         case kept = "kept"
         case missing = "missing"
+        case notSaved = "not_saved"
         case renamed = "renamed"
         case skipped = "skipped"
         case undo = "undo"
@@ -554,8 +573,8 @@ enum BibResult: Codable, Hashable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .outcome) {
         case "checked": self = .checked(findings: try container.decode([Finding].self, forKey: .findings))
-        case "preview": self = .preview(changes: try container.decode(ChangeSet.self, forKey: .changes), duplicates: try container.decodeIfPresent([Duplicate].self, forKey: .duplicates), files: try container.decodeIfPresent([RenamedFile].self, forKey: .files), kept: try container.decodeIfPresent([String].self, forKey: .kept), missing: try container.decodeIfPresent([String].self, forKey: .missing), renamed: try container.decodeIfPresent([RenamedKey].self, forKey: .renamed), skipped: try container.decodeIfPresent([Skipped].self, forKey: .skipped), undo: try container.decodeIfPresent(Fingerprint.self, forKey: .undo))
-        case "applied": self = .applied(changes: try container.decode(ChangeSet.self, forKey: .changes), duplicates: try container.decodeIfPresent([Duplicate].self, forKey: .duplicates), files: try container.decodeIfPresent([RenamedFile].self, forKey: .files), kept: try container.decodeIfPresent([String].self, forKey: .kept), missing: try container.decodeIfPresent([String].self, forKey: .missing), renamed: try container.decodeIfPresent([RenamedKey].self, forKey: .renamed), skipped: try container.decodeIfPresent([Skipped].self, forKey: .skipped), undo: try container.decodeIfPresent(Fingerprint.self, forKey: .undo))
+        case "preview": self = .preview(changes: try container.decode(ChangeSet.self, forKey: .changes), duplicates: try container.decodeIfPresent([Duplicate].self, forKey: .duplicates), files: try container.decodeIfPresent([RenamedFile].self, forKey: .files), freePdfs: try container.decodeIfPresent([FreePdf].self, forKey: .freePdfs), kept: try container.decodeIfPresent([String].self, forKey: .kept), missing: try container.decodeIfPresent([String].self, forKey: .missing), notSaved: try container.decodeIfPresent([String].self, forKey: .notSaved), renamed: try container.decodeIfPresent([RenamedKey].self, forKey: .renamed), skipped: try container.decodeIfPresent([Skipped].self, forKey: .skipped), undo: try container.decodeIfPresent(Fingerprint.self, forKey: .undo))
+        case "applied": self = .applied(changes: try container.decode(ChangeSet.self, forKey: .changes), duplicates: try container.decodeIfPresent([Duplicate].self, forKey: .duplicates), files: try container.decodeIfPresent([RenamedFile].self, forKey: .files), freePdfs: try container.decodeIfPresent([FreePdf].self, forKey: .freePdfs), kept: try container.decodeIfPresent([String].self, forKey: .kept), missing: try container.decodeIfPresent([String].self, forKey: .missing), notSaved: try container.decodeIfPresent([String].self, forKey: .notSaved), renamed: try container.decodeIfPresent([RenamedKey].self, forKey: .renamed), skipped: try container.decodeIfPresent([Skipped].self, forKey: .skipped), undo: try container.decodeIfPresent(Fingerprint.self, forKey: .undo))
         case "undone": self = .undone
         case "refused": self = .refused(line: try container.decodeIfPresent(UInt64.self, forKey: .line), refusal: try container.decode(WriteProblem.self, forKey: .refusal))
         default: throw DecodingError.dataCorruptedError(forKey: .outcome, in: container, debugDescription: "Unknown BibResult")
@@ -568,23 +587,27 @@ enum BibResult: Codable, Hashable, Sendable {
         case let .checked(findings):
             try container.encode("checked", forKey: .outcome)
             try container.encode(findings, forKey: .findings)
-        case let .preview(changes, duplicates, files, kept, missing, renamed, skipped, undo):
+        case let .preview(changes, duplicates, files, freePdfs, kept, missing, notSaved, renamed, skipped, undo):
             try container.encode("preview", forKey: .outcome)
             try container.encode(changes, forKey: .changes)
             try container.encodeIfPresent(duplicates, forKey: .duplicates)
             try container.encodeIfPresent(files, forKey: .files)
+            try container.encodeIfPresent(freePdfs, forKey: .freePdfs)
             try container.encodeIfPresent(kept, forKey: .kept)
             try container.encodeIfPresent(missing, forKey: .missing)
+            try container.encodeIfPresent(notSaved, forKey: .notSaved)
             try container.encodeIfPresent(renamed, forKey: .renamed)
             try container.encodeIfPresent(skipped, forKey: .skipped)
             try container.encodeIfPresent(undo, forKey: .undo)
-        case let .applied(changes, duplicates, files, kept, missing, renamed, skipped, undo):
+        case let .applied(changes, duplicates, files, freePdfs, kept, missing, notSaved, renamed, skipped, undo):
             try container.encode("applied", forKey: .outcome)
             try container.encode(changes, forKey: .changes)
             try container.encodeIfPresent(duplicates, forKey: .duplicates)
             try container.encodeIfPresent(files, forKey: .files)
+            try container.encodeIfPresent(freePdfs, forKey: .freePdfs)
             try container.encodeIfPresent(kept, forKey: .kept)
             try container.encodeIfPresent(missing, forKey: .missing)
+            try container.encodeIfPresent(notSaved, forKey: .notSaved)
             try container.encodeIfPresent(renamed, forKey: .renamed)
             try container.encodeIfPresent(skipped, forKey: .skipped)
             try container.encodeIfPresent(undo, forKey: .undo)
@@ -1155,6 +1178,14 @@ struct FoundLibrary: Codable, Hashable, Sendable {
     }
 }
 
+struct FreePdf: Codable, Hashable, Sendable {
+    let key: String
+    let license: String?
+    let to: String
+    let url: String
+    let version: String?
+}
+
 struct HomeAddition: Codable, Hashable, Sendable {
     let item: ItemRef
     let key: String
@@ -1514,6 +1545,7 @@ struct HomeWords: Codable, Hashable, Sendable {
     let fileCopied: String
     let finishDocument: String
     let finishedSuffix: String
+    let freePdfs: String
     let history: String
     let historyAll: String
     let historySinceOpening: String
@@ -1589,6 +1621,7 @@ struct HomeWords: Codable, Hashable, Sendable {
         case fileCopied = "file_copied"
         case finishDocument = "finish_document"
         case finishedSuffix = "finished_suffix"
+        case freePdfs = "free_pdfs"
         case history = "history"
         case historyAll = "history_all"
         case historySinceOpening = "history_since_opening"
@@ -5375,6 +5408,7 @@ enum WriteProblem: String, Codable, Hashable, Sendable {
     case zoteroReadOnly = "zotero-read-only"
     case stringConflict = "string-conflict"
     case keptByBetterBibtex = "kept-by-better-bibtex"
+    case notDownloaded = "not-downloaded"
 }
 
 enum WritingPlace: String, Codable, Hashable, Sendable {

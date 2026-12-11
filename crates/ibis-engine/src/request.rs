@@ -233,6 +233,12 @@ pub enum BibRequest {
         /// at it. Not with `keys`.
         #[serde(default)]
         files: bool,
+        /// Ask Unpaywall for a free PDF of each entry with a DOI and no file
+        /// on this computer, save it beside the file and attach it. The
+        /// PDFs are downloaded only when the change is applied. Not with
+        /// `keys` or `files`.
+        #[serde(default)]
+        pdfs: bool,
         /// New field values for entries by key, as an online review suggests
         /// them: DOIs, ISBNs, links and fuller names.
         #[serde(default)]
