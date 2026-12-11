@@ -36,6 +36,7 @@ _Updated 2026-12-11._
 
 - [ ] Move remaining app-side logic into the engine so every feature behaves the same on all three systems. Only OS-only features (Spotlight, Shortcuts) stay per app.
 - [ ] Push picker changes to apps instead of polling (the Zotero highlight is polled every 100 ms on Mac and Windows).
+- [ ] Relay hardening (review of the one-way-in change): its own timeout for forward, grant and acknowledgement; the app doing the native write holds the delivery fence through its last effect (a held Word insert today ends after it); an editor request stays on the daemon that issued its id when the picker runs on a private engine.
 - [ ] One write result for project and Zotero writes, like the picker's delivery receipt.
 - [ ] Simplify the concepts behind MCP, the CLI, AI agents, PDF preview and file access, so each is one small layer over the same engine methods.
 
