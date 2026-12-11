@@ -212,6 +212,19 @@ pub fn is_lyx(app: &AppId) -> bool {
     )
 }
 
+/// Why an app known to be unsafe to paste into only gets a copy: a
+/// terminal, remote screen, virtual machine or app whose Ctrl+V does not
+/// paste. Used where the desktop, not Ibis, otherwise decides pasting.
+pub fn paste_hazard(app: &AppId) -> Option<CopyReason> {
+    match lookup(app)?.safety {
+        PasteSafety::Terminal => Some(CopyReason::Terminal),
+        PasteSafety::RemoteDesktop => Some(CopyReason::RemoteDesktop),
+        PasteSafety::VirtualMachine => Some(CopyReason::VirtualMachine),
+        PasteSafety::NonstandardShortcut => Some(CopyReason::NonstandardShortcut),
+        PasteSafety::Normal => None,
+    }
+}
+
 /// A browser, whose front tab's site may choose the format.
 pub fn is_browser(app: &AppId) -> bool {
     lookup(app).is_some_and(|entry| entry.browser)
@@ -245,14 +258,11 @@ pub fn decide(target: &Target, permission: PastePermission) -> Decision {
     } else if target.app.as_ref().is_some_and(finds_in_app) {
         CopyReason::CopyOnly
     } else {
-        match target.app.as_ref().and_then(lookup).map(|app| app.safety) {
-            Some(PasteSafety::Terminal) => CopyReason::Terminal,
-            Some(PasteSafety::RemoteDesktop) => CopyReason::RemoteDesktop,
-            Some(PasteSafety::VirtualMachine) => CopyReason::VirtualMachine,
-            Some(PasteSafety::NonstandardShortcut) => CopyReason::NonstandardShortcut,
-            _ if permission.app == Some(AppPaste::CopyOnly) => CopyReason::CopyOnly,
-            _ if !permission.granted => CopyReason::NoPermission,
-            _ => return Decision::Paste,
+        match target.app.as_ref().and_then(paste_hazard) {
+            Some(reason) => reason,
+            None if permission.app == Some(AppPaste::CopyOnly) => CopyReason::CopyOnly,
+            None if !permission.granted => CopyReason::NoPermission,
+            None => return Decision::Paste,
         }
     };
     Decision::Copy(reason)

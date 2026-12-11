@@ -8,7 +8,9 @@ use ibis_core::contract::picker::{
     PickerDeliverResult, PickerDeliveryReceiptRequest, PickerEditorDelivery, PickerFix,
 };
 use ibis_core::contract::{ClipboardContent, ErrorCode, ItemRef, Language};
-use ibis_core::destination::{AppId, AppPaste, CopyReason, Decision, PastePermission, System, Target, decide, lookup};
+use ibis_core::destination::{
+    AppId, AppPaste, CopyReason, Decision, PastePermission, System, Target, decide, lookup, paste_hazard,
+};
 use std::io;
 use std::path::Path;
 
@@ -78,9 +80,13 @@ fn policy(
         return Err(CopyReason::UnsupportedSystem);
     }
     if system == System::Linux {
-        // On the GTK relay the desktop proves focus and permission. Its paste
-        // choice is desktop-wide; an app ID it names chooses only the format.
-        return Ok(());
+        // On the GTK relay the desktop proves focus and permission, and its
+        // paste choice is desktop-wide. A terminal or remote screen in front
+        // still only gets a copy: Ctrl+V would run as typed input there.
+        return match app.filter(|app| app.system == System::Linux).and_then(paste_hazard) {
+            Some(reason) => Err(reason),
+            None => Ok(()),
+        };
     }
     let Some(app) = app.filter(|app| app.system == system && app.system != System::Web) else {
         return Err(CopyReason::NoTarget);
@@ -415,11 +421,11 @@ pub(super) fn deliver(
         // the keys go there and the text is only copied.
         if plan.action == DeliveryAction::Paste
             && bibliography.is_none()
-            && context
+            && let Some((app, _)) = context
                 .destination
-                .is_some_and(|(app, _)| ibis_core::destination::is_lyx(app))
+                .filter(|(app, _)| ibis_core::destination::is_lyx(app))
             && let Some(keys) = citation_keys(engine, &items)
-            && crate::lyx::cite(&keys)
+            && crate::lyx::cite(&keys, &app.id)
         {
             plan = self::plan(
                 context.language,
@@ -527,6 +533,9 @@ mod tests {
             (System::Windows, "winword.exe", true),
             (System::Windows, "cmd.exe", false),
             (System::Linux, "org.example.InventedEditor", true),
+            // Ctrl+V in a Linux terminal runs as typed input: copy only.
+            (System::Linux, "ptyxis", false),
+            (System::Linux, "gnome-terminal-server", false),
             (System::Web, "docs.google.com", false),
         ] {
             let (dir, engine) = tests::two_books();

@@ -507,7 +507,8 @@ impl Engine {
             {
                 if searches < MAX_SEARCHES {
                     searches += 1;
-                    self.search_title(http, title, &item, &request.text, &mut result, cancel)?;
+                    // Only the DOI is kept here; the record is for a pasted reference.
+                    let _ = self.search_title(http, title, &item, &request.text, &mut result, cancel)?;
                 } else {
                     result.problems.push(VerificationProblem::LimitReached);
                 }
@@ -546,7 +547,7 @@ impl Engine {
         text: &str,
         result: &mut VerifiedCitation,
         cancel: &Cancellation,
-    ) -> Result<(), EngineError> {
+    ) -> Result<Option<Value>, EngineError> {
         let wanted = title_words(title);
         let year = item.year.map(|year| year.to_string()).unwrap_or_default();
         let query = [title, item.author.as_deref().unwrap_or_default(), &year]
@@ -570,11 +571,11 @@ impl Engine {
         }));
         let (mut records, service) = match found {
             Ok(Some(found)) => found,
-            Ok(None) => return Ok(()),
+            Ok(None) => return Ok(None),
             Err(error) if error.code == ErrorCode::Cancelled => return Err(error),
             Err(_) => {
                 result.problems.push(VerificationProblem::OnlineUnavailable);
-                return Ok(());
+                return Ok(None);
             }
         };
         records.dedup_by(|a, b| a["DOI"] == b["DOI"]);
@@ -595,7 +596,7 @@ impl Engine {
                 .iter()
                 .filter_map(|record| record["DOI"].as_str().and_then(public_doi))
                 .collect();
-            return Ok(());
+            return Ok(None);
         };
         let metadata = Metadata::read(|field| record.get(field), record["DOI"].as_str().and_then(public_doi));
         result.status = VerificationStatus::FoundOnline;
@@ -607,7 +608,7 @@ impl Engine {
         result.fix = metadata.corrections(text, item, &result.problems);
         result.online_identifier.clone_from(&metadata.doi);
         result.doi = metadata.doi;
-        Ok(())
+        Ok(Some(record.clone()))
     }
 
     /// Add what Crossref lists about each matched DOI: from a recent check
@@ -716,14 +717,42 @@ impl VerifiedCitation {
 const MAX_REFERENCE: usize = 2048;
 
 /// One pasted reference, as copied from a reference list or a PDF: line
-/// breaks joined and a leading `[12]` or `12.` dropped.
+/// breaks joined and a leading `[12]` or `12.` dropped. A list of several
+/// references is not one, and neither is a search that merely has a year
+/// in it, such as "Python (2024). Pattern matching": a reference names its
+/// author the way reference lists do ("Fen, R.", "Fen and Vale", "et al.")
+/// or gives a DOI.
 fn one_reference(text: &str) -> Option<String> {
-    if text.len() > MAX_REFERENCE {
+    if text.len() > MAX_REFERENCE || is_reference_list(text) {
         return None;
     }
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let rest = numbered(&line).map_or(line.as_str(), |(_, rest)| rest);
-    reference(rest).is_some().then(|| rest.to_owned())
+    let item = reference(rest)?;
+    let (author, ..) = author_year(rest, None)?;
+    let listed = author.contains(',') || [" et al", " and ", " & "].iter().any(|word| author.contains(word));
+    let titled = item
+        .title
+        .is_some_and(|title| title_words(title).chars().filter(|c| c.is_alphabetic()).count() >= 3);
+    ((listed || item.doi.is_some()) && titled).then(|| rest.to_owned())
+}
+
+/// Several references: more than one numbered line, more than one line
+/// that reads as an entry, or more than one DOI.
+fn is_reference_list(text: &str) -> bool {
+    let entries = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| numbered(line).is_some() || reference(line).is_some())
+        .count();
+    let mut dois = dois_in(text);
+    dois.dedup();
+    entries > 1 || dois.len() > 1
+}
+
+/// Whether `text` is a list of references rather than one.
+pub(crate) fn is_list_of_references(text: &str) -> bool {
+    text.len() <= MAX_VERIFY_BYTES && is_reference_list(text)
 }
 
 /// Whether `text` reads as one bibliography entry: an author, a year, then
@@ -767,20 +796,30 @@ pub(crate) fn pasted_reference(
         let title = item.title.ok_or_else(not_found)?;
         let http = engine.online_http(cancel)?;
         let mut result = VerifiedCitation::new(&item);
-        engine.search_title(&http, title, &item, &line, &mut result, cancel)?;
+        let found = engine.search_title(&http, title, &item, &line, &mut result, cancel)?;
         if result.problems.contains(&VerificationProblem::OnlineUnavailable) {
             return Err(EngineError::because(
                 ErrorCode::SourceUnavailable,
                 ErrorReason::OnlineOffline,
             ));
         }
-        let found = result.doi.filter(|_| {
+        let found = found.filter(|_| {
             result.status == VerificationStatus::FoundOnline
                 && !disagrees(&result.problems)
                 && !result.problems.contains(&VerificationProblem::YearMismatch)
         });
-        let doi = found.ok_or_else(not_found)?;
-        online::lookup_record(engine, &Identifier::new("doi", doi), cancel)
+        let found = found.ok_or_else(not_found)?;
+        // The DOI's registry has the fullest record; OpenAlex's own record
+        // serves when that registry is off or unreachable, or there is no DOI.
+        let from_openalex = result.source == Some(VerificationSource::Openalex);
+        match result.doi {
+            Some(doi) => match online::lookup_record(engine, &Identifier::new("doi", doi), cancel) {
+                Err(error) if from_openalex && error.code != ErrorCode::Cancelled => Ok(found),
+                looked_up => looked_up,
+            },
+            None if from_openalex => Ok(found),
+            None => Err(not_found()),
+        }
     })())
 }
 
