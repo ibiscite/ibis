@@ -308,7 +308,10 @@ fn the_pane_is_served_every_word_it_reads() {
         .unwrap();
     assert_eq!(content_type, "text/javascript; charset=utf-8");
     let module = String::from_utf8(module.into_owned()).unwrap();
-    assert!(module.starts_with("export const language = \"en-US\";\nexport const direction = \"ltr\";\n"));
+    assert!(module.starts_with(&format!(
+        "export const server = \"{}\";\nexport const language = \"en-US\";\nexport const direction = \"ltr\";\n",
+        server_id()
+    )));
     assert!(module.contains("\"citeAgain\":\"Search for \u{2068}{title}\u{2069}\""));
     // The picker's own words for its rows.
     assert!(module.contains("export const picker = {"));
@@ -367,4 +370,21 @@ fn the_pane_is_served_every_word_it_reads() {
         .filter(|name| !pane.words.contains_key(*name))
         .collect();
     assert_eq!(missing, Vec::<&str>::new());
+}
+
+#[test]
+fn a_pane_from_an_earlier_server_is_told_to_reload() {
+    let engine = Engine::new().unwrap().without_file_watches();
+    let libraries = Libraries::local(&engine);
+    let body = r#"{"method":"fields","params":{"app":"word","style":"apa","fields":[]}}"#;
+    let call = |server: &str| {
+        let request = format!(
+            "POST /rpc HTTP/1.1\r\nHost: localhost:{PORT}\r\nOrigin: https://localhost:{PORT}\r\n\
+            Content-Type: application/json\r\nX-Ibis-Server: {server}\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        response(&mut request.as_bytes(), PORT, &libraries).map(|_| ())
+    };
+    assert!(call(server_id()).is_ok());
+    assert!(call("1-1").is_err_and(|refused| refused.kind == "restarted" && refused.status == "409 Conflict"));
 }

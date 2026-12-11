@@ -5,7 +5,7 @@ import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 
 // The pane's words in the app's interface language, from the catalogue:
 // `ibis word serve` writes this module for the language the app passes it.
-import served, { direction, language as paneLanguage, picker as pickerWords, terms as servedTerms } from "./words.mjs";
+import served, { direction, language as paneLanguage, picker as pickerWords, server, terms as servedTerms } from "./words.mjs";
 
 /**
  * One of the pane's words, with each `{name}` in it filled in. A counted word
@@ -80,12 +80,15 @@ async function rpc(method, params) {
   try {
     const response = await fetch("/rpc", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "x-ibis-server": server },
       body: JSON.stringify({ method, params }),
     });
     const answer = await response.json();
     if (response.ok && answer.ok) return answer.data;
     kind = answer.error;
+    // Ibis restarted, perhaps updated, since this pane loaded: load it again
+    // from the new server rather than show its refusals.
+    if (kind === "restarted") location.reload();
     if (kind === "library") failure = words.noLibrary;
   } catch {
     // A stopped server can fail before it sends a response.
@@ -1300,14 +1303,19 @@ export function mountPane(page, office, word, host, platform) {
   // The document's bibliography, once it has one: the main button goes there.
   let bibliographyField = null;
   const bibliographyButton = get("bibliography");
-  function showBibliography(id) {
+  function showBibliography(id, cited) {
     bibliographyField = id;
     bibliographyButton.textContent = id ? words.goToBibliography : words.bibliography;
+    // Nothing to list yet: the button waits, quietly, for the first citation.
+    const waiting = !id && !cited;
+    bibliographyButton.disabled = waiting;
+    if (waiting) bibliographyButton.removeAttribute("appearance");
+    else bibliographyButton.setAttribute("appearance", "primary");
   }
 
   async function listCitations() {
     const { citations: listed, bibliography: shownBibliography } = await withWord(survey);
-    showBibliography(shownBibliography);
+    showBibliography(shownBibliography, listed.length);
     get("citation-count").textContent = listed.length ? new Intl.NumberFormat(paneLanguage).format(listed.length) : "";
     // Long documents read best under their own headings.
     const { headings, under } = listed.length ? await withWord((doc) => doc.sections()) : { headings: [] };

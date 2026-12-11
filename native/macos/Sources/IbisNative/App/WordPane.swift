@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import OSLog
 
 /// The Ibis pane in Word: Settings sets it up with the bundled `ibis word setup`,
 /// and the app runs `ibis word serve` for as long as it runs, so nobody needs a
@@ -36,6 +37,13 @@ final class WordPane: ObservableObject {
         guard !busy else { return }
         run(["word", "status", "--json"]) { [weak self] result in
             guard let self, !self.busy else { return }
+            // An older add-in: macOS keeps the command out of Word's container, so the app
+            // places the fresh manifest itself, then reads the state again.
+            if !self.placedAddIn, Self.placeNewerAddIn(from: result.output) {
+                self.placedAddIn = true
+                self.refresh()
+                return
+            }
             var state = Self.state(from: result.output)
             // A server of the app's own that is still starting is not stopped.
             if state == "stopped" {
@@ -107,6 +115,27 @@ final class WordPane: ObservableObject {
         if outcome?["outcome"] as? String == "automation" { return .denied }
         guard process.terminationStatus == 0 else { return .refused }
         return outcome?["outcome"] as? String == "written" ? .written : .unconfirmed
+    }
+
+    /// Set once a refresh placed the add-in, so a copy macOS refuses is not retried in a loop.
+    private var placedAddIn = false
+
+    /// Copies the manifest `ibis word status` names over each older add-in file it lists.
+    private static func placeNewerAddIn(from output: Data) -> Bool {
+        guard let status = try? JSONSerialization.jsonObject(with: output) as? [String: Any],
+              let manifest = status["manifest"] as? String,
+              let targets = status["add_in_files"] as? [String], !targets.isEmpty,
+              let xml = FileManager.default.contents(atPath: manifest) else { return false }
+        var placed = false
+        for target in targets {
+            do {
+                try xml.write(to: URL(fileURLWithPath: target), options: .atomic)
+                placed = true
+            } catch {
+                Logger(subsystem: "org.ibiscite.ibis", category: "word").error("Could not update the Word add-in: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        return placed
     }
 
     private static func state(from output: Data) -> String {
