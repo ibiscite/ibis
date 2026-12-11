@@ -39,10 +39,10 @@ jobs:
             ":(exclude,literal)native/windows/qualification/README.md"
           )
           for entry in mac:macos windows:windows linux:linux; do
-            inputs=("native/${entry#*:}/" crates/ locales/ brand/ plugins/ .cargo/
-                    Cargo.toml Cargo.lock rust-toolchain.toml .github/workflows/ci.yml)
+            # Engine changes are checked natively on each desktop by its lane,
+            # so a hosted desktop build runs only for that app's own folder.
+            inputs=("native/${entry#*:}/" .github/workflows/ci.yml)
             if [ "${entry%:*}" = mac ]; then inputs+=(scripts/native-macos.sh); fi
-            if [ "${entry%:*}" = linux ]; then inputs+=(fixtures/formatted/citation-review.bib); fi
             paths=$(git diff --no-renames --name-only HEAD^1 HEAD -- "${inputs[@]}" "${handbooks[@]}")
             changed=false
             if [ -n "$paths" ]; then changed=true; fi

@@ -32,9 +32,9 @@ also builds that app on its own system. **Checks** requires all selected jobs
 to pass. Release also runs the longer test suite before publishing.
 When GitHub cancels a job that no runner picked up, **Retry** re-runs it.
 
-Shared engine changes run the three desktop jobs alongside Quick check.
-The Linux job also checks Welcome, citation paste and copy on X11.
-These checks complement the installed first-citation run on each desktop.
+A desktop job runs only when its app's own folder changes; the Linux job
+also checks Welcome, citation paste and copy on X11. Engine changes are
+checked on the real desktops by each lane after it pulls main.
 
 ### Review native workflows
 
