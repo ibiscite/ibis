@@ -1358,7 +1358,11 @@ impl PreferenceRow {
             }
             Control::Choice {
                 options,
-                style: ref style @ (ChoiceStyle::Segmented | ChoiceStyle::Swatches | ChoiceStyle::Thumbnails),
+                style:
+                    ref style @ (ChoiceStyle::Segmented
+                    | ChoiceStyle::Swatches
+                    | ChoiceStyle::Thumbnails
+                    | ChoiceStyle::Samples),
                 ..
             } => {
                 let group = adw::ToggleGroup::builder().valign(gtk::Align::Center).build();
@@ -1368,6 +1372,7 @@ impl PreferenceRow {
                     let child: gtk::Widget = match style {
                         ChoiceStyle::Swatches => look(gtk::Orientation::Horizontal, swatch(option.id), &word),
                         ChoiceStyle::Thumbnails => look(gtk::Orientation::Vertical, thumbnail(option.id), &word),
+                        ChoiceStyle::Samples => look(gtk::Orientation::Vertical, sample(option.id), &word),
                         _ => word.upcast(),
                     };
                     group.add(adw::Toggle::builder().name(option.id).child(&child).build());
@@ -1504,7 +1509,7 @@ impl PreferenceRow {
 }
 
 /// A choice shown as what it looks like, with its word beside or under it.
-fn look(orientation: gtk::Orientation, picture: gtk::DrawingArea, word: &gtk::Label) -> gtk::Widget {
+fn look(orientation: gtk::Orientation, picture: impl IsA<gtk::Widget>, word: &gtk::Label) -> gtk::Widget {
     let shown = gtk::Box::builder()
         .orientation(orientation)
         .spacing(6)
@@ -1544,12 +1549,36 @@ fn swatch(id: &'static str) -> gtk::DrawingArea {
     area
 }
 
-/// A small window in the look a choice gives: light, dark, or light with its right half dark for the system's.
+/// "Aa" at the size a text-size choice gives.
+fn sample(id: &'static str) -> gtk::Label {
+    let scale = match id {
+        "smaller" => 0.85,
+        "larger" => 1.25,
+        _ => 1.0,
+    };
+    let attributes = gtk::pango::AttrList::new();
+    attributes.insert(gtk::pango::AttrFloat::new_scale(scale * 1.3));
+    // The word under it names the choice; "Aa" itself says nothing.
+    gtk::Label::builder()
+        .label("Aa")
+        .attributes(&attributes)
+        .height_request(30)
+        .valign(gtk::Align::End)
+        .accessible_role(gtk::AccessibleRole::Presentation)
+        .build()
+}
+
+/// A small window in the look a choice gives: light, dark, or light with its right half dark for the system's;
+/// for a density, the result rows it gives: two lines each, or one.
 fn thumbnail(id: &'static str) -> gtk::DrawingArea {
     let area = gtk::DrawingArea::builder().content_width(56).content_height(36).build();
     area.set_draw_func(move |_, cairo, width, height| {
         let (width, height) = (f64::from(width), f64::from(height));
         let accent = adw::StyleManager::default().accent_color_rgba();
+        if matches!(id, "comfortable" | "compact") {
+            rows(cairo, width, height, id == "compact", &accent);
+            return;
+        }
         let window = |cairo: &gtk::cairo::Context, dark: bool| {
             let (paper, ink) = if dark { (0.16, 1.0) } else { (0.97, 0.0) };
             rounded(cairo, 0.0, 0.0, width, height, 5.0);
@@ -1578,6 +1607,37 @@ fn thumbnail(id: &'static str) -> gtk::DrawingArea {
         }
     });
     area
+}
+
+/// Result rows as the picker lists them, the first one chosen: two lines each when comfortable, one when compact.
+fn rows(cairo: &gtk::cairo::Context, width: f64, height: f64, compact: bool, accent: &gdk::RGBA) {
+    let dark = adw::StyleManager::default().is_dark();
+    let (paper, ink) = if dark { (0.16, 1.0) } else { (0.97, 0.0) };
+    rounded(cairo, 0.0, 0.0, width, height, 5.0);
+    cairo.set_source_rgb(paper, paper, paper);
+    let _ = cairo.fill();
+    let (count, step) = if compact { (4, 8.0) } else { (2, 15.0) };
+    for row in 0..count {
+        let top = 3.0 + f64::from(row) * step;
+        if row == 0 {
+            rounded(cairo, 3.0, top, width - 6.0, step - 1.0, 3.0);
+            cairo.set_source_rgba(
+                f64::from(accent.red()),
+                f64::from(accent.green()),
+                f64::from(accent.blue()),
+                0.3,
+            );
+            let _ = cairo.fill();
+        }
+        rounded(cairo, 7.0, top + 2.0, (width - 14.0) * 0.7, 3.0, 1.5);
+        cairo.set_source_rgba(ink, ink, ink, 0.45);
+        let _ = cairo.fill();
+        if !compact {
+            rounded(cairo, 7.0, top + 8.0, (width - 14.0) * 0.5, 3.0, 1.5);
+            cairo.set_source_rgba(ink, ink, ink, 0.2);
+            let _ = cairo.fill();
+        }
+    }
 }
 
 fn rounded(cairo: &gtk::cairo::Context, x: f64, y: f64, width: f64, height: f64, radius: f64) {

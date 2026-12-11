@@ -127,7 +127,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                     return;
                 }
                 if (choice.Style is SettingsChoiceStyle.Segmented or SettingsChoiceStyle.Swatches
-                    or SettingsChoiceStyle.Thumbnails)
+                    or SettingsChoiceStyle.Thumbnails or SettingsChoiceStyle.Samples)
                 {
                     // Two or three choices side by side, as Windows Settings shows them; a look is shown, not named.
                     var segments = new Segmented { IsEnabled = false };
@@ -307,11 +307,48 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             };
             return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { dot, text } };
         }
+        if (style == SettingsChoiceStyle.Samples)
+        {
+            // "Aa" at the size the choice gives; the word under it names it.
+            var sample = new TextBlock
+            {
+                Text = "Aa",
+                FontSize = id switch { "smaller" => 13, "larger" => 19, _ => 16 },
+                Height = 26,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Bottom,
+            };
+            AutomationProperties.SetAccessibilityView(sample, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+            return new StackPanel { Spacing = 2, Margin = new Thickness(0, 4, 0, 4), Children = { sample, text } };
+        }
         var picture = new Grid { Width = 56, Height = 36, CornerRadius = new CornerRadius(4) };
-        picture.ColumnDefinitions.Add(new ColumnDefinition());
-        picture.ColumnDefinitions.Add(new ColumnDefinition());
         static Microsoft.UI.Xaml.Media.SolidColorBrush Shade(byte value, byte alpha = 255) =>
             new(Windows.UI.Color.FromArgb(alpha, value, value, value));
+        var accent = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
+        if (id is "comfortable" or "compact")
+        {
+            // Result rows as the picker lists them, the first chosen: two lines each, or one.
+            picture.Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"];
+            picture.BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"];
+            picture.BorderThickness = new Thickness(1);
+            bool compact = id == "compact";
+            var list = new StackPanel { Spacing = 1, Margin = new Thickness(3) };
+            for (int row = 0; row < (compact ? 4 : 2); row++)
+            {
+                var item = new StackPanel { Spacing = 3, Padding = new Thickness(4, 2, 4, 2), CornerRadius = new CornerRadius(3) };
+                if (row == 0)
+                    item.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(
+                        new Windows.UI.ViewManagement.UISettings().GetColorValue(Windows.UI.ViewManagement.UIColorType.Accent)) { Opacity = 0.3 };
+                item.Children.Add(new Border { Width = 32, Height = 3, CornerRadius = new CornerRadius(1.5), HorizontalAlignment = HorizontalAlignment.Left, Background = Shade(0x80, 0xB0) });
+                if (!compact)
+                    item.Children.Add(new Border { Width = 22, Height = 3, CornerRadius = new CornerRadius(1.5), HorizontalAlignment = HorizontalAlignment.Left, Background = Shade(0x80, 0x60) });
+                list.Children.Add(item);
+            }
+            picture.Children.Add(list);
+            return new StackPanel { Spacing = 4, Margin = new Thickness(0, 4, 0, 4), Children = { picture, text } };
+        }
+        picture.ColumnDefinitions.Add(new ColumnDefinition());
+        picture.ColumnDefinitions.Add(new ColumnDefinition());
         // Light, dark, or light with its right half dark for following Windows.
         var left = Shade(id == "dark" ? (byte)0x29 : (byte)0xF7);
         var right = Shade(id == "light" ? (byte)0xF7 : (byte)0x29);
@@ -320,7 +357,6 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         picture.Children.Add(halves[0]);
         picture.Children.Add(halves[1]);
         var lines = new StackPanel { Spacing = 4, Margin = new Thickness(7) };
-        var accent = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
         foreach (var (length, coloured) in new[] { (26.0, false), (32.0, true), (20.0, false) })
             lines.Children.Add(new Border
             {

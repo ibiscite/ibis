@@ -21,7 +21,7 @@ first three sections on every system. Build new parts the
 | Linux app (GNOME) | 70% | Settings and Ibis window match the Mac; paste on Wayland checked; package on 24.04 and 26.04; updates |
 | Word add-in | 70% | Mac: the Ibis buttons gone on a fresh Word start (see Pending); Windows passes in real Word |
 | Collaboration (missing citation, pasted refs, shared .bib, Word handoff) | 40% | Missing citation lands (#2924); the other three not started |
-| Settings | 90% | Mac and Windows look checks of the new choices; density and text-size previews; Repair and Remove Ibis checked on each device |
+| Settings | 92% | Mac and Windows look checks of the new choices; Repair and Remove Ibis checked on each device |
 | Install, update, uninstall | 72% | Windows and Linux updates tried on a device after the first Nightly that publishes their feeds (Windows updates in place since #2950); Remove Ibis tried on each device |
 | End-to-end user test | 20% | Mac sections 1 to 3 passed; Windows and Ubuntu from scratch; Remove Ibis at the end with the maintainer |
 | **Overall** | **74%** | |
@@ -102,7 +102,7 @@ The Mac app is the general reference, not the final word. Windows and Linux are 
 ## 5. Experience
 
 - [ ] Onboarding, settings and OS permissions: fast and obvious for keyboard and pointer users alike, on every system.
-- [ ] Settings, the rest of the design review: density and text-size previews, and accent only on a page's main action. Choices side by side, accent swatches, window thumbnails and indented dependent rows are in; check them on the Mac and Windows.
+- [ ] Settings, the rest of the design review: accent only on a page's main action.
 - [ ] Accessibility: VoiceOver, Narrator/NVDA and Orca; text input including Japanese IME.
 - [ ] Welcome's five pages captured on a real Mac, Windows and Ubuntu (built, GNOME checked in the container only).
 - [ ] Ibis window visuals on all three: Library start page, document report, findings with their next action, Review Changes sized to its list.
@@ -116,7 +116,7 @@ The Mac app is the general reference, not the final word. Windows and Linux are 
 - Open any identifier (`ibis open`); web citing with an archive snapshot; law and medicine sources.
 - A Zotero collection from a manuscript's citations; Wikipedia `{{cite Q}}` from a Wikidata QID.
 - Secret Gist beside Upload to Zenodo; a Highlights list in each reference's menu.
-- Files, left from the files work: device checks of Copy PDF Path, Save PDF As, Rename Attached Files and Get Free PDFs on each OS (Mac drag-out must hand over a copy); open a PDF at its printed page; say why a cloud-only file is missing; BibDesk `bdsk-file-N` and Mendeley `:Users/` paths; EPUB, HTML and DOCX text for `.bib` libraries; OCR on Linux.
+- Files, left from the files work: device checks of Copy PDF Path, Save PDF As, Rename Attached Files and Get Free PDFs on each OS (Mac drag-out must hand over a copy); on real machines, Open at Page landing on the printed page, a cloud-only iCloud or OneDrive file named as such, and scanned-PDF reading on Ubuntu with Tesseract installed.
 - Grow `verify`: US case citations through CourtListener, shared service budgets, journal and coauthor matching.
 - More suggestion-row kinds: an identifier on the clipboard, the page of the PDF in front, the paper open in the browser.
 - System search everywhere: a D-Bus activation file so GNOME search works before Ibis starts, per-result icons; macOS Spotlight actions and App Intents; a Windows Command Palette extension; KRunner and Hyprland (Walker, layer-shell) once Linux grows past GNOME.

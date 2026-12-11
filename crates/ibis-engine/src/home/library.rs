@@ -5,12 +5,115 @@
 use super::{HomeResult, Work, document::report};
 use crate::method::methods::{CheckIdentifiers, OpenAccess, SuggestNames};
 use crate::online::{CheckOnlineRequest, CheckScope, OpenAccessStatus, SuggestedChange, Suggestions};
-use ibis_core::contract::home::{HomeFinding, HomeFindingKind};
+use crate::settings::LibrarySetting;
+use ibis_core::contract::home::{HomeFinding, HomeFindingKind, HomeLibraryOverview};
 use ibis_core::contract::{ErrorCode, LibraryObject};
 use std::collections::BTreeMap;
 use std::path::Path;
 
+/// When Check Library last finished, per library, beside the settings.
+const CHECKS: &str = "library-checks.json";
+const DAY: u64 = 24 * 60 * 60;
+
+fn check_key(source: Option<&LibrarySetting>) -> Option<String> {
+    match source? {
+        LibrarySetting::Bibtex(path) => Some(path.to_string_lossy().into_owned()),
+        LibrarySetting::Zotero(_) => Some("zotero".to_owned()),
+    }
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
+}
+
 impl Work {
+    fn checks(&self) -> BTreeMap<String, u64> {
+        std::fs::read(self.settings.with_file_name(CHECKS))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    /// Remember that Check Library just finished for this library.
+    pub(super) fn checked_now(&self, source: Option<&LibrarySetting>) {
+        let Some(key) = check_key(source) else {
+            return;
+        };
+        let mut checks = self.checks();
+        checks.insert(key, now());
+        if let Ok(bytes) = serde_json::to_vec_pretty(&checks) {
+            // Only a hint on the start page: a failed write leaves "Not checked yet".
+            let _ = std::fs::write(self.settings.with_file_name(CHECKS), bytes);
+        }
+    }
+
+    /// The start page's account of the library: read now, so its count and
+    /// any problem are current. A library that cannot be read is reported,
+    /// not an error, so the page still offers its ways out.
+    pub(super) fn library_overview(
+        &self,
+        source: Option<&LibrarySetting>,
+        profile: Option<&str>,
+    ) -> HomeLibraryOverview {
+        let Some(source) = source else {
+            return HomeLibraryOverview {
+                name: self.words.get("library-none-chosen"),
+                kind: String::new(),
+                path: None,
+                references: None,
+                checked: self.words.get("home-library-checked-never"),
+                problem: Some(self.words.get("picker-native-choose-sources")),
+                bib: false,
+            };
+        };
+        let (name, kind, path, bib) = match source {
+            LibrarySetting::Bibtex(path) => (
+                crate::picker::library_display_name(ibis_core::contract::LibraryKind::File, &path.to_string_lossy()),
+                self.words.get("home-library-kind-file"),
+                Some(path.to_string_lossy().into_owned()),
+                path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")),
+            ),
+            LibrarySetting::Zotero(_) => (
+                "Zotero".to_owned(),
+                self.words.get("home-library-kind-zotero"),
+                None,
+                false,
+            ),
+        };
+        let read = crate::picker::open_library(&self.engine, source, false, profile, &self.cancel)
+            .and_then(|()| self.engine.snapshot());
+        let (references, problem) = match read {
+            Ok(snapshot) => {
+                let count = crate::health::counts(&snapshot).values().sum();
+                (
+                    Some(self.words.counted("home-library-references", &[("count", count)])),
+                    None,
+                )
+            }
+            Err(error) => (None, Some(self.words.error(error))),
+        };
+        let checked = match check_key(Some(source)).and_then(|key| self.checks().get(&key).copied()) {
+            None => self.words.get("home-library-checked-never"),
+            Some(when) => match now().saturating_sub(when) / DAY {
+                0 => self.words.get("home-library-checked-today"),
+                days => self
+                    .words
+                    .counted("home-library-checked-days", &[("count", days as usize)]),
+            },
+        };
+        HomeLibraryOverview {
+            name,
+            kind,
+            path,
+            references,
+            checked,
+            problem,
+            bib,
+        }
+    }
+
     pub(super) fn check_library(&self, bib: Option<&Path>) -> Result<HomeResult, String> {
         let all = || CheckOnlineRequest {
             target: CheckScope::Library { library: None },

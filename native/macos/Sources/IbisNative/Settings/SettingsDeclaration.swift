@@ -252,6 +252,7 @@ enum SettingsChoiceStyle: String, Hashable, Sendable {
     case segmented = "segmented"
     case swatches = "swatches"
     case thumbnails = "thumbnails"
+    case samples = "samples"
 }
 enum SettingsCondition: Hashable, Sendable {
     case on(key: SettingsPreference)
@@ -455,7 +456,7 @@ enum SettingsDeclaration {
                                     SettingsOption(id: "default", label: "look-default-text"),
                                     SettingsOption(id: "larger", label: "look-larger-text")
                                 ],
-                                style: .segmented
+                                style: .samples
                             ),
                             enabledWhen: nil,
                             help: "look-text-size-description",
@@ -475,7 +476,7 @@ enum SettingsDeclaration {
                                     SettingsOption(id: "comfortable", label: "general-density-comfortable"),
                                     SettingsOption(id: "compact", label: "general-density-compact")
                                 ],
-                                style: .segmented
+                                style: .thumbnails
                             ),
                             enabledWhen: nil,
                             help: "general-rows-description",

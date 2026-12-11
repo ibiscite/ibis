@@ -27,15 +27,30 @@ fn pdf_reader() -> Option<ibis_sources::pdf::PdfReader> {
     let Some(root) = ibis_engine::identity::config_dir() else {
         return Some(reader);
     };
-    // The page helper: Vision and PDFKit on the Mac, Windows' PDF and OCR on Windows.
-    let helper =
-        daemon::Endpoint::installation(&program).join(if cfg!(windows) { "IbisOCR.exe" } else { "IbisMacOCR" });
-    let ocr = (cfg!(any(target_os = "macos", windows)) && helper.is_file()).then_some(helper);
+    // The page helper: Vision and PDFKit on the Mac, Windows' PDF and OCR on
+    // Windows, Poppler and Tesseract on Linux once both are installed.
+    let helper = daemon::Endpoint::installation(&program).join(if cfg!(windows) {
+        "IbisOCR.exe"
+    } else if cfg!(target_os = "macos") {
+        "IbisMacOCR"
+    } else {
+        "IbisOCR"
+    });
+    let tools = cfg!(any(target_os = "macos", windows))
+        || (cfg!(target_os = "linux") && ["pdftoppm", "tesseract"].iter().all(|tool| linux_tool(tool)));
+    let ocr = (tools && helper.is_file()).then_some(helper);
     let reader = reader.with_index(root.join("pdf-text-index"), ocr);
     Some(match ibis_sources::identity::cache_dir() {
         Some(cache) => reader.with_page_images(cache.join("pdf-page-images")),
         None => reader,
     })
+}
+
+/// Whether the Linux page helper can find `name`, in the system folders it looks in.
+fn linux_tool(name: &str) -> bool {
+    ["/usr/bin", "/usr/local/bin", "/bin"]
+        .iter()
+        .any(|folder| Path::new(folder).join(name).is_file())
 }
 
 fn engine_with_pdf(pdf: Option<ibis_sources::pdf::PdfReader>) -> Result<Engine, EngineError> {

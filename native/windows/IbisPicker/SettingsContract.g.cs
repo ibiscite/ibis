@@ -39,7 +39,7 @@ internal abstract record SettingsBinding {
     }
 }
 internal enum SettingsCapability { Always, NativePaste, PastePermission, ClipboardRestore, LoginItem, PickerAppearance, PreviewPanel, ColourMenuBar, ShortcutCard, ShortcutPortal, ScreenReading, Updates, SettingsFile, WordPane, PickerPlacement }
-internal enum SettingsChoiceStyle { Menu, Segmented, Swatches, Thumbnails }
+internal enum SettingsChoiceStyle { Menu, Segmented, Swatches, Thumbnails, Samples }
 internal abstract record SettingsCondition {
     internal abstract void Match(System.Action<On> onOn);
     internal sealed record On(SettingsPreference Key) : SettingsCondition {
@@ -305,7 +305,7 @@ internal static partial class SettingsDeclaration {
                                     new SettingsOption("default", "look-default-text"),
                                     new SettingsOption("larger", "look-larger-text")
                                 ],
-                                SettingsChoiceStyle.Segmented
+                                SettingsChoiceStyle.Samples
                             ),
                             null,
                             "look-text-size-description",
@@ -325,7 +325,7 @@ internal static partial class SettingsDeclaration {
                                     new SettingsOption("comfortable", "general-density-comfortable"),
                                     new SettingsOption("compact", "general-density-compact")
                                 ],
-                                SettingsChoiceStyle.Segmented
+                                SettingsChoiceStyle.Thumbnails
                             ),
                             null,
                             "general-rows-description",

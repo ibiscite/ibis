@@ -282,6 +282,13 @@ enum HomeModelMethod: ReconnectableRPC {
     typealias Reply = HomeModel
 }
 
+/// The Library page the window starts on with no document.
+enum HomeOverviewMethod: ReconnectableRPC {
+    static let name = "home/overview"
+    typealias Parameters = HomeOverviewRequest
+    typealias Reply = HomeLibraryOverview
+}
+
 /// The number of proposals waiting for approval. Start a window job on this connection.
 enum HomeStartMethod: PickerRPC {
     static let name = "home/start"
@@ -344,6 +351,7 @@ let pickerMethods: [any PickerRPC.Type] = [
     WelcomeLookupMethod.self,
     DiagnosticsReportMethod.self,
     HomeModelMethod.self,
+    HomeOverviewMethod.self,
     HomeStartMethod.self,
     HomePollMethod.self,
     HomeCancelMethod.self,
@@ -1344,6 +1352,16 @@ struct HomeJobState: Codable, Hashable, Sendable {
     }
 }
 
+struct HomeLibraryOverview: Codable, Hashable, Sendable {
+    let bib: Bool
+    let checked: String
+    let kind: String
+    let name: String
+    let path: String?
+    let problem: String?
+    let references: String?
+}
+
 struct HomeModel: Codable, Hashable, Sendable {
     let cloudFolders: [HomeCloudFolder]
     let documentExtensions: [String]
@@ -1355,6 +1373,16 @@ struct HomeModel: Codable, Hashable, Sendable {
         case documentExtensions = "document_extensions"
         case sections = "sections"
         case words = "words"
+    }
+}
+
+struct HomeOverviewRequest: Codable, Hashable, Sendable {
+    let language: Language
+    let libraryFile: String?
+
+    enum CodingKeys: String, CodingKey {
+        case language = "language"
+        case libraryFile = "library_file"
     }
 }
 
