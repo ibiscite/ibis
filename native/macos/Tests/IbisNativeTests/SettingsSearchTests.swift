@@ -1,3 +1,5 @@
+import AppKit
+import Carbon
 @testable import IbisNative
 import XCTest
 
@@ -36,6 +38,66 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertEqual(model.query, "paste")
         XCTAssertTrue(model.moveHighlight(-1))
         XCTAssertEqual(model.highlighted, matches[0].id)
+    }
+
+    func testReturnInSidebarSearchRevealsTheSelectedSetting() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
+        func revealedBelowTheFold(_ view: NSView) -> Bool {
+            if let scroll = view as? NSScrollView {
+                return scroll.contentView.bounds.minY > MacLayout.settingsRowHeight
+            }
+            return view.subviews.contains(where: revealedBelowTheFold)
+        }
+
+        let sizes = [NSSize(width: CGFloat(LayoutTokens.settingsWidth), height: CGFloat(LayoutTokens.settingsHeight)),
+                     NSSize(width: CGFloat(LayoutTokens.settingsMinWidth), height: CGFloat(LayoutTokens.settingsMinHeight))]
+        for size in sizes {
+            _ = try await engine.setPreference(.giveBackClipboard, .boolean(false))
+            let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(),
+                                                pasteAccess: { true }, defaults: TestDefaults()) { _ in }
+            let window = try XCTUnwrap(settings.window)
+            window.setContentSize(size)
+            settings.showWindow(nil)
+            defer { settings.close() }
+            try await eventually(observed: window.focusSnapshot) {
+                settings.reviewTextSize != nil && window.title == SettingsPane.general.title
+            }
+
+            let find = try keyEvent("f", key: UInt16(kVK_ANSI_F), flags: [.command], to: window)
+            XCTAssertTrue(window.performKeyEquivalent(with: find))
+            try await eventually(details: "⌘F focuses search at \(size).", observed: window.focusSnapshot) {
+                (window.firstResponder as? NSTextView)?.delegate is NSSearchField
+            }
+            let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+            let field = try XCTUnwrap(editor.delegate as? NSSearchField)
+            editor.insertText("paste", replacementRange: editor.selectedRange())
+            try await eventually { !settings.reviewMatches.isEmpty }
+            let index = try XCTUnwrap(settings.reviewMatches.firstIndex { $0.id == .giveBackClipboard })
+            XCTAssertGreaterThan(index, 0, "The first result must differ from the target.")
+            for _ in 0..<index { try send("\u{f701}", key: UInt16(kVK_DownArrow), to: window) }
+            XCTAssertTrue(field.hasFocus)
+            XCTAssertEqual(settings.pane, .general)
+
+            let accept = try keyEvent("\r", key: UInt16(kVK_Return), flags: [], to: window)
+            shortcuts.beginRecording()
+            XCTAssertTrue(window.performKeyEquivalent(with: accept))
+            XCTAssertEqual(shortcuts.issue, .shortcutNeedsModifier)
+            XCTAssertFalse(shortcuts.recording)
+            XCTAssertTrue(field.hasFocus)
+            XCTAssertEqual(settings.pane, .general)
+
+            XCTAssertTrue(window.performKeyEquivalent(with: accept))
+            try await eventually(details: "Return scrolls Citing to the selected switch at \(size).",
+                                 observed: window.focusSnapshot) {
+                window.title == SettingsPane.citing.title && !field.hasFocus
+                    && window.contentView.map(revealedBelowTheFold) == true
+            }
+        }
     }
 
     func testRemembersThePaneInItsStore() {
