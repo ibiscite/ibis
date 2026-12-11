@@ -26,6 +26,19 @@ test("the generator renders each outcome and the three decisions", () => {
   assert.match(page, /\| Copy a citation\. \| Open\. Waiting for proof\. \| Dropped\. The maintainer retired the feature\. \| \[Kept\]\(\.\.\/native\/linux\/src\/main\.rs\) \|/);
 });
 
+test("the workflow summary counts open work and outcomes kept on all three shells", () => {
+  const data = fixture();
+  const kept = { state: "kept", path: "native/linux/src/main.rs" };
+  data.sections.push({
+    section: "Find a reference",
+    outcomes: [{ outcome: "Search by title.", macos: kept, windows: kept, linux: kept }],
+  });
+  const page = renderLedger(validateLedger(data, existing));
+  assert.match(page, /\| Deliver a citation \| 1 \| 0 \| 1 \| 0 \| 0 \|/);
+  assert.match(page, /\| Find a reference \| 1 \| 1 \| 0 \| 0 \| 0 \|/);
+  assert.match(page, /\| All workflows \| 2 \| 1 \| 1 \| 0 \| 0 \|/);
+});
+
 test("the native parity page matches its ledger", () => {
   const generator = fileURLToPath(new URL("gen.mjs", import.meta.url));
   const result = spawnSync(process.execPath, [generator, "--docs", "--check"], { encoding: "utf8" });

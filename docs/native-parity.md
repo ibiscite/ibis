@@ -4,6 +4,19 @@
 
 Track remaining work for native parity. Kept outcomes link to their implementation. Public test builds use the [first-citation check](compatibility.md#first-citation-check). For the previous desktop release, see [0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13).
 
+## Coverage by workflow
+
+Open includes outcomes that still need work or evidence. Follow the [native desktop review procedure](../GUIDE.md#review-native-workflows) to record a result.
+
+| Workflow | Outcomes | Kept on all three | Open on macOS | Open on Windows | Open on Linux |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Install, update and open Ibis | 20 | 6 | 3 | 12 | 11 |
+| Connect and find references | 22 | 6 | 3 | 12 | 11 |
+| Build and deliver a citation | 31 | 9 | 3 | 19 | 14 |
+| Adjust and maintain Ibis | 15 | 2 | 6 | 13 | 11 |
+| Use Ibis with other tools | 10 | 6 | 3 | 4 | 4 |
+| All workflows | 98 | 29 | 18 | 60 | 51 |
+
 ## Install, update and open Ibis
 
 | Outcome | macOS | Windows | Linux |

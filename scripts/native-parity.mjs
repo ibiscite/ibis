@@ -71,18 +71,31 @@ function cell(entry) {
 }
 
 export function renderLedger({ sections }) {
+  const shellIds = Object.keys(shells);
   const introduction = [
     "<!-- Generated from parity-native.json by node scripts/gen.mjs --docs. -->",
     "# Native cutover parity",
     "Track remaining work for native parity. Kept outcomes link to their implementation. Public test builds use the [first-citation check](compatibility.md#first-citation-check). For the previous desktop release, see [0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13).",
   ];
+  const workflows = [...sections, { section: "All workflows", outcomes: sections.flatMap((group) => group.outcomes) }];
+  const coverage = [
+    "## Coverage by workflow\n",
+    "Open includes outcomes that still need work or evidence. Follow the [native desktop review procedure](../GUIDE.md#review-native-workflows) to record a result.\n",
+    `| Workflow | Outcomes | Kept on all three | ${Object.values(shells).map((name) => `Open on ${name}`).join(" | ")} |`,
+    "| --- | ---: | ---: | ---: | ---: | ---: |",
+    ...workflows.map(({ section, outcomes }) => {
+      const kept = outcomes.filter((row) => shellIds.every((shell) => row[shell].state === "kept")).length;
+      const open = shellIds.map((shell) => outcomes.filter((row) => row[shell].state === "open").length);
+      return `| ${section} | ${outcomes.length} | ${kept} | ${open.join(" | ")} |`;
+    }),
+  ].join("\n");
   const tables = sections.map(({ section, outcomes }) => [
     `## ${section}\n`,
     `| Outcome | ${Object.values(shells).join(" | ")} |`,
     "| --- | --- | --- | --- |",
-    ...outcomes.map((row) => `| ${row.outcome} | ${Object.keys(shells).map((shell) => cell(row[shell])).join(" | ")} |`),
+    ...outcomes.map((row) => `| ${row.outcome} | ${shellIds.map((shell) => cell(row[shell])).join(" | ")} |`),
   ].join("\n"));
-  return [...introduction, ...tables].join("\n\n") + "\n";
+  return [...introduction, coverage, ...tables].join("\n\n") + "\n";
 }
 
 export function openOutcomes({ sections }, shell) {

@@ -36,6 +36,20 @@ Shared engine changes run the three desktop jobs alongside Quick check.
 The Linux job also checks Welcome, citation paste and copy on X11.
 These checks complement the installed first-citation run on each desktop.
 
+### Review native workflows
+
+Start with an outcome in the [parity ledger](docs/native-parity.md). Use the
+same invented fixture, starting state, and expected result across platforms.
+Compare each app's controls with its [native design guide](docs/design.md).
+Exercise the normal keyboard and pointer paths, including focus on return
+and recovery when delivery or a library is unavailable.
+
+Record the app revision, OS and desktop session, fixture or
+[review scenario](fixtures/review-scenarios.json), and exact observed result
+in the PR or platform qualification notes. Compare affected app screens
+side by side in light and dark. Label hosted runs and runs on the real
+desktops so the evidence can be reused for the right acceptance check.
+
 ## Parallel lanes
 
 One agent on the Mac owns `native/macos`, one on the Predator owns
