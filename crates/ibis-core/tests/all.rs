@@ -3,6 +3,7 @@
 //! own gets its own `[[test]]` in Cargo.toml instead.
 #![cfg(test)]
 mod added_dates;
+mod engine_contract;
 mod key_syntaxes;
 mod record_identifiers;
 mod ris;
