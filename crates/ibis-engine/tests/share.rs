@@ -778,3 +778,19 @@ fn a_reference_missing_one_of_its_files_is_named_beside_what_was_packed() {
     assert_eq!(result.files_left_out, [0]);
     assert!(!result.complete());
 }
+
+#[test]
+fn a_bibdesk_linked_file_is_found_and_packed() {
+    // `bdsk-file-1` is a base64 property list naming `papers/aster.pdf`.
+    let fixture = fixture_with_library(
+        "@book{vale2024desk, author={Vale, Tomas}, title={Desk}, year={2024}, \
+         bdsk-file-1={YnBsaXN0MDDRAQJccmVsYXRpdmVQYXRoXxAQcGFwZXJzL2FzdGVyLnBkZggLGAAAAAAAAAEBAAAAAAAAAAMAAAAAAAAAAAAAAAAAAAAr}}",
+    );
+    let result = share(
+        &fixture.engine,
+        json!({"items":[{"by":"key","value":"vale2024desk"}], "pdfs": true}),
+    )
+    .unwrap();
+    assert!(result.without_pdf.is_empty(), "{:?}", result.without_pdf);
+    assert!(result.complete());
+}

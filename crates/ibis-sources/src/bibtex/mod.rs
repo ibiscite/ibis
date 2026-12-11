@@ -397,13 +397,27 @@ fn load_entry(
     if crate::urls::remove_private_urls(&mut record.csl) {
         problems.push(Problem::new(WarningCause::Link, Some("url")));
     }
-    let file = resolved.fields.get("file").map(|value| convert::literal_value(value));
+    let file = resolved
+        .fields
+        .get("file")
+        .map(|value| convert::literal_value(value))
+        .or_else(|| bibdesk_files(&resolved.fields));
     if !problems.is_empty() {
         record
             .warnings
             .push(ibis_core::contract::CitationWarningCode::SourceField);
     }
     Ok((record, file, problems))
+}
+
+/// BibDesk's `bdsk-file-1`, `bdsk-file-2` and on, as one `file` value.
+fn bibdesk_files(fields: &std::collections::HashMap<String, String>) -> Option<String> {
+    let paths: Vec<String> = (1..=crate::bibdesk::MAX_FILES)
+        .map_while(|n| fields.get(&format!("bdsk-file-{n}")))
+        .filter_map(|value| crate::bibdesk::relative_path(&convert::literal_value(value)))
+        .map(|path| path.replace('\\', "\\\\").replace(':', "\\:").replace(';', "\\;"))
+        .collect();
+    (!paths.is_empty()).then(|| paths.join(";"))
 }
 
 #[cfg(test)]
