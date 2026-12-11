@@ -3,8 +3,7 @@ use crate::format::{self, FormatFrom};
 use crate::outputs;
 use crate::settings::{Owner, Settings, SettingsError};
 use ibis_core::contract::picker::{
-    PickerChangeFormatRequest, PickerFormatChoices, PickerFormatGroup, PickerFormatMenu, PickerFormatOption,
-    PickerFormatScope,
+    PickerChangeFormatRequest, PickerFormatGroup, PickerFormatMenu, PickerFormatOption, PickerFormatScope,
 };
 use ibis_core::contract::{EngineError, ErrorCode, Language};
 use ibis_core::destination::{AppId, FormatKind};
@@ -90,6 +89,17 @@ pub(crate) fn set_format_pin(owner: &Owner, format: String, pinned: bool) -> Res
         })
         .map_err(|error| error.code())?;
     Ok(saved)
+}
+
+/// The groups that rank before the bundled catalogue in the format menu.
+pub(super) struct PickerFormatChoices {
+    suggested: Option<String>,
+    pinned: Vec<String>,
+    pinned_label: String,
+    recent: Vec<String>,
+    suggested_label: String,
+    recent_label: String,
+    more_label: String,
 }
 
 pub(super) fn menu_choices(

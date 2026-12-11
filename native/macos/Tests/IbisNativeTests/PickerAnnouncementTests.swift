@@ -174,7 +174,7 @@ final class PickerAnnouncementTests: XCTestCase {
     private func state(highlight: PickerRow? = nil, entries: [PickerEntry] = [], notice: PickerNotice? = nil,
                        query: String = "", count: String? = nil, canUndo: Bool = false, revision: UInt64 = 1) -> PickerState {
         PickerState(addedLabel: nil, canKeepOrder: false, canRedo: false, canUndo: canUndo, citation: entries, citationDecided: true, countLabel: count, deliver: false, format: nil,
-                    formatChoices: nil, formatHeld: false, formatScope: nil, forms: [], highlight: highlight?.id, keepOrder: false,
+                    formatHeld: false, formatScope: nil, forms: [], highlight: highlight?.id, keepOrder: false,
                     palette: nil, paletteEffect: nil, query: query, readsAs: nil, resumed: nil, revision: revision, rowEffect: nil,
                     screen: PickerScreen(actions: [], addition: nil, chosenLabel: nil, copyShortTitle: "",
                         deliveryPlan: DeliveryPlan(action: .copy, reason: nil, recovery: nil, shortTitle: "", targetLabel: nil, title: ""),

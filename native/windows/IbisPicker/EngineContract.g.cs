@@ -2685,15 +2685,6 @@ public sealed partial record PickerFormat(
     [property: JsonPropertyName("name"), JsonRequired] string Name,
     [property: JsonPropertyName("once_only"), JsonRequired] bool OnceOnly);
 
-public sealed partial record PickerFormatChoices(
-    [property: JsonPropertyName("more_label"), JsonRequired] string MoreLabel,
-    [property: JsonPropertyName("pinned"), JsonRequired] string[] Pinned,
-    [property: JsonPropertyName("pinned_label"), JsonRequired] string PinnedLabel,
-    [property: JsonPropertyName("recent"), JsonRequired] string[] Recent,
-    [property: JsonPropertyName("recent_label"), JsonRequired] string RecentLabel,
-    [property: JsonPropertyName("suggested_label"), JsonRequired] string SuggestedLabel,
-    [property: JsonPropertyName("suggested")] string? Suggested = null);
-
 public sealed partial record PickerFormatGroup(
     [property: JsonPropertyName("formats"), JsonRequired] PickerFormatOption[] Formats,
     [property: JsonPropertyName("label"), JsonRequired] string Label);
@@ -3634,7 +3625,6 @@ public sealed partial record PickerState(
     [property: JsonPropertyName("added_label")] string? AddedLabel = null,
     [property: JsonPropertyName("count_label")] string? CountLabel = null,
     [property: JsonPropertyName("format")] string? Format = null,
-    [property: JsonPropertyName("format_choices")] PickerFormatChoices? FormatChoices = null,
     [property: JsonPropertyName("format_scope")] PickerFormatScope? FormatScope = null,
     [property: JsonPropertyName("highlight")] ItemRef? Highlight = null,
     [property: JsonPropertyName("palette")] PickerPalette? Palette = null,
