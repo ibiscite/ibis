@@ -97,6 +97,15 @@ def open_format_popover(frame, query):
             return entry
 
     check.wait(visible_search, "the format popover did not show its search field")
+    # The menu opens on the current format. Move backwards to its search field.
+    for _ in range(60):
+        if (entry := visible_search()) and any(node.getState().contains(pyatspi.STATE_FOCUSED)
+                                               for node in check.walk(entry)):
+            break
+        check.key("shift+Tab")
+        time.sleep(0.05)
+    else:
+        raise AssertionError("the format search field did not take focus")
     check.type_text(query)
     check.wait(lambda: (entry := visible_search()) and entry.queryText().getText(0, -1) == query,
                f"the open format popover did not show the query {query!r}")
