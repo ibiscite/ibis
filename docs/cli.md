@@ -12,7 +12,12 @@ ibis search 'RFC 999999' --file fixtures/bookmarks/invented-references.json
 ibis search aurora --source bookmarks=fixtures/bookmarks/invented.html
 ```
 
-`ibis outputs` also lists `url` and `developer`. In search, paste a DOI, PMID,
+`ibis outputs` also lists `url` and `developer`. For Wikipedia, `wikipedia`
+writes a CS1 template (`{{cite journal}}`, `{{cite book}}`, `{{cite news}}` and
+the rest) with each author as `|last1=` and `|first1=`; `wikipedia-ref` wraps
+it in a named `<ref>` to reuse with `<ref name="…" />`; and `wikipedia-sfn`
+writes a short footnote such as `{{sfn|García|2021|p=12}}`, with the cited
+page, for articles that keep their full citations in a bibliography. In search, paste a DOI, PMID,
 PMCID, arXiv ID, ISBN, RFC number, US/EP/WO patent number or public URL. Ibis
 finds matching records in the library and prints public links for unmatched
 identifiers without contacting the resolver. JSON includes these in
@@ -36,7 +41,11 @@ ${title}${?year} (${year})${/}${?link} <${link}>${/}
 After the blank line, `${field}` inserts a CSL field, `${?field}…${/}`
 includes text when the field has a value, and `${?type=book}…${:}…${/}`
 chooses between two branches. `year` comes from `issued`, and `link` picks
-the DOI resolver or public URL. Optional `require` lists fields that every
+the DOI resolver or public URL. `${#author}…${/}` repeats for each name of
+a name list (`${#author:4}` for the first four), with `${n}` counting from 1,
+`${family}`, `${given}`, `${literal}` for an organization and `${name}` for the
+whole name. `${locator-p}`, `${locator-pp}` and `${locator-loc}` give the cited
+page, page range or other place. Optional `require` lists fields that every
 rendered record must have. Choose `plain`, `markdown`, `html`, `wikitext`
 or `latex` escaping for inserted fields. Malformed files are skipped.
 

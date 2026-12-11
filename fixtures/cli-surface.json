@@ -5808,6 +5808,16 @@
                 "aliases": [],
                 "help": "Wikipedia citation",
                 "hidden": false
+              },
+              "wikipedia-ref": {
+                "aliases": [],
+                "help": "Wikipedia citation in a named ref",
+                "hidden": false
+              },
+              "wikipedia-sfn": {
+                "aliases": [],
+                "help": "Wikipedia short footnote (sfn)",
+                "hidden": false
               }
             },
             "requireEquals": false,
@@ -11896,6 +11906,16 @@
                     "aliases": [],
                     "help": "Wikipedia citation",
                     "hidden": false
+                  },
+                  "wikipedia-ref": {
+                    "aliases": [],
+                    "help": "Wikipedia citation in a named ref",
+                    "hidden": false
+                  },
+                  "wikipedia-sfn": {
+                    "aliases": [],
+                    "help": "Wikipedia short footnote (sfn)",
+                    "hidden": false
                   }
                 },
                 "requireEquals": false,
@@ -12600,6 +12620,16 @@
                   "wikipedia": {
                     "aliases": [],
                     "help": "Wikipedia citation",
+                    "hidden": false
+                  },
+                  "wikipedia-ref": {
+                    "aliases": [],
+                    "help": "Wikipedia citation in a named ref",
+                    "hidden": false
+                  },
+                  "wikipedia-sfn": {
+                    "aliases": [],
+                    "help": "Wikipedia short footnote (sfn)",
                     "hidden": false
                   }
                 },

@@ -380,7 +380,9 @@
             "developer",
             "markdown-link",
             "url",
-            "wikipedia"
+            "wikipedia",
+            "wikipedia-ref",
+            "wikipedia-sfn"
           ],
           "type": "string"
         },

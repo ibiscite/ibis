@@ -114,7 +114,17 @@ const BUILT_INS: &[(&str, &str, &str)] = &[
     (
         "wikipedia",
         include_str!("templates/wikipedia.txt"),
-        "{{cite journal |title=Synthetic sleep study |author=Ana García |date=2021 |url=https://example.org/study |journal=Journal of Tests |volume=4}}",
+        "{{cite journal |last1=García |first1=Ana |title=Synthetic sleep study |journal=Journal of Tests |date=2021 |volume=4 |url=https://example.org/study}}",
+    ),
+    (
+        "wikipedia-ref",
+        include_str!("templates/wikipedia-ref.txt"),
+        "<ref name=\"García2021\">{{cite journal |last1=García |first1=Ana |title=Synthetic sleep study |journal=Journal of Tests |date=2021 |volume=4 |url=https://example.org/study}}</ref>",
+    ),
+    (
+        "wikipedia-sfn",
+        include_str!("templates/wikipedia-sfn.txt"),
+        "{{sfn|García|2021}}",
     ),
     (
         "developer",
