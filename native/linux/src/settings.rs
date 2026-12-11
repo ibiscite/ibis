@@ -161,7 +161,10 @@ impl Settings {
                             library = Some(view);
                             rendered
                         }
-                        Control::Detail { target: SettingsDetailTarget::ClearHistory {}, .. } => {
+                        Control::Detail {
+                            target: SettingsDetailTarget::ClearHistory {},
+                            ..
+                        } => {
                             // Clear history is a single action, so its button belongs on this row.
                             let shown = action_row(row, &declaration.words);
                             let press = gtk::Button::with_label(&word("settings-clear-button"));
@@ -185,7 +188,14 @@ impl Settings {
                             } else {
                                 section.add(&header);
                                 section.add(&detail.inline(target.clone()));
-                                targets.push((Hit { page: page.id, row: row.id }, shown.clone(), header));
+                                targets.push((
+                                    Hit {
+                                        page: page.id,
+                                        row: row.id,
+                                    },
+                                    shown.clone(),
+                                    header,
+                                ));
                                 continue;
                             }
                             header
@@ -232,8 +242,7 @@ impl Settings {
                             shown
                         }
                         // About's actions open native GNOME pieces; they need nothing from the engine.
-                        Control::Action { button } if let Some(key) = AboutAct::of(&row.binding) =>
-                        {
+                        Control::Action { button } if let Some(key) = AboutAct::of(&row.binding) => {
                             let shown = action_row(row, &declaration.words);
                             if matches!(key, AboutAct::CopyVersion) {
                                 shown.add_prefix(&crate::icons::welcome_mark());
@@ -322,7 +331,11 @@ impl Settings {
                         Control::Status { .. } => {
                             let shown = action_row(row, &declaration.words);
                             if let Some(target) = row.target
-                                && let Some(target) = declaration.pages.iter().find(|page| page.id == target).map(|page| page.title)
+                                && let Some(target) = declaration
+                                    .pages
+                                    .iter()
+                                    .find(|page| page.id == target)
+                                    .map(|page| page.title)
                             {
                                 shown.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
                                 shown.set_activatable(true);
@@ -335,9 +348,15 @@ impl Settings {
                             shown
                         }
                         Control::Text { placeholder }
-                            if matches!(row.binding, Binding::Action { key: Action::SetUnpaywallEmail }) =>
+                            if matches!(
+                                row.binding,
+                                Binding::Action {
+                                    key: Action::SetUnpaywallEmail
+                                }
+                            ) =>
                         {
-                            let email = UnpaywallEmailRow::new(row, &declaration.words, placeholder, settings_act.clone());
+                            let email =
+                                UnpaywallEmailRow::new(row, &declaration.words, placeholder, settings_act.clone());
                             let shown = email.row.clone();
                             unpaywall_email = Some(email);
                             shown
@@ -454,7 +473,8 @@ impl Settings {
 
     pub fn copy_diagnostics(&self, text: &str) {
         self.window.clipboard().set_text(text);
-        self.toast.add_toast(adw::Toast::new(&word("picker-native-diagnostics-copied")));
+        self.toast
+            .add_toast(adw::Toast::new(&word("picker-native-diagnostics-copied")));
     }
 
     pub fn set_shortcut(&self, status: Option<&str>) {
@@ -1335,7 +1355,10 @@ mod tests {
         assert_eq!(changes.borrow().as_slice(), [Some("reader@example.org".to_owned())]);
         settings.unpaywall_email_finished(false);
         assert!(email.entry.is_sensitive());
-        assert_eq!(email.row.subtitle().as_deref(), Some(word("settings-choice-failed").as_str()));
+        assert_eq!(
+            email.row.subtitle().as_deref(),
+            Some(word("settings-choice-failed").as_str())
+        );
 
         fn labels(widget: &gtk::Widget, found: &mut Vec<gtk::Label>) {
             if let Some(label) = widget.downcast_ref::<gtk::Label>() {
@@ -1544,13 +1567,25 @@ mod tests {
         assert!(control.activate_action("navigation.pop", None).is_ok());
         assert!(!split.shows_content());
         assert_eq!(search.text(), "text size");
-        assert_eq!(descendant::<gtk::ListBox>(&side_body.visible_child().unwrap()), Some(results.clone()));
+        assert_eq!(
+            descendant::<gtk::ListBox>(&side_body.visible_child().unwrap()),
+            Some(results.clone())
+        );
         split.set_collapsed(false);
         assert_eq!(side_body.visible_child(), Some(categories));
-        assert_eq!(descendant::<gtk::ListBox>(&content.visible_child().unwrap()), Some(results.clone()));
+        assert_eq!(
+            descendant::<gtk::ListBox>(&content.visible_child().unwrap()),
+            Some(results.clone())
+        );
         split.set_collapsed(true);
-        assert_eq!(descendant::<gtk::ListBox>(&side_body.visible_child().unwrap()), Some(results));
-        assert_eq!(descendant::<adw::ViewStack>(&content.visible_child().unwrap()), Some(pages));
+        assert_eq!(
+            descendant::<gtk::ListBox>(&side_body.visible_child().unwrap()),
+            Some(results)
+        );
+        assert_eq!(
+            descendant::<adw::ViewStack>(&content.visible_child().unwrap()),
+            Some(pages)
+        );
 
         settings.window.close();
         parent.close();

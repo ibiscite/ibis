@@ -126,7 +126,10 @@ pub fn layout(
         parents,
         move |_| {
             let name = pages.visible_child_name();
-            if let Some((_, parent)) = parents.iter().find(|(child, _)| Some(child.as_str()) == name.as_deref()) {
+            if let Some((_, parent)) = parents
+                .iter()
+                .find(|(child, _)| Some(child.as_str()) == name.as_deref())
+            {
                 pages.set_visible_child_name(parent);
             }
         }
@@ -169,7 +172,10 @@ pub fn layout(
             // A child page keeps its top-level page chosen in the sidebar.
             let mut parent = parent;
             while let Some(above) = parent {
-                parent = parents.iter().find(|(child, _)| *child == above).map(|(_, up)| up.clone());
+                parent = parents
+                    .iter()
+                    .find(|(child, _)| *child == above)
+                    .map(|(_, up)| up.clone());
                 name = Some(above);
             }
             if let Some(index) = names

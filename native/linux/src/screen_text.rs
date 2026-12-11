@@ -31,7 +31,9 @@ pub async fn recognize(image: &Path, language: &str) -> Result<Vec<String>, Fail
     let installed = run(&["tesseract", "--list-langs"]).await.ok_or(Failure::NoReader)?;
     let languages = languages(&installed, language);
     let image = image.to_str().ok_or(Failure::NoReader)?;
-    let text = run(&["tesseract", image, "stdout", "-l", &languages]).await.ok_or(Failure::NoReader)?;
+    let text = run(&["tesseract", image, "stdout", "-l", &languages])
+        .await
+        .ok_or(Failure::NoReader)?;
     Ok(lines(&text))
 }
 
@@ -88,6 +90,9 @@ mod tests {
 
     #[test]
     fn keeps_the_words_of_each_line() {
-        assert_eq!(lines("  Lantern   gardens \n\n\u{c}2024\n"), ["Lantern gardens", "2024"]);
+        assert_eq!(
+            lines("  Lantern   gardens \n\n\u{c}2024\n"),
+            ["Lantern gardens", "2024"]
+        );
     }
 }

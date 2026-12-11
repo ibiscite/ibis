@@ -2,9 +2,7 @@
 //! shell methods, relayed to the warm engine by `ibis __picker_daemon`.
 use ibis_core::contract::ItemRef;
 use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
-use ibis_core::contract::home::{
-    HomeJobRequest, HomeJobState, HomeModel, HomeReadRequest, HomeStartRequest, HomeWork,
-};
+use ibis_core::contract::home::{HomeJobRequest, HomeJobState, HomeModel, HomeReadRequest, HomeStartRequest, HomeWork};
 use ibis_core::contract::picker::{
     DeliveryId, DeliveryIntent, DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerAction, PickerActionId,
     PickerChangeFormatRequest, PickerDeliverRequest, PickerDeliveryReceiptRequest, PickerEditorWaitRequest,
@@ -15,16 +13,16 @@ use ibis_core::contract::picker::{
     ShellError,
 };
 use ibis_core::contract::settings::{
-    Preference, PreferenceValue, SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsChangeRequest,
-    SettingsBackupRequest, SettingsBackupResult, SettingsDetailRequest, SettingsFile, SettingsFileRequest,
+    Preference, PreferenceValue, SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsBackupRequest,
+    SettingsBackupResult, SettingsChangeRequest, SettingsDetailRequest, SettingsFile, SettingsFileRequest,
     SettingsReadRequest, SettingsResult, ZoteroPresence,
 };
 use ibis_core::contract::system_actions::{
     AiAdditionState, SystemAction, SystemActionRequest, SystemActionResult, SystemReferenceChange,
 };
 use ibis_core::destination::CopyReason;
-use ibis_engine::{ShellRow, catalogue, protocol, shell_methods};
 use ibis_engine::settings::detail::SettingsDetailResult;
+use ibis_engine::{ShellRow, catalogue, protocol, shell_methods};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
@@ -391,7 +389,9 @@ impl Stream {
 
     /// The Ibis window's sections and words.
     pub fn home_model(&mut self) -> io::Result<HomeModel> {
-        self.call::<shell_methods::HomeModel>(&HomeReadRequest { language: catalogue::language() })
+        self.call::<shell_methods::HomeModel>(&HomeReadRequest {
+            language: catalogue::language(),
+        })
     }
 
     pub fn ai_additions(&mut self, offset: usize) -> io::Result<AiAdditionState> {
@@ -408,6 +408,14 @@ impl Stream {
 
     pub fn change_reference(&mut self, change: &SystemReferenceChange) -> io::Result<()> {
         self.call::<shell_methods::SystemReferenceChange>(change).map(|_| ())
+    }
+
+    /// Check, preview, make or undo a change to a `.bib` file.
+    pub fn bib(
+        &mut self,
+        request: &ibis_engine::request::BibRequest,
+    ) -> io::Result<ibis_engine::write::bibtools::BibResult> {
+        self.call::<shell_methods::Bib>(request)
     }
 
     /// Start an Ibis window job on this connection.

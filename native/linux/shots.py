@@ -30,8 +30,31 @@ REVIEW = json.loads((check.ROOT / "fixtures/review-scenarios.json").read_text())
 MAC_ONLY = {"peek"}
 HOME = {"id": "home"}
 HOME_CITED = {"id": "home-cited"}
+HOME_TIDY = {"id": "home-tidy"}
 SETTINGS_CITATION_HISTORY = {"id": "settings-citation-history", "library": "ready"}
 CITED_TITLE = "Lantern gardens and the rhythm of imaginary cities"
+# One journal spelled two ways and a capital a style would lowercase: Tidy File changes two entries.
+UNTIDY = """@article{vale2024paper,
+  author = {Vale, Iris},
+  title = {Paper lanterns and DNA in invented towns},
+  journal = {Journal of Imaginary Cities},
+  year = {2024}
+}
+
+@article{reed2025maps,
+  author = {Reed, Oskar},
+  title = {Maps of tides},
+  journal = {Journal of Imaginary Cities},
+  year = {2025}
+}
+
+@article{okafor2019shore,
+  author = {Okafor, Ada},
+  title = {The shore at night},
+  journal = {Journal of imaginary cities},
+  year = {2019}
+}
+"""
 
 
 def settle():
@@ -278,6 +301,30 @@ def check_citation_history(settings, cited, window, out, appearance):
     print("The accessible Clear button removed saved citations and kept Citation history enabled.")
 
 
+def check_tidy(window, frame, desktop, library, out, appearance):
+    # Cited redraws once its history is read; click after that.
+    check.wait(lambda: check.named(frame, check.say("home-no-citations")), "Cited did not finish reading")
+    check.click(frame, check.say("home-tidy-file"))
+    review = check.say("home-review-changes")
+    check.wait(lambda: check.named(desktop, "{DNA}", None) or any(
+        "{DNA}" in check.plain(node.name) for node in check.walk(frame)), "Review Changes did not show the capitals fix")
+    assert library.read_text() == UNTIDY, "Tidy File wrote before Apply"
+    picture(window, out, appearance, "home-tidy-review")
+    apply = check.wait(lambda: next((check.plain(node.name) for node in check.walk(frame)
+                                     if node.getRole() == pyatspi.ROLE_PUSH_BUTTON
+                                     and check.plain(node.name).startswith("Apply 2")), None),
+                       "Review Changes had no Apply button")
+    check.click(frame, apply)
+    check.wait(lambda: "{DNA}" in library.read_text(), "Apply did not tidy the file")
+    undo = check.say("picker-undo")
+    check.wait(lambda: check.named(frame, undo), "no Undo after Apply")
+    picture(window, out, appearance, "home-tidy-applied")
+    check.click(frame, undo)
+    check.wait(lambda: library.read_text() == UNTIDY, "Undo did not restore the file")
+    check.wait(lambda: not check.named(frame, undo), "Undo stayed after undoing")
+    print(f"Tidy File showed {review} before writing, Apply tidied the file and Undo restored it.")
+
+
 def capture(binary, scenario, appearance, out):
     with tempfile.TemporaryDirectory(prefix="ibis-gtk-shots-") as profile:
         environment = check.isolated_environment(profile)
@@ -299,6 +346,9 @@ def capture(binary, scenario, appearance, out):
             shutil.copyfile(fixtures / document.name, document)
             shutil.copyfile(fixtures / "lanterns.bib", bibliography)
             library = [bibliography]
+        if scenario == HOME_TIDY:
+            library = [Path(profile) / "Invented.bib"]
+            library[0].write_text(UNTIDY)
         if scenario in (HOME_CITED, SETTINGS_CITATION_HISTORY):
             seed_cited(binary.with_name("ibis"), environment, library[0])
         with subprocess.Popen([binary, *library], env=environment) as app:
@@ -310,6 +360,12 @@ def capture(binary, scenario, appearance, out):
                 if scenario == HOME:
                     window, frame = open_home(binary, environment, app, window, desktop)
                     check_home_document(window, frame, document, out, appearance)
+                    return
+                if scenario == HOME_TIDY:
+                    window, frame = open_home(binary, environment, app, window, desktop)
+                    check.output("xdotool", "windowactivate", "--sync", window)
+                    check.key("ctrl+2")
+                    check_tidy(window, frame, desktop, library[0], out, appearance)
                     return
                 elif scenario in (HOME_CITED, SETTINGS_CITATION_HISTORY):
                     window, frame = open_home(binary, environment, app, window, desktop)
@@ -381,7 +437,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     scenarios = [scenario for scenario in REVIEW["scenarios"] if scenario["id"] not in MAC_ONLY]
     if args.only:
-        scenarios.extend([HOME, HOME_CITED, SETTINGS_CITATION_HISTORY])
+        scenarios.extend([HOME, HOME_CITED, HOME_TIDY, SETTINGS_CITATION_HISTORY])
         unknown = set(args.only) - {scenario["id"] for scenario in scenarios}
         if unknown:
             parser.error("unknown GTK review states: " + ", ".join(sorted(unknown)))

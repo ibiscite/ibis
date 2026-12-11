@@ -53,9 +53,15 @@ struct State {
 /// The library line and its way out, as the Mac's status menu shows them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Library {
-    Ready { name: String, opens: bool },
+    Ready {
+        name: String,
+        opens: bool,
+    },
     /// What went wrong, and the name to find when the file moved.
-    Problem { text: String, missing: Option<String> },
+    Problem {
+        text: String,
+        missing: Option<String>,
+    },
 }
 
 enum Entry {
@@ -85,7 +91,11 @@ impl State {
             entries.push(Entry::Note(word("picker-tray-recent-citations")));
             for (index, (label, _)) in self.recent.iter().enumerate() {
                 let shown: String = label.chars().take(RECENT_WIDTH).collect();
-                let shown = if label.chars().count() > RECENT_WIDTH { format!("{shown}…") } else { shown };
+                let shown = if label.chars().count() > RECENT_WIDTH {
+                    format!("{shown}…")
+                } else {
+                    shown
+                };
                 entries.push(Entry::Run(Action::CopyRecent(index), shown));
             }
         }
@@ -113,7 +123,11 @@ impl State {
             Entry::Run(Action::Settings, word("app-tray-settings")),
         ]);
         if let Some(paused) = self.paused {
-            let label = word(if paused { "settings-resume-ai" } else { "settings-pause-ai" });
+            let label = word(if paused {
+                "settings-resume-ai"
+            } else {
+                "settings-pause-ai"
+            });
             entries.push(Entry::Run(Action::PauseAi(!paused), label));
         }
         entries.extend([
@@ -157,7 +171,12 @@ pub fn set_ai_additions(additions: &AiAdditionState) {
 
 /// The engine's recent citations, as Settings last read them.
 pub fn set_recent(recent: &[ibis_core::contract::picker::PickerRecentCitation]) {
-    change(|state| state.recent = recent.iter().map(|citation| (citation.label.clone(), citation.text.clone())).collect());
+    change(|state| {
+        state.recent = recent
+            .iter()
+            .map(|citation| (citation.label.clone(), citation.text.clone()))
+            .collect()
+    });
 }
 
 /// The recent citation at that place, to copy again.
@@ -176,7 +195,13 @@ fn change(edit: impl FnOnce(&mut State)) {
     let revision = {
         let mut state = state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let snapshot = |state: &State| {
-            (state.shortcut.clone(), state.library.clone(), state.paused, state.recent.clone(), state.ai_additions.clone())
+            (
+                state.shortcut.clone(),
+                state.library.clone(),
+                state.paused,
+                state.recent.clone(),
+                state.ai_additions.clone(),
+            )
         };
         let before = snapshot(&state);
         edit(&mut state);
