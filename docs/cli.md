@@ -113,6 +113,13 @@ Options after a key apply to that key. `--format` uses an ID from `outputs`;
 `--bibliography` with a style. With no command at a terminal, Ibis prints a
 start guide; without a command in a pipe, it reports a usage error.
 
+Styles that print abbreviated journal titles (Vancouver, AMA, NLM and many
+others) use the journal's MEDLINE abbreviation when a reference has none of its
+own, as Zotero does: "N Engl J Med" for The New England Journal of Medicine.
+The list ships with Ibis (from the NLM Catalog), is found by ISSN or title, and
+leaves out titles that name more than one journal. A reference's own
+abbreviation always wins.
+
 To cite a moment in a video or audio recording, give its key and a timestamp
 such as “12:34” or “1:02:03”. Add the time after the title in
 `search --shorthand` to find the recording and pick up its timestamp.

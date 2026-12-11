@@ -22,6 +22,8 @@ pub(crate) struct StyleTraits {
     pub hanging_indent: bool,
     /// It separates same-author, same-year works with 2020a and 2020b.
     pub year_suffix: bool,
+    /// It prints abbreviated journal titles somewhere.
+    pub short_journals: bool,
 }
 
 // Read only trusted embedded CSL tags, preserving quoted attributes and skipping
@@ -82,6 +84,13 @@ pub(crate) fn style_traits(mut xml: &str) -> StyleTraits {
             scope = attribute(attrs, "name");
         } else if name == "layout" && parent.is_some_and(|(name, _)| name == "citation") {
             scope = Some(""); // Citation layout, excluding its sort keys.
+        }
+        if name == "text" {
+            let variable = trait_attribute(attrs, "variable");
+            let variable = variable.as_deref().unwrap_or("");
+            traits.short_journals |= variable.split_whitespace().any(|name| name == "container-title-short")
+                || (variable.split_whitespace().any(|name| name == "container-title")
+                    && trait_attribute(attrs, "form").as_deref() == Some("short"));
         }
         if let Some(scope) = scope {
             let variable = trait_attribute(attrs, "variable");
@@ -464,6 +473,9 @@ fn prepare_with(
                 let value: serde_json::Map<String, Value> =
                     serde_json::from_slice(&bytes).map_err(|_| FormatError::InvalidRequest)?;
                 let mut record = processor_fields(&project_fields(value))?;
+                if traits.short_journals {
+                    with_medline_abbreviation(&mut record);
+                }
                 if let Some(options) = resolved.document_options.filter(|_| document) {
                     options.apply(&mut record);
                 }
@@ -745,6 +757,24 @@ fn year(issued: Option<&Value>) -> Option<String> {
     (digits.len() == 4)
         .then_some(digits)
         .or_else(|| (!date.is_empty()).then_some(date))
+}
+
+/// A journal article without an abbreviated journal title of its own gets
+/// its journal's MEDLINE abbreviation, when the list names exactly one.
+fn with_medline_abbreviation(record: &mut serde_json::Map<String, Value>) {
+    if record.get("type").and_then(Value::as_str) != Some("article-journal")
+        || !text(record.get("container-title-short")).is_empty()
+    {
+        return;
+    }
+    let title = text(record.get("container-title"));
+    let issns = text(record.get("ISSN"));
+    if title.is_empty() && issns.is_empty() {
+        return;
+    }
+    if let Some(short) = crate::journals::medline_abbreviation(&title, &issns) {
+        record.insert("container-title-short".into(), Value::String(short));
+    }
 }
 
 /// Only the filtered projection enters the processor's mutable envelope.
