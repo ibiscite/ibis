@@ -167,10 +167,7 @@ pub(super) fn run(
             let directory = folder()?;
             let status = install::status(&directory);
             #[cfg(target_os = "macos")]
-            if json
-                && status.outdated
-                && let Some((manifest, targets)) = install::outdated_copy(&directory)
-            {
+            if json && let Some((manifest, targets)) = install::add_in_copies(&directory) {
                 let mut value = serde_json::to_value(status).map_err(|_| EngineError::new(ErrorCode::Internal))?;
                 value["ready"] = status.ready().into();
                 value["state"] = status.state().into();

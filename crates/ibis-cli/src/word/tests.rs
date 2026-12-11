@@ -388,3 +388,28 @@ fn a_pane_from_an_earlier_server_is_told_to_reload() {
     assert!(call(server_id()).is_ok());
     assert!(call("1-1").is_err_and(|refused| refused.kind == "restarted" && refused.status == "409 Conflict"));
 }
+
+#[test]
+fn the_add_in_version_changes_with_its_content() {
+    let manifest = include_str!("../../../../plugins/word/manifest.xml");
+    let version = |text: &str| {
+        text.split_once("<Version>")
+            .unwrap()
+            .1
+            .split_once("</Version>")
+            .unwrap()
+            .0
+            .to_owned()
+    };
+    let shown = certificate::versioned(manifest);
+    let release = version(manifest);
+    let release = release.rsplit_once('.').unwrap().0;
+    assert!(version(&shown).starts_with(&format!("{release}.")));
+    assert_eq!(certificate::versioned(manifest), shown);
+    let moved = certificate::versioned(&manifest.replace("localhost:37477", "localhost:37478"));
+    assert_ne!(version(&moved), version(&shown));
+    assert_eq!(
+        shown.replace(&version(&shown), "x"),
+        manifest.replace(&version(manifest), "x")
+    );
+}

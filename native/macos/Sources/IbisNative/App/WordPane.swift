@@ -120,14 +120,15 @@ final class WordPane: ObservableObject {
     /// Set once a refresh placed the add-in, so a copy macOS refuses is not retried in a loop.
     private var placedAddIn = false
 
-    /// Copies the manifest `ibis word status` names over each older add-in file it lists.
+    /// Copies the manifest `ibis word status` names over each add-in file it lists that differs.
+    /// The app compares them itself: macOS can keep the command from reading Word's container.
     private static func placeNewerAddIn(from output: Data) -> Bool {
         guard let status = try? JSONSerialization.jsonObject(with: output) as? [String: Any],
               let manifest = status["manifest"] as? String,
               let targets = status["add_in_files"] as? [String], !targets.isEmpty,
               let xml = FileManager.default.contents(atPath: manifest) else { return false }
         var placed = false
-        for target in targets {
+        for target in targets where FileManager.default.contents(atPath: target) != xml {
             do {
                 try xml.write(to: URL(fileURLWithPath: target), options: .atomic)
                 placed = true

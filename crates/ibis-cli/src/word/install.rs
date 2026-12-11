@@ -53,19 +53,19 @@ pub(super) fn setup(directory: &Path) -> Result<Status, Failure> {
     Ok(status(directory))
 }
 
-/// For an add-in Word lists in an older version: the fresh manifest and the
-/// add-in files it replaces. macOS can keep this command out of Word's
-/// container, so the Mac app copies it there itself (it holds the access).
+/// The fresh manifest and Word's copies of the add-in, when there are any.
+/// macOS can keep this command from reading Word's container, so the Mac app
+/// compares them and replaces an older copy itself (it holds the access).
 #[cfg(target_os = "macos")]
-pub(super) fn outdated_copy(directory: &Path) -> Option<(PathBuf, Vec<PathBuf>)> {
+pub(super) fn add_in_copies(directory: &Path) -> Option<(PathBuf, Vec<PathBuf>)> {
     let manifest = certificate::write_manifest(directory).ok()?;
     let targets = std::iter::once("com.microsoft.Word")
         .chain(ALSO)
         .filter_map(container_documents)
         .map(|documents| documents.join("wef").join("ibis-word.xml"))
         .filter(|target| target.is_file())
-        .collect();
-    Some((manifest, targets))
+        .collect::<Vec<_>>();
+    (!targets.is_empty()).then_some((manifest, targets))
 }
 
 /// Brings an older installed add-in up to the one this Ibis serves, quietly:
