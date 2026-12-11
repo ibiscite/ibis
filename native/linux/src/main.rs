@@ -36,7 +36,7 @@ use ibis_core::contract::picker::{
     PickerSectionKind, PickerState, PickerStatusKind,
 };
 use ibis_core::contract::settings::{
-    Appearance, Density, PickerSize, Preference, PreferenceValue, SearchIcon, SettingsResult, TextSize,
+    Accent, Appearance, Density, PickerSize, Preference, PreferenceValue, SearchIcon, SettingsResult, TextSize,
 };
 use ibis_core::contract::{Direction, ItemRef};
 use ibis_core::destination::{CopyReason, PASTE_DEADLINE_MS};
@@ -1879,7 +1879,7 @@ impl Picker {
         tray::set_recent(&state.recent_picker_citations);
         let saved = &state.preferences;
         self.apply_picker_preferences(saved.picker_size, saved.search_icon, saved.double_click_sends);
-        self.apply_look(saved.appearance, saved.density, saved.text_size);
+        self.apply_look(saved.appearance, saved.accent, saved.density, saved.text_size);
         if let Some(view) = self.settings.get() {
             view.saved(state);
         }
@@ -2655,7 +2655,7 @@ impl Picker {
                     picker.practice_status.set_visible(false);
                     picker.delivery.enabled.set(opened.paste_enabled);
                     picker.apply_picker_preferences(opened.picker_size, opened.search_icon, opened.double_click_sends);
-                    picker.apply_look(opened.appearance, opened.density, opened.text_size);
+                    picker.apply_look(opened.appearance, opened.accent, opened.density, opened.text_size);
                     let loading = opened
                         .libraries
                         .first()
@@ -3986,13 +3986,14 @@ impl Picker {
             .set_icon_from_icon_name(gtk::EntryIconPosition::Primary, icon);
     }
 
-    /// Appearance, row density and text size, as Settings saves them.
-    fn apply_look(self: &Rc<Self>, appearance: Appearance, density: Density, size: TextSize) {
+    /// Appearance, accent, row density and text size, as Settings saves them.
+    fn apply_look(self: &Rc<Self>, appearance: Appearance, accent: Accent, density: Density, size: TextSize) {
         adw::StyleManager::default().set_color_scheme(match appearance {
             Appearance::System => adw::ColorScheme::Default,
             Appearance::Light => adw::ColorScheme::ForceLight,
             Appearance::Dark => adw::ColorScheme::ForceDark,
         });
+        icons::use_accent(accent == Accent::Ibis);
         if density == Density::Comfortable {
             self.results.add_css_class("ibis-comfortable");
         } else {

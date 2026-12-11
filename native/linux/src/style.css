@@ -1,6 +1,6 @@
 /* Ibis on GNOME: libadwaita parts, with the few values the design names.
-   GTK 4.14 (Ubuntu 24.04) reads this file: no CSS variables, color-mix() or @media.
-   icons.rs adds the sizes that scale with the text size, the dark mark and dimming. */
+   GNOME 50 (GTK 4.22, libadwaita 1.9) reads this file, so libadwaita's CSS variables work.
+   icons.rs adds the sizes that scale with the text size, the dark mark, dimming and the accent. */
 
 /* The flat bird takes the brand scarlet: Scarlet 600 on light (Scarlet 400 on dark in icons.rs). */
 .ibis-mark, .ibis-search > image.left { color: #C23A1C; }
@@ -13,12 +13,12 @@
 .ibis-token { border-radius: 999px; padding: 1px 8px; background: alpha(currentColor, 0.08); }
 .ibis-preview-strip { padding: 2px 18px; margin-top: 2px; margin-bottom: 2px; }
 
-/* Results: flat, rows rounded like the sidebar, the highlight an accent tint. */
+/* Results: flat, rows rounded like the sidebar, the highlight an accent tint (blue on stock GNOME). */
 .ibis-results { background: none; }
 .ibis-results > row { padding: 0; }
 .ibis-results > row:selected,
 .ibis-results > row:selected:hover {
-  background-color: alpha(@accent_bg_color, 0.24);
+  background-color: color-mix(in srgb, var(--accent-bg-color) 24%, transparent);
 }
 .ibis-row-title { font-weight: 600; }
 .ibis-match-reason { font-style: italic; }

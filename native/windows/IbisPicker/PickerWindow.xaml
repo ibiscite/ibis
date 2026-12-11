@@ -89,17 +89,18 @@
                 <ResourceDictionary>
                 <!-- A heading is a quiet caption over its rows, not a ruled section. -->
                 <SolidColorBrush x:Key="ListViewHeaderItemDividerStroke" Color="Transparent" />
-                <!-- The active row must read clearly on Acrylic: a deeper fill than the default, light and dark. -->
+                <!-- The active row is an accent tint, as Explorer and Mail mark a selection: blue with the default
+                     accent, scarlet with Settings > Accent > Ibis. Deep enough to read on Mica, light and dark. -->
                 <ResourceDictionary.ThemeDictionaries>
                     <ResourceDictionary x:Key="Light">
-                        <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="#14000000" />
-                        <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="#1A000000" />
-                        <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPressed" Color="#10000000" />
+                        <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="{ThemeResource SystemAccentColor}" Opacity="0.16" />
+                        <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="{ThemeResource SystemAccentColor}" Opacity="0.20" />
+                        <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPressed" Color="{ThemeResource SystemAccentColor}" Opacity="0.12" />
                     </ResourceDictionary>
                     <ResourceDictionary x:Key="Dark">
-                        <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="#18FFFFFF" />
-                        <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="#20FFFFFF" />
-                        <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPressed" Color="#12FFFFFF" />
+                        <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="{ThemeResource SystemAccentColorLight2}" Opacity="0.20" />
+                        <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="{ThemeResource SystemAccentColorLight2}" Opacity="0.26" />
+                        <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPressed" Color="{ThemeResource SystemAccentColorLight2}" Opacity="0.14" />
                     </ResourceDictionary>
                     <ResourceDictionary x:Key="HighContrast" />
                 </ResourceDictionary.ThemeDictionaries>
