@@ -3623,7 +3623,7 @@ internal static partial class SettingsDeclaration {
             ["settings-word-needed"] = "Not set up",
             ["settings-word-outdated"] = "Word has an older Ibis pane",
             ["settings-word-port-busy"] = "Another program is using port 37477, which the Ibis pane needs · Quit it, then try again",
-            ["settings-word-ready"] = "Ready · In Word, click Ibis on the Home tab",
+            ["settings-word-ready"] = "Ready · In Word, click Ibis on the Home tab. If it isn’t there, open it once from Add-ins › Developer Add-ins.",
             ["settings-word-remove"] = "Remove",
             ["settings-word-removing"] = "Removing · Confirm the security prompt, which may be behind this window",
             ["settings-word-renew"] = "Renew…",

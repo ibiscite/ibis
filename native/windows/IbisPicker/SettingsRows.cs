@@ -203,7 +203,9 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         SettingsAction? actionKey = null;
         action.Click += async (_, _) =>
         {
-            if (actionKey == SettingsAction.SetUpWord)
+            if (actionKey == SettingsAction.SetUpWord && WordPane.State is "stopped" or "port-busy")
+                await WordPane.RestartAsync();
+            else if (actionKey == SettingsAction.SetUpWord)
                 await WordPane.SetUpAsync();
             else if (actionKey == SettingsAction.RemoveWord)
                 await WordPane.RemoveAsync();

@@ -15,7 +15,7 @@ internal static class WordPane
     private static readonly object Gate = new();
     private static Process? server;
 
-    /// <summary>The Settings row's state id: ready, needed, working, removing or no-word.</summary>
+    /// <summary>The Settings row's state id: working, removing, or the one <c>ibis word status</c> names.</summary>
     internal static string State { get; private set; } = "needed";
 
     /// <summary>The last problem setup or removal reported, in the command's own words.</summary>
@@ -72,14 +72,41 @@ internal static class WordPane
         }
     }
 
+    /// <summary>Reads the certificate, the add-in and the port apart, as <c>ibis word status</c> reports them. A
+    /// stopped pane server is the app's to run, so it starts it again and looks once more before it says so.</summary>
     internal static async Task RefreshAsync()
     {
         if (Busy)
             return;
-        var (_, output, _) = await RunAsync("word", "status", "--json");
+        string state = await StatusAsync();
+        if (state == "stopped" && !Busy)
+        {
+            RestartServer();
+            await Task.Delay(TimeSpan.FromSeconds(1));
+            state = await StatusAsync();
+        }
         if (Busy)
             return;
-        Set(StateFrom(output), Problem);
+        Set(state, Problem);
+    }
+
+    /// <summary>Restart for a stopped server or a busy port: no setup, so no security prompt.</summary>
+    internal static Task RestartAsync()
+    {
+        RestartServer();
+        return RefreshAsync();
+    }
+
+    private static void RestartServer()
+    {
+        StopServer();
+        StartServer();
+    }
+
+    private static async Task<string> StatusAsync()
+    {
+        var (_, output, _) = await RunAsync("word", "status", "--json");
+        return StateFrom(output);
     }
 
     /// <summary>The receipt the picker gives for a paste held for Word: nothing was written yet, and the citation
@@ -154,10 +181,11 @@ internal static class WordPane
         try
         {
             using var status = JsonDocument.Parse(output);
-            var root = status.RootElement;
-            if (root.TryGetProperty("ready", out var ready) && ready.ValueKind == JsonValueKind.True)
-                return "ready";
-            return root.TryGetProperty("word", out var word) && word.ValueKind == JsonValueKind.False ? "no-word" : "needed";
+            // The engine names the state: ready only when the pane server answers too.
+            return status.RootElement.TryGetProperty("state", out var state) && state.ValueKind == JsonValueKind.String
+                && state.GetString() is { Length: > 0 } named
+                ? named
+                : "needed";
         }
         catch (JsonException)
         {

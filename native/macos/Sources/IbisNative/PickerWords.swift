@@ -2678,7 +2678,7 @@ enum PickerWords {
             .settingsWordNeeded: "Not set up",
             .settingsWordOutdated: "Word has an older Ibis pane",
             .settingsWordPortBusy: "Another program is using port 37477, which the Ibis pane needs · Quit it, then try again",
-            .settingsWordReady: "Ready · In Word, click Ibis on the Home tab",
+            .settingsWordReady: "Ready · In Word, click Ibis on the Home tab. If it isn’t there, open it once from Add-ins › Developer Add-ins.",
             .settingsWordRemove: "Remove",
             .settingsWordRemoving: "Removing · Confirm the security prompt, which may be behind this window",
             .settingsWordRenew: "Renew…",
