@@ -2045,7 +2045,7 @@ fn bibliography_delivery_palette_requires_a_supported_shell_and_preview_entry() 
             &engine,
             json!({"intent":"type","query":">deliver bibliography entry"}),
         );
-        let supported = matches!(crate::SYSTEM, System::Macos | System::Windows);
+        let supported = matches!(crate::SYSTEM, System::Macos | System::Windows | System::Linux);
         assert_eq!(enabled(&palette), supported.then_some(has_entry));
         if supported && has_entry {
             let run = act(&mut picker, &engine, json!({"intent":"run-palette"}));

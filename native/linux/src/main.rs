@@ -842,6 +842,10 @@ enum Input {
         /// The citation the rows left pending has been asked for.
         previewed: bool,
     },
+    DeliverBibliography {
+        ticket: String,
+        shown: Option<(DeliveryAction, Option<CopyReason>)>,
+    },
 }
 
 type FirstOpen = Box<dyn FnOnce(bool)>;
@@ -1190,6 +1194,7 @@ impl Picker {
             .css_classes(["flat"])
             .popover(&actions)
             .build();
+        menu_button.update_property(&[gtk::accessible::Property::Label(&word("palette-actions-title"))]);
         delivery.insert_child_after(&menu_button, Some(&format.button));
         let header = adw::HeaderBar::new();
         header.add_css_class("ibis-header");
@@ -1341,7 +1346,7 @@ impl Picker {
         self.presentation.set(self.presentation.get().wrapping_add(1));
         self.pending
             .borrow_mut()
-            .retain(|input| !matches!(input, Input::Submit { .. }));
+            .retain(|input| !matches!(input, Input::Submit { .. } | Input::DeliverBibliography { .. }));
         if self.process.borrow().is_none() {
             self.start(true);
             return;
@@ -1912,7 +1917,7 @@ impl Picker {
         self.presentation.set(self.presentation.get().wrapping_add(1));
         self.pending
             .borrow_mut()
-            .retain(|input| !matches!(input, Input::Submit { .. }));
+            .retain(|input| !matches!(input, Input::Submit { .. } | Input::DeliverBibliography { .. }));
     }
 
     fn escape(self: &Rc<Self>) -> bool {
@@ -2077,6 +2082,25 @@ impl Picker {
             shown: self.delivery_shown.get(),
             previewed: false,
         });
+    }
+
+    fn bibliography_submission(&self) -> Option<Input> {
+        let preview = self.ticket.borrow();
+        let preview = preview.as_ref().filter(|preview| preview.entry.is_some())?;
+        Some(Input::DeliverBibliography {
+            ticket: preview.ticket.clone(),
+            shown: self.delivery_shown.get(),
+        })
+    }
+
+    fn return_intent(&self, shown: Option<(DeliveryAction, Option<CopyReason>)>, bibliography: bool) -> DeliveryIntent {
+        let (shown, shown_reason) = shown.unwrap_or((DeliveryAction::Copy, None));
+        let refusal = (!self.paste_ready()).then_some(CopyReason::PasteUnavailable);
+        if bibliography {
+            DeliveryIntent::ReturnBibliography { shown, shown_reason, refusal }
+        } else {
+            DeliveryIntent::Return { shown, shown_reason, refusal }
+        }
     }
 
     fn next(self: &Rc<Self>) {
@@ -2276,17 +2300,20 @@ impl Picker {
                         self.announce_status();
                         continue;
                     };
-                    let (shown, shown_reason) = shown.unwrap_or((DeliveryAction::Copy, None));
                     let intent = if copy_only {
                         DeliveryIntent::Copy {}
                     } else {
-                        DeliveryIntent::Return {
-                            shown,
-                            shown_reason,
-                            refusal: (!self.paste_ready()).then_some(CopyReason::PasteUnavailable),
-                        }
+                        self.return_intent(shown, false)
                     };
                     Turn::Copy(ticket, glib::uuid_string_random().replace('-', ""), intent)
+                }
+                Input::DeliverBibliography { ticket, shown } => {
+                    let current = self.ticket.borrow().as_ref().is_some_and(|preview| preview.ticket == ticket);
+                    if !current || self.practice.get() || !self.deliver.get() {
+                        continue;
+                    }
+                    let Some(preview) = self.ticket.take() else { continue };
+                    Turn::Copy(preview, glib::uuid_string_random().replace('-', ""), self.return_intent(shown, true))
                 }
             };
             self.request(turn, stream);
@@ -3398,6 +3425,11 @@ impl Picker {
                 shown: self.delivery_shown.get(),
                 previewed: false,
             }),
+            DeliverBibliography => {
+                if let Some(input) = self.bibliography_submission() {
+                    self.pending.borrow_mut().push_front(input);
+                }
+            }
             CopyOnlineResult => self.copy_online_result(),
             Settings => {
                 if let Some(app) = gio::Application::default() {
@@ -3612,6 +3644,11 @@ impl Picker {
         match command {
             _ if PickerActionId::ONLINE.contains(&command) => self.enqueue(Input::Online(command)),
             Page | Toggle | Undo | Redo | KeepOrder | StartOver | ReopenLast => self.enqueue(Input::Command(command)),
+            DeliverBibliography => {
+                if let Some(input) = self.bibliography_submission() {
+                    self.enqueue(input);
+                }
+            }
             Peek => self.toggle_peek(),
             Format => self.format.button.popup(),
             ClearSearch => self.search.set_text(""),
@@ -4404,6 +4441,7 @@ fn runs_from_menu(command: PickerActionId) -> bool {
         || matches!(
             command,
             Page | Toggle
+                | DeliverBibliography
                 | Undo
                 | Redo
                 | KeepOrder
