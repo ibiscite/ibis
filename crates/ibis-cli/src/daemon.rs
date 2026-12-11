@@ -724,7 +724,9 @@ fn relay_picker(mut engine: Connection, fence: Option<Endpoint>) -> io::Result<(
                         // is not forwarded and nothing is copied.
                         None => {
                             let busy = ibis_core::contract::EngineError::new(ibis_core::contract::ErrorCode::Cancelled);
-                            shell.send(&rpc::failure(Some(&id), busy))?;
+                            let busy =
+                                ibis_engine::picker::connection::refusal(ibis_engine::catalogue::language(), busy);
+                            shell.send(&rpc::shell_failure(Some(&id), &busy))?;
                             continue;
                         }
                     },
