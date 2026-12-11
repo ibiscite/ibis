@@ -631,6 +631,7 @@ enum PickerWord {
     case settingsObsidian
     case settingsObsidianFailed
     case settingsObsidianFooter
+    case settingsObsidianNone
     case settingsObsidianReopen
     case settingsObsidianUpdate
     case settingsObsidianVaultDisabled
@@ -1572,6 +1573,7 @@ enum PickerWords {
             .settingsObsidian: "Obsidian",
             .settingsObsidianFailed: "تعذّر على Ibis تغيير مكوّنه الإضافي في هذه الخزنة. تأكّد من أنك تستطيع حفظ الملفات في مجلد الخزنة، ثم أعد المحاولة.",
             .settingsObsidianFooter: "يضع Ibis مكوّنه الإضافي في الخزائن التي تفعّلها ويبقيه محدّثًا.",
+            .settingsObsidianNone: "Ibis found no vaults it can open. Open or create a vault in Obsidian, then turn on Ibis for it in Settings › Citing.",
             .settingsObsidianReopen: "أعد فتح الخزنة في Obsidian. إن سأل Obsidian، فعّل المكونات الإضافية المجتمعية.",
             .settingsObsidianUpdate: "حدّث",
             .settingsObsidianVaultDisabled: "مثبّت · معطّل في المكونات الإضافية المجتمعية في Obsidian",
@@ -2449,6 +2451,7 @@ enum PickerWords {
             .settingsObsidian: "Obsidian",
             .settingsObsidianFailed: "Ibis couldn’t change its plugin in this vault. Check that you can save files in the vault’s folder, then try again.",
             .settingsObsidianFooter: "Ibis puts its plugin in the vaults you turn on and keeps it up to date.",
+            .settingsObsidianNone: "Ibis found no vaults it can open. Open or create a vault in Obsidian, then turn on Ibis for it in Settings › Citing.",
             .settingsObsidianReopen: "Reopen the vault in Obsidian. If Obsidian asks, turn on community plugins.",
             .settingsObsidianUpdate: "Update",
             .settingsObsidianVaultDisabled: "Installed · Turned off in Obsidian’s community plugins",
@@ -2675,7 +2678,7 @@ enum PickerWords {
             .settingsWordNeeded: "Not set up",
             .settingsWordOutdated: "Word has an older Ibis pane",
             .settingsWordPortBusy: "Another program is using port 37477, which the Ibis pane needs · Quit it, then try again",
-            .settingsWordReady: "Ready · In Word, click Ibis on the Home tab",
+            .settingsWordReady: "Ready · In Word, click Ibis on the Home tab. If it isn’t there, open it once from Add-ins › Developer Add-ins.",
             .settingsWordRemove: "Remove",
             .settingsWordRemoving: "Removing · Confirm the security prompt, which may be behind this window",
             .settingsWordRenew: "Renew…",
@@ -3326,6 +3329,7 @@ enum PickerWords {
             .settingsObsidian: "Obsidian",
             .settingsObsidianFailed: "Ibis no pudo hacer el cambio en su complemento de esta bóveda. Comprueba que pueda guardar archivos en la carpeta de la bóveda y vuelve a intentarlo.",
             .settingsObsidianFooter: "Ibis instala su complemento en las bóvedas en las que lo actives y lo mantiene actualizado.",
+            .settingsObsidianNone: "Ibis found no vaults it can open. Open or create a vault in Obsidian, then turn on Ibis for it in Settings › Citing.",
             .settingsObsidianReopen: "Vuelve a abrir la bóveda en Obsidian. Si Obsidian lo solicita, activa los complementos de la comunidad.",
             .settingsObsidianUpdate: "Actualizar",
             .settingsObsidianVaultDisabled: "Instalado · Desactivado en los complementos de la comunidad de Obsidian",
@@ -4203,6 +4207,7 @@ enum PickerWords {
             .settingsObsidian: "Obsidian",
             .settingsObsidianFailed: "この保管庫のプラグインを変更できませんでした。保管庫のフォルダにファイルを保存できることを確認してから、もう一度お試しください。",
             .settingsObsidianFooter: "オンにした保管庫にIbisプラグインをインストールし、最新の状態に保ちます。",
+            .settingsObsidianNone: "Ibis found no vaults it can open. Open or create a vault in Obsidian, then turn on Ibis for it in Settings › Citing.",
             .settingsObsidianReopen: "Obsidianで保管庫を開き直してください。確認画面が表示されたら、コミュニティプラグインをオンにしてください。",
             .settingsObsidianUpdate: "アップデート",
             .settingsObsidianVaultDisabled: "インストール済み · Obsidianの「コミュニティプラグイン」でオフ",
@@ -5080,6 +5085,7 @@ enum PickerWords {
             .settingsObsidian: "Obsidian",
             .settingsObsidianFailed: "Ibis 无法更改此仓库中的插件。请确认你可以在该仓库的文件夹中保存文件，然后重试。",
             .settingsObsidianFooter: "Ibis 会将其插件放入你打开的仓库中，并保持最新。",
+            .settingsObsidianNone: "Ibis found no vaults it can open. Open or create a vault in Obsidian, then turn on Ibis for it in Settings › Citing.",
             .settingsObsidianReopen: "请在 Obsidian 中重新打开仓库。如果 Obsidian 询问，请打开第三方插件。",
             .settingsObsidianUpdate: "更新",
             .settingsObsidianVaultDisabled: "已安装 · 已在 Obsidian 的第三方插件中关闭",

@@ -156,6 +156,9 @@ ul { padding: 0; list-style: none; }
   -webkit-line-clamp: 2;
 }
 .suggestion-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+/* Leading, the card holds the highlight Return cites; the row below waits unhighlighted. */
+.suggestion.leading { background: var(--colorNeutralBackground1Selected); outline: var(--strokeWidthThick) solid var(--colorBrandStroke1); outline-offset: -2px; }
+.suggestion-leads .choice[aria-selected="true"] { background: transparent; }
 .getting-started {
   display: grid;
   justify-items: center;
@@ -264,7 +267,6 @@ kbd {
 .setting { display: grid; gap: 4px; min-inline-size: 0; }
 .setting > label { display: flex; align-items: center; gap: 4px; }
 .setting > fluent-dropdown { min-inline-size: 0; }
-#unlink-dialog p { color: var(--colorNeutralForeground2); }
 
 .view-header {
   display: flex;
@@ -304,9 +306,15 @@ kbd {
 .reference > .locator { grid-column: 1 / -1; justify-self: stretch; }
 .reference + .reference { border-block-start: 1px solid var(--colorNeutralStroke2); }
 .editor-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; }
-.document-shelf, .document-actions { display: grid; gap: 8px; }
-.document-shelf { gap: 12px; }
-#export-menu, #export { inline-size: 100%; }
+.document-shelf { display: grid; gap: 8px; }
+#bibliography { inline-size: 100%; }
+#preferences-toggle { justify-self: start; }
+.preferences { display: grid; gap: 12px; padding-block-end: 4px; }
+.preferences[hidden], .unlink-area[hidden] { display: none; }
+/* Unlink sits apart, below a divider: it cannot be undone from the pane. */
+.unlink-area { display: grid; justify-items: start; padding-block-start: 8px; border-block-start: 1px solid var(--colorNeutralStroke2); }
+.view-header h2 .count { font-weight: var(--fontWeightRegular); margin-inline-start: 4px; }
+#unlink-dialog p, #tracked-dialog p { color: var(--colorNeutralForeground2); }
 .section { display: grid; gap: 4px; }
 .section + .section, .citation + .section { margin-block-start: 8px; }
 .section-title {
@@ -356,4 +364,13 @@ kbd {
     outline: 1px solid Highlight;
     outline-offset: -1px;
   }
+}
+/* The record a lookup found, as it will be saved. */
+.addition-contents {
+  max-block-size: 200px;
+  margin: 0;
+  overflow: auto;
+  font-family: var(--fontFamilyMonospace);
+  font-size: var(--fontSizeBase200);
+  white-space: pre-wrap;
 }

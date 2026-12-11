@@ -8,7 +8,7 @@
            xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0"
            xsi:type="TaskPaneApp">
   <Id>c34400e2-53c9-4fdf-9fca-b33df84f7e78</Id>
-  <Version>0.4.1.0</Version>
+  <Version>0.4.2.0</Version>
   <ProviderName>Ibis</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="Ibis"/>
@@ -40,6 +40,37 @@
                   <bt:Image size="80" resid="Ibis.Icon80"/>
                 </Icon>
                 <Control xsi:type="Button" id="Ibis.OpenPane">
+                  <Label resid="Ibis.Label"/>
+                  <Supertip>
+                    <Title resid="Ibis.Label"/>
+                    <Description resid="Ibis.Tooltip"/>
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="Ibis.Icon16"/>
+                    <bt:Image size="32" resid="Ibis.Icon32"/>
+                    <bt:Image size="48" resid="Ibis.Icon48"/>
+                    <bt:Image size="64" resid="Ibis.Icon64"/>
+                    <bt:Image size="80" resid="Ibis.Icon80"/>
+                  </Icon>
+                  <Action xsi:type="ShowTaskpane">
+                    <TaskpaneId>Ibis.Cite</TaskpaneId>
+                    <SourceLocation resid="Taskpane.Url"/>
+                  </Action>
+                </Control>
+              </Group>
+            </OfficeTab>
+            <!-- Word's References tab, where Zotero and Word's own citation tools sit. -->
+            <OfficeTab id="TabReferences">
+              <Group id="Ibis.References">
+                <Label resid="Ibis.Label"/>
+                <Icon>
+                  <bt:Image size="16" resid="Ibis.Icon16"/>
+                  <bt:Image size="32" resid="Ibis.Icon32"/>
+                  <bt:Image size="48" resid="Ibis.Icon48"/>
+                  <bt:Image size="64" resid="Ibis.Icon64"/>
+                  <bt:Image size="80" resid="Ibis.Icon80"/>
+                </Icon>
+                <Control xsi:type="Button" id="Ibis.OpenPaneReferences">
                   <Label resid="Ibis.Label"/>
                   <Supertip>
                     <Title resid="Ibis.Label"/>

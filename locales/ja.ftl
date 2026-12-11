@@ -3287,7 +3287,6 @@ word-pane-author-omitted = 著者名を省略
 word-pane-in-citation = この引用に含まれる参考文献
 word-pane-remove = { $title } を削除
 word-pane-citations = 引用
-word-pane-read = 更新
 word-pane-no-citations = 引用はまだありません。
 word-pane-empty-citation = 空の引用
 word-pane-manual = 手動で編集済み

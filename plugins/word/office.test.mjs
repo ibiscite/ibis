@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { promisify } from "node:util";
-import { citations, citedRecords, citeClues, documentLanguage, documentOptions, fields, findClues, run, unlink } from "./client.mjs";
+import { citations, citedRecords, citeClues, documentLanguage, documentOptions, fields, findClues, run, survey, unlink, workKey } from "./client.mjs";
 import { document, textDocument } from "./office.mjs";
 
 const LIBRARY = `@book{vale2024, author = {Vale, Avery}, title = {Lanterns of the North}, year = {2024}, publisher = {Imaginary Press}}
@@ -216,6 +216,9 @@ class Word {
     this.context = {
       sync: async () => {},
       document: {
+        // Word without WordApi 1.4 has no changeTrackingMode; this one is Off until a test turns it on.
+        changeTrackingMode: "Off",
+        load() {},
         properties: {
           customProperties: {
             load() {},
@@ -538,6 +541,38 @@ test("the Document tab groups citations under the heading before each, in the te
   await run("refresh", { style: "chicago-notes-bibliography" }, doc, ibis);
   assert.deepEqual((await doc.sections()).under, { "n1.1": -1, "n2.1": 0, "n3.1": 0 });
   assert.deepEqual(await document(new Word().context).sections(), { headings: [], under: {} });
+});
+
+test("the Document tab finds the bibliography, and asks before rewriting under Track Changes", async () => {
+  const word = new Word();
+  const doc = document(word.context);
+  assert.equal((await survey(doc)).bibliography, null);
+  await apa(word, "insert", { key: "vale2024" });
+  await apa(word, "bibliography", {});
+  const shown = await survey(doc);
+  assert.equal(shown.citations.length, 1);
+  assert.equal(typeof shown.bibliography, "string");
+  assert.equal(await doc.reveal(shown.bibliography), true);
+  assert.equal(await doc.tracking(), false);
+  word.context.document.changeTrackingMode = "TrackAll";
+  assert.equal(await doc.tracking(), true);
+  word.context.document.changeTrackingMode = "Off";
+  assert.equal(await doc.tracking(), false);
+});
+
+test("a cited work is one work by its identity, however its citations spell it", () => {
+  const item = (title, { csl, ...extra } = {}) => ({ csl: { title, issued: { "date-parts": [[2024]] }, ...csl }, ...extra });
+  const same = "id:" + "a".repeat(64);
+  assert.equal(workKey(item("Lanterns", { reference: same })), workKey(item("Lanterns of the North", { reference: same })));
+  assert.equal(workKey(item("Lanterns", { csl: { DOI: "https://doi.org/10.1/ABC" } })), workKey(item("lanterns!", { csl: { DOI: "10.1/abc" } })));
+  assert.notEqual(workKey(item("Lanterns", { csl: { DOI: "10.1/a" } })), workKey(item("Lanterns", { csl: { DOI: "10.1/b" } })));
+  assert.equal(workKey(item("Lanterns", { uri: "http://zotero.org/users/1/items/AB" })), "http://zotero.org/users/1/items/AB");
+  assert.equal(workKey(item("Lanterns")), workKey(item(" lanterns ")));
+  const records = citedRecords([
+    { items: [item("Lanterns", { reference: same }), item("Lanterns, revised title", { reference: same })] },
+    { items: [item("Notes", { csl: { DOI: "10.1/a" } }), item("Notes", { csl: { DOI: "10.1/b" } })] },
+  ]);
+  assert.equal(records.length, 3);
 });
 
 test("the works a document cites export once each, with a key for every one", async () => {
