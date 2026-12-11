@@ -257,7 +257,7 @@ public sealed partial class PickerWindow
     /// <summary>The latest Zotero PDF highlight, and while Zotero is still reading it, a quiet poll for it.</summary>
     private void ShowHighlightCard(PickerState? state)
     {
-        var card = highlightCardHidden || opening || Practicing ? null : state?.ZoteroHighlight;
+        var card = highlightCardHidden || opening || Practicing ? null : state?.Suggestion;
         HighlightCard.Visibility = card is null ? Visibility.Collapsed : Visibility.Visible;
         if (card is not null)
         {
@@ -267,7 +267,7 @@ public sealed partial class PickerWindow
             AutomationProperties.SetName(HighlightCite, card.ActionLabel);
             AutomationProperties.SetHelpText(HighlightCite, card.Excerpt);
         }
-        bool waiting = !highlightCardHidden && !opening && state?.ZoteroHighlightPending == true && lastPresentation is not null;
+        bool waiting = !highlightCardHidden && !opening && state?.SuggestionPending == true && lastPresentation is not null;
         if (!waiting)
         {
             highlightPoll?.Stop();
@@ -286,7 +286,7 @@ public sealed partial class PickerWindow
     private void PollHighlight()
     {
         if (highlightCardHidden || opening || !AppWindow.IsVisible || lastPresentation is not { } presentation ||
-            InputPending || shownState?.ZoteroHighlightPending != true)
+            InputPending || shownState?.SuggestionPending != true)
             return;
         long source = libraryRevision;
         long input = inputRevision;
@@ -346,9 +346,9 @@ public sealed partial class PickerWindow
     }
     private void HighlightCiteClicked(object sender, RoutedEventArgs args)
     {
-        if (shownState?.ZoteroHighlight is null || !Search.IsEnabled)
+        if (shownState?.Suggestion is null || !Search.IsEnabled)
             return;
-        SubmitAct(new PickerIntentCiteHighlight());
+        SubmitAct(new PickerIntentCiteSuggestion());
         Search.Focus(FocusState.Programmatic);
     }
 }

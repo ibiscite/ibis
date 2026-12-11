@@ -1168,7 +1168,7 @@ impl<'a> Connection<'a> {
             self.leave_editor();
         }
         self.editor = editor.clone();
-        self.session.clear_zotero_highlight();
+        self.session.clear_suggestion();
         let _speaking = self.speak_as(request.language)?;
         self.practice = None;
         self.engine.citations().invalidate(SessionId::PICKER);
@@ -1619,7 +1619,7 @@ impl<'a> Connection<'a> {
                 })
                 .find(|app| !ibis_core::destination::finds_in_app(app));
             let format = crate::format::choose(saved, last.as_ref()).id;
-            result.state.zotero_highlight_pending = self.session.read_zotero_highlight(&self.engine, format);
+            result.state.suggestion_pending = self.session.read_suggestion(&self.engine, format);
         }
         self.show_assistant_output(&mut result.state);
         if !loading {
@@ -1684,7 +1684,7 @@ impl<'a> Connection<'a> {
 
     fn open_practice(&mut self, request: PickerPracticeOpenRequest) -> Result<PickerPracticeResult, EngineError> {
         self.leave_editor();
-        self.session.clear_zotero_highlight();
+        self.session.clear_suggestion();
         let _speaking = self.speak_as(request.language)?;
         let choices = settings::load(&self.settings)
             .cites()

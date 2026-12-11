@@ -261,8 +261,8 @@ final class PickerStore: ObservableObject {
         guard let peek else { return nil }
         return rows.first { $0.id == peek } ?? (state?.palette != nil ? entry(peek)?.row : nil)
     }
-    var highlightCard: PickerHighlight? { highlightHidden || isOpening ? nil : state?.zoteroHighlight }
-    var waitsForHighlight: Bool { !highlightHidden && !isOpening && state?.zoteroHighlightPending == true }
+    var highlightCard: PickerSuggestion? { highlightHidden || isOpening ? nil : state?.suggestion }
+    var waitsForHighlight: Bool { !highlightHidden && !isOpening && state?.suggestionPending == true }
     var resumed: String? { isOpening ? nil : state?.resumed }
     var citation: [PickerEntry] { practicing ? [] : state?.citation ?? [] }
     var added: [PickerEntry] { citation.filter(\.added) }
@@ -743,7 +743,7 @@ final class PickerStore: ObservableObject {
         opening = nil
         openedOnlyForPractice = false
         highlightHidden = true
-        if state?.zoteroHighlight != nil { state = catalog?.state }
+        if state?.suggestion != nil { state = catalog?.state }
         openingTask?.cancel()
         if wasOpen { hiddenDraft = wasEditor ? .empty : .unconfirmed }
         if wasOpen && !forDelivery {

@@ -2347,24 +2347,6 @@ struct PickerHelloResult: Codable, Hashable, Sendable {
     let language: Language
 }
 
-struct PickerHighlight: Codable, Hashable, Sendable {
-    let actionLabel: String
-    let citation: String?
-    let excerpt: String
-    let item: ItemRef
-    let page: String?
-    let title: String
-
-    enum CodingKeys: String, CodingKey {
-        case actionLabel = "action_label"
-        case citation = "citation"
-        case excerpt = "excerpt"
-        case item = "item"
-        case page = "page"
-        case title = "title"
-    }
-}
-
 struct PickerHistoryDocument: Codable, Hashable, Sendable {
     let identity: String
     let name: String
@@ -2384,7 +2366,7 @@ enum PickerIntent: Encodable, Hashable, Sendable {
     case add
     case reopenLast
     case rowAction(action: PickerRowAction, item: ItemRef)
-    case citeHighlight
+    case citeSuggestion
     case toggle(item: ItemRef)
     case `repeat`(occurrence: UInt64)
     case remove(item: ItemRef, occurrence: UInt64?)
@@ -2488,8 +2470,8 @@ enum PickerIntent: Encodable, Hashable, Sendable {
             try container.encode("row-action", forKey: .intent)
             try container.encode(action, forKey: .action)
             try container.encode(item, forKey: .item)
-        case .citeHighlight:
-            try container.encode("cite-highlight", forKey: .intent)
+        case .citeSuggestion:
+            try container.encode("cite-suggestion", forKey: .intent)
         case let .toggle(item):
             try container.encode("toggle", forKey: .intent)
             try container.encode(item, forKey: .item)
@@ -3220,8 +3202,8 @@ struct PickerState: Codable, Hashable, Sendable {
     let rowEffect: PickerRowEffect?
     let screen: PickerScreen
     let status: [PickerStatus]
-    let zoteroHighlight: PickerHighlight?
-    let zoteroHighlightPending: Bool
+    let suggestion: PickerSuggestion?
+    let suggestionPending: Bool
 
     enum CodingKeys: String, CodingKey {
         case addedLabel = "added_label"
@@ -3247,8 +3229,8 @@ struct PickerState: Codable, Hashable, Sendable {
         case rowEffect = "row_effect"
         case screen = "screen"
         case status = "status"
-        case zoteroHighlight = "zotero_highlight"
-        case zoteroHighlightPending = "zotero_highlight_pending"
+        case suggestion = "suggestion"
+        case suggestionPending = "suggestion_pending"
     }
 }
 
@@ -3265,6 +3247,31 @@ struct PickerStatus: Codable, Hashable, Sendable {
 enum PickerStatusKind: String, Codable, Hashable, Sendable {
     case library = "library"
     case citation = "citation"
+}
+
+struct PickerSuggestion: Codable, Hashable, Sendable {
+    let actionLabel: String
+    let citation: String?
+    let excerpt: String
+    let item: ItemRef
+    let kind: PickerSuggestionKind
+    let page: String?
+    let title: String
+
+    enum CodingKeys: String, CodingKey {
+        case actionLabel = "action_label"
+        case citation = "citation"
+        case excerpt = "excerpt"
+        case item = "item"
+        case kind = "kind"
+        case page = "page"
+        case title = "title"
+    }
+}
+
+enum PickerSuggestionKind: String, Codable, Hashable, Sendable {
+    case zoteroHighlight = "zotero-highlight"
+    case zoteroSelection = "zotero-selection"
 }
 
 struct PickerUseOnce: Codable, Hashable, Sendable {

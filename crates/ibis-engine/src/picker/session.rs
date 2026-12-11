@@ -15,18 +15,18 @@ use super::actions::ScreenInput;
 use super::{Bibliography, PickerChoices, PickerOpening, RenderedPreview};
 
 mod enter;
-mod highlight;
 mod notice;
 mod online;
 pub(crate) mod palette;
 mod peek;
 mod row_menu;
+mod suggestion;
 mod why_format;
-use highlight::{HighlightCard, HighlightRead};
 use ibis_core::search::query::palette_input;
 use ibis_core::search::query::picker_filter_tokens;
 use notice::{NoticeCandidates, NoticeOpening};
 pub use notice::{NoticeMemory, today};
+use suggestion::{SuggestionCard, SuggestionRead};
 
 fn tidy(mut details: PickerDetails) -> PickerDetails {
     let keep = |text: Option<String>| text.filter(|text| !text.trim().is_empty());
@@ -86,8 +86,8 @@ pub struct PickerSession {
     palette_feedback: Option<String>,
     found: Option<PickerSearchResult>,
     highlight: Option<ItemRef>,
-    highlight_read: Option<HighlightRead>,
-    highlight_card: Option<HighlightCard>,
+    suggestion_read: Option<SuggestionRead>,
+    suggestion_card: Option<SuggestionCard>,
     local_pdfs: Option<row_menu::LocalPdfs>,
     /// The row the person highlighted, until a search moves the highlight.
     chosen: Option<ItemRef>,
@@ -429,7 +429,7 @@ impl PickerSession {
     }
 
     pub(super) fn dismiss_at(&mut self, now: SystemTime) {
-        self.clear_zotero_highlight();
+        self.clear_suggestion();
         let moved_highlight = self
             .highlight
             .as_ref()
@@ -498,7 +498,7 @@ impl PickerSession {
         self.revision += 1;
         self.format_previews.clear();
         self.peeks = peek::Peeks::default();
-        self.clear_zotero_highlight();
+        self.clear_suggestion();
         self.added.clear();
         self.undo = None;
         self.redo = None;
@@ -522,16 +522,16 @@ impl PickerSession {
         self.chosen = None;
     }
 
-    pub(super) fn read_zotero_highlight(&mut self, engine: &Engine, format: Option<String>) -> bool {
+    pub(super) fn read_suggestion(&mut self, engine: &Engine, format: Option<String>) -> bool {
         if self.query.is_empty() {
-            self.highlight_read = HighlightRead::start(engine, format, self.language, self.choices.details);
+            self.suggestion_read = SuggestionRead::start(engine, format, self.language, self.choices.details);
         }
-        self.highlight_read.is_some()
+        self.suggestion_read.is_some()
     }
 
-    pub(super) fn clear_zotero_highlight(&mut self) {
-        self.highlight_read = None;
-        self.highlight_card = None;
+    pub(super) fn clear_suggestion(&mut self) {
+        self.suggestion_read = None;
+        self.suggestion_card = None;
     }
 
     /// Whether the next reply leaves a changed citation unformatted.
@@ -706,7 +706,7 @@ impl PickerSession {
                 if !accepts_query(&query) {
                     return Err(ErrorCode::BadInput.into());
                 }
-                self.clear_zotero_highlight();
+                self.clear_suggestion();
                 self.palette_feedback = None;
                 self.notice_tip = None;
                 self.remark = None;
@@ -794,16 +794,12 @@ impl PickerSession {
                 return self.run_palette(engine, item.as_ref());
             }
             RunPalette { .. } => {}
-            CiteHighlight => {
-                if let Some(card) = &self.highlight_card {
-                    let row = card.row.clone();
-                    let details = PickerDetails {
-                        locator: Some(card.locator.clone()),
-                        ..PickerDetails::default()
-                    };
+            CiteSuggestion => {
+                if let Some(card) = &self.suggestion_card {
+                    let entries = card.entries.clone();
                     let held = card.format.clone().map(|format| self.held.replace(format));
                     self.save_selection_undo(held);
-                    self.replace_added([(row, details)]);
+                    self.replace_added(entries);
                     self.keep_order = false;
                 }
             }
@@ -1511,9 +1507,9 @@ impl PickerSession {
             self.delivered();
             let _ = self.search(engine);
         }
-        if let Some(card) = self.highlight_read.as_ref().and_then(HighlightRead::poll) {
-            self.highlight_read = None;
-            self.highlight_card = card;
+        if let Some(card) = self.suggestion_read.as_ref().and_then(SuggestionRead::poll) {
+            self.suggestion_read = None;
+            self.suggestion_card = card;
         }
         self.revision += 1;
         self.format_previews.clear();
@@ -2007,8 +2003,8 @@ impl PickerSession {
             count_label,
             added_label,
             highlight,
-            zotero_highlight: self.highlight_card.as_ref().map(|card| card.shown.clone()),
-            zotero_highlight_pending: self.highlight_read.is_some(),
+            suggestion: self.suggestion_card.as_ref().map(|card| card.shown.clone()),
+            suggestion_pending: self.suggestion_read.is_some(),
             reads_as,
             palette,
             palette_effect: None,

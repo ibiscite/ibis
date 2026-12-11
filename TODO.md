@@ -35,9 +35,9 @@ _Updated 2026-12-11._
 ## 2. Engine
 
 - [ ] Move remaining app-side logic into the engine so every feature behaves the same on all three systems. Only OS-only features (Spotlight, Shortcuts) stay per app.
-  - First slice: Return in one turn. Today each app runs Enter, reads `deliver`, then sends `picker/deliver` (GTK `next()` Submit branch, Mac PickerStore, WinUI). Let `picker/act` Enter carry the delivery id and intent and answer with the grant when it delivers, as a held turn, so the two-step dance and its retries leave every app.
+  - Return in one turn (parked): `picker/act` Enter would carry the delivery and answer with the grant as a held turn. It needs a two-shape reply on a held turn, so the relay and every app's delivery code change for about 30 lines saved per app; revisit with the inputs below.
   - Then: inputs the app queues (search, move, highlight) coalesce in the engine session, not in three app queues.
-- [ ] Push picker changes to apps instead of polling (the Zotero highlight is polled every 100 ms on Mac and Windows, and only while a suggestion read is pending, at most 3 s). A blocking wait call would hold the single-turn queue and delay typing, so this waits for unsolicited frames in the state machine above.
+- [ ] Push picker changes to apps instead of polling (the suggestion row is polled every 100 ms on every system, only while a suggestion read is pending). A blocking wait call would hold the single-turn queue and delay typing, so this waits for unsolicited frames in the state machine above.
 - [ ] One relay process per app instead of one per connection (the Mac runs five; each idle relay costs about 3 MB private memory).
 - [ ] Relay hardening (review of the one-way-in change): its own timeout for forward, grant and acknowledgement; the app doing the native write holds the delivery fence through its last effect (a held Word insert today ends after it); an editor request stays on the daemon that issued its id when the picker runs on a private engine.
 - [ ] One write result for project and Zotero writes, like the picker's delivery receipt.
@@ -68,8 +68,11 @@ The Mac app is the general reference, not the final word. Windows and Linux are 
 
 ## Ideas
 
-- Small controls such as image OCR inside the search bar, possibly shown only when useful.
 - Open any identifier (`ibis open`); web citing with an archive snapshot; law and medicine sources.
-- Cite what is selected in Zotero (BBT `item.citationkey("selected")`); a Zotero collection from a manuscript's citations; Wikipedia `{{cite Q}}` from a Wikidata QID.
+- A Zotero collection from a manuscript's citations; Wikipedia `{{cite Q}}` from a Wikidata QID.
 - Secret Gist beside Upload to Zenodo; a Highlights list in each reference's menu.
 - Grow `verify`: US case citations through CourtListener, shared service budgets, journal and coauthor matching.
+- More suggestion-row kinds: an identifier on the clipboard, the page of the PDF in front, the paper open in the browser.
+- System search everywhere: a D-Bus activation file so GNOME search works before Ibis starts, per-result icons; macOS Spotlight actions and App Intents; a Windows Command Palette extension; KRunner and Hyprland (Walker, layer-shell) once Linux grows past GNOME.
+- A browse view inspired by Zotero 8's library list, only if it stays smaller than opening Zotero.
+- GTK 4.16 and later read CSS variables, so the scaled CSS in `native/linux/src/icons.rs` can shrink.

@@ -2751,14 +2751,6 @@ public sealed partial record PickerHelloRequest(
 public sealed partial record PickerHelloResult(
     [property: JsonPropertyName("language"), JsonRequired] Language Language);
 
-public sealed partial record PickerHighlight(
-    [property: JsonPropertyName("action_label"), JsonRequired] string ActionLabel,
-    [property: JsonPropertyName("excerpt"), JsonRequired] string Excerpt,
-    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
-    [property: JsonPropertyName("title"), JsonRequired] string Title,
-    [property: JsonPropertyName("citation")] string? Citation = null,
-    [property: JsonPropertyName("page")] string? Page = null);
-
 public sealed partial record PickerHistoryDocument(
     [property: JsonPropertyName("identity"), JsonRequired] string Identity,
     [property: JsonPropertyName("name"), JsonRequired] string Name);
@@ -2777,7 +2769,7 @@ public sealed partial record PickerHistoryDocument(
 [JsonDerivedType(typeof(PickerIntentAdd), "add")]
 [JsonDerivedType(typeof(PickerIntentReopenLast), "reopen-last")]
 [JsonDerivedType(typeof(PickerIntentRowAction), "row-action")]
-[JsonDerivedType(typeof(PickerIntentCiteHighlight), "cite-highlight")]
+[JsonDerivedType(typeof(PickerIntentCiteSuggestion), "cite-suggestion")]
 [JsonDerivedType(typeof(PickerIntentToggle), "toggle")]
 [JsonDerivedType(typeof(PickerIntentRepeat), "repeat")]
 [JsonDerivedType(typeof(PickerIntentRemove), "remove")]
@@ -2831,7 +2823,7 @@ public sealed partial record PickerIntentReopenLast : PickerIntent;
 public sealed partial record PickerIntentRowAction(
     [property: JsonPropertyName("action"), JsonRequired] PickerRowAction Action,
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : PickerIntent;
-public sealed partial record PickerIntentCiteHighlight : PickerIntent;
+public sealed partial record PickerIntentCiteSuggestion : PickerIntent;
 public sealed partial record PickerIntentToggle(
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : PickerIntent;
 public sealed partial record PickerIntentRepeat(
@@ -3629,7 +3621,7 @@ public sealed partial record PickerState(
     [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
     [property: JsonPropertyName("screen"), JsonRequired] PickerScreen Screen,
     [property: JsonPropertyName("status"), JsonRequired] PickerStatus[] Status,
-    [property: JsonPropertyName("zotero_highlight_pending"), JsonRequired] bool ZoteroHighlightPending,
+    [property: JsonPropertyName("suggestion_pending"), JsonRequired] bool SuggestionPending,
     [property: JsonPropertyName("added_label")] string? AddedLabel = null,
     [property: JsonPropertyName("count_label")] string? CountLabel = null,
     [property: JsonPropertyName("format")] string? Format = null,
@@ -3640,7 +3632,7 @@ public sealed partial record PickerState(
     [property: JsonPropertyName("reads_as")] string? ReadsAs = null,
     [property: JsonPropertyName("resumed")] string? Resumed = null,
     [property: JsonPropertyName("row_effect")] PickerRowEffect? RowEffect = null,
-    [property: JsonPropertyName("zotero_highlight")] PickerHighlight? ZoteroHighlight = null);
+    [property: JsonPropertyName("suggestion")] PickerSuggestion? Suggestion = null);
 
 public sealed partial record PickerStatus(
     [property: JsonPropertyName("cause"), JsonRequired] PickerProblemKind Cause,
@@ -3674,6 +3666,41 @@ internal sealed class PickerStatusKindConverter : JsonConverter<PickerStatusKind
         (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown PickerStatusKind");
 
     public override void Write(Utf8JsonWriter writer, PickerStatusKind value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+public sealed partial record PickerSuggestion(
+    [property: JsonPropertyName("action_label"), JsonRequired] string ActionLabel,
+    [property: JsonPropertyName("excerpt"), JsonRequired] string Excerpt,
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("kind"), JsonRequired] PickerSuggestionKind Kind,
+    [property: JsonPropertyName("title"), JsonRequired] string Title,
+    [property: JsonPropertyName("citation")] string? Citation = null,
+    [property: JsonPropertyName("page")] string? Page = null);
+
+[JsonConverter(typeof(PickerSuggestionKindConverter))]
+public enum PickerSuggestionKind { ZoteroHighlight, ZoteroSelection }
+
+internal sealed class PickerSuggestionKindConverter : JsonConverter<PickerSuggestionKind>
+{
+    internal static PickerSuggestionKind? Parse(string? wire) => wire switch
+    {
+        "zotero-highlight" => PickerSuggestionKind.ZoteroHighlight,
+        "zotero-selection" => PickerSuggestionKind.ZoteroSelection,
+        _ => null,
+    };
+
+    internal static string Wire(PickerSuggestionKind value) => value switch
+    {
+        PickerSuggestionKind.ZoteroHighlight => "zotero-highlight",
+        PickerSuggestionKind.ZoteroSelection => "zotero-selection",
+        _ => throw new JsonException($"Unknown PickerSuggestionKind {value}"),
+    };
+
+    public override PickerSuggestionKind Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown PickerSuggestionKind");
+
+    public override void Write(Utf8JsonWriter writer, PickerSuggestionKind value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
 

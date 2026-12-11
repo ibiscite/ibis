@@ -3409,6 +3409,14 @@ picker-native-resumed-minutes =
     }
 picker-native-format = Format
 picker-native-cite-highlight = Cite This Page
+# The suggestion row's action when references are selected in Zotero.
+picker-native-cite-selection = Cite Selection
+# The suggestion row's title when several references are selected in Zotero.
+picker-suggestion-zotero-selection =
+    { $count ->
+        [one] 1 reference selected in Zotero
+       *[other] { $count } references selected in Zotero
+    }
 picker-native-format-value = Format, { $format }
 picker-native-search-hint = Search by anything in your library.
 picker-type-for-actions = Type > for actions
@@ -3530,6 +3538,8 @@ picker-native-snip-no-text = No text found in that area.
 picker-native-screen-capture-unavailable = This desktop did not let Ibis take a screenshot. Copy the text instead and paste it into Search.
 # Linux: Ibis reads screen text with Tesseract, an open-source text reader.
 picker-native-screen-reader-missing = To read text on the screen, install Tesseract (the tesseract-ocr package), then try again.
+# Shown over the screenshot while the person picks the text to read.
+picker-native-screen-area = Drag over the text to read. Press Escape to cancel.
 # Windows: the snipping overlay would not open.
 picker-native-snip-unavailable = Windows could not open its snipping tool. Copy a screenshot with Print Screen, then choose Use Copied Screenshot.
 picker-native-screen-recording-required = To draw a box, allow Screen Recording for Ibis in System Settings. You can also copy a screenshot with Control-Shift-Command-4, then choose Search from Screen again and select Use Copied Screenshot.
