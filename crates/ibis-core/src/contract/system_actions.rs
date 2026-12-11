@@ -290,6 +290,9 @@ pub struct MaintenanceStep {
     pub outcome: MaintenanceOutcome,
     #[serde(default)]
     pub detail: String,
+    /// The step in the shell's language, ready to list.
+    #[serde(default)]
+    pub line: String,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -299,4 +302,12 @@ pub struct MaintenanceResult {
     /// Pass back as `apply` to carry out exactly this plan.
     pub plan: Fingerprint,
     pub applied: bool,
+    /// The dialog to show, in the shell's language: a title, a message that
+    /// lists the steps, and the confirm button. No button means there is
+    /// nothing to confirm, only to acknowledge.
+    pub title: String,
+    pub message: String,
+    pub confirm: Option<String>,
+    /// The other button: Cancel beside a confirm button, OK alone.
+    pub dismiss: String,
 }

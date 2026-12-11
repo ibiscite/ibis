@@ -204,6 +204,8 @@ enum SettingsAction: String, Hashable, Sendable {
     case restartToUpdate = "restart-to-update"
     case openSettingsFile = "open-settings-file"
     case resetSettings = "reset-settings"
+    case repairIbis = "repair-ibis"
+    case removeIbis = "remove-ibis"
     case openPicker = "open-picker"
     case setUpWord = "set-up-word"
     case removeWord = "remove-word"
@@ -760,6 +762,32 @@ enum SettingsDeclaration {
                             id: .resetSettings,
                             label: "settings-reset-all",
                             searchWords: [],
+                            settingsKey: nil,
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .action(key: .repairIbis),
+                            capability: .always,
+                            control: .action(button: "settings-repair-ibis-button"),
+                            enabledWhen: nil,
+                            help: "settings-repair-ibis-line",
+                            helpLine: "settings-repair-ibis-line",
+                            id: .repairIbis,
+                            label: "settings-repair-ibis",
+                            searchWords: ["settings-repair-ibis-words"],
+                            settingsKey: nil,
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .action(key: .removeIbis),
+                            capability: .always,
+                            control: .action(button: "settings-remove-ibis-button"),
+                            enabledWhen: nil,
+                            help: "settings-remove-ibis-line",
+                            helpLine: "settings-remove-ibis-line",
+                            id: .removeIbis,
+                            label: "settings-remove-ibis",
+                            searchWords: ["settings-remove-ibis-words"],
                             settingsKey: nil,
                             target: nil
                         )
@@ -2305,6 +2333,8 @@ enum SettingsDeclaration {
     static let exportSettings = pages[0].groups[4].rows[3]
     static let copyDiagnostics = pages[0].groups[5].rows[0]
     static let resetSettings = pages[0].groups[5].rows[1]
+    static let repairIbis = pages[0].groups[5].rows[2]
+    static let removeIbis = pages[0].groups[5].rows[3]
     static let librariesPage = pages[1]
     static let library = pages[1].groups[0].rows[0]
     static let libraryDetails = pages[1].groups[0].rows[1]
@@ -3362,6 +3392,14 @@ enum SettingsDeclaration {
         "settings-remember-search-words": .settingsRememberSearchWords,
         "settings-remembered": .settingsRemembered,
         "settings-remembered-line": .settingsRememberedLine,
+        "settings-remove-ibis": .settingsRemoveIbis,
+        "settings-remove-ibis-button": .settingsRemoveIbisButton,
+        "settings-remove-ibis-line": .settingsRemoveIbisLine,
+        "settings-remove-ibis-words": .settingsRemoveIbisWords,
+        "settings-repair-ibis": .settingsRepairIbis,
+        "settings-repair-ibis-button": .settingsRepairIbisButton,
+        "settings-repair-ibis-line": .settingsRepairIbisLine,
+        "settings-repair-ibis-words": .settingsRepairIbisWords,
         "settings-reset-all": .settingsResetAll,
         "settings-reset-all-button": .settingsResetAllButton,
         "settings-reset-all-line": .settingsResetAllLine,

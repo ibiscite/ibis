@@ -255,6 +255,11 @@ pub enum Action {
     OpenSettingsFile,
     // Call `reset-all` and show the returned Undo action.
     ResetSettings,
+    // Call `system/maintenance` for repair: show the plan, confirm, carry it out.
+    RepairIbis,
+    // The same for uninstall, then turn off Open at Login and hand over to the
+    // system's own way to remove the app.
+    RemoveIbis,
     // Opens the picker, as the shortcut does.
     OpenPicker,
     // Runs `ibis word setup --json`, then starts the pane's server.
@@ -1376,6 +1381,26 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                         "settings-reset-all-button",
                         A::ResetSettings,
                     ),
+                    Row {
+                        search_words: &["settings-repair-ibis-words"],
+                        ..action(
+                            R::RepairIbis,
+                            "settings-repair-ibis",
+                            "settings-repair-ibis-line",
+                            "settings-repair-ibis-button",
+                            A::RepairIbis,
+                        )
+                    },
+                    Row {
+                        search_words: &["settings-remove-ibis-words"],
+                        ..action(
+                            R::RemoveIbis,
+                            "settings-remove-ibis",
+                            "settings-remove-ibis-line",
+                            "settings-remove-ibis-button",
+                            A::RemoveIbis,
+                        )
+                    },
                 ],
             ),
             more(vec![link(

@@ -71,6 +71,14 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
+    /// Repair or Remove Ibis: the plan, or with `apply` that plan carried out.
+    func maintain(_ request: MaintenanceRequest) async throws -> MaintenanceResult {
+        try await onQueue {
+            let link = try self.connect(restoring: false)
+            return try self.homeTurn(SystemMaintenanceMethod.self, request, on: link)
+        }
+    }
+
     func homeModel(_ language: Language) async throws -> HomeModel {
         try await onQueue {
             try self.read(HomeModelMethod.self, HomeReadRequest(language: language), restoring: false)

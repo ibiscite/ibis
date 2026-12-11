@@ -1898,14 +1898,19 @@ struct MaintenanceRequest: Codable, Hashable, Sendable {
 struct MaintenanceResult: Codable, Hashable, Sendable {
     let action: MaintenanceAction
     let applied: Bool
+    let confirm: String?
+    let dismiss: String
+    let message: String
     let plan: Fingerprint
     let steps: [MaintenanceStep]
+    let title: String
 }
 
 struct MaintenanceStep: Codable, Hashable, Sendable {
     let action: String
     let detail: String?
     let kind: MaintenanceKind
+    let line: String?
     let outcome: MaintenanceOutcome
     let target: String
 }
@@ -4747,6 +4752,8 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case showCopiedText = "show-copied-text"
     case settingsFile = "settings-file"
     case resetSettings = "reset-settings"
+    case repairIbis = "repair-ibis"
+    case removeIbis = "remove-ibis"
     case openPicker = "open-picker"
     case wordPane = "word-pane"
     case tryPractice = "try-practice"

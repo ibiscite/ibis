@@ -21,8 +21,8 @@ first three sections on every system. Build new parts the
 | Linux app (GNOME) | 65% | Settings and Ibis window match the Mac; paste on Wayland checked; package on 24.04 and 26.04; updates |
 | Word add-in | 72% | Document tab, highlight card and setup checked in real Word on Windows and Mac |
 | Collaboration (missing citation, pasted refs, shared .bib, Word handoff) | 30% | Missing citation lands (#2924); the other three not started |
-| Settings | 75% | Windows and Linux rows match the Mac; Remove, Reset and Repair in one place |
-| Install, update, uninstall | 45% | Updates on Windows and Linux; `ibis uninstall` and Remove Ibis in Settings |
+| Settings | 80% | Windows and Linux rows match the Mac; Repair and Remove Ibis checked on each device |
+| Install, update, uninstall | 60% | Updates on Windows and Linux; Remove Ibis tried on each device |
 | End-to-end user test | 0% | [Release test](docs/release-test.md) run from scratch on all three systems |
 | **Overall** | **70%** | |
 
@@ -33,7 +33,8 @@ _Updated 2026-12-11._
 Rethink order, each a small PR; delete what nothing uses as each lands.
 
 - [x] `scripts/dev.sh verify`: the checks that cover the diff, plus the device checks still owed. GUIDE has the feature recipe.
-- [ ] Integrations in the engine: Word setup, Obsidian plugin, AI app entries, uninstall and repair become engine methods with one plan, apply and receipt shape. The CLI, MCP and the three Settings windows call the same typed method instead of each app running the CLI and reading its JSON by hand. Settings gets Remove, Reset and Repair on top.
+- [x] Uninstall and repair: `ibis uninstall`/`ibis repair` and one engine method, `system/maintenance` (plan, then apply that plan by its fingerprint). Settings > General > Troubleshooting has Repair Ibis and Remove Ibis on all three systems; the engine writes the dialog's words.
+- [ ] Word setup and the Obsidian plugin follow the same shape: the Mac Word and Obsidian panes and the Windows Word pane call engine methods instead of running the CLI and reading its JSON by hand.
 - [ ] Every app handles each generated case without a catch-all (settings actions, picker commands), so a new case fails to build until all three handle it.
 - [ ] CLI flags for plain methods come from the method rows; hand-written commands only where the terminal needs its own words. Each MCP tool names the row it calls.
 - [ ] One `scripts/dev.sh` for every machine and task (build, run, shots, smoke, verify, check, package); fold `check.sh`, `native-macos.sh` entry points and one-off scripts into it or delete them.
@@ -76,7 +77,7 @@ The Mac app is the general reference, not the final word. Windows and Linux are 
 - [ ] Windows: picker, Settings and the Ibis window (Tidy File and Check Library's Review Changes, Apply and Undo are new and untried on a device) matching the Mac; Word pane preferences; tray status; per-user install and updates.
 - [ ] Linux: picker, Settings and the Ibis window matching the Mac; tray and background behaviour; paste on Wayland and X11; package and desktop launch on Ubuntu 24.04 and 26.04.
 - [ ] Mac: picker empty states, citation details, native Settings rows and library navigation; Developer ID signing before 1.0.
-- [ ] Install, update and remove on every system: updates on Windows and Linux (see [standard patterns](docs/patterns.md)), one Remove Ibis with Reset and Repair in Settings, and `ibis uninstall`; removing takes out what Ibis added to Word and Obsidian first.
+- [ ] Install, update and remove on every system: updates on Windows and Linux (see [standard patterns](docs/patterns.md)), Remove and Repair Ibis in Settings and `ibis uninstall` are built; try them on each device.
 - [ ] Screenshots of the same states on all three systems, side by side, reviewed by a second model before design changes land.
 
 ## 5. Experience

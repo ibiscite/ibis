@@ -724,6 +724,14 @@ enum PickerWord {
     case settingsRememberSearchWords
     case settingsRemembered
     case settingsRememberedLine
+    case settingsRemoveIbis
+    case settingsRemoveIbisButton
+    case settingsRemoveIbisLine
+    case settingsRemoveIbisWords
+    case settingsRepairIbis
+    case settingsRepairIbisButton
+    case settingsRepairIbisLine
+    case settingsRepairIbisWords
     case settingsResetAll
     case settingsResetAllButton
     case settingsResetAllLine
@@ -1696,6 +1704,14 @@ enum PickerWords {
             .settingsRememberSearchWords: "إعادة فتح الاستعلام السابق السجل history query",
             .settingsRemembered: "التطبيقات والمواقع المحفوظة",
             .settingsRememberedLine: "راجع أو انسَ الخيارات التي حفظتها لتطبيقات ومواقع بعينها.",
+            .settingsRemoveIbis: "Remove Ibis",
+            .settingsRemoveIbisButton: "Remove…",
+            .settingsRemoveIbisLine: "Takes Ibis out of Word, Obsidian and AI apps and keeps your libraries and settings.",
+            .settingsRemoveIbisWords: "remove uninstall delete clean up",
+            .settingsRepairIbis: "Repair Ibis",
+            .settingsRepairIbisButton: "Repair…",
+            .settingsRepairIbisLine: "Sets up again what Ibis added to Word, Obsidian and AI apps, if anything stopped working.",
+            .settingsRepairIbisWords: "repair fix broken reinstall word obsidian add-in plugin",
             .settingsResetAll: "أعد ضبط كل الإعدادات",
             .settingsResetAllButton: "أعد ضبط كل الإعدادات",
             .settingsResetAllLine: "يعيد كل إعداد كما جاء به Ibis، عدا مكتبتك.",
@@ -2604,6 +2620,14 @@ enum PickerWords {
             .settingsRememberSearchWords: "reopen previous query history",
             .settingsRemembered: "Remembered apps and sites",
             .settingsRememberedLine: "Review or forget the choices you saved for individual apps and sites.",
+            .settingsRemoveIbis: "Remove Ibis",
+            .settingsRemoveIbisButton: "Remove…",
+            .settingsRemoveIbisLine: "Takes Ibis out of Word, Obsidian and AI apps and keeps your libraries and settings.",
+            .settingsRemoveIbisWords: "remove uninstall delete clean up",
+            .settingsRepairIbis: "Repair Ibis",
+            .settingsRepairIbisButton: "Repair…",
+            .settingsRepairIbisLine: "Sets up again what Ibis added to Word, Obsidian and AI apps, if anything stopped working.",
+            .settingsRepairIbisWords: "repair fix broken reinstall word obsidian add-in plugin",
             .settingsResetAll: "Reset all settings",
             .settingsResetAllButton: "Reset All Settings",
             .settingsResetAllLine: "Puts every setting back as Ibis came, apart from your library.",
@@ -3512,6 +3536,14 @@ enum PickerWords {
             .settingsRememberSearchWords: "reabrir el historial de consultas anterior",
             .settingsRemembered: "Apps y sitios con opciones guardadas",
             .settingsRememberedLine: "Revisa o borra las opciones que has guardado para cada app o sitio web.",
+            .settingsRemoveIbis: "Remove Ibis",
+            .settingsRemoveIbisButton: "Remove…",
+            .settingsRemoveIbisLine: "Takes Ibis out of Word, Obsidian and AI apps and keeps your libraries and settings.",
+            .settingsRemoveIbisWords: "remove uninstall delete clean up",
+            .settingsRepairIbis: "Repair Ibis",
+            .settingsRepairIbisButton: "Repair…",
+            .settingsRepairIbisLine: "Sets up again what Ibis added to Word, Obsidian and AI apps, if anything stopped working.",
+            .settingsRepairIbisWords: "repair fix broken reinstall word obsidian add-in plugin",
             .settingsResetAll: "Restablecer todos los ajustes",
             .settingsResetAllButton: "Restablecer todos los ajustes",
             .settingsResetAllLine: "Restaura los ajustes que tenía Ibis al instalarse y conserva tu biblioteca.",
@@ -4420,6 +4452,14 @@ enum PickerWords {
             .settingsRememberSearchWords: "再表示 前回 検索語 履歴",
             .settingsRemembered: "設定を記憶したアプリとサイト",
             .settingsRememberedLine: "アプリやサイトごとに記憶した設定を確認したり、解除したりできます。",
+            .settingsRemoveIbis: "Remove Ibis",
+            .settingsRemoveIbisButton: "Remove…",
+            .settingsRemoveIbisLine: "Takes Ibis out of Word, Obsidian and AI apps and keeps your libraries and settings.",
+            .settingsRemoveIbisWords: "remove uninstall delete clean up",
+            .settingsRepairIbis: "Repair Ibis",
+            .settingsRepairIbisButton: "Repair…",
+            .settingsRepairIbisLine: "Sets up again what Ibis added to Word, Obsidian and AI apps, if anything stopped working.",
+            .settingsRepairIbisWords: "repair fix broken reinstall word obsidian add-in plugin",
             .settingsResetAll: "すべての設定をリセット",
             .settingsResetAllButton: "すべての設定をリセット",
             .settingsResetAllLine: "ライブラリ以外の設定をデフォルトに戻します。",
@@ -5328,6 +5368,14 @@ enum PickerWords {
             .settingsRememberSearchWords: "重新打开 上次 查询 历史 reopen previous query history",
             .settingsRemembered: "记住的应用和网站",
             .settingsRememberedLine: "检查或忘记你为各个应用和网站保存的选项。",
+            .settingsRemoveIbis: "Remove Ibis",
+            .settingsRemoveIbisButton: "Remove…",
+            .settingsRemoveIbisLine: "Takes Ibis out of Word, Obsidian and AI apps and keeps your libraries and settings.",
+            .settingsRemoveIbisWords: "remove uninstall delete clean up",
+            .settingsRepairIbis: "Repair Ibis",
+            .settingsRepairIbisButton: "Repair…",
+            .settingsRepairIbisLine: "Sets up again what Ibis added to Word, Obsidian and AI apps, if anything stopped working.",
+            .settingsRepairIbisWords: "repair fix broken reinstall word obsidian add-in plugin",
             .settingsResetAll: "重置所有设置",
             .settingsResetAllButton: "重置所有设置",
             .settingsResetAllLine: "除你的文献库外，将所有设置恢复为 Ibis 的初始状态。",

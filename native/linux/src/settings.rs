@@ -13,6 +13,9 @@ use ibis_core::contract::picker::{PickerActionId, PickerFix};
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsDetailTarget, SettingsEditorEndpoint, SettingsFile, SettingsResult,
 };
+use ibis_core::contract::system_actions::{
+    MaintenanceAction, MaintenanceOutcome, MaintenanceRequest, MaintenanceResult,
+};
 use ibis_engine::catalogue;
 use ibis_engine::settings::declaration::{Action, Binding, Control, Declaration, Hit, Row};
 use std::cell::{Cell, RefCell};
@@ -67,6 +70,65 @@ fn confirm_reset(window: &adw::Window, settings_act: Rc<dyn Fn(SettingsAct)>) {
     dialog.set_close_response("cancel");
     dialog.set_response_appearance("reset", adw::ResponseAppearance::Destructive);
     dialog.connect_response(Some("reset"), move |_, _| settings_act(SettingsAct::Reset));
+    dialog.present(Some(window));
+}
+
+/// Repair or Remove Ibis: the engine's plan, confirmed, then what happened.
+/// Remove ends as GNOME apps do: Ibis stops starting at login and quits, and
+/// the last dialog says to remove the app in the software app.
+fn maintain(window: &adw::Window, action: MaintenanceAction) {
+    let window = window.downgrade();
+    glib::spawn_future_local(async move {
+        let call = move |apply| {
+            gio::spawn_blocking(move || {
+                let (_relay, mut stream) = crate::engine::Process::start()?;
+                stream.maintain(&MaintenanceRequest { action, apply })
+            })
+        };
+        let Ok(Ok(plan)) = call(None).await else {
+            return failed(window.upgrade().as_ref());
+        };
+        let Some(shown) = window.upgrade() else { return };
+        if !show_maintenance(&shown, &plan).await {
+            return;
+        }
+        let Ok(Ok(done)) = call(Some(plan.plan)).await else {
+            return failed(window.upgrade().as_ref());
+        };
+        let Some(shown) = window.upgrade() else { return };
+        show_maintenance(&shown, &done).await;
+        let removed = done.action == MaintenanceAction::Uninstall
+            && done.applied
+            && !done.steps.iter().any(|step| step.outcome == MaintenanceOutcome::Failed);
+        if removed {
+            let _ = crate::portal::request_login("", false, &done.title).await;
+            if let Some(app) = shown.application() {
+                app.activate_action("quit", None);
+            }
+        }
+    });
+}
+
+/// The engine's dialog; true when its confirm button was chosen.
+async fn show_maintenance(window: &adw::Window, result: &MaintenanceResult) -> bool {
+    let dialog = adw::AlertDialog::new(Some(&result.title), Some(&result.message));
+    dialog.add_response("dismiss", &result.dismiss);
+    dialog.set_close_response("dismiss");
+    dialog.set_default_response(Some("dismiss"));
+    if let Some(confirm) = &result.confirm {
+        dialog.add_response("confirm", confirm);
+        if result.action == MaintenanceAction::Uninstall {
+            dialog.set_response_appearance("confirm", adw::ResponseAppearance::Destructive);
+        }
+    }
+    let chosen = dialog.choose_future(Some(window)).await;
+    result.confirm.is_some() && chosen == "confirm"
+}
+
+fn failed(window: Option<&adw::Window>) {
+    let Some(window) = window else { return };
+    let dialog = adw::AlertDialog::new(Some(&word("picker-native-request-failed")), None);
+    dialog.add_response("dismiss", &word("maintenance-ok"));
     dialog.present(Some(window));
 }
 
@@ -271,13 +333,23 @@ impl Settings {
                             shown
                         }
                         Control::Action { button } => {
+                            let maintenance = match row.binding {
+                                Binding::Action {
+                                    key: Action::RepairIbis,
+                                } => Some(MaintenanceAction::Repair),
+                                Binding::Action {
+                                    key: Action::RemoveIbis,
+                                } => Some(MaintenanceAction::Uninstall),
+                                _ => None,
+                            };
                             let act = match row.binding {
                                 Binding::Action {
                                     key: Action::OpenSettingsFile,
-                                } => SettingsAct::OpenFile,
+                                } => Some(SettingsAct::OpenFile),
                                 Binding::Action {
                                     key: Action::ResetSettings,
-                                } => SettingsAct::Reset,
+                                } => Some(SettingsAct::Reset),
+                                _ if maintenance.is_some() => None,
                                 _ => continue,
                             };
                             let shown = action_row(row, &declaration.words);
@@ -288,13 +360,15 @@ impl Settings {
                             shown.add_suffix(&press);
                             shown.set_activatable_widget(Some(&press));
                             let settings_act = Rc::clone(&settings_act);
-                            let opens_file = matches!(act, SettingsAct::OpenFile);
+                            let opens_file = matches!(act, Some(SettingsAct::OpenFile));
                             press.connect_clicked(glib::clone!(
                                 #[weak]
                                 window,
-                                move |_| match act {
-                                    SettingsAct::Reset => confirm_reset(&window, Rc::clone(&settings_act)),
-                                    _ => settings_act(act.clone()),
+                                move |_| match (&act, maintenance) {
+                                    (_, Some(action)) => maintain(&window, action),
+                                    (Some(SettingsAct::Reset), None) => confirm_reset(&window, Rc::clone(&settings_act)),
+                                    (Some(act), None) => settings_act(act.clone()),
+                                    (None, None) => {}
                                 }
                             ));
                             if opens_file {

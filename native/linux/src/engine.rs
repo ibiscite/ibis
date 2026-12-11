@@ -20,7 +20,7 @@ use ibis_core::contract::settings::{
     SettingsReadRequest, SettingsResult, ZoteroPresence,
 };
 use ibis_core::contract::system_actions::{
-    AiAdditionState, SystemAction, SystemActionRequest, SystemActionResult, SystemReferenceChange,
+    AiAdditionState, MaintenanceRequest, MaintenanceResult, SystemAction, SystemActionRequest, SystemActionResult, SystemReferenceChange,
 };
 use ibis_core::destination::CopyReason;
 use ibis_engine::{ShellRow, catalogue, protocol, shell_methods};
@@ -213,6 +213,10 @@ impl Stream {
         } else {
             self.call::<shell_methods::SettingsExport>(&request)
         }
+    }
+
+    pub fn maintain(&mut self, request: &MaintenanceRequest) -> io::Result<MaintenanceResult> {
+        self.call::<shell_methods::Maintenance>(request)
     }
 
     pub fn ai_settings(&mut self, request: Option<&SettingsAiChangeRequest>) -> io::Result<SettingsAiResult> {

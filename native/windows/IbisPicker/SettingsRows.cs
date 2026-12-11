@@ -70,6 +70,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     internal Action? OnSaved { get; set; }
     internal Action<SettingsPageId>? Navigate { get; set; }
     internal Action<SettingsDetailTarget>? ShowDetail { get; set; }
+    /// <summary>Quits Ibis, as the tray's Quit does; Remove Ibis ends with it.</summary>
+    internal Action? Quit { get; set; }
 
     internal RenderedRow? Add(SettingsRow row, Panel parent)
     {
@@ -172,6 +174,9 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                     card.Content = focus = Button(Text(action.Button), () => navigate(target));
                 if (row.Binding is SettingsBinding.Action { Key: SettingsAction.OpenPicker } && openPicker is not null)
                     card.Content = focus = Button(Text(action.Button), openPicker);
+                if (row.Binding is SettingsBinding.Action { Key: SettingsAction.RepairIbis or SettingsAction.RemoveIbis } maintenance)
+                    card.Content = focus = Button(Text(action.Button), () => Maintain(
+                        maintenance.Key == SettingsAction.RepairIbis ? MaintenanceAction.Repair : MaintenanceAction.Uninstall));
                 if (row.Binding is SettingsBinding.Action { Key: var actionKey }
                     && actionKey is SettingsAction.OpenSettingsFile or SettingsAction.ResetSettings)
                 {
@@ -256,6 +261,60 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         if (await dialog.ShowAsync() == ContentDialogResult.Primary && !closed)
             submit(this, new SettingsChangeRequestResetAll());
     }
+    /// <summary>
+    /// Repair or Remove Ibis: the engine's plan, confirmed, then what happened. Remove ends as
+    /// Windows apps do: Ibis stops starting with Windows, opens Installed apps and quits.
+    /// </summary>
+    private async void Maintain(MaintenanceAction action)
+    {
+        if (window.Content is not FrameworkElement { XamlRoot: { } root } content || closed)
+            return;
+        ShowProblem(null);
+        try
+        {
+            using var engine = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
+                interfaceLanguage: SettingsDeclaration.Language);
+            var plan = await engine.MaintainAsync(new MaintenanceRequest(action), CancellationToken.None);
+            if (closed)
+                return;
+            // A plan with nothing to confirm is only shown: nothing needs repair.
+            if (await Show(plan) != ContentDialogResult.Primary || plan.Confirm is null || closed)
+                return;
+            var done = await engine.MaintainAsync(new MaintenanceRequest(action, plan.Plan), CancellationToken.None);
+            if (closed)
+                return;
+            await Show(done);
+            if (done is { Action: MaintenanceAction.Uninstall, Applied: true }
+                && !done.Steps.Any(step => step.Outcome == MaintenanceOutcome.Failed))
+            {
+                await WindowsLoginItem.SetAsync(false);
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:appsfeatures") { UseShellExecute = true });
+                Quit?.Invoke();
+            }
+        }
+        catch (Exception error) when (error is IOException or System.ComponentModel.Win32Exception
+            or OperationCanceledException or System.Text.Json.JsonException or UnauthorizedAccessException)
+        {
+            ShowProblem(error is PickerRequestException refusal ? refusal.Error.Text : Text("requestFailed"));
+        }
+
+        async Task<ContentDialogResult> Show(MaintenanceResult result)
+        {
+            var dialog = new ContentDialog
+            {
+                XamlRoot = root,
+                RequestedTheme = content.ActualTheme,
+                Title = result.Title,
+                Content = new TextBlock { Text = result.Message, TextWrapping = TextWrapping.Wrap },
+                CloseButtonText = result.Dismiss,
+                DefaultButton = ContentDialogButton.Close,
+            };
+            if (result.Confirm is { } confirm)
+                dialog.PrimaryButtonText = confirm;
+            return await dialog.ShowAsync();
+        }
+    }
+
     private static Button Button(string label, Action run)
     {
         var button = new Button { Content = label };
