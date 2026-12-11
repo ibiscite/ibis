@@ -56,7 +56,7 @@ _Updated 2026-12-11._
 
 The Mac app is the general reference, not the final word. Windows and Linux are early and may be rebuilt. Each app follows its own platform's current guidelines (macOS HIG, Windows 11 Fluent, GNOME HIG and libadwaita) with one shared Ibis identity. Form follows function.
 
-- [ ] Windows: picker, Settings and the Ibis window (Check Library, Tidy File, share packs) matching the Mac; Word pane preferences; tray status; per-user install and updates.
+- [ ] Windows: picker, Settings and the Ibis window (Tidy File, and Apply and Undo after Check Library's review; Linux and Mac have both) matching the Mac; Word pane preferences; tray status; per-user install and updates.
 - [ ] Linux: picker, Settings and the Ibis window matching the Mac; tray and background behaviour; paste on Wayland and X11; package and desktop launch on Ubuntu 24.04 and 26.04.
 - [ ] Mac: picker empty states, citation details, native Settings rows and library navigation; Developer ID signing before 1.0.
 - [ ] Screenshots of the same states on all three systems, side by side, reviewed by a second model before design changes land.

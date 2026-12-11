@@ -2,19 +2,24 @@
 //! AdwNavigationSplitView, as GNOME Settings lays out its pages. The engine owns the sections, their words
 //! and every job; this window draws them and runs each job on its own engine connection, as the Mac does.
 //! Ctrl+1 to 4 pick a section; dropping a document on the window opens This Document.
+//! A `.bib` library gets Tidy File and Check Library in Cited: each change shows in Review Changes
+//! first, and an Undo row stays until the next change or the window closes.
 use crate::engine::{Process, Stream};
 use crate::word;
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
-use ibis_core::contract::ItemRef;
+use ibis_core::contract::{Fingerprint, ItemRef};
 use ibis_core::contract::home::{
     HomeCitedGroup, HomeDocument, HomeExportFormat, HomeJobState, HomeModel, HomePackSource,
     HomeReference, HomeReport, HomeResult, HomeSection, HomeWork,
 };
 use ibis_core::contract::system_actions::{AiAdditionDecision, AiAdditionState, SystemReferenceChange};
+use ibis_engine::request::BibRequest;
+use ibis_engine::write::bibtools::BibResult;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::io;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -23,6 +28,13 @@ pub struct Hooks {
     pub open_picker: Box<dyn Fn()>,
     pub look_up_reference: Box<dyn Fn(String, Option<String>)>,
     pub use_library: Box<dyn Fn(String)>,
+}
+
+/// The last change made to the library file, which Undo restores.
+struct Receipt {
+    text: String,
+    path: PathBuf,
+    undo: Fingerprint,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -82,6 +94,7 @@ struct Home {
     include_reference_files: Cell<bool>,
     draft: RefCell<Vec<ItemRef>>,
     library_file: RefCell<Option<String>>,
+    receipt: RefCell<Option<Receipt>>,
     pending_document: RefCell<Option<String>>,
     paste_open: Cell<bool>,
     input_blank: Cell<bool>,
@@ -222,6 +235,7 @@ impl IbisWindow {
             include_reference_files: Cell::new(false),
             draft: RefCell::default(),
             library_file: RefCell::default(),
+            receipt: RefCell::default(),
             pending_document: RefCell::default(),
             paste_open: Cell::new(false),
             input_blank: Cell::new(true),
@@ -785,6 +799,14 @@ impl Home {
             return;
         };
         let say = |text: String| self.messages.borrow_mut()[slot(destination)] = Some(text);
+        // A library check's fixes to a `.bib` open in Review Changes, as on the Mac.
+        let fixes = match &result {
+            HomeResult::Report { report } if !report.fixes.is_empty() => report
+                .fixes_file
+                .clone()
+                .map(|path| (PathBuf::from(path), report.fixes.clone())),
+            _ => None,
+        };
         match result {
             HomeResult::Document { document } => self.set_document(document),
             HomeResult::Report { report } => {
@@ -849,6 +871,129 @@ impl Home {
             }
         }
         self.end(destination);
+        if let Some((path, set)) = fixes {
+            self.preview(move |apply| BibRequest::Fix {
+                path: path.clone(),
+                keys: None,
+                documents: Vec::new(),
+                journals: false,
+                capitals: false,
+                sort: false,
+                set: set.clone(),
+                apply,
+            });
+        }
+    }
+
+    /// The library, when it is a `.bib` file Ibis may tidy.
+    fn bib_file(&self) -> Option<PathBuf> {
+        let file = self.library_file.borrow();
+        let path = PathBuf::from(file.as_deref()?);
+        path.extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("bib"))
+            .then_some(path)
+    }
+
+    /// Tidy the `.bib`: journal names and protected capitals, shown first.
+    fn tidy_library(self: &Rc<Self>) {
+        let Some(path) = self.bib_file() else { return };
+        self.preview(move |apply| BibRequest::Fix {
+            path: path.clone(),
+            keys: None,
+            documents: Vec::new(),
+            journals: true,
+            capitals: true,
+            sort: false,
+            set: Vec::new(),
+            apply,
+        });
+    }
+
+    /// One library-file turn on the window's connection, with the window busy meanwhile.
+    async fn bib(self: &Rc<Self>, request: BibRequest) -> Option<BibResult> {
+        self.busy.set(true);
+        self.show_busy();
+        let answer = self.call(move |stream| stream.bib(&request)).await;
+        self.busy.set(false);
+        let failed = match answer {
+            Ok(BibResult::Refused { .. }) => word("picker-native-request-failed"),
+            Ok(result) => {
+                self.show_busy();
+                return Some(result);
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => return None,
+            Err(error) => problem(&error),
+        };
+        self.messages.borrow_mut()[slot(self.section.get())] = Some(failed);
+        self.render();
+        None
+    }
+
+    /// Ask the engine what `request` would change, and show it in Review Changes.
+    fn preview(self: &Rc<Self>, request: impl Fn(Option<Fingerprint>) -> BibRequest + 'static) {
+        if self.busy.get() {
+            return;
+        }
+        self.messages.borrow_mut()[slot(self.section.get())] = None;
+        let home = self.clone();
+        glib::spawn_future_local(async move {
+            let Some(BibResult::Preview(preview)) = home.bib(request(None)).await else {
+                return;
+            };
+            let changes = preview.changes;
+            let confirm = changes.confirm.clone();
+            let weak = Rc::downgrade(&home);
+            home.words(|words| {
+                crate::review::present(&home.window, &changes, words, move |dialog| {
+                    if let Some(home) = weak.upgrade() {
+                        home.apply(request(Some(confirm.clone())), dialog.clone());
+                    }
+                });
+            });
+        });
+    }
+
+    fn apply(self: &Rc<Self>, request: BibRequest, dialog: adw::Dialog) {
+        let path = match &request {
+            BibRequest::Fix { path, .. } => path.clone(),
+            _ => return,
+        };
+        let home = self.clone();
+        glib::spawn_future_local(async move {
+            let applied = home.bib(request).await;
+            dialog.close();
+            let Some(BibResult::Applied(change)) = applied else {
+                return;
+            };
+            if let Some(undo) = change.undo {
+                home.receipt.replace(Some(Receipt {
+                    text: change.changes.summary,
+                    path: path.clone(),
+                    undo,
+                }));
+            }
+            (home.hooks.use_library)(path.to_string_lossy().into_owned());
+            home.render();
+        });
+    }
+
+    fn undo_receipt(self: &Rc<Self>) {
+        let Some(receipt) = self.receipt.take() else { return };
+        let home = self.clone();
+        glib::spawn_future_local(async move {
+            let path = receipt.path.clone();
+            if home
+                .bib(BibRequest::Undo {
+                    path: receipt.path,
+                    token: receipt.undo,
+                })
+                .await
+                .is_some()
+            {
+                (home.hooks.use_library)(path.to_string_lossy().into_owned());
+            }
+            home.render();
+        });
     }
 
     fn end(self: &Rc<Self>, destination: HomeSection) {
@@ -911,6 +1056,9 @@ impl Home {
         }
         if let Some(message) = &self.messages.borrow()[slot(section)] {
             self.page.append(&dim(message));
+        }
+        if let Some(receipt) = self.receipt.borrow().as_ref() {
+            self.page.append(&self.receipt_row(&model.words, receipt));
         }
         let actions = gio::SimpleActionGroup::new();
         self.page.insert_action_group("home", Some(&actions));
@@ -1060,8 +1208,62 @@ impl Home {
             .collect()
     }
 
+    fn receipt_row(self: &Rc<Self>, words: &ibis_core::contract::home::HomeWords, receipt: &Receipt) -> gtk::Widget {
+        let row = adw::ActionRow::builder()
+            .title(glib::markup_escape_text(&format!("{} {}", words.applied, receipt.text)).as_str())
+            .build();
+        row.add_prefix(&gtk::Image::from_icon_name("object-select-symbolic"));
+        let undo = gtk::Button::builder()
+            .label(&words.undo)
+            .valign(gtk::Align::Center)
+            .build();
+        undo.set_sensitive(!self.busy.get());
+        self.on_click(&undo, |home| home.undo_receipt());
+        row.add_suffix(&undo);
+        let close = gtk::Button::builder()
+            .icon_name("window-close-symbolic")
+            .valign(gtk::Align::Center)
+            .tooltip_text(word("picker-native-close-window"))
+            .css_classes(["flat"])
+            .build();
+        close.update_property(&[gtk::accessible::Property::Label(&word("picker-native-close-window"))]);
+        self.on_click(&close, |home| {
+            home.receipt.take();
+            home.render();
+        });
+        row.add_suffix(&close);
+        let group = adw::PreferencesGroup::new();
+        group.add(&row);
+        group.upcast()
+    }
+
     fn cited_section(self: &Rc<Self>, model: &HomeModel, actions: &gio::SimpleActionGroup) {
         let words = &model.words;
+        if let Some(file) = self.bib_file() {
+            let name = file
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let row = adw::ActionRow::builder()
+                .title(glib::markup_escape_text(&name).as_str())
+                .build();
+            row.add_prefix(&gtk::Image::from_icon_name("accessories-dictionary-symbolic"));
+            let tidy = gtk::Button::builder()
+                .label(&words.tidy_file)
+                .valign(gtk::Align::Center)
+                .build();
+            self.on_click(&tidy, |home| home.tidy_library());
+            row.add_suffix(&tidy);
+            let check = gtk::Button::builder()
+                .label(&words.check_library)
+                .valign(gtk::Align::Center)
+                .build();
+            self.on_click(&check, |home| home.run(HomeWork::CheckLibrary {}));
+            row.add_suffix(&check);
+            let group = adw::PreferencesGroup::new();
+            group.add(&row);
+            self.page.append(&group);
+        }
         for (group_index, group) in self.groups.borrow().iter().enumerate() {
             let shown = adw::PreferencesGroup::builder().title(&group.title).build();
             let prefix = format!("group{group_index}");
@@ -1298,10 +1500,29 @@ impl Home {
                 if let Some(location) = &finding.location {
                     row.set_subtitle(location);
                 }
-                let open = gtk::Button::builder().label(&words.open_document).valign(gtk::Align::Center).build();
-                let document = finding.document.clone();
-                self.on_click(&open, move |home| home.reveal(&document));
-                row.add_suffix(&open);
+                // A library check's finding may name a page, such as a free copy, and no document.
+                if let Some(link) = finding.link.clone() {
+                    let open = gtk::Button::builder()
+                        .icon_name("adw-external-link-symbolic")
+                        .valign(gtk::Align::Center)
+                        .tooltip_text(&link)
+                        .css_classes(["flat"])
+                        .build();
+                    open.update_property(&[gtk::accessible::Property::Label(&finding.text)]);
+                    self.on_click(&open, move |home| {
+                        gtk::UriLauncher::new(&link).launch(Some(&home.window), gio::Cancellable::NONE, |_| {});
+                    });
+                    row.add_suffix(&open);
+                }
+                if !finding.document.is_empty() {
+                    let open = gtk::Button::builder()
+                        .label(&words.open_document)
+                        .valign(gtk::Align::Center)
+                        .build();
+                    let document = finding.document.clone();
+                    self.on_click(&open, move |home| home.reveal(&document));
+                    row.add_suffix(&open);
+                }
                 group.add(&row);
             }
             self.page.append(&group);
