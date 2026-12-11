@@ -3297,7 +3297,7 @@ impl Picker {
         self.next();
     }
 
-    /// The keys dialog: the Shortcuts page's groups, each command with its live keys as key caps.
+    /// The keys dialog: the Shortcuts page's groups, each command with its live keys.
     fn show_key_help(self: &Rc<Self>, window: &adw::ApplicationWindow) {
         use ibis_core::contract::settings::SettingsPageId;
         use ibis_engine::settings::declaration::{Binding, Control};
@@ -3307,12 +3307,10 @@ impl Picker {
         };
         let text = |id: &str| declaration.words.get(id).cloned().unwrap_or_default();
         let actions = self.row_actions.borrow();
-        let shown = adw::PreferencesPage::new();
+        // GNOME's own shortcuts dialog, with its search, in the Shortcuts page's groups.
+        let dialog = adw::ShortcutsDialog::new();
         for group in &page.groups {
-            let section = adw::PreferencesGroup::new();
-            if let Some(title) = group.title {
-                section.set_title(&text(title));
-            }
+            let section = adw::ShortcutsSection::new(group.title.map(text).as_deref());
             let mut any = false;
             for row in &group.rows {
                 let (Control::Shortcut { .. }, Binding::PickerKey { command }) = (&row.control, &row.binding) else {
@@ -3326,25 +3324,14 @@ impl Picker {
                 if accelerators.is_empty() {
                     continue;
                 }
-                let line = adw::ActionRow::builder().title(text(row.label)).build();
-                line.add_suffix(&gtk::ShortcutLabel::builder().accelerator(accelerators.join(" ")).valign(gtk::Align::Center).build());
-                section.add(&line);
+                section.add(adw::ShortcutsItem::new(&text(row.label), &accelerators.join(" ")));
                 any = true;
             }
             if any {
-                shown.add(&section);
+                dialog.add(section);
             }
         }
-        let toolbar = adw::ToolbarView::new();
-        toolbar.add_top_bar(&adw::HeaderBar::new());
-        toolbar.set_content(Some(&shown));
-        adw::Dialog::builder()
-            .title(text(page.title))
-            .content_width(480)
-            .content_height(520)
-            .child(&toolbar)
-            .build()
-            .present(Some(window));
+        dialog.present(Some(window));
     }
 
     /// Right-click, Shift+F10 or the Menu key: highlight the row, then its menu opens on the reply.

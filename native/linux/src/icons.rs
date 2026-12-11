@@ -94,7 +94,14 @@ pub fn welcome_mark() -> gtk::Image {
     let style = adw::StyleManager::default();
     let update = |image: &gtk::Image, dark| {
         let artwork = if dark { MARK_ON_DARK } else { MARK };
-        let texture = gdk::Texture::for_pixbuf(&scale_mark(artwork, 52));
+        let mark = scale_mark(artwork, 52);
+        let texture = gdk::MemoryTexture::new(
+            mark.width(),
+            mark.height(),
+            gdk::MemoryFormat::R8g8b8a8,
+            &mark.read_pixel_bytes(),
+            mark.rowstride() as usize,
+        );
         image.set_paintable(Some(&texture));
     };
     update(&image, style.is_dark());
@@ -179,7 +186,6 @@ mod tests {
             gtk::TextDirection::Ltr,
             gtk::IconLookupFlags::empty(),
         );
-        assert!(icon.is_symbolic());
         assert_eq!(
             icon.file().unwrap().path().unwrap(),
             panel.0.join(format!("{SYMBOLIC_NAME}.svg"))

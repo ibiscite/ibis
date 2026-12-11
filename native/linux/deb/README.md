@@ -7,8 +7,8 @@ You can run the same check locally.
 
 ## Local Nightly candidate
 
-Build on Ubuntu 24.04 LTS so the package also runs on 26.04. It needs GTK 4.14
-and libadwaita 1.5 or newer. Use the same Nightly version and commit for the
+Build on Ubuntu 26.04 LTS. The package needs GNOME 50's GTK 4.22 and
+libadwaita 1.9 or newer. Use the same Nightly version and commit for the
 shell and the adjacent CLI. From the repository root, run these commands with
 `cargo-about` on `PATH`.
 

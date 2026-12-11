@@ -50,8 +50,8 @@ owns windows, focus, clipboard and desktop integration.
 
 ## Build and verify
 
-Install GTK 4.14 or later and libadwaita 1.5 or later development packages
-(`libgtk-4-dev` and `libadwaita-1-dev` on Ubuntu). From the repository root,
+The app targets GNOME 50. Install GTK 4.22 or later and libadwaita 1.9 or later
+development packages (`libgtk-4-dev` and `libadwaita-1-dev` on Ubuntu 26.04). From the repository root,
 build both executables into the repository's `target/` (set in `.cargo/config.toml`):
 
 ```sh
@@ -85,9 +85,9 @@ to composite the format popover's transparent edges.
 xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- /usr/bin/python3 native/linux/shots.py target/debug/ibis-gtk target/linux-shots
 ```
 
-Cloud sessions run Ubuntu 24.04, where `/usr/bin/python3` may be newer than
-`python3-pyatspi`; use `python3.12` there. To check Ubuntu 26.04, run the same
-build in an `ubuntu:26.04` container started with `--init`, so exited relays
+Cloud sessions run Ubuntu 24.04, whose GTK is too old for the app. Build and
+check there in an Ubuntu 26.04 environment, such as a `debootstrap resolute`
+chroot or an `ubuntu:26.04` container started with `--init`, so exited relays
 are reaped.
 
 Check the Wayland portal prompts, focus handoff, restored permission and tray
