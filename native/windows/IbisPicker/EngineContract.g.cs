@@ -3745,7 +3745,8 @@ public sealed partial record PickerScreen(
 
 public sealed partial record PickerSection(
     [property: JsonPropertyName("kind"), JsonRequired] PickerSectionKind Kind,
-    [property: JsonPropertyName("rows"), JsonRequired] PickerRow[] Rows);
+    [property: JsonPropertyName("rows"), JsonRequired] PickerRow[] Rows,
+    [property: JsonPropertyName("title")] string? Title = null);
 
 [JsonConverter(typeof(PickerSectionKindConverter))]
 public enum PickerSectionKind { Chosen, Best, Closest, CitedHere, RecentlyAdded, Pasted }
@@ -4478,7 +4479,8 @@ public sealed partial record SettingsDetailChoice(
 public abstract partial record SettingsDetailControl;
 public sealed partial record SettingsDetailControlButton(
     [property: JsonPropertyName("action"), JsonRequired] SettingsDetailAction Action,
-    [property: JsonPropertyName("label"), JsonRequired] string Label) : SettingsDetailControl;
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("main"), JsonRequired] bool Main) : SettingsDetailControl;
 public sealed partial record SettingsDetailControlToggle(
     [property: JsonPropertyName("on"), JsonRequired] bool On,
     [property: JsonPropertyName("action")] SettingsDetailAction? Action = null) : SettingsDetailControl;

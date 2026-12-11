@@ -1092,6 +1092,7 @@ pub(crate) fn search(
         .filter(|(_, items)| !items.is_empty())
         .map(|(kind, items)| PickerSection {
             kind,
+            title: None,
             rows: items
                 .into_iter()
                 .filter_map(|(item, _)| row(item, language, details))
@@ -1134,7 +1135,15 @@ pub(crate) fn search(
             .iter()
             .filter_map(|hit| search_row(hit, flags.as_deref(), zotero.as_ref(), language, details))
             .collect();
-        (vec![PickerSection { kind, rows }], Some(total), result.source_health)
+        (
+            vec![PickerSection {
+                kind,
+                title: None,
+                rows,
+            }],
+            Some(total),
+            result.source_health,
+        )
     };
     status.extend(source_status(health, language));
     Ok(PickerSearchResult {

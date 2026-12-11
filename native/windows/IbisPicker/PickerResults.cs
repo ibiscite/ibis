@@ -19,6 +19,9 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
         commands?.FirstOrDefault(action => action.Id.ToString() == row.Id.Key) is { } command &&
         command.Keys.FirstOrDefault() is { } primary && PickerKeys.Written(primary) == byline ? PickerKeys.Shown(primary) : null;
     public string Byline => key is null ? Row.Byline ?? "" : "";
+    /// <summary>A command's glyph, so what it does reads at a glance, as in Windows 11's own command lists.</summary>
+    public string Glyph { get; } = row.Command is { } command && commands is not null ? CommandGlyphs.For(command) : "";
+    public Visibility GlyphVisibility => Glyph.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     public string Trailing => key ?? Row.DateText ?? "";
 
     /// <summary>The engine's bylines, longest first, with the reference's page note after each, as the Mac adds it.</summary>
@@ -196,9 +199,10 @@ public sealed class PickerResultGroup(PickerSection section, PickerAction[]? com
     : List<PickerResult>(section.Rows.Select(row => new PickerResult(row, commands, notes?.GetValueOrDefault(row.Id))))
 {
     private PickerSectionKind Kind { get; } = section.Kind;
+    private string? Title { get; } = section.Title;
 
-    /// <summary>The palette lists commands, so it takes the Actions heading rather than a match kind.</summary>
-    public string Label => commands?.FirstOrDefault(action => action.Id == PickerActionId.Actions)?.Label is { } actions
+    /// <summary>The engine names a command group; otherwise the palette takes the Actions heading rather than a match kind.</summary>
+    public string Label => Title ?? (commands?.FirstOrDefault(action => action.Id == PickerActionId.Actions)?.Label is { } actions
         ? actions.TrimEnd('…', '.')
         : SettingsDeclaration.Text(Kind switch
     {
@@ -209,9 +213,9 @@ public sealed class PickerResultGroup(PickerSection section, PickerAction[]? com
         PickerSectionKind.RecentlyAdded => "recentlyAdded",
         PickerSectionKind.Pasted => "pasted",
         _ => throw new ArgumentOutOfRangeException(nameof(Kind)),
-    });
+    }));
 
-    internal bool Matches(PickerSection next, IReadOnlyDictionary<ItemRef, string> notes) => Kind == next.Kind &&
+    internal bool Matches(PickerSection next, IReadOnlyDictionary<ItemRef, string> notes) => Kind == next.Kind && Title == next.Title &&
         Count == next.Rows.Length &&
         this.Zip(next.Rows, (result, row) => result.Matches(row, notes.GetValueOrDefault(row.Id))).All(matches => matches);
 }

@@ -273,8 +273,9 @@ struct PickerFormatChooser: View {
                 .opacity(option.id == store.state?.format ? 1 : 0)
         } content: {
             Button { mode.select(option.id) } label: {
+                // One line per style, shortened in the middle; the full name is in the tooltip.
                 Text(option.name).macTextStyle(.body)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(1).truncationMode(.middle)
                     .measured("format.row \(option.id)")
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())

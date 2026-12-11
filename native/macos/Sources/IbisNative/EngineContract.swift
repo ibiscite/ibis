@@ -3482,6 +3482,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
 struct PickerSection: Codable, Hashable, Sendable {
     let kind: PickerSectionKind
     let rows: [PickerRow]
+    let title: String?
 }
 
 enum PickerSectionKind: String, Codable, Hashable, Sendable {
@@ -4344,7 +4345,7 @@ struct SettingsDetailChoice: Codable, Hashable, Sendable {
 }
 
 enum SettingsDetailControl: Codable, Hashable, Sendable {
-    case button(action: SettingsDetailAction, label: String)
+    case button(action: SettingsDetailAction, label: String, main: Bool)
     case toggle(action: SettingsDetailAction?, on: Bool)
     case choice(options: [SettingsDetailChoice], selected: String)
 
@@ -4352,6 +4353,7 @@ enum SettingsDetailControl: Codable, Hashable, Sendable {
         case kind = "kind"
         case action = "action"
         case label = "label"
+        case main = "main"
         case on = "on"
         case options = "options"
         case selected = "selected"
@@ -4360,7 +4362,7 @@ enum SettingsDetailControl: Codable, Hashable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .kind) {
-        case "button": self = .button(action: try container.decode(SettingsDetailAction.self, forKey: .action), label: try container.decode(String.self, forKey: .label))
+        case "button": self = .button(action: try container.decode(SettingsDetailAction.self, forKey: .action), label: try container.decode(String.self, forKey: .label), main: try container.decode(Bool.self, forKey: .main))
         case "toggle": self = .toggle(action: try container.decodeIfPresent(SettingsDetailAction.self, forKey: .action), on: try container.decode(Bool.self, forKey: .on))
         case "choice": self = .choice(options: try container.decode([SettingsDetailChoice].self, forKey: .options), selected: try container.decode(String.self, forKey: .selected))
         default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown SettingsDetailControl")
@@ -4370,10 +4372,11 @@ enum SettingsDetailControl: Codable, Hashable, Sendable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case let .button(action, label):
+        case let .button(action, label, main):
             try container.encode("button", forKey: .kind)
             try container.encode(action, forKey: .action)
             try container.encode(label, forKey: .label)
+            try container.encode(main, forKey: .main)
         case let .toggle(action, on):
             try container.encode("toggle", forKey: .kind)
             try container.encodeIfPresent(action, forKey: .action)

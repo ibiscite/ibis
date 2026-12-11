@@ -6,7 +6,7 @@
     { "id": "results", "library": "ready", "query": "invented" },
     { "id": "chosen", "library": "ready", "add": ["shore", "tide", "lantern"], "query": "" },
     { "id": "format-popover", "library": "ready", "query": "shore", "formatQuery": "chicago" },
-    { "id": "palette", "library": "ready", "query": "shore", "actionQuery": "open" },
+    { "id": "palette", "library": "ready", "query": "shore", "actionQuery": "" },
     { "id": "missing-library", "library": "missing" },
     { "id": "no-matches", "library": "ready", "queries": ["shore", "zzqxv"] },
     { "id": "settings-general", "library": "ready" },
