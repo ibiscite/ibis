@@ -873,7 +873,8 @@ type FirstOpen = Box<dyn FnOnce(bool)>;
 struct Picker {
     search: gtk::Entry,
     /// Small tools beside an empty Search; they fade once typing starts.
-    search_tools: SearchTools,
+    /// Read Text from Screen, as an icon at the end of an empty Search.
+    screen_tool: RefCell<Option<String>>,
     reading_screen: Cell<bool>,
     /// The one suggestion row above the results.
     suggestion: suggestion::SuggestionRow,
@@ -1223,8 +1224,6 @@ impl Picker {
         header.add_css_class("ibis-header");
         header.set_title_widget(Some(&search));
         header.set_decoration_layout(Some(":close"));
-        let search_tools = SearchTools::new(&search);
-        header.pack_end(&search_tools.revealer);
         let toolbar = adw::ToolbarView::new();
         toolbar.add_top_bar(&header);
         // The header's bottom line is the first of the band dividers.
@@ -1251,7 +1250,7 @@ impl Picker {
             .build();
         window.add_action(&start_over);
         let picker = Rc::new(Self {
-            search_tools,
+            screen_tool: RefCell::new(None),
             reading_screen: Cell::new(false),
             search,
             suggestion,
@@ -1519,14 +1518,21 @@ impl Picker {
             self,
             move |_| picker.open_chooser(picker.locating.get())
         ));
-        for (id, button) in &self.search_tools.buttons {
-            let id = *id;
-            button.connect_clicked(glib::clone!(
-                #[weak(rename_to = picker)]
-                self,
-                move |_| picker.run_command(id)
-            ));
-        }
+        self.search.set_icon_activatable(gtk::EntryIconPosition::Secondary, true);
+        self.search.connect_icon_press(glib::clone!(
+            #[weak(rename_to = picker)]
+            self,
+            move |_, position| {
+                if position == gtk::EntryIconPosition::Secondary {
+                    picker.run_command(PickerActionId::SearchFromScreen);
+                }
+            }
+        ));
+        self.search.connect_changed(glib::clone!(
+            #[weak(rename_to = picker)]
+            self,
+            move |_| picker.show_screen_tool()
+        ));
         for (index, button) in self.empty_others.iter().enumerate() {
             button.connect_clicked(glib::clone!(
                 #[weak(rename_to = picker)]
@@ -3063,7 +3069,12 @@ impl Picker {
                 .map(Binding::from)
                 .collect(),
         );
-        self.search_tools.update(&state.screen, self.practice.get());
+        self.screen_tool.replace(
+            action(&state.screen, PickerActionId::SearchFromScreen)
+                .filter(|action| action.enabled && !self.practice.get())
+                .map(|action| action.label.clone()),
+        );
+        self.show_screen_tool();
         self.action_keys.replace(
             // Escape's steps stay with Escape, and the keys in `keys::ACTIONS` are the app's.
             [
@@ -3775,7 +3786,19 @@ impl Picker {
         }
     }
 
-    /// Hide the picker while GNOME's screenshot tool takes an area, then search
+    /// Read Text from Screen sits inside an empty Search, as on the Mac and
+    /// Windows, and goes once typing starts; its key and command stay.
+    fn show_screen_tool(&self) {
+        let label = self.screen_tool.borrow();
+        let shown = label.as_deref().filter(|_| self.search.text().is_empty());
+        self.search.set_icon_from_icon_name(
+            gtk::EntryIconPosition::Secondary,
+            shown.map(|_| "applets-screenshooter-symbolic"),
+        );
+        self.search.set_icon_tooltip_text(gtk::EntryIconPosition::Secondary, shown);
+    }
+
+    /// Hide the picker while GNOME takes the screen and the person picks an area, then search
     /// for the lines Tesseract reads there.
     fn search_from_screen(self: &Rc<Self>) {
         if self.reading_screen.replace(true) {
@@ -3785,12 +3808,18 @@ impl Picker {
             self.reading_screen.set(false);
             return;
         };
+        let Some(app) = window.application() else {
+            self.reading_screen.set(false);
+            return;
+        };
         window.set_visible(false);
         glib::spawn_future_local(glib::clone!(
             #[weak(rename_to = picker)]
             self,
             async move {
-                let read = screen_text::read(catalogue::language().tag()).await;
+                // Let the compositor take the picker off the screen before the capture.
+                glib::timeout_future(Duration::from_millis(200)).await;
+                let read = screen_text::read(&app, catalogue::language().tag()).await;
                 picker.reading_screen.set(false);
                 window.present();
                 picker.search.grab_focus_without_selecting();
@@ -4298,61 +4327,6 @@ impl Picker {
         self.search.set_sensitive(false);
         self.format.button.set_sensitive(false);
         self.set_status(&word("picker-native-engine-disconnected"));
-    }
-}
-
-/// Tools for pointer users at the end of an empty Search, each one of the
-/// engine's commands with its own key; typing fades them out.
-struct SearchTools {
-    revealer: gtk::Revealer,
-    buttons: Vec<(PickerActionId, gtk::Button)>,
-}
-
-impl SearchTools {
-    const COMMANDS: [(PickerActionId, &'static str); 2] = [
-        (PickerActionId::SearchFromScreen, "applets-screenshooter-symbolic"),
-        (PickerActionId::ChooseLibrary, "document-open-symbolic"),
-    ];
-
-    fn new(search: &gtk::Entry) -> Self {
-        let row = gtk::Box::builder().spacing(2).valign(gtk::Align::Center).build();
-        let buttons: Vec<_> = Self::COMMANDS
-            .iter()
-            .map(|&(id, icon)| {
-                let button = gtk::Button::builder()
-                    .icon_name(icon)
-                    .css_classes(["flat"])
-                    .focus_on_click(false)
-                    .visible(false)
-                    .build();
-                row.append(&button);
-                (id, button)
-            })
-            .collect();
-        let revealer = gtk::Revealer::builder()
-            .transition_type(gtk::RevealerTransitionType::Crossfade)
-            .transition_duration(150)
-            .reveal_child(true)
-            .child(&row)
-            .build();
-        search.connect_changed(glib::clone!(
-            #[weak]
-            revealer,
-            move |search| revealer.set_reveal_child(search.text().is_empty())
-        ));
-        Self { revealer, buttons }
-    }
-
-    /// Show the tools the engine offers now, named as its commands are.
-    fn update(&self, screen: &ibis_core::contract::picker::PickerScreen, practice: bool) {
-        for (id, button) in &self.buttons {
-            let offered = action(screen, *id).filter(|action| action.enabled && !practice);
-            button.set_visible(offered.is_some());
-            if let Some(action) = offered {
-                button.set_tooltip_text(Some(&action.label));
-                button.update_property(&[gtk::accessible::Property::Label(&action.label)]);
-            }
-        }
     }
 }
 
