@@ -45,7 +45,6 @@ Unfinished or unchecked when work stopped. First things first.
 - [ ] Settings: one control style per card, visual pickers, grouped switches; hands-on check on Mac and Windows.
 - [ ] Files: real-machine checks of Copy PDF Path, Save PDF As, Rename Attached Files and Get Free PDFs; file-action rules in docs/patterns.md.
 - [ ] Welcome (five pages): real Mac and Windows captures.
-- [ ] Tooling from the Sol review: CI builds all three apps when `ibis-core` contracts change (GNOME imports them directly); the Mac `ContractFixtureTests` method list is written by hand, so a new shell method fails there late: generate it.
 
 ## 0. Tooling (make every change faster and safer)
 

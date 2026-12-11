@@ -303,6 +303,52 @@ enum HomeCancelMethod: PickerRPC {
     typealias Reply = HomeJobState
 }
 
+/// Every shell method, so the contract fixture tests decode each captured reply by its own type.
+let pickerMethods: [any PickerRPC.Type] = [
+    PickerHelloMethod.self,
+    PickerCapturePolicyMethod.self,
+    PickerOpenMethod.self,
+    PickerEditorWaitMethod.self,
+    PickerWaitLibraryMethod.self,
+    PickerPracticeOpenMethod.self,
+    PickerPracticeMethod.self,
+    PickerActMethod.self,
+    PickerFormatMethod.self,
+    PickerFormatMenuMethod.self,
+    PickerFormatPreviewMethod.self,
+    PickerWhyFormatMethod.self,
+    PickerPeekMethod.self,
+    PickerPdfPlaceMethod.self,
+    PickerChangeFormatMethod.self,
+    PickerFormsMethod.self,
+    PickerDeliverMethod.self,
+    PickerDeliveryReceiptMethod.self,
+    BibRunMethod.self,
+    PickerProjectUndoMethod.self,
+    SettingsReadMethod.self,
+    SettingsChangeMethod.self,
+    SettingsAiMethod.self,
+    SettingsAiChangeMethod.self,
+    SystemActionMethod.self,
+    SystemReferenceChangeMethod.self,
+    SystemSpotlightChangeMethod.self,
+    SystemMaintenanceMethod.self,
+    SettingsSearchMethod.self,
+    SettingsDetailMethod.self,
+    SettingsFileMethod.self,
+    AppUpdatesMethod.self,
+    SettingsCatalogueMethod.self,
+    SettingsLicencesMethod.self,
+    SettingsImportMethod.self,
+    SettingsExportMethod.self,
+    WelcomeLookupMethod.self,
+    DiagnosticsReportMethod.self,
+    HomeModelMethod.self,
+    HomeStartMethod.self,
+    HomePollMethod.self,
+    HomeCancelMethod.self,
+]
+
 struct AboutLink: Codable, Hashable, Sendable {
     let label: String
     let url: String

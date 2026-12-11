@@ -40,8 +40,11 @@ jobs:
           )
           for entry in mac:macos windows:windows linux:linux; do
             # Engine changes are checked natively on each desktop by its lane,
-            # so a hosted desktop build runs only for that app's own folder.
-            inputs=("native/${entry#*:}/" .github/workflows/ci.yml)
+            # so a hosted desktop build runs for that app's own folder, and for
+            # the contracts and settings declaration every app must answer in
+            # full (GNOME imports them directly; a new action needs an arm in each).
+            inputs=("native/${entry#*:}/" .github/workflows/ci.yml crates/ibis-core/src/contract/
+              crates/ibis-engine/src/settings/declaration.rs)
             if [ "${entry%:*}" = mac ]; then inputs+=(scripts/native-macos.sh); fi
             paths=$(git diff --no-renames --name-only HEAD^1 HEAD -- "${inputs[@]}" "${handbooks[@]}")
             changed=false
