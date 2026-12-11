@@ -3603,6 +3603,13 @@ picker-native-reference-list-detail =
         [one] The reference you cited in { $app } since Ibis opened
        *[other] The { $count } references you cited in { $app } since Ibis opened
     }
+picker-native-paste-reference-bibtex = Paste BibTeX of Cited References
+picker-native-copy-reference-bibtex = Copy BibTeX of Cited References
+picker-native-reference-bibtex-detail =
+    { $count ->
+        [one] BibTeX for the reference you cited in { $app } since Ibis opened, for your .bib file
+       *[other] BibTeX for the { $count } references you cited in { $app } since Ibis opened, for your .bib file
+    }
 picker-native-format-preview = Preview
 picker-native-format-preview-unavailable = No preview available
 picker-why-format = Why this format?
