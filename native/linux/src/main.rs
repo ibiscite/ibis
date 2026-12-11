@@ -3550,7 +3550,10 @@ impl Picker {
             #[weak(rename_to = picker)]
             self,
             move |popover| {
-                popover.unparent();
+                // A menu item closes the menu before it runs its action, and the
+                // actions live on the row: unparent once the action has run.
+                let popover = popover.clone();
+                glib::idle_add_local_once(move || popover.unparent());
                 picker.search.grab_focus_without_selecting();
             }
         ));
