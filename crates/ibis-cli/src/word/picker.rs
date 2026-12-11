@@ -1,0 +1,175 @@
+//! The Word pane as a picker shell: each pane holds one picker session on an
+//! `ibis __picker_daemon` of its own, the same way in as the desktop apps, so
+//! its Cite tab shows the picker's rows, preview, keys and actions.
+
+use std::collections::HashMap;
+use std::io::{BufReader, Write};
+use std::path::PathBuf;
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use ibis_engine::protocol::{read_response_frame, write_frame};
+use serde_json::Value;
+
+/// Panes open at once; the one quiet longest makes way for a new one.
+const MOST: usize = 8;
+/// A pane quiet this long lets its engine go; its next turn opens again.
+const IDLE: Duration = Duration::from_secs(10 * 60);
+
+struct Shell {
+    child: Child,
+    input: ChildStdin,
+    output: BufReader<ChildStdout>,
+    used: Instant,
+}
+
+impl Shell {
+    fn start(program: &PathBuf, config: Option<&PathBuf>) -> std::io::Result<Self> {
+        let mut command = Command::new(program);
+        if let Some(config) = config {
+            command.env("IBIS_CONFIG_DIR", config);
+        }
+        let mut child = command
+            .arg("__picker_daemon")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let input = child.stdin.take().ok_or(std::io::ErrorKind::BrokenPipe)?;
+        let output = BufReader::new(child.stdout.take().ok_or(std::io::ErrorKind::BrokenPipe)?);
+        Ok(Self {
+            child,
+            input,
+            output,
+            used: Instant::now(),
+        })
+    }
+
+    /// One frame to the engine and, when it answers one, its reply.
+    fn turn(&mut self, frame: &Value, answered: bool) -> Option<Value> {
+        self.used = Instant::now();
+        write_frame(&mut self.input, frame).ok()?;
+        self.input.flush().ok()?;
+        if !answered {
+            return Some(Value::Null);
+        }
+        read_response_frame(&mut self.output).ok().flatten()
+    }
+}
+
+impl Drop for Shell {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// The panes' picker sessions, by the id each pane made for itself.
+pub(crate) struct Shells {
+    program: PathBuf,
+    /// Another settings folder, for tests.
+    config: Option<PathBuf>,
+    open: Mutex<HashMap<String, Arc<Mutex<Shell>>>>,
+}
+
+impl Shells {
+    pub(crate) fn new(program: PathBuf) -> Self {
+        Self {
+            program,
+            config: None,
+            open: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// `{"session", "frame"}`: a picker request, answered with its reply.
+    /// `{"session", "acknowledge"}`: the pane's word that its write into the
+    /// document ended, as every shell gives after a granted delivery; a grant
+    /// with an `editor` then answers whether the editor took it.
+    /// `None` when the pane's session cannot go on; the pane opens again.
+    pub(crate) fn call(&self, params: &Value) -> Option<Value> {
+        let session = params.get("session").and_then(Value::as_str).filter(|id| valid(id))?;
+        let (frame, answered) = match (params.get("frame"), params.get("acknowledge")) {
+            (Some(frame), None) if frame.is_object() => (frame.clone(), true),
+            (None, Some(Value::Bool(done))) => (Value::Bool(*done), params.get("editor") == Some(&Value::Bool(true))),
+            _ => return None,
+        };
+        let shell = self.shell(session)?;
+        let reply = shell.lock().ok()?.turn(&frame, answered);
+        if reply.is_none() {
+            // The engine ended: the pane's next opening starts another.
+            self.lock().remove(session);
+        }
+        reply
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<Mutex<Shell>>>> {
+        self.open.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn shell(&self, session: &str) -> Option<Arc<Mutex<Shell>>> {
+        let mut open = self.lock();
+        if let Some(shell) = open.get(session) {
+            return Some(Arc::clone(shell));
+        }
+        if open.len() >= MOST {
+            let quietest = open
+                .iter()
+                .min_by_key(|(_, shell)| shell.try_lock().map_or(Instant::now(), |shell| shell.used))
+                .map(|(id, _)| id.clone())?;
+            open.remove(&quietest);
+        }
+        let shell = Arc::new(Mutex::new(Shell::start(&self.program, self.config.as_ref()).ok()?));
+        open.insert(session.to_owned(), Arc::clone(&shell));
+        Some(shell)
+    }
+
+    pub(crate) fn release_idle(&self) {
+        self.lock()
+            .retain(|_, shell| shell.try_lock().map_or(true, |shell| shell.used.elapsed() < IDLE));
+    }
+}
+
+/// A pane's own random id: letters, digits and dashes, 16 to 64 of them.
+fn valid(id: &str) -> bool {
+    (16..=64).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// The `ibis` binary this test run built beside the library.
+    fn program() -> PathBuf {
+        let target = std::env::var_os("CARGO_TARGET_DIR")
+            .map_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target"), PathBuf::from);
+        target.join("debug").join(format!("ibis{}", std::env::consts::EXE_SUFFIX))
+    }
+
+    #[test]
+    fn a_pane_holds_one_picker_session_by_its_own_id() {
+        let program = program();
+        assert!(program.exists(), "build the ibis binary first: {}", program.display());
+        let home = tempfile::tempdir().unwrap();
+        let library = home.path().join("invented.bib");
+        std::fs::write(&library, "@book{lantern,title={Invented Lantern},author={Vale, Ada},year={2026}}\n").unwrap();
+        let mut shells = Shells::new(program);
+        shells.config = Some(home.path().join("config"));
+        let session = "invented-pane-0001";
+        let call = |id: u64, method: &str, params: Value| {
+            shells
+                .call(&json!({"session":session,"frame":{"jsonrpc":"2.0","id":id,"method":method,"params":params}}))
+                .unwrap()
+        };
+        let opened = call(1, "picker/open", json!({"app":null,"file":library,"language":"en-US"}));
+        assert!(opened["result"]["state"].is_object(), "{opened}");
+        let typed = call(2, "picker/act", json!({"intent":"type","query":"lantern"}));
+        assert!(typed["result"]["screen"]["preview"]["ticket"].is_string(), "{typed}");
+        assert!(shells.call(&json!({"session":"short","frame":{}})).is_none());
+        assert!(shells.call(&json!({"session":session,"acknowledge":"yes"})).is_none());
+        assert_eq!(shells.lock().len(), 1);
+        shells.release_idle();
+        assert_eq!(shells.lock().len(), 1);
+    }
+}

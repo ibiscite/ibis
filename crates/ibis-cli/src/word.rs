@@ -26,6 +26,7 @@ mod desktop;
 mod document;
 #[cfg(any(target_os = "macos", windows))]
 mod install;
+mod picker;
 
 const PORT: u16 = 37477;
 const CERT: &str = "localhost.pem";
@@ -442,6 +443,7 @@ pub(crate) struct Libraries<'a> {
     matches: Option<&'a ArgMatches>,
     defaults: Defaults,
     open: Mutex<Option<Opened<'a>>>,
+    shells: picker::Shells,
 }
 
 struct Opened<'a> {
@@ -467,6 +469,7 @@ impl<'a> Libraries<'a> {
             matches: None,
             defaults: Defaults::None,
             open: Mutex::new(None),
+            shells: picker::Shells::new(PathBuf::new()),
         }
     }
 
@@ -476,6 +479,7 @@ impl<'a> Libraries<'a> {
             matches: Some(matches),
             defaults,
             open: Mutex::new(None),
+            shells: picker::Shells::new(std::env::current_exe().unwrap_or_default()),
         }
     }
 
@@ -534,6 +538,7 @@ impl<'a> Libraries<'a> {
     /// Let the warm engine go after a quiet spell. Libraries opened in this
     /// process stay, since they belong to its own engine.
     fn release_idle(&self) {
+        self.shells.release_idle();
         let mut open = self.lock();
         if open
             .as_ref()
@@ -911,6 +916,11 @@ fn response(reader: &mut impl io::BufRead, port: u16, libraries: &Libraries<'_>)
             params.insert("display".into(), json!("en-US"));
             libraries.call(&call)?
         }
+        // The pane's picker session: the same turns as the desktop pickers.
+        Some("picker") => libraries
+            .shells
+            .call(&call["params"])
+            .ok_or_else(|| refuse("503 Service Unavailable", "picker"))?,
         Some("record-citation") => {
             let items: Vec<ibis_core::contract::ItemRef> =
                 serde_json::from_value(call["params"]["items"].take()).map_err(|_| refuse(BAD, "citation"))?;
