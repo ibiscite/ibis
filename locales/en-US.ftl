@@ -262,6 +262,10 @@ cli-writing-without-bibliography = no .bib file
 cli-loss-unknown = { $output } changed { $what }{ $target } in a way this version of Ibis can’t name. Check the citation.
 cli-loss-something = part of the citation
 cli-doctor-about = Check your libraries and settings offline, without writing or sending anything
+cli-feedback-about = Report a problem or suggest an idea on the public issue page
+cli-feedback-idea = Suggest an idea instead of reporting a problem
+cli-feedback-link = Open this page to write it. It fills in only the Ibis version and your system, and nothing is sent until you submit it.
+    { $url }
 cli-doctor-summary = Ibis { $version } · contract { $contract } · { $methods } engine methods, { $outputs } key outputs, { $styles } citation styles
 cli-spelling-match = (spelling match)
 cli-no-references = No open library holds any references. Add references to it, or open another library with --file or --zotero. A file must be { -library-formats }. For CSV, use Ibis’s template.
@@ -285,6 +289,7 @@ picker-native-settings-give-back = Restore the clipboard after pasting
 picker-native-settings-give-back-description = A second after a paste, Ibis puts back what you had copied, when macOS lets Ibis read the clipboard without asking. Passwords, copies an app marks as private and text copied in Ibis are not put back. An app that is slow to read a paste could get your earlier copy instead.
 picker-native-settings-give-back-words = clipboard restore earlier history manager
 picker-native-settings-library-description = Choose the library Ibis searches.
+settings-library-details-description = What each library holds, and how to fix one Ibis can’t read.
 picker-native-settings-picker = Picker
 picker-native-edit-menu = Edit
 picker-native-redo = Redo
@@ -958,6 +963,7 @@ settings-backup-on = On
 settings-backup-off = Off
 settings-backup-review = Use these settings here?
 settings-backup-review-line = You can undo right after. Keep Mine leaves this computer as it is.
+settings-backup-review-body = Open Settings to review them. Nothing changes until you choose.
 settings-backup-apply = Apply
 settings-backup-keep-mine = Keep Mine
 settings-import = Import settings
@@ -1192,6 +1198,7 @@ about-links = Links
 about-website = Website
 about-source = Source Code
 about-problem = Report a Problem
+about-idea = Suggest an Idea
 about-licences = Licences
 about-free = Free software under the AGPL 3.0
 about-unavailable = This copy does not update itself. Updates come from where you installed it, such as the Microsoft Store.
@@ -2563,6 +2570,9 @@ home-check-marker = Unreadable citation marker
 home-check-missing = { $key } isn’t in your library
 home-check-near = Did you mean { $keys }?
 home-check-candidate = Perhaps { $work }.
+home-fix-add = Add to { $file }
+home-fix-rename = Use { $key }
+home-fix-renamed = { $document } now cites { $key }.
 home-check-ambiguous = { $key } matches more than one reference
 home-check-damaged = The entry for { $key } can’t be read
 home-check-renamed = { $key } is now { $current }
@@ -3271,6 +3281,8 @@ cli-outline-too-large = no text: larger than Ibis reads
 cli-outline-not-yet = no text: Ibis cannot read this file yet
 cli-outline-missing = no text: no file where the library says
 cli-outline-not-local = no text: not a plain file on this computer, such as a link or an online-only file
+cli-outline-cloud-only = no text: the file is kept online only; download it to this computer, then try again
+cli-outline-not-downloaded = no text: Zotero has not downloaded this file; open it in Zotero once, then try again
 cli-outline-not-pdf = no text: the file is not a PDF
 cli-outline-damaged = no text: the PDF is damaged
 cli-outline-locked = no text: the PDF needs a password to open
@@ -3526,6 +3538,8 @@ library-window-pdf-not-local = PDF can’t be read as a local file
 library-window-file-not-pdf = File isn’t a PDF
 library-window-pdf-damaged = PDF is damaged
 library-window-pdf-locked = PDF needs a password
+library-window-pdf-cloud-only = PDF is kept online only; download it to this computer
+library-window-pdf-not-downloaded = Zotero hasn’t downloaded this PDF; open it in Zotero once
 library-window-pdf-no-text = This PDF has no text to search; it may be a scan that needs OCR.
 library-window-pdf-timed-out = Reading PDF text timed out
 library-window-pdf-outside-library = PDF is outside the library’s folders
@@ -4152,6 +4166,17 @@ obsidian-copy-note = Copy note with formatted citations
 obsidian-note-copied = Ibis: note copied with its citations and references in { $style }.
 obsidian-references-heading = References
 obsidian-read-on-computer = Open this note once on a computer with Ibis, and its references show here too.
+# Ibis runs, but neither its app nor this plugin names a library to read.
+obsidian-no-library-chosen = Ibis: no library is chosen yet. Choose one in the Ibis app, or name a library file or turn on Zotero in this plugin’s settings.
+# Said once, when the plugin is turned on and Ibis answers.
+obsidian-ready = Ibis is ready. Type @ in a note to cite.
+# Under a key no library holds: a library key a letter or two away, or the one reference the key's words name.
+obsidian-did-you-mean = Did you mean { $keys }?
+# A link that writes $key in place of the missing key wherever the note cites it.
+obsidian-use-key = Use { $key }
+# After the above: $old and $new are keys such as @vale2024.
+obsidian-key-changed = Changed { $old } to { $new } in this note.
+obsidian-undo = Undo
 obsidian-flatpak-no-host = Ibis: Obsidian from Flathub cannot reach the ibis command. In Flatseal, let Obsidian talk to org.freedesktop.Flatpak, or run `flatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian`. Then restart Obsidian.
 
 ## The Word pane. `ibis word serve` hands the pane these in the app's
@@ -4308,3 +4333,15 @@ language-name-ar = العربية
 language-name-zh-Hans = 简体中文
 language-name-es = Español
 language-name-ja = 日本語
+home-library-kind-zotero = Zotero library
+home-library-kind-file = Library file
+home-library-references = { $count ->
+    [one] One reference
+   *[other] { $count } references
+}
+home-library-checked-never = Not checked yet
+home-library-checked-today = Checked today
+home-library-checked-days = { $count ->
+    [one] Checked yesterday
+   *[other] Checked { $count } days ago
+}

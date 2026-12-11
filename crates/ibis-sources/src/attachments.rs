@@ -308,6 +308,10 @@ fn decode(text: &str) -> Option<(String, String, String)> {
     let fields = split_escaped(text, ':')?;
     let (title, location, media_type) = match fields.as_slice() {
         [path] => (String::new(), path.trim().to_owned(), mime(path)),
+        // Mendeley Desktop on macOS and Linux drops an absolute path's first slash.
+        [title, path, kind] if title.is_empty() && is_media_type(kind) && mendeley_absolute(path) => {
+            (String::new(), format!("/{}", path.trim()), normalize_media(kind))
+        }
         [title, path, kind] if is_media_type(kind) => {
             (title.trim().to_owned(), path.trim().to_owned(), normalize_media(kind))
         }
@@ -326,6 +330,15 @@ fn decode(text: &str) -> Option<(String, String, String)> {
         Some((title, location, media_type))
     }
 }
+/// A path Mendeley wrote from the root without its slash: `Users/…` on
+/// macOS, `home/…` on Linux, or a mounted volume.
+fn mendeley_absolute(path: &str) -> bool {
+    !cfg!(windows)
+        && ["Users/", "home/", "Volumes/", "media/", "mnt/"]
+            .iter()
+            .any(|root| path.trim_start().starts_with(root))
+}
+
 fn is_media_type(text: &str) -> bool {
     let text = text.trim();
     if ["pdf", "html", "epub", "txt"]
@@ -355,7 +368,11 @@ fn mime(path: &str) -> String {
         Some("pdf") => "application/pdf",
         Some("html" | "htm") => "text/html",
         Some("epub") => "application/epub+zip",
+        Some("xhtml") => "application/xhtml+xml",
         Some("txt") => "text/plain",
+        Some("md" | "markdown") => "text/markdown",
+        Some("docx") => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        Some("odt") => "application/vnd.oasis.opendocument.text",
         _ => "application/octet-stream",
     }
     .into()
@@ -483,6 +500,12 @@ mod tests {
             );
             // A plain path keeps a literal percent sign.
             assert_eq!(decode("papers/50%25.pdf"), pdf("papers/50%25.pdf"));
+            // Mendeley on macOS writes an absolute path without its first slash.
+            assert_eq!(
+                decode(":Users/invented/Documents/Mendeley Desktop/x.pdf:pdf"),
+                pdf("/Users/invented/Documents/Mendeley Desktop/x.pdf")
+            );
+            assert_eq!(decode(":papers/x.pdf:PDF"), pdf("papers/x.pdf"));
         }
         assert_eq!(
             decode(":C$\\backslash$:/Users/invented/x.pdf:pdf"),

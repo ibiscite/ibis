@@ -100,6 +100,8 @@ pub struct PickerSession {
     /// The format a suggestion over Zotero cites in, once one may be offered.
     suggestion_format: Option<Option<String>>,
     local_pdfs: Option<row_menu::LocalPdfs>,
+    file_page: Option<row_menu::FilePage>,
+    pdf_places: Option<super::PdfPlaces>,
     /// The row the person highlighted, until a search moves the highlight.
     chosen: Option<ItemRef>,
     added: Vec<Added>,
@@ -1859,7 +1861,11 @@ impl PickerSession {
             .as_deref()
             .map(|input| {
                 let (_, page) = palette::page_input(input);
-                palette::Links::for_reference(engine, self.highlight.as_ref(), page, &Cancellation::default())
+                let highlight = self.highlight.clone();
+                let page = page
+                    .zip(highlight.as_ref())
+                    .map(|(page, item)| self.file_page(engine, item, page));
+                palette::Links::for_reference(engine, highlight.as_ref(), page, &Cancellation::default())
             })
             .unwrap_or_default();
         let snapshot = engine.snapshot().ok();
@@ -1968,10 +1974,7 @@ impl PickerSession {
                     .and_then(|action| action.refusal.as_ref())
                     .map(|refusal| refusal.text.clone())
             };
-            sections = vec![PickerSection {
-                kind: PickerSectionKind::Best,
-                rows,
-            }];
+            sections = palette::sections(&actions, rows, input);
             count_label = None;
             PickerPalette { action }
         });
@@ -1984,6 +1987,7 @@ impl PickerSession {
                 0,
                 PickerSection {
                     kind: PickerSectionKind::Chosen,
+                    title: None,
                     rows: self.chosen_rows().cloned().collect(),
                 },
             );

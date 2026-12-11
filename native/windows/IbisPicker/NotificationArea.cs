@@ -8,7 +8,9 @@ internal sealed class NotificationArea : IDisposable
 {
     internal enum Command : uint
     {
-        Open = 1, ChooseLibrary, Settings, Quit, LocateLibrary, ScreenSearch, OpenLibrary, Welcome, CopyDiagnostics, About, IbisWindow,
+        Open = 1, ChooseLibrary, Settings, Quit, LocateLibrary, ScreenSearch, OpenLibrary, IbisWindow,
+        /// <summary>The Help submenu's items count from here, in the order of <see cref="SettingsDeclaration.Help"/>.</summary>
+        Help = 100,
     }
 
     private const uint Callback = 0x8001;
@@ -130,10 +132,16 @@ internal sealed class NotificationArea : IDisposable
                 AppendMenu(menu, 0, (nuint)Command.ChooseLibrary, SettingsDeclaration.Text("choose"));
             AppendMenu(menu, 0, (nuint)Command.Settings, SettingsDeclaration.Text("settings"));
             AppendMenu(menu, 0x0800, 0, null);
-            // The Mac's Help menu and About.
-            AppendMenu(menu, 0, (nuint)Command.Welcome, SettingsDeclaration.Text(SettingsDeclaration.Onboarding.Title));
-            AppendMenu(menu, 0, (nuint)Command.CopyDiagnostics, SettingsDeclaration.Text("copyDiagnostics"));
-            AppendMenu(menu, 0, (nuint)Command.About, SettingsDeclaration.Text("about"));
+            // Help, as the engine declares it for every system.
+            nint help = CreatePopupMenu();
+            for (int index = 0; index < SettingsDeclaration.Help.Length; index++)
+            {
+                HelpItem item = SettingsDeclaration.Help[index];
+                if (item.GroupStart && index > 0)
+                    AppendMenu(help, 0x0800, 0, null);
+                AppendMenu(help, 0, (nuint)Command.Help + (nuint)index, SettingsDeclaration.Text(item.Label).Replace("&", "&&"));
+            }
+            AppendMenu(menu, 0x0010, (nuint)help, SettingsDeclaration.Text("app-tray-help")); // MF_POPUP
             AppendMenu(menu, 0x0800, 0, null);
             AppendMenu(menu, 0, (nuint)Command.Quit, SettingsDeclaration.Text("quit"));
             SetForegroundWindow(window);
@@ -151,6 +159,7 @@ internal sealed class NotificationArea : IDisposable
         }
         finally
         {
+            // Destroying the menu destroys the Help submenu attached to it.
             DestroyMenu(menu);
         }
         if (command != 0)

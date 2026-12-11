@@ -113,10 +113,12 @@ enum PickerWord {
     case libraryNoLocalPdf
     case libraryNoPhysicalPage
     case libraryPassageChanged
+    case libraryPdfCloudOnly
     case libraryPdfDamaged
     case libraryPdfLocked
     case libraryPdfMissing
     case libraryPdfNoText
+    case libraryPdfNotDownloaded
     case libraryPdfNotIndexed
     case libraryPdfNotLocal
     case libraryPdfOutsideLibrary
@@ -315,7 +317,11 @@ enum PickerWord {
     case aiAppsDescription
     case aiAppsGroup
     case aiAppsWords
+    case appTrayIdea
+    case appTrayProblem
     case appTraySettings
+    case appTrayShortcuts
+    case appTrayWhatsNew
     case citationsEditor
     case citationsEditorAddress
     case citationsEditorAddressDescription
@@ -507,6 +513,7 @@ enum PickerWord {
     case pickerLargerPicker
     case pickerLibraryRegion
     case pickerNativeCopyCitation
+    case pickerNativeCopyDiagnostics
     case pickerNativeDensity
     case pickerNativeEditPage
     case pickerNativeLocateFile
@@ -655,6 +662,7 @@ enum PickerWord {
     case settingsLearnSearchLine
     case settingsLibraries
     case settingsLibraryDetails
+    case settingsLibraryDetailsDescription
     case settingsLibraryPath
     case settingsLibraryReload
     case settingsLibraryReloadLine
@@ -1085,10 +1093,12 @@ enum PickerWords {
             .libraryNoLocalPdf: "لا ملف PDF محلي",
             .libraryNoPhysicalPage: "تعذّر على Ibis تحديد موضع هذا المقطع في ملف PDF.",
             .libraryPassageChanged: "تغيّر ملف PDF هذا أو المقطع. ابحث مجددًا للعثور عليه.",
+            .libraryPdfCloudOnly: "ملف PDF محفوظ على الإنترنت فقط؛ نزّله إلى هذا الحاسوب",
             .libraryPdfDamaged: "ملف PDF تالف",
             .libraryPdfLocked: "ملف PDF يحتاج إلى كلمة مرور",
             .libraryPdfMissing: "ملف PDF مفقود",
             .libraryPdfNoText: "لا نص في ملف PDF هذا للبحث فيه؛ ربما هو مسح ضوئي يحتاج إلى التعرّف الضوئي على الحروف.",
+            .libraryPdfNotDownloaded: "لم ينزّل Zotero ملف PDF هذا؛ افتحه في Zotero مرة واحدة",
             .libraryPdfNotIndexed: "لم يُفهرس نص PDF",
             .libraryPdfNotLocal: "لا يمكن قراءة PDF كملف محلي",
             .libraryPdfOutsideLibrary: "ملف PDF خارج مجلدات المكتبة",
@@ -1287,7 +1297,11 @@ enum PickerWords {
             .aiAppsDescription: "اربط Ibis بتطبيقات الذكاء الاصطناعي على هذا الحاسوب.",
             .aiAppsGroup: "التطبيقات على هذا الحاسوب",
             .aiAppsWords: "وكلاء ذكاء اصطناعي ربط فصل إزالة إعداد يدوي agents MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT AI apps connect disconnect remove manual setup",
+            .appTrayIdea: "اقترح فكرة…",
+            .appTrayProblem: "أبلغ عن مشكلة…",
             .appTraySettings: "الإعدادات…",
+            .appTrayShortcuts: "اختصارات لوحة المفاتيح",
+            .appTrayWhatsNew: "ما الجديد",
             .citationsEditor: "استشهد من محررك",
             .citationsEditorAddress: "العنوان لمحررك",
             .citationsEditorAddressDescription: "الصق هذا في إعداد عنوان Cite as You Write في المحرر. يستطيع أي شخص يملكه فتح المنتقي على هذا الحاسوب؛ وإيقافه ثم تشغيله ينشئ عنوانًا جديدًا.",
@@ -1479,6 +1493,7 @@ enum PickerWords {
             .pickerLargerPicker: "منتقٍ أكبر",
             .pickerLibraryRegion: "المكتبة",
             .pickerNativeCopyCitation: "انسخ الاستشهاد",
+            .pickerNativeCopyDiagnostics: "انسخ التشخيصات",
             .pickerNativeDensity: "كثافة الصفوف",
             .pickerNativeEditPage: "عدّل الصفحة أو المحدِّد",
             .pickerNativeLocateFile: "اعثر على الملف…",
@@ -1627,6 +1642,7 @@ enum PickerWords {
             .settingsLearnSearchLine: "استخدم الاستشهادات على هذا الحاسوب لترتيب نتائج البحث المتساوية في الصلة.",
             .settingsLibraries: "المكتبات",
             .settingsLibraryDetails: "تفاصيل المكتبة",
+            .settingsLibraryDetailsDescription: "What each library holds, and how to fix one Ibis can’t read.",
             .settingsLibraryPath: "المسار",
             .settingsLibraryReload: "أعد تحميل المكتبة",
             .settingsLibraryReloadLine: "اقرأ أحدث المراجع من مكتبتك.",
@@ -1993,10 +2009,12 @@ enum PickerWords {
             .libraryNoLocalPdf: "No local PDF file",
             .libraryNoPhysicalPage: "Ibis couldn’t determine where this passage is in the PDF.",
             .libraryPassageChanged: "This PDF or passage has changed. Search again to find it.",
+            .libraryPdfCloudOnly: "PDF is kept online only; download it to this computer",
             .libraryPdfDamaged: "PDF is damaged",
             .libraryPdfLocked: "PDF needs a password",
             .libraryPdfMissing: "PDF file missing",
             .libraryPdfNoText: "This PDF has no text to search; it may be a scan that needs OCR.",
+            .libraryPdfNotDownloaded: "Zotero hasn’t downloaded this PDF; open it in Zotero once",
             .libraryPdfNotIndexed: "PDF text hasn’t been indexed",
             .libraryPdfNotLocal: "PDF can’t be read as a local file",
             .libraryPdfOutsideLibrary: "PDF is outside the library’s folders",
@@ -2195,7 +2213,11 @@ enum PickerWords {
             .aiAppsDescription: "Connect Ibis to the AI apps on this computer.",
             .aiAppsGroup: "Apps on this computer",
             .aiAppsWords: "agents MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT AI apps connect disconnect remove manual setup",
+            .appTrayIdea: "Suggest an Idea…",
+            .appTrayProblem: "Report a Problem…",
             .appTraySettings: "Settings…",
+            .appTrayShortcuts: "Keyboard Shortcuts",
+            .appTrayWhatsNew: "What’s New",
             .citationsEditor: "Cite from your editor",
             .citationsEditorAddress: "Address for your editor",
             .citationsEditorAddressDescription: "Paste this into the editor’s Cite as You Write URL setting. Anyone with it can open the picker on this computer; switching off and on makes a new one.",
@@ -2387,6 +2409,7 @@ enum PickerWords {
             .pickerLargerPicker: "Larger Picker",
             .pickerLibraryRegion: "Library",
             .pickerNativeCopyCitation: "Copy Citation",
+            .pickerNativeCopyDiagnostics: "Copy Diagnostics",
             .pickerNativeDensity: "Row density",
             .pickerNativeEditPage: "Edit Page or Locator",
             .pickerNativeLocateFile: "Find File…",
@@ -2535,6 +2558,7 @@ enum PickerWords {
             .settingsLearnSearchLine: "Use citations on this computer to order equally relevant search results.",
             .settingsLibraries: "Libraries",
             .settingsLibraryDetails: "Library details",
+            .settingsLibraryDetailsDescription: "What each library holds, and how to fix one Ibis can’t read.",
             .settingsLibraryPath: "Path",
             .settingsLibraryReload: "Reload Library",
             .settingsLibraryReloadLine: "Read the latest references from your library.",
@@ -2901,10 +2925,12 @@ enum PickerWords {
             .libraryNoLocalPdf: "Sin archivo PDF local",
             .libraryNoPhysicalPage: "Ibis no pudo determinar dónde se encuentra este pasaje en el PDF.",
             .libraryPassageChanged: "El PDF o el fragmento han cambiado. Vuelve a buscar el fragmento.",
+            .libraryPdfCloudOnly: "El PDF solo está en la nube; descárgalo en este ordenador",
             .libraryPdfDamaged: "El PDF está dañado",
             .libraryPdfLocked: "El PDF necesita una contraseña",
             .libraryPdfMissing: "Falta el archivo PDF",
             .libraryPdfNoText: "Este PDF no tiene texto para buscar. Puede ser un escaneo que necesite OCR.",
+            .libraryPdfNotDownloaded: "Zotero no ha descargado este PDF; ábrelo una vez en Zotero",
             .libraryPdfNotIndexed: "El texto del PDF no está indexado",
             .libraryPdfNotLocal: "El PDF no se puede leer como un archivo local",
             .libraryPdfOutsideLibrary: "El PDF está fuera de las carpetas de la biblioteca",
@@ -3103,7 +3129,11 @@ enum PickerWords {
             .aiAppsDescription: "Conecta Ibis a las apps de IA de este equipo.",
             .aiAppsGroup: "Apps en este equipo",
             .aiAppsWords: "agentes MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT apps IA conectar desconectar quitar configuración manual",
+            .appTrayIdea: "Sugerir una idea…",
+            .appTrayProblem: "Informar de un problema…",
             .appTraySettings: "Ajustes…",
+            .appTrayShortcuts: "Atajos de teclado",
+            .appTrayWhatsNew: "Novedades",
             .citationsEditor: "Citar desde tu editor",
             .citationsEditorAddress: "Dirección de tu editor",
             .citationsEditorAddressDescription: "Pega esta dirección en el ajuste de URL de Cite as You Write del editor. Cualquiera con esa dirección puede abrir el selector en este equipo. Desactiva la opción y vuelve a activarla para generar una dirección nueva.",
@@ -3295,6 +3325,7 @@ enum PickerWords {
             .pickerLargerPicker: "Selector más grande",
             .pickerLibraryRegion: "Biblioteca",
             .pickerNativeCopyCitation: "Copiar cita",
+            .pickerNativeCopyDiagnostics: "Copiar diagnóstico",
             .pickerNativeDensity: "Densidad de las filas",
             .pickerNativeEditPage: "Editar página o localizador",
             .pickerNativeLocateFile: "Buscar archivo…",
@@ -3443,6 +3474,7 @@ enum PickerWords {
             .settingsLearnSearchLine: "Usa tus citas en este equipo para ordenar los resultados de búsqueda que tengan la misma relevancia.",
             .settingsLibraries: "Bibliotecas",
             .settingsLibraryDetails: "Detalles de la biblioteca",
+            .settingsLibraryDetailsDescription: "What each library holds, and how to fix one Ibis can’t read.",
             .settingsLibraryPath: "Ruta",
             .settingsLibraryReload: "Volver a cargar la biblioteca",
             .settingsLibraryReloadLine: "Lee las últimas referencias de tu biblioteca.",
@@ -3809,10 +3841,12 @@ enum PickerWords {
             .libraryNoLocalPdf: "ローカルのPDFファイルなし",
             .libraryNoPhysicalPage: "PDF内でこの一節の位置を特定できませんでした。",
             .libraryPassageChanged: "PDFまたは該当箇所が変更されました。検索し直してください。",
+            .libraryPdfCloudOnly: "PDFはオンラインにのみあります。このコンピュータにダウンロードしてください",
             .libraryPdfDamaged: "PDFが破損しています",
             .libraryPdfLocked: "PDFにはパスワードが必要です",
             .libraryPdfMissing: "PDFファイルが見つかりません",
             .libraryPdfNoText: "このPDFに検索できるテキストがありません。スキャン画像の場合はOCRが必要です。",
+            .libraryPdfNotDownloaded: "ZoteroはこのPDFをまだダウンロードしていません。Zoteroで一度開いてください",
             .libraryPdfNotIndexed: "PDFテキストの索引が未作成",
             .libraryPdfNotLocal: "PDFをローカルファイルとして読み込めません",
             .libraryPdfOutsideLibrary: "PDFはライブラリのフォルダの外にあります",
@@ -4011,7 +4045,11 @@ enum PickerWords {
             .aiAppsDescription: "このコンピュータのAIアプリにIbisを接続します。",
             .aiAppsGroup: "このコンピュータ上のアプリ",
             .aiAppsWords: "エージェント MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT AIアプリ 接続 切断 削除 手動設定",
+            .appTrayIdea: "アイデアを提案…",
+            .appTrayProblem: "問題を報告…",
             .appTraySettings: "設定…",
+            .appTrayShortcuts: "キーボードショートカット",
+            .appTrayWhatsNew: "新機能",
             .citationsEditor: "エディタから引用",
             .citationsEditorAddress: "エディタ用のアドレス",
             .citationsEditorAddressDescription: "エディタの「Cite as You Write」のURL設定にペーストしてください。このアドレスを知っている人は誰でも、このコンピュータのピッカーを開けます。オフにしてからオンにすると、新しいアドレスが作成されます。",
@@ -4203,6 +4241,7 @@ enum PickerWords {
             .pickerLargerPicker: "ピッカーを大きくする",
             .pickerLibraryRegion: "ライブラリ",
             .pickerNativeCopyCitation: "引用をコピー",
+            .pickerNativeCopyDiagnostics: "診断情報をコピー",
             .pickerNativeDensity: "行の間隔",
             .pickerNativeEditPage: "ページや引用箇所を編集",
             .pickerNativeLocateFile: "ファイルを探す…",
@@ -4351,6 +4390,7 @@ enum PickerWords {
             .settingsLearnSearchLine: "検索語との関連度が同じ場合、このコンピュータの引用履歴を使って検索結果を並べ替えます。",
             .settingsLibraries: "ライブラリ",
             .settingsLibraryDetails: "ライブラリの詳細情報",
+            .settingsLibraryDetailsDescription: "What each library holds, and how to fix one Ibis can’t read.",
             .settingsLibraryPath: "パス",
             .settingsLibraryReload: "ライブラリを再読み込み",
             .settingsLibraryReloadLine: "ライブラリから最新の参考文献を読み込みます。",
@@ -4717,10 +4757,12 @@ enum PickerWords {
             .libraryNoLocalPdf: "没有本地 PDF 文件",
             .libraryNoPhysicalPage: "Ibis 无法确定此段落在 PDF 中的位置。",
             .libraryPassageChanged: "此 PDF 或段落已更改。请重新搜索以找到它。",
+            .libraryPdfCloudOnly: "PDF 仅保存在云端；请先下载到这台电脑",
             .libraryPdfDamaged: "PDF 已损坏",
             .libraryPdfLocked: "PDF 需要密码",
             .libraryPdfMissing: "PDF 文件缺失",
             .libraryPdfNoText: "此 PDF 没有可搜索的文本；它可能是需要 OCR 的扫描件。",
+            .libraryPdfNotDownloaded: "Zotero 尚未下载此 PDF；请在 Zotero 中打开一次",
             .libraryPdfNotIndexed: "尚未为 PDF 文本建立索引",
             .libraryPdfNotLocal: "无法将 PDF 作为本地文件读取",
             .libraryPdfOutsideLibrary: "PDF 位于文库文件夹之外",
@@ -4919,7 +4961,11 @@ enum PickerWords {
             .aiAppsDescription: "将 Ibis 连接到这台电脑上的 AI 应用。",
             .aiAppsGroup: "这台电脑上的应用",
             .aiAppsWords: "代理 连接 断开 移除 手动设置 agents MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT AI apps connect disconnect remove manual setup",
+            .appTrayIdea: "提出建议…",
+            .appTrayProblem: "报告问题…",
             .appTraySettings: "设置…",
+            .appTrayShortcuts: "键盘快捷键",
+            .appTrayWhatsNew: "新功能",
             .citationsEditor: "从编辑器引用",
             .citationsEditorAddress: "编辑器地址",
             .citationsEditorAddressDescription: "将此地址粘贴到编辑器的“Cite as You Write”网址设置中。任何拥有它的人都可以在这台电脑上打开选取器；关闭再打开会生成新的地址。",
@@ -5111,6 +5157,7 @@ enum PickerWords {
             .pickerLargerPicker: "更大的选取器",
             .pickerLibraryRegion: "文献库",
             .pickerNativeCopyCitation: "拷贝引用",
+            .pickerNativeCopyDiagnostics: "拷贝诊断信息",
             .pickerNativeDensity: "行密度",
             .pickerNativeEditPage: "编辑页码或定位",
             .pickerNativeLocateFile: "查找文件…",
@@ -5259,6 +5306,7 @@ enum PickerWords {
             .settingsLearnSearchLine: "使用这台电脑上的引用，为相关性相同的搜索结果排序。",
             .settingsLibraries: "文献库",
             .settingsLibraryDetails: "文献库详细信息",
+            .settingsLibraryDetailsDescription: "What each library holds, and how to fix one Ibis can’t read.",
             .settingsLibraryPath: "路径",
             .settingsLibraryReload: "重新载入文献库",
             .settingsLibraryReloadLine: "从你的文献库读取最新的参考文献。",

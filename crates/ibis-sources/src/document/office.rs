@@ -14,6 +14,7 @@ use ibis_core::syntax::marker::{self, Found};
 mod archive;
 mod docx;
 mod links;
+mod markup;
 mod odt;
 mod xml;
 
@@ -236,6 +237,14 @@ pub(super) fn write(
         marks: Vec::new(),
     };
     apply(bytes, read.scan.kind, &read.paragraphs, &edits)
+}
+
+/// A web page's or e-book's words, in reading order.
+pub(super) fn markup(bytes: &[u8], kind: super::Markup) -> Result<Vec<String>, Refusal> {
+    match kind {
+        super::Markup::Html => markup::html(bytes),
+        super::Markup::Epub => markup::epub(bytes),
+    }
 }
 
 /// The body's paragraphs as plain text, for readers of a document's own

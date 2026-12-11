@@ -217,12 +217,11 @@ impl PickerApplication {
                             window.picker.run_command(PickerActionId::OpenSource);
                         }
                     }
-                    tray::Action::About => app.activate_action("about", None),
+                    tray::Action::Help(command, link) => state.run_help(&app, command, link),
                     tray::Action::IbisWindow => app.activate_action("ibis-window", None),
                     tray::Action::ReviewAiAdditions => {
                         state.show_ibis_window(&app, Vec::new(), Some(HomeSection::AddedByAi));
                     }
-                    tray::Action::CopyDiagnostics => app.activate_action("copy-diagnostics", None),
                     tray::Action::Quit => app.activate_action("quit", None),
                     tray::Action::PauseAi(paused) => {
                         if let Some(window) = state.window.borrow().as_ref() {
@@ -598,6 +597,30 @@ impl PickerApplication {
         });
     }
 
+    /// One Help item, as the engine declares Help for every system.
+    fn run_help(self: &Rc<Self>, app: &adw::Application, command: declaration::HelpCommand, link: Option<&str>) {
+        use declaration::HelpCommand::*;
+        let open = |uri: &str| {
+            let parent = self.window.borrow().as_ref().map(|window| window.window.clone().upcast::<gtk::Window>());
+            gtk::UriLauncher::new(uri).launch(parent.as_ref(), gio::Cancellable::NONE, |_| {});
+        };
+        let feedback = |kind| about::feedback(kind);
+        match command {
+            Welcome => app.activate_action("welcome", None),
+            KeyboardShortcuts => {
+                self.show(app, None, None, false);
+                app.activate_action("shortcuts", None);
+            }
+            WhatsNew => open(link.unwrap_or(ibis_engine::about::RELEASES)),
+            ReportProblem => open(&feedback(ibis_core::contract::diagnostics::FeedbackKind::Problem)),
+            SuggestIdea => open(&feedback(ibis_core::contract::diagnostics::FeedbackKind::Idea)),
+            CopyDiagnostics => app.activate_action("copy-diagnostics", None),
+            About => app.activate_action("about", None),
+            // The Demo window is the Mac's; GNOME's Help does not list it.
+            Demo => {}
+        }
+    }
+
     /// The Ibis window with the picker's draft, and with references to share or a section to show.
     fn show_ibis_window(
         self: &Rc<Self>,
@@ -924,7 +947,7 @@ struct Picker {
     locators: RefCell<Vec<PickerLocator>>,
     forms: RefCell<Vec<PickerForm>>,
     offered_forms: RefCell<Vec<ibis_core::contract::CitationForm>>,
-    section_heads: RefCell<Vec<(usize, PickerSectionKind)>>,
+    section_heads: RefCell<Vec<SectionHead>>,
     /// The rows drawn with the citation's check, with their locators.
     marked: RefCell<Vec<(ItemRef, Option<String>)>>,
     /// The result count screen readers last heard.
@@ -933,6 +956,8 @@ struct Picker {
     applying_query: Cell<bool>,
     /// The selected text last used as the query, so a selection left behind is used once.
     used_selection: RefCell<Option<String>>,
+    /// An input method, such as Japanese or Chinese, is composing text not committed yet.
+    composing: Rc<Cell<bool>>,
     practice: Cell<bool>,
     practice_action: RefCell<Option<(PickerActionId, bool)>>,
     /// Try Sample References, the empty list's primary action.
@@ -977,6 +1002,8 @@ struct Picker {
     welcome: OnceCell<settings::Welcome>,
     first_open: RefCell<Option<FirstOpen>>,
     shown_notice: Cell<Option<(u64, NoticePrompt)>>,
+    /// When the other computer saved the backup-folder settings this Ibis last said are waiting.
+    told_newer_settings: Cell<Option<u64>>,
     file: RefCell<Option<String>>,
     editor: Cell<Option<u64>>,
     editor_delivering: Cell<bool>,
@@ -1189,8 +1216,8 @@ impl Picker {
             band.set_margin_start(16);
             band.set_margin_end(16);
         }
-        hint.set_margin_top(4);
-        hint.set_margin_bottom(4);
+        hint.set_margin_top(8);
+        hint.set_margin_bottom(8);
         let suggestion = suggestion::SuggestionRow::new();
         content.append(&suggestion.row);
         content.append(&divider(suggestion.row.upcast_ref()));
@@ -1311,6 +1338,7 @@ impl Picker {
             action_keys: RefCell::default(),
             applying_query: Cell::default(),
             used_selection: RefCell::default(),
+            composing: Rc::default(),
             practice: Cell::default(),
             practice_action: RefCell::default(),
             sample_button,
@@ -1344,6 +1372,7 @@ impl Picker {
             welcome: OnceCell::new(),
             first_open: RefCell::default(),
             shown_notice: Cell::default(),
+            told_newer_settings: Cell::default(),
             file: RefCell::new(file),
             editor: Cell::new(None),
             editor_delivering: Cell::new(false),
@@ -1451,8 +1480,8 @@ impl Picker {
                     .section_heads
                     .borrow()
                     .iter()
-                    .find(|(index, _)| Some(*index) == usize::try_from(row.index()).ok())
-                    .map(|(_, kind)| section_header(*kind, picker.palette.borrow().is_some()));
+                    .find(|(index, ..)| Some(*index) == usize::try_from(row.index()).ok())
+                    .map(|(_, kind, title)| section_header(*kind, title.as_deref(), picker.palette.borrow().is_some()));
                 row.set_header(heading.as_ref());
             }
         ));
@@ -1670,7 +1699,26 @@ impl Picker {
             }
         ));
         self.results.add_controller(secondary);
+        // Touch has no right button: press and hold opens the same row menu, as GNOME apps do.
+        let hold = gtk::GestureLongPress::builder().touch_only(true).build();
+        hold.connect_pressed(glib::clone!(
+            #[weak(rename_to = picker)]
+            self,
+            move |gesture, _, y| {
+                if let Some(row) = picker.results.row_at_y(y as i32) {
+                    gesture.set_state(gtk::EventSequenceState::Claimed);
+                    picker.open_row_menu(&row);
+                }
+            }
+        ));
+        self.results.add_controller(hold);
 
+        // GTK keeps the composing text out of the entry's text, so only committed text searches.
+        // Its keys go to the input method too: Return picks a candidate, arrows move through them.
+        if let Some(text) = self.search.delegate().and_downcast::<gtk::Text>() {
+            let composing = self.composing.clone();
+            text.connect_preedit_changed(move |_, preedit| composing.set(!preedit.is_empty()));
+        }
         let pressed = gtk::EventControllerKey::new();
         pressed.set_propagation_phase(gtk::PropagationPhase::Capture);
         let held_submit = Rc::new(Cell::new(None));
@@ -1687,6 +1735,9 @@ impl Picker {
                 }
                 if held_submit.get() == Some(code) {
                     return glib::Propagation::Stop;
+                }
+                if picker.composing.get() {
+                    return glib::Propagation::Proceed;
                 }
                 let modifiers = modifiers & gtk::accelerator_get_default_mod_mask();
                 // Holding Alt alone, as the Mac holds Command, shows which Alt+number delivers each row.
@@ -1927,6 +1978,23 @@ impl Picker {
         view
     }
 
+    /// Another computer's settings wait in the backup folder: say so once, from the desktop, and let
+    /// the notification open Settings, where they wait for review. Nothing changes until the person chooses.
+    fn tell_newer_settings(&self, state: &SettingsResult) {
+        let Some(offer) = state.backup_folder.as_ref().and_then(|folder| folder.offer.as_ref()) else {
+            return;
+        };
+        if self.told_newer_settings.replace(Some(offer.saved_at)) == Some(offer.saved_at) {
+            return;
+        }
+        if let Some(app) = gio::Application::default() {
+            let notification = gio::Notification::new(&offer.text);
+            notification.set_body(Some(&word("settings-backup-review-body")));
+            notification.set_default_action("app.settings");
+            app.send_notification(Some("ibis-newer-settings"), &notification);
+        }
+    }
+
     fn settings_saved(self: &Rc<Self>, state: &SettingsResult) {
         self.delivery.configured(state, &self.search.display());
         tray::set_paused(state.pause_ai);
@@ -1940,6 +2008,7 @@ impl Picker {
         if let Some(view) = self.welcome.get() {
             view.saved(state);
         }
+        self.tell_newer_settings(state);
         self.update_paste_access();
         if state.preferences.paste
             && self.delivery.wanted.replace(false)
@@ -3378,7 +3447,12 @@ impl Picker {
         }
 
         let changed_notice = notice.as_deref().filter(|text| self.status.text() != *text);
-        let hint = state.reads_as.as_deref().filter(|text| Some(*text) != notice.as_deref());
+        // A command's refusal already shows under its name, so the band does not repeat it.
+        let hint = state
+            .reads_as
+            .as_deref()
+            .filter(|text| Some(*text) != notice.as_deref())
+            .filter(|text| !palette || !self.rows.borrow().iter().any(|row| row.bylines.iter().any(|line| line == text)));
         let changed_hint = hint.filter(|text| self.hint.text() != *text);
         if self.hint.text() != hint.unwrap_or_default() {
             self.hint.set_text(hint.unwrap_or_default());
@@ -4557,19 +4631,22 @@ impl Picker {
     }
 }
 
-fn section_rows(sections: Vec<PickerSection>) -> (Vec<Row>, Vec<(usize, PickerSectionKind)>) {
+type SectionHead = (usize, PickerSectionKind, Option<String>);
+
+fn section_rows(sections: Vec<PickerSection>) -> (Vec<Row>, Vec<SectionHead>) {
     let mut rows = Vec::new();
     let mut heads = Vec::new();
     for section in sections.into_iter().filter(|section| !section.rows.is_empty()) {
-        heads.push((rows.len(), section.kind));
+        heads.push((rows.len(), section.kind, section.title));
         rows.extend(section.rows);
     }
     (rows, heads)
 }
 
-fn section_header(kind: PickerSectionKind, palette: bool) -> gtk::Label {
-    // The command palette lists actions, not matches.
+fn section_header(kind: PickerSectionKind, title: Option<&str>, palette: bool) -> gtk::Label {
+    // The engine names a command group; otherwise the palette lists actions, not matches.
     let label = match kind {
+        _ if title.is_some() => title.unwrap_or_default().to_owned(),
         _ if palette => word("palette-actions-title"),
         PickerSectionKind::Chosen => word("picker-chosen-references"),
         PickerSectionKind::Best => word("picker-best-matches"),
@@ -4692,6 +4769,15 @@ fn make_row(row: &Row, palette: bool, added: bool, note: Option<&str>) -> gtk::L
         .margin_start(12)
         .margin_end(12)
         .build();
+    // A command shows what it does at a glance, as GNOME menus and Builder's palette do.
+    if let Some(command) = row.command.filter(|_| palette) {
+        let icon = gtk::Image::builder()
+            .icon_name(icons::command_icon(command))
+            .accessible_role(gtk::AccessibleRole::Presentation)
+            .css_classes(["dim-label"])
+            .build();
+        content.append(&icon);
+    }
     content.append(&text);
     content.append(&trailing);
     // Alt+number's keycap, laid over the year while Alt is held, so nothing in the row moves.

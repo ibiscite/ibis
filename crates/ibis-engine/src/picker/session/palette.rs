@@ -216,7 +216,39 @@ pub(super) fn actions<'a>(screen: &'a PickerScreen, input: &str, language: Langu
         })
         .collect();
     actions.sort_by_key(|(rank, _)| *rank);
-    actions.into_iter().map(|(_, action)| action).collect()
+    let mut actions: Vec<_> = actions.into_iter().map(|(_, action)| action).collect();
+    if input.trim().is_empty() {
+        // Browsing, commands stand together by job, in the order the groups first appear.
+        // Ungrouped ones (cite, copy, open the reference) lead without a heading.
+        let groups: Vec<_> = actions.iter().map(|action| action.group.clone()).collect();
+        let rank = |group: &Option<String>| group.as_ref().map(|_| groups.iter().position(|first| first == group));
+        actions.sort_by_key(|action| rank(&action.group));
+    }
+    actions
+}
+
+/// The palette's sections: one per command group while browsing, so each job
+/// has its heading; one ranked list while the person types.
+pub(super) fn sections(actions: &[&PickerAction], rows: Vec<PickerRow>, input: &str) -> Vec<PickerSection> {
+    if !input.trim().is_empty() {
+        return vec![PickerSection {
+            kind: PickerSectionKind::Best,
+            title: None,
+            rows,
+        }];
+    }
+    let mut sections: Vec<PickerSection> = Vec::new();
+    for (action, row) in actions.iter().zip(rows) {
+        match sections.last_mut() {
+            Some(section) if section.title == action.group => section.rows.push(row),
+            _ => sections.push(PickerSection {
+                kind: PickerSectionKind::Best,
+                title: action.group.clone(),
+                rows: vec![row],
+            }),
+        }
+    }
+    sections
 }
 
 pub(super) fn row(action: &PickerAction) -> PickerRow {

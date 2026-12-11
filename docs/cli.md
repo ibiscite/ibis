@@ -624,6 +624,12 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--config PATH` | Check a chosen Ibis settings file without repairing it or loading its libraries |
 | `--report` | Print the offline diagnostics report the Mac app copies, with no titles, keys or paths |
 
+**`ibis feedback`**: Report a problem or suggest an idea on the public issue page
+
+| Option | Does |
+| --- | --- |
+| `--idea` | Suggest an idea instead of reporting a problem |
+
 **`ibis agents`**: Connect Ibis to the AI apps on this computer, show them, or disconnect them
 
 **`ibis agents setup`**: Add Ibis's MCP server to each AI app found here, after showing what it writes where
@@ -1425,8 +1431,9 @@ same: reloading an unchanged library keeps it. Changing the library, the
 attachment, its indexed text or its PDF file retires the id; run `attachments`
 again after a replacement or reindex. A file that cannot be read at the moment
 is reported as such, not as a retired id. It holds no path
-or file location. Links have no text, and EPUB and web snapshots have text only from Zotero's index. Zotero shows
-Reindex Item for a file with no text.
+or file location. Links have no text. In Zotero, EPUB and web snapshots have text only from Zotero's index; Zotero shows
+Reindex Item for a file with no text. In `.bib` libraries, plain text, Markdown, Word, OpenDocument,
+web pages and EPUB books are read by the document reader, without pages.
 
 AI apps need a separate choice for each library, off by default. In the Ibis
 settings file (**Settings › Advanced › Open Settings File**), set

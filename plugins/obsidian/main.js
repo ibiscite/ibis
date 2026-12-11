@@ -71,6 +71,7 @@ const WORDS = {
     "commandAbout": "اتركه فارغًا لاستخدام أمر تطبيق Ibis نفسه، أو للعثور عليه في PATH أو حيث يثبّته Ibis وHomebrew. يُحفظ على هذا الحاسوب فقط.",
     "copyList": "انسخ قائمة المراجع",
     "copyNote": "Copy note with formatted citations",
+    "didYouMean": "Did you mean \u2068{keys}\u2069?",
     "editCitation": "عدّل الاستشهاد",
     "editCitationAtCursor": "عدّل الاستشهاد عند المؤشر",
     "editPlaceholder": "أضف مرجعًا، أو اضغط Enter لتحديث الاستشهاد",
@@ -89,6 +90,7 @@ const WORDS = {
     "inserts": "يُدرج \u2068{citation}\u2069",
     "keyAdd": "أضف آخر",
     "keyCancel": "إلغاء",
+    "keyChanged": "Changed \u2068{old}\u2069 to \u2068{new}\u2069 in this note.",
     "keyInsert": "أدرج",
     "keyLink": "اربط ملاحظته",
     "keyNarrative": "المؤلف في الجملة",
@@ -120,6 +122,7 @@ const WORDS = {
     "noKeyToCite": "Ibis: لا مفتاح استشهاد لهذا المرجع للاستشهاد به.",
     "noKeyToName": "Ibis: لا مفتاح استشهاد لهذا المرجع لتسمية ملاحظته.",
     "noLibrary": "لم يُعثر على أي ملف مكتبة: \u2068{path}\u2069. راجع «ملفات المكتبة» في إعدادات هذه الإضافة.",
+    "noLibraryChosen": "Ibis: no library is chosen yet. Choose one in the Ibis app, or name a library file or turn on Zotero in this plugin’s settings.",
     "noMatches": "لا مراجع مطابقة",
     "noNoteAt": "Ibis: لا ملاحظة في \u2068{path}\u2069.",
     "noNoteNamed": "لا ملاحظة باسم \u2068{links}\u2069.",
@@ -152,6 +155,7 @@ const WORDS = {
     "quoteTypeWords": "اكتب ثلاثة أحرف أو أكثر من الكلمات التي تقتبسها",
     "quoted": "«\u2068{quote}\u2069»",
     "readOnComputer": "Open this note once on a computer with Ibis, and its references show here too.",
+    "ready": "Ibis is ready. Type @ in a note to cite.",
     "recent": "حديث",
     "referenceNotes": "ملاحظات المراجع",
     "referencesBase": "قاعدة المراجع",
@@ -179,11 +183,13 @@ const WORDS = {
     "tooLong": "هذه الملاحظة أطول مما تقرؤه اللوحة دفعة واحدة (64 كيلوبايت)، لذا لا تُسرد استشهاداتها.",
     "triggerBrackets": "[@ داخل أقواس",
     "typeToSearch": "اكتب للبحث في مراجعك",
+    "undo": "Undo",
     "untitled": "بلا عنوان",
     "unwritten": "لا يستطيع Ibis كتابة هذا المرجع بهذا النمط. قد يكون سجله ناقصًا، كقائمة مؤلفين تنتهي بـ «وآخرون».",
     "updateIbis": "Ibis: يحتاج هذا إلى أمر ibis أحدث. حدّث Ibis، ثم حاول مجددًا.",
     "updateRow": "حدّث إلى \u2068{citation}\u2069",
     "updates": "يحدّث إلى \u2068{citation}\u2069",
+    "useKey": "Use \u2068{key}\u2069",
     "view": "المراجع",
     "writtenInFull": "مكتوب كاملًا.",
     "zoteroAbout": "ابحث أيضًا في مكتبة Zotero المحلية، مفتوحة كانت أو مغلقة.",
@@ -228,6 +234,7 @@ const WORDS = {
     "commandAbout": "Leave empty to use the Ibis app’s own, or find it on PATH or where Ibis and Homebrew install it. Kept on this computer only.",
     "copyList": "Copy reference list",
     "copyNote": "Copy note with formatted citations",
+    "didYouMean": "Did you mean \u2068{keys}\u2069?",
     "editCitation": "Edit citation",
     "editCitationAtCursor": "Edit citation at cursor",
     "editPlaceholder": "Add a reference, or press Enter to update the citation",
@@ -246,6 +253,7 @@ const WORDS = {
     "inserts": "Inserts \u2068{citation}\u2069",
     "keyAdd": "add another",
     "keyCancel": "cancel",
+    "keyChanged": "Changed \u2068{old}\u2069 to \u2068{new}\u2069 in this note.",
     "keyInsert": "insert",
     "keyLink": "link its note",
     "keyNarrative": "author in the sentence",
@@ -273,6 +281,7 @@ const WORDS = {
     "noKeyToCite": "Ibis: this reference has no citation key to cite with.",
     "noKeyToName": "Ibis: this reference has no citation key to name its note.",
     "noLibrary": "No library file was found: \u2068{path}\u2069. Check Library files in this plugin’s settings.",
+    "noLibraryChosen": "Ibis: no library is chosen yet. Choose one in the Ibis app, or name a library file or turn on Zotero in this plugin’s settings.",
     "noMatches": "No matching references",
     "noNoteAt": "Ibis: no note at \u2068{path}\u2069.",
     "noNoteNamed": "No note named \u2068{links}\u2069.",
@@ -305,6 +314,7 @@ const WORDS = {
     "quoteTypeWords": "Type three or more letters of the words to quote",
     "quoted": "“\u2068{quote}\u2069”",
     "readOnComputer": "Open this note once on a computer with Ibis, and its references show here too.",
+    "ready": "Ibis is ready. Type @ in a note to cite.",
     "recent": "recent",
     "referenceNotes": "Reference notes",
     "referencesBase": "References base",
@@ -332,11 +342,13 @@ const WORDS = {
     "tooLong": "This note is longer than the panel reads at once (64 KB), so its citations are not listed.",
     "triggerBrackets": "[@ inside brackets",
     "typeToSearch": "Type to search your references",
+    "undo": "Undo",
     "untitled": "Untitled",
     "unwritten": "Ibis cannot write this reference in the style. Its record may be incomplete, such as an author list that ends in “and others”.",
     "updateIbis": "Ibis: this needs a newer ibis command. Update Ibis, then try again.",
     "updateRow": "Update to \u2068{citation}\u2069",
     "updates": "Updates to \u2068{citation}\u2069",
+    "useKey": "Use \u2068{key}\u2069",
     "view": "References",
     "writtenInFull": "Written out in full.",
     "zoteroAbout": "Also search the local Zotero library, open or closed.",
@@ -381,6 +393,7 @@ const WORDS = {
     "commandAbout": "Deja el campo vacío para usar el comando que incluye la app de Ibis o para que se busque en PATH y en las ubicaciones donde lo instalan Ibis y Homebrew. El ajuste solo se guarda en este equipo.",
     "copyList": "Copiar lista de referencias",
     "copyNote": "Copy note with formatted citations",
+    "didYouMean": "Did you mean \u2068{keys}\u2069?",
     "editCitation": "Editar cita",
     "editCitationAtCursor": "Editar cita en el cursor",
     "editPlaceholder": "Añade una referencia o pulsa Intro para actualizar la cita",
@@ -399,6 +412,7 @@ const WORDS = {
     "inserts": "Inserta \u2068{citation}\u2069",
     "keyAdd": "añadir otra referencia",
     "keyCancel": "cancelar",
+    "keyChanged": "Changed \u2068{old}\u2069 to \u2068{new}\u2069 in this note.",
     "keyInsert": "insertar",
     "keyLink": "enlazar su nota",
     "keyNarrative": "nombre en la frase",
@@ -426,6 +440,7 @@ const WORDS = {
     "noKeyToCite": "Ibis: esta referencia no tiene clave de cita y no se puede citar por clave.",
     "noKeyToName": "Ibis: esta referencia no tiene clave de cita que se pueda usar como nombre de la nota.",
     "noLibrary": "No se ha encontrado el archivo de biblioteca \u2068{path}\u2069. Revisa «Archivos de biblioteca» en los ajustes del complemento.",
+    "noLibraryChosen": "Ibis: no library is chosen yet. Choose one in the Ibis app, or name a library file or turn on Zotero in this plugin’s settings.",
     "noMatches": "No hay referencias coincidentes",
     "noNoteAt": "Ibis: no hay ninguna nota en \u2068{path}\u2069.",
     "noNoteNamed": "Ninguna nota denominada \u2068{links}\u2069.",
@@ -458,6 +473,7 @@ const WORDS = {
     "quoteTypeWords": "Escribe al menos tres letras del fragmento que quieres citar.",
     "quoted": "“\u2068{quote}\u2069”",
     "readOnComputer": "Open this note once on a computer with Ibis, and its references show here too.",
+    "ready": "Ibis is ready. Type @ in a note to cite.",
     "recent": "reciente",
     "referenceNotes": "Notas de referencia",
     "referencesBase": "Base de referencias",
@@ -485,11 +501,13 @@ const WORDS = {
     "tooLong": "Esta nota es más larga de lo que el panel lee de una vez (64 KB), por lo que sus citas no figuran en la lista.",
     "triggerBrackets": "[@ entre corchetes",
     "typeToSearch": "Escribe para buscar tus referencias",
+    "undo": "Undo",
     "untitled": "Sin título",
     "unwritten": "Ibis no puede dar formato a esta referencia con el estilo elegido. Puede que falten datos, por ejemplo, si la lista de autores termina con «y otros».",
     "updateIbis": "Ibis: esta función necesita una versión más reciente del comando ibis. Actualiza Ibis y vuelve a intentarlo.",
     "updateRow": "Actualizar a \u2068{citation}\u2069",
     "updates": "Cambia la cita a \u2068{citation}\u2069",
+    "useKey": "Use \u2068{key}\u2069",
     "view": "Referencias",
     "writtenInFull": "Se ha generado la lista completa.",
     "zoteroAbout": "Incluye en la búsqueda la biblioteca local de Zotero, tanto si Zotero está abierto como si está cerrado.",
@@ -532,6 +550,7 @@ const WORDS = {
     "commandAbout": "空欄の場合は、Ibisアプリに付属するコマンドか、PATHまたはIbisや Homebrewのインストール先にあるコマンドを使います。この設定はこのコンピュータだけに保存されます。",
     "copyList": "文献リストをコピー",
     "copyNote": "Copy note with formatted citations",
+    "didYouMean": "Did you mean \u2068{keys}\u2069?",
     "editCitation": "引用を編集",
     "editCitationAtCursor": "カーソル位置の引用を編集",
     "editPlaceholder": "参考文献を追加するか、Enterキーで引用を更新",
@@ -550,6 +569,7 @@ const WORDS = {
     "inserts": "\u2068{citation}\u2069を挿入します。",
     "keyAdd": "もう1件追加",
     "keyCancel": "キャンセル",
+    "keyChanged": "Changed \u2068{old}\u2069 to \u2068{new}\u2069 in this note.",
     "keyInsert": "挿入",
     "keyLink": "ノートにリンク",
     "keyNarrative": "著者名を文中に表示",
@@ -576,6 +596,7 @@ const WORDS = {
     "noKeyToCite": "Ibis：この参考文献に引用キーがありません。",
     "noKeyToName": "Ibis：この参考文献には、ノートの名前に使う引用キーがありません。",
     "noLibrary": "ライブラリファイルが見つかりませんでした：\u2068{path}\u2069。このプラグインの設定で「ライブラリファイル」を確認してください。",
+    "noLibraryChosen": "Ibis: no library is chosen yet. Choose one in the Ibis app, or name a library file or turn on Zotero in this plugin’s settings.",
     "noMatches": "一致する参考文献がありません",
     "noNoteAt": "Ibis：\u2068{path}\u2069 にノートがありません。",
     "noNoteNamed": "\u2068{links}\u2069 というノートがありません。",
@@ -608,6 +629,7 @@ const WORDS = {
     "quoteTypeWords": "引用する語句を3文字以上入力",
     "quoted": "「\u2068{quote}\u2069」",
     "readOnComputer": "Open this note once on a computer with Ibis, and its references show here too.",
+    "ready": "Ibis is ready. Type @ in a note to cite.",
     "recent": "最近",
     "referenceNotes": "参考文献ノート",
     "referencesBase": "参考文献ベース",
@@ -635,11 +657,13 @@ const WORDS = {
     "tooLong": "このノートはパネルが一度に読み込めるサイズ（64 KB）を超えているため、引用は一覧に表示されません。",
     "triggerBrackets": "括弧内の [@",
     "typeToSearch": "入力して参考文献を検索",
+    "undo": "Undo",
     "untitled": "名称未設定",
     "unwritten": "Ibisはこの参考文献に指定のスタイルを適用できません。著者名が「ほか」で終わるなど、文献情報が不足している可能性があります。",
     "updateIbis": "Ibis：新しいバージョンの ibisコマンドが必要です。Ibisをアップデートしてから、もう一度お試しください。",
     "updateRow": "\u2068{citation}\u2069 に更新",
     "updates": "\u2068{citation}\u2069に更新します。",
+    "useKey": "Use \u2068{key}\u2069",
     "view": "参考文献",
     "writtenInFull": "省略せずに記載しています。",
     "zoteroAbout": "Zoteroの起動状態にかかわらず、ローカルのZoteroライブラリも検索します。",
@@ -682,6 +706,7 @@ const WORDS = {
     "commandAbout": "留空则使用 Ibis 应用自带的命令，或在 PATH 中以及 Ibis 和 Homebrew 的安装位置查找。仅保存在这台电脑上。",
     "copyList": "拷贝参考文献列表",
     "copyNote": "Copy note with formatted citations",
+    "didYouMean": "Did you mean \u2068{keys}\u2069?",
     "editCitation": "编辑引用",
     "editCitationAtCursor": "编辑光标处的引用",
     "editPlaceholder": "添加参考文献，或按 Enter 更新引用",
@@ -700,6 +725,7 @@ const WORDS = {
     "inserts": "将插入 \u2068{citation}\u2069",
     "keyAdd": "再添加一条",
     "keyCancel": "取消",
+    "keyChanged": "Changed \u2068{old}\u2069 to \u2068{new}\u2069 in this note.",
     "keyInsert": "插入",
     "keyLink": "链接其笔记",
     "keyNarrative": "作者在句中",
@@ -726,6 +752,7 @@ const WORDS = {
     "noKeyToCite": "Ibis：此参考文献没有可用于引用的引用键。",
     "noKeyToName": "Ibis：此参考文献没有可用于命名其笔记的引用键。",
     "noLibrary": "未找到任何文献库文件：\u2068{path}\u2069。请检查此插件设置中的“文献库文件”。",
+    "noLibraryChosen": "Ibis: no library is chosen yet. Choose one in the Ibis app, or name a library file or turn on Zotero in this plugin’s settings.",
     "noMatches": "没有匹配的参考文献",
     "noNoteAt": "Ibis：\u2068{path}\u2069 处没有笔记。",
     "noNoteNamed": "没有名为 \u2068{links}\u2069 的笔记。",
@@ -758,6 +785,7 @@ const WORDS = {
     "quoteTypeWords": "请输入要引用文字中的至少三个字符",
     "quoted": "“\u2068{quote}\u2069”",
     "readOnComputer": "Open this note once on a computer with Ibis, and its references show here too.",
+    "ready": "Ibis is ready. Type @ in a note to cite.",
     "recent": "最近",
     "referenceNotes": "参考文献笔记",
     "referencesBase": "参考文献数据库",
@@ -785,11 +813,13 @@ const WORDS = {
     "tooLong": "此笔记超过面板一次能读取的长度（64 KB），因此不会列出其引用。",
     "triggerBrackets": "括号内的 [@",
     "typeToSearch": "输入以搜索你的参考文献",
+    "undo": "Undo",
     "untitled": "无标题",
     "unwritten": "Ibis 无法用此样式写出这条参考文献。其记录可能不完整，例如作者列表以“等”结尾。",
     "updateIbis": "Ibis：这需要更新版本的 ibis 命令。请更新 Ibis 后重试。",
     "updateRow": "更新为 \u2068{citation}\u2069",
     "updates": "将更新为 \u2068{citation}\u2069",
+    "useKey": "Use \u2068{key}\u2069",
     "view": "参考文献",
     "writtenInFull": "已完整写出。",
     "zoteroAbout": "同时搜索本地 Zotero 文献库，无论 Zotero 是否打开。",
@@ -887,6 +917,8 @@ const MOD = PLATFORM === "darwin" ? "⌘" : "ctrl";
 const UPDATE_IBIS = word("updateIbis");
 // In the sandbox, the likelier cause is that Obsidian may not reach the computer.
 const NOT_INSTALLED = word(FLATPAK ? "flatpakNoHost" : "notInstalled");
+// Ibis answers, but neither its app nor these settings name a library.
+const NO_LIBRARY_CHOSEN = word("noLibraryChosen");
 
 /** Runs `ibis ARGS`; exit 1 means findings and still carries the answer. */
 function run(plugin, args, input) {
@@ -974,6 +1006,7 @@ async function openFiles(plugin, ask) {
 /** Words for a server that stopped by itself, from what it said last. */
 function stopped(reason, stderr) {
   if (reason?.data?.reason === "missing-file") return word("libraryGone");
+  if (reason?.data?.reason === "no-library-chosen") return NO_LIBRARY_CHOSEN;
   const said = firstLine(stderr) || reason?.message;
   return said ? word("stoppedBecause", { reason: said }) : word("stoppedUnexpectedly");
 }
@@ -1135,7 +1168,8 @@ async function search(plugin, query, ticket, limit = 20) {
   try {
     answer = await plugin.engine.call("search", { query, limit, interpret_locator: true }, ticket);
   } catch (error) {
-    if (error.message === NOT_INSTALLED) throw error;
+    // What the plugin words itself, such as no library chosen, the one-off command would only repeat in its own words.
+    if (error.message === NOT_INSTALLED || error.message === NO_LIBRARY_CHOSEN) throw error;
     // A newer search replaced this one.
     if (error.data?.code === "cancelled") return [];
     // The one-off command words the reason, such as a library that moved.
@@ -1265,8 +1299,9 @@ async function editCitation(plugin, editor) {
 }
 
 /** The reference notes' link for a citation key, as Obsidian resolves it by name. */
-function noteLink(key) {
-  return `[[${noteName(key)}]]`;
+function noteLink(plugin, key) {
+  const made = existingNote(plugin, key);
+  return `[[${made ? made.basename : noteName(key)}]]`;
 }
 
 /** Counts each reference just cited, and when, for an empty search. */
@@ -1719,7 +1754,7 @@ class CiteModal extends SuggestModal {
   async link(item) {
     if (!item || item.chosen || !this.usable(item)) return;
     this.close?.();
-    await this.write(async () => noteLink(item.key));
+    await this.write(async () => noteLink(this.plugin, item.key));
   }
 
   async write(make) {
@@ -1967,6 +2002,65 @@ function citationSpan(line, at) {
   return null;
 }
 
+/**
+ * The keys a missing key likely meant, closest first: library keys a letter
+ * or two away, then the one reference its words clearly name.
+ */
+function suggestedKeys(help) {
+  if (!help) return [];
+  const keys = [...(help.near_keys || [])];
+  const named = help.decided && help.candidates?.[0]?.key;
+  if (named && !keys.includes(named)) keys.push(named);
+  return keys.slice(0, 3);
+}
+
+/**
+ * Where the note cites `key`, line by line, outside its properties: each
+ * place as the editor counts it, from the @ to the key's end.
+ */
+function keyPlaces(text, key) {
+  const places = [];
+  withoutProperties(text).split("\n").forEach((line, number) => {
+    for (let at = line.indexOf(`@${key}`); at >= 0; at = line.indexOf(`@${key}`, at + 1)) {
+      const found = keyAt(line, at);
+      if (found && found.from === at && found.key === key) places.push({ line: number, from: at + 1, to: found.to });
+    }
+  });
+  return places;
+}
+
+/**
+ * Writes `to` in place of `from` wherever the note cites it, in one change,
+ * and says so with Undo, which puts each place back while the note is as
+ * this change left it.
+ */
+function changeKey(editor, from, to) {
+  const places = keyPlaces(editor.getValue(), from);
+  if (!places.length) return;
+  editor.transaction({ changes: places.map(({ line, from: ch, to: end }) => ({ from: { line, ch }, to: { line, ch: end }, text: to })) });
+  const after = editor.getValue();
+  let undo;
+  const notice = new Notice(
+    createFragment((el) => {
+      el.appendText(`${word("keyChanged", { old: `@${from}`, new: `@${to}` })} `);
+      undo = el.createEl("a", { text: word("undo"), href: "#" });
+    }),
+    6000,
+  );
+  undo.addEventListener("click", (event) => {
+    event.preventDefault();
+    notice.hide();
+    if (editor.getValue() !== after) return;
+    // Each place moved by what the earlier changes on its line added.
+    const shift = to.length - from.length;
+    const back = places.map(({ line, from: ch }, index) => {
+      const before = places.slice(0, index).filter((one) => one.line === line).length * shift;
+      return { from: { line, ch: ch + before }, to: { line, ch: ch + before + to.length }, text: from };
+    });
+    editor.transaction({ changes: back });
+  });
+}
+
 /** The record a citation key names in the libraries, or null when none does. */
 async function lookUp(plugin, key, whole = false) {
   try {
@@ -2174,7 +2268,10 @@ function written(plugin, text, path, chosen = false, want = null) {
       }
       return one;
     });
-    return { citations, notes, entries: checked.written.entries || [] };
+    // For a key no library holds: the keys a letter or two away and the references its words name.
+    const help = {};
+    for (const finding of checked.findings || []) if (finding.problem === "missing" && finding.key && finding.help) help[finding.key] = finding.help;
+    return { citations, notes, entries: checked.written.entries || [], help };
   });
   // A style or language the note names that Ibis does not have: the chosen style.
   const named = !chosen && (asked.style !== (plugin.settings.style || DEFAULT_STYLE) || asked.locale);
@@ -2216,7 +2313,7 @@ function keepShown(plugin, path, found) {
  */
 function shownFrom(plugin, text, path) {
   const kept = plugin.shown?.[path];
-  if (!kept) return { citations: [], notes: false, entries: [] };
+  if (!kept) return { citations: [], notes: false, entries: [], help: {} };
   const lines = text.split("\n");
   let line = 0;
   let at = 0;
@@ -2235,7 +2332,7 @@ function shownFrom(plugin, text, path) {
     const place = { line: row + 1, column };
     citations.push({ ...one, cited: { place, end: { line: row + 1, column: column + [...one.source].length } } });
   }
-  return { citations, notes: kept.notes, entries: kept.entries };
+  return { citations, notes: kept.notes, entries: kept.entries, help: {} };
 }
 
 function samePlace(a, b) {
@@ -2735,15 +2832,18 @@ class ReferencesView extends ItemView {
     } catch (error) {
       if (asked !== this.asked) return;
       el.empty();
-      el.createEl("p", { text: [NOT_INSTALLED, TOO_LONG].includes(error.message) ? error.message : word("noteUnreadable", { reason: error.message }) });
+      el.createEl("p", { text: [NOT_INSTALLED, NO_LIBRARY_CHOSEN, TOO_LONG].includes(error.message) ? error.message : word("noteUnreadable", { reason: error.message }) });
       return;
     }
     if (asked !== this.asked) return;
     // The reference list in the chosen style; without it, each reference's card.
     let entries = null;
     let zotero = new Set();
+    let help = {};
     try {
       entries = await noteEntries(this.plugin, note.editor.getValue(), answer.rows, note.file?.path);
+      // The same reading noteEntries asked for, kept, so no second request.
+      help = (await written(this.plugin, note.editor.getValue(), note.file?.path)).help || {};
       zotero = await zoteroLibraries(this.plugin);
     } catch {
       // An older ibis, or a style it does not have: the cards still show.
@@ -2783,6 +2883,9 @@ class ReferencesView extends ItemView {
       const item = el.createDiv({ cls: "ibis-reference is-missing" });
       item.createEl("div", { text: row.key ? `@${row.key}` : row.citation.replace(/^@?/, "@") });
       item.createEl("small", { text: word("missing") });
+      // Ibis's reading gives a key no library holds as the citation's text.
+      const missing = row.key || row.citation.replace(/^@/, "");
+      this.suggestions(item, missing, suggestedKeys(help[missing]));
       this.links(item.createEl("small", { cls: "ibis-links" }), row, false);
     }
     const listed = new Set(answer.rows.filter((row) => row.status === "not-found"));
@@ -2804,6 +2907,28 @@ class ReferencesView extends ItemView {
     }
     if (!answer.complete) el.createEl("small", { text: word("partlyRead") });
     await this.citedIn(el, note.file, asked);
+  }
+
+  /**
+   * Under a missing key, the keys it likely meant, each a link that writes
+   * it wherever the note cites the missing one, with Undo.
+   */
+  suggestions(item, missing, keys) {
+    if (!keys.length) return;
+    const el = item.createEl("small", { cls: "ibis-suggestions" });
+    // The sentence around the keys, as the language words it.
+    const [before, after = ""] = word("didYouMean", { keys: "\u0000" }).split("\u0000");
+    el.appendText(before);
+    keys.forEach((key, index) => {
+      if (index) el.appendText(", ");
+      const link = el.createEl("a", { text: `@${key}`, href: "#", attr: { "aria-label": word("useKey", { key: `@${key}` }) } });
+      link.addEventListener("click", (event) => {
+        event.preventDefault();
+        const editor = this.plugin.note?.editor;
+        if (editor) changeKey(editor, missing, key);
+      });
+    });
+    el.appendText(after);
   }
 
   /** For a reference note, the notes in the vault that cite its key. */
@@ -2915,12 +3040,28 @@ function noteName(key) {
   return key.replace(/[*"\\/<>:|?#^[\]]/g, "-");
 }
 
+/**
+ * A reference's note made before, by Ibis or by another plugin, so a vault
+ * that came from Zotero Integration or Citations keeps its notes: the
+ * notes folder's own, a note whose `citekey` property names the key, or a
+ * note named `@key` anywhere, as those plugins name them.
+ */
+function existingNote(plugin, key) {
+  const { vault, metadataCache } = plugin.app;
+  const folder = normalizePath(plugin.settings.notes.trim() || "/");
+  const own = vault.getAbstractFileByPath(normalizePath(`${folder}/${noteName(key)}.md`));
+  if (own) return own;
+  const property = vault.getMarkdownFiles?.().find((file) => metadataCache.getFileCache(file)?.frontmatter?.citekey === key);
+  if (property) return property;
+  return metadataCache.getFirstLinkpathDest?.(`@${noteName(key)}`, "") ?? null;
+}
+
 /** Opens the reference's note, making it from the template the first time. */
 async function openNote(plugin, key, csl) {
   const { vault, workspace } = plugin.app;
   const folder = normalizePath(plugin.settings.notes.trim() || "/");
   const path = normalizePath(`${folder}/${noteName(key)}.md`);
-  let file = vault.getAbstractFileByPath(path);
+  let file = existingNote(plugin, key);
   if (!file) {
     let template = TEMPLATE;
     if (plugin.settings.template.trim()) {
@@ -3536,6 +3677,20 @@ class IbisPlugin extends Plugin {
   }
 
   /**
+   * Turned on by the person, not at a start: say once that Ibis answers, or
+   * what to do first, so a missing app or library shows before the first @.
+   */
+  async onUserEnable() {
+    if (!DESKTOP) return;
+    try {
+      await this.engine.call("libraries", { action: "list" });
+      new Notice(word("ready"));
+    } catch (error) {
+      new Notice(error.message, 15_000);
+    }
+  }
+
+  /**
    * Callouts, table cells and Canvas cards that Live Preview drew keep their
    * own copy; draws each again from what Obsidian drew, for one note or all.
    */
@@ -3667,6 +3822,10 @@ class IbisPlugin extends Plugin {
 
 module.exports = IbisPlugin;
 module.exports.keyAt = keyAt;
+module.exports.keyPlaces = keyPlaces;
+module.exports.existingNote = existingNote;
+module.exports.suggestedKeys = suggestedKeys;
+module.exports.changeKey = changeKey;
 module.exports.identifierIn = identifierIn;
 module.exports.QuoteModal = QuoteModal;
 module.exports.onlineProblem = onlineProblem;

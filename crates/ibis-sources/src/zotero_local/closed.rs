@@ -61,6 +61,10 @@ pub enum ClosedError {
     TimedOut,
     #[error("reading the closed Zotero database was cancelled")]
     Cancelled,
+    /// A cloud placeholder (iCloud, OneDrive, Dropbox) whose bytes are not
+    /// on this computer.
+    #[error("the file is kept online only")]
+    CloudOnly,
 }
 
 impl ClosedError {

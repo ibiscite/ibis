@@ -3,7 +3,7 @@
 use ibis_core::contract::ItemRef;
 use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
 use ibis_core::contract::home::{
-    HomeJobRequest, HomeJobState, HomeModel, HomeReadRequest, HomeStartRequest, HomeWork,
+    HomeJobRequest, HomeJobState, HomeLibraryOverview, HomeModel, HomeOverviewRequest, HomeReadRequest, HomeStartRequest, HomeWork,
 };
 use ibis_core::contract::picker::{
     DeliveryId, DeliveryIntent, DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerAction, PickerActionId,
@@ -421,6 +421,11 @@ impl Stream {
     /// The Ibis window's sections and words.
     pub fn home_model(&mut self) -> io::Result<HomeModel> {
         self.call::<shell_methods::HomeModel>(&HomeReadRequest { language: catalogue::language() })
+    }
+
+    /// The Library page the window starts on with no document.
+    pub fn home_overview(&mut self, library_file: Option<String>) -> io::Result<HomeLibraryOverview> {
+        self.call::<shell_methods::HomeOverview>(&HomeOverviewRequest { language: catalogue::language(), library_file })
     }
 
     pub fn ai_additions(&mut self, offset: usize) -> io::Result<AiAdditionState> {

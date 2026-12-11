@@ -37,6 +37,8 @@ public sealed partial class PickerWindow : Window
     private bool active;
     private bool opening;
     private string inputQuery = "";
+    /// An input method, such as Japanese or Chinese, is composing text that is not committed yet.
+    private bool composing;
     private PendingSearch? pendingSearch;
     private PickerRequestException? searchRefusal;
     private long shownInputRevision = -1;
@@ -338,9 +340,19 @@ public sealed partial class PickerWindow : Window
         UpdateSettingsRows();
     }
 
-    private void QueryChanged(object sender, TextChangedEventArgs args)
+    private void CompositionStarted(TextBox sender, TextCompositionStartedEventArgs args) => composing = true;
+
+    // The committed text searches once the composition ends; TextChanged may come before or after.
+    private void CompositionEnded(TextBox sender, TextCompositionEndedEventArgs args)
     {
-        if (!Search.IsEnabled || Search.Text == inputQuery)
+        composing = false;
+        DispatcherQueue.TryEnqueue(() => QueryChanged(Search, null));
+    }
+
+    private void QueryChanged(object sender, TextChangedEventArgs? args)
+    {
+        // Only committed text searches, so half-typed readings never flash results.
+        if (composing || !Search.IsEnabled || Search.Text == inputQuery)
             return;
 
         inputQuery = Search.Text;
@@ -885,7 +897,8 @@ public sealed partial class PickerWindow : Window
     {
         bool count = Status.Text == shownState?.CountLabel;
         bool covered = CitationPreviewButton.Visibility == Visibility.Visible || EmptyLibrary.Visibility == Visibility.Visible;
-        Status.Visibility = Status.Text.Length > 0 && !(count && covered) ? Visibility.Visible : Visibility.Collapsed;
+        // The practice's line names the sample papers, which its citation already says.
+        Status.Visibility = Status.Text.Length > 0 && !((count || Practicing) && covered) ? Visibility.Visible : Visibility.Collapsed;
         ShowPreviewStrip();
     }
 

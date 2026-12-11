@@ -86,7 +86,15 @@ struct ReviewChangesView: View {
             .padding([.horizontal, .bottom])
         }
         .frame(minWidth: MacLayout.sheetSize.width, idealWidth: MacLayout.sheetSize.width,
-               minHeight: MacLayout.sheetSize.height, idealHeight: MacLayout.sheetSize.height)
+               minHeight: fittedHeight, idealHeight: fittedHeight, maxHeight: MacLayout.sheetSize.height)
+    }
+
+    /// Sized to the batch: one change gets a short sheet, a long list stops at the usual sheet
+    /// height and scrolls. The diff always gets the full height.
+    private var fittedHeight: CGFloat {
+        guard !showsDiff else { return MacLayout.sheetSize.height }
+        let chrome: CGFloat = 150, row: CGFloat = 56
+        return min(MacLayout.sheetSize.height, chrome + CGFloat(changes.entries.count) * row)
     }
 }
 

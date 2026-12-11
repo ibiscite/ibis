@@ -35,6 +35,8 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         case pauseAi(Bool)
         case settings
         case about
+        /// An item of the Help submenu, declared by the engine for every system.
+        case help(HelpItem)
         /// The updater's item, with the action its title named when the menu showed it.
         case update(SettingsAction?)
         case quit
@@ -108,6 +110,8 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         var lastAiRequest: Date?
         var pdfIndexStatus: String?
         var recent: [PickerRecentCitation] = []
+        /// "Newer settings from your Windows PC" while another computer's settings wait in the backup folder.
+        var newerSettings: String?
     }
 
     /// State from settings and picker operations the app already performs.
@@ -117,6 +121,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         private(set) var aiPaused = false
         private(set) var monochrome = false
         private(set) var recent: [PickerRecentCitation] = []
+        private(set) var newerSettings: String?
 
         init(libraries: LibrarySources? = nil) { self.libraries = libraries ?? LibrarySources() }
 
@@ -127,6 +132,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
             if confirmedPaste == nil { confirmedPaste = saved.preferences.paste }
             aiPaused = saved.pauseAi
             monochrome = saved.preferences.monochromeMenuBar
+            newerSettings = saved.backupFolder?.offer?.text
             updateRecent(saved)
         }
 
@@ -139,6 +145,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
             confirmedPaste = saved.preferences.paste
             aiPaused = saved.pauseAi
             monochrome = saved.preferences.monochromeMenuBar
+            newerSettings = saved.backupFolder?.offer?.text
             updateRecent(saved)
         }
 
@@ -346,10 +353,21 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
             }
         }
         menu.addItem(.separator())
+        // Another computer's settings wait in the backup folder: Settings shows them for review.
+        if let newer = state.newerSettings { add(newer + "…", action: .settings) }
         add(PickerWords.text(.appTraySettings), action: .settings, key: ",", modifiers: .command)
         if let entry = updateEntry(), entry.action == .restartToUpdate {
             add(entry.title, action: .update(entry.action)).isEnabled = entry.isEnabled
         }
+        menu.addItem(.separator())
+        let help = NSMenu(title: PickerWords.text(.helpMenu))
+        for item in SettingsDeclaration.help {
+            if item.groupStart, !help.items.isEmpty { help.addItem(.separator()) }
+            add(SettingsDeclaration.text(item.label), action: .help(item), to: help)
+        }
+        let helpItem = NSMenuItem(title: PickerWords.text(.helpMenu), action: nil, keyEquivalent: "")
+        helpItem.submenu = help
+        menu.addItem(helpItem)
         menu.addItem(.separator())
         add(PickerWords.text(.quit), action: .quit, key: "q", modifiers: .command)
     }

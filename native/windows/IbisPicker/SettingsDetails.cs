@@ -43,8 +43,7 @@ public sealed partial class SettingsWindow
 
     private void DisplayDetail()
     {
-        Navigation.IsBackButtonVisible = NavigationViewBackButtonVisible.Visible;
-        Navigation.IsBackEnabled = true;
+        ShowBack(true);
         Layout.Content = FrameSettingsContent(DetailContent(detailPath.Peek(), inline: false));
         Layout.ChangeView(null, 0, null, disableAnimation: true);
     }
@@ -245,6 +244,9 @@ public sealed partial class SettingsWindow
             {
                 case SettingsDetailControlButton press:
                     var button = new Button { Content = press.Label };
+                    // Only the page's main action takes the accent, as Windows Settings marks it.
+                    if (press.Main)
+                        button.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
                     AutomationProperties.SetName(button, $"{press.Label} · {row.Label}");
                     button.Click += async (_, _) => await perform(press.Action);
                     controls.Children.Add(button);

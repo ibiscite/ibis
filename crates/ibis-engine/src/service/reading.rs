@@ -151,6 +151,12 @@ pub enum TextAvailability {
     /// Not a plain file on this computer: a link, a network or online-only
     /// file, or one Ibis may not open.
     NotLocal,
+    /// A cloud placeholder (iCloud, OneDrive, Dropbox) whose bytes are not
+    /// on this computer yet.
+    CloudOnly,
+    /// Zotero lists the file but has not downloaded it to this computer, as
+    /// it does with "download files as needed".
+    NotDownloaded,
     /// The file is not a PDF.
     NotPdf,
     /// The PDF is damaged or could not be parsed.
@@ -172,6 +178,7 @@ impl From<Refusal> for TextAvailability {
         match refusal {
             Refusal::Missing => Self::Missing,
             Refusal::NotLocal => Self::NotLocal,
+            Refusal::CloudOnly => Self::CloudOnly,
             Refusal::NotPdf => Self::NotPdf,
             Refusal::TooLarge => Self::TooLarge,
             Refusal::Damaged => Self::Damaged,
@@ -251,6 +258,56 @@ pub(super) enum Owner {
 }
 
 impl Engine {
+    /// The file page, from 1, that printed page `printed` is on in the PDF the
+    /// person opens from `item`: from the PDF's own page labels, or, when it
+    /// has none, from the offset `places` learned while it was previewed.
+    /// `None` when neither knows; the caller then opens the typed number.
+    pub(crate) fn printed_page(
+        &self,
+        item: &ItemRef,
+        printed: &str,
+        places: Option<&crate::picker::PdfPlaces>,
+        cancel: &Cancellation,
+    ) -> Option<std::num::NonZeroU32> {
+        let printed = printed.trim();
+        let path = self
+            .reference_pdf_paths(item, crate::service::Reach::Open, cancel)
+            .ok()?
+            .into_iter()
+            .next()?;
+        let reader = self.pdf.as_ref()?;
+        let labels = {
+            let cancel = cancel.clone();
+            reader
+                .read(&path, true, Arc::new(move || cancel.is_cancelled()))
+                .ok()
+                .and_then(|document| document.labels)
+                .filter(|labels| labels.iter().any(Option::is_some))
+        };
+        let page = match labels {
+            Some(labels) => {
+                let index = labels.iter().position(|label| {
+                    label
+                        .as_deref()
+                        .is_some_and(|label| label.trim().eq_ignore_ascii_case(printed))
+                })?;
+                i64::try_from(index).ok()? + 1
+            }
+            None => {
+                // The offset belongs to the PDF a preview showed, so only that file uses it.
+                let shown = self.reference_pdf_files(item, cancel).ok()?.into_iter().next()?;
+                if std::fs::canonicalize(&shown.path).ok()? != std::fs::canonicalize(&path).ok()? {
+                    return None;
+                }
+                let offset = places?
+                    .place(&crate::picker::pdf_places::key(item, &shown.key), false)
+                    .offset?;
+                i64::from(printed.parse::<u32>().ok()?) - i64::from(offset)
+            }
+        };
+        std::num::NonZeroU32::new(u32::try_from(page).ok()?)
+    }
+
     /// The native picker may display the first local PDF authorized for Quick Look.
     /// Bind quotation and labels to that exact child, including when there are several.
     pub(crate) fn picker_pdf(
@@ -414,6 +471,10 @@ impl Engine {
                 Some(TextState::NotIndexed) => (TextAvailability::NotIndexed, None, None, false),
                 Some(TextState::NoFile) => (TextAvailability::NoFile, None, None, false),
                 Some(TextState::NotYet) => (TextAvailability::NotYet, None, None, false),
+                // Zotero syncing "as needed" lists files it has yet to download.
+                Some(TextState::Refused(Refusal::Missing)) if matches!(owner, Owner::Zotero(..)) => {
+                    (TextAvailability::NotDownloaded, None, None, false)
+                }
                 Some(TextState::Refused(refusal)) => ((*refusal).into(), None, None, false),
             };
             let projected = ibis_core::citable::CitableFields::new(serde_json::Map::from_iter([(
@@ -624,7 +685,10 @@ impl Engine {
             _ if attachment.link_only => Ok(TextState::NoFile),
             Owner::File(library) => match self.pdf.as_ref().filter(|_| attachment.is_pdf()) {
                 Some(reader) => file_text(reader, library, parent, attachment, self.outside_library(), cancel),
-                None => Ok(TextState::NotYet),
+                None => match ReadableKind::of(&attachment.media_type) {
+                    Some(kind) => self.other_file_text(kind, library, parent, attachment, cancel),
+                    None => Ok(TextState::NotYet),
+                },
             },
             Owner::Snapshot => Ok(TextState::NotYet),
         }?;
@@ -835,6 +899,98 @@ fn file_text(
     };
     cancel.check()?;
     Ok(text)
+}
+
+/// A kind of file other than a PDF whose words Ibis reads in a file library.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReadableKind {
+    Plain,
+    Office,
+    Markup(ibis_sources::document::Markup),
+}
+
+impl ReadableKind {
+    fn of(media_type: &str) -> Option<Self> {
+        use ibis_sources::document::Markup;
+        Some(match media_type.trim().to_ascii_lowercase().as_str() {
+            "text/plain" | "text/markdown" => Self::Plain,
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            | "application/vnd.oasis.opendocument.text" => Self::Office,
+            "text/html" | "application/xhtml+xml" => Self::Markup(Markup::Html),
+            "application/epub+zip" => Self::Markup(Markup::Epub),
+            _ => return None,
+        })
+    }
+}
+
+impl Engine {
+    /// The words of a plain text, Word, OpenDocument, web page or e-book
+    /// attachment of a file library. Only the document child parses; plain
+    /// text is read as it is. Without the child those wait, as before.
+    fn other_file_text(
+        &self,
+        kind: ReadableKind,
+        library: &std::path::Path,
+        parent: &SnapshotObject,
+        attachment: &SourceAttachment,
+        cancel: &Cancellation,
+    ) -> Result<TextState, EngineError> {
+        use ibis_sources::document::{self, MAX_OFFICE_BYTES, Refusal as Why};
+        let reader = self.documents.as_ref();
+        if reader.is_none() && kind != ReadableKind::Plain {
+            return Ok(TextState::NotYet);
+        }
+        let Some(path) = file_attachment(library, parent, attachment, self.outside_library(), cancel)? else {
+            return Ok(TextState::Refused(Refusal::Missing));
+        };
+        let refused = |why: Why| {
+            TextState::Refused(match why {
+                Why::Missing => Refusal::Missing,
+                Why::NotLocal => Refusal::NotLocal,
+                Why::TimedOut => Refusal::TimedOut,
+                Why::TooLarge => Refusal::TooLarge,
+                Why::Unavailable => Refusal::Unavailable,
+                _ => Refusal::Damaged,
+            })
+        };
+        let cancelled = {
+            let cancel = cancel.clone();
+            Arc::new(move || cancel.is_cancelled())
+        };
+        let bytes = match document::read(&path, MAX_OFFICE_BYTES, cancelled.clone()) {
+            Ok(bytes) => bytes,
+            Err(why) => return Ok(refused(why)),
+        };
+        cancel.check()?;
+        let words = match (kind, reader) {
+            (ReadableKind::Plain, _) => String::from_utf8(bytes.clone())
+                .map(|text| text.trim_start_matches('\u{feff}').to_owned())
+                .map_err(|_| Why::NotText),
+            (ReadableKind::Office, Some(reader)) => reader.office_text(&bytes, &*cancelled).map(|text| {
+                text.paragraphs
+                    .into_iter()
+                    .map(|paragraph| paragraph.text)
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            }),
+            (ReadableKind::Markup(markup), Some(reader)) => reader
+                .markup_text(&bytes, markup, &*cancelled)
+                .map(|sections| sections.join("\n\n")),
+            (_, None) => return Ok(TextState::NotYet),
+        };
+        cancel.check()?;
+        Ok(match words {
+            Ok(words) if words.trim().is_empty() => TextState::Refused(Refusal::NoText),
+            Ok(words) => TextState::Text(DocumentText {
+                revision: ibis_core::contract::Fingerprint::of_bytes(&bytes),
+                body: Body::Whole(words),
+                indexed_pages: None,
+                total_pages: None,
+                cite_pages: None,
+            }),
+            Err(why) => refused(why),
+        })
+    }
 }
 
 fn file_attachment(

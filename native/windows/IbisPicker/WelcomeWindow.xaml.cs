@@ -46,6 +46,7 @@ public sealed partial class WelcomeWindow : Window
         Title = SettingsDeclaration.Text(Words.Title);
         SystemBackdrop = new MicaBackdrop();
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Window.ico"));
+        WindowChrome.Extend(this, WindowTitleBar, Title, tall: false);
         if (AppWindow.Presenter is OverlappedPresenter presenter)
             presenter.IsMaximizable = false;
         Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, opening, tryPractice);
@@ -288,7 +289,7 @@ public sealed partial class WelcomeWindow : Window
     {
         Layout.Loaded -= SizeOnOpen;
         double scale = Layout.XamlRoot.RasterizationScale;
-        AppWindow.ResizeClient(new SizeInt32((int)Math.Ceiling(600 * scale), (int)Math.Ceiling(620 * scale)));
+        AppWindow.ResizeClient(new SizeInt32((int)Math.Ceiling(600 * scale), (int)Math.Ceiling((620 + WindowChrome.Height(tall: false)) * scale)));
         var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
         var size = AppWindow.Size;
         AppWindow.Move(new PointInt32(work.X + Math.Max(0, (work.Width - size.Width) / 2),

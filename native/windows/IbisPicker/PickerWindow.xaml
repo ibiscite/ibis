@@ -26,7 +26,9 @@
                      IsSpellCheckEnabled="False"
                      IsTextPredictionEnabled="False"
                      IsEnabled="False"
-                     TextChanged="QueryChanged" />
+                     TextChanged="QueryChanged"
+                     TextCompositionStarted="CompositionStarted"
+                     TextCompositionEnded="CompositionEnded" />
             <BitmapIcon x:Name="IbisSearchMark" UriSource="ms-appx:///Assets/PickerMark.png"
                         ShowAsMonochrome="True"
                         Foreground="{ThemeResource PickerMarkBrush}"
@@ -42,13 +44,14 @@
                 <StackPanel.OpacityTransition>
                     <ScalarTransition Duration="0:0:0.15" />
                 </StackPanel.OpacityTransition>
-                <Button x:Name="ScreenSearchTool" Width="32" Height="32" Padding="0"
+                <!-- Drawn at the field's text size, 36 epx so a finger finds them too. -->
+                <Button x:Name="ScreenSearchTool" Width="36" Height="36" Padding="0"
                         Style="{StaticResource SubtleButtonStyle}" Click="SearchToolClicked">
-                    <FontIcon Glyph="&#xEE6F;" FontSize="16" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <FontIcon Glyph="&#xEE6F;" FontSize="18" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </Button>
-                <Button x:Name="LibraryTool" Width="32" Height="32" Padding="0"
+                <Button x:Name="LibraryTool" Width="36" Height="36" Padding="0"
                         Style="{StaticResource SubtleButtonStyle}" Click="SearchToolClicked">
-                    <FontIcon Glyph="&#xE8F1;" FontSize="16" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <FontIcon Glyph="&#xE8F1;" FontSize="18" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </Button>
             </StackPanel>
         </Grid>
@@ -142,7 +145,8 @@
                             <ColumnDefinition Width="3" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
+                            <!-- The check keeps its slot, so the toggle and year never move when a row is added. -->
+                            <ColumnDefinition Width="20" />
                             <!-- Wide enough for the Alt+9 keycap, so it never clips at the row end. -->
                             <ColumnDefinition Width="Auto" MinWidth="48" />
                         </Grid.ColumnDefinitions>
@@ -150,16 +154,27 @@
                         <Border Width="3" Height="16" CornerRadius="1.5" VerticalAlignment="Center"
                                 Background="{ThemeResource AccentFillColorDefaultBrush}"
                                 Visibility="{x:Bind ActiveVisibility, Mode=OneWay}" />
-                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                            <TextBlock Text="{x:Bind Row.Title}"
-                                       MaxLines="1" FontSize="14"
-                                       TextTrimming="CharacterEllipsis"
-                                       Style="{StaticResource BodyStrongTextBlockStyle}" />
-                            <!-- The longest byline that fits whole, then why the row matched, as on the Mac. -->
-                            <local:RowByline Options="{x:Bind Bylines}" Reasons="{x:Bind Reasons}"
-                                             Visibility="{x:Bind BylineVisibility}"
-                                             Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        </StackPanel>
+                        <!-- A command's glyph leads its name; reference rows have none, so their text keeps its place. -->
+                        <Grid Grid.Column="1" VerticalAlignment="Center">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon Glyph="{x:Bind Glyph}" FontSize="16" Margin="0,0,12,0" VerticalAlignment="Center"
+                                      Visibility="{x:Bind GlyphVisibility}"
+                                      Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                      AutomationProperties.AccessibilityView="Raw" />
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock Text="{x:Bind Row.Title}"
+                                           MaxLines="1" FontSize="14"
+                                           TextTrimming="CharacterEllipsis"
+                                           Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                <!-- The longest byline that fits whole, then why the row matched, as on the Mac. -->
+                                <local:RowByline Options="{x:Bind Bylines}" Reasons="{x:Bind Reasons}"
+                                                 Visibility="{x:Bind BylineVisibility}"
+                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                        </Grid>
                         <!-- Add or Remove, shown while the pointer is over the row or it has focus. -->
                         <Button x:Name="RowToggle" Grid.Column="2" Width="36" Height="36" Padding="0"
                                 VerticalAlignment="Center" Opacity="{x:Bind ToggleOpacity, Mode=OneWay}" IsTabStop="False"

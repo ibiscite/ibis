@@ -2294,6 +2294,31 @@ fn palette_opens_from_the_key_and_the_optional_prefix() {
 }
 
 #[test]
+fn browsing_commands_groups_them_by_job_and_typing_ranks_one_list() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let browsing = act(&mut picker, &engine, json!({"intent":"open-palette"}));
+    let titles: Vec<_> = browsing
+        .screen
+        .sections
+        .iter()
+        .map(|section| section.title.clone())
+        .collect();
+    assert!(titles.len() > 1, "each job has its heading: {titles:?}");
+    assert!(
+        titles.iter().skip(1).all(Option::is_some),
+        "only the leading block goes without a heading"
+    );
+    let mut unique = titles.clone();
+    unique.dedup();
+    assert_eq!(unique, titles, "a group appears once");
+    let typed = act(&mut picker, &engine, json!({"intent":"type","query":">settings"}));
+    assert_eq!(typed.screen.sections.len(), 1);
+    assert!(typed.screen.sections[0].title.is_none());
+}
+
+#[test]
 fn filter_chips_remove_the_exact_token_and_sort_keeps_the_citation_choice() {
     let (_dir, engine) = library(vec![
         json!({"id":"new","type":"book","title":"Invented Lantern New","author":[{"family":"Vale","given":"Mira"}],

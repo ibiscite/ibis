@@ -17,7 +17,7 @@ internal static class AboutDialog
     private const string Website = "https://ibiscite.org";
     private const string Source = "https://github.com/ibiscite/ibis";
     private const string Releases = Source + "/releases";
-    private const string Problems = Source + "/issues";
+    private const string Problems = Source + "/issues/new?template=bug_report.yml";
 
     private static string Text(string id, string? value = null) =>
         value is null ? SettingsDeclaration.Text(id) : SettingsDeclaration.Text(id, value);

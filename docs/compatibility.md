@@ -307,7 +307,53 @@ and press Enter to send it in the editor's format.
 Escape closes the picker and cancels the request.
 
 The address works on this computer. Turning the switch off and back on
-creates a new address. Supported formats and options.
+creates a new address. Add `?format=` and one of these to choose what comes
+back:
+
+| `format` | Writes |
+| --- | --- |
+| `pandoc` (the default) | `@key`; add `&brackets=true` for `[@key]` |
+| `latex` or `cite` | `\cite{key}` |
+| `biblatex` | `\autocite{key}`; `&command=parencite` or `textcite` for those |
+| `natbib`, `citep`, `citet` | `\citep{key}`, `\citet{key}` |
+| `typst` | `@key` |
+| `mmd` | MultiMarkdown `[#key][]` |
+| `asciidoctor-bibtex` | `cite:[key]` |
+| `scannable-cite` | a Zotero ODF Scan marker, `{ \| Author, 2026 \| \| \| zu:… }` |
+| `json` | the chosen keys as JSON, `[{"citationKey":"key"}]` |
+| `formatted-citation`, `formatted-bibliography` | text in your citation style |
+
+`&clipboard=true` also puts the citation on the clipboard.
+
+### Editors without an extension
+
+Any editor that can run a command and insert what it prints can use the
+address with `curl`. Below, `ADDRESS` is the one **Copy Address** gives. Each
+binding opens the picker; Enter inserts the citation and Escape inserts nothing.
+
+- **Neovim**, in `init.lua`:
+  ```lua
+  vim.keymap.set("i", "<C-g>c", function()
+    local cite = vim.fn.system({ "curl", "-s", "ADDRESS?format=pandoc&brackets=true" })
+    if vim.v.shell_error == 0 then vim.api.nvim_put({ cite }, "c", false, true) end
+  end)
+  ```
+- **Vim**: `inoremap <C-g>c <C-r>=system('curl -s "ADDRESS?format=pandoc&brackets=true"')<CR>`
+- **Emacs**:
+  ```elisp
+  (defun ibis-cite ()
+    (interactive)
+    (insert (shell-command-to-string "curl -s 'ADDRESS?format=latex'")))
+  ```
+- **Helix**: `:insert-output curl -s "ADDRESS?format=pandoc&brackets=true"`, or bind it to a key in `config.toml`.
+- **Zed, Sublime Text, Kate and others**: run the `curl` line from a task or
+  shortcut with `&clipboard=true`, then paste.
+
+Editors that complete keys from a `.bib`, such as LaTeX Workshop in VS Code,
+citar in Emacs, VimTeX or telescope-bibtex in Neovim, and Zettlr, can read
+[the `.bib` Ibis keeps](#a-bib-ibis-keeps-of-your-libraries) instead, so their
+completion sees every library Ibis opens. The recipes above follow the
+editors' own documentation and have not yet been checked in each editor.
 
 | Client | Status |
 | --- | --- |

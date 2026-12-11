@@ -785,8 +785,12 @@ rows! {
         WelcomeLookup "welcome/lookup": WelcomeLookupRequest => WelcomeLookupResult { turn: Read }
         /// The diagnostics report, with the shell's own facts.
         Diagnostics "diagnostics/report": DiagnosticsRequest => DiagnosticsReport { turn: Read }
+        /// The public page for reporting a problem or suggesting an idea, filled with the version and system.
+        Feedback "app/feedback": ibis_core::contract::diagnostics::FeedbackRequest => ibis_core::contract::diagnostics::FeedbackLink { turn: Read }
         /// The window's sections, supported files and controls.
         HomeModel "home/model": HomeReadRequest => ibis_core::contract::home::HomeModel { turn: Read }
+        /// The Library page the window starts on with no document.
+        HomeOverview "home/overview": ibis_core::contract::home::HomeOverviewRequest => ibis_core::contract::home::HomeLibraryOverview { turn: Read }
         /// The number of proposals waiting for approval.
         /// Start a window job on this connection.
         HomeStart "home/start": HomeStartRequest => HomeJobState { turn: Change }

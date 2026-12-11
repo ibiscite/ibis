@@ -1124,6 +1124,9 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
         .collect();
     let changed_rows = changed_rows(settings, &preferences, &keys, !app_formats.is_empty());
     let about = crate::about::build();
+    let feedback = |kind| crate::about::feedback(kind, None).url;
+    let problem = feedback(ibis_core::contract::diagnostics::FeedbackKind::Problem);
+    let idea = feedback(ibis_core::contract::diagnostics::FeedbackKind::Idea);
     SettingsResult {
         recent_picker_citations: Vec::new(),
         preferences,
@@ -1199,7 +1202,8 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
             ("about-website", crate::about::WEBSITE),
             ("about-source", crate::about::SOURCE),
             ("settings-about-changelog", crate::about::CHANGELOG),
-            ("about-problem", crate::about::PROBLEMS),
+            ("about-problem", problem.as_str()),
+            ("about-idea", idea.as_str()),
             ("settings-about-privacy", crate::about::PRIVACY),
             ("settings-about-trademarks", crate::about::TRADEMARKS),
         ]

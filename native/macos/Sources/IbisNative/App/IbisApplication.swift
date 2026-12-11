@@ -238,7 +238,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
               library: menuState.library(selection: store.librarySelection), pasteEnabled: menuState.pasteEnabled,
               pasteGranted: PermissionHelper.shared.isGranted, aiPaused: menuState.aiPaused,
               aiConnected: connectedAssistant, monochrome: menuState.monochrome, lastAiRequest: lastAiRequest,
-              pdfIndexStatus: pdfIndexStatus, recent: menuState.recent)
+              pdfIndexStatus: pdfIndexStatus, recent: menuState.recent, newerSettings: menuState.newerSettings)
     }, updateEntry: { [weak self] in
         self?.updates.status?.menuEntry
     }, perform: { [weak self] action in self?.runStatusAction(action) })
@@ -563,9 +563,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         windowItem.submenu = windows
         root.addItem(windowItem)
         let help = NSMenu(title: PickerWords.text(.helpMenu))
-        help.addItem(item(SettingsDeclaration.text(SettingsDeclaration.onboarding.title), action: #selector(showWelcome)))
-        help.addItem(item(SettingsDeclaration.text(SettingsDeclaration.onboarding.demo.title), action: #selector(showDemo)))
-        help.addItem(item(PickerWords.text(.copyDiagnostics), action: #selector(copyDiagnostics)))
+        HelpMenu.add(to: help, target: self, action: #selector(runHelpItem(_:)))
         let helpItem = NSMenuItem()
         helpItem.submenu = help
         root.addItem(helpItem)
@@ -814,6 +812,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             }
         case .settings: showSettings()
         case .about: showAbout()
+        case let .help(item): runHelp(item)
         case let .update(action): updates.status?.performMenuEntry(action)
         case .quit: quit()
         }
@@ -824,6 +823,32 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         let verification = CitationVerification(text: NSPasteboard.general.string(forType: .string) ?? "",
                                                 file: store.file?.path, actions: systemActions)
         panel.showCitationVerification(verification)
+    }
+
+    @objc private func runHelpItem(_ sender: NSMenuItem) {
+        guard let help = sender.representedObject as? HelpItem else { return }
+        runHelp(help)
+    }
+
+    /// One Help item, as the engine declares Help for every system.
+    private func runHelp(_ help: HelpItem) {
+        let open = { (link: String?) in
+            if let url = link.flatMap(URL.init(string:)) { NSWorkspace.shared.open(url) }
+        }
+        switch help.command {
+        case .welcome: showWelcome()
+        case .demo: showDemo()
+        case .keyboardShortcuts:
+            activateAppWindow()
+            settings.show(.shortcuts)
+        case .whatsNew: open(help.link)
+        case .reportProblem, .suggestIdea:
+            // The form filled with the version and system; the empty form when no engine answers.
+            let kind: FeedbackKind = help.command == .reportProblem ? .problem : .idea
+            Task { [engine] in open(await engine.feedback(kind) ?? help.link) }
+        case .copyDiagnostics: copyDiagnostics()
+        case .about: showAbout()
+        }
     }
 
     @objc private func showAbout() {

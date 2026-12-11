@@ -1116,6 +1116,16 @@ pub fn command() -> Command {
                         .help("Print the offline diagnostics report the Mac app copies, with no titles, keys or paths"),
                 ),
         )
+        .subcommand(
+            Command::new("feedback")
+                .about(ibis_engine::catalogue::text("cli-feedback-about", None, &[]).unwrap_or_default())
+                .arg(
+                    Arg::new("idea")
+                        .long("idea")
+                        .action(ArgAction::SetTrue)
+                        .help(ibis_engine::catalogue::text("cli-feedback-idea", None, &[]).unwrap_or_default()),
+                ),
+        )
         .subcommand(agents::command())
         .subcommand(settings_backup::command())
         .subcommand(writings::command())
@@ -1507,6 +1517,25 @@ enum Response {
     Local(Value),
 }
 type DispatchResult = ibis_engine::DispatchResult<Response>;
+/// The public page for a problem or an idea, filled with the version and
+/// system only; the person reads it in the browser before sending anything.
+fn feedback(args: &ArgMatches) -> ibis_engine::DispatchResult {
+    use ibis_core::contract::diagnostics::FeedbackKind;
+    let kind = if args.get_flag("idea") {
+        FeedbackKind::Idea
+    } else {
+        FeedbackKind::Problem
+    };
+    let link = ibis_engine::about::feedback(kind, None);
+    let text = cli("cli-feedback-link", &[("url", link.url.as_str())]);
+    ibis_engine::DispatchResult {
+        data: json!(link),
+        text: Some(text),
+        source_findings: false,
+        exit_code: ExitCode::Ok,
+    }
+}
+
 fn local(result: ibis_engine::DispatchResult) -> DispatchResult {
     result.map_data(Response::Local)
 }
@@ -1859,6 +1888,9 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
             local(doctor::run(engine, matches, mode, defaults)?),
             None,
         ));
+    }
+    if name == "feedback" {
+        return Ok(Execution::Result(local(feedback(args)), None));
     }
     if name == "settings" {
         return Ok(Execution::Result(local(settings_backup::run(args, &backend)?), None));

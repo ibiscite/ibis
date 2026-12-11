@@ -140,6 +140,14 @@ pub struct StatusAction {
 pub enum ChoiceStyle {
     Menu,
     Segmented,
+    /// A colour swatch per option, as system accent pickers show: the system's
+    /// own accent, then Ibis's scarlet.
+    Swatches,
+    /// A small picture per option of what it gives: the window light, dark, or
+    /// half of each for following the system; or result rows at each density.
+    Thumbnails,
+    /// "Aa" per option, at the size of text it gives.
+    Samples,
 }
 
 /// Where a row's value lives: a saved preference, a fact the shell owns, or an action.
@@ -843,7 +851,9 @@ fn row(preference: Preference) -> Row {
             Control::Toggle {
                 default: DEFAULTS.show_copied_text,
             },
-            None,
+            Some(Condition::On {
+                key: Preference::ShowCopyReceipt,
+            }),
             Capability::Always,
         ),
         Preference::Paste => (
@@ -1086,7 +1096,7 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                     action(
                         R::LibraryDetails,
                         "settings-library-details",
-                        "picker-native-settings-library-description",
+                        "settings-library-details-description",
                         "settings-connection-open",
                         A::OpenPage,
                     ),
@@ -2073,6 +2083,77 @@ fn paste_row(platform: Platform) -> Row {
     paste
 }
 
+/// One item of Help. Every system shows the same items in the same order with
+/// the same words, where it keeps help: the Mac's Help menu, the notification
+/// area menu on Windows, and the tray menu on GNOME.
+#[derive(Serialize, JsonSchema)]
+pub struct HelpItem {
+    pub command: HelpCommand,
+    pub label: &'static str,
+    /// A separator goes before this item.
+    pub group_start: bool,
+    /// The page a link item opens in the browser. For a problem or an idea
+    /// it is the empty form, opened when `app/feedback` cannot fill it.
+    pub link: Option<&'static str>,
+}
+
+/// What a Help item does. Each shell handles every case, so a new one fails
+/// to build until all three show it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum HelpCommand {
+    /// The Welcome window, to learn the basics again.
+    Welcome,
+    /// The Demo window (Mac).
+    Demo,
+    /// Every key: GNOME's shortcuts window (Ctrl+?), Settings > Shortcuts on
+    /// the Mac and Windows, where each key can also be changed.
+    KeyboardShortcuts,
+    /// The release notes page.
+    WhatsNew,
+    /// The prefilled new-issue page from `app/feedback`.
+    ReportProblem,
+    /// The prefilled idea page from `app/feedback`.
+    SuggestIdea,
+    /// The offline diagnostics report, on the clipboard.
+    CopyDiagnostics,
+    /// About Ibis, where the system has no About item of its own.
+    About,
+}
+
+/// Help on this system: learn, then tell the project, then About.
+pub fn help(platform: Platform) -> Vec<HelpItem> {
+    use HelpCommand::*;
+    let system = platform.system();
+    let item = |command, label, group_start| HelpItem {
+        command,
+        label,
+        group_start,
+        link: match command {
+            WhatsNew => Some(crate::about::RELEASES),
+            ReportProblem => Some(crate::about::PROBLEM_FORM),
+            SuggestIdea => Some(crate::about::IDEA_FORM),
+            _ => None,
+        },
+    };
+    let mut items = vec![item(Welcome, "onboarding-title", false)];
+    if matches!(platform, Platform::MacOS) {
+        items.push(item(Demo, crate::demo::demo(system).title, false));
+    }
+    items.extend([
+        item(KeyboardShortcuts, "app-tray-shortcuts", false),
+        item(WhatsNew, "app-tray-whats-new", false),
+        item(ReportProblem, "app-tray-problem", true),
+        item(SuggestIdea, "app-tray-idea", false),
+        item(CopyDiagnostics, "picker-native-copy-diagnostics", false),
+    ]);
+    // The Mac keeps About in the app menu.
+    if !matches!(platform, Platform::MacOS) {
+        items.push(item(About, "settings-about", true));
+    }
+    items
+}
+
 /// The first-run window and the optional actions it offers on this system.
 #[derive(Serialize, JsonSchema)]
 pub struct Onboarding {
@@ -2361,6 +2442,7 @@ fn tour(platform: Platform) -> Vec<OnboardingTip> {
 pub fn schema() -> schemars::Schema {
     let mut generator = schemars::SchemaGenerator::default();
     generator.subschema_for::<Onboarding>();
+    generator.subschema_for::<HelpItem>();
     generator.into_root_schema_for::<Page>()
 }
 
@@ -2464,6 +2546,7 @@ impl std::fmt::Display for DeclarationError {
 pub struct Declaration {
     pub pages: Vec<Page>,
     pub onboarding: Onboarding,
+    pub help: Vec<HelpItem>,
     pub words: BTreeMap<&'static str, String>,
 }
 
@@ -2702,6 +2785,17 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                 group.collapsed = matches!(group.id, "more" | "row-fields");
                 for row in &mut group.rows {
                     row.settings_key = settings_key(row, platform);
+                    // One control per kind of choice: a look is shown, two or three words sit
+                    // side by side, more wait in a menu.
+                    if let Control::Choice { options, style, .. } = &mut row.control {
+                        *style = match row.id {
+                            RowId::Accent => ChoiceStyle::Swatches,
+                            RowId::Appearance | RowId::Density => ChoiceStyle::Thumbnails,
+                            RowId::TextSize => ChoiceStyle::Samples,
+                            _ if options.len() <= 3 => ChoiceStyle::Segmented,
+                            _ => ChoiceStyle::Menu,
+                        };
+                    }
                     let target = match row.id {
                         RowId::LibraryDetails => Detail::Library {},
                         RowId::ImportPreflight => Detail::ImportPreflight { file: None },
@@ -3042,9 +3136,12 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         place.line.into_iter().try_for_each(&mut add)?;
     }
     onboarding.demo.words().try_for_each(&mut add)?;
+    let help = help(platform);
+    help.iter().try_for_each(|item| add(item.label))?;
     Ok(Declaration {
         pages,
         onboarding,
+        help,
         words,
     })
 }
@@ -3363,5 +3460,34 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn help_is_one_list_in_one_order_on_every_system() {
+        let order = |platform| help(platform).into_iter().map(|item| item.command).collect::<Vec<_>>();
+        let everywhere = [
+            HelpCommand::Welcome,
+            HelpCommand::KeyboardShortcuts,
+            HelpCommand::WhatsNew,
+            HelpCommand::ReportProblem,
+            HelpCommand::SuggestIdea,
+            HelpCommand::CopyDiagnostics,
+        ];
+        for platform in Platform::ALL {
+            let commands = order(platform);
+            let shared: Vec<_> = commands
+                .iter()
+                .copied()
+                .filter(|command| everywhere.contains(command))
+                .collect();
+            assert_eq!(shared, everywhere, "{platform:?}");
+            let declaration = compile(platform, Language::default()).unwrap();
+            for item in &declaration.help {
+                assert!(declaration.words.contains_key(item.label), "{}", item.label);
+            }
+        }
+        assert!(order(Platform::MacOS).contains(&HelpCommand::Demo));
+        assert!(!order(Platform::MacOS).contains(&HelpCommand::About));
+        assert!(order(Platform::Windows).contains(&HelpCommand::About));
     }
 }
