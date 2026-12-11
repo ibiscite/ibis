@@ -2832,6 +2832,7 @@ public sealed partial record PickerHistoryDocument(
 [JsonDerivedType(typeof(PickerIntentPresentation), "presentation")]
 [JsonDerivedType(typeof(PickerIntentNoticeFeedback), "notice-feedback")]
 [JsonDerivedType(typeof(PickerIntentAssistantOutput), "assistant-output")]
+[JsonDerivedType(typeof(PickerIntentSavePdfCopy), "save-pdf-copy")]
 [JsonDerivedType(typeof(PickerIntentDismiss), "dismiss")]
 [JsonDerivedType(typeof(PickerIntentStartOver), "start-over")]
 public abstract partial record PickerIntent;
@@ -2919,6 +2920,9 @@ public sealed partial record PickerIntentAssistantOutput(
     [property: JsonPropertyName("decision"), JsonRequired] PickerOutputDecision Decision,
     [property: JsonPropertyName("id"), JsonRequired] string Id,
     [property: JsonPropertyName("file")] string? File = null) : PickerIntent;
+public sealed partial record PickerIntentSavePdfCopy(
+    [property: JsonPropertyName("destination"), JsonRequired] string Destination,
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : PickerIntent;
 public sealed partial record PickerIntentDismiss : PickerIntent;
 public sealed partial record PickerIntentStartOver : PickerIntent;
 
@@ -3359,7 +3363,7 @@ public sealed partial record PickerRow(
     [property: JsonPropertyName("year")] string? Year = null);
 
 [JsonConverter(typeof(PickerRowActionConverter))]
-public enum PickerRowAction { CopyKey, CopyDoi, CopyBibtex, CopyRis, CopyCslJson, CopyEntry, CopyLink, OpenAtPage, QuickLookPdf, AddLookupBibtex, AddLookupZotero, OpenLink, OpenPdf, OpenPdfInZotero, RevealPdf, RevealInZotero, ShowInBibdesk, OpenFlagged }
+public enum PickerRowAction { CopyKey, CopyDoi, CopyBibtex, CopyRis, CopyCslJson, CopyEntry, CopyLink, OpenAtPage, QuickLookPdf, AddLookupBibtex, AddLookupZotero, OpenLink, OpenPdf, OpenPdfInZotero, RevealPdf, CopyPdfPath, SavePdfCopy, RevealInZotero, ShowInBibdesk, OpenFlagged }
 
 internal sealed class PickerRowActionConverter : JsonConverter<PickerRowAction>
 {
@@ -3380,6 +3384,8 @@ internal sealed class PickerRowActionConverter : JsonConverter<PickerRowAction>
         "open-pdf" => PickerRowAction.OpenPdf,
         "open-pdf-in-zotero" => PickerRowAction.OpenPdfInZotero,
         "reveal-pdf" => PickerRowAction.RevealPdf,
+        "copy-pdf-path" => PickerRowAction.CopyPdfPath,
+        "save-pdf-copy" => PickerRowAction.SavePdfCopy,
         "reveal-in-zotero" => PickerRowAction.RevealInZotero,
         "show-in-bibdesk" => PickerRowAction.ShowInBibdesk,
         "open-flagged" => PickerRowAction.OpenFlagged,
@@ -3403,6 +3409,8 @@ internal sealed class PickerRowActionConverter : JsonConverter<PickerRowAction>
         PickerRowAction.OpenPdf => "open-pdf",
         PickerRowAction.OpenPdfInZotero => "open-pdf-in-zotero",
         PickerRowAction.RevealPdf => "reveal-pdf",
+        PickerRowAction.CopyPdfPath => "copy-pdf-path",
+        PickerRowAction.SavePdfCopy => "save-pdf-copy",
         PickerRowAction.RevealInZotero => "reveal-in-zotero",
         PickerRowAction.ShowInBibdesk => "show-in-bibdesk",
         PickerRowAction.OpenFlagged => "open-flagged",
@@ -3425,6 +3433,7 @@ public sealed partial record PickerRowCommand(
 [JsonDerivedType(typeof(PickerRowEffectOpen), "open")]
 [JsonDerivedType(typeof(PickerRowEffectQuickLook), "quick-look")]
 [JsonDerivedType(typeof(PickerRowEffectReveal), "reveal")]
+[JsonDerivedType(typeof(PickerRowEffectSaveCopy), "save-copy")]
 public abstract partial record PickerRowEffect;
 public sealed partial record PickerRowEffectCopy(
     [property: JsonPropertyName("text"), JsonRequired] string Text) : PickerRowEffect;
@@ -3434,6 +3443,9 @@ public sealed partial record PickerRowEffectQuickLook(
     [property: JsonPropertyName("uris"), JsonRequired] string[] Uris) : PickerRowEffect;
 public sealed partial record PickerRowEffectReveal(
     [property: JsonPropertyName("uri"), JsonRequired] string Uri) : PickerRowEffect;
+public sealed partial record PickerRowEffectSaveCopy(
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("name"), JsonRequired] string Name) : PickerRowEffect;
 
 public sealed partial record PickerRowFlag(
     [property: JsonPropertyName("kind"), JsonRequired] PickerRowFlagKind Kind,

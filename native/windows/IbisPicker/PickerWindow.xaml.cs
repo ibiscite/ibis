@@ -531,6 +531,11 @@ public sealed partial class PickerWindow : Window
                         if (!Reveal(reveal.Uri))
                             SetStatus(SettingsDeclaration.Text("requestFailed"));
                         break;
+                    case PickerRowEffectSaveCopy save:
+                        // The dialog asks before replacing a file; the engine then copies.
+                        if (LibraryFilePicker.SaveCopy(this, save.Name) is { } destination)
+                            SubmitAct(new PickerIntentSavePdfCopy(destination, save.Item));
+                        break;
                 }
             }
         }

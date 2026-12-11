@@ -2466,6 +2466,7 @@ enum PickerIntent: Encodable, Hashable, Sendable {
     case presentation(presentation: PickerPresentation)
     case noticeFeedback(feedback: NoticeFeedback, opening: UInt64, prompt: NoticePrompt)
     case assistantOutput(decision: PickerOutputDecision, file: String?, id: Fingerprint)
+    case savePdfCopy(destination: String, item: ItemRef)
     case dismiss
     case startOver
 
@@ -2502,6 +2503,7 @@ enum PickerIntent: Encodable, Hashable, Sendable {
         case prompt = "prompt"
         case decision = "decision"
         case file = "file"
+        case destination = "destination"
     }
 
     func encode(to encoder: Encoder) throws {
@@ -2630,6 +2632,10 @@ enum PickerIntent: Encodable, Hashable, Sendable {
             try container.encode(decision, forKey: .decision)
             try container.encodeIfPresent(file, forKey: .file)
             try container.encode(id, forKey: .id)
+        case let .savePdfCopy(destination, item):
+            try container.encode("save-pdf-copy", forKey: .intent)
+            try container.encode(destination, forKey: .destination)
+            try container.encode(item, forKey: .item)
         case .dismiss:
             try container.encode("dismiss", forKey: .intent)
         case .startOver:
@@ -3069,6 +3075,8 @@ enum PickerRowAction: String, Codable, Hashable, Sendable {
     case openPdf = "open-pdf"
     case openPdfInZotero = "open-pdf-in-zotero"
     case revealPdf = "reveal-pdf"
+    case copyPdfPath = "copy-pdf-path"
+    case savePdfCopy = "save-pdf-copy"
     case revealInZotero = "reveal-in-zotero"
     case showInBibdesk = "show-in-bibdesk"
     case openFlagged = "open-flagged"
@@ -3084,12 +3092,15 @@ enum PickerRowEffect: Codable, Hashable, Sendable {
     case open(uri: String)
     case quickLook(uris: [String])
     case reveal(uri: String)
+    case saveCopy(item: ItemRef, name: String)
 
     private enum CodingKeys: String, CodingKey {
         case effect = "effect"
         case text = "text"
         case uri = "uri"
         case uris = "uris"
+        case item = "item"
+        case name = "name"
     }
 
     init(from decoder: Decoder) throws {
@@ -3099,6 +3110,7 @@ enum PickerRowEffect: Codable, Hashable, Sendable {
         case "open": self = .open(uri: try container.decode(String.self, forKey: .uri))
         case "quick-look": self = .quickLook(uris: try container.decode([String].self, forKey: .uris))
         case "reveal": self = .reveal(uri: try container.decode(String.self, forKey: .uri))
+        case "save-copy": self = .saveCopy(item: try container.decode(ItemRef.self, forKey: .item), name: try container.decode(String.self, forKey: .name))
         default: throw DecodingError.dataCorruptedError(forKey: .effect, in: container, debugDescription: "Unknown PickerRowEffect")
         }
     }
@@ -3118,6 +3130,10 @@ enum PickerRowEffect: Codable, Hashable, Sendable {
         case let .reveal(uri):
             try container.encode("reveal", forKey: .effect)
             try container.encode(uri, forKey: .uri)
+        case let .saveCopy(item, name):
+            try container.encode("save-copy", forKey: .effect)
+            try container.encode(item, forKey: .item)
+            try container.encode(name, forKey: .name)
         }
     }
 }
