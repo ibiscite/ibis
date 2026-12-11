@@ -408,9 +408,11 @@ final class SettingsModel: ObservableObject {
         if purpose == .exportSettings {
             let date = Date.now.formatted(.iso8601.year().month().day().dateSeparator(.dash))
             panel.nameFieldStringValue = "ibis-settings-\(date).json"
-        } else if purpose == .installDirectory, let open = panel as? NSOpenPanel {
+        } else if purpose == .installDirectory || purpose == .backupFolder, let open = panel as? NSOpenPanel {
             open.canChooseFiles = false
             open.canChooseDirectories = true
+            // A backup folder is often a new one inside iCloud Drive or Dropbox.
+            open.canCreateDirectories = purpose == .backupFolder
         }
         choosingFile = true
         panel.beginSheetModal(for: hostWindow) { [weak self] response in
@@ -424,6 +426,7 @@ final class SettingsModel: ObservableObject {
                 else { details.append(target) }
             case .importStyle: apply(.importStyle(file: file.path))
             case .installDirectory: apply(.installCli(directory: file.path))
+            case .backupFolder: apply(.setBackupFolder(folder: file.path))
             default: backup(file, importing: purpose == .importSettings)
             }
         }

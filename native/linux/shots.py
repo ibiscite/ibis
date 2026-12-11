@@ -33,6 +33,7 @@ HOME_CITED = {"id": "home-cited"}
 HOME_TIDY = {"id": "home-tidy"}
 SETTINGS_CITATION_HISTORY = {"id": "settings-citation-history", "library": "ready"}
 SETTINGS_SHORTCUTS = {"id": "settings-shortcuts", "library": "ready"}
+SETTINGS_BACKUP = {"id": "settings-backup-folder", "library": "ready"}
 CITED_TITLE = "Lantern gardens and the rhythm of imaginary cities"
 # One journal spelled two ways and a capital a style would lowercase: Tidy File changes two entries.
 UNTIDY = """@article{vale2024paper,
@@ -291,6 +292,41 @@ def check_shortcuts(settings, window, out, appearance):
     picture(window, out, appearance, SETTINGS_SHORTCUTS["id"])
 
 
+def seed_backup_folder(ibis, environment, profile):
+    """Another computer keeps its settings in the shared folder first; this one then joins it."""
+    folder = Path(profile) / "Cloud" / "Ibis"
+    folder.mkdir(parents=True)
+    other = Path(profile) / "other"
+    other.mkdir()
+    elsewhere = check.isolated_environment(other)
+    for key, value in [("backup_folder", str(folder)), ("show_tips", "false"), ("row_year", "false")]:
+        subprocess.run([ibis, "settings", "set", key, value], env=elsewhere, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([ibis, "settings", "set", "backup_folder", str(folder)], env=environment, check=True,
+                   stdout=subprocess.DEVNULL)
+
+
+def check_backup_folder(settings, window, out, appearance):
+    """The other computer's settings wait for review and nothing changes on its own."""
+    open_settings_page(settings, check.say("settings-advanced-title"))
+    label = check.say("settings-backup-folder-button")
+    # The row sits at the foot of Advanced, below the fold: press its button through AT-SPI.
+    def button():
+        for node in check.walk(settings):
+            if check.plain(node.name) == label and node.getRole() == pyatspi.ROLE_LABEL:
+                parent = node.parent
+                if parent is not None and parent.getRoleName() in ("push button", "button"):
+                    return parent
+        return None
+    found = check.wait(button, "Backup folder had no Set Up button")
+    action = found.queryAction()
+    action.doAction(next((i for i in range(action.nActions) if action.getName(i) == "click"), 0))
+    apply = check.say("settings-backup-apply")
+    check.wait(lambda: check.named(settings, apply), "the other computer's settings were not offered")
+    assert check.named(settings, check.say("settings-backup-keep-mine")), "Keep Mine was absent"
+    settle()
+    picture(window, out, appearance, SETTINGS_BACKUP["id"])
+
+
 def check_citation_history(settings, cited, window, out, appearance):
     open_settings_page(settings, check.say("settings-permissions"))
 
@@ -376,6 +412,8 @@ def capture(binary, scenario, appearance, out):
             library[0].write_text(UNTIDY)
         if scenario in (HOME_CITED, SETTINGS_CITATION_HISTORY):
             seed_cited(binary.with_name("ibis"), environment, library[0])
+        if scenario == SETTINGS_BACKUP:
+            seed_backup_folder(binary.with_name("ibis"), environment, profile)
         with subprocess.Popen([binary, *library], env=environment) as app:
             try:
                 window = check.wait(lambda: check.output("xdotool", "search", "--onlyvisible", "--pid", str(app.pid)),
@@ -436,11 +474,13 @@ def capture(binary, scenario, appearance, out):
                     window = check.wait(lambda: [found for found in check.output(
                         "xdotool", "search", "--onlyvisible", "--pid", str(app.pid), "--name", f"^{title}$").split()
                         if found != picker], "Settings did not open")[-1]
-                    if scenario in (SETTINGS_CITATION_HISTORY, SETTINGS_SHORTCUTS):
+                    if scenario in (SETTINGS_CITATION_HISTORY, SETTINGS_SHORTCUTS, SETTINGS_BACKUP):
                         settings = check.wait(lambda: check.named(desktop, title, pyatspi.ROLE_FRAME),
                                               "Settings was absent from AT-SPI")
                         if scenario == SETTINGS_SHORTCUTS:
                             check_shortcuts(settings, window, out, appearance)
+                        elif scenario == SETTINGS_BACKUP:
+                            check_backup_folder(settings, window, out, appearance)
                         else:
                             check_citation_history(settings, frame, window, out, appearance)
                         return
@@ -465,7 +505,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     scenarios = [scenario for scenario in REVIEW["scenarios"] if scenario["id"] not in MAC_ONLY]
     if args.only:
-        scenarios.extend([HOME, HOME_CITED, HOME_TIDY, SETTINGS_CITATION_HISTORY, SETTINGS_SHORTCUTS])
+        scenarios.extend([HOME, HOME_CITED, HOME_TIDY, SETTINGS_CITATION_HISTORY, SETTINGS_SHORTCUTS, SETTINGS_BACKUP])
         unknown = set(args.only) - {scenario["id"] for scenario in scenarios}
         if unknown:
             parser.error("unknown GTK review states: " + ", ".join(sorted(unknown)))

@@ -420,6 +420,29 @@ pub fn label_id(preference: Preference) -> &'static str {
     row(preference).label
 }
 
+/// A saved preference value in words, the default when unset, as its row shows it.
+pub(super) fn value_words(preference: Preference, value: Option<&serde_json::Value>) -> Option<String> {
+    let say = |id: &str| crate::catalogue::say(None, id, &[]);
+    match row(preference).control {
+        Control::Toggle { default } => {
+            let on = value.and_then(serde_json::Value::as_bool).unwrap_or(default);
+            Some(say(if on {
+                "settings-backup-on"
+            } else {
+                "settings-backup-off"
+            }))
+        }
+        Control::Choice { options, default, .. } => {
+            let id = value.and_then(serde_json::Value::as_str).unwrap_or(default);
+            options
+                .iter()
+                .find(|option| option.id == id)
+                .map(|option| say(option.label))
+        }
+        _ => None,
+    }
+}
+
 pub(super) fn help_line_id(preference: Preference) -> &'static str {
     row(preference).help_line
 }
@@ -1363,6 +1386,23 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                         "settings-install-cli-button",
                         A::InstallCli,
                     ),
+                ],
+            ),
+            section(
+                "backup",
+                "settings-backup",
+                vec![
+                    Row {
+                        help: "settings-backup-folder-line",
+                        search_words: &["settings-backup-folder-words"],
+                        ..action(
+                            R::BackupFolder,
+                            "settings-backup-folder",
+                            "settings-backup-folder-short",
+                            "settings-backup-folder-button",
+                            A::OpenPage,
+                        )
+                    },
                     action(
                         R::ImportSettings,
                         "settings-import",
@@ -1685,6 +1725,7 @@ fn settings_key(row: &Row, platform: Platform) -> Option<Cow<'static, str>> {
             key: A::SetUnpaywallEmail,
         } => "unpaywall_email",
         _ if row.id == RowId::OnlineServices => "online_services",
+        _ if row.id == RowId::BackupFolder => "backup_folder",
         _ if matches!(row.id, RowId::Library | RowId::ReloadLibrary | RowId::LibraryDetails) => "library",
         _ => return None,
     };
@@ -2575,6 +2616,7 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                         RowId::AiPermission => Detail::AssistantGrants {},
                         RowId::ImportSettings => Detail::Import {},
                         RowId::ExportSettings => Detail::Export {},
+                        RowId::BackupFolder => Detail::BackupFolder {},
                         RowId::InstallCli => Detail::InstallCli {},
                         RowId::AboutLicence => Detail::ProjectLicence {},
                         RowId::OpenSourceLicences => Detail::Licences {},

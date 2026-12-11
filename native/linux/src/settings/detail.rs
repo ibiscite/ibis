@@ -303,6 +303,29 @@ impl Content {
         let Some(window) = self.host.window.upgrade() else {
             return;
         };
+        if matches!(purpose, SettingsFilePurpose::BackupFolder) {
+            let dialog = gtk::FileDialog::builder()
+                .modal(true)
+                .title(word("settings-backup-folder"))
+                .build();
+            let content = Rc::downgrade(self);
+            dialog.select_folder(Some(&window), gio::Cancellable::NONE, move |response| {
+                let Some(content) = content.upgrade() else { return };
+                if let Some(folder) = response
+                    .ok()
+                    .and_then(|folder| folder.path())
+                    .and_then(|path| path.into_os_string().into_string().ok())
+                {
+                    let request = ibis_core::contract::settings::SettingsChangeRequest::SetBackupFolder {
+                        folder: Some(folder),
+                    };
+                    content.write(false, true, move |stream| {
+                        stream.change_settings(&request).map(|result| result.notice)
+                    });
+                }
+            });
+            return;
+        }
         let importing = !matches!(purpose, SettingsFilePurpose::ExportSettings);
         let style = matches!(purpose, SettingsFilePurpose::ImportStyle);
         let preflight = matches!(purpose, SettingsFilePurpose::ImportPreflight);

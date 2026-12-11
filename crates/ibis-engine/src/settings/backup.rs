@@ -44,6 +44,17 @@ pub struct Backup {
     pub made_by: String,
     /// Only choices that travel; device settings and unknown fields stay local.
     pub settings: Portable,
+    /// The computer that kept this copy in a backup folder, and when.
+    pub origin: Option<Origin>,
+}
+
+/// Which computer saved a backup folder's copy, and when. The id is a random
+/// one this computer made; it names nothing about the person or the machine.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+pub struct Origin {
+    pub computer: String,
+    /// Seconds since 1970.
+    pub saved_at: u64,
 }
 
 /// Why a backup or restore did not happen; the Settings window words it.
@@ -98,16 +109,24 @@ pub enum BackupError {
 
 /// The backup text for `settings`, made by Ibis `version` on this system.
 pub fn export(settings: &Settings, version: &str) -> Result<String, BackupError> {
+    export_from(settings, version, None)
+}
+
+/// The backup text, saying which computer kept it in a backup folder.
+pub fn export_from(settings: &Settings, version: &str, origin: Option<&Origin>) -> Result<String, BackupError> {
     let mut portable = settings.portable.clone();
     portable.online_actions = None;
     portable.online_services.clear();
     portable.unpaywall_email = None;
-    let backup = serde_json::json!({
+    let mut backup = serde_json::json!({
         MARKER: FORMAT,
         "made_by": version,
         "made_on": crate::SYSTEM,
         "settings": portable,
     });
+    if let Some(origin) = origin {
+        backup["kept_by"] = serde_json::json!(origin);
+    }
     let text =
         serde_json::to_string_pretty(&backup).map_err(|_| BackupError::Invalid("the backup could not be written"))?;
     if text.len() as u64 >= MAX_SETTINGS_BYTES {
@@ -211,6 +230,7 @@ fn classify(text: &str, recovery: bool) -> Result<Backup, BackupError> {
                 made_on: crate::SYSTEM,
                 made_by: "unknown".into(),
                 settings: settings?.portable,
+                origin: None,
             });
         }
         return Err(match settings {
@@ -231,6 +251,21 @@ fn classify(text: &str, recovery: bool) -> Result<Backup, BackupError> {
         Some(Value::String(version)) if version.len() <= 64 && !version.chars().any(char::is_control) => version,
         _ => return Err(BackupError::Invalid("it does not say which Ibis made it")),
     };
+    let origin = match backup.remove("kept_by") {
+        None => None,
+        Some(origin) => Some(
+            serde_json::from_value::<Origin>(origin)
+                .ok()
+                .filter(|origin| {
+                    (1..=64).contains(&origin.computer.len())
+                        && origin
+                            .computer
+                            .chars()
+                            .all(|character| character.is_ascii_alphanumeric())
+                })
+                .ok_or(BackupError::Invalid("it does not say which computer kept it"))?,
+        ),
+    };
     let Some(Value::Object(mut settings)) = backup.remove("settings") else {
         return Err(BackupError::Invalid("it holds no settings"));
     };
@@ -249,6 +284,7 @@ fn classify(text: &str, recovery: bool) -> Result<Backup, BackupError> {
         made_on,
         made_by,
         settings,
+        origin,
     })
 }
 
