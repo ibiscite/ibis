@@ -18,6 +18,7 @@ public sealed partial class IbisWindow : Window
     private readonly CancellationTokenSource closing = new();
     private PickerEngine? engine;
     private HomeModel? model;
+    private bool showSinceOpening;
     private HomeDocument? document;
     private string? citedBibFile;
     // The change Review Changes shows, made with its confirm; then the one Undo restores.
@@ -74,7 +75,7 @@ public sealed partial class IbisWindow : Window
         CitedHistory.Header = words.History;
         CitedAll.Content = words.HistoryAll;
         CitedSinceOpening.Content = words.HistorySinceOpening;
-        CitedHistory.SelectedItem = CitedAll;
+        CitedHistory.SelectedItem = showSinceOpening ? CitedSinceOpening : CitedAll;
         CitedRefresh.Content = words.Refresh;
         CheckLibrary.Content = words.CheckLibrary;
         TidyFile.Content = words.TidyFile;
@@ -83,7 +84,19 @@ public sealed partial class IbisWindow : Window
         UndoChange.Content = words.Undo;
         LibraryChanges.Header = words.ReviewChanges;
         CitedBibliographyHeading.Text = words.Bibliography;
+        if (showSinceOpening)
+            Navigation.SelectedItem = CitedItem;
     });
+
+    /// <summary>The picker's Cited Since Opening: Cited, narrowed to this run of Ibis.</summary>
+    internal void ShowCitedSinceOpening()
+    {
+        showSinceOpening = true;
+        if (model is null)
+            return;
+        CitedHistory.SelectedItem = CitedSinceOpening;
+        Navigation.SelectedItem = CitedItem;
+    }
 
     private async void RetryClicked(object sender, RoutedEventArgs args) => await LoadModelAsync();
 

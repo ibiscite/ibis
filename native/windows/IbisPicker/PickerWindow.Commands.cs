@@ -175,7 +175,7 @@ public sealed partial class PickerWindow
                 or PickerActionId.AddLookupZotero or PickerActionId.UndoLookup or PickerActionId.CopyOnlineResult => !opening,
             PickerActionId.WordBibliography or PickerActionId.WordRefresh or PickerActionId.WordRestyle => !opening,
             PickerActionId.SortRelevance or PickerActionId.SortYear or PickerActionId.SortDateAdded => Search.IsEnabled && !opening,
-            PickerActionId.OpenIbisWindow => !Practicing,
+            PickerActionId.OpenIbisWindow or PickerActionId.CitedSinceOpening => !Practicing,
             PickerActionId.KeyboardHelp => true,
             PickerActionId.ReferenceList => Search.IsEnabled && !opening && !Practicing,
             PickerActionId.EnableOnlineLookup => !opening,
@@ -186,7 +186,7 @@ public sealed partial class PickerWindow
                 or PickerActionId.OpenReference or PickerActionId.OpenAtPage or PickerActionId.RevealInZotero
                 or PickerActionId.LargerPicker
                 or PickerActionId.AllowPaste or PickerActionId.AllowFileAccess or PickerActionId.CitationDetails
-                or PickerActionId.AddReference or PickerActionId.CitedSinceOpening
+                or PickerActionId.AddReference
                 or PickerActionId.ResetPosition => false,
         };
     }
@@ -322,6 +322,9 @@ public sealed partial class PickerWindow
                 break;
             case PickerActionId.OpenIbisWindow:
                 OpenIbisWindow();
+                break;
+            case PickerActionId.CitedSinceOpening:
+                OpenIbisWindow(citedSinceOpening: true);
                 break;
             case PickerActionId.ReferenceList:
                 SubmitAct(new PickerIntentReferenceList());

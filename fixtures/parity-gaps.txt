@@ -26,7 +26,6 @@ windows menu undo-project-append
 windows menu update
 windows picker add-reference
 windows picker citation-details
-windows picker cited-since-opening
 windows picker larger-picker
 windows picker quick-look-pdf
 windows picker reset-position
