@@ -220,6 +220,7 @@ pub enum Action {
     ReloadLibrary,
     ChooseZoteroProfile,
     ChooseDefaultFormat,
+    ChooseDefaultKeyFormat,
     EditAppFormats,
     ChooseCitationLocale,
     OpenIntegrations,
@@ -1075,6 +1076,13 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                         "settings-choose",
                         A::ChooseDefaultFormat,
                     ),
+                    action(
+                        R::DefaultKeyFormat,
+                        "settings-default-key-format",
+                        "settings-default-key-format-line",
+                        "settings-choose",
+                        A::ChooseDefaultKeyFormat,
+                    ),
                     Row {
                         search_words: &[
                             "settings-paste-words",
@@ -1570,6 +1578,9 @@ fn settings_key(row: &Row, platform: Platform) -> Option<Cow<'static, str>> {
         Binding::Action {
             key: A::ChooseDefaultFormat,
         } => "output",
+        Binding::Action {
+            key: A::ChooseDefaultKeyFormat,
+        } => "key_output",
         Binding::Action {
             key: A::ChooseCitationLocale,
         } => "citation_locale",
@@ -2472,6 +2483,7 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                         RowId::ImportPreflight => Detail::ImportPreflight { file: None },
                         RowId::ZoteroProfile => Detail::ZoteroProfile {},
                         RowId::DefaultFormat => Detail::DefaultFormat {},
+                        RowId::DefaultKeyFormat => Detail::DefaultKeyFormat {},
                         RowId::CitationLocale => Detail::CitationLocale {},
                         RowId::PinnedStyles => Detail::PinnedStyles {},
                         RowId::CustomStyles => Detail::CustomStyles {},
