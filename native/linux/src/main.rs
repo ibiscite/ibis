@@ -991,13 +991,6 @@ impl Picker {
         search.set_max_width_chars(64);
         search.update_property(&[gtk::accessible::Property::Label(&search_label)]);
         search.set_icon_activatable(gtk::EntryIconPosition::Primary, false);
-        search.set_icon_tooltip_text(gtk::EntryIconPosition::Secondary, Some(&word("picker-clear-search")));
-        search.connect_icon_release(|search, position| {
-            if position == gtk::EntryIconPosition::Secondary {
-                search.set_text("");
-                search.grab_focus();
-            }
-        });
         // The flat bird at the start of Search, as on the Mac and Windows.
         search.set_icon_from_icon_name(gtk::EntryIconPosition::Primary, Some(icons::SYMBOLIC_NAME));
         search.add_css_class("ibis-search");
@@ -1010,11 +1003,12 @@ impl Picker {
         results.update_property(&[gtk::accessible::Property::Label(&word("picker-results"))]);
         search.update_relation(&[gtk::accessible::Relation::Controls(&[results.upcast_ref()])]);
         // Search drives keyboard selection, so Tab skips the whole results subtree.
+        // The list is as tall as its rows, up to the frame's limit, as on the Mac.
         let scrolled = gtk::ScrolledWindow::builder()
             .child(&results)
             .can_focus(false)
             .hscrollbar_policy(gtk::PolicyType::Never)
-            .vexpand(true)
+            .propagate_natural_height(true)
             .build();
 
         results.set_adjustment(Some(&scrolled.vadjustment()));
@@ -1517,9 +1511,7 @@ impl Picker {
         self.search.connect_changed(glib::clone!(
             #[weak(rename_to = picker)]
             self,
-            move |search| {
-                let clear = (!search.text().is_empty()).then_some("edit-clear-symbolic");
-                search.set_icon_from_icon_name(gtk::EntryIconPosition::Secondary, clear);
+            move |_| {
                 if !picker.applying_query.get() {
                     picker.search_changed();
                 }
@@ -3827,8 +3819,17 @@ impl Picker {
             clamp.set_maximum_size(size.0);
             clamp.set_tightening_threshold(size.0);
         }
-        if self.toast.size_request() != size {
-            self.toast.set_size_request(size.0, size.1);
+        // The frame fits its content; only the list scrolls past the height limit.
+        if self.toast.size_request() != (size.0, -1) {
+            self.toast.set_size_request(size.0, -1);
+        }
+        if let Some(list) = self.results.ancestor(gtk::ScrolledWindow::static_type()).and_downcast::<gtk::ScrolledWindow>() {
+            let (_, whole, _, _) = self.toast.measure(gtk::Orientation::Vertical, size.0);
+            let (_, body, _, _) = list.measure(gtk::Orientation::Vertical, size.0);
+            let room = (size.1 - (whole - body)).max(1);
+            if list.max_content_height() != room {
+                list.set_max_content_height(room);
+            }
         }
     }
 

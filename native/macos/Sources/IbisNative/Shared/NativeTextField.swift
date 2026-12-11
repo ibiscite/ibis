@@ -105,6 +105,8 @@ struct NativeTextField: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
+    static func ownsSearchField(_ field: NSSearchField) -> Bool { field is SearchField }
+
     /// Where a field's text starts inside it: the system field editor's line
     /// padding. Text beside a field subtracts it to share the field's text edge.
     @MainActor static let textInset: CGFloat = {

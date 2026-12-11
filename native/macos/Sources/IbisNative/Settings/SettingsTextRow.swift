@@ -6,16 +6,19 @@ struct SettingsTextRow<Label: View>: View {
     let saved: String
     let placeholder: String
     let submit: (String) -> Void
+    let focus: FocusState<SettingsRowId?>.Binding
+    let id: SettingsRowId
     @ViewBuilder let label: () -> Label
     @State private var text = ""
-    @FocusState private var focused: Bool
+
+    private var focused: Bool { focus.wrappedValue == id }
 
     var body: some View {
         LabeledContent {
             TextField(placeholder, text: $text)
                 .textFieldStyle(.roundedBorder)
                 .frame(maxWidth: MacLayout.settingsFieldWidth)
-                .focused($focused)
+                .focused(focus, equals: id)
                 .onSubmit(save)
                 .onChange(of: focused) { _, now in if !now { save() } }
         } label: { label() }

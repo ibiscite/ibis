@@ -4,8 +4,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The Settings window: a sidebar of panes with search, and each pane a grouped form,
-/// all drawn from the engine's declaration. AppKit owns only the window, so the
-/// shortcut recorder sees every key and ⌘F reaches the search field.
+/// all drawn from the engine's declaration. The window routes the shortcut
+/// recorder and the keys for the native sidebar search field.
 @MainActor
 final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
     private let model: SettingsModel
@@ -57,6 +57,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
                                           height: CGFloat(LayoutTokens.settingsHeight)))
         window.find = { [weak model] in model?.searchFocused = true }
         window.arrow = { [weak model] step in model?.moveHighlight(step) ?? false }
+        window.acceptSearch = { [weak model] in model?.revealHighlighted() ?? false }
         window.delegate = self
     }
 
@@ -119,6 +120,7 @@ private final class SettingsHostWindow: NSWindow {
     var recordPickerKey: ((NSEvent) -> Bool)?
     /// Up or down in the search field; true when it moved a result.
     var arrow: ((Int) -> Bool)?
+    var acceptSearch: (() -> Bool)?
 
     init(shortcuts: OpeningShortcuts) {
         self.shortcuts = shortcuts
@@ -139,26 +141,36 @@ private final class SettingsHostWindow: NSWindow {
             find?()
             return true
         }
-        return super.performKeyEquivalent(with: event)
+        return routeSearchKey(event) || super.performKeyEquivalent(with: event)
     }
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .leftMouseDown || event.type == .rightMouseDown { shortcuts.cancelRecording() }
         if shortcuts.recordKey(event) || recordPickerKey?(event) == true { return }
-        if event.type == .keyDown, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
-           let step = [125: 1, 126: -1][event.keyCode],
-           let editor = firstResponder as? NSTextView, editor.delegate is NSSearchField,
-           !editor.hasMarkedText(),
-           arrow?(step) == true {
-            return
+        if !routeSearchKey(event) { super.sendEvent(event) }
+    }
+
+    /// The field editor owns text input. The window pairs the result moved by
+    /// its arrow keys with Return, before the field editor can submit the query.
+    private func routeSearchKey(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown,
+              event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+              let editor = firstResponder as? NSTextView, !editor.hasMarkedText(),
+              let field = editor.delegate as? NSSearchField,
+              !NativeTextField.ownsSearchField(field) else { return false }
+        switch event.specialKey {
+        case .upArrow: return arrow?(-1) == true
+        case .downArrow: return arrow?(1) == true
+        case .carriageReturn, .enter: return acceptSearch?() == true
+        default: return false
         }
-        super.sendEvent(event)
     }
 }
 
 /// One jump to a row; asking again for the same row is a new jump.
 struct SettingsReveal: Equatable {
     let row: SettingsRowId
+    var fromSearch = false
     let id = UUID()
 }
 
@@ -274,13 +286,16 @@ final class SettingsModel: ObservableObject {
         return true
     }
 
-    func revealHighlighted() {
-        if let match = matches.first(where: { $0.id == highlighted }) ?? matches.first { reveal(match) }
+    @discardableResult
+    func revealHighlighted() -> Bool {
+        guard let match = matches.first(where: { $0.id == highlighted }) ?? matches.first else { return false }
+        reveal(match)
+        return true
     }
 
     func reveal(_ match: SettingsMatch) {
         choose(match.pane)
-        revealed = SettingsReveal(row: match.row.id)
+        revealed = SettingsReveal(row: match.row.id, fromSearch: true)
     }
 
     func read() {

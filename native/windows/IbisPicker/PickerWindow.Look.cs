@@ -7,10 +7,10 @@ namespace IbisPicker;
 
 // Text size and row density, as the Mac draws them: the whole picker grows or
 // shrinks with the text, window included, and density sets the rows' height.
-// The frame is 680 wide and takes two heights: 232 for a fresh, empty open and
-// 432 once results or a draft appear. It holds that height through typing, no
-// matches, notices and menus, and only Start Over or a fresh open returns it to
-// 232. Larger Picker, from Actions, makes it 760 by 600.
+// The frame is 680 wide and 232 tall for a fresh, empty open. Once results or a
+// draft appear it fits its content, as the Mac's does, between 232 and 432; only
+// the list scrolls past that. Larger Picker, from Actions, raises the limit to
+// 760 by 600.
 public sealed partial class PickerWindow
 {
     // A group heading's caption grows with Windows' text size.
@@ -22,6 +22,8 @@ public sealed partial class PickerWindow
     // Results or a draft have shown since the fresh open.
     private bool expanded;
     private bool largerPicker;
+    private ItemsPresenter? resultsPresenter;
+    private double fittedHeight;
 
     /// <summary>The Mac's text factors: everything in the picker, and the picker itself, scales by it.</summary>
     private double Zoom => textSize switch
@@ -41,10 +43,53 @@ public sealed partial class PickerWindow
     private (double Width, double Height) FrameSize(double text)
     {
         double grow = 160 * (text - 1);
+        double least = LayoutTokens.PickerEmptyHeight + grow;
         if (largerPicker || pickerSize == PickerSize.Large)
-            return (LayoutTokens.PickerLargeWidth, LayoutTokens.PickerLargeHeight + grow);
+            return (LayoutTokens.PickerLargeWidth, Fitted(LayoutTokens.PickerLargeHeight + grow, least));
         int width = pickerSize == PickerSize.Compact ? LayoutTokens.PickerCompactDesktopWidth : LayoutTokens.PickerDesktopWidth;
-        return (width, (expanded ? LayoutTokens.PickerResultsHeight : LayoutTokens.PickerEmptyHeight) + grow);
+        return (width, expanded ? Fitted(LayoutTokens.PickerResultsHeight + grow, least) : least);
+    }
+
+    /// <summary>The bands around the list plus the list's own rows, held between the empty height and the limit.</summary>
+    private double Fitted(double limit, double least)
+    {
+        if (Layout.ActualHeight <= 0)
+            return limit;
+        // The list's row: its message when it has no rows, else the rows as measured unclipped.
+        double row = Layout.RowDefinitions[2].ActualHeight;
+        double body;
+        if (EmptyLibrary.Visibility == Visibility.Visible)
+            body = EmptyLibrary.DesiredSize.Height + 32;
+        else if (Results.Visibility == Visibility.Visible && (resultsPresenter ??= Presenter(Results)) is { } presenter)
+            body = presenter.DesiredSize.Height;
+        else
+            return limit;
+        return Math.Clamp(Layout.ActualHeight - row + body, least, limit);
+    }
+
+    private static ItemsPresenter? Presenter(DependencyObject parent)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is ItemsPresenter presenter)
+                return presenter;
+            if (Presenter(child) is { } found)
+                return found;
+        }
+        return null;
+    }
+
+    /// <summary>Rows, notices and the preview strip change the content's height: follow it.</summary>
+    private void FollowContent()
+    {
+        if (!AppWindow.IsVisible)
+            return;
+        double height = FrameSize(appearance.TextScaleFactor).Height;
+        if (Math.Abs(height - fittedHeight) < 1)
+            return;
+        fittedHeight = height;
+        Resize();
     }
 
     /// <summary>Results or a draft have appeared: take the full height and hold it until Start Over.</summary>
@@ -72,6 +117,7 @@ public sealed partial class PickerWindow
         PreviewLine.SizeChanged += (_, args) => PreviewStrip.Height = args.NewSize.Height > 34
             ? LayoutTokens.PickerPreviewTwoLines : LayoutTokens.PickerPreviewOneLine;
         Scaler.SizeChanged += (_, args) => FitLayout(args.NewSize.Width, args.NewSize.Height);
+        Layout.LayoutUpdated += (_, _) => FollowContent();
         Results.ContainerContentChanging += (_, args) =>
         {
             if (args.ItemContainer is ListViewItem container)
@@ -132,6 +178,7 @@ public sealed partial class PickerWindow
         double scale = DisplayScale;
         double text = appearance.TextScaleFactor;
         var (width, height) = FrameSize(text);
+        fittedHeight = height;
         var work = WorkArea();
         int margin = Pixels(LayoutTokens.PickerInset, scale);
         var size = new SizeInt32(
