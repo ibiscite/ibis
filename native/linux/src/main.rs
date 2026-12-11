@@ -16,6 +16,7 @@ mod settings;
 mod shortcut;
 mod suggestion;
 mod system_search;
+mod application;
 mod tray;
 
 use adw::prelude::*;
@@ -91,8 +92,12 @@ fn main() -> ExitCode {
     catalogue::use_language(ibis_native::language::for_shell(
         preferred.iter().map(String::as_str),
     ));
+    // D-Bus starts Ibis as a service for GNOME's search (system_search.rs):
+    // GApplication runs it without a window until something asks for one.
+    let service = arguments.len() == 1 && arguments[0] == "--gapplication-service";
     let file = match arguments.as_slice() {
         [] => None,
+        _ if service => None,
         [path] if !path.as_encoded_bytes().starts_with(b"-") => match engine::absolute_filename(path) {
             Ok(path) => Some(path),
             Err(_) => {
@@ -105,10 +110,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let app = adw::Application::builder()
-        .application_id(application_id())
-        .flags(gio::ApplicationFlags::HANDLES_OPEN)
-        .build();
+    let app = application::Application::new(application_id(), gio::ApplicationFlags::HANDLES_OPEN);
     let picker = Rc::new(PickerApplication::default());
     app.connect_startup(glib::clone!(
         #[strong]
@@ -120,24 +122,30 @@ fn main() -> ExitCode {
                 Direction::LeftToRight => gtk::TextDirection::Ltr,
                 Direction::RightToLeft => gtk::TextDirection::Rtl,
             });
-            picker.start(app)
+            picker.start(app.upcast_ref())
         }
     ));
     app.connect_activate(glib::clone!(
         #[strong]
         picker,
-        move |app| picker.show(app, None, None, false)
+        move |app| picker.show(app.upcast_ref(), None, None, false)
     ));
     app.connect_open(move |app, files, _| {
         if let [file] = files
             && let Some(path) = file.path()
             && let Ok(file) = engine::absolute_filename(path.as_os_str())
         {
-            picker.show(app, Some(file), None, false);
+            picker.show(app.upcast_ref(), Some(file), None, false);
         }
     });
+    // A service stays a while after its last search, so the overview's
+    // follow-up calls find it running.
+    app.set_inactivity_timeout(30_000);
     let mut arguments = vec!["ibis-gtk".to_string()];
     arguments.extend(file);
+    if service {
+        arguments.push("--gapplication-service".into());
+    }
     app.run_with_args(&arguments).into()
 }
 
@@ -227,7 +235,7 @@ impl PickerApplication {
         // the picker on it.
         let opener = Rc::downgrade(self);
         let application = app.downgrade();
-        system_search::serve(app, move |query| {
+        system_search::on_open(move |query| {
             let (Some(state), Some(app)) = (opener.upgrade(), application.upgrade()) else {
                 return;
             };
