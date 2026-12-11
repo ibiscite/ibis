@@ -391,6 +391,11 @@ private struct WelcomeView: View {
                 .foregroundStyle(supportingInk)
         }
         .disabled(model.busy || libraries.isReplacing)
+        if model.foundLibraries.contains(where: { $0.file != libraries.saved?.file }) {
+            Section(text("settings-found-title")) {
+                FoundLibraryRows(model: model, libraries: libraries) { setup.sample = false }
+            }
+        }
     }
 
     /// The places to write, any number of them; the order chosen is kept.

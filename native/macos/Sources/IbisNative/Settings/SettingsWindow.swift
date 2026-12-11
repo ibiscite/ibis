@@ -84,6 +84,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
 
     func show(_ pane: SettingsPane) {
         model.choose(pane)
+        model.discoverLibrary()
         showWindow(nil)
     }
 
@@ -193,6 +194,8 @@ final class SettingsModel: ObservableObject {
     @Published var screenGranted = false
     @Published var zoteroPresence: ZoteroPresence?
     @Published var previousNightlyZotero: PreviousNightlyZotero?
+    /// Libraries other reference managers have open, from the last discovery read.
+    @Published private(set) var foundLibraries: [FoundLibrary] = []
     @Published private(set) var problem: String?
     @Published private(set) var resetUndo: SettingsUndo?
     private var restoreNativeReset: (() -> Void)?
@@ -319,6 +322,7 @@ final class SettingsModel: ObservableObject {
             guard let found = try? await engine.discoverZotero() else { return }
             zoteroPresence = found.zoteroPresence
             previousNightlyZotero = found.previousNightlyZotero
+            foundLibraries = found.foundLibraries ?? []
         }
     }
 

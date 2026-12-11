@@ -31,3 +31,26 @@ struct SettingsLibrarySources: View {
         }
     }
 }
+
+/// Libraries other reference managers have open, each one click from use;
+/// the chosen one drops out.
+struct FoundLibraryRows: View {
+    @ObservedObject var model: SettingsModel
+    @ObservedObject var libraries: LibrarySources
+    var chosen: () -> Void = {}
+
+    var body: some View {
+        let use = SettingsDeclaration.text("settings-use-found")
+        ForEach(model.foundLibraries.filter { $0.file != libraries.saved?.file }, id: \.file) { found in
+            LabeledContent {
+                Button(use) { model.apply(.chooseFile(file: found.file), afterSaving: chosen) }
+                    .accessibilityLabel("\(use) \(found.name)")
+                    .disabled(model.busy || libraries.isReplacing)
+            } label: {
+                Text(found.name)
+                Text(found.foundIn)
+            }
+            .help(found.file)
+        }
+    }
+}

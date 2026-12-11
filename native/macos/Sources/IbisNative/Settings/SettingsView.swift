@@ -651,7 +651,7 @@ struct SettingsRowView: View {
         }
     }
 
-    private var library: some View {
+    @ViewBuilder private var library: some View {
         LabeledContent {
             if libraries.saved == nil {
                 Button(PickerWords.text(.choose)) { fixLibrary(.chooseLibrary) }
@@ -662,6 +662,7 @@ struct SettingsRowView: View {
         } label: {
             SettingsLibrarySources(libraries: libraries)
         }
+        FoundLibraryRows(model: model, libraries: libraries)
     }
 
     /// The state macOS reports for a native status row.
