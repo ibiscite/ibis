@@ -227,6 +227,7 @@ public sealed partial class PickerWindow : Window
         {
             catalog = opened;
             SetAppearance(opened.Appearance);
+            SetAccent(opened.Accent);
             ApplyLook(opened.TextSize, opened.Density, opened.PickerSize);
             previewPanel = opened.PreviewPanel;
             if (summoned || shownState is null)

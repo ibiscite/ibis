@@ -85,6 +85,26 @@ fn follow_style(display: &gdk::Display) {
     manager.connect_high_contrast_notify(apply);
 }
 
+thread_local! {
+    static IBIS_ACCENT: gtk::CssProvider = {
+        let provider = gtk::CssProvider::new();
+        // libadwaita derives the accent's text shade for light and dark from this one colour.
+        provider.load_from_string(":root { --accent-bg-color: #C23A1C; }");
+        provider
+    };
+}
+
+/// Settings > Accent: the system's accent, or Ibis's scarlet, for selection, Copy and switches.
+pub fn use_accent(ibis: bool) {
+    let Some(display) = gdk::Display::default() else { return };
+    IBIS_ACCENT.with(|provider| {
+        gtk::style_context_remove_provider_for_display(&display, provider);
+        if ibis {
+            gtk::style_context_add_provider_for_display(&display, provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+        }
+    });
+}
+
 pub fn welcome_mark() -> gtk::Image {
     // An image draws its paintable at icon size unless told the mark's own size.
     let image = gtk::Image::builder()
