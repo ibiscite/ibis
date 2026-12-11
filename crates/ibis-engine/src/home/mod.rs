@@ -302,6 +302,8 @@ impl Work {
             }),
             CheckDocument { path } => self.check(path, true),
             CheckDocumentLocal { path } | OpenDocument { path } => self.check(path, false),
+            RenameKey { path, line, from, to } => self.rename_key(path, line, &from, &to),
+            UndoRename { path, token } => self.undo_rename(path, &token),
             ExportDocument {
                 path,
                 format,

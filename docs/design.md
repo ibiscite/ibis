@@ -144,7 +144,10 @@ applies, the window offers Undo.
 A finding carries its own fix when there is one clear change, such as **Add
 to refs.bib** for a missing key the library clearly has. The button shows
 that one entry in Review Changes; after Apply or Undo the document is checked
-again. A finding with no clear fix offers **Open Document**.
+again. In a `.tex`, Markdown, Quarto, R Markdown or Typst manuscript, a likely
+typo or a key the library renamed offers **Use** the right key, with the line
+before and after under the finding; the window then offers Undo. A finding
+with no clear fix offers **Open Document**.
 
 **Add Reference** sends the input to the picker, which shows the reference
 and its destination before saving. A running job shows its phase and a

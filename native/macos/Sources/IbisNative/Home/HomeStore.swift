@@ -90,6 +90,8 @@ final class HomeStore: ObservableObject {
         let path: String
         let undo: Fingerprint
         var recheck: String?
+        /// A manuscript key change, undone by the engine's own work.
+        var manuscript = false
     }
 
     weak var window: NSWindow?
@@ -423,11 +425,18 @@ final class HomeStore: ObservableObject {
         }
     }
 
-    /// A finding's own fix: the change shown first, then the document checked again.
+    /// A finding's own fix: an added entry shown first, or a key the
+    /// finding already shows before and after; then the document checked again.
     func fix(_ finding: HomeFinding) {
-        guard case let .add(file, item, key, _)? = finding.fix else { return }
-        preview(in: .thisDocument, recheck: finding.document) {
-            .add(apply: $0, entries: [CitedAs(item: .id(value: item), key: key)], path: file)
+        switch finding.fix {
+        case let .add(file, item, key, _)?:
+            preview(in: .thisDocument, recheck: finding.document) {
+                .add(apply: $0, entries: [CitedAs(item: .id(value: item), key: key)], path: file)
+            }
+        case let .rename(_, _, from, _, line, to)?:
+            receipt = nil
+            run(.renameKey(from: from, line: line, path: finding.document, to: to), in: .thisDocument)
+        case nil: break
         }
     }
 
@@ -463,6 +472,11 @@ final class HomeStore: ObservableObject {
 
     func undoReceipt() {
         guard let receipt, !busy else { return }
+        if receipt.manuscript {
+            self.receipt = nil
+            run(.undoRename(path: receipt.path, token: receipt.undo), in: .thisDocument)
+            return
+        }
         busy = true
         Task {
             var recheck: String?
@@ -726,6 +740,9 @@ final class HomeStore: ObservableObject {
             setDocument(next)
         case let .report(report):
             if let append = report.projectAppend { didAppendProject?(append) }
+            if let undo = report.undo {
+                receipt = ChangeReceipt(text: undo.text, path: undo.path, undo: undo.token, manuscript: true)
+            }
             if case let .share(nil, folder, numbered, pdfs, files, source, style) = work,
                       source != packSource || pdfs != includeAttachments || files != includeReferenceFiles
                         || folder != packFolder || numbered != self.numbered || style != packStyle?.id {

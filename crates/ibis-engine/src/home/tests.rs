@@ -317,7 +317,9 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
         .findings
         .iter()
         .filter_map(|finding| {
-            let HomeFix::Add { label, file, key, item } = finding.fix.as_ref()?;
+            let HomeFix::Add { label, file, key, item } = finding.fix.as_ref()? else {
+                return None;
+            };
             Some((label, file, key, item))
         })
         .collect();
@@ -338,4 +340,83 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
     // The typo and the key the file already has are not offered.
     assert_eq!(keys, ["vale2026lantern"]);
     assert!(additions.entries[0].item.key.ends_with("lantern2026"));
+}
+
+#[test]
+fn a_likely_typo_is_fixed_in_the_manuscript_with_one_undo() {
+    let mut fixture = Fixture::new();
+    let path = fixture.path("draft.md");
+    let original = "Intro.\n\nAs shown [@lantern2025, p. 4].\n";
+    fs::write(&path, original).unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    let renames: Vec<_> = report
+        .findings
+        .iter()
+        .filter_map(|finding| match finding.fix.as_ref()? {
+            HomeFix::Rename {
+                label,
+                line,
+                from,
+                to,
+                before,
+                after,
+            } => Some((
+                label.clone(),
+                *line,
+                from.clone(),
+                to.clone(),
+                before.clone(),
+                after.clone(),
+            )),
+            HomeFix::Add { .. } => None,
+        })
+        .collect();
+    let [(label, line, from, to, before, after)] = renames.as_slice() else {
+        panic!("{:?}", report.findings.iter().map(|f| &f.text).collect::<Vec<_>>());
+    };
+    assert_eq!(label, "Use lantern2026");
+    assert_eq!((*line, from.as_str(), to.as_str()), (3, "lantern2025", "lantern2026"));
+    assert_eq!(before, "As shown [@lantern2025, p. 4].");
+    assert_eq!(after, "As shown [@lantern2026, p. 4].");
+
+    let fixed = fixture.report(HomeWork::RenameKey {
+        path: path.clone(),
+        line: *line,
+        from: from.clone(),
+        to: to.clone(),
+    });
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "Intro.\n\nAs shown [@lantern2026, p. 4].\n"
+    );
+    assert!(
+        fixed.findings.iter().all(|finding| finding.fix.is_none()),
+        "{:?}",
+        fixed.message
+    );
+    let undo = fixed.undo.unwrap();
+    assert_eq!(undo.text, "draft.md now cites lantern2026.");
+
+    // A second rename of the same line finds nothing to change.
+    let job = fixture.run(HomeWork::RenameKey {
+        path: path.clone(),
+        line: 3,
+        from: "lantern2025".into(),
+        to: "lantern2026".into(),
+    });
+    assert!(job.result.is_none(), "{}", job.status);
+
+    let undone = fixture.report(HomeWork::UndoRename {
+        path: undo.path.clone(),
+        token: undo.token.clone(),
+    });
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    assert!(undone.undo.is_none());
+    assert!(undone.findings.iter().any(|finding| finding.fix.is_some()));
+    // The undo is spent once the file is back.
+    let job = fixture.run(HomeWork::UndoRename {
+        path: undo.path,
+        token: undo.token,
+    });
+    assert!(job.result.is_none(), "{}", job.status);
 }

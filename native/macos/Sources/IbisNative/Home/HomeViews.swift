@@ -267,12 +267,19 @@ private struct HomeFindingRow: View {
                 Button(words.archiveSnapshot) { store.archive(url) }.disabled(store.busy)
             } else if case let .add(_, _, _, label)? = finding.fix {
                 Button(label) { store.fix(finding) }.disabled(store.busy)
+            } else if case let .rename(_, _, _, label, _, _)? = finding.fix {
+                Button(label) { store.fix(finding) }.disabled(store.busy)
             } else {
                 Button(words.openDocument) { store.openDocument(finding.document) }
             }
         } label: {
             Label {
                 Text(finding.text).textSelection(.enabled)
+                if case let .rename(after, before, _, _, _, _)? = finding.fix {
+                    // The one change, before and after, as a two-line diff.
+                    Text("− " + before).font(.callout.monospaced()).foregroundStyle(supportingInk)
+                    Text("+ " + after).font(.callout.monospaced())
+                }
                 if let location = finding.location {
                     Text(location).foregroundStyle(supportingInk)
                 }

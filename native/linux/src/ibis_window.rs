@@ -39,6 +39,8 @@ struct Receipt {
     library: bool,
     /// The document checked again after an undo, when a finding's fix made the write.
     recheck: Option<String>,
+    /// A manuscript key change, undone by the engine's own work.
+    manuscript: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -823,6 +825,16 @@ impl Home {
                     _ => false,
                 };
                 if !stale {
+                    if let Some(undo) = &report.undo {
+                        self.receipt.replace(Some(Receipt {
+                            text: undo.text.clone(),
+                            path: PathBuf::from(&undo.path),
+                            undo: undo.token.clone(),
+                            library: false,
+                            recheck: None,
+                            manuscript: true,
+                        }));
+                    }
                     self.reports.borrow_mut()[slot(destination)] = Some(report);
                 }
             }
@@ -1021,6 +1033,7 @@ impl Home {
                     undo,
                     library,
                     recheck: recheck.clone(),
+                    manuscript: false,
                 }));
             }
             if library {
@@ -1035,6 +1048,13 @@ impl Home {
 
     fn undo_receipt(self: &Rc<Self>) {
         let Some(receipt) = self.receipt.take() else { return };
+        if receipt.manuscript {
+            self.run(HomeWork::UndoRename {
+                path: receipt.path.to_string_lossy().into_owned(),
+                token: receipt.undo,
+            });
+            return;
+        }
         let home = self.clone();
         glib::spawn_future_local(async move {
             let (path, library) = (receipt.path.clone(), receipt.library);
@@ -1607,6 +1627,30 @@ impl Home {
                                 item: ItemSelector::Id(item.clone()),
                             }],
                             apply,
+                        });
+                    });
+                    row.add_suffix(&fix);
+                } else if let Some(HomeFix::Rename {
+                    label,
+                    line,
+                    from,
+                    to,
+                    before,
+                    after,
+                }) = finding.fix.clone()
+                {
+                    // The one change, before and after, as a two-line diff under the finding.
+                    let place = finding.location.clone().map(|location| location + "\n").unwrap_or_default();
+                    row.set_subtitle(&glib::markup_escape_text(&format!("{place}− {before}\n+ {after}")));
+                    let fix = gtk::Button::builder().label(&label).valign(gtk::Align::Center).build();
+                    let path = finding.document.clone();
+                    self.on_click(&fix, move |home| {
+                        home.receipt.take();
+                        home.run(HomeWork::RenameKey {
+                            path: path.clone(),
+                            line,
+                            from: from.clone(),
+                            to: to.clone(),
                         });
                     });
                     row.add_suffix(&fix);

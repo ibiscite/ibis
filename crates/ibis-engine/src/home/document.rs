@@ -126,6 +126,43 @@ impl Work {
         Ok(HomeResult::Report { report })
     }
 
+    /// A finding's rename fix, written with its undo, then the document checked again.
+    pub(super) fn rename_key(&self, path: String, line: usize, from: &str, to: &str) -> Result<HomeResult, String> {
+        let document = self.document(path)?;
+        let token = self
+            .engine
+            .project_store()
+            .and_then(|store| {
+                crate::write::manuscript::rename_key(&store, Path::new(&document.path), line, from, to, &self.cancel)
+            })
+            .map_err(|error| self.words.error(error.into()))?;
+        let text = self
+            .words
+            .with("home-fix-renamed", &[("document", &document.name), ("key", to)]);
+        let mut result = self.check(document.path.clone(), false)?;
+        if let HomeResult::Report { report } = &mut result {
+            report.undo = Some(Box::new(HomeUndo {
+                path: document.path,
+                token,
+                text,
+            }));
+        }
+        Ok(result)
+    }
+
+    pub(super) fn undo_rename(
+        &self,
+        path: String,
+        token: &ibis_core::contract::Fingerprint,
+    ) -> Result<HomeResult, String> {
+        let document = self.document(path)?;
+        self.engine
+            .project_store()
+            .and_then(|store| crate::write::manuscript::undo(&store, Path::new(&document.path), token, &self.cancel))
+            .map_err(|error| self.words.error(error.into()))?;
+        self.check(document.path, false)
+    }
+
     pub(super) fn export_document(
         &self,
         path: String,
@@ -354,12 +391,73 @@ impl Work {
                         item: added.item.clone(),
                     })
                 });
+                let fix = fix.or_else(|| self.rename_fix(document, &finding));
                 let mut shown = self.finding(document, text, finding.place, finding_kind(finding.problem));
                 shown.fix = fix;
                 shown
             })
             .collect()
     }
+}
+
+impl Work {
+    /// A plain-text manuscript's one clear key change: the key the library
+    /// renamed it to, or the one library key a missing key is a typo of,
+    /// when no reference matches its words.
+    fn rename_fix(&self, document: &HomeDocument, finding: &Finding) -> Option<HomeFix> {
+        let from = finding.key.as_deref()?;
+        let to = match finding.problem {
+            DocumentProblem::Renamed => finding.current.clone()?,
+            DocumentProblem::Missing => {
+                let help = finding.help.as_ref()?;
+                let [near] = help.near_keys.as_slice() else {
+                    return None;
+                };
+                if !help.candidates.is_empty() {
+                    return None;
+                }
+                near.clone()
+            }
+            _ => return None,
+        };
+        let line = finding.place.as_ref()?.line;
+        if crate::write::manuscript::target(Path::new(&document.path)).is_err() {
+            return None;
+        }
+        let text = std::fs::read_to_string(&document.path).ok()?;
+        let before = text.lines().nth(line.checked_sub(1)?)?;
+        let after = crate::write::manuscript::renamed_line(before, from, &to)?;
+        Some(HomeFix::Rename {
+            label: self.words.with("home-fix-rename", &[("key", &to)]),
+            line,
+            from: from.to_owned(),
+            before: excerpt(before, from),
+            after: excerpt(&after, &to),
+            to,
+        })
+    }
+}
+
+/// The words around the first `key` in `line`, at most about 50 characters
+/// either side, with an ellipsis where it was cut.
+fn excerpt(line: &str, key: &str) -> String {
+    const SIDE: usize = 50;
+    let at = line.find(key).unwrap_or(0);
+    let start = line[..at].char_indices().rev().nth(SIDE).map_or(0, |(index, _)| index);
+    let end_from = at + key.len().min(line.len() - at);
+    let end = line[end_from..]
+        .char_indices()
+        .nth(SIDE)
+        .map_or(line.len(), |(index, _)| end_from + index);
+    let mut text = String::new();
+    if start > 0 {
+        text.push('…');
+    }
+    text.push_str(line[start..end].trim());
+    if end < line.len() {
+        text.push('…');
+    }
+    text
 }
 
 /// The manuscript's own `.bib` and, for each key it cites that neither an
@@ -407,6 +505,7 @@ pub(super) fn report(message: String, findings: Vec<HomeFinding>, saved: Option<
             fixes_file: None,
             additions: None,
             link: None,
+            undo: None,
         },
     }
 }

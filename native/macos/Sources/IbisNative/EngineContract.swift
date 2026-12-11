@@ -1273,6 +1273,7 @@ enum HomeFindingKind: String, Codable, Hashable, Sendable {
 
 enum HomeFix: Codable, Hashable, Sendable {
     case add(file: String, item: ItemRef, key: String, label: String)
+    case rename(after: String, before: String, from: String, label: String, line: UInt64, to: String)
 
     private enum CodingKeys: String, CodingKey {
         case fix = "fix"
@@ -1280,12 +1281,18 @@ enum HomeFix: Codable, Hashable, Sendable {
         case item = "item"
         case key = "key"
         case label = "label"
+        case after = "after"
+        case before = "before"
+        case from = "from"
+        case line = "line"
+        case to = "to"
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .fix) {
         case "add": self = .add(file: try container.decode(String.self, forKey: .file), item: try container.decode(ItemRef.self, forKey: .item), key: try container.decode(String.self, forKey: .key), label: try container.decode(String.self, forKey: .label))
+        case "rename": self = .rename(after: try container.decode(String.self, forKey: .after), before: try container.decode(String.self, forKey: .before), from: try container.decode(String.self, forKey: .from), label: try container.decode(String.self, forKey: .label), line: try container.decode(UInt64.self, forKey: .line), to: try container.decode(String.self, forKey: .to))
         default: throw DecodingError.dataCorruptedError(forKey: .fix, in: container, debugDescription: "Unknown HomeFix")
         }
     }
@@ -1299,6 +1306,14 @@ enum HomeFix: Codable, Hashable, Sendable {
             try container.encode(item, forKey: .item)
             try container.encode(key, forKey: .key)
             try container.encode(label, forKey: .label)
+        case let .rename(after, before, from, label, line, to):
+            try container.encode("rename", forKey: .fix)
+            try container.encode(after, forKey: .after)
+            try container.encode(before, forKey: .before)
+            try container.encode(from, forKey: .from)
+            try container.encode(label, forKey: .label)
+            try container.encode(line, forKey: .line)
+            try container.encode(to, forKey: .to)
         }
     }
 }
@@ -1396,6 +1411,7 @@ struct HomeReport: Codable, Hashable, Sendable {
     let note: String?
     let projectAppend: ProjectAppendUndo?
     let saved: String?
+    let undo: HomeUndo?
 
     enum CodingKeys: String, CodingKey {
         case additions = "additions"
@@ -1409,6 +1425,7 @@ struct HomeReport: Codable, Hashable, Sendable {
         case note = "note"
         case projectAppend = "project_append"
         case saved = "saved"
+        case undo = "undo"
     }
 }
 
@@ -1505,6 +1522,12 @@ struct HomeStartRequest: Codable, Hashable, Sendable {
         case libraryFile = "library_file"
         case work = "work"
     }
+}
+
+struct HomeUndo: Codable, Hashable, Sendable {
+    let path: String
+    let text: String
+    let token: Fingerprint
 }
 
 enum HomeUploadService: Codable, Hashable, Sendable {
@@ -1712,6 +1735,8 @@ enum HomeWork: Codable, Hashable, Sendable {
     case archiveLink(url: String)
     case startReferences(destination: String)
     case checkLibrary
+    case renameKey(from: String, line: UInt64, path: String, to: String)
+    case undoRename(path: String, token: Fingerprint)
 
     private enum CodingKeys: String, CodingKey {
         case action = "action"
@@ -1730,6 +1755,9 @@ enum HomeWork: Codable, Hashable, Sendable {
         case title = "title"
         case to = "to"
         case url = "url"
+        case from = "from"
+        case line = "line"
+        case token = "token"
     }
 
     init(from decoder: Decoder) throws {
@@ -1752,6 +1780,8 @@ enum HomeWork: Codable, Hashable, Sendable {
         case "archive-link": self = .archiveLink(url: try container.decode(String.self, forKey: .url))
         case "start-references": self = .startReferences(destination: try container.decode(String.self, forKey: .destination))
         case "check-library": self = .checkLibrary
+        case "rename-key": self = .renameKey(from: try container.decode(String.self, forKey: .from), line: try container.decode(UInt64.self, forKey: .line), path: try container.decode(String.self, forKey: .path), to: try container.decode(String.self, forKey: .to))
+        case "undo-rename": self = .undoRename(path: try container.decode(String.self, forKey: .path), token: try container.decode(Fingerprint.self, forKey: .token))
         default: throw DecodingError.dataCorruptedError(forKey: .action, in: container, debugDescription: "Unknown HomeWork")
         }
     }
@@ -1827,6 +1857,16 @@ enum HomeWork: Codable, Hashable, Sendable {
             try container.encode(destination, forKey: .destination)
         case .checkLibrary:
             try container.encode("check-library", forKey: .action)
+        case let .renameKey(from, line, path, to):
+            try container.encode("rename-key", forKey: .action)
+            try container.encode(from, forKey: .from)
+            try container.encode(line, forKey: .line)
+            try container.encode(path, forKey: .path)
+            try container.encode(to, forKey: .to)
+        case let .undoRename(path, token):
+            try container.encode("undo-rename", forKey: .action)
+            try container.encode(path, forKey: .path)
+            try container.encode(token, forKey: .token)
         }
     }
 }
