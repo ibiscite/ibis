@@ -88,8 +88,12 @@ fn follow_style(display: &gdk::Display) {
 thread_local! {
     static IBIS_ACCENT: gtk::CssProvider = {
         let provider = gtk::CssProvider::new();
-        // libadwaita derives the accent's text shade for light and dark from this one colour.
-        provider.load_from_string(":root { --accent-bg-color: #C23A1C; }");
+        // libadwaita's own rule for the accent's text shade in light and dark. Themes such as
+        // Yaru set that shade outright, so it is restated here to follow the scarlet.
+        provider.load_from_string(
+            ":root { --accent-bg-color: #C23A1C; \
+             --accent-color: oklab(from var(--accent-bg-color) var(--standalone-color-oklab)); }",
+        );
         provider
     };
 }
