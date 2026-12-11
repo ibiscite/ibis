@@ -636,7 +636,9 @@ impl PickerApplication {
                     .map(|entry| entry.row.id.clone())
                     .collect();
                 let shared = picker.share.take();
-                (draft, picker.file.borrow().clone(), if references.is_empty() { shared } else { references })
+                // The library open now, chosen in Settings or Welcome; else the file Ibis was opened with.
+                let file = (picker.library_file.borrow().clone()).or_else(|| picker.file.borrow().clone());
+                (draft, file, if references.is_empty() { shared } else { references })
             }
             None => (Vec::new(), None, references),
         };
