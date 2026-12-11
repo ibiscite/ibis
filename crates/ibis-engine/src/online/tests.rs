@@ -340,6 +340,8 @@ fn a_lookup_result_uses_the_regular_citation_ticket_and_can_supply_word_fields()
             },
         )
         .unwrap();
+    // A work the person doesn't have says so before they think of adding it.
+    assert_eq!(shown.screen.sections[0].title.as_deref(), Some("Not in your libraries yet"));
     let preview = shown.screen.preview.unwrap();
     assert_eq!(preview.text, "(Fen, 2025)");
     let checked = engine
@@ -397,7 +399,8 @@ fn a_lookup_result_uses_the_regular_citation_ticket_and_can_supply_word_fields()
             .unwrap()
             .contains("invented lantern trial")
     );
-    session
+    // Looked up again, the work is already held: the result says where, and offers it to cite, not to add.
+    let again = session
         .act(
             &engine,
             PickerIntent::LookupText {
@@ -405,15 +408,12 @@ fn a_lookup_result_uses_the_regular_citation_ticket_and_can_supply_word_fields()
             },
         )
         .unwrap();
-    let duplicate = session
-        .act(
-            &engine,
-            PickerIntent::Online {
-                command: PickerActionId::AddLookupBibtex,
-            },
-        )
-        .unwrap();
-    let duplicate = duplicate.screen.addition.unwrap();
+    assert_eq!(
+        again.screen.sections[0].title.as_deref(),
+        Some("Already in \u{2068}Invented references\u{2069}")
+    );
+    assert_eq!(again.screen.sections[0].rows[0].id, saved_item);
+    let duplicate = again.screen.addition.unwrap();
     assert_eq!(duplicate.existing, Some(saved_item));
     assert!(duplicate.destinations.is_empty() && duplicate.review.is_none());
     session

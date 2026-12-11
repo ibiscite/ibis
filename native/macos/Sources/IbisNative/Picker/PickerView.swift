@@ -337,8 +337,9 @@ private struct ResultsList: View {
             // view exact offsets even when headings and rows differ in height.
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(store.resultSections.enumerated()), id: \.offset) { _, section in
-                    if store.inPalette, let title = section.title {
-                        // Commands stand under their job's heading while browsing.
+                    if let title = section.title {
+                        // Commands stand under their job's heading while browsing; a looked-up work says
+                        // whether it is already in a library.
                         SectionHeading(title: title).pickerTextColumn()
                     } else if !store.inPalette && (store.resultSections.count > 1 || ![.best, .closest].contains(section.kind)) {
                         // A count helps only where the rows are a search's; the recent lists are short by design.
