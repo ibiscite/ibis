@@ -1,9 +1,7 @@
 # Ibis for macOS (native)
 
-The native Mac app: the picker, Settings and delivery from
-[decision 0065](../../docs/decisions/0065-one-warm-engine-thin-shells.md).
-It targets macOS 26 and later with Liquid Glass ([decision 0074](../../docs/decisions/0074-latest-os-first.md),
-[0066](../../docs/decisions/0066-native-shells-use-system-parts.md)). Building the app bundle uses the workspace
+The native Mac app: the picker, Settings and delivery.
+It targets macOS 26 and later with Liquid Glass. Building the app bundle uses the workspace
 Rust toolchain and Xcode 26 or later to extract App Intents metadata.
 
 ```sh
@@ -18,7 +16,7 @@ scripts/native-macos.sh run --file crates/ibis-engine/resources/samples.csljson 
 
 The interface is SwiftUI over the system's own parts, with AppKit for the
 panel, its glass, native menus, the hot key and focused text fields
-([decision 0066](../../docs/decisions/0066-native-shells-use-system-parts.md),
+,
 [the native recipe](../../docs/design/macos.md#the-native-recipe)).
 The engine owns the picker session: the query, results, highlight, the
 references added with their details, the format and the preview. Sources are
@@ -44,7 +42,7 @@ current PNGs. `screencapture` needs Screen Recording permission for the
 terminal once.
 
 `IBIS_PSEUDO_LANGUAGE=en-XA scripts/native-macos.sh shots` takes the shots in
-accented English ([decision 0080](../../docs/decisions/0080-languages.md)):
+accented English:
 every word from the catalogue comes out accented and 30 to 40% longer, so
 plain English is text that skipped the catalogue and a clipped label is one
 that would clip in German. `IBIS_PSEUDO_LANGUAGE=ar-XB` takes them in

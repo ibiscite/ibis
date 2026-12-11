@@ -1,7 +1,7 @@
 # Design
 
 Each system gets its own native app built from that system's parts
-([decision 0066](decisions/0066-native-shells-use-system-parts.md)). macOS uses
+. macOS uses
 AppKit and SwiftUI ([macOS design guide](design/macos.md)), Windows uses WinUI,
 and Linux uses GTK with libadwaita ([Windows and Linux design guide](design/windows-and-linux.md)).
 
@@ -22,13 +22,13 @@ has its own page; read only the one your change touches:
 | [First run and choice screens](design/choice-screens.md) | Welcome, no library, empty and failed libraries | C12 |
 | [Settings](design/settings.md) | The Settings window and its pages | C18, D17 |
 | [Source checks and sheets](design/sources-and-sheets.md) | The bibliography check, passages (planned), Cited Since Opening | |
-| [User research](design/research.md) | Research questions, reference journeys, session scripts and how findings change the design | |
+| User research | Research questions, reference journeys, session scripts and how findings change the design | |
 
 ## Principles
 
 1. **One anatomy everywhere.** Search, the list with its heading line, then the delivery bar (the citation, the one action, More), in that order, at every size; layouts fold, never reorder. Details opened on purpose rise from the bar in a drawer between them.
-2. **A familiar Ibis on every system.** The native apps share layout hierarchy, labels and interaction outcomes, with controls and key conventions from each desktop ([decision 0066](decisions/0066-native-shells-use-system-parts.md), point 7). Inside another app, Ibis looks like part of that app: a Word pane uses Word's Fluent 2 controls and Office theme, Obsidian uses Obsidian's own popups, LibreOffice its own fields and dialogs, with Ibis's colours left out. The mark appears only where the host shows whose add-in it is, such as the Word pane's start screen and ribbon button.
-3. **Readable first.** Use the system's text styles and semantic colours ([decision 0066](decisions/0066-native-shells-use-system-parts.md#the-mac-apps-parts)). Secondary text (helper lines, the bar, a row's byline) passes 4.5:1 on every surface, in light and dark, and with Increase Contrast.
+2. **A familiar Ibis on every system.** The native apps share layout hierarchy, labels and interaction outcomes, with controls and key conventions from each desktop Inside another app, Ibis looks like part of that app: a Word pane uses Word's Fluent 2 controls and Office theme, Obsidian uses Obsidian's own popups, LibreOffice its own fields and dialogs, with Ibis's colours left out. The mark appears only where the host shows whose add-in it is, such as the Word pane's start screen and ribbon button.
+3. **Readable first.** Use the system's text styles and semantic colours. Secondary text (helper lines, the bar, a row's byline) passes 4.5:1 on every surface, in light and dark, and with Increase Contrast.
 4. **Easy to hit.** Every target is at least 32 px, 44 px under `pointer: coarse`, whatever the drawn size.
 5. **Show less, reveal more.** Things appear when useful and fold one key away; no modes, no "advanced" switch. A search jump waits for its control to load and yields when the person moves elsewhere.
 6. **Say what happened.** Every action ends in a visible result: copied, pasted, or why not. A refused library file is a failed open with a way to choose another; only a successful read can say the library is empty. Colour is never the only signal. Destructive actions offer an 8 s Undo [D16]. Reset All Settings also asks for confirmation on macOS and GTK because it changes many preferences at once.
@@ -47,7 +47,7 @@ has its own page; read only the one your change touches:
 15. **Name controls by their job.** A setting and the action it changes have distinct accessible names. Add a group name when it gives context. A live status names the subject of its updates.
 16. **Nothing jumps.** Keep navigation, the first result and delivery in place as content changes. Reserve space for each control's possible states and write short status messages that fit.
 17. **One grid, one layer per role.** Align the search, result rows and delivery bar with shared platform views.
-18. **One owner for what is open.** Use the closing order in [decision 0047](decisions/0047-opening-references-placement-and-back.md). A held key closes only the current surface.
+18. **One owner for what is open.** Use the closing order in A held key closes only the current surface.
 
 ## Where a feature lives
 
@@ -86,7 +86,7 @@ Anything not listed follows Apple. A new departure is added here in the same cha
 
 ## The model
 
-[M1] **One window that unfolds** (decision 0038). The picker is a launcher first:
+[M1] **One window that unfolds**. The picker is a launcher first:
 type, see references, press Enter. Everything else unfolds toward the trailing
 side of the same window, one region at a time, and folds back with Esc:
 
@@ -94,8 +94,8 @@ side of the same window, one region at a time, and folds back with Esc:
 | --- | --- | --- |
 | Search | Types | The list, and the delivery bar: the citation Enter delivers and the one action |
 | Several references | ⇧↵, ⌘-click or a row's + | One citation token each, in order; the count names them |
-| Details | Clicks a token or presses the details shortcut | The Mac shows a popover anchored to the token. The shared design uses a drawer ([inspector-and-reader](design/inspector-and-reader.md), decision 0045). |
-| Pages | **Show PDF** (⌘D) | The **Reader** opens in its own read-only window with thumbnails and pages (decision 0036) |
+| Details | Clicks a token or presses the details shortcut | The Mac shows a popover anchored to the token. The shared design uses a drawer ([inspector-and-reader](design/inspector-and-reader.md) |
+| Pages | **Show PDF** (⌘D) | The **Reader** opens in its own read-only window with thumbnails and pages |
 | Choose a page | Clicks a thumbnail (⇧-click a range, ⌘-click another), or ⌘↵ on the page in view | The Page field and the citation token show it, "p. 417–419, 423" |
 | Deliver | Enter, as the bar's action says | Pasted or copied, then the window hides |
 

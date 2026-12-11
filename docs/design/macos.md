@@ -9,15 +9,15 @@ reviewing a change. Ibis’s product rules and recorded departures are in the
 [Designing for macOS](https://developer.apple.com/design/human-interface-guidelines/designing-for-macos).
 
 On the Mac, Ibis is a native AppKit/SwiftUI app
-([0065](../decisions/0065-one-warm-engine-thin-shells.md), amended
+(0065, amended
 2026-11-26): there, use Apple's standard controls at their own metrics rather
 than measuring and copying them. Windows (WinUI 3) and Linux (GTK 4 with
-libadwaita) follow in that order under [0066](../decisions/0066-native-shells-use-system-parts.md).
+libadwaita) follow in that order under 0066.
 
 ### The native recipe
 
 The [native app](../../native/macos/README.md) is layout over the system's own
-parts ([0066](../decisions/0066-native-shells-use-system-parts.md)). It draws
+parts. It draws
 nothing that macOS already draws.
 
 - **Window:** a non-activating `NSPanel`. Like Spotlight it closes when
@@ -50,7 +50,7 @@ nothing that macOS already draws.
 
 ### Native app direction
 
-The bar is the best app on the Mac ([0066](../decisions/0066-native-shells-use-system-parts.md)
+The bar is the best app on the Mac (0066
 point 7): each screen is compared with Apple's own apps (Spotlight, Finder,
 System Settings, Preview) and is not finished while one of them does the same
 thing better.
@@ -67,7 +67,7 @@ order; this page stays the design they follow.
   With no library found, the picker offers sample references: Return starts
   a practice citation inside Ibis, and **Use Your Own Library** opens the
   chooser. macOS asks for paste permission at the first real paste. Decision
-  [0071](../decisions/0071-native-consolidation.md) point 3 extends practice
+  0071 point 3 extends practice
   to the person's own library, listing the libraries Ibis found and ending by
   teaching the shortcut ([#2363](https://github.com/ibiscite/ibis/issues/2363)). Open at
   Login starts Ibis quietly in the menu bar. If Settings is the main window,
@@ -118,7 +118,7 @@ order; this page stays the design they follow.
 - **Ibis has its own quick reader:** a normal Mac window that opens at the
   page, with contents and highlights; selected text cites with its page or
   quote. Pages are drawn in the isolated renderer
-  ([0036](../decisions/0036-reader-trust-boundary.md)), never by a PDF parser
+ , never by a PDF parser
   beside the library; Open in Preview stays one click away.
 - **The Ibis window is a workspace for writing:** an AppKit split view and
   toolbar hold [document tasks, Cited and Share](../design.md#the-ibis-window).
@@ -197,7 +197,7 @@ Sharing and sources (the maintainer, 2026-11-28, all eight as proposed):
 - **DOI links in pastes:** in rich-text apps the citation and every
   bibliography entry link to the DOI or URL; plain text and LaTeX stay plain;
   one switch per app.
-- **Add references** ([0078](../decisions/0078-reference-addition-providers.md)):
+- **Add references**:
   start with an identifier, web URL, legal citation, reference text, or title
   in the picker or the Ibis window. Drop a PDF on either window or the menu
   bar bird. The picker shows the citation, then the exact addition for the selected destination.
@@ -225,12 +225,12 @@ Sharing and sources (the maintainer, 2026-11-28, all eight as proposed):
   search and first result in place as details open. A result always shows its
   title and the metadata that distinguishes similar works. Selection changes
   paint only. Compact and Comfortable change the density of every row in the
-  list. See [Picker](picker.md) and [0062](../decisions/0062-closed-parts-owned-space-fitted-layers.md).
+  list. See [Picker](picker.md) and 0062.
 - **Content leads.** Let type, alignment and space establish hierarchy. Give
   each surface one paint owner and each container ownership of the gaps and
   dividers between its children. Keep a single floating layer open and fit it
   to the region it belongs to. The result of a Settings search stays visible
-  when its form settles. See [0062](../decisions/0062-closed-parts-owned-space-fitted-layers.md).
+  when its form settles. See 0062.
 - **Make commands discoverable from the keyboard and pointer.** Put every
   command in the appropriate menu with its key equivalent, and name the key in
   the control’s help tag. Preserve the Mac’s standard key equivalents and modifier order
@@ -262,7 +262,7 @@ Sharing and sources (the maintainer, 2026-11-28, all eight as proposed):
   is closed and no citation is in progress. If macOS dropped the paste permission during the
   update, the permission alert opens after the relaunch, but only when the build
   it updated from had recorded the permission as on; otherwise the person turns
-  Ibis on again in Accessibility. See [0019](../decisions/0019-updates.md).
+  Ibis on again in Accessibility. See 0019.
 
 ## Platform building blocks
 

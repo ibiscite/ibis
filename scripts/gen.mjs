@@ -14,10 +14,9 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { contractShapes } from "./gen-contract.mjs";
 import { csharpBindings } from "./gen-csharp.mjs";
-import { OUTPUTS, PARITY_PAGE } from "./generated-paths.mjs";
+import { OUTPUTS } from "./generated-paths.mjs";
 import { nativeSettings } from "./gen-settings.mjs";
 import { fieldName, swiftBindings, swiftWords, systemWords } from "./gen-swift.mjs";
-import { readLedger, renderLedger } from "./native-parity.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
@@ -190,7 +189,6 @@ function run(check, target) {
       });
     }
     const files = target === "docs" ? {} : derived(folder, undefined, target);
-    if (target !== "native") files[PARITY_PAGE] = renderLedger(readLedger());
     const stale = [];
     for (const [path, made] of Object.entries(files)) {
       const text = escapeDirectionMarks(path, made);

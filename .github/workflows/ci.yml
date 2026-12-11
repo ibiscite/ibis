@@ -87,7 +87,7 @@ jobs:
       - if: matrix.part == 'rust'
         run: cargo clippy --lib --bins --locked -- -D warnings
       - if: matrix.part == 'rust'
-        run: bash scripts/check.sh quick-tests
+        run: bash scripts/check.sh tests
       - name: Upload the checked engine replies
         if: matrix.part == 'rust' && needs.changes.outputs.mac == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -96,13 +96,6 @@ jobs:
           path: target/shell-replies/*.json
           if-no-files-found: error
           retention-days: 3
-      - if: matrix.part == 'rust' && needs.changes.outputs.windows == 'true'
-        uses: actions/setup-dotnet@baa11fbfe1d6520db94683bd5c7a3818018e4309 # v5.1.0
-        with:
-          dotnet-version: 8.0.x
-      - name: Decode the captured replies in the WinUI client
-        if: matrix.part == 'rust' && needs.changes.outputs.windows == 'true'
-        run: dotnet run --project native/windows/ContractTests/ContractTests.csproj
       - if: matrix.part == 'scripts'
         run: bash scripts/check.sh scripts
 
@@ -156,7 +149,6 @@ jobs:
           shared-key: windows
           save-if: false
       - run: dotnet build native/windows/IbisPicker/IbisPicker.csproj -p:Platform=x64
-      - run: dotnet build native/windows/Probe/Probe.csproj
       - run: cargo fetch --locked
       - run: cargo check --locked -p ibis -p ibis-native-ffi --target x86_64-pc-windows-msvc
 

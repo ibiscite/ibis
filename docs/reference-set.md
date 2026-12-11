@@ -3,7 +3,7 @@
 A reference set is the records a document cites, written as one file that
 co-authors, build tools and agents can share. It serves as the document's lock
 file, its snapshot of the references, and the manifest of a share pack
-([0060](decisions/0060-one-document-pipeline.md)). This page is its contract:
+. This page is its contract:
 what the file holds, how Ibis writes and reads it, and how a check compares a
 library with it. Any tool may write or read a set by following it.
 
@@ -43,7 +43,7 @@ it is. The usual name is `references.json`, next to the document.
 - **One record per work**, in the order the document first cites them; a set
   made from a selection keeps the selection's order.
 - **`citation-key`** is the record's key: the library's own, or one Ibis
-  minted for the project (0060). Every record has one: Ibis refuses to write
+  minted for the project. Every record has one: Ibis refuses to write
   a record without a key (`missing-key`).
 - **`id`** equals `citation-key`, because Pandoc and citeproc cite by `id`.
   A library's own ids (Zotero item URIs, a file's `id`) never leave.
@@ -121,7 +121,7 @@ changed, and the comparison needs no stored fingerprint.
 A check can also look up each quotation that ends just before a citation,
 such as `"the lanterns guide every ship" [@vale2024, p. 11]` or
 ``` ``…''~\cite[p.~11]{vale2024} ```, in the text of the cited reference's
-attachments (decision 0055). The comparison is exact and repeatable: case,
+attachments. The comparison is exact and repeatable: case,
 line breaks, typographic quotes, apostrophes and dashes, and a word
 hyphenated at a line break do not count, and an ellipsis stands for words
 left out. Nothing is guessed or paraphrased.

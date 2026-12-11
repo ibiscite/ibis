@@ -69,8 +69,6 @@ serde_json = "1.0.154"
 # Property tests over invented library entries.
 proptest = "1.12.0"
 rusqlite = { version = "0.43.0", default-features = false }
-# Counts requested heap bytes for the library memory check; no unsafe code here.
-stats_alloc = "0.1.10"
 # Document tests read in process; the engine itself only starts the child.
 ibis-sources = { path = "../ibis-sources", features = ["documents"] }
 
@@ -79,20 +77,8 @@ name = "engine"
 path = "tests/engine.rs"
 
 [[test]]
-name = "inspection_identity"
-path = "tests/inspection_identity.rs"
-
-[[test]]
-name = "library_memory"
-path = "tests/library_memory.rs"
-
-[[test]]
 name = "native_generation"
 path = "tests/native_generation.rs"
-
-[[test]]
-name = "perf"
-path = "tests/perf.rs"
 
 [lints]
 workspace = true

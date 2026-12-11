@@ -8,9 +8,9 @@ the way the [Windows design guide](design/windows-and-linux.md) describes.
 
 1. [AGENTS.md](../AGENTS.md) and [GUIDE.md](../GUIDE.md): rules, branches, tests, release.
 2. [native/windows/README.md](../native/windows/README.md): what the Windows picker does today, how to build and run it.
-3. [Native parity ledger](native-parity.md): every outcome with its Mac file and the Windows state.
+3. Native parity ledger: every outcome with its Mac file and the Windows state.
 4. [Design](design.md) and the [Windows and Linux design guide](design/windows-and-linux.md); [layout](design/layout.md) holds the shared numbers.
-5. Decisions [0065](decisions/0065-one-warm-engine-thin-shells.md) (one warm engine, thin shells), [0066](decisions/0066-native-shells-use-system-parts.md) (system parts) and [0076](decisions/0076-lanes-and-thin-clients.md) (lanes).
+5. (one warm engine, thin shells), 0066 (system parts) and 0076 (lanes).
 
 ## How Ibis is split
 
@@ -62,7 +62,7 @@ yourself and paste its output in the PR.
 
 ## What is left
 
-The [native parity ledger](native-parity.md) tracks individual Windows outcomes.
+The native parity ledger tracks individual Windows outcomes.
 The remaining work includes these areas:
 
 1. **Extend the shared screenshot coverage.** The Mac has `native-macos.sh shots`,
