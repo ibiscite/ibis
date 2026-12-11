@@ -12,6 +12,8 @@
 # (design principle 12), and typographic apostrophes.
 
 -library-formats = BibTeX, BibLaTeX, CSL-JSON, RIS, CSV o EndNote XML
+# The list of every command (Cmd+K or Ctrl+K, and >): one name wherever it is mentioned.
+-commands-name = Comandos
 
 ## Engine errors: what went wrong, by code.
 
@@ -1539,7 +1541,7 @@ picker-apply = Aplicar
 picker-shorthand-hint = Escribe “{ $word } 417” para añadir una página o “ver { $word }” para añadir “ver”.
 picker-tip-page = La próxima vez, pulsa { $key } para editar la página.
 picker-tip-add = La próxima vez, pulsa { $key } para añadir una referencia.
-picker-tip-actions = La próxima vez, pulsa { $key } para abrir Acciones.
+picker-tip-actions = La próxima vez, pulsa { $key } para abrir { -commands-name }.
 picker-tip-commands = Escribe > para buscar un comando.
 picker-tip-card-title = ¿Sabías que…?
 picker-tip-card-commands = Escribe > en la búsqueda para ejecutar cualquier comando.
@@ -2403,7 +2405,7 @@ picker-word-bibliography = Insertar bibliografía
 picker-word-refresh = Actualizar citas
 picker-word-restyle = Cambiar el estilo del documento
 picker-word-restyle-named = Cambiar el estilo del documento a { $format }
-palette-actions-title = Comandos
+palette-actions-title = { -commands-name }
 palette-search-actions = Buscar comandos
 picker-add-reference = Añadir referencia…
 picker-cited-since-opening = Referencias citadas desde que se abrió Ibis

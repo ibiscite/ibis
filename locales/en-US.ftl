@@ -6,6 +6,8 @@
 # (design principle 12), and typographic apostrophes.
 
 -library-formats = BibTeX, BibLaTeX, CSL-JSON, RIS, CSV or EndNote XML
+# The list of every command (Cmd+K or Ctrl+K, and >): one name wherever it is mentioned.
+-commands-name = Commands
 
 ## Engine errors: what went wrong, by code.
 
@@ -904,7 +906,7 @@ settings-keys-library = Library
 settings-keys-view = View
 settings-keys-help = Help and commands
 settings-keys-word = Word
-settings-keys-more-footer = Commands without a key are always in Actions. Give one a key if you use it often.
+settings-keys-more-footer = Commands without a key are always in { -commands-name }. Give one a key if you use it often.
 settings-reset-picker-keys = Reset all picker keys
 settings-reset-picker-keys-line = Restore the default keys for all picker commands on this computer.
 settings-reset-keys-button = Reset Picker Keys
@@ -1862,7 +1864,7 @@ picker-apply = Apply
 picker-shorthand-hint = “{ $word } 417” for a page, “see { $word }” for “see”.
 picker-tip-page = Next time, press { $key } to edit the page.
 picker-tip-add = Next time, press { $key } to add a reference.
-picker-tip-actions = Next time, press { $key } to open Actions.
+picker-tip-actions = Next time, press { $key } to open { -commands-name }.
 picker-tip-commands = Type > to find a command.
 picker-tip-card-title = Did you know?
 picker-tip-card-commands = Type > in the search to run any command.
@@ -1871,7 +1873,7 @@ picker-tip-card-details = Click the citation to add a page or words around it.
 picker-tip-card-lookup = Paste a DOI or a link to add a reference you don’t have.
 picker-tip-card-drag = Drag the beak beside the citation into your document.
 picker-tip-card-bibliography = Copy Bibliography in Commands copies the reference list.
-picker-tip-card-verify = Verify Citations checks copied citations against your library.
+picker-tip-card-verify = { verify-command } checks copied citations against your library.
 picker-tip-card-fields = Type a:Vale or y:2021 to search one author or one year.
 picker-kept-words = Kept as words. For a page, add a comma: “room, 22”.
 picker-practice-offer = Try a paste here first: press Enter.
@@ -2451,7 +2453,7 @@ import-preflight-entry = Unnamed entry
 import-preflight-duplicate = This citation key or record identity is repeated
 import-preflight-placeholder = This citation key is a placeholder
 import-preflight-too-large = This entry is too large to read
-home-share-references = Share these references
+home-share-references = Share These References
 home-document = This Document
 home-cited = Cited
 home-share = Share
@@ -2749,7 +2751,7 @@ palette-citation = This citation
 palette-library = This library
 palette-ibis = Ibis
 palette-word = This Word document
-picker-online-lookup = Look up online
+picker-online-lookup = Look Up Online
 picker-online-enable-lookup = Turn On and Look Up
 picker-online-lookup-named = Look Up “{ $query }” Online
 picker-online-lookup-title = Look Up Online
@@ -2795,7 +2797,7 @@ picker-word-bibliography = Insert Bibliography
 picker-word-refresh = Update Citations
 picker-word-restyle = Restyle Document
 picker-word-restyle-named = Restyle Document as { $format }
-palette-actions-title = Commands
+palette-actions-title = { -commands-name }
 palette-search-actions = Search commands
 picker-add-reference = Add Reference…
 picker-cited-since-opening = Cited Since Opening
@@ -3771,7 +3773,7 @@ picker-native-reference-bibtex-detail =
     }
 picker-native-format-preview = Preview
 picker-native-format-preview-unavailable = No preview available
-picker-why-format = Why this format?
+picker-why-format = Why This Format?
 picker-why-documents = documents
 picker-why-keys = citation keys
 picker-why-this-app = this app

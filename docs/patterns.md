@@ -36,8 +36,8 @@ Spotlight, Raycast, PowerToys Command Palette and GNOME Search agree on these.
   than body text (18 px).
 - Up and Down move the selection; Return runs the primary action; Escape
   closes (or steps back out of a submenu first).
-- Cmd+K / Ctrl+K opens every action for the selected row; the primary action
-  is the first in that list and destructive ones are marked.
+- Cmd+K / Ctrl+K opens Commands, every command for the selected row; the
+  primary one is first and destructive ones are marked.
 - Rows are two lines (title, then people and venue) with a fixed trailing
   column. Every row has the same height.
 - The selection is the system accent as a tint: blue with each system's
@@ -81,7 +81,7 @@ place and lifetime, each with its own system's component.
 Tooltips are not messages: every icon-only control has one with its name, and
 its key when it has one, in the system's own pattern (on GNOME every header-bar
 control has one). Icon buttons have accessible names, and the same commands sit
-in the labelled Actions menu, which works by keyboard and touch. Nothing
+in the labelled Commands list, which works by keyboard and touch. Nothing
 essential lives only in a tooltip.
 
 #### Rules
@@ -159,6 +159,14 @@ essential lives only in a tooltip.
   the shortcut always works" rather than "Enable Open at Login?".
 - Buttons are verbs that say what happens ("Turn On", "Find File…", "Look Up
   Online"). The way out is "Not Now" for offers, "Cancel" for confirmations.
+- One name per thing. A surface or command is called the same in every tip,
+  menu and help line as on screen: Commands (never Actions) for the list on
+  Cmd+K / Ctrl+K, Check Citations (never Verify Citations). A shared name is a
+  Fluent term (`-commands-name`) or a reference to the command's own message,
+  so translations follow too; a catalogue test refuses the old names.
+- Command names are titles on every system ("Look Up Online", "Search from
+  Screen"): each word capitalised except articles, joining words and
+  prepositions of four letters or fewer. A key test checks every command.
 - A little warmth is welcome where nothing is at stake: receipts, moments and
   tips may smile (the bird, a small fact). Problems and confirmations stay
   plain.
@@ -316,7 +324,7 @@ Yaru build) on GNOME 50. Shared window sizes stay in the generated layout tokens
    rows, the search field and icons in controls by the same factor (0.85, 1.5),
    and the window grows to fit; nothing else changes. The system's own text
    scaling (up to 225 % on Windows) is followed too: rows have minimum heights
-   and wrap rather than clip, trailing row buttons move into the Actions menu
+   and wrap rather than clip, trailing row buttons move into Commands
    when narrow, and the picker never outgrows the work area; it scrolls.
 10. **Motion is short and only fades or unfolds:** 120 to 240 ms, the system's
     easing, off with Reduce Motion. Nothing moves the layout.
@@ -334,7 +342,7 @@ Yaru build) on GNOME 50. Shared window sizes stay in the generated layout tokens
 | Peek (details beside) | `eye` (`eye.fill` while open) | `E8A1` Preview | `view-dual` |
 | Open the PDF | `doc.richtext` | `EA90` PDF | `x-office-document` |
 | Drag the attached file out | `paperclip` | `E723` Attach | `mail-attachment` |
-| Actions | `ellipsis.circle` | `E712` More | `view-more` |
+| Commands | `ellipsis.circle` | `E712` More | `view-more` |
 | Settings | `gearshape` | `E713` Setting | `preferences-system` |
 | Undo | `arrow.uturn.backward` | `E7A7` Undo | `edit-undo` |
 | Done (receipt) | `checkmark.circle.fill` in green | `E930` Completed, success colour | `object-select` with `.success` |
@@ -352,7 +360,7 @@ highlighted row, in a space kept for them so nothing moves:
 - **Drag the file** (paperclip, Mac today): drag the attached PDF into another
   app, such as a mail or a chat.
 
-Each keeps its key and its place in Actions, so the buttons are a mouse
+Each keeps its key and its place in Commands, so the buttons are a mouse
 shortcut, never the only way. They are not configurable: a row is a fixed
 grid and the same three meanings everywhere teach faster than a choice would.
 
