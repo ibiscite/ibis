@@ -96,6 +96,7 @@ final class ContractFixtureTests: XCTestCase {
         case SystemActionMethod.name: return try reply(SystemActionMethod.self)
         case SystemReferenceChangeMethod.name: return try reply(SystemReferenceChangeMethod.self)
         case SystemSpotlightChangeMethod.name: return try reply(SystemSpotlightChangeMethod.self)
+        case SystemMaintenanceMethod.name: return try reply(SystemMaintenanceMethod.self)
         case SettingsSearchMethod.name: return try reply(SettingsSearchMethod.self)
         case SettingsFileMethod.name: return try reply(SettingsFileMethod.self)
         case SettingsCatalogueMethod.name: return try reply(SettingsCatalogueMethod.self)
