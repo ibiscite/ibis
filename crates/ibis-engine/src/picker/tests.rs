@@ -1459,7 +1459,7 @@ fn picker_screen_does_not_offer_paste_without_a_citation() {
     );
     assert_eq!(
         empty.detail.as_deref().map(crate::catalogue::unmarked).as_deref(),
-        Some("Nothing in references matches. Look it up, or try fewer words.")
+        Some("Nothing in “references” matches. Look it up, or try fewer words.")
     );
     assert!(matches!(empty.secondary.unwrap().id, PickerActionId::ClearSearch));
     let deliver = missed

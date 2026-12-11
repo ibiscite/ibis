@@ -31,11 +31,9 @@ public sealed partial class PickerWindow
         forceForeground |= fromShortcut;
         if (welcomeWindow is { } welcome)
         {
+            // Welcome's Try it page: the real shortcut opens the practice picker over sample papers.
             if (fromShortcut && welcome.WaitingForShortcut)
-            {
-                welcome.Close();
-                ShowPopup(forceForeground);
-            }
+                WelcomePractice();
             else
                 BringForward(welcome, forceForeground);
             return;
@@ -105,11 +103,7 @@ public sealed partial class PickerWindow
             return;
         }
 
-        var window = new WelcomeWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, OpeningHost, () =>
-        {
-            welcomeWindow?.Close();
-            ShowPopup(forceForeground: true);
-        });
+        var window = new WelcomeWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, OpeningHost, WelcomePractice);
         welcomeWindow = window;
         ApplyAppearance(window);
         window.Closed += (_, _) => welcomeWindow = null;

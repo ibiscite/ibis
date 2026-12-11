@@ -85,6 +85,12 @@ The Mac app is the general reference, not the final word. Windows and Linux are 
 - [ ] Settings, one control style per card (the maintainer's design review): two or three choices side by side, more in a menu, actions as plain buttons, accent only on a page's main action. A tested start, with the engine rule, GNOME toggle groups and Windows `Segmented`, is in the project files at `settings/segmented-choices.patch`. Then visual pickers (accent swatches, Light/Dark/System thumbnails, density and text-size previews) and master switches with their dependent rows indented and dimmed while off. Post before and after shots on the design review.
 - [ ] Settings: say on the picker or in a notice when newer settings wait in the backup folder, as the update notice does.
 - [ ] Accessibility: VoiceOver, Narrator/NVDA and Orca; text input including Japanese IME.
+- [ ] Welcome's five pages captured on a real Mac, Windows and Ubuntu (built, GNOME checked in the container only).
+- [ ] Ibis window visuals on all three: Library start page, document report, findings with their next action, Review Changes sized to its list.
+- [ ] Windows Settings: the Open Ibis shortcut button renders disabled; title bar should carry Mica (WinUI TitleBar).
+- [ ] A/B with real shots: empty picker recents with one quiet tip line; chosen count badge vs chips; result rows by item type; format chooser Use Once/Remember split; palette groups; missing library keeps searching others.
+- [ ] GNOME: chosen band padding and chip size; palette band says "Select a reference first." twice.
+- [ ] Mac: the first Return after an offer; the Word pane's "Invalid parameters" banner.
 
 ## Ideas
 

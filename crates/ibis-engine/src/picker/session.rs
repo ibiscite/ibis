@@ -1739,12 +1739,25 @@ impl PickerSession {
         };
         let reload = library_notice(PickerProblemKind::LibraryRefreshFailed);
         let warnings = library_notice(PickerProblemKind::LibraryWarnings);
+        // A setting offer waits for a calm moment: the empty picker before typing,
+        // with no citation being built, so it never sits over results. A staged
+        // update and a crash report are news, not offers, and show whenever no problem does.
+        // Opening Actions over that empty picker keeps the offer, so its commands stay listed.
+        let searched = if self.palette_from_key {
+            &self.palette_source_query
+        } else {
+            &self.query
+        };
+        let calm = (input.is_none() || self.palette_from_key)
+            && !self.practice
+            && self.added.is_empty()
+            && searched.trim().is_empty();
         let offers = self
             .notice_offers
             .iter()
             .filter_map(|prompt| {
                 let text = match prompt {
-                    NoticePrompt::OpenAtLogin if self.notice_completed_deliveries >= 3 => {
+                    NoticePrompt::OpenAtLogin if calm && self.notice_completed_deliveries >= 3 => {
                         crate::catalogue::say(language, "picker-native-login-offer", &[])
                     }
                     NoticePrompt::OpenAtLogin => return None,

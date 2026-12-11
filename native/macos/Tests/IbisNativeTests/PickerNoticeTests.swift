@@ -31,9 +31,7 @@ final class PickerNoticeTests: XCTestCase {
 
             store.offerNotices([prompt], completedDeliveries: 3)
             store.present(app: fixture.opening.app)
-            try await eventually { store.libraryReady && store.settled }
-            // The empty search can reserve the notice line for a teaching tip.
-            store.type("lantern")
+            // Offers show in the empty picker, ahead of the daily tip.
             try await eventually { store.libraryReady && store.settled && store.engineNotice?.prompt == prompt }
 
             XCTAssertEqual(store.noticeCommands, [.respondToNotice, .dismissNotice])
@@ -120,14 +118,14 @@ final class PickerNoticeTests: XCTestCase {
 
         store.offerNotices([.openAtLogin], completedDeliveries: 3)
         store.present(app: fixture.opening.app, name: "Invented Writer", pid: 42)
-        try await eventually { store.libraryReady && store.settled }
+        // The offer shows in the empty picker; its shown reply stays pending while the person cites.
+        try await eventually { store.libraryReady && store.settled && store.engineNotice?.prompt == .openAtLogin }
+        let notice = try XCTUnwrap(store.engineNotice)
+        store.noticeShown(notice)
         store.type("lantern")
         try await eventually { store.settled && store.canRun(.deliver) }
-        let notice = try XCTUnwrap(store.engineNotice)
-        XCTAssertEqual(notice.prompt, .openAtLogin)
         XCTAssertEqual(store.deliveryTitle, PickerWords.text(.paste, "Invented Writer"))
 
-        store.noticeShown(notice)
         store.setOptionHeld(true)
         XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
         store.deliver(copyOnly: store.optionHeld)
@@ -234,11 +232,10 @@ final class PickerNoticeTests: XCTestCase {
         store.performNoticeOffer = { accepted.append($0) }
         defer { store.dismiss() }
 
+        // Offers show in the empty picker, so each opening is looked at before typing.
         func open() async throws {
             store.present(app: fixture.opening.app)
             try await eventually { store.libraryReady && store.settled }
-            store.type("lantern")
-            try await eventually { store.settled && store.canRun(.deliver) }
         }
 
         try await open()
@@ -249,7 +246,7 @@ final class PickerNoticeTests: XCTestCase {
         store.dismiss()
 
         try await open()
-        XCTAssertNil(store.engineNotice?.prompt)
+        XCTAssertNotEqual(store.engineNotice?.prompt, .openAtLogin)
         store.dismiss()
 
         try await open()
@@ -260,7 +257,7 @@ final class PickerNoticeTests: XCTestCase {
         try await eventually { accepted == [.openAtLogin] }
 
         try await open()
-        XCTAssertNil(store.engineNotice?.prompt)
+        XCTAssertNotEqual(store.engineNotice?.prompt, .openAtLogin)
         XCTAssertEqual(accepted, [.openAtLogin])
     }
 }
