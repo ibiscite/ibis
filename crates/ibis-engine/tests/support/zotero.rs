@@ -52,6 +52,10 @@ pub struct Server {
     /// Better BibTeX, which answers 404.
     #[allow(dead_code)]
     pub better_bibtex_export: Arc<Mutex<Option<String>>>,
+    /// Better BibTeX's picker answer for the items selected in Zotero's
+    /// window; `None` is Zotero without Better BibTeX, which answers 404.
+    #[allow(dead_code)]
+    pub better_bibtex_selection: Arc<Mutex<Option<serde_json::Value>>>,
     stop: Arc<AtomicBool>,
     worker: Option<thread::JoinHandle<()>>,
 }
@@ -92,6 +96,8 @@ impl Server {
         let newest_group_highlight = group_highlight.clone();
         let better_bibtex_export = Arc::new(Mutex::new(None::<String>));
         let bbt_export = better_bibtex_export.clone();
+        let better_bibtex_selection = Arc::new(Mutex::new(None::<serde_json::Value>));
+        let bbt_selection = better_bibtex_selection.clone();
         let fulltext = Arc::new(Mutex::new(
             json!({"content":"Invented page one about maps.\u{c}Invented page two holds a brass lantern.\u{c}Invented page three.","indexedPages":3,"totalPages":3}),
         ));
@@ -140,6 +146,18 @@ impl Server {
                         .push(format!("better-bibtex {}", call["method"].as_str().unwrap_or_default()));
                     let (status, body) = match &*bbt_export.lock().unwrap() {
                         Some(text) => ("200 OK", json!({"jsonrpc":"2.0","id":1,"result":text}).to_string()),
+                        None => ("404 Not Found", "No endpoint found".to_owned()),
+                    };
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    continue;
+                }
+                if request.starts_with("GET /better-bibtex/cayw?") {
+                    let (status, body) = match &*bbt_selection.lock().unwrap() {
+                        Some(picks) => ("200 OK", picks.to_string()),
                         None => ("404 Not Found", "No endpoint found".to_owned()),
                     };
                     let _ = write!(
@@ -286,6 +304,7 @@ impl Server {
             group_highlight,
             fulltext,
             better_bibtex_export,
+            better_bibtex_selection,
             stop,
             worker: Some(worker),
         }

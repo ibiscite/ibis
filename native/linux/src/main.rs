@@ -14,6 +14,7 @@ mod portal;
 mod screen_text;
 mod settings;
 mod shortcut;
+mod suggestion;
 mod system_search;
 mod tray;
 
@@ -835,6 +836,8 @@ enum Input {
     Discover,
     Command(PickerActionId),
     Edit(PickerIntent),
+    /// Ask whether the opening's suggestion is ready.
+    AskSuggestion,
     EditReference(ItemRef, Option<u64>),
     StartPractice,
     Search(String),
@@ -872,6 +875,8 @@ struct Picker {
     /// Small tools beside an empty Search; they fade once typing starts.
     search_tools: SearchTools,
     reading_screen: Cell<bool>,
+    /// The one suggestion row above the results.
+    suggestion: suggestion::SuggestionRow,
     results: gtk::ListBox,
     preview: gtk::Label,
     /// "N References" under the citation once it holds more than one.
@@ -1150,6 +1155,9 @@ impl Picker {
         }
         hint.set_margin_top(4);
         hint.set_margin_bottom(4);
+        let suggestion = suggestion::SuggestionRow::new();
+        content.append(&suggestion.row);
+        content.append(&divider(suggestion.row.upcast_ref()));
         content.append(&scrolled);
         content.append(&hint);
         status.set_hexpand(true);
@@ -1246,6 +1254,7 @@ impl Picker {
             search_tools,
             reading_screen: Cell::new(false),
             search,
+            suggestion,
             results,
             preview,
             reference_count,
@@ -1499,6 +1508,11 @@ impl Picker {
             #[weak(rename_to = picker)]
             self,
             move |_| picker.dismiss_notice()
+        ));
+        self.suggestion.cite.connect_clicked(glib::clone!(
+            #[weak(rename_to = picker)]
+            self,
+            move |_| picker.enqueue(Input::Edit(PickerIntent::CiteSuggestion))
         ));
         self.choose_library.connect_clicked(glib::clone!(
             #[weak(rename_to = picker)]
@@ -2196,6 +2210,7 @@ impl Picker {
                     Turn::PracticeOpen
                 }
                 Input::Edit(intent) => Turn::Edit(intent),
+                Input::AskSuggestion => Turn::AskSuggestion,
                 Input::EditReference(item, occurrence) => {
                     let Some(index) = self.entries.borrow().iter().position(|entry| {
                         entry.row.id == item && entry.occurrence == occurrence
@@ -3304,6 +3319,15 @@ impl Picker {
         }
         self.format.button.set_visible(bar);
         self.tall.set(state.screen.expanded);
+        let offered = state.suggestion.as_ref().filter(|_| !self.practice.get());
+        let asker = Rc::downgrade(self);
+        self.suggestion.update(offered, state.suggestion_pending && !self.practice.get(), move || {
+            if let Some(picker) = asker.upgrade()
+                && picker.search.is_mapped()
+            {
+                picker.enqueue(Input::AskSuggestion);
+            }
+        });
         self.fit_frame();
         self.ticket.replace(ticket);
         self.preview_pending.set(pending);
