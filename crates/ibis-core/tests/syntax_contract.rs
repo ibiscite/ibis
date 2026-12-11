@@ -389,11 +389,21 @@ fn citations(value: &Value, ids: &mut Vec<String>) {
     }
 }
 
+/// Pandoc 3.5 or newer: older readers drop smart quotes and Typst citations,
+/// so their parse says nothing about Ibis's output.
 fn pandoc_available() -> bool {
     let available = std::process::Command::new("pandoc")
         .arg("--version")
         .output()
-        .is_ok_and(|output| output.status.success());
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| {
+            let text = String::from_utf8_lossy(&output.stdout).into_owned();
+            let version = text.lines().next()?.strip_prefix("pandoc ")?.to_owned();
+            let mut parts = version.split('.').map(|part| part.parse::<u32>().unwrap_or(0));
+            Some((parts.next()?, parts.next().unwrap_or(0)) >= (3, 5))
+        })
+        .unwrap_or(false);
     assert!(
         available || std::env::var_os("IBIS_REQUIRE_PANDOC").is_none(),
         "Pandoc is required"
