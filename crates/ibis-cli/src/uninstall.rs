@@ -102,7 +102,9 @@ fn plan(home: Option<&Home>, repair: bool) -> Vec<Step> {
                 "Word".into(),
                 "take out the Ibis pane and its certificate",
             ));
-        } else if set_up && repair && !status.ready() {
+        } else if set_up && repair && (!status.ready() || status.unreadable) {
+            // An add-in copy Ibis cannot read may be old: setting up again
+            // replaces it, or says what keeps Ibis out.
             steps.push(Step::new(Kind::Word, "Word".into(), "set up the Ibis pane again"));
         }
     }

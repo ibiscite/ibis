@@ -401,6 +401,10 @@ pub(crate) struct Status {
     pub renew: bool,
     /// Word lists an older add-in than this Ibis serves.
     pub outdated: bool,
+    /// Word lists the add-in, but this command cannot read Word's copy (on
+    /// a Mac, privacy protection can allow a look but not a read), so it
+    /// cannot tell whether it is current.
+    pub unreadable: bool,
 }
 
 impl Status {

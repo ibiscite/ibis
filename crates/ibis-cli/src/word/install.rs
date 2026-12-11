@@ -27,6 +27,7 @@ pub(super) fn status(directory: &Path) -> Status {
         port_busy: serving && !ibis_serves(directory),
         renew: certificate && certificate::ending(&directory.join(CERT)),
         outdated: add_in && add_in_current(directory) == Some(false),
+        unreadable: add_in && add_in_current(directory).is_none(),
     }
 }
 
@@ -245,7 +246,7 @@ fn install_add_in(manifest: &Path) -> Result<(), Failure> {
     let trouble = |error: std::io::Error| {
         if error.kind() == std::io::ErrorKind::PermissionDenied {
             unavailable(&format!(
-                "macOS kept Ibis out of Word's add-ins folder. In Finder, copy {} into {}, then restart Word.",
+                "macOS kept Ibis out of Word's add-ins folder. Allow Ibis in System Settings > Privacy & Security > App Management, or in Finder copy {} into {}. Then restart Word.",
                 manifest.display(),
                 folder.display()
             ))
