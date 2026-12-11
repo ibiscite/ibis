@@ -244,6 +244,45 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                       searchError = [bool](Find-PopupId 'FormatSearchError') }
         }
 
+        if ($Action -ceq 'SettingsSearch' -and $root.Current.Name -ceq 'Ibis Settings') {
+            $listItem = [System.Windows.Automation.ControlType]::ListItem
+            if ($ReviewQuery.page) {
+                $item = Find-Named $ReviewQuery.page $listItem
+                $selection = $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
+                $selection.Select()
+                return @{ selected = $selection.Current.IsSelected }
+            }
+            if ($ReviewQuery.back) {
+                $back = Find-Id 'NavigationViewBackButton'
+                $back.SetFocus()
+                return @{ backFocused = $back.Current.HasKeyboardFocus }
+            }
+
+            $focused = $a::FocusedElement
+            if ($focused -and $focused.Current.ProcessId -ne $Owner) { $focused = $null }
+            $edit = $null
+            if ($box = Find-Id 'SearchBox') {
+                $condition = [System.Windows.Automation.PropertyCondition]::new($a::ControlTypeProperty,
+                    [System.Windows.Automation.ControlType]::Edit)
+                $edit = $box.FindFirst($descendants, $condition)
+            }
+            $suggestion = $false
+            if ($ReviewQuery.suggestion) { $suggestion = [bool](Find-PopupItem $ReviewQuery.suggestion $listItem) }
+            $toggle = $null
+            $exactFocus = $focused -and $focused.Current.Name -ceq $ReviewQuery.target -and
+                $focused.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$toggle)
+            $pane = Find-Id 'TogglePaneButton'
+            $heading = Find-Id 'PageTitle'
+            return @{ page = $heading.Current.Name; suggestion = $suggestion
+                      paneToggle = [bool]($pane -and -not $pane.Current.IsOffscreen)
+                      focus = $(if ($focused) { $focused.Current.Name })
+                      focusId = $(if ($focused) { $focused.Current.AutomationId })
+                      searchVisible = [bool]($edit -and -not $edit.Current.IsOffscreen)
+                      searchFocused = [bool]($edit -and $edit.Current.HasKeyboardFocus)
+                      targetFocused = [bool]($exactFocus -and -not $focused.Current.IsOffscreen)
+                      toggle = $(if ($exactFocus) { $toggle.Current.ToggleState.ToString() }) }
+        }
+
         if ($Action) {
             $chosen = $false
             $expanded = $false

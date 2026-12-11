@@ -19,14 +19,14 @@ SUPPORTED = {"empty", "results", "chosen", "no-matches", "settings-general", "we
 DOCUMENT_TITLE = "Ibis Review Document"
 
 
-def wait(process, condition, description):
+def wait(process, condition, description, *, interval=.2):
     deadline = monotonic() + 20
     while monotonic() < deadline:
         if process.poll() is not None:
             raise AssertionError(f"Ibis exited while waiting for {description} (exit {process.returncode})")
         if result := condition():
             return result
-        sleep(.2)
+        sleep(interval)
     raise AssertionError(f"Timed out waiting for {description}")
 
 

@@ -49,6 +49,22 @@ the exact APA bibliography entry for the highlighted invented reference.
 | [First interactive proof](https://github.com/ibiscite/ibis/actions/runs/46223282099) | Windows Server 2025, `09e03a19` | WinUI launch, HWND owner, focus after foregrounding, real input, and UI Automation selection and preview. |
 | [Checked-copy proof](https://github.com/ibiscite/ibis/actions/runs/46229979300) | Windows Server 2025, `eacdb852` | Return, the Copy citation button, exact clipboard text, rapid Down then Return, no-match and busy-clipboard preservation, and readback after exit. |
 
+## Settings search
+
+On the same desktop, run the focused Settings check with an invented profile:
+
+```powershell
+python -B native/windows/qualification/check-settings-search.py "$bundle/IbisPicker.exe" --shots target/settings-search-shots
+```
+
+It types into the native search field with the sidebar open at the default
+width and through the navigation toggle at narrow width. It checks that an
+unmatched query leaves the page in place, that **Show authors** focuses the
+toggle on **Picker**, and that a newer category selection or Back keeps the
+page selected. It toggles **Show authors** with the keyboard and reads the
+saved value through the engine. The timings include UI Automation and polling
+overhead. `--shots` runs both themes and saves a Settings capture at each width.
+
 ## Capture review screens
 
 On an unlocked Windows desktop, quit any running Ibis from the tray. Stage
