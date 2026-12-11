@@ -56,6 +56,11 @@ paste requires permission, deny it once and check that manual paste works.
 Reopen Ibis and confirm it remembers the library. Record the OS, candidate
 commit and result with the release notes.
 
+December 2026 local Nightly qualification used the shipped sample.
+
+- Predator ran the unpacked x64 ZIP from `4871c39e0674fb228454be0d2518db86c4df0a28` on Windows 10 build 19045. Native Welcome selected the library. The picker delivered exactly `(Vale, 2024)` to Notepad through direct paste and manual paste, then found the same reference after relaunch. The archive SHA-256 was `a80b48e9acfd912d98717ce12dba7a0557d69ce439d9831fa6fe5d9227bf924e`. Native Windows 11 x64 installation and signed MSIX upgrade still need qualification.
+- The amd64 Debian package from `05b93df4b7f334e456633cda216abe003f8b6dff` passed the Release check on Ubuntu 24.04.5 X11. On Ubuntu 26.04.1 Weston Wayland, the packaged launcher reached Welcome, the picker copied exactly `(Vale, 2024)`, and relaunch kept the selected library. The archive SHA-256 was `994bbbb705f52b7b501eec092f4968a09c390057181b7fbaac8d8eb4aa928ea8`. The package showed GNOME's permission prompt. The headless GNOME clipboard control and the candidate both delivered empty input, so the native GNOME package paste path still needs qualification.
+
 ## Installation blocks
 
 Use packages from the [official releases](https://github.com/ibiscite/ibis/releases).
