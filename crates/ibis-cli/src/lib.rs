@@ -682,6 +682,8 @@ pub fn command() -> Command {
                     "Each problem is named at its line and column: keys no library holds or holds twice,\n\
                      damaged citations and, with --set, keys the reference set lacks and records that changed\n\
                      since it was written. Exit 0 means no problems in the markers read. Exit 1 means findings.\n\n\
+                     With no library named, the .bib the manuscript names (\\bibliography, bibliography:, or\n\
+                     #bibliography) is the library.\n\n\
                      With --online, one named check runs against the manuscript's cited references (retractions,\n\
                      links, open-access), every open library (--library) or one DOI or link (--item). identifiers\n\
                      and names suggest changes to a library and print a diff; nothing is written.\n\n\
@@ -2104,7 +2106,19 @@ fn open_libraries_using(
     let mut groups = source_values::<u64>(matches, "zotero-group");
     let mut personal = matches.get_flag("zotero");
     let sources = source_values::<String>(matches, "source");
-    let named = !files.is_empty() || !groups.is_empty() || personal || !sources.is_empty();
+    let mut named = !files.is_empty() || !groups.is_empty() || personal || !sources.is_empty();
+    // A manuscript checked with no library named is checked against the .bib
+    // it names itself, as LaTeX, Pandoc or Typst would build it.
+    if !named
+        && !matches.get_flag("app-libraries")
+        && let Some(own) = matches
+            .subcommand_matches("check")
+            .and_then(|check| check.get_one::<PathBuf>("document"))
+            .and_then(|document| ibis_engine::own_bibliography(document))
+    {
+        files.push(own);
+        named = true;
+    }
     // Named libraries replace the app's; servers read the app's only when asked. A
     // preloaded engine never reads the app's settings, and says so if asked to.
     let asked = matches.get_flag("app-libraries");
