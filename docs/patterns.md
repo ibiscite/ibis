@@ -20,6 +20,7 @@ system and what Ibis does today.
 | Uninstall and reset | Drag to Bin plus a Reset in Settings; remove what the app added to other apps first | Settings > Apps runs the uninstaller | Package manager | Settings > Troubleshooting: Repair Ibis and Remove Ibis (takes out what Ibis added, turns off login, then hands over to the system's way); `ibis uninstall` and `ibis repair` |
 | Office add-in | Task pane add-in from a manifest; ribbon buttons on Home and the tab that fits (References); sideloaded add-ins open once from Add-ins > Developer Add-ins | Same | n/a | Done; first-open help in Settings |
 | Accessibility | Every control labelled, keyboard reachable, announcements for results | Same with UI Automation names | Same with AT-SPI | Partly checked |
+| Help and feedback | Help menu; a menu bar app also puts Help in its status menu | A Help submenu in the notification-area menu | A Help submenu in the tray menu; Keyboard Shortcuts on Ctrl+? and About in the app | All three from one engine list (`declaration::help`); Report a Problem and Suggest an Idea open the public issue form with the version and system filled in, also from `ibis feedback` |
 
 ## Interface patterns
 
@@ -36,8 +37,8 @@ Spotlight, Raycast, PowerToys Command Palette and GNOME Search agree on these.
   than body text (18 px).
 - Up and Down move the selection; Return runs the primary action; Escape
   closes (or steps back out of a submenu first).
-- Cmd+K / Ctrl+K opens every action for the selected row; the primary action
-  is the first in that list and destructive ones are marked.
+- Cmd+K / Ctrl+K opens Commands, every command for the selected row; the
+  primary one is first and destructive ones are marked.
 - Rows are two lines (title, then people and venue) with a fixed trailing
   column. Every row has the same height.
 - The selection is the system accent as a tint: blue with each system's
@@ -81,7 +82,7 @@ place and lifetime, each with its own system's component.
 Tooltips are not messages: every icon-only control has one with its name, and
 its key when it has one, in the system's own pattern (on GNOME every header-bar
 control has one). Icon buttons have accessible names, and the same commands sit
-in the labelled Actions menu, which works by keyboard and touch. Nothing
+in the labelled Commands list, which works by keyboard and touch. Nothing
 essential lives only in a tooltip.
 
 #### Rules
@@ -159,6 +160,14 @@ essential lives only in a tooltip.
   the shortcut always works" rather than "Enable Open at Login?".
 - Buttons are verbs that say what happens ("Turn On", "Find File…", "Look Up
   Online"). The way out is "Not Now" for offers, "Cancel" for confirmations.
+- One name per thing. A surface or command is called the same in every tip,
+  menu and help line as on screen: Commands (never Actions) for the list on
+  Cmd+K / Ctrl+K, Check Citations (never Verify Citations). A shared name is a
+  Fluent term (`-commands-name`) or a reference to the command's own message,
+  so translations follow too; a catalogue test refuses the old names.
+- Command names are titles on every system ("Look Up Online", "Search from
+  Screen"): each word capitalised except articles, joining words and
+  prepositions of four letters or fewer. A key test checks every command.
 - A little warmth is welcome where nothing is at stake: receipts, moments and
   tips may smile (the bird, a small fact). Problems and confirmations stay
   plain.
@@ -200,6 +209,12 @@ essential lives only in a tooltip.
   Windows `ContentDialog` puts the primary button first (left) and Close last.
 - Materials: macOS Liquid Glass for the panel; Windows Mica for windows and
   Acrylic for the transient picker and flyouts; GNOME plain libadwaita surfaces.
+  Windows windows draw their own `TitleBar` (icon, name, back and sidebar
+  buttons) so Mica runs under the caption, as in Windows 11 Settings.
+- Touch, lightly: nothing is reachable only by hover or right click. Press and
+  hold opens the row menu (Windows `ContextRequested`, GNOME
+  `GestureLongPress`), and after a tap Windows shows every row's buttons until
+  the mouse returns.
 - Empty states: `ContentUnavailableView` / centred title, line and one button
   / `AdwStatusPage`.
 - Keys: Cmd on the Mac, Ctrl elsewhere. Settings is Cmd+, / Ctrl+,. Help is
@@ -310,7 +325,7 @@ Yaru build) on GNOME 50. Shared window sizes stay in the generated layout tokens
    rows, the search field and icons in controls by the same factor (0.85, 1.5),
    and the window grows to fit; nothing else changes. The system's own text
    scaling (up to 225 % on Windows) is followed too: rows have minimum heights
-   and wrap rather than clip, trailing row buttons move into the Actions menu
+   and wrap rather than clip, trailing row buttons move into Commands
    when narrow, and the picker never outgrows the work area; it scrolls.
 10. **Motion is short and only fades or unfolds:** 120 to 240 ms, the system's
     easing, off with Reduce Motion. Nothing moves the layout.
@@ -328,7 +343,7 @@ Yaru build) on GNOME 50. Shared window sizes stay in the generated layout tokens
 | Peek (details beside) | `eye` (`eye.fill` while open) | `E8A1` Preview | `view-dual` |
 | Open the PDF | `doc.richtext` | `EA90` PDF | `x-office-document` |
 | Drag the attached file out | `paperclip` | `E723` Attach | `mail-attachment` |
-| Actions | `ellipsis.circle` | `E712` More | `view-more` |
+| Commands | `ellipsis.circle` | `E712` More | `view-more` |
 | Settings | `gearshape` | `E713` Setting | `preferences-system` |
 | Undo | `arrow.uturn.backward` | `E7A7` Undo | `edit-undo` |
 | Done (receipt) | `checkmark.circle.fill` in green | `E930` Completed, success colour | `object-select` with `.success` |
@@ -346,9 +361,44 @@ highlighted row, in a space kept for them so nothing moves:
 - **Drag the file** (paperclip, Mac today): drag the attached PDF into another
   app, such as a mail or a chat.
 
-Each keeps its key and its place in Actions, so the buttons are a mouse
+Each keeps its key and its place in Commands, so the buttons are a mouse
 shortcut, never the only way. They are not configurable: a row is a fixed
 grid and the same three meanings everywhere teach faster than a choice would.
+
+## One product by construction
+
+Consistency that depends on remembering breaks; consistency that a build or a
+test checks lasts. Anything the person sees on more than one system is
+declared once in the engine, and each app only draws it with its own
+controls. Each app handles every declared case without a catch-all, so a new
+case fails to build until all three show it.
+
+| What | Declared in | Kept honest by |
+| --- | --- | --- |
+| Words, in every language | `locales/*.ftl` | Catalogue tests; apps read generated word lists, never literals |
+| Picker commands, their keys and where each runs | `keys.rs` (`defaults`, `available`) | Key tests; Settings > Shortcuts and the keyboard help read the same table |
+| Settings pages, rows, controls and actions | `settings/declaration.rs` | Generated per system; exhaustive `Action` handling |
+| Welcome's pages and tour | `declaration::onboarding` | Same |
+| Help (and where feedback goes) | `declaration::help` | Order test in the engine; exhaustive `HelpCommand` handling; the Mac status-menu test |
+| Messages: kind, weight, place, lifetime | `PickerNoticeKind` and [Messages](#messages) | One notice band per app |
+| Sizes shared across systems | `picker::layout` tokens | Generated layout constants |
+
+When a second app needs something the first app built by hand, move it into
+a declaration before copying it.
+
+### Help and feedback
+
+- Help has the same items, order and words everywhere: Welcome to Ibis,
+  Keyboard Shortcuts, What's New, then Report a Problem…, Suggest an Idea…,
+  Copy Diagnostics, then About where the system has no About of its own
+  (the Mac keeps it in the app menu). The Mac adds the Demo.
+- Keyboard Shortcuts opens the system's own place for keys: GNOME's shortcuts
+  window, Settings > Shortcuts on the Mac and Windows, where each key can
+  also be changed.
+- Feedback goes to the public issue form, never to an Ibis server. Ibis fills
+  in only its version and the system's name and version; the person reads the
+  whole page and nothing leaves until they submit it. With no engine, the
+  empty form opens. Copy Diagnostics stays a separate step the person chooses.
 
 ## How to use this
 

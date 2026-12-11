@@ -234,6 +234,10 @@ final class UpdateStatusTests: XCTestCase {
         XCTAssertFalse(titles.contains(PickerWords.text(.about)))
         XCTAssertTrue(presenter.menu.items[settings + 2].isSeparatorItem)
         XCTAssertEqual(titles.last, PickerWords.text(.quit))
+        // Help is one submenu, in the engine's order, as on Windows and GNOME.
+        let help = try XCTUnwrap(presenter.menu.items[settings + 3].submenu)
+        XCTAssertEqual(help.items.filter { !$0.isSeparatorItem }.map(\.title),
+                       SettingsDeclaration.help.map { SettingsDeclaration.text($0.label) })
         let item = presenter.menu.items[settings + 1]
         XCTAssertTrue(item.isEnabled)
         XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))

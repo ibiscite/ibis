@@ -6,6 +6,8 @@
 # (design principle 12), and typographic apostrophes.
 
 -library-formats = BibTeX, BibLaTeX, CSL-JSON, RIS, CSV or EndNote XML
+# The list of every command (Cmd+K or Ctrl+K, and >): one name wherever it is mentioned.
+-commands-name = Commands
 
 ## Engine errors: what went wrong, by code.
 
@@ -265,6 +267,10 @@ cli-writing-without-bibliography = no .bib file
 cli-loss-unknown = { $output } changed { $what }{ $target } in a way this version of Ibis can’t name. Check the citation.
 cli-loss-something = part of the citation
 cli-doctor-about = Check your libraries and settings offline, without writing or sending anything
+cli-feedback-about = Report a problem or suggest an idea on the public issue page
+cli-feedback-idea = Suggest an idea instead of reporting a problem
+cli-feedback-link = Open this page to write it. It fills in only the Ibis version and your system, and nothing is sent until you submit it.
+    { $url }
 cli-doctor-summary = Ibis { $version } · contract { $contract } · { $methods } engine methods, { $outputs } key outputs, { $styles } citation styles
 cli-spelling-match = (spelling match)
 cli-no-references = No open library holds any references. Add references to it, or open another library with --file or --zotero. A file must be { -library-formats }. For CSV, use Ibis’s template.
@@ -288,6 +294,7 @@ picker-native-settings-give-back = Restore the clipboard after pasting
 picker-native-settings-give-back-description = A second after a paste, Ibis puts back what you had copied, when macOS lets Ibis read the clipboard without asking. Passwords, copies an app marks as private and text copied in Ibis are not put back. An app that is slow to read a paste could get your earlier copy instead.
 picker-native-settings-give-back-words = clipboard restore earlier history manager
 picker-native-settings-library-description = Choose the library Ibis searches.
+settings-library-details-description = What each library holds, and how to fix one Ibis can’t read.
 picker-native-settings-picker = Picker
 picker-native-edit-menu = Edit
 picker-native-redo = Redo
@@ -915,7 +922,7 @@ settings-keys-library = Library
 settings-keys-view = View
 settings-keys-help = Help and commands
 settings-keys-word = Word
-settings-keys-more-footer = Commands without a key are always in Actions. Give one a key if you use it often.
+settings-keys-more-footer = Commands without a key are always in { -commands-name }. Give one a key if you use it often.
 settings-reset-picker-keys = Reset all picker keys
 settings-reset-picker-keys-line = Restore the default keys for all picker commands on this computer.
 settings-reset-keys-button = Reset Picker Keys
@@ -1204,6 +1211,7 @@ about-links = Links
 about-website = Website
 about-source = Source Code
 about-problem = Report a Problem
+about-idea = Suggest an Idea
 about-licences = Licences
 about-free = Free software under the AGPL 3.0
 about-unavailable = This copy does not update itself. Updates come from where you installed it, such as the Microsoft Store.
@@ -1873,7 +1881,7 @@ picker-apply = Apply
 picker-shorthand-hint = “{ $word } 417” for a page, “see { $word }” for “see”.
 picker-tip-page = Next time, press { $key } to edit the page.
 picker-tip-add = Next time, press { $key } to add a reference.
-picker-tip-actions = Next time, press { $key } to open Actions.
+picker-tip-actions = Next time, press { $key } to open { -commands-name }.
 picker-tip-commands = Type > to find a command.
 picker-tip-card-title = Did you know?
 picker-tip-card-commands = Type > in the search to run any command.
@@ -1882,7 +1890,7 @@ picker-tip-card-details = Click the citation to add a page or words around it.
 picker-tip-card-lookup = Paste a DOI or a link to add a reference you don’t have.
 picker-tip-card-drag = Drag the beak beside the citation into your document.
 picker-tip-card-bibliography = Copy Bibliography in Commands copies the reference list.
-picker-tip-card-verify = Verify Citations checks copied citations against your library.
+picker-tip-card-verify = { verify-command } checks copied citations against your library.
 picker-tip-card-fields = Type a:Vale or y:2021 to search one author or one year.
 picker-kept-words = Kept as words. For a page, add a comma: “room, 22”.
 picker-practice-offer = Try a paste here first: press Enter.
@@ -2315,6 +2323,7 @@ picker-paste-refusal =
         [selection-not-shown] Ibis replaces only text it showed you.
         [citation-not-selected] Ibis replaces a citation only when it is selected.
         [prior-paste] { picker-delivery-prior-paste }
+        [sent-to-app] { picker-delivery-sent-to-app }
        *[paste-unavailable] Ibis couldn’t confirm where the text would go.
     }
 picker-delivery-copied =
@@ -2329,6 +2338,7 @@ picker-delivery-copied =
            *[no] Copied. The app runs as administrator. Press { $key } to paste.
         }
         [prior-paste] Copied. { picker-paste-refusal } { picker-delivery-check }
+        [sent-to-app] { picker-delivery-sent-to-app }
        *[refused] Copied. { picker-paste-refusal } Press { $key } to paste.
     }
 picker-delivery-paste-sent =
@@ -2339,6 +2349,11 @@ picker-delivery-paste-sent =
 picker-delivery-paste-sent-generic = Paste sent.
 picker-delivery-clipboard-changed = The clipboard changed. Copy the citation again.
 picker-delivery-prior-paste = A paste may already have been sent.
+picker-delivery-sent-to-app =
+    { $named ->
+        [yes] Cited in { $app }.
+       *[no] Cited in the app.
+    }
 picker-delivery-check =
     { $named ->
         [yes] Check { $app } and press { $key } there only if the citation is missing.
@@ -2462,7 +2477,7 @@ import-preflight-entry = Unnamed entry
 import-preflight-duplicate = This citation key or record identity is repeated
 import-preflight-placeholder = This citation key is a placeholder
 import-preflight-too-large = This entry is too large to read
-home-share-references = Share these references
+home-share-references = Share These References
 home-document = This Document
 home-cited = Cited
 home-share = Share
@@ -2575,6 +2590,9 @@ home-check-marker = Unreadable citation marker
 home-check-missing = { $key } isn’t in your library
 home-check-near = Did you mean { $keys }?
 home-check-candidate = Perhaps { $work }.
+home-fix-add = Add to { $file }
+home-fix-rename = Use { $key }
+home-fix-renamed = { $document } now cites { $key }.
 home-check-ambiguous = { $key } matches more than one reference
 home-check-damaged = The entry for { $key } can’t be read
 home-check-renamed = { $key } is now { $current }
@@ -2757,7 +2775,7 @@ palette-citation = This citation
 palette-library = This library
 palette-ibis = Ibis
 palette-word = This Word document
-picker-online-lookup = Look up online
+picker-online-lookup = Look Up Online
 picker-online-enable-lookup = Turn On and Look Up
 picker-online-lookup-named = Look Up “{ $query }” Online
 picker-online-lookup-title = Look Up Online
@@ -2793,6 +2811,9 @@ picker-online-attachment = PDF
 picker-online-confirm-save = Save Reference
 picker-online-cancel-save = Cancel
 picker-online-cite-existing = Cite Existing
+picker-online-held = Already in { $library }
+picker-online-held-unnamed = Already in your library
+picker-online-not-held = Not in your libraries yet
 picker-online-saved-bibtex = Reference saved to BibTeX.
 picker-online-saved-zotero = Reference saved to Zotero.
 picker-online-saved-pdf = Reference and PDF saved to Zotero.
@@ -2803,7 +2824,7 @@ picker-word-bibliography = Insert Bibliography
 picker-word-refresh = Update Citations
 picker-word-restyle = Restyle Document
 picker-word-restyle-named = Restyle Document as { $format }
-palette-actions-title = Commands
+palette-actions-title = { -commands-name }
 palette-search-actions = Search commands
 picker-add-reference = Add Reference…
 picker-cited-since-opening = Cited Since Opening
@@ -3802,7 +3823,7 @@ picker-native-reference-bibtex-detail =
     }
 picker-native-format-preview = Preview
 picker-native-format-preview-unavailable = No preview available
-picker-why-format = Why this format?
+picker-why-format = Why This Format?
 picker-why-documents = documents
 picker-why-keys = citation keys
 picker-why-this-app = this app
@@ -4188,6 +4209,17 @@ obsidian-copy-note = Copy note with formatted citations
 obsidian-note-copied = Ibis: note copied with its citations and references in { $style }.
 obsidian-references-heading = References
 obsidian-read-on-computer = Open this note once on a computer with Ibis, and its references show here too.
+# Ibis runs, but neither its app nor this plugin names a library to read.
+obsidian-no-library-chosen = Ibis: no library is chosen yet. Choose one in the Ibis app, or name a library file or turn on Zotero in this plugin’s settings.
+# Said once, when the plugin is turned on and Ibis answers.
+obsidian-ready = Ibis is ready. Type @ in a note to cite.
+# Under a key no library holds: a library key a letter or two away, or the one reference the key's words name.
+obsidian-did-you-mean = Did you mean { $keys }?
+# A link that writes $key in place of the missing key wherever the note cites it.
+obsidian-use-key = Use { $key }
+# After the above: $old and $new are keys such as @vale2024.
+obsidian-key-changed = Changed { $old } to { $new } in this note.
+obsidian-undo = Undo
 obsidian-flatpak-no-host = Ibis: Obsidian from Flathub cannot reach the ibis command. In Flatseal, let Obsidian talk to org.freedesktop.Flatpak, or run `flatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian`. Then restart Obsidian.
 
 ## The Word pane. `ibis word serve` hands the pane these in the app's
@@ -4344,3 +4376,15 @@ language-name-ar = العربية
 language-name-zh-Hans = 简体中文
 language-name-es = Español
 language-name-ja = 日本語
+home-library-kind-zotero = Zotero library
+home-library-kind-file = Library file
+home-library-references = { $count ->
+    [one] One reference
+   *[other] { $count } references
+}
+home-library-checked-never = Not checked yet
+home-library-checked-today = Checked today
+home-library-checked-days = { $count ->
+    [one] Checked yesterday
+   *[other] Checked { $count } days ago
+}

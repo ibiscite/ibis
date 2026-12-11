@@ -1072,8 +1072,15 @@ impl PickerSession {
             &Cancellation::default(),
         )?;
         let snapshot = engine.snapshot()?;
-        self.online
-            .supply_row(&self.query, &mut found, self.language, self.choices.details, &snapshot);
+        let library = self.opening.library.as_ref().map(|library| library.name.as_str());
+        self.online.supply_row(
+            &self.query,
+            &mut found,
+            self.language,
+            self.choices.details,
+            &snapshot,
+            library,
+        );
         self.found = Some(found);
         if !self
             .highlight
@@ -1974,10 +1981,7 @@ impl PickerSession {
                     .and_then(|action| action.refusal.as_ref())
                     .map(|refusal| refusal.text.clone())
             };
-            sections = vec![PickerSection {
-                kind: PickerSectionKind::Best,
-                rows,
-            }];
+            sections = palette::sections(&actions, rows, input);
             count_label = None;
             PickerPalette { action }
         });
@@ -1990,6 +1994,7 @@ impl PickerSession {
                 0,
                 PickerSection {
                     kind: PickerSectionKind::Chosen,
+                    title: None,
                     rows: self.chosen_rows().cloned().collect(),
                 },
             );

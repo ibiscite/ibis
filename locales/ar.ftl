@@ -320,7 +320,7 @@ picker-apply = طبّق
 picker-shorthand-hint = «{ $word } 417» لصفحة، و«see { $word }» لكلمة «see».
 picker-tip-page = في المرة القادمة، اضغط { $key } لتعديل الصفحة.
 picker-tip-add = في المرة القادمة، اضغط { $key } لإضافة مرجع.
-picker-tip-actions = في المرة القادمة، اضغط { $key } لفتح الإجراءات.
+picker-tip-actions = في المرة القادمة، اضغط { $key } لفتح { -commands-name }.
 picker-tip-commands = اكتب > للعثور على أمر.
 picker-tip-card-title = هل تعلم؟
 picker-tip-card-commands = اكتب > في البحث لتشغيل أي أمر.
@@ -1070,7 +1070,7 @@ palette-library = هذه المكتبة
 palette-ibis = Ibis
 palette-word = مستند Word هذا
 palette-peek = ألقِ نظرة على المرجع
-palette-actions-title = الأوامر
+palette-actions-title = { -commands-name }
 palette-search-actions = ابحث في الأوامر
 palette-no-actions = لا إجراءات مطابقة
 palette-running = { $action }…
@@ -2897,6 +2897,8 @@ ai-apps-propose-outputs-line = راجع الاستشهادات المقترحة 
 ## Menus, notices and errors
 
 -library-formats = BibTeX أو BibLaTeX أو CSL-JSON أو RIS أو CSV أو EndNote XML
+# The list of every command (Cmd+K or Ctrl+K, and >): one name wherever it is mentioned.
+-commands-name = الأوامر
 ai-apps-failed = تعذّر تغيير اتصال تطبيق الذكاء الاصطناعي. تحقّق من إعدادات التطبيق وأذونات المجلد، ثم حاول مجددًا.
 app-share-page-title = قائمة القراءة
 app-share-page-import = يحمّل References.bib هذه المراجع إلى Zotero أو EndNote أو أي مدير مراجع آخر.

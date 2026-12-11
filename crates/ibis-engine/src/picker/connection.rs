@@ -1043,9 +1043,18 @@ impl<'a> Connection<'a> {
             ShellMethod::Diagnostics => {
                 answer::<shell_methods::Diagnostics>(params, |request| self.diagnostics(request))
             }
+            ShellMethod::Feedback => answer::<shell_methods::Feedback>(params, |request| {
+                Ok(crate::about::feedback(
+                    request.kind,
+                    request.os_version.as_ref().map(|version| version.as_str()),
+                ))
+            }),
             ShellMethod::HomeModel => {
                 answer::<shell_methods::HomeModel>(params, |request| Ok(crate::home::model(request)))
             }
+            ShellMethod::HomeOverview => answer::<shell_methods::HomeOverview>(params, |request| {
+                crate::home::overview(request, (self.services.engine)()?, self.settings.clone())
+            }),
             ShellMethod::HomeStart => answer::<shell_methods::HomeStart>(params, |request| {
                 let opening = matches!(request.work, ibis_core::contract::home::HomeWork::CitedSinceOpening {})
                     .then(|| self.history().opening_groups(&self.settings));

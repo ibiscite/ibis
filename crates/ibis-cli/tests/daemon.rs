@@ -1810,7 +1810,7 @@ fn shell_replies_are_captured_for_the_shells() {
             .as_array()
             .unwrap()
             .len(),
-        6
+        7
     );
     let chosen = json!({"operation":"choose-file","file":library});
     transcripts.push((
@@ -1909,6 +1909,19 @@ fn shell_replies_are_captured_for_the_shells() {
     let lookup = shell_turn(engine, "welcome/lookup", json!({"doi":"10.9999/invented"}));
     assert_eq!(reply(&lookup)["error"]["data"]["reason"], "online-actions-off");
     transcripts.push(("welcome-lookup", lookup));
+    // Help's feedback page carries the version and the system, nothing else.
+    let feedback = shell_turn(
+        engine,
+        "app/feedback",
+        json!({"kind":"problem","os_version":"10.0.26100.0"}),
+    );
+    let url = reply(&feedback)["result"]["url"].as_str().unwrap().to_owned();
+    assert!(
+        url.contains("/issues/new?template=bug_report.yml&version=Ibis+"),
+        "{url}"
+    );
+    assert!(!url.contains(&*home.0.path().to_string_lossy()), "{url}");
+    transcripts.push(("app-feedback", feedback));
     let reset = json!({"operation":"reset-all"});
     let turn = shell_turn(engine, "settings/change", reset);
     assert_eq!(
@@ -2152,6 +2165,13 @@ fn shell_replies_are_captured_for_the_shells() {
     let manuscript = home.0.path().join("invented.md");
     std::fs::write(&manuscript, "Read [@lantern] and [@missing].\n").unwrap();
     let mut window = shell_turn(engine, "home/model", json!({"language":"en-US"}));
+    let overview = shell_turn(
+        engine,
+        "home/overview",
+        json!({"language":"en-US", "library_file":library}),
+    );
+    assert_eq!(reply(&overview)["result"]["bib"], true);
+    window.extend(overview);
     let started = shell_turn(
         engine,
         "home/start",

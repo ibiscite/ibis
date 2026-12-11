@@ -242,6 +242,15 @@ choose on any site is remembered for that site. Without the macOS
 Accessibility permission, on Linux, or when the site cannot be read, the
 browser is one app.
 
+On Linux the app in front chooses the format too: Ibis knows common writing
+apps by their Flathub ID or, for a distribution package, by their program
+name. Obsidian, Typora, Zettlr, VS Code, VSCodium, Sublime Text, Zed, RStudio
+and Positron take Pandoc keys; TeXstudio, Texmaker, Kile, TeXworks and Setzer
+take BibLaTeX keys; Logseq takes `[[@key]]`; LibreOffice, Thunderbird and
+browsers take formatted text. The desktop still decides whether Enter pastes,
+except in terminals (Ptyxis, GNOME Terminal, Console, Konsole and others),
+where Ctrl+V would not paste and the citation is copied instead.
+
 ### Word and LibreOffice
 
 Paste gives fixed text that never updates. Editable citations keep the
@@ -298,7 +307,53 @@ and press Enter to send it in the editor's format.
 Escape closes the picker and cancels the request.
 
 The address works on this computer. Turning the switch off and back on
-creates a new address. Supported formats and options.
+creates a new address. Add `?format=` and one of these to choose what comes
+back:
+
+| `format` | Writes |
+| --- | --- |
+| `pandoc` (the default) | `@key`; add `&brackets=true` for `[@key]` |
+| `latex` or `cite` | `\cite{key}` |
+| `biblatex` | `\autocite{key}`; `&command=parencite` or `textcite` for those |
+| `natbib`, `citep`, `citet` | `\citep{key}`, `\citet{key}` |
+| `typst` | `@key` |
+| `mmd` | MultiMarkdown `[#key][]` |
+| `asciidoctor-bibtex` | `cite:[key]` |
+| `scannable-cite` | a Zotero ODF Scan marker, `{ \| Author, 2026 \| \| \| zu:… }` |
+| `json` | the chosen keys as JSON, `[{"citationKey":"key"}]` |
+| `formatted-citation`, `formatted-bibliography` | text in your citation style |
+
+`&clipboard=true` also puts the citation on the clipboard.
+
+### Editors without an extension
+
+Any editor that can run a command and insert what it prints can use the
+address with `curl`. Below, `ADDRESS` is the one **Copy Address** gives. Each
+binding opens the picker; Enter inserts the citation and Escape inserts nothing.
+
+- **Neovim**, in `init.lua`:
+  ```lua
+  vim.keymap.set("i", "<C-g>c", function()
+    local cite = vim.fn.system({ "curl", "-s", "ADDRESS?format=pandoc&brackets=true" })
+    if vim.v.shell_error == 0 then vim.api.nvim_put({ cite }, "c", false, true) end
+  end)
+  ```
+- **Vim**: `inoremap <C-g>c <C-r>=system('curl -s "ADDRESS?format=pandoc&brackets=true"')<CR>`
+- **Emacs**:
+  ```elisp
+  (defun ibis-cite ()
+    (interactive)
+    (insert (shell-command-to-string "curl -s 'ADDRESS?format=latex'")))
+  ```
+- **Helix**: `:insert-output curl -s "ADDRESS?format=pandoc&brackets=true"`, or bind it to a key in `config.toml`.
+- **Zed, Sublime Text, Kate and others**: run the `curl` line from a task or
+  shortcut with `&clipboard=true`, then paste.
+
+Editors that complete keys from a `.bib`, such as LaTeX Workshop in VS Code,
+citar in Emacs, VimTeX or telescope-bibtex in Neovim, and Zettlr, can read
+[the `.bib` Ibis keeps](#a-bib-ibis-keeps-of-your-libraries) instead, so their
+completion sees every library Ibis opens. The recipes above follow the
+editors' own documentation and have not yet been checked in each editor.
 
 | Client | Status |
 | --- | --- |
@@ -350,6 +405,20 @@ CSL-JSON file: point it at [the `.bib` Ibis keeps of your
 libraries](#a-bib-ibis-keeps-of-your-libraries), or at a Better BibTeX export
 Zotero keeps current. Neither has been checked by hand in
 Zettlr yet.
+
+LyX takes a citation through its LyXServer pipe, as JabRef and Zotero's LyX
+tools use it. Turn the server on in LyX's **Preferences › Paths › LyXServer
+pipe** (for example `~/.lyx/lyxpipe`) and restart LyX. With LyX in front,
+Enter in the picker then sends `citation-insert` with the chosen keys, and LyX
+makes a real citation inset at its cursor; the citation is on the clipboard
+too. Ibis reads the pipe from LyX's preferences, or uses the `.lyxpipe` in
+LyX's user folder (`~/.lyx`, `~/.config/LyX`, or for the Flathub build its
+folder under `~/.var/app/org.lyx.LyX`), and never changes them. The citation
+goes to the LyX build in front, and when LyX answers that it could not insert
+one, as with no document open, the citation is pasted as text instead. With the server off, or a
+reference without a citation key, the picker pastes the citation as text, as
+in any other app. This is checked against a stand-in pipe; it has not yet been
+checked by hand in LyX.
 
 `fidelity.rs` renders a document through Pandoc 3.1 twice, once from the
 `.bib` and once through the filter, and requires the same text.

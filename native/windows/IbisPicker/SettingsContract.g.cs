@@ -13,6 +13,8 @@ internal sealed record DemoStep(string Hint, DemoEvent Id, PickerKeyChord? Keys,
 internal sealed record DemoTab(string? Action, string? App, string Cue, string? Format, DemoTabId Id, string? Manuscript, WritingPlace? Place, string SlideLine, string SlideTitle, string? Text, string Title);
 internal enum DemoTabId { Latex, Markdown, Word, Check, Share, Ai }
 internal sealed record DemoTurn(DemoRole Role, string Text, string? Tool);
+internal enum HelpCommand { Welcome, Demo, KeyboardShortcuts, WhatsNew, ReportProblem, SuggestIdea, CopyDiagnostics, About }
+internal sealed record HelpItem(HelpCommand Command, bool GroupStart, string Label, string? Link);
 internal sealed record Onboarding(string Change, string Create, Demo Demo, string Done, string File, string Finish, string HelloFound, string HelloNote, string Home, string Job, SettingsRow Library, string Login, string LoginLine, string Office, string OfficeButton, string OfficeLine, string Open, OnboardingAction[] Optional, string OptionalTitle, string Practice, string Sample, SettingsRow Shortcut, string Skip, OnboardingStep[] Steps, string Title, OnboardingTip[] Tour, string TryDone, string TryDoneButton, string TryDoneOpen, string TryOpen, string TryPrompt, string TryPromptButton, string TrySentence, OnboardingWriting[] Writing, string WritingFooter, string Zotero);
 internal sealed record OnboardingAction(SettingsAction Action, string Button, SettingsRow Row);
 internal sealed record OnboardingStep(OnboardingStepId Id, string Line, string Title);
@@ -39,7 +41,7 @@ internal abstract record SettingsBinding {
     }
 }
 internal enum SettingsCapability { Always, NativePaste, PastePermission, ClipboardRestore, LoginItem, PickerAppearance, PreviewPanel, ColourMenuBar, ShortcutCard, ShortcutPortal, ScreenReading, Updates, SettingsFile, WordPane, PickerPlacement }
-internal enum SettingsChoiceStyle { Menu, Segmented, Swatches, Thumbnails }
+internal enum SettingsChoiceStyle { Menu, Segmented, Swatches, Thumbnails, Samples }
 internal abstract record SettingsCondition {
     internal abstract void Match(System.Action<On> onOn);
     internal sealed record On(SettingsPreference Key) : SettingsCondition {
@@ -305,7 +307,7 @@ internal static partial class SettingsDeclaration {
                                     new SettingsOption("default", "look-default-text"),
                                     new SettingsOption("larger", "look-larger-text")
                                 ],
-                                SettingsChoiceStyle.Segmented
+                                SettingsChoiceStyle.Samples
                             ),
                             null,
                             "look-text-size-description",
@@ -325,7 +327,7 @@ internal static partial class SettingsDeclaration {
                                     new SettingsOption("comfortable", "general-density-comfortable"),
                                     new SettingsOption("compact", "general-density-compact")
                                 ],
-                                SettingsChoiceStyle.Segmented
+                                SettingsChoiceStyle.Thumbnails
                             ),
                             null,
                             "general-rows-description",
@@ -407,7 +409,7 @@ internal static partial class SettingsDeclaration {
                         new SettingsRow(
                             new SettingsBinding.Preference(SettingsPreference.ShowItemType),
                             SettingsCapability.Always,
-                            new SettingsControl.Toggle(false),
+                            new SettingsControl.Toggle(true),
                             null,
                             "settings-item-type-line",
                             "settings-item-type-line",
@@ -799,8 +801,8 @@ internal static partial class SettingsDeclaration {
                             SettingsCapability.Always,
                             new SettingsControl.Detail("settings-connection-open", new SettingsDetailTargetLibrary()),
                             null,
-                            "picker-native-settings-library-description",
-                            "picker-native-settings-library-description",
+                            "settings-library-details-description",
+                            "settings-library-details-description",
                             SettingsRowId.LibraryDetails,
                             "settings-library-details",
                             [],
@@ -2866,6 +2868,36 @@ internal static partial class SettingsDeclaration {
         "picker-use-zotero"
     );
 
+    internal static readonly HelpItem[] Help = [
+        new HelpItem(HelpCommand.Welcome, false, "onboarding-title", null),
+        new HelpItem(HelpCommand.KeyboardShortcuts, false, "app-tray-shortcuts", null),
+        new HelpItem(
+            HelpCommand.WhatsNew,
+            false,
+            "app-tray-whats-new",
+            "https://github.com/ibiscite/ibis/releases"
+        ),
+        new HelpItem(
+            HelpCommand.ReportProblem,
+            true,
+            "app-tray-problem",
+            "https://github.com/ibiscite/ibis/issues/new?template=bug_report.yml"
+        ),
+        new HelpItem(
+            HelpCommand.SuggestIdea,
+            false,
+            "app-tray-idea",
+            "https://github.com/ibiscite/ibis/issues/new?template=feature_request.yml"
+        ),
+        new HelpItem(
+            HelpCommand.CopyDiagnostics,
+            false,
+            "picker-native-copy-diagnostics",
+            null
+        ),
+        new HelpItem(HelpCommand.About, true, "settings-about", null)
+    ];
+
     private static readonly Dictionary<string, Dictionary<string, string>> Words = new() {
         ["ar"] = new() {
             ["about-fact-bill"] = "يجد أبو منجل طعامه باللمس، إذ يسبر الطين بمنقاره الطويل المعقوف.",
@@ -2878,7 +2910,11 @@ internal static partial class SettingsDeclaration {
             ["ai-apps-description"] = "اربط Ibis بتطبيقات الذكاء الاصطناعي على هذا الحاسوب.",
             ["ai-apps-group"] = "التطبيقات على هذا الحاسوب",
             ["ai-apps-words"] = "وكلاء ذكاء اصطناعي ربط فصل إزالة إعداد يدوي agents MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT AI apps connect disconnect remove manual setup",
+            ["app-tray-idea"] = "اقترح فكرة…",
+            ["app-tray-problem"] = "أبلغ عن مشكلة…",
             ["app-tray-settings"] = "الإعدادات…",
+            ["app-tray-shortcuts"] = "اختصارات لوحة المفاتيح",
+            ["app-tray-whats-new"] = "ما الجديد",
             ["citations-editor"] = "استشهد من محررك",
             ["citations-editor-address"] = "العنوان لمحررك",
             ["citations-editor-address-description"] = "الصق هذا في إعداد عنوان Cite as You Write في المحرر. يستطيع أي شخص يملكه فتح المنتقي على هذا الحاسوب؛ وإيقافه ثم تشغيله ينشئ عنوانًا جديدًا.",
@@ -3056,6 +3092,7 @@ internal static partial class SettingsDeclaration {
             ["picker-keep-open"] = "أبقِ النافذة مفتوحة",
             ["picker-library-region"] = "المكتبة",
             ["picker-native-copy-citation"] = "انسخ الاستشهاد",
+            ["picker-native-copy-diagnostics"] = "انسخ التشخيصات",
             ["picker-native-density"] = "كثافة الصفوف",
             ["picker-native-edit-page"] = "عدّل الصفحة أو المحدِّد",
             ["picker-native-locate-file"] = "اعثر على الملف…",
@@ -3088,6 +3125,7 @@ internal static partial class SettingsDeclaration {
             ["picker-word-bibliography"] = "أدرج قائمة المراجع",
             ["picker-word-refresh"] = "حدّث الاستشهادات",
             ["picker-word-restyle"] = "غيّر نمط المستند",
+            ["settings-about"] = "حول Ibis",
             ["settings-about-app-name"] = "Ibis",
             ["settings-about-creator"] = "أنشأه Diyanko Bhowmik",
             ["settings-about-licence"] = "ترخيص Ibis",
@@ -3191,7 +3229,7 @@ internal static partial class SettingsDeclaration {
             ["settings-keys-citing"] = "الاستشهاد",
             ["settings-keys-help"] = "المساعدة والأوامر",
             ["settings-keys-library"] = "المكتبة",
-            ["settings-keys-more-footer"] = "Commands without a key are always in Actions. Give one a key if you use it often.",
+            ["settings-keys-more-footer"] = "Commands without a key are always in Commands. Give one a key if you use it often.",
             ["settings-keys-navigation"] = "التنقل",
             ["settings-keys-opening"] = "فتح Ibis",
             ["settings-keys-view"] = "العرض",
@@ -3199,6 +3237,7 @@ internal static partial class SettingsDeclaration {
             ["settings-learn-search-line"] = "استخدم الاستشهادات على هذا الحاسوب لترتيب نتائج البحث المتساوية في الصلة.",
             ["settings-libraries"] = "المكتبات",
             ["settings-library-details"] = "تفاصيل المكتبة",
+            ["settings-library-details-description"] = "What each library holds, and how to fix one Ibis can’t read.",
             ["settings-library-include"] = "أدرجها في بحث المنتقي",
             ["settings-library-include-line"] = "ابحث في هذه المكتبة المحفوظة عند فتح Ibis.",
             ["settings-library-path"] = "المسار",
@@ -3582,7 +3621,11 @@ internal static partial class SettingsDeclaration {
             ["ai-apps-description"] = "Connect Ibis to the AI apps on this computer.",
             ["ai-apps-group"] = "Apps on this computer",
             ["ai-apps-words"] = "agents MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT AI apps connect disconnect remove manual setup",
+            ["app-tray-idea"] = "Suggest an Idea…",
+            ["app-tray-problem"] = "Report a Problem…",
             ["app-tray-settings"] = "Settings…",
+            ["app-tray-shortcuts"] = "Keyboard Shortcuts",
+            ["app-tray-whats-new"] = "What’s New",
             ["citations-editor"] = "Cite from your editor",
             ["citations-editor-address"] = "Address for your editor",
             ["citations-editor-address-description"] = "Paste this into the editor’s Cite as You Write URL setting. Anyone with it can open the picker on this computer; switching off and on makes a new one.",
@@ -3760,6 +3803,7 @@ internal static partial class SettingsDeclaration {
             ["picker-keep-open"] = "Keep Window Open",
             ["picker-library-region"] = "Library",
             ["picker-native-copy-citation"] = "Copy Citation",
+            ["picker-native-copy-diagnostics"] = "Copy Diagnostics",
             ["picker-native-density"] = "Row density",
             ["picker-native-edit-page"] = "Edit Page or Locator",
             ["picker-native-locate-file"] = "Find File…",
@@ -3780,7 +3824,7 @@ internal static partial class SettingsDeclaration {
             ["picker-online-copy"] = "Copy Online Result",
             ["picker-online-dead-link"] = "Check Link",
             ["picker-online-free-copy"] = "Find Free Copy",
-            ["picker-online-lookup"] = "Look up online",
+            ["picker-online-lookup"] = "Look Up Online",
             ["picker-online-retraction"] = "Check for Retraction or Correction",
             ["picker-online-save"] = "Request a Public Wayback Snapshot",
             ["picker-reload-library"] = "Reload Library",
@@ -3788,10 +3832,11 @@ internal static partial class SettingsDeclaration {
             ["picker-search-placeholder"] = "Search references…",
             ["picker-undo"] = "Undo",
             ["picker-use-zotero"] = "Use Zotero",
-            ["picker-why-format"] = "Why this format?",
+            ["picker-why-format"] = "Why This Format?",
             ["picker-word-bibliography"] = "Insert Bibliography",
             ["picker-word-refresh"] = "Update Citations",
             ["picker-word-restyle"] = "Restyle Document",
+            ["settings-about"] = "About Ibis",
             ["settings-about-app-name"] = "Ibis",
             ["settings-about-creator"] = "Created by Diyanko Bhowmik",
             ["settings-about-licence"] = "Ibis licence",
@@ -3895,7 +3940,7 @@ internal static partial class SettingsDeclaration {
             ["settings-keys-citing"] = "Citing",
             ["settings-keys-help"] = "Help and commands",
             ["settings-keys-library"] = "Library",
-            ["settings-keys-more-footer"] = "Commands without a key are always in Actions. Give one a key if you use it often.",
+            ["settings-keys-more-footer"] = "Commands without a key are always in Commands. Give one a key if you use it often.",
             ["settings-keys-navigation"] = "Navigation",
             ["settings-keys-opening"] = "Opening Ibis",
             ["settings-keys-view"] = "View",
@@ -3903,6 +3948,7 @@ internal static partial class SettingsDeclaration {
             ["settings-learn-search-line"] = "Use citations on this computer to order equally relevant search results.",
             ["settings-libraries"] = "Libraries",
             ["settings-library-details"] = "Library details",
+            ["settings-library-details-description"] = "What each library holds, and how to fix one Ibis can’t read.",
             ["settings-library-include"] = "Include in picker search",
             ["settings-library-include-line"] = "Search this saved library when opening Ibis.",
             ["settings-library-path"] = "Path",
@@ -4286,7 +4332,11 @@ internal static partial class SettingsDeclaration {
             ["ai-apps-description"] = "Conecta Ibis a las apps de IA de este equipo.",
             ["ai-apps-group"] = "Apps en este equipo",
             ["ai-apps-words"] = "agentes MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT apps IA conectar desconectar quitar configuración manual",
+            ["app-tray-idea"] = "Sugerir una idea…",
+            ["app-tray-problem"] = "Informar de un problema…",
             ["app-tray-settings"] = "Ajustes…",
+            ["app-tray-shortcuts"] = "Atajos de teclado",
+            ["app-tray-whats-new"] = "Novedades",
             ["citations-editor"] = "Citar desde tu editor",
             ["citations-editor-address"] = "Dirección de tu editor",
             ["citations-editor-address-description"] = "Pega esta dirección en el ajuste de URL de Cite as You Write del editor. Cualquiera con esa dirección puede abrir el selector en este equipo. Desactiva la opción y vuelve a activarla para generar una dirección nueva.",
@@ -4464,6 +4514,7 @@ internal static partial class SettingsDeclaration {
             ["picker-keep-open"] = "Mantener la ventana abierta",
             ["picker-library-region"] = "Biblioteca",
             ["picker-native-copy-citation"] = "Copiar cita",
+            ["picker-native-copy-diagnostics"] = "Copiar diagnóstico",
             ["picker-native-density"] = "Densidad de las filas",
             ["picker-native-edit-page"] = "Editar página o localizador",
             ["picker-native-locate-file"] = "Buscar archivo…",
@@ -4496,6 +4547,7 @@ internal static partial class SettingsDeclaration {
             ["picker-word-bibliography"] = "Insertar bibliografía",
             ["picker-word-refresh"] = "Actualizar citas",
             ["picker-word-restyle"] = "Cambiar el estilo del documento",
+            ["settings-about"] = "Acerca de Ibis",
             ["settings-about-app-name"] = "Ibis",
             ["settings-about-creator"] = "Creado por Diyanko Bhowmik",
             ["settings-about-licence"] = "Licencia de Ibis",
@@ -4599,7 +4651,7 @@ internal static partial class SettingsDeclaration {
             ["settings-keys-citing"] = "Citar",
             ["settings-keys-help"] = "Ayuda y comandos",
             ["settings-keys-library"] = "Biblioteca",
-            ["settings-keys-more-footer"] = "Commands without a key are always in Actions. Give one a key if you use it often.",
+            ["settings-keys-more-footer"] = "Commands without a key are always in Commands. Give one a key if you use it often.",
             ["settings-keys-navigation"] = "Navegación",
             ["settings-keys-opening"] = "Abrir Ibis",
             ["settings-keys-view"] = "Vista",
@@ -4607,6 +4659,7 @@ internal static partial class SettingsDeclaration {
             ["settings-learn-search-line"] = "Usa tus citas en este equipo para ordenar los resultados de búsqueda que tengan la misma relevancia.",
             ["settings-libraries"] = "Bibliotecas",
             ["settings-library-details"] = "Detalles de la biblioteca",
+            ["settings-library-details-description"] = "What each library holds, and how to fix one Ibis can’t read.",
             ["settings-library-include"] = "Incluir en la búsqueda del selector",
             ["settings-library-include-line"] = "Busca en esta biblioteca guardada al abrir Ibis.",
             ["settings-library-path"] = "Ruta",
@@ -4990,7 +5043,11 @@ internal static partial class SettingsDeclaration {
             ["ai-apps-description"] = "このコンピュータのAIアプリにIbisを接続します。",
             ["ai-apps-group"] = "このコンピュータ上のアプリ",
             ["ai-apps-words"] = "エージェント MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT AIアプリ 接続 切断 削除 手動設定",
+            ["app-tray-idea"] = "アイデアを提案…",
+            ["app-tray-problem"] = "問題を報告…",
             ["app-tray-settings"] = "設定…",
+            ["app-tray-shortcuts"] = "キーボードショートカット",
+            ["app-tray-whats-new"] = "新機能",
             ["citations-editor"] = "エディタから引用",
             ["citations-editor-address"] = "エディタ用のアドレス",
             ["citations-editor-address-description"] = "エディタの「Cite as You Write」のURL設定にペーストしてください。このアドレスを知っている人は誰でも、このコンピュータのピッカーを開けます。オフにしてからオンにすると、新しいアドレスが作成されます。",
@@ -5168,6 +5225,7 @@ internal static partial class SettingsDeclaration {
             ["picker-keep-open"] = "ウインドウを開いたままにする",
             ["picker-library-region"] = "ライブラリ",
             ["picker-native-copy-citation"] = "引用をコピー",
+            ["picker-native-copy-diagnostics"] = "診断情報をコピー",
             ["picker-native-density"] = "行の間隔",
             ["picker-native-edit-page"] = "ページや引用箇所を編集",
             ["picker-native-locate-file"] = "ファイルを探す…",
@@ -5200,6 +5258,7 @@ internal static partial class SettingsDeclaration {
             ["picker-word-bibliography"] = "文献リストを挿入",
             ["picker-word-refresh"] = "引用を更新",
             ["picker-word-restyle"] = "書類の引用スタイルを変更",
+            ["settings-about"] = "Ibisについて",
             ["settings-about-app-name"] = "Ibis",
             ["settings-about-creator"] = "開発者：Diyanko Bhowmik",
             ["settings-about-licence"] = "Ibisライセンス",
@@ -5303,7 +5362,7 @@ internal static partial class SettingsDeclaration {
             ["settings-keys-citing"] = "引用",
             ["settings-keys-help"] = "ヘルプとコマンド",
             ["settings-keys-library"] = "ライブラリ",
-            ["settings-keys-more-footer"] = "Commands without a key are always in Actions. Give one a key if you use it often.",
+            ["settings-keys-more-footer"] = "Commands without a key are always in Commands. Give one a key if you use it often.",
             ["settings-keys-navigation"] = "ナビゲーション",
             ["settings-keys-opening"] = "Ibisを開く",
             ["settings-keys-view"] = "表示",
@@ -5311,6 +5370,7 @@ internal static partial class SettingsDeclaration {
             ["settings-learn-search-line"] = "検索語との関連度が同じ場合、このコンピュータの引用履歴を使って検索結果を並べ替えます。",
             ["settings-libraries"] = "ライブラリ",
             ["settings-library-details"] = "ライブラリの詳細情報",
+            ["settings-library-details-description"] = "What each library holds, and how to fix one Ibis can’t read.",
             ["settings-library-include"] = "ピッカーの検索対象に含める",
             ["settings-library-include-line"] = "Ibisを開いたときに、この保存済みのライブラリも検索します。",
             ["settings-library-path"] = "パス",
@@ -5694,7 +5754,11 @@ internal static partial class SettingsDeclaration {
             ["ai-apps-description"] = "将 Ibis 连接到这台电脑上的 AI 应用。",
             ["ai-apps-group"] = "这台电脑上的应用",
             ["ai-apps-words"] = "代理 连接 断开 移除 手动设置 agents MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT AI apps connect disconnect remove manual setup",
+            ["app-tray-idea"] = "提出建议…",
+            ["app-tray-problem"] = "报告问题…",
             ["app-tray-settings"] = "设置…",
+            ["app-tray-shortcuts"] = "键盘快捷键",
+            ["app-tray-whats-new"] = "新功能",
             ["citations-editor"] = "从编辑器引用",
             ["citations-editor-address"] = "编辑器地址",
             ["citations-editor-address-description"] = "将此地址粘贴到编辑器的“Cite as You Write”网址设置中。任何拥有它的人都可以在这台电脑上打开选取器；关闭再打开会生成新的地址。",
@@ -5872,6 +5936,7 @@ internal static partial class SettingsDeclaration {
             ["picker-keep-open"] = "保持窗口打开",
             ["picker-library-region"] = "文献库",
             ["picker-native-copy-citation"] = "拷贝引用",
+            ["picker-native-copy-diagnostics"] = "拷贝诊断信息",
             ["picker-native-density"] = "行密度",
             ["picker-native-edit-page"] = "编辑页码或定位",
             ["picker-native-locate-file"] = "查找文件…",
@@ -5904,6 +5969,7 @@ internal static partial class SettingsDeclaration {
             ["picker-word-bibliography"] = "插入参考文献表",
             ["picker-word-refresh"] = "更新引用",
             ["picker-word-restyle"] = "更改文稿样式",
+            ["settings-about"] = "关于 Ibis",
             ["settings-about-app-name"] = "Ibis",
             ["settings-about-creator"] = "由 Diyanko Bhowmik 创建",
             ["settings-about-licence"] = "Ibis 许可证",
@@ -6007,7 +6073,7 @@ internal static partial class SettingsDeclaration {
             ["settings-keys-citing"] = "引用",
             ["settings-keys-help"] = "帮助与命令",
             ["settings-keys-library"] = "文献库",
-            ["settings-keys-more-footer"] = "Commands without a key are always in Actions. Give one a key if you use it often.",
+            ["settings-keys-more-footer"] = "Commands without a key are always in Commands. Give one a key if you use it often.",
             ["settings-keys-navigation"] = "导航",
             ["settings-keys-opening"] = "打开 Ibis",
             ["settings-keys-view"] = "显示",
@@ -6015,6 +6081,7 @@ internal static partial class SettingsDeclaration {
             ["settings-learn-search-line"] = "使用这台电脑上的引用，为相关性相同的搜索结果排序。",
             ["settings-libraries"] = "文献库",
             ["settings-library-details"] = "文献库详细信息",
+            ["settings-library-details-description"] = "What each library holds, and how to fix one Ibis can’t read.",
             ["settings-library-include"] = "包含在选取器搜索中",
             ["settings-library-include-line"] = "打开 Ibis 时搜索此已保存的文献库。",
             ["settings-library-path"] = "路径",

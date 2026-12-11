@@ -146,6 +146,7 @@ impl Online {
         language: Language,
         details: RowDetails,
         snapshot: &Snapshot,
+        library: Option<&str>,
     ) {
         let Some(lookup) = &self.lookup else { return };
         if lookup.identifier != query.trim() {
@@ -160,8 +161,20 @@ impl Online {
         else {
             return;
         };
+        // The heading answers "do I have this?": already in a library, so cite it, or new, so add it.
+        let title = if lookup.existing {
+            Some(match library {
+                Some(library) => catalogue::say(language, "picker-online-held", &[("library", library)]),
+                None => catalogue::say(language, "picker-online-held-unnamed", &[]),
+            })
+        } else if lookup.saved {
+            None
+        } else {
+            Some(catalogue::say(language, "picker-online-not-held", &[]))
+        };
         found.sections = vec![PickerSection {
             kind: PickerSectionKind::Best,
+            title,
             rows: vec![row.clone()],
         }];
         found.segments = vec![super::super::PickerSegment {
@@ -483,15 +496,26 @@ impl PickerSession {
                 };
                 let result = engine.call::<methods::Lookup>(request, cancel)?;
                 self.online.pdf_lookup = None;
-                let snapshot = crate::online::lookup_snapshot(&result.data.record)?;
+                // Whether the person already has this work, by the same rule a save uses, so the
+                // result says so before they think of adding it.
+                let held = engine
+                    .snapshot()
+                    .ok()
+                    .zip(result.data.record.as_object())
+                    .and_then(|(library, fields)| crate::write::held(library.objects(), fields))
+                    .map(|record| record.id);
+                let snapshot = match held {
+                    Some(_) => None,
+                    None => Some(crate::online::lookup_snapshot(&result.data.record)?),
+                };
                 self.online.lookup = Some(Lookup {
                     identifier,
                     record: result.data.record,
-                    snapshot: Some(snapshot),
+                    snapshot,
                     citation: result.data.citation,
                     open_pdf: result.data.open_pdf,
-                    item: None,
-                    existing: false,
+                    existing: held.is_some(),
+                    item: held,
                     saved: false,
                 });
                 self.search(engine)?;

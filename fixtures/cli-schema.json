@@ -7214,6 +7214,11 @@
                 "const": "prior-paste",
                 "description": "A durable claim could already have sent paste for this Return.",
                 "type": "string"
+              },
+              {
+                "const": "sent-to-app",
+                "description": "The citation went into the app another way, such as LyX's server\npipe, which makes a real citation; it is on the clipboard too.",
+                "type": "string"
               }
             ]
           },
@@ -11437,6 +11442,11 @@
               {
                 "const": "prior-paste",
                 "description": "A durable claim could already have sent paste for this Return.",
+                "type": "string"
+              },
+              {
+                "const": "sent-to-app",
+                "description": "The citation went into the app another way, such as LyX's server\npipe, which makes a real citation; it is on the clipboard too.",
                 "type": "string"
               }
             ]
@@ -34005,6 +34015,11 @@
               {
                 "const": "prior-paste",
                 "description": "A durable claim could already have sent paste for this Return.",
+                "type": "string"
+              },
+              {
+                "const": "sent-to-app",
+                "description": "The citation went into the app another way, such as LyX's server\npipe, which makes a real citation; it is on the clipboard too.",
                 "type": "string"
               }
             ]

@@ -85,6 +85,14 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
+    /// The Library page's account of the library: a quick read, never a window job.
+    func homeOverview(_ language: Language, libraryFile: URL?) async throws -> HomeLibraryOverview {
+        try await onQueue {
+            try self.read(HomeOverviewMethod.self,
+                          HomeOverviewRequest(language: language, libraryFile: libraryFile?.path), restoring: false)
+        }
+    }
+
     func changeReference(_ request: SystemReferenceChange) async throws {
         try await onQueue {
             let link = try self.connect(restoring: false)
@@ -310,6 +318,12 @@ final class EngineClient: @unchecked Sendable {
             let request: SettingsCatalogueRequest = includingKeys ? .appFormats(query: query) : .formats(query: query)
             return try self.read(SettingsCatalogueMethod.self, request).options
         }
+    }
+
+    /// The public page for a problem or an idea, filled with the version and
+    /// the system; nil when no engine answers.
+    func feedback(_ kind: FeedbackKind) async -> String? {
+        try? await onQueue { try self.read(AppFeedbackMethod.self, FeedbackRequest(kind: kind, osVersion: nil)).url }
     }
 
     /// The engine's diagnostics report with this app's facts, as plain text.

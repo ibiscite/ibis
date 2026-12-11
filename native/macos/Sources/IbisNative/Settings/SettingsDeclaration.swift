@@ -107,6 +107,22 @@ struct DemoTurn: Hashable, Sendable {
     let text: String
     let tool: String?
 }
+enum HelpCommand: String, Hashable, Sendable {
+    case welcome = "welcome"
+    case demo = "demo"
+    case keyboardShortcuts = "keyboard-shortcuts"
+    case whatsNew = "whats-new"
+    case reportProblem = "report-problem"
+    case suggestIdea = "suggest-idea"
+    case copyDiagnostics = "copy-diagnostics"
+    case about = "about"
+}
+struct HelpItem: Hashable, Sendable {
+    let command: HelpCommand
+    let groupStart: Bool
+    let label: String
+    let link: String?
+}
 struct Onboarding: Hashable, Sendable {
     let change: String
     let create: String
@@ -252,6 +268,7 @@ enum SettingsChoiceStyle: String, Hashable, Sendable {
     case segmented = "segmented"
     case swatches = "swatches"
     case thumbnails = "thumbnails"
+    case samples = "samples"
 }
 enum SettingsCondition: Hashable, Sendable {
     case on(key: SettingsPreference)
@@ -455,7 +472,7 @@ enum SettingsDeclaration {
                                     SettingsOption(id: "default", label: "look-default-text"),
                                     SettingsOption(id: "larger", label: "look-larger-text")
                                 ],
-                                style: .segmented
+                                style: .samples
                             ),
                             enabledWhen: nil,
                             help: "look-text-size-description",
@@ -475,7 +492,7 @@ enum SettingsDeclaration {
                                     SettingsOption(id: "comfortable", label: "general-density-comfortable"),
                                     SettingsOption(id: "compact", label: "general-density-compact")
                                 ],
-                                style: .segmented
+                                style: .thumbnails
                             ),
                             enabledWhen: nil,
                             help: "general-rows-description",
@@ -871,8 +888,8 @@ enum SettingsDeclaration {
                             capability: .always,
                             control: .detail(button: "settings-connection-open", target: .library),
                             enabledWhen: nil,
-                            help: "picker-native-settings-library-description",
-                            helpLine: "picker-native-settings-library-description",
+                            help: "settings-library-details-description",
+                            helpLine: "settings-library-details-description",
                             id: .libraryDetails,
                             label: "settings-library-details",
                             searchWords: [],
@@ -3070,6 +3087,46 @@ enum SettingsDeclaration {
         zotero: "picker-use-zotero"
     )
 
+    static let help: [HelpItem] = [
+        HelpItem(
+            command: .welcome,
+            groupStart: false,
+            label: "onboarding-title",
+            link: nil
+        ),
+        HelpItem(command: .demo, groupStart: false, label: "demo-title", link: nil),
+        HelpItem(
+            command: .keyboardShortcuts,
+            groupStart: false,
+            label: "app-tray-shortcuts",
+            link: nil
+        ),
+        HelpItem(
+            command: .whatsNew,
+            groupStart: false,
+            label: "app-tray-whats-new",
+            link: "https://github.com/ibiscite/ibis/releases"
+        ),
+        HelpItem(
+            command: .reportProblem,
+            groupStart: true,
+            label: "app-tray-problem",
+            link: "https://github.com/ibiscite/ibis/issues/new?template=bug_report.yml"
+        ),
+        HelpItem(
+            command: .suggestIdea,
+            groupStart: false,
+            label: "app-tray-idea",
+            link: "https://github.com/ibiscite/ibis/issues/new?template=feature_request.yml"
+        ),
+        HelpItem(
+            command: .copyDiagnostics,
+            groupStart: false,
+            label: "picker-native-copy-diagnostics",
+            link: nil
+        )
+    ]
+
     static func text(_ id: String) -> String {
         words[id].map { PickerWords.text($0) } ?? id
     }
@@ -3085,7 +3142,11 @@ enum SettingsDeclaration {
         "ai-apps-description": .aiAppsDescription,
         "ai-apps-group": .aiAppsGroup,
         "ai-apps-words": .aiAppsWords,
+        "app-tray-idea": .appTrayIdea,
+        "app-tray-problem": .appTrayProblem,
         "app-tray-settings": .appTraySettings,
+        "app-tray-shortcuts": .appTrayShortcuts,
+        "app-tray-whats-new": .appTrayWhatsNew,
         "citations-editor": .citationsEditor,
         "citations-editor-address": .citationsEditorAddress,
         "citations-editor-address-description": .citationsEditorAddressDescription,
@@ -3277,6 +3338,7 @@ enum SettingsDeclaration {
         "picker-larger-picker": .pickerLargerPicker,
         "picker-library-region": .pickerLibraryRegion,
         "picker-native-copy-citation": .pickerNativeCopyCitation,
+        "picker-native-copy-diagnostics": .pickerNativeCopyDiagnostics,
         "picker-native-density": .pickerNativeDensity,
         "picker-native-edit-page": .pickerNativeEditPage,
         "picker-native-locate-file": .pickerNativeLocateFile,
@@ -3425,6 +3487,7 @@ enum SettingsDeclaration {
         "settings-learn-search-line": .settingsLearnSearchLine,
         "settings-libraries": .settingsLibraries,
         "settings-library-details": .settingsLibraryDetails,
+        "settings-library-details-description": .settingsLibraryDetailsDescription,
         "settings-library-path": .settingsLibraryPath,
         "settings-library-reload": .settingsLibraryReload,
         "settings-library-reload-line": .settingsLibraryReloadLine,

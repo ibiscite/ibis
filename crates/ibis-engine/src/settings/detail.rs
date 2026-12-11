@@ -443,6 +443,7 @@ fn library(saved: &SettingsResult, better_bibtex: &BetterBibtex) -> Page {
                 fix: fix.id,
                 file: source.file.clone(),
             },
+            main: true,
         });
     }
     let mut rows = vec![status];
@@ -1020,6 +1021,7 @@ fn assistant_list(result: SettingsAiResult, grants_only: bool) -> Page {
                     action: Effect::Agent {
                         request: action.request.clone(),
                     },
+                    main: false,
                 });
             }
             rows.push(app_row);
@@ -1180,12 +1182,14 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
             action: Effect::Agent {
                 request: action.request,
             },
+            main: true,
         });
     }
     if let Some(path) = app.config {
         status.controls.push(Control::Button {
             label: result.reveal.clone(),
             action: Effect::Reveal { path },
+            main: false,
         });
     }
     let mut page = Page {
@@ -1277,6 +1281,7 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
         activity.push(Row::new("clear", &result.clear).controls(vec![Control::Button {
             label: result.clear,
             action: change(Change::ClearAiActivity { app: id.to_owned() }),
+            main: false,
         }]));
     }
     for (index, event) in app.activity.into_iter().enumerate() {
@@ -1334,7 +1339,7 @@ fn kept_bib(saved: &SettingsResult) -> Page {
             vec![
                 Row::new("file", say("settings-kept-bib-none"))
                     .help(say("settings-kept-bib-help"))
-                    .button("settings-kept-bib-choose", choose),
+                    .main_button("settings-kept-bib-choose", choose),
             ],
         );
     };
@@ -1428,7 +1433,7 @@ fn backup_folder(saved: &SettingsResult) -> Page {
             .collect();
         let mut decide = Row::new("decide", say("settings-backup-review"))
             .help(say("settings-backup-review-line"))
-            .button("settings-backup-apply", change(Change::ApplyFolderBackup {}))
+            .main_button("settings-backup-apply", change(Change::ApplyFolderBackup {}))
             .button("settings-backup-keep-mine", change(Change::KeepMySettings {}));
         decide.timestamp = Some(offer.saved_at).filter(|time| *time > 0);
         rows.push(decide);
@@ -1557,6 +1562,17 @@ impl Row {
         self.controls.push(Control::Button {
             label: crate::catalogue::say(None, label, &[]),
             action,
+            main: false,
+        });
+        self
+    }
+
+    /// The page's one main action, shown in the accent colour.
+    fn main_button(mut self, label: &str, action: Effect) -> Self {
+        self.controls.push(Control::Button {
+            label: crate::catalogue::say(None, label, &[]),
+            action,
+            main: true,
         });
         self
     }

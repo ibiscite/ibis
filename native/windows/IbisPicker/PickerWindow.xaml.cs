@@ -232,6 +232,7 @@ public sealed partial class PickerWindow : Window
             SetAppearance(opened.Appearance);
             SetAccent(opened.Accent);
             ApplyLook(opened.TextSize, opened.Density, opened.PickerSize);
+            showItemType = opened.ShowItemType;
             previewPanel = opened.PreviewPanel;
             if (summoned || shownState is null)
                 peekOverride = null;
@@ -897,7 +898,8 @@ public sealed partial class PickerWindow : Window
     {
         bool count = Status.Text == shownState?.CountLabel;
         bool covered = CitationPreviewButton.Visibility == Visibility.Visible || EmptyLibrary.Visibility == Visibility.Visible;
-        Status.Visibility = Status.Text.Length > 0 && !(count && covered) ? Visibility.Visible : Visibility.Collapsed;
+        // The practice's line names the sample papers, which its citation already says.
+        Status.Visibility = Status.Text.Length > 0 && !((count || Practicing) && covered) ? Visibility.Visible : Visibility.Collapsed;
         ShowPreviewStrip();
     }
 

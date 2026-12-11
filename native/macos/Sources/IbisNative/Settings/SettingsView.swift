@@ -530,7 +530,7 @@ struct SettingsRowView: View {
                     switch style {
                     case .segmented: picker.pickerStyle(.segmented)
                     case .menu: picker.pickerStyle(.menu)
-                    case .swatches, .thumbnails: SettingsLookPicker(options: options, selection: choice, style: style)
+                    case .swatches, .thumbnails, .samples: SettingsLookPicker(options: options, selection: choice, style: style)
                     }
                 }
             }

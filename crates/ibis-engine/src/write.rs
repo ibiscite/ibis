@@ -7,6 +7,7 @@ pub mod bibtools;
 mod files;
 mod folder;
 mod key;
+pub(crate) mod manuscript;
 pub(crate) mod project;
 mod review;
 mod saved;
@@ -982,6 +983,17 @@ impl Identity {
                 .is_some_and(|(a, b)| a != b)
             && !self.year.as_ref().zip(other.year.as_ref()).is_some_and(|(a, b)| a != b)
     }
+}
+
+/// The record among `objects` that is the same work as the CSL `fields`, by
+/// the one duplicate rule, so a lookup can say whether the person already has it.
+pub(crate) fn held<'a>(
+    objects: impl IntoIterator<Item = &'a std::sync::Arc<ibis_core::contract::SnapshotObject>>,
+    fields: &Map<String, Value>,
+) -> Option<Box<Record>> {
+    existing(objects, &Identity::new(fields), &Cancellation::default())
+        .ok()
+        .flatten()
 }
 
 /// The one duplicate rule: the first record among `objects` that is the

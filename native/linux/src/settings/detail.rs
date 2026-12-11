@@ -206,9 +206,13 @@ impl Content {
         }
         for control in row.controls {
             match control {
-                Control::Button { label, action } => {
+                Control::Button { label, action, main } => {
                     let button = gtk::Button::with_label(&label);
                     button.set_valign(gtk::Align::Center);
+                    // Only the page's main action takes the accent, as GNOME Settings marks it.
+                    if main {
+                        button.add_css_class("suggested-action");
+                    }
                     let content = Rc::downgrade(self);
                     button.connect_clicked(move |_| {
                         if let Some(content) = content.upgrade() {

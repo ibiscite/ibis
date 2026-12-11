@@ -5,6 +5,8 @@
 ## その後に英語が変更されたメッセージは、`node scripts/translations.mjs stale ja` で確認できます。
 
 -library-formats = BibTeX、BibLaTeX、CSL-JSON、RIS、CSV、EndNote XMLのいずれか
+# The list of every command (Cmd+K or Ctrl+K, and >): one name wherever it is mentioned.
+-commands-name = コマンド
 
 ## Engine errors: what went wrong, by code.
 
@@ -1526,7 +1528,7 @@ picker-apply = 適用
 picker-shorthand-hint = ページを指定するには「{ $word } 417」、引用の前に「参照」を付けるには「see { $word }」と入力します。
 picker-tip-page = 次回は { $key } でページを編集できます。
 picker-tip-add = 次回は { $key } で参考文献を追加できます。
-picker-tip-actions = 次回は { $key } で「アクション」を開けます。
+picker-tip-actions = 次回は { $key } で「{ -commands-name }」を開けます。
 picker-tip-commands = 「>」を入力してコマンドを検索できます。
 picker-tip-card-title = ヒント
 picker-tip-card-commands = 検索フィールドに「>」を入力すると、コマンドを実行できます。
@@ -2336,7 +2338,7 @@ picker-word-bibliography = 文献リストを挿入
 picker-word-refresh = 引用を更新
 picker-word-restyle = 書類の引用スタイルを変更
 picker-word-restyle-named = 書類の引用スタイルを{ $format }に変更
-palette-actions-title = コマンド
+palette-actions-title = { -commands-name }
 palette-search-actions = コマンドを検索
 picker-add-reference = 参考文献を追加…
 picker-cited-since-opening = 起動後の引用

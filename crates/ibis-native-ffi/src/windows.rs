@@ -324,6 +324,7 @@ impl From<CopyReason> for IbisDelivery {
             | CopyReason::CitationNotSelected
             | CopyReason::UnsupportedSystem
             | CopyReason::PriorPaste
+            | CopyReason::SentToApp
             | CopyReason::PasteUnavailable => Self::PasteUnavailable,
         }
     }

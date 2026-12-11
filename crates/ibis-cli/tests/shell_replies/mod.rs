@@ -3,7 +3,9 @@
 //! types, then written to `target/shell-replies` for the Mac, Windows and GTK
 //! decoders. The hand-written examples in `fixtures/shell-wire` are the wire
 //! contract, matched with aliases that hold within one example.
-use ibis_core::contract::diagnostics::{AnsweringEngine, DiagnosticsReport, DiagnosticsRequest};
+use ibis_core::contract::diagnostics::{
+    AnsweringEngine, DiagnosticsReport, DiagnosticsRequest, FeedbackLink, FeedbackRequest,
+};
 use ibis_core::contract::home::*;
 use ibis_core::contract::picker::*;
 use ibis_core::contract::settings::{
@@ -208,7 +210,12 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                 }
                 ShellMethod::WelcomeLookup => decode::<WelcomeLookupRequest, WelcomeLookupResult>(turn),
                 ShellMethod::Diagnostics => decode::<DiagnosticsRequest, DiagnosticsReport>(turn),
+                ShellMethod::Feedback => decode::<FeedbackRequest, FeedbackLink>(turn),
                 ShellMethod::HomeModel => decode::<HomeReadRequest, HomeModel>(turn),
+                ShellMethod::HomeOverview => decode::<
+                    ibis_core::contract::home::HomeOverviewRequest,
+                    ibis_core::contract::home::HomeLibraryOverview,
+                >(turn),
                 ShellMethod::HomeStart => decode::<HomeStartRequest, HomeJobState>(turn),
                 ShellMethod::HomePoll | ShellMethod::HomeCancel => decode::<HomeJobRequest, HomeJobState>(turn),
             };

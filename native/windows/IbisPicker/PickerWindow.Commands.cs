@@ -543,7 +543,7 @@ public sealed partial class PickerWindow
     }
 
     /// <summary>Shift+Tab from the search goes to the footer, as on the Mac: the references, then the citation, then the delivery.</summary>
-    private Control? FooterTarget() => new Control[] { ReferencesButton, CitationPreviewButton, CopyCitation }
+    private Control? FooterTarget() => new Control[] { CitationPreviewButton, CopyCitation }
         .FirstOrDefault(control => control.Visibility == Visibility.Visible && control.IsEnabled);
 
     private bool ZoteroLibrary => openedLibrary?.Kind == LibraryKind.Zotero ||

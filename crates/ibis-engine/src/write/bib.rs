@@ -88,7 +88,7 @@ pub(crate) fn target(path: &Path) -> Result<Target, WriteError> {
 }
 
 /// Names one replacement of `before` by `after`, kept in `backup`.
-fn token(backup: &Path, before: &str, after: &str) -> Fingerprint {
+pub(super) fn token(backup: &Path, before: &str, after: &str) -> Fingerprint {
     let before = Fingerprint::of_bytes(before.as_bytes());
     let after = Fingerprint::of_bytes(after.as_bytes());
     Fingerprint::of_bytes(
