@@ -2251,6 +2251,7 @@ impl<'a> Connection<'a> {
                 bibliography: session.bibliography(),
                 project: session.scope().and_then(|scope| scope.project.as_deref()),
                 bound_word_document: session.bound_word_document(),
+                word_pane: session.word_pane(),
             },
             |saved| match &editor {
                 Some((request, _)) => session.answers_editor(request),

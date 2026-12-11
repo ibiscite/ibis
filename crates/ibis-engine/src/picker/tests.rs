@@ -254,6 +254,59 @@ fn undoing_removed_reference_retires_its_notice_when_replaced() {
 }
 
 #[test]
+fn the_word_pane_is_granted_the_citation_as_word_fields_hold_it() {
+    let (dir, engine) = library(vec![json!({"id":"taylor","type":"book","title":"Taylor field notes",
+        "author":[{"family":"Taylor"}],"issued":{"date-parts":[[2026]]}})]);
+    let mut picker = session(&engine, "apa");
+    let mut grant = |word_pane| {
+        act(&mut picker, &engine, json!({"intent":"type","query":""}));
+        let state = act(&mut picker, &engine, json!({"intent":"type","query":"taylor p12"}));
+        let preview = state.screen.preview.unwrap();
+        let mut word = None;
+        let (acknowledged, _) = deliver(
+            &engine,
+            &dir.path().join("settings.json"),
+            PickerDeliverRequest {
+                ticket: preview.ticket.clone(),
+                content_hash: preview.content_hash.clone(),
+                intent: DeliveryIntent::Return {
+                    shown: DeliveryAction::Copy,
+                    shown_reason: None,
+                    refusal: None,
+                },
+                delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
+            },
+            Context {
+                word_pane,
+                ..Context::default()
+            },
+            |_| true,
+            |grant| {
+                word = grant.word;
+                Ok(true)
+            },
+        )
+        .unwrap();
+        assert!(acknowledged.unwrap());
+        (word, state.citation[0].row.id.clone())
+    };
+    // A copy carries no Word citation; the pane, which writes it itself, does.
+    assert!(grant(false).0.is_none());
+    let (word, item) = grant(true);
+    let word = word.unwrap();
+    assert_eq!(word.style, "apa");
+    assert_eq!(word.references.len(), 1);
+    assert_eq!(word.references[0].item, item);
+    assert_eq!(
+        word.references[0].locator,
+        Some(ibis_core::contract::Locator {
+            term: ibis_core::contract::LocatorTerm::Page,
+            value: "12".into()
+        })
+    );
+}
+
+#[test]
 fn only_the_cited_file_can_withhold_picker_delivery() {
     let dir = tempfile::tempdir().unwrap();
     let a = dir.path().join("lantern.bib");

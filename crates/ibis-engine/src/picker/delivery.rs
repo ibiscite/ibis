@@ -27,6 +27,7 @@ pub(super) struct Context<'a> {
     pub bibliography: Option<&'a Bibliography>,
     pub project: Option<&'a str>,
     pub bound_word_document: bool,
+    pub word_pane: bool,
 }
 
 #[cfg(test)]
@@ -43,6 +44,7 @@ impl Default for Context<'_> {
             bibliography: None,
             project: None,
             bound_word_document: false,
+            word_pane: false,
         }
     }
 }
@@ -334,7 +336,7 @@ pub(super) fn deliver(
         let enabled = saved.is_some_and(|settings| settings.portable.paste());
         let mut lease = None;
         let (copy, reason) = match request.intent {
-            _ if context.editor.is_some() => (true, None),
+            _ if context.editor.is_some() || context.word_pane => (true, None),
             DeliveryIntent::Copy {} | DeliveryIntent::CopyBibliography {} => (true, None),
             _ if context.shares_references => (true, None),
             DeliveryIntent::Return {
@@ -398,18 +400,18 @@ pub(super) fn deliver(
         let give_back = plan.action == DeliveryAction::Paste
             && context.system == System::Macos
             && saved.is_some_and(|settings| settings.portable.give_back_clipboard());
-        // A paste into Word carries the citation for a live field, unless the
-        // person turned editable Word citations off.
+        // A paste into Word, or the Office pane's own write, carries the
+        // citation for a live field, unless the person turned editable Word
+        // citations off.
         let word_fields = saved.is_none_or(|settings| settings.portable.word_fields());
-        let word = context
-            .destination
-            .filter(|(app, _)| {
-                bibliography.is_none()
-                    && plan.action == DeliveryAction::Paste
-                    && word_fields
-                    && can_write_word(app, context.bound_word_document)
-            })
-            .and_then(|_| checked.citation().word_citation());
+        let into_word = context.word_pane
+            || (plan.action == DeliveryAction::Paste
+                && context
+                    .destination
+                    .is_some_and(|(app, _)| can_write_word(app, context.bound_word_document)));
+        let word = (bibliography.is_none() && word_fields && into_word)
+            .then(|| checked.citation().word_citation())
+            .flatten();
         if word.is_some() {
             label_word_field(&mut plan, context.language);
         }

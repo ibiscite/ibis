@@ -2854,6 +2854,7 @@ struct PickerPresentation: Codable, Hashable, Sendable {
     let hasPreviousZotero: Bool?
     let pasteReady: Bool?
     let targetName: String?
+    let wordPane: Bool?
     let zoteroPresence: ZoteroPresence?
 
     enum CodingKeys: String, CodingKey {
@@ -2862,6 +2863,7 @@ struct PickerPresentation: Codable, Hashable, Sendable {
         case hasPreviousZotero = "has_previous_zotero"
         case pasteReady = "paste_ready"
         case targetName = "target_name"
+        case wordPane = "word_pane"
         case zoteroPresence = "zotero_presence"
     }
 }

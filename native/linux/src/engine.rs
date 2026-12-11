@@ -368,6 +368,7 @@ impl Stream {
             zotero_presence: self.zotero,
             has_previous_zotero: self.previous_zotero,
             bound_word_document: false,
+            word_pane: false,
         });
         self.presentation = presentation.clone();
         let opened = self.call::<shell_methods::Open>(&PickerOpenRequest {

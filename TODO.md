@@ -17,7 +17,7 @@ reaches about 90%.
 | Mac app | 85% | Hands-on check beside an older engine; trim leftovers |
 | Windows app | 55% | Settings match the Mac; Ibis window complete |
 | Linux app (GNOME) | 62% | Wayland only; Settings and Ibis window match the Mac |
-| Word add-in | 58% | The pane shows the picker session (server side done) |
+| Word add-in | 65% | Checked in real Word on Windows and Mac |
 | **Overall** | **69%** | |
 
 _Updated 2026-12-11._
@@ -46,8 +46,8 @@ _Updated 2026-12-11._
 ## 3. Integrations (most important)
 
 - [ ] Zotero and Better BibTeX: test with real-shaped libraries (a test profile, never the maintainer's own data) and edge cases: Zotero closed, BBT missing, group libraries, large libraries, changed keys.
-- [ ] Word add-in: make it behave like the picker (same search, rows, formats and keys). Test on Windows and Mac and note where they differ.
-  - Plan: the pane becomes a fourth picker shell. `ibis word serve` relays `POST /picker` frames to an `ibis __picker_daemon` child per pane, so the engine's picker session (rows, preview, keys, actions, locators) drives the Cite tab. A grant's `word` citation goes into the document through `client.mjs` fields. Then the pane's own search code goes.
+- [x] Word add-in: the Cite tab and Swap are a picker shell. The engine's picker session draws the rows, preview, keys and locators; a grant's `word` citation goes into the document through `client.mjs` fields.
+- [ ] Word add-in in real Word on Windows and Mac: note where they differ. Then the pane's remaining gaps: the picker's lookup review (save to a library), notices, the row menu (copy, open PDF), and the pane's daemons sharing the desktop picker's draft file.
 - [ ] Word parity, remaining: caret editing, bibliography editor, delayed updates, Keep or Restore for manual edits, refresh against current libraries, notes, LibreOffice round trips.
 - [ ] Obsidian, editors and RStudio insertion on Windows and Linux as on macOS.
 - [ ] MCP setup in real AI clients.

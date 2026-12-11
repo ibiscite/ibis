@@ -69,7 +69,7 @@ final class EngineClientTests: XCTestCase {
         let client = fixture.client()
         _ = try await client.open(fixture.opening)
         _ = try await client.act(.presentation(presentation: PickerPresentation(
-            boundWordDocument: nil, copy: nil, hasPreviousZotero: nil, pasteReady: true, targetName: "TextEdit", zoteroPresence: nil
+            boundWordDocument: nil, copy: nil, hasPreviousZotero: nil, pasteReady: true, targetName: "TextEdit", wordPane: nil, zoteroPresence: nil
         )))
         let search = try await client.typed("north")
         let preview = try XCTUnwrap(search.screen.preview)

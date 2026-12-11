@@ -49,9 +49,14 @@ ul { padding: 0; list-style: none; }
 #status[intent="error"] .icon[slot="icon"] { color: var(--colorPaletteRedForeground1); }
 
 .rows, .alternative-list { display: grid; gap: 4px; }
-.choice, .row-copy { display: grid; min-inline-size: 0; }
+.row-copy { display: grid; min-inline-size: 0; }
+/* A result row as in the desktop pickers: its text, then its check and date. */
 .choice {
-  padding: 8px 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  padding: 6px 12px;
   border-radius: var(--borderRadiusMedium);
   cursor: pointer;
 }
@@ -59,6 +64,38 @@ ul { padding: 0; list-style: none; }
 .choice[aria-selected="true"], .list-button[aria-pressed="true"] {
   background: var(--colorNeutralBackground1Selected);
   color: var(--colorNeutralForeground1);
+}
+.section { display: grid; gap: 2px; }
+.section + .section { margin-block-start: 8px; }
+.section-heading {
+  padding: 4px 12px 2px;
+  color: var(--colorNeutralForeground3);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+  font-weight: var(--fontWeightSemibold);
+}
+.row-line { display: flex; gap: 12px; min-inline-size: 0; }
+.row-line .row-meta { flex: 0 1 auto; }
+.row-reason { font-style: italic; }
+.row-end { display: flex; align-items: center; gap: 6px; }
+.row-added { color: var(--colorBrandForeground1); }
+.row-flag {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 4px;
+  margin-block-start: 4px;
+  color: var(--colorNeutralForeground2);
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+.row-flag .icon { margin-block-start: 2px; color: var(--colorPaletteDarkOrangeForeground1); }
+.visually-hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .list-button {
   inline-size: 100%;
@@ -81,31 +118,23 @@ ul { padding: 0; list-style: none; }
   line-height: var(--lineHeightBase200);
 }
 .byline { display: flex; justify-content: space-between; gap: 8px; }
-.row-details { display: none; gap: 2px; margin-block-start: 4px; }
-.choice[aria-selected="true"] .row-details { display: grid; }
-.row-doi { overflow-wrap: anywhere; }
-.row-abstract {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  color: var(--colorNeutralForeground2);
-  font-size: var(--fontSizeBase200);
-  line-height: var(--lineHeightBase200);
-}
-.row-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-block-start: 2px; }
-.tag {
-  padding: 0 6px;
-  border-radius: var(--borderRadiusCircular);
-  background: var(--colorNeutralBackground3);
-  color: var(--colorNeutralForeground2);
-  font-size: var(--fontSizeBase100);
-  line-height: var(--lineHeightBase200);
-}
 .row-year { flex: none; }
 .locator-value, .row-year, .count, .clue-locator { font-variant-numeric: tabular-nums; }
 
 .empty { padding: 20px 12px; color: var(--colorNeutralForeground2); text-align: center; }
+#search-empty:not([hidden]), .swap-picker .empty:not([hidden]) { display: grid; justify-items: center; gap: 8px; }
+.empty-title { color: var(--colorNeutralForeground1); }
+.empty-detail { font-size: var(--fontSizeBase200); line-height: var(--lineHeightBase200); }
+/* The citation Return inserts, formatted in the document's style. */
+.preview {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--borderRadiusMedium);
+  background: var(--colorNeutralBackground3);
+  overflow-wrap: anywhere;
+}
+.picker-notes { grid-column: 1 / -1; display: grid; gap: 4px; }
 /* The Cite view says what it does and how to begin until there is a search to show. */
 .scroller:has(#results:not([hidden]), #search-empty:not([hidden])) :is(#search-hint, #cited) { display: none; }
 .getting-started {
@@ -155,7 +184,6 @@ kbd {
 .page-image { display: block; inline-size: 100%; block-size: auto; cursor: zoom-in; }
 .page-text.as-image.zoomed { overflow: auto; }
 .zoomed .page-image { max-inline-size: none; cursor: zoom-out; }
-.choice[aria-selected="true"] .tag { background: var(--colorNeutralBackground1); }
 /* The heading lines up with the rows' text. */
 .cited h3 { padding-inline: 12px; }
 .mark-dark, :root[data-theme="dark"] .mark-light { display: none; }

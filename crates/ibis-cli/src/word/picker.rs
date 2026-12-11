@@ -94,7 +94,10 @@ impl Shells {
             (None, Some(Value::Bool(done))) => (Value::Bool(*done), params.get("editor") == Some(&Value::Bool(true))),
             _ => return None,
         };
-        let shell = self.shell(session)?;
+        // Only an opening starts an engine: a turn for one that ended, or let
+        // go while idle, is refused so the pane opens again.
+        let opening = frame.get("method").and_then(Value::as_str) == Some("picker/open");
+        let shell = self.shell(session, opening)?;
         let reply = shell.lock().ok()?.turn(&frame, answered);
         if reply.is_none() {
             // The engine ended: the pane's next opening starts another.
@@ -107,10 +110,13 @@ impl Shells {
         self.open.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    fn shell(&self, session: &str) -> Option<Arc<Mutex<Shell>>> {
+    fn shell(&self, session: &str, opening: bool) -> Option<Arc<Mutex<Shell>>> {
         let mut open = self.lock();
         if let Some(shell) = open.get(session) {
             return Some(Arc::clone(shell));
+        }
+        if !opening {
+            return None;
         }
         if open.len() >= MOST {
             let quietest = open
@@ -175,6 +181,12 @@ mod tests {
         let typed = call(2, "picker/act", json!({"intent":"type","query":"lantern"}));
         assert!(typed["result"]["screen"]["preview"]["ticket"].is_string(), "{typed}");
         assert!(shells.call(&json!({"session":"short","frame":{}})).is_none());
+        // A turn for a session with no engine asks the pane to open again.
+        assert!(
+            shells
+                .call(&json!({"session":"invented-pane-0002","frame":{"jsonrpc":"2.0","id":1,"method":"picker/act","params":{"intent":"type","query":"x"}}}))
+                .is_none()
+        );
         assert!(shells.call(&json!({"session":session,"acknowledge":"yes"})).is_none());
         assert_eq!(shells.lock().len(), 1);
         shells.release_idle();
