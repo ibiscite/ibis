@@ -957,6 +957,7 @@ settings-backup-on = On
 settings-backup-off = Off
 settings-backup-review = Use these settings here?
 settings-backup-review-line = You can undo right after. Keep Mine leaves this computer as it is.
+settings-backup-review-body = Open Settings to review them. Nothing changes until you choose.
 settings-backup-apply = Apply
 settings-backup-keep-mine = Keep Mine
 settings-import = Import settings

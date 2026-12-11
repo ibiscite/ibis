@@ -56,6 +56,8 @@ enum MacLayout {
     static let sidebarIconCorner: CGFloat = tightSpacing + tightSpacing / 2
     /// Every Settings row is this tall at least: a title and its one help line.
     static let settingsRowHeight: CGFloat = 2 * iconWidth - spacing
+    /// How far a row that depends on the switch above it sits in.
+    static let settingsDependentIndent: CGFloat = 16
     /// The Ibis window opens at this size and shrinks to the minimum. Its
     /// sidebar opens at the narrow end and widens up to Settings' sidebar.
     static let homeSize = CGSize(width: 900, height: 600)

@@ -979,6 +979,8 @@ struct Picker {
     welcome: OnceCell<settings::Welcome>,
     first_open: RefCell<Option<FirstOpen>>,
     shown_notice: Cell<Option<(u64, NoticePrompt)>>,
+    /// When the other computer saved the backup-folder settings this Ibis last said are waiting.
+    told_newer_settings: Cell<Option<u64>>,
     file: RefCell<Option<String>>,
     editor: Cell<Option<u64>>,
     editor_delivering: Cell<bool>,
@@ -1347,6 +1349,7 @@ impl Picker {
             welcome: OnceCell::new(),
             first_open: RefCell::default(),
             shown_notice: Cell::default(),
+            told_newer_settings: Cell::default(),
             file: RefCell::new(file),
             editor: Cell::new(None),
             editor_delivering: Cell::new(false),
@@ -1939,6 +1942,23 @@ impl Picker {
         view
     }
 
+    /// Another computer's settings wait in the backup folder: say so once, from the desktop, and let
+    /// the notification open Settings, where they wait for review. Nothing changes until the person chooses.
+    fn tell_newer_settings(&self, state: &SettingsResult) {
+        let Some(offer) = state.backup_folder.as_ref().and_then(|folder| folder.offer.as_ref()) else {
+            return;
+        };
+        if self.told_newer_settings.replace(Some(offer.saved_at)) == Some(offer.saved_at) {
+            return;
+        }
+        if let Some(app) = gio::Application::default() {
+            let notification = gio::Notification::new(&offer.text);
+            notification.set_body(Some(&word("settings-backup-review-body")));
+            notification.set_default_action("app.settings");
+            app.send_notification(Some("ibis-newer-settings"), &notification);
+        }
+    }
+
     fn settings_saved(self: &Rc<Self>, state: &SettingsResult) {
         self.delivery.configured(state, &self.search.display());
         tray::set_paused(state.pause_ai);
@@ -1952,6 +1972,7 @@ impl Picker {
         if let Some(view) = self.welcome.get() {
             view.saved(state);
         }
+        self.tell_newer_settings(state);
         self.update_paste_access();
         if state.preferences.paste
             && self.delivery.wanted.replace(false)
