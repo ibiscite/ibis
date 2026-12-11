@@ -76,8 +76,11 @@ def type_text(text):
     output("xdotool", "type", "--clearmodifiers", "--delay", "0", text)
 
 
-def clipboard():
-    return subprocess.check_output(["xclip", "-selection", "clipboard", "-out"], timeout=10)
+def clipboard(target=None):
+    command = ["xclip", "-selection", "clipboard", "-out"]
+    if target:
+        command += ["-target", target]
+    return subprocess.check_output(command, timeout=10)
 
 
 def engine_child(app):
@@ -323,6 +326,11 @@ def format_once(frame, citation, reopen, search_label, key_formats, unbracketed)
     wait(lambda: named(frame, pandoc, pyatspi.ROLE_LABEL), "the focused Pandoc choice had no preview")
     key("Tab")
     wait(lambda: named(frame, "@reed2025maps", pyatspi.ROLE_LABEL), "moving focus did not preview unbracketed Pandoc")
+    type_text("zzqxvnoformat")
+    wait(lambda: named(frame, say("palette-no-formats"))
+         and named(frame, say("picker-native-format-preview-unavailable")),
+         "a zero-match format filter left the old preview in place")
+    assert not named(frame, "@reed2025maps", pyatspi.ROLE_LABEL)
     key("Escape")
     wait(focused, "Escape did not return focus to Search")
     assert selected(frame, title) and named(frame, apa), "Escape changed the citation"
@@ -361,6 +369,47 @@ def click(root, label):
 
     actions, index = wait(action, f"{label} did not become available")
     assert actions.doAction(index), f"{label} could not be activated"
+
+
+def bibliography_delivery(frame, citation, _reopen):
+    title = "A Gazetteer of Invented Harbours"
+    action = say("picker-deliver-entry")
+    expected = citation("muller2019", "--style", "apa", "--bibliography")
+    assert expected == f"Müller, J., & Nuñez, I. (2019). {title}. Invented Press."
+    sentinel = b"before bibliography"
+    for source in ("Commands menu", "palette"):
+        subprocess.run(["xclip", "-selection", "clipboard", "-target", "UTF8_STRING", "-in"], input=sentinel,
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+        type_text("harbour")
+        preview = wait(lambda: selected(frame, title) and named(frame, "(Müller & Nuñez, 2019)"),
+                       "the APA citation did not appear").name
+        if source == "Commands menu":
+            click(frame, say("palette-actions-title"))
+            click(frame, action)
+        else:
+            key("ctrl+a")
+            type_text(f">{action.lower()}")
+            wait(lambda: selected(frame, action), "the bibliography command was not selected")
+            key("Return")
+        try:
+            copied = wait(lambda: (data := clipboard("UTF8_STRING")) != sentinel and data,
+                          f"the {source} did not replace the clipboard")
+            assert copied.rstrip(b"\r\n") == expected.encode(), f"the {source} copied different text"
+        except AssertionError as error:
+            observed = {}
+            for target in ("TARGETS", "UTF8_STRING"):
+                try:
+                    observed[target] = clipboard(target)
+                except subprocess.CalledProcessError:
+                    observed[target] = None
+            raise AssertionError(f"{error}. Citation preview {preview!r}, expected entry {expected!r}, "
+                                 f"clipboard {observed!r}") from error
+        for target in ("text/html", "text/rtf"):
+            assert title.encode() in clipboard(target), f"the {source} did not copy the entry as {target}"
+        wait(lambda: (search := named(frame, say("picker-search-label")))
+             and search.getState().contains(pyatspi.STATE_FOCUSED) and search.queryText().getText(0, -1) == "",
+             "copying the bibliography did not clear and refocus Search")
+        print(f"Verified the {source} copied the bibliography in plain text, HTML and RTF.")
 
 
 def details_and_headings(frame, _citation, _reopen):
@@ -656,18 +705,19 @@ if __name__ == "__main__":
             if not args.first_citation:
                 exercise(build, "formatted/citation-review.bib", single_result, "Alt+F4", restart=True)
                 exercise(build, "website/sample.bib", move_then_copy, "ctrl+q")
-                exercise(
-                    build, "website/sample.bib",
-                    lambda frame, citation, reopen: format_once(
-                        frame, citation, reopen, say("picker-search-label"), say("picker-key-formats"), say("output-name-pandoc-bare"),
-                    ),
-                    "Escape",
-                )
                 exercise(build, "website/sample.bib", details_and_headings, "app.quit")
                 resume_draft(build)
             first_run(build)
             first_run(build, zotero=True)
             x11_paste(build)
+            exercise(
+                build, "website/sample.bib",
+                lambda frame, citation, reopen: format_once(
+                    frame, citation, reopen, say("picker-search-label"), say("picker-key-formats"), say("output-name-pandoc-bare"),
+                ),
+                "Escape",
+            )
+            exercise(build, "matrix/bibtex.bib", bibliography_delivery, "app.quit")
             if not args.first_citation:
                 print("No stale clipboard write. A second launch reused each window and engine. The picker relays exited.")
         finally:

@@ -34,6 +34,7 @@ pub struct Selector {
     scrolled: gtk::ScrolledWindow,
     quick: gtk::Box,
     choices: gtk::Box,
+    no_matches: gtk::Label,
     /// Each format's name, and whether it can only be used once.
     names: RefCell<HashMap<String, (String, bool)>>,
     ranked: RefCell<Option<PickerFormatChoices>>,
@@ -91,6 +92,13 @@ impl Selector {
         let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
         list.append(&quick);
         list.append(&choices);
+        let no_matches = gtk::Label::builder()
+            .label(crate::word("palette-no-formats"))
+            .xalign(0.0)
+            .visible(false)
+            .css_classes(["dim-label"])
+            .build();
+        list.append(&no_matches);
         let scrolled = gtk::ScrolledWindow::builder()
             .child(&list)
             .hscrollbar_policy(gtk::PolicyType::Never)
@@ -127,6 +135,7 @@ impl Selector {
             scrolled,
             quick,
             choices,
+            no_matches,
             names: RefCell::default(),
             ranked: RefCell::default(),
             preview,
@@ -301,6 +310,21 @@ impl Selector {
         }
         if let Some(previous) = heading {
             previous.set_visible(shown);
+        }
+        let visible = self.visible_options();
+        let no_matches = searching && visible.is_empty();
+        let empty_changed = self.no_matches.is_visible() != no_matches;
+        self.no_matches.set_visible(no_matches);
+        let lost_highlight = self.highlighted.borrow().as_ref().is_some_and(|id| {
+            !visible.iter().any(|option| {
+                option.action_target_value().as_ref().and_then(glib::Variant::str) == Some(id.as_str())
+            })
+        });
+        if lost_highlight {
+            self.highlighted.take();
+        }
+        if empty_changed || lost_highlight {
+            self.reset_preview();
         }
     }
 
@@ -525,7 +549,12 @@ impl Selector {
 
     fn reset_preview(&self) {
         self.preview.set_tooltip_text(None);
-        self.preview.set_text(&crate::word("picker-native-format-preview"));
+        let message = if self.no_matches.is_visible() {
+            "picker-native-format-preview-unavailable"
+        } else {
+            "picker-native-format-preview"
+        };
+        self.preview.set_text(&crate::word(message));
     }
 
     pub fn preview_request(&self) -> Option<PickerFormatPreviewRequest> {
@@ -616,7 +645,7 @@ mod tests {
 
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]
-    fn format_preview_ignores_an_old_revision_and_a_closed_menu() {
+    fn format_preview_ignores_an_old_revision_a_hidden_choice_and_a_closed_menu() {
         let search = gtk::Entry::new();
         let selector = Selector::new(&search);
         let window = gtk::Window::builder().child(&selector.button).build();
@@ -657,6 +686,15 @@ mod tests {
         };
         selector.show_preview(&older, Some("old citation"));
         assert_eq!(selector.preview.text(), "[@invented]");
+        selector.find.set_text("zzqxv");
+        selector.filter();
+        assert!(selector.no_matches.is_visible());
+        assert!(selector.preview_request().is_none());
+        selector.show_preview(&request, Some("late citation"));
+        assert_eq!(selector.preview.text(), crate::word("picker-native-format-preview-unavailable"));
+        selector.find.set_text("");
+        selector.filter();
+        assert!(!selector.no_matches.is_visible());
         assert!(selector.dismiss());
         selector.show_preview(&request, Some("late citation"));
         assert_eq!(selector.preview.text(), crate::word("picker-native-format-preview"));
