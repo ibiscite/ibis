@@ -282,6 +282,13 @@ enum HomeModelMethod: ReconnectableRPC {
     typealias Reply = HomeModel
 }
 
+/// The Library page the window starts on with no document.
+enum HomeOverviewMethod: ReconnectableRPC {
+    static let name = "home/overview"
+    typealias Parameters = HomeOverviewRequest
+    typealias Reply = HomeLibraryOverview
+}
+
 /// The number of proposals waiting for approval. Start a window job on this connection.
 enum HomeStartMethod: PickerRPC {
     static let name = "home/start"
@@ -302,6 +309,53 @@ enum HomeCancelMethod: PickerRPC {
     typealias Parameters = HomeJobRequest
     typealias Reply = HomeJobState
 }
+
+/// Every shell method, so the contract fixture tests decode each captured reply by its own type.
+let pickerMethods: [any PickerRPC.Type] = [
+    PickerHelloMethod.self,
+    PickerCapturePolicyMethod.self,
+    PickerOpenMethod.self,
+    PickerEditorWaitMethod.self,
+    PickerWaitLibraryMethod.self,
+    PickerPracticeOpenMethod.self,
+    PickerPracticeMethod.self,
+    PickerActMethod.self,
+    PickerFormatMethod.self,
+    PickerFormatMenuMethod.self,
+    PickerFormatPreviewMethod.self,
+    PickerWhyFormatMethod.self,
+    PickerPeekMethod.self,
+    PickerPdfPlaceMethod.self,
+    PickerChangeFormatMethod.self,
+    PickerFormsMethod.self,
+    PickerDeliverMethod.self,
+    PickerDeliveryReceiptMethod.self,
+    BibRunMethod.self,
+    PickerProjectUndoMethod.self,
+    SettingsReadMethod.self,
+    SettingsChangeMethod.self,
+    SettingsAiMethod.self,
+    SettingsAiChangeMethod.self,
+    SystemActionMethod.self,
+    SystemReferenceChangeMethod.self,
+    SystemSpotlightChangeMethod.self,
+    SystemMaintenanceMethod.self,
+    SettingsSearchMethod.self,
+    SettingsDetailMethod.self,
+    SettingsFileMethod.self,
+    AppUpdatesMethod.self,
+    SettingsCatalogueMethod.self,
+    SettingsLicencesMethod.self,
+    SettingsImportMethod.self,
+    SettingsExportMethod.self,
+    WelcomeLookupMethod.self,
+    DiagnosticsReportMethod.self,
+    HomeModelMethod.self,
+    HomeOverviewMethod.self,
+    HomeStartMethod.self,
+    HomePollMethod.self,
+    HomeCancelMethod.self,
+]
 
 struct AboutLink: Codable, Hashable, Sendable {
     let label: String
@@ -1347,6 +1401,16 @@ struct HomeJobState: Codable, Hashable, Sendable {
     }
 }
 
+struct HomeLibraryOverview: Codable, Hashable, Sendable {
+    let bib: Bool
+    let checked: String
+    let kind: String
+    let name: String
+    let path: String?
+    let problem: String?
+    let references: String?
+}
+
 struct HomeModel: Codable, Hashable, Sendable {
     let cloudFolders: [HomeCloudFolder]
     let documentExtensions: [String]
@@ -1358,6 +1422,16 @@ struct HomeModel: Codable, Hashable, Sendable {
         case documentExtensions = "document_extensions"
         case sections = "sections"
         case words = "words"
+    }
+}
+
+struct HomeOverviewRequest: Codable, Hashable, Sendable {
+    let language: Language
+    let libraryFile: String?
+
+    enum CodingKeys: String, CodingKey {
+        case language = "language"
+        case libraryFile = "library_file"
     }
 }
 

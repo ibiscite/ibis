@@ -11,6 +11,9 @@ final class HomeStore: ObservableObject {
     @Published private(set) var model: HomeModel?
     @Published private(set) var section: HomeSection = .thisDocument
     @Published private(set) var document: HomeDocument?
+    /// The Library page's account of the library, shown while no document is open.
+    @Published private(set) var overview: HomeLibraryOverview?
+    private var overviewTask: Task<Void, Never>?
     @Published private(set) var groups: [HomeCitedGroup] = []
     @Published private(set) var citedSinceOpening = false
     @Published private(set) var reports: [HomeSection: HomeReport] = [:]
@@ -252,7 +255,8 @@ final class HomeStore: ObservableObject {
     func refresh() {
         switch section {
         case .cited: run(citedSinceOpening ? .citedSinceOpening : .cited)
-        case .thisDocument, .addedByAi, .share: break
+        case .thisDocument: readOverview()
+        case .addedByAi, .share: break
         }
     }
 
@@ -403,6 +407,21 @@ final class HomeStore: ObservableObject {
     }
 
     func checkLibrary() { run(.checkLibrary, in: .cited) }
+
+    /// Reads the Library page beside any job, so it never holds up what the person does next.
+    private func readOverview() {
+        guard document == nil, model != nil else { return }
+        overviewTask?.cancel()
+        let source = libraryFile
+        overviewTask = Task { [weak self, engine] in
+            guard let overview = try? await engine.homeOverview(PickerWords.language, libraryFile: source),
+                  !Task.isCancelled else { return }
+            self?.overview = overview
+        }
+    }
+
+    /// Check Library from the Library page: its findings show on that page.
+    func checkLibraryHere() { run(.checkLibrary, in: .thisDocument) }
 
     /// Asks the engine what `request` would change, and opens Review Changes.
     func preview(in destination: HomeSection? = nil, recheck: String? = nil,
@@ -798,6 +817,9 @@ final class HomeStore: ObservableObject {
             run(.checkDocument(path: next.path), in: destination)
         } else if let pending = pendingBibliography.take(), !busy, !pending.items.isEmpty {
             run(.reviewBibliography(items: pending.items, style: style?.id), in: pending.section)
+        } else if document == nil {
+            // A check, a tidy or a new library changes what the Library page says.
+            readOverview()
         }
     }
 

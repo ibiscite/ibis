@@ -343,6 +343,37 @@ pub enum HomeResult {
     },
 }
 
+/// Asks for the Library page the window starts on with no document. A quick
+/// read, not a job, so it never holds up what the person does next.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HomeOverviewRequest {
+    pub language: Language,
+    /// The library the window works on, when the shell chose one.
+    pub library_file: Option<String>,
+}
+
+/// The library the window works on, for its start page: the source, how many
+/// references it holds, when Check Library last ran, and whether its file can
+/// be tidied.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct HomeLibraryOverview {
+    /// The name people know it by, such as “Zotero” or a file's name.
+    pub name: String,
+    /// What kind of source it is, such as “Zotero library”.
+    pub kind: String,
+    /// The file, for a library read from one.
+    pub path: Option<String>,
+    /// Such as “1,204 references”; none while it cannot be read.
+    pub references: Option<String>,
+    /// Such as “Checked 3 days ago” or “Not checked yet”.
+    pub checked: String,
+    /// Why it cannot be read now, or that none is chosen.
+    pub problem: Option<String>,
+    /// A `.bib` the window can tidy and fix in Review Changes.
+    pub bib: bool,
+}
+
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct HomeDocument {
     pub path: String,

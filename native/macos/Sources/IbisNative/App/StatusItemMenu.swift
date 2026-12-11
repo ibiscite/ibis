@@ -108,6 +108,8 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         var lastAiRequest: Date?
         var pdfIndexStatus: String?
         var recent: [PickerRecentCitation] = []
+        /// "Newer settings from your Windows PC" while another computer's settings wait in the backup folder.
+        var newerSettings: String?
     }
 
     /// State from settings and picker operations the app already performs.
@@ -117,6 +119,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         private(set) var aiPaused = false
         private(set) var monochrome = false
         private(set) var recent: [PickerRecentCitation] = []
+        private(set) var newerSettings: String?
 
         init(libraries: LibrarySources? = nil) { self.libraries = libraries ?? LibrarySources() }
 
@@ -127,6 +130,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
             if confirmedPaste == nil { confirmedPaste = saved.preferences.paste }
             aiPaused = saved.pauseAi
             monochrome = saved.preferences.monochromeMenuBar
+            newerSettings = saved.backupFolder?.offer?.text
             updateRecent(saved)
         }
 
@@ -139,6 +143,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
             confirmedPaste = saved.preferences.paste
             aiPaused = saved.pauseAi
             monochrome = saved.preferences.monochromeMenuBar
+            newerSettings = saved.backupFolder?.offer?.text
             updateRecent(saved)
         }
 
@@ -346,6 +351,8 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
             }
         }
         menu.addItem(.separator())
+        // Another computer's settings wait in the backup folder: Settings shows them for review.
+        if let newer = state.newerSettings { add(newer + "…", action: .settings) }
         add(PickerWords.text(.appTraySettings), action: .settings, key: ",", modifiers: .command)
         if let entry = updateEntry(), entry.action == .restartToUpdate {
             add(entry.title, action: .update(entry.action)).isEnabled = entry.isEnabled

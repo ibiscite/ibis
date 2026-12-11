@@ -35,6 +35,7 @@ SETTINGS_CITATION_HISTORY = {"id": "settings-citation-history", "library": "read
 SETTINGS_SHORTCUTS = {"id": "settings-shortcuts", "library": "ready"}
 SETTINGS_BACKUP = {"id": "settings-backup-folder", "library": "ready"}
 SETTINGS_UPDATES = {"id": "settings-updates", "library": "ready"}
+SETTINGS_PICKER = {"id": "settings-picker", "library": "ready"}
 CITED_TITLE = "Lantern gardens and the rhythm of imaginary cities"
 # One journal spelled two ways and a capital a style would lowercase: Tidy File changes two entries.
 UNTIDY = """@article{vale2024paper,
@@ -332,6 +333,42 @@ def press_button(settings, label):
     action.doAction(next((i for i in range(action.nActions) if action.getName(i) == "click"), 0))
 
 
+def check_picker_page(settings, window, out, appearance):
+    """Two or three choices sit side by side, and a press saves one."""
+    open_settings_page(settings, check.say("picker-native-settings-picker"))
+    ibis_accent = check.say("settings-accent-ibis")
+
+    def toggle():
+        # The choice's word is a label inside its toggle, beside its swatch.
+        for node in check.walk(settings):
+            if check.plain(node.name) == ibis_accent and node.getRole() == pyatspi.ROLE_LABEL:
+                for _ in range(3):
+                    node = node.parent
+                    if node is None:
+                        return None
+                    try:
+                        if node.queryAction().nActions:
+                            return node
+                    except NotImplementedError:
+                        pass
+                return None
+        return None
+
+    def chosen():
+        found = toggle()
+        return found is not None and (found.getState().contains(pyatspi.STATE_CHECKED)
+                                      or found.getState().contains(pyatspi.STATE_PRESSED))
+    check.output("xdotool", "windowactivate", "--sync", window)
+    settle()
+    picture(window, out, appearance, SETTINGS_PICKER["id"])
+    button = check.wait(toggle, "The accent choices were absent")
+    assert not chosen(), "The Ibis accent was chosen before anyone chose it"
+    actions = button.queryAction()
+    actions.doAction(next((i for i in range(actions.nActions) if actions.getName(i) in ("click", "toggle")), 0))
+    check.wait(chosen, "The Ibis accent did not stay chosen")
+    print("The accent choices sat side by side and the Ibis accent stayed chosen.")
+
+
 def check_updates(settings, window, out, appearance):
     """A release build checks on request and says what it found; nothing installs."""
     open_settings_page(settings, check.say("settings-general"))
@@ -519,7 +556,8 @@ def capture(binary, scenario, appearance, out):
                     window = check.wait(lambda: [found for found in check.output(
                         "xdotool", "search", "--onlyvisible", "--pid", str(app.pid), "--name", f"^{title}$").split()
                         if found != picker], "Settings did not open")[-1]
-                    if scenario in (SETTINGS_CITATION_HISTORY, SETTINGS_SHORTCUTS, SETTINGS_BACKUP, SETTINGS_UPDATES):
+                    if scenario in (SETTINGS_CITATION_HISTORY, SETTINGS_SHORTCUTS, SETTINGS_BACKUP, SETTINGS_UPDATES,
+                                    SETTINGS_PICKER):
                         settings = check.wait(lambda: check.named(desktop, title, pyatspi.ROLE_FRAME),
                                               "Settings was absent from AT-SPI")
                         if scenario == SETTINGS_SHORTCUTS:
@@ -528,6 +566,8 @@ def capture(binary, scenario, appearance, out):
                             check_backup_folder(settings, window, out, appearance)
                         elif scenario == SETTINGS_UPDATES:
                             check_updates(settings, window, out, appearance)
+                        elif scenario == SETTINGS_PICKER:
+                            check_picker_page(settings, window, out, appearance)
                         else:
                             check_citation_history(settings, frame, window, out, appearance)
                         return
@@ -553,7 +593,7 @@ if __name__ == "__main__":
     scenarios = [scenario for scenario in REVIEW["scenarios"] if scenario["id"] not in MAC_ONLY]
     if args.only:
         scenarios.extend([HOME, HOME_CITED, HOME_TIDY, SETTINGS_CITATION_HISTORY, SETTINGS_SHORTCUTS, SETTINGS_BACKUP,
-                          SETTINGS_UPDATES])
+                          SETTINGS_UPDATES, SETTINGS_PICKER])
         unknown = set(args.only) - {scenario["id"] for scenario in scenarios}
         if unknown:
             parser.error("unknown GTK review states: " + ", ".join(sorted(unknown)))

@@ -26,7 +26,9 @@
                      IsSpellCheckEnabled="False"
                      IsTextPredictionEnabled="False"
                      IsEnabled="False"
-                     TextChanged="QueryChanged" />
+                     TextChanged="QueryChanged"
+                     TextCompositionStarted="CompositionStarted"
+                     TextCompositionEnded="CompositionEnded" />
             <BitmapIcon x:Name="IbisSearchMark" UriSource="ms-appx:///Assets/PickerMark.png"
                         ShowAsMonochrome="True"
                         Foreground="{ThemeResource PickerMarkBrush}"

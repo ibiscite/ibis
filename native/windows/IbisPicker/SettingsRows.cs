@@ -51,11 +51,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     private int pendingPreferences;
     private PickerActionId? recording;
     private PickerActionId? pendingKey;
-    private SettingsCard? openingCard;
-    private Button? openingRecord;
-    private Button? openingReset;
-    private InfoBar? openingWarning;
-    private string openingHelpLine = "";
+    // General and Shortcuts both show the opening shortcut; each page has its own controls.
+    private readonly List<OpeningRow> openingRows = [];
     private string? openingProblem;
     private bool recordingOpening;
     private bool openingPending;
@@ -64,6 +61,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     private static string Text(string id) => SettingsDeclaration.Text(id);
 
     internal bool LibraryMenuOpen => libraryChoices.IsOpen;
+    /// <summary>A shortcut recorder is listening, so Escape cancels it rather than closing the window.</summary>
+    internal bool Recording => recordingOpening || recording is not null;
     internal bool IsClosed => closed;
     internal string? LiveShortcut => opening.Label();
     internal bool HasLibrary => saved?.Libraries.Length > 0;
@@ -127,6 +126,34 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                         focus = updates.Channel(card, label, choice.Options);
                     return;
                 }
+                if (choice.Style is SettingsChoiceStyle.Segmented or SettingsChoiceStyle.Swatches
+                    or SettingsChoiceStyle.Thumbnails)
+                {
+                    // Two or three choices side by side, as Windows Settings shows them; a look is shown, not named.
+                    var segments = new Segmented { IsEnabled = false };
+                    foreach (var option in choice.Options)
+                        segments.Items.Add(new SegmentedItem
+                        {
+                            Content = Look(choice.Style, option.Id, Text(option.Label)),
+                            Tag = option.Id,
+                        });
+                    AutomationProperties.SetName(segments, label);
+                    bool showing = false;
+                    segments.SelectionChanged += (_, _) =>
+                    {
+                        if (!showing && segments.SelectedItem is SegmentedItem { Tag: string chosen })
+                            ChangePreference(preference, new PreferenceValueString(chosen));
+                    };
+                    preferences.Add(new PreferenceRow(row.EnabledWhen, segments, state =>
+                    {
+                        string value = Choice(state, preference);
+                        showing = true;
+                        segments.SelectedItem = segments.Items.OfType<SegmentedItem>().FirstOrDefault(item => (string)item.Tag == value);
+                        showing = false;
+                    }));
+                    card.Content = focus = segments;
+                    return;
+                }
                 var menu = new ComboBox { IsEnabled = false, MinWidth = 160 };
                 foreach (var option in choice.Options)
                     menu.Items.Add(new ComboBoxItem { Content = Text(option.Label), Tag = option.Id });
@@ -152,13 +179,13 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                 }
                 if (row.Binding is not SettingsBinding.Native { Key: SettingsNative.OpeningShortcut })
                     return;
-                warning = openingWarning = new InfoBar
+                var openingWarning = warning = new InfoBar
                 {
                     IsClosable = false,
                     Severity = InfoBarSeverity.Warning,
                     Message = Text(shortcut.Unavailable ?? "missingShortcut"),
                 };
-                focus = OpeningControls(card, label, helpLine);
+                focus = OpeningControls(card, label, helpLine, openingWarning);
             },
             onLibrary: _ =>
             {
@@ -258,6 +285,54 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         if (library)
             parent.Children.Add(FoundPanel());
         return new RenderedRow(card, focus);
+    }
+
+    /// <summary>A choice's word, with the accent swatch or the small window it gives where the engine asks for one.</summary>
+    private static object Look(SettingsChoiceStyle style, string id, string word)
+    {
+        if (style == SettingsChoiceStyle.Segmented)
+            return word;
+        var text = new TextBlock { Text = word, HorizontalAlignment = HorizontalAlignment.Center };
+        if (style == SettingsChoiceStyle.Swatches)
+        {
+            var colour = id == "ibis"
+                ? Windows.UI.Color.FromArgb(255, 0xC2, 0x3A, 0x1C)
+                : new Windows.UI.ViewManagement.UISettings().GetColorValue(Windows.UI.ViewManagement.UIColorType.Accent);
+            var dot = new Microsoft.UI.Xaml.Shapes.Ellipse
+            {
+                Width = 14,
+                Height = 14,
+                Fill = new Microsoft.UI.Xaml.Media.SolidColorBrush(colour),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { dot, text } };
+        }
+        var picture = new Grid { Width = 56, Height = 36, CornerRadius = new CornerRadius(4) };
+        picture.ColumnDefinitions.Add(new ColumnDefinition());
+        picture.ColumnDefinitions.Add(new ColumnDefinition());
+        static Microsoft.UI.Xaml.Media.SolidColorBrush Shade(byte value, byte alpha = 255) =>
+            new(Windows.UI.Color.FromArgb(alpha, value, value, value));
+        // Light, dark, or light with its right half dark for following Windows.
+        var left = Shade(id == "dark" ? (byte)0x29 : (byte)0xF7);
+        var right = Shade(id == "light" ? (byte)0xF7 : (byte)0x29);
+        var halves = new[] { new Border { Background = left }, new Border { Background = right } };
+        Grid.SetColumn(halves[1], 1);
+        picture.Children.Add(halves[0]);
+        picture.Children.Add(halves[1]);
+        var lines = new StackPanel { Spacing = 4, Margin = new Thickness(7) };
+        var accent = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
+        foreach (var (length, coloured) in new[] { (26.0, false), (32.0, true), (20.0, false) })
+            lines.Children.Add(new Border
+            {
+                Width = length,
+                Height = 4,
+                CornerRadius = new CornerRadius(2),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Background = coloured ? accent : Shade(0x80, 0x60),
+            });
+        Grid.SetColumnSpan(lines, 2);
+        picture.Children.Add(lines);
+        return new StackPanel { Spacing = 4, Margin = new Thickness(0, 4, 0, 4), Children = { picture, text } };
     }
 
     /// <summary>Rows that sum up a page of their own; the engine gives each a state word.</summary>
@@ -480,13 +555,12 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     }
 
     /// <summary>The shortcut that opens Ibis: Windows registers it, and the engine saves it.</summary>
-    private Button OpeningControls(SettingsCard card, string label, string helpLine)
+    private Button OpeningControls(SettingsCard card, string label, string helpLine, InfoBar warning)
     {
-        openingCard = card;
-        openingHelpLine = helpLine;
-        var record = openingRecord = new Button { MinWidth = 120, IsEnabled = false };
+        var record = new Button { MinWidth = 120, IsEnabled = false };
         AutomationProperties.SetName(record, label);
-        var reset = openingReset = Button(Text("shortcuts-use-default"), () => ChangeOpening(null));
+        var reset = Button(Text("shortcuts-use-default"), () => ChangeOpening(null));
+        openingRows.Add(new OpeningRow(card, record, reset, warning, helpLine));
         reset.Visibility = Visibility.Collapsed;
         record.Click += (_, _) =>
         {
@@ -558,24 +632,27 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         openingPending = false;
         openingProblem = problem;
         UpdateOpening();
-        if (problem is not null && openingCard is { } card && FrameworkElementAutomationPeer.FromElement(card) is { } peer)
+        if (problem is not null && openingRows.FirstOrDefault(row => row.Card.XamlRoot is not null) is { Card: var card } &&
+            FrameworkElementAutomationPeer.FromElement(card) is { } peer)
             peer.RaiseNotificationEvent(AutomationNotificationKind.Other, AutomationNotificationProcessing.ImportantMostRecent, problem, "OpeningShortcut");
     }
 
     private void UpdateOpening()
     {
-        if (openingRecord is not { } record || openingReset is not { } reset || openingCard is not { } card)
-            return;
         string shown = recordingOpening ? Text("recordShortcut") : LiveShortcut ?? Text("shortcutNotAssigned");
-        record.Content = shown;
-        AutomationProperties.SetItemStatus(record, shown);
-        record.IsEnabled = editable && !openingPending;
-        reset.Visibility = saved?.Shortcut is not null ? Visibility.Visible : Visibility.Collapsed;
-        reset.IsEnabled = editable && !openingPending;
-        card.Description = openingProblem ?? openingHelpLine;
-        if (openingWarning is { } warning)
+        foreach (var (card, record, reset, warning, helpLine) in openingRows)
+        {
+            record.Content = shown;
+            AutomationProperties.SetItemStatus(record, shown);
+            record.IsEnabled = editable && !openingPending;
+            reset.Visibility = saved?.Shortcut is not null ? Visibility.Visible : Visibility.Collapsed;
+            reset.IsEnabled = editable && !openingPending;
+            card.Description = openingProblem ?? helpLine;
             warning.IsOpen = LiveShortcut is null && openingProblem is null;
+        }
     }
+
+    private sealed record OpeningRow(SettingsCard Card, Button Record, Button Reset, InfoBar Warning, string HelpLine);
 
     private void Record(PickerActionId? command)
     {

@@ -420,3 +420,30 @@ fn a_likely_typo_is_fixed_in_the_manuscript_with_one_undo() {
     });
     assert!(job.result.is_none(), "{}", job.status);
 }
+
+#[test]
+fn library_overview_counts_the_library_and_remembers_the_last_check() {
+    let mut fixture = Fixture::new();
+    let overview = |fixture: &mut Fixture| {
+        let request = HomeOverviewRequest {
+            language: Language::default(),
+            library_file: Some(fixture.library.to_str().unwrap().into()),
+        };
+        super::overview(request, Fixture::engine().unwrap(), fixture.settings.clone()).unwrap()
+    };
+    let before = overview(&mut fixture);
+    assert_eq!(before.name, "test");
+    assert_eq!(before.path.as_deref(), fixture.library.to_str());
+    assert_eq!(before.references.as_deref(), Some("One reference"));
+    assert_eq!(before.checked, "Not checked yet");
+    assert!(before.bib && before.problem.is_none());
+
+    fixture.report(HomeWork::CheckLibrary {});
+    assert_eq!(overview(&mut fixture).checked, "Checked today");
+
+    // A library that has gone is reported on the page, not as a failed job.
+    fs::remove_file(&fixture.library).unwrap();
+    let gone = overview(&mut fixture);
+    assert!(gone.references.is_none());
+    assert!(gone.problem.is_some());
+}

@@ -2152,6 +2152,13 @@ fn shell_replies_are_captured_for_the_shells() {
     let manuscript = home.0.path().join("invented.md");
     std::fs::write(&manuscript, "Read [@lantern] and [@missing].\n").unwrap();
     let mut window = shell_turn(engine, "home/model", json!({"language":"en-US"}));
+    let overview = shell_turn(
+        engine,
+        "home/overview",
+        json!({"language":"en-US", "library_file":library}),
+    );
+    assert_eq!(reply(&overview)["result"]["bib"], true);
+    window.extend(overview);
     let started = shell_turn(
         engine,
         "home/start",

@@ -14,6 +14,7 @@ public sealed partial class PickerWindow
     private SettingsWindow? settingsWindow;
     private DispatcherQueueTimer? settingsPoll;
     private SettingsResult? savedSettings;
+    private ulong toldNewerSettings;
     private string? settingsReadProblem;
     private bool summonPending;
     private bool preferencesChanged;
@@ -313,6 +314,17 @@ public sealed partial class PickerWindow
             welcomeWindow?.Rows.ShowProblem(null);
         }
         UpdateSettingsRows(discovered);
+        TellNewerSettings(state);
+    }
+
+    // Newer settings in the backup folder are only offered, never applied: say so
+    // once per saved copy, and the Backup folder page shows the before/after list.
+    private void TellNewerSettings(SettingsResult state)
+    {
+        if (state.BackupFolder?.Offer is not { } offer || offer.SavedAt == toldNewerSettings)
+            return;
+        toldNewerSettings = offer.SavedAt;
+        notificationArea?.Notify(offer.Text);
     }
 
     private void UpdateSettingsRows(bool discovered = false)

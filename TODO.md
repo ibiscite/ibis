@@ -21,7 +21,7 @@ first three sections on every system. Build new parts the
 | Linux app (GNOME) | 70% | Settings and Ibis window match the Mac; paste on Wayland checked; package on 24.04 and 26.04; updates |
 | Word add-in | 70% | Mac: the Ibis buttons gone on a fresh Word start (see Pending); Windows passes in real Word |
 | Collaboration (missing citation, pasted refs, shared .bib, Word handoff) | 40% | Missing citation lands (#2924); the other three not started |
-| Settings | 84% | Windows and Linux rows match the Mac; one control style per card and visual pickers; Repair and Remove Ibis checked on each device |
+| Settings | 90% | Mac and Windows look checks of the new choices; density and text-size previews; Repair and Remove Ibis checked on each device |
 | Install, update, uninstall | 72% | Windows and Linux updates tried on a device after the first Nightly that publishes their feeds (Windows updates in place since #2950); Remove Ibis tried on each device |
 | End-to-end user test | 20% | Mac sections 1 to 3 passed; Windows and Ubuntu from scratch; Remove Ibis at the end with the maintainer |
 | **Overall** | **74%** | |
@@ -34,18 +34,17 @@ Unfinished or unchecked when work stopped. First things first.
 
 - [ ] **Word for Mac loses the Ibis buttons (urgent, the maintainer's real Word).** Word keeps add-in commands by id and version, so a changed manifest under 0.4.2.0 lost the Home button and the References tab. Since #2938 the version's last part follows the content, `word status --json` lists every place Word, PowerPoint and Excel keep a copy, and the app replaces an older or unreadable copy itself, logging each step (`log show --predicate 'subsystem == "org.ibiscite.ibis" AND category == "word"'`). On the maintainer's Mac, macOS App Data protection silently refuses the write for both the CLI and the ad-hoc signed app (no prompt), so Settings > Word says "Word needs the add-in refreshed" with Show Files. Two fixes: allow Ibis under System Settings > Privacy & Security > App Management, or copy the new manifest over each `wef/ibis-word.xml` by hand; then restart Word. Developer ID signing (maintainer) may change this. Check: the Settings > Word message shows, either fix brings back both buttons without Developer Add-ins; else read the log.
 - [ ] Recheck on the Mac after #2938: Tab adds and clears the search; Escape clears the search, then the basket, then hides; the pane's "try that again" after Ibis restarts; Repair (Remove last, with the maintainer, then Set Up in Settings > Word to trust the certificate again).
-- [ ] Recheck on the Mac: Repair said done (exit 0) while Word stayed broken, because macOS let the CLI see Word's copy but not read it. Since #2938 an unreadable copy counts as needing repair, so Repair sets up again and either replaces it or fails (exit 1) naming App Management and the copy by hand.
+- [ ] Recheck on the Mac: Repair said done (exit 0) while Word stayed broken, because macOS let the CLI see Word's copy but not read it. An unreadable copy now counts as needing repair, so Repair sets up again and either replaces it or fails (exit 1) naming App Management and the copy by hand.
 - [ ] The login notice: one Return in 13 missed while "Open Ibis at login?" showed. #2946 shows offers only before typing; recheck that the miss is gone.
 - [ ] Bibliography heading from the picker and `ibis word bibliography` (COM on Windows, AppleScript on Mac), as the pane does since #2944: written on the branch after #2938 as a draft PR; needs real Word on both before it merges.
 - [ ] Word pane in real Word after #2938: the first click after typing in the document, and "Loading." after Insert Bibliography.
-- [ ] Windows: "Open Ibis" shortcut button shows disabled (`openingPending` against `canEdit` in SettingsRows.cs); Mica through the title bar with the WinUI TitleBar control (Settings, Welcome, Ibis window); text left selected when typing straight after the picker opens; the Ibis window shows the missing-references additions; after a row-menu action the next summon keeps the old query unselected, so typing appends to it.
+- [ ] Windows: "Open Ibis" shortcut button shows disabled (`openingPending` against `canEdit` in SettingsRows.cs); Mica through the title bar with the WinUI TitleBar control (Settings, Welcome, Ibis window); text left selected when typing straight after the picker opens; the Ibis window shows the missing-references additions.
 - [ ] Windows checks not run: Japanese IME in the picker (Up, Down, Return, Escape stay with the input method); table of authorities in real Word; Cite Selection without Better BibTeX; the maintainer's LibreOffice plugin in Writer; latency of picker open, search and paste; fix the foreground check in `native/windows/qualification/shots.py`.
-- [ ] GNOME: the row menu has no keyboard focus and no shortcut hints.
+- [ ] Recheck on the real Ubuntu: the row menu (Menu key, Shift+F10, right-click) takes the keyboard and shows shortcut hints (the results subtree never takes focus, so the menu now hangs off Search). Its items are unnamed in AT-SPI (GTK model menus); check Orca reads them.
 - [ ] Five tests fail on main on the Predator (Windows): 2 Obsidian plugin, 1 PDF page image, 2 closed-Zotero annotation.
-- [ ] Settings: one control style per card, visual pickers, grouped switches; hands-on check on Mac and Windows.
+- [ ] Settings: hands-on check on Mac and Windows of the side-by-side choices, visual pickers and indented dependent rows (#2960).
 - [ ] Files: real-machine checks of Copy PDF Path, Save PDF As, Rename Attached Files and Get Free PDFs; file-action rules in docs/patterns.md.
 - [ ] Welcome (five pages): real Mac and Windows captures.
-- [ ] Tooling from the Sol review: CI builds all three apps when `ibis-core` contracts change (GNOME imports them directly); the Mac `ContractFixtureTests` method list is written by hand, so a new shell method fails there late: generate it.
 
 ## 0. Tooling (make every change faster and safer)
 
@@ -103,8 +102,7 @@ The Mac app is the general reference, not the final word. Windows and Linux are 
 ## 5. Experience
 
 - [ ] Onboarding, settings and OS permissions: fast and obvious for keyboard and pointer users alike, on every system.
-- [ ] Settings, one control style per card (the maintainer's design review): two or three choices side by side, more in a menu, actions as plain buttons, accent only on a page's main action. A tested start, with the engine rule, GNOME toggle groups and Windows `Segmented`, is in the project files at `settings/segmented-choices.patch`. Then visual pickers (accent swatches, Light/Dark/System thumbnails, density and text-size previews) and master switches with their dependent rows indented and dimmed while off. Post before and after shots on the design review.
-- [ ] Settings: say on the picker or in a notice when newer settings wait in the backup folder, as the update notice does.
+- [ ] Settings, the rest of the design review: density and text-size previews, and accent only on a page's main action. Choices side by side, accent swatches, window thumbnails and indented dependent rows are in; check them on the Mac and Windows.
 - [ ] Accessibility: VoiceOver, Narrator/NVDA and Orca; text input including Japanese IME.
 - [ ] Ibis window, "fix on the finding" (chosen model): missing keys carry an Add fix on Mac and GNOME. Next: the same on Windows (its findings have no actions yet); inline before and after for one entry instead of the sheet; Review Changes sized to its content and kept for one batch per file; a Library start page when no document is open (source status, last check, recent documents, Tidy); a document report that jumps to each finding; tools reachable when detection finds nothing.
 - [ ] Device checks: Keep a .bib of Your Libraries (Settings > Libraries > More options) and the finding's Add to refs.bib on each system; the table of authorities in real Word (TA fields, TOA at the `[table of authorities]` paragraph).
@@ -120,7 +118,7 @@ The Mac app is the general reference, not the final word. Windows and Linux are 
 - Open any identifier (`ibis open`); web citing with an archive snapshot; law and medicine sources.
 - A Zotero collection from a manuscript's citations; Wikipedia `{{cite Q}}` from a Wikidata QID.
 - Secret Gist beside Upload to Zenodo; a Highlights list in each reference's menu.
-- Files, left from the files work: device checks of Copy PDF Path, Save PDF As, Rename Attached Files and Get Free PDFs on each OS (Mac drag-out must hand over a copy); open a PDF at its printed page; say why a cloud-only file is missing; BibDesk `bdsk-file-N` and Mendeley `:Users/` paths; EPUB, HTML and DOCX text for `.bib` libraries; OCR on Linux.
+- Files, left from the files work: device checks of Copy PDF Path, Save PDF As, Rename Attached Files and Get Free PDFs on each OS (Mac drag-out must hand over a copy); on real machines, Open at Page landing on the printed page, a cloud-only iCloud or OneDrive file named as such, and scanned-PDF reading on Ubuntu with Tesseract installed.
 - Grow `verify`: US case citations through CourtListener, shared service budgets, journal and coauthor matching.
 - More suggestion-row kinds: an identifier on the clipboard, the page of the PDF in front, the paper open in the browser.
 - System search everywhere: a D-Bus activation file so GNOME search works before Ibis starts, per-result icons; macOS Spotlight actions and App Intents; a Windows Command Palette extension; KRunner and Hyprland (Walker, layer-shell) once Linux grows past GNOME.
