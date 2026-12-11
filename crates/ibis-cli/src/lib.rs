@@ -2610,13 +2610,7 @@ fn run_method<R: BufRead>(
                 .map_err(|error| match error.reason {
                     Some(ErrorReason::UnknownStyle) if writing.is_none() => Failure::explained(
                         error,
-                        cli(
-                            "cli-style-unknown",
-                            &[(
-                                "style",
-                                &human::field(args.get_one::<String>("style").map_or("", String::as_str)),
-                            )],
-                        ),
+                        unknown_style(args.get_one::<String>("style").map_or("", String::as_str)),
                     ),
                     Some(ErrorReason::UnknownLocale) if writing.is_none() => Failure::explained(
                         error,
@@ -2938,13 +2932,7 @@ fn run_method<R: BufRead>(
             let result = dispatch(engine, method, &params, &cancel).map_err(|error| match error.reason {
                 Some(ErrorReason::UnknownStyle) => Failure::explained(
                     error,
-                    cli(
-                        "cli-style-unknown",
-                        &[(
-                            "style",
-                            &human::field(args.get_one::<String>("style").map_or("", String::as_str)),
-                        )],
-                    ),
+                    unknown_style(args.get_one::<String>("style").map_or("", String::as_str)),
                 ),
                 Some(ErrorReason::UnknownLocale) => Failure::explained(
                     error,
@@ -3618,6 +3606,19 @@ fn bib_dialect(args: &clap::ArgMatches) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+/// An unknown style's message, naming up to three styles whose titles or ids hold
+/// the words typed ("chicago", "harvard"), so the next try can succeed.
+fn unknown_style(style: &str) -> String {
+    let choices = ibis_engine::outputs::close_styles(style, 3);
+    if choices.is_empty() {
+        return cli("cli-style-unknown", &[("style", &human::field(style))]);
+    }
+    cli(
+        "cli-style-unknown-close",
+        &[("style", &human::field(style)), ("choices", &choices.join(", "))],
+    )
 }
 
 #[cfg(test)]
