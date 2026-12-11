@@ -103,8 +103,12 @@ With the test Zotero profile:
 - Check Library on a .bib with problems: Review Changes shows before and
   after; Apply changes the file; Undo restores it exactly (compare the file).
 - Tidy File: same review, Apply and Undo.
-- A missing citation in a document: Ibis suggests matches and can add one
-  under the cited key.
+- A missing citation in a document: Ibis suggests matches, and the finding's
+  Add to refs.bib button adds one under the cited key; the document is checked
+  again and the finding is gone. Undo brings it back.
+- A typo key in a Markdown or LaTeX manuscript: the finding shows the line
+  before and after and Use the right key; the file changes only on that line,
+  and Undo restores it byte for byte.
 - Export: BibTeX, biblatex, RIS and CSL-JSON open in their usual tools.
 
 ## 6. Settings

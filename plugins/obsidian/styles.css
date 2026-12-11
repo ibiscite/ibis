@@ -277,7 +277,8 @@
   margin-left: -1.5em;
 }
 
-.ibis-links {
+.ibis-links,
+.ibis-suggestions {
   display: block;
 }
 
