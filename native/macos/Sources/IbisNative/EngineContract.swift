@@ -1142,6 +1142,16 @@ struct FoundLibrary: Codable, Hashable, Sendable {
     }
 }
 
+struct HomeAddition: Codable, Hashable, Sendable {
+    let item: ItemRef
+    let key: String
+}
+
+struct HomeAdditions: Codable, Hashable, Sendable {
+    let entries: [HomeAddition]
+    let file: String
+}
+
 struct HomeCitation: Codable, Hashable, Sendable {
     let items: [ItemRef]
     let place: String
@@ -1297,6 +1307,7 @@ struct HomeReference: Codable, Hashable, Sendable {
 }
 
 struct HomeReport: Codable, Hashable, Sendable {
+    let additions: HomeAdditions?
     let citations: [HomeCitation]?
     let files: [String]
     let findings: [HomeFinding]
@@ -1309,6 +1320,7 @@ struct HomeReport: Codable, Hashable, Sendable {
     let saved: String?
 
     enum CodingKeys: String, CodingKey {
+        case additions = "additions"
         case citations = "citations"
         case files = "files"
         case findings = "findings"

@@ -25,6 +25,9 @@ pub struct MissingHelp {
     /// References that match the key's words, best first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub candidates: Vec<ClueCandidate>,
+    /// The first candidate clearly outranks the rest.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub decided: bool,
 }
 
 pub(super) fn help(state: &State, findings: &mut [Finding], cancel: &Cancellation) -> Result<(), EngineError> {
@@ -51,9 +54,11 @@ pub(super) fn help(state: &State, findings: &mut [Finding], cancel: &Cancellatio
                 continue;
             }
             cancel.check()?;
+            let (candidates, decided) = candidates(state, &key, cancel)?;
             let help = MissingHelp {
                 near_keys: near_keys(&keys, &key),
-                candidates: candidates(state, &key, cancel)?,
+                candidates,
+                decided,
             };
             let help = (!help.near_keys.is_empty() || !help.candidates.is_empty()).then_some(help);
             helped.insert(key.clone(), help);
@@ -130,11 +135,11 @@ fn distance(a: &[char], b: &[char]) -> usize {
 
 /// References the key's words point to: all its words first, then its first
 /// word (usually the author) with its year.
-fn candidates(state: &State, key: &str, cancel: &Cancellation) -> Result<Vec<ClueCandidate>, EngineError> {
+fn candidates(state: &State, key: &str, cancel: &Cancellation) -> Result<(Vec<ClueCandidate>, bool), EngineError> {
     let words = words(key);
     let has_letters = |word: &String| word.chars().any(char::is_alphabetic);
     if words.len() < 2 || !words.iter().any(has_letters) {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), false));
     }
     let mut tries = vec![words.join(" ")];
     let year = words.iter().find(|word| !has_letters(word));
@@ -146,10 +151,13 @@ fn candidates(state: &State, key: &str, cancel: &Cancellation) -> Result<Vec<Clu
     for query in tries {
         let found = match_reference(state, &query, cancel)?;
         if !found.candidates.is_empty() {
-            return Ok(found.candidates.into_iter().take(MAX_CANDIDATES).collect());
+            return Ok((
+                found.candidates.into_iter().take(MAX_CANDIDATES).collect(),
+                found.decided,
+            ));
         }
     }
-    Ok(Vec::new())
+    Ok((Vec::new(), false))
 }
 
 /// The words in a key such as `smith2020deep`, `Smith:2020:Deep`,

@@ -60,7 +60,7 @@ pub use document::{
     FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest, FieldsResult, Finding, FormatIssue,
     FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult, KeptField, KeptReason, ManuscriptKind,
     MissingHelp, Problem as DocumentProblem, Read as DocumentRead, ReferenceSetEdit, ReferenceSetRequest,
-    ReferenceSetResult, SetOffer, Which, missing_work,
+    ReferenceSetResult, SetOffer, Which, missing_work, own_bibliography,
 };
 pub use ibis_sources::project::{Doubt, EntryRefusal, KeyCheck, ProjectProblem, ProjectRead};
 pub use project::{

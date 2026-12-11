@@ -43,6 +43,7 @@ impl Work {
             return Err(self.words.document_refusal(reason));
         };
         let read = checked.read;
+        let additions = additions(Path::new(&document.path), &read.findings);
         let mut findings = self.findings(&document, read.findings);
         if let Some(links) = &links {
             for object in links.snapshot.objects() {
@@ -116,6 +117,12 @@ impl Work {
         };
         report.citations = citations;
         report.note = caveat;
+        report.additions = additions.map(|(file, entries)| {
+            Box::new(HomeAdditions {
+                file: file.display().to_string(),
+                entries,
+            })
+        });
         Ok(HomeResult::Report { report })
     }
 
@@ -331,6 +338,37 @@ impl Work {
     }
 }
 
+/// The manuscript's own `.bib` and, for each key it cites that neither an
+/// open library nor that file holds, the one reference the key's words
+/// clearly name. A likely typo is fixed in the manuscript instead.
+fn additions(document: &Path, findings: &[Finding]) -> Option<(std::path::PathBuf, Vec<HomeAddition>)> {
+    let wanted: Vec<(&str, &crate::MissingHelp)> = findings
+        .iter()
+        .filter(|finding| finding.problem == DocumentProblem::Missing)
+        .filter_map(|finding| Some((finding.key.as_deref()?, finding.help.as_ref()?)))
+        .filter(|(_, help)| help.decided && help.near_keys.is_empty())
+        .collect();
+    if wanted.is_empty() {
+        return None;
+    }
+    let file = crate::own_bibliography(document)?;
+    let text = std::fs::read_to_string(&file).ok()?;
+    let bib = ibis_sources::bibtex_edit::BibFile::read(&text).ok()?;
+    let mut additions: Vec<HomeAddition> = Vec::new();
+    for (key, help) in wanted {
+        if bib.key_taken(key) || additions.iter().any(|added| added.key.eq_ignore_ascii_case(key)) {
+            continue;
+        }
+        if let Some(candidate) = help.candidates.first() {
+            additions.push(HomeAddition {
+                key: key.to_owned(),
+                item: candidate.item.clone(),
+            });
+        }
+    }
+    (!additions.is_empty()).then_some((file, additions))
+}
+
 pub(super) fn report(message: String, findings: Vec<HomeFinding>, saved: Option<String>) -> HomeResult {
     HomeResult::Report {
         report: HomeReport {
@@ -343,6 +381,7 @@ pub(super) fn report(message: String, findings: Vec<HomeFinding>, saved: Option<
             note: None,
             fixes: Vec::new(),
             fixes_file: None,
+            additions: None,
             link: None,
         },
     }

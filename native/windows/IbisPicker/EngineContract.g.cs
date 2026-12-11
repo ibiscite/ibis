@@ -1471,6 +1471,14 @@ public sealed partial record FoundLibrary(
     [property: JsonPropertyName("found_in"), JsonRequired] string FoundIn,
     [property: JsonPropertyName("name"), JsonRequired] string Name);
 
+public sealed partial record HomeAddition(
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("key"), JsonRequired] string Key);
+
+public sealed partial record HomeAdditions(
+    [property: JsonPropertyName("entries"), JsonRequired] HomeAddition[] Entries,
+    [property: JsonPropertyName("file"), JsonRequired] string File);
+
 public sealed partial record HomeCitation(
     [property: JsonPropertyName("items"), JsonRequired] ItemRef[] Items,
     [property: JsonPropertyName("place"), JsonRequired] string Place,
@@ -1616,6 +1624,7 @@ public sealed partial record HomeReport(
     [property: JsonPropertyName("files"), JsonRequired] string[] Files,
     [property: JsonPropertyName("findings"), JsonRequired] HomeFinding[] Findings,
     [property: JsonPropertyName("message"), JsonRequired] string Message,
+    [property: JsonPropertyName("additions")] HomeAdditions? Additions = null,
     [property: JsonPropertyName("citations")] HomeCitation[]? Citations = null,
     [property: JsonPropertyName("fixes")] EntryFields[]? Fixes = null,
     [property: JsonPropertyName("fixes_file")] string? FixesFile = null,

@@ -15731,6 +15731,10 @@
                 },
                 "type": "array"
               },
+              "decided": {
+                "description": "The first candidate clearly outranks the rest.",
+                "type": "boolean"
+              },
               "near_keys": {
                 "description": "Library keys within a letter or two, closest first: the likely typo.",
                 "items": {
@@ -35413,6 +35417,10 @@
                   "$ref": "#/$defs/ClueCandidate"
                 },
                 "type": "array"
+              },
+              "decided": {
+                "description": "The first candidate clearly outranks the rest.",
+                "type": "boolean"
               },
               "near_keys": {
                 "description": "Library keys within a letter or two, closest first: the likely typo.",

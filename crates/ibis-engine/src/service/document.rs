@@ -1338,6 +1338,8 @@ pub use fields::{
 };
 pub use format::{FormatIssue, FormatRefusal, FormatReport, FormatRequest, FormatResult, Issue as FormatIssueKind};
 pub use missing::{MissingHelp, missing_work};
+mod own_bibliography;
+pub use own_bibliography::own_bibliography;
 mod reference_set;
 mod written;
 pub use reference_set::{ReferenceSetEdit, ReferenceSetRequest, ReferenceSetResult, SetOffer};
