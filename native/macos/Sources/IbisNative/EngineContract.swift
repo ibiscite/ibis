@@ -2224,26 +2224,6 @@ struct PickerFormat: Codable, Hashable, Sendable {
     }
 }
 
-struct PickerFormatChoices: Codable, Hashable, Sendable {
-    let moreLabel: String
-    let pinned: [String]
-    let pinnedLabel: String
-    let recent: [String]
-    let recentLabel: String
-    let suggested: String?
-    let suggestedLabel: String
-
-    enum CodingKeys: String, CodingKey {
-        case moreLabel = "more_label"
-        case pinned = "pinned"
-        case pinnedLabel = "pinned_label"
-        case recent = "recent"
-        case recentLabel = "recent_label"
-        case suggested = "suggested"
-        case suggestedLabel = "suggested_label"
-    }
-}
-
 struct PickerFormatGroup: Codable, Hashable, Sendable {
     let formats: [PickerFormatOption]
     let label: String
@@ -3215,7 +3195,6 @@ struct PickerState: Codable, Hashable, Sendable {
     let countLabel: String?
     let deliver: Bool
     let format: String?
-    let formatChoices: PickerFormatChoices?
     let formatHeld: Bool
     let formatScope: PickerFormatScope?
     let forms: [CitationForm]
@@ -3243,7 +3222,6 @@ struct PickerState: Codable, Hashable, Sendable {
         case countLabel = "count_label"
         case deliver = "deliver"
         case format = "format"
-        case formatChoices = "format_choices"
         case formatHeld = "format_held"
         case formatScope = "format_scope"
         case forms = "forms"

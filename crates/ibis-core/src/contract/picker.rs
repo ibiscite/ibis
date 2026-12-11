@@ -1310,7 +1310,6 @@ pub struct PickerState {
     pub format_held: bool,
     /// The forms the chosen format offers.
     pub forms: Vec<CitationForm>,
-    pub format_choices: Option<PickerFormatChoices>,
     pub status: Vec<PickerStatus>,
 }
 
@@ -1324,19 +1323,6 @@ pub struct PickerPalette {
 pub struct PickerPaletteEffect {
     pub action: PickerActionId,
     pub uri: Option<String>,
-}
-
-/// The short list to show before More. IDs refer to the grouped catalogue
-/// in PickerOpenResult. Recent choices are newest first, excluding the suggestion.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct PickerFormatChoices {
-    pub suggested: Option<String>,
-    pub pinned: Vec<String>,
-    pub pinned_label: String,
-    pub recent: Vec<String>,
-    pub suggested_label: String,
-    pub recent_label: String,
-    pub more_label: String,
 }
 
 /// One piece of feedback, as it should appear in the picker's notice line.

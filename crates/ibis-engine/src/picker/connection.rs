@@ -1497,7 +1497,6 @@ impl<'a> Connection<'a> {
         );
         result.libraries = libraries;
         result.status = status;
-        self.show_format_choices(&mut result.state);
         Ok(result)
     }
 
@@ -1628,7 +1627,6 @@ impl<'a> Connection<'a> {
             let format = crate::format::choose(saved, last.as_ref()).id;
             result.state.zotero_highlight_pending = self.session.read_zotero_highlight(&self.engine, format);
         }
-        self.show_format_choices(&mut result.state);
         self.show_assistant_output(&mut result.state);
         if !loading {
             self.shown = Some((result.libraries.clone(), result.status.clone()));
@@ -1807,7 +1805,6 @@ impl<'a> Connection<'a> {
         if let Some(id) = format_choice {
             self.history().record_format(&id);
         }
-        self.show_format_choices(&mut state);
         if let Some(before) = before {
             let after = &self.session.notice_memory().retired;
             let learned: Vec<_> = after.difference(&before).cloned().collect();
@@ -1965,7 +1962,6 @@ impl<'a> Connection<'a> {
             None => {}
         }
         let mut state = self.session.state(&self.engine);
-        self.show_format_choices(&mut state);
         self.shown_output = None;
         if !exported {
             self.show_assistant_output(&mut state);
@@ -1998,9 +1994,7 @@ impl<'a> Connection<'a> {
             let loaded = owner.read();
             let saved = loaded.cites().map_err(crate::settings::SettingsError::code)?;
             self.session.set_choices(&self.engine, saved.portable.picker_choices());
-            let mut state = self.session.refresh(&self.engine);
-            self.show_format_choices(&mut state);
-            return Ok(state);
+            return Ok(self.session.refresh(&self.engine));
         }
         let pin = matches!(request, PickerChangeFormatRequest::Pin { .. });
         let chosen = match &request {
@@ -2011,9 +2005,7 @@ impl<'a> Connection<'a> {
         let owner = self.owner();
         let scope = super::change_format(request, &owner, self.target.as_ref(), self.site.as_ref())?;
         if pin {
-            let mut state = self.session.state(&self.engine);
-            self.show_format_choices(&mut state);
-            return Ok(state);
+            return Ok(self.session.state(&self.engine));
         }
         if let Some(chosen) = chosen {
             self.history().record_format(&chosen);
@@ -2051,25 +2043,12 @@ impl<'a> Connection<'a> {
         if self.session.scope() != Some(&scope) {
             self.engine.citations().invalidate(SessionId::PICKER);
         }
-        let mut state = self.session.set_scope(&self.engine, scope);
-        self.show_format_choices(&mut state);
+        let state = self.session.set_scope(&self.engine, scope);
         self.keep();
         state
     }
 
-    fn show_format_choices(&self, state: &mut PickerState) {
-        if let Some(scope) = &state.format_scope
-            && scope.from != ibis_core::destination::FormatFrom::Editor
-        {
-            let loaded = self.owner().read();
-            let pinned = loaded
-                .cites()
-                .map_or(&[][..], |saved| saved.portable.pinned_styles.as_slice());
-            state.format_choices = Some(self.format_choices(pinned));
-        }
-    }
-
-    fn format_choices(&self, pinned: &[String]) -> PickerFormatChoices {
+    fn format_choices(&self, pinned: &[String]) -> super::format_scope::PickerFormatChoices {
         let history = self.history();
         let formats = history
             .formats

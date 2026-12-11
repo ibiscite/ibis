@@ -1862,12 +1862,24 @@ fn shell_replies_are_captured_for_the_shells() {
     }
     let held = shell_turn(engine, "picker/act", json!({"intent":"use-format","id":other}));
     let state = &reply(&held)["result"];
-    assert_eq!(state["format_choices"]["suggested"], usual);
-    assert_eq!(state["format_choices"]["pinned"], json!(["chicago-author-date"]));
-    assert_eq!(
-        state["format_choices"]["recent"],
-        json!([other, "modern-language-association"])
+    let ranked_menu = shell_turn(
+        engine,
+        "picker/format-menu",
+        json!({"query":"","revision":state["revision"]}),
     );
+    let groups = reply(&ranked_menu)["result"]["groups"].as_array().unwrap();
+    let ids = |group: usize| {
+        groups[group]["formats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|option| option["id"].as_str().unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids(0), ["chicago-author-date"]);
+    assert_eq!(groups[0]["formats"][0]["pinned"], true);
+    assert_eq!(ids(1), [other, "modern-language-association"]);
+    assert_eq!(ids(2), [usual]);
     let why = shell_turn(engine, "picker/why-format", json!({"revision":state["revision"]}));
     let explanation = &reply(&why)["result"];
     let options = explanation["options"].as_array().unwrap();

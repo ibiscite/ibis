@@ -1945,7 +1945,6 @@ impl PickerSession {
             format,
             format_held: self.held.is_some(),
             forms: if self.is_editor() { Vec::new() } else { self.forms() },
-            format_choices: None,
             status,
         }
     }
