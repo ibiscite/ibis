@@ -14253,38 +14253,6 @@
               "TAG"
             ]
           },
-          "picker-profile": {
-            "action": "SetTrue",
-            "allowHyphenValues": false,
-            "allowNegativeNumbers": false,
-            "arity": {
-              "max": 0,
-              "min": 0
-            },
-            "conflicts": [],
-            "default": [
-              "false"
-            ],
-            "delimiter": null,
-            "exclusive": false,
-            "global": false,
-            "help": "Read the library chosen in the native picker",
-            "hidden": true,
-            "ignoreCase": false,
-            "index": null,
-            "last": false,
-            "long": "picker-profile",
-            "longAliases": [],
-            "possibleValues": {},
-            "requireEquals": false,
-            "required": false,
-            "short": null,
-            "shortAliases": [],
-            "spelling": "--picker-profile",
-            "terminator": null,
-            "trailingVarArg": false,
-            "valueNames": []
-          },
           "source": {
             "action": "Append",
             "allowHyphenValues": false,
