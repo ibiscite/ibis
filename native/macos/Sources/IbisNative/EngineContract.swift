@@ -2426,6 +2426,7 @@ enum PickerIntent: Encodable, Hashable, Sendable {
     case removeFilter(query: String, start: UInt64)
     case sort(sort: PickerSort)
     case screenText(lines: [String])
+    case zoteroRows(titles: [String])
     case highlight(item: ItemRef)
     case move(step: Int64)
     case preview
@@ -2467,6 +2468,7 @@ enum PickerIntent: Encodable, Hashable, Sendable {
         case start = "start"
         case sort = "sort"
         case lines = "lines"
+        case titles = "titles"
         case item = "item"
         case step = "step"
         case clicked = "clicked"
@@ -2515,6 +2517,9 @@ enum PickerIntent: Encodable, Hashable, Sendable {
         case let .screenText(lines):
             try container.encode("screen-text", forKey: .intent)
             try container.encode(lines, forKey: .lines)
+        case let .zoteroRows(titles):
+            try container.encode("zotero-rows", forKey: .intent)
+            try container.encode(titles, forKey: .titles)
         case let .highlight(item):
             try container.encode("highlight", forKey: .intent)
             try container.encode(item, forKey: .item)
