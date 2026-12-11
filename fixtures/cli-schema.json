@@ -29789,6 +29789,10 @@
           },
           "FieldsAnswer": {
             "properties": {
+              "bibliography_heading": {
+                "description": "The heading a new bibliography goes under, as the style's kind of list\nis usually called, in the document's language when Ibis speaks it.",
+                "type": "string"
+              },
               "edits": {
                 "description": "What to write into each field that changes, in document order.",
                 "items": {
@@ -29815,6 +29819,7 @@
             "required": [
               "prefs",
               "notes",
+              "bibliography_heading",
               "edits",
               "kept"
             ],
@@ -33938,6 +33943,10 @@
           },
           "FieldsAnswer": {
             "properties": {
+              "bibliography_heading": {
+                "description": "The heading a new bibliography goes under, as the style's kind of list\nis usually called, in the document's language when Ibis speaks it.",
+                "type": "string"
+              },
               "edits": {
                 "description": "What to write into each field that changes, in document order.",
                 "items": {
@@ -33964,6 +33973,7 @@
             "required": [
               "prefs",
               "notes",
+              "bibliography_heading",
               "edits",
               "kept"
             ],
