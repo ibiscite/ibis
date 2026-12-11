@@ -107,8 +107,14 @@ def open_format_popover(frame, query):
     else:
         raise AssertionError("the format search field did not take focus")
     check.type_text(query)
-    check.wait(lambda: (entry := visible_search()) and entry.queryText().getText(0, -1) == query,
-               f"the open format popover did not show the query {query!r}")
+
+    def searched():
+        if entry := visible_search():
+            text = entry.queryText()
+            # GTK 4.14 clamps a negative end offset to zero for editable text.
+            return text.getText(0, text.characterCount) == query
+
+    check.wait(searched, f"the open format popover did not show the query {query!r}")
 
 
 def check_home_document(window, frame, document, out, appearance):
