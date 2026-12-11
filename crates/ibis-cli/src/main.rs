@@ -2,8 +2,9 @@
 mod crash;
 mod stdio;
 
-use ibis_core::contract::{Envelope, ErrorCode, ExitCode};
+use ibis_core::contract::{Envelope, ErrorCode, ExitCode, Language};
 use std::io::{self, IsTerminal, Write};
+use std::path::PathBuf;
 
 fn main() -> std::process::ExitCode {
     let arguments: Vec<std::ffi::OsString> = std::env::args_os().collect();
@@ -54,14 +55,25 @@ fn main() -> std::process::ExitCode {
     };
     #[cfg(target_os = "macos")]
     if arguments.len() == 2 && arguments[1] == "__picker_endpoint" {
-        let status = match ibis::daemon::picker_endpoint() {
-            Ok(()) => 0,
-            Err(error) if error.kind() == std::io::ErrorKind::Unsupported => 6,
-            // A runtime directory or socket that is not the person's own.
-            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => 7,
-            Err(_) => 5,
-        };
-        termination.exit(status);
+        termination.exit(endpoint_status(ibis::daemon::picker_endpoint()));
+    }
+    if let [_, mode, tag, file @ ..] = arguments.as_slice()
+        && file.len() <= 1
+        && matches!(mode.to_str(), Some("__library_stdio" | "__library_endpoint"))
+    {
+        let language = Language::negotiate(tag.to_str());
+        let file = file.first().map(PathBuf::from);
+        #[cfg(target_os = "macos")]
+        if mode == "__library_endpoint" {
+            termination.exit(endpoint_status(ibis::daemon::reading_endpoint(language, file)));
+        }
+        if mode == "__library_stdio" {
+            let status = guarded(io::stdout(), false, |output| stdio::run_library(language, file, output));
+            #[cfg(unix)]
+            termination.exit(status);
+            #[cfg(not(unix))]
+            return std::process::ExitCode::from(status);
+        }
     }
     // A daemon panic leaves a small local report the app offers to copy; nothing is sent.
     if matches!(
@@ -124,6 +136,16 @@ fn main() -> std::process::ExitCode {
     termination.exit(status);
     #[cfg(not(unix))]
     std::process::ExitCode::from(status)
+}
+
+#[cfg(target_os = "macos")]
+fn endpoint_status(result: io::Result<()>) -> u8 {
+    match result {
+        Ok(()) => 0,
+        Err(error) if error.kind() == io::ErrorKind::Unsupported => 6,
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => 7,
+        Err(_) => 5,
+    }
 }
 
 fn guarded<W: Write>(stdout: W, json: bool, run: impl FnOnce(&mut CommandOutput<W>) -> u8) -> u8 {

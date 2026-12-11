@@ -17,6 +17,25 @@ use std::{
 };
 
 type Dispatch = dyn Fn(Method, &Value, &Cancellation) -> Result<DispatchResult, EngineError> + Send + Sync;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Access {
+    Public,
+    Reading,
+}
+
+impl Access {
+    fn parse(self, name: &str) -> Option<Method> {
+        let method = Method::parse(name).ok()?;
+        (self == Self::Public
+            || matches!(
+                method,
+                Method::Search | Method::Outline | Method::FindIn | Method::Read | Method::Quote | Method::ZoteroLink
+            ))
+        .then_some(method)
+    }
+}
+
 struct Job {
     id: Option<RequestId>,
     method: Method,
@@ -81,6 +100,11 @@ pub fn serve<R: BufRead, W: Write + Send>(engine: Engine, reader: R, writer: W) 
     serve_refreshing(engine, reader, writer, || None)
 }
 
+pub(crate) fn serve_reading(engine: Engine, reader: impl BufRead, writer: impl Write + Send) -> Result<(), FrameError> {
+    let (target, changes) = Target::open(engine, None, &[])?;
+    run_with_changes(target, Some(changes), reader, writer, &mut || None, Access::Reading)
+}
+
 /// A new engine, and why its libraries did not open if they did not.
 pub type Refreshed = Option<(Engine, Option<EngineError>)>;
 
@@ -94,7 +118,7 @@ pub fn serve_refreshing<R: BufRead, W: Write + Send>(
     mut refresh: impl FnMut() -> Refreshed,
 ) -> Result<(), FrameError> {
     let (target, changes) = Target::open(engine, None, &[])?;
-    run_with_changes(target, Some(changes), reader, writer, &mut refresh)
+    run_with_changes(target, Some(changes), reader, writer, &mut refresh, Access::Public)
 }
 
 #[cfg(test)]
@@ -104,7 +128,7 @@ fn run<R: BufRead, W: Write + Send>(dispatch: Arc<Dispatch>, reader: R, writer: 
         citations: None,
         problem: None,
     };
-    run_with_changes(target, None, reader, writer, &mut || None)
+    run_with_changes(target, None, reader, writer, &mut || None, Access::Public)
 }
 
 fn forward<'scope>(
@@ -133,6 +157,7 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
     mut reader: R,
     writer: W,
     refresh: &mut dyn FnMut() -> Refreshed,
+    access: Access,
 ) -> Result<(), FrameError> {
     thread::scope(|scope| {
         let (output, frames) = mpsc::sync_channel::<Value>(8);
@@ -155,7 +180,7 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
         let (requests, jobs) = mpsc::sync_channel::<Job>(8);
         let (completed, finished) = mpsc::channel::<RequestId>();
         let worker_output = output.clone();
-        let working = scope.spawn(move || {
+        let working = scope.spawn(ibis_engine::catalogue::carried(move || {
             for job in jobs {
                 let result = ibis_os::sync::attempt(|| {
                     job.cancel.check()?;
@@ -194,7 +219,7 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
                     }
                 }
             }
-        });
+        }));
         let mut active = HashMap::<RequestId, Cancellation>::new();
         let transport = (|| {
             loop {
@@ -212,7 +237,7 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
                 for id in finished.try_iter() {
                     active.remove(&id);
                 }
-                let reply = match rpc::parse_message(&frame) {
+                let reply = match rpc::parse_message_for(&frame, |name| access.parse(name)) {
                     Message::Cancel(id) => {
                         if let Some(cancel) = active.get(&id) {
                             cancel.cancel();
@@ -221,6 +246,8 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
                     }
                     Message::Ignore => None,
                     Message::Reply(reply) => Some(reply),
+                    // The Library sends reads with IDs and cancels them by ID.
+                    Message::Request(request) if access == Access::Reading && request.id.is_none() => None,
                     Message::Request(request) => {
                         if request.method == Method::Libraries
                             && serde_json::from_value::<LibrariesRequest>(request.params.clone()).is_ok_and(|asked| {
@@ -283,7 +310,13 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
                 }
             }
         })();
-        // EOF drains accepted work. Only the reader owns the active-token map.
+        // A closed Library view has no remaining reader. Public stdio clients
+        // can instead close input while waiting for the replies they queued.
+        if access == Access::Reading {
+            for cancel in active.values() {
+                cancel.cancel();
+            }
+        }
         drop(requests);
         let worked = working.join().map_err(|_| FrameError::Io);
         drop(listening);
@@ -372,6 +405,7 @@ mod tests {
                     current: vec![],
                 },
                 &mut || None,
+                Access::Public,
             )
         });
         engine

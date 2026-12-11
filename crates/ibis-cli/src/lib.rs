@@ -1000,13 +1000,6 @@ pub fn command() -> Command {
                         .help("Use stdin and stdout, the only transport"),
                 )
                 .arg(
-                    Arg::new("picker-profile")
-                        .long("picker-profile")
-                        .hide(true)
-                        .help("Read the library chosen in the native picker")
-                        .action(ArgAction::SetTrue),
-                )
-                .arg(
                     Arg::new("language")
                         .long("language")
                         .hide(true)
@@ -2036,10 +2029,7 @@ fn open_libraries_using(
     let named = !files.is_empty() || !groups.is_empty() || personal || !sources.is_empty();
     // Named libraries replace the app's; servers read the app's only when asked. A
     // preloaded engine never reads the app's settings, and says so if asked to.
-    let picker_libraries = matches
-        .subcommand_matches("serve")
-        .is_some_and(|args| args.get_flag("picker-profile"));
-    let asked = matches.get_flag("app-libraries") || picker_libraries;
+    let asked = matches.get_flag("app-libraries");
     if asked && defaults == Defaults::None {
         return Err(Failure::new(
             ErrorCode::Usage,

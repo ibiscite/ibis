@@ -1,4 +1,3 @@
-import Darwin
 import Foundation
 
 struct LibrarySource: Hashable, Sendable {
@@ -140,14 +139,13 @@ struct LibraryReferenceMatch: Decodable, Sendable {
     }
 }
 
-/// The picker connection only accepts picker methods. This connection uses the
-/// bundled engine's public reading API over its standard frame protocol.
+/// A Library view reads on its own connection, independent of picker turns.
 final class LibraryEngine: @unchecked Sendable {
     private let binary: URL
     private let file: URL?
     private let configuration: URL?
     private let queue = DispatchQueue(label: "Ibis Library engine", qos: .userInitiated)
-    private var connection: Connection?
+    private var connection: (any EngineLink)?
     private var nextID: UInt64 = 0
 
     init(binary: URL, file: URL?, configuration: URL? = nil) {
@@ -365,16 +363,16 @@ final class LibraryEngine: @unchecked Sendable {
 
     private func exchange<Params: Encodable, Body: Decodable>(_ method: String, _ params: Params) throws -> Body {
         if connection == nil {
-            connection = try Connection(binary: binary, file: file, configuration: configuration)
+            connection = try connect()
         }
         guard let connection else { throw DaemonError.noEngine }
         nextID += 1
         let request = Request(id: nextID, method: method, params: params)
         do {
-            try connection.frames.send(JSONEncoder().encode(request))
+            try connection.send(JSONEncoder().encode(request))
             let decoder = JSONDecoder()
             while true {
-                let reply = try decoder.decode(Reply<Body>.self, from: connection.frames.receive())
+                let reply = try decoder.decode(Reply<Body>.self, from: connection.receive())
                 guard reply.jsonrpc == "2.0" else { throw DaemonError.invalidFrame }
                 if reply.id == nil, reply.method == "ibis/libraryChanged" { continue }
                 if reply.id == nil, let error = reply.error {
@@ -394,39 +392,15 @@ final class LibraryEngine: @unchecked Sendable {
         }
     }
 
-    private final class Connection {
-        let frames: Frames
-        private let process = Process()
-        private let input = Pipe()
-        private let output = Pipe()
-
-        init(binary: URL, file: URL?, configuration: URL?) throws {
-            process.executableURL = binary
-            // The engine words its notices, such as where a quote was found, in the app's language.
-            process.arguments = (file.map { ["--file", $0.path, "serve", "--stdio"] }
-                ?? ["serve", "--stdio", "--picker-profile"]) + ["--language", PickerWords.language.rawValue]
-            process.standardInput = input
-            process.standardOutput = output
-            process.standardError = FileHandle.nullDevice
-            if let configuration {
-                process.environment = ProcessInfo.processInfo.environment
-                process.environment?["IBIS_CONFIG_DIR"] = configuration.path
-            }
-            let send = input.fileHandleForWriting.fileDescriptor
-            let receive = output.fileHandleForReading.fileDescriptor
-            for descriptor in [send, receive] {
-                guard fcntl(descriptor, F_SETFD, FD_CLOEXEC) == 0 else { throw DaemonError.noEngine }
-            }
-            guard fcntl(send, F_SETNOSIGPIPE, 1) == 0 else { throw DaemonError.noEngine }
-            frames = Frames(input: receive, output: send)
-            frames.readLimit = 30_000
-            try process.run()
-        }
-
-        deinit {
-            try? input.fileHandleForWriting.close()
-            if process.isRunning { process.terminate() }
-            try? output.fileHandleForReading.close()
+    private func connect() throws -> any EngineLink {
+        let selection = [PickerWords.language.rawValue] + (file.map { [$0.path] } ?? [])
+        do {
+            let endpoint = try DaemonEndpoint(binary: binary, configuration: configuration,
+                                              arguments: ["__library_endpoint"] + selection)
+            return try DaemonSocket(endpoint)
+        } catch let error as DaemonError where [.noEngine, .disconnected, .atCapacity, .draining].contains(error) {
+            return try PrivateEngine(binary: binary, configuration: configuration,
+                                     arguments: ["__library_stdio"] + selection)
         }
     }
 }

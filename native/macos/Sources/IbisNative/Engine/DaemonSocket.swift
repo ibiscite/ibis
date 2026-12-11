@@ -27,11 +27,11 @@ struct DaemonEndpoint {
     let deliveryLock: String
     let hello: Data
 
-    init(binary: URL, configuration: URL?) throws {
+    init(binary: URL, configuration: URL?, arguments: [String] = ["__picker_endpoint"]) throws {
         let output = Pipe()
         let process = Process()
         process.executableURL = binary
-        process.arguments = ["__picker_endpoint"]
+        process.arguments = arguments
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         if let configuration {
@@ -68,7 +68,7 @@ struct DaemonEndpoint {
     }
 }
 
-/// One ordered stream of picker turns: the daemon's socket, or the pipes of
+/// One ordered stream of engine turns: the daemon's socket, or the pipes of
 /// an engine the app started for itself. Its owner drops it on any malformed
 /// or incomplete reply.
 protocol EngineLink: AnyObject {
@@ -301,7 +301,7 @@ final class DaemonSocket: EngineLink {
     }
 }
 
-/// An engine of the app's own on its standard streams (`ibis __picker_stdio`),
+/// An engine of the app's own on its standard streams,
 /// for when no daemon can be started or reached. It serves only this app and
 /// works on the same files, so nothing can take over from it during a
 /// delivery and it needs no fence; each Return still pastes at most once.
@@ -311,12 +311,12 @@ final class PrivateEngine: EngineLink {
     private let fromEngine: FileHandle
     private let frames: Frames
 
-    init(binary: URL, configuration: URL?) throws {
+    init(binary: URL, configuration: URL?, arguments: [String] = ["__picker_stdio"]) throws {
         let input = Pipe()
         let output = Pipe()
         let process = Process()
         process.executableURL = binary
-        process.arguments = ["__picker_stdio"]
+        process.arguments = arguments
         process.standardInput = input
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
