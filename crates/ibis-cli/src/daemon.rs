@@ -677,8 +677,8 @@ pub fn library_relay(language: Language, file: Option<PathBuf>) -> io::Result<bo
         ..
     } = match connection {
         Ok(connection) => connection,
-        Err(error) if unavailable(&error) || error.kind() == io::ErrorKind::ResourceBusy => return Ok(false),
-        Err(error) => return Err(error),
+        // No daemon, a full one, or another build's: the caller opens its own engine.
+        Err(_) => return Ok(false),
     };
     std::thread::Builder::new()
         .name("ibis-library-relay".into())
@@ -702,7 +702,7 @@ pub fn library_relay(language: Language, file: Option<PathBuf>) -> io::Result<bo
 
 /// A picker shell's engine on its standard streams: the warm daemon over its
 /// authenticated socket, holding one picker session from search through Copy,
-/// or, when no daemon can be reached or it is full, an engine of the shell's own.
+/// or, when no daemon of this build can be used, an engine of the shell's own.
 ///
 /// WinUI and GTK perform the desktop write. Their relay holds the delivery
 /// fence until they acknowledge that the write has finished.
@@ -713,10 +713,9 @@ pub fn picker_daemon() -> io::Result<()> {
     });
     match connection {
         Ok((connection, endpoint)) => relay_picker(connection, Some(endpoint)),
-        Err(error) if unavailable(&error) || error.kind() == io::ErrorKind::ResourceBusy => {
-            private_picker(picker::PRIVATE_PROFILE, true)
-        }
-        Err(error) => Err(error),
+        // No daemon, a full one, or another build's that will not drain: the
+        // shell still gets a working picker on an engine of its own.
+        Err(_) => private_picker(picker::PRIVATE_PROFILE, true),
     }
 }
 

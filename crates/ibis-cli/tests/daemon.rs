@@ -1764,6 +1764,20 @@ fn editor_transcript() -> Vec<Value> {
 }
 
 #[test]
+fn an_older_picker_beside_a_newer_daemon_opens_its_own_engine() {
+    let home = Home::new();
+    let older = home.older_build();
+    let mut daemon = Process(spawn_copy(home.command().arg("daemon")));
+    let newer = home.connect(Path::new(IBIS)).status().pid;
+    let mut picker = PrivateEngine::spawn(home.program(&older).arg("__picker_daemon"));
+    let state = picker.call("settings/read", json!({"operation":"read"}));
+    assert!(state.is_object());
+    picker.close();
+    assert!(daemon.0.try_wait().unwrap().is_none(), "the newer daemon keeps running");
+    assert_eq!(home.connect(Path::new(IBIS)).status().pid, newer);
+}
+
+#[test]
 fn editor_endpoint_forgets_an_address_when_the_port_is_taken() {
     let home = Home::new();
     let occupied = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
