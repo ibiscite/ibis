@@ -21,8 +21,8 @@ A passing build does not establish keyboard, display or accessibility
 behaviour on another desktop.
 
 The native builds target macOS 26 and 27, Windows 10 22H2 and Windows 11,
-and Ubuntu 24.04 and 26.04 LTS. Other Linux distributions with Ubuntu 24.04's
-glibc or newer may work. See 0074 for the support policy.
+and GNOME 50 on Ubuntu 26.04 LTS. Other Linux distributions with GTK 4.22,
+libadwaita 1.9 and Ubuntu 26.04's glibc or newer may work. See 0074 for the support policy.
 
 | Platform | Current native build | Evidence |
 | --- | --- | --- |
