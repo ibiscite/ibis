@@ -341,7 +341,10 @@ fn a_lookup_result_uses_the_regular_citation_ticket_and_can_supply_word_fields()
         )
         .unwrap();
     // A work the person doesn't have says so before they think of adding it.
-    assert_eq!(shown.screen.sections[0].title.as_deref(), Some("Not in your libraries yet"));
+    assert_eq!(
+        shown.screen.sections[0].title.as_deref(),
+        Some("Not in your libraries yet")
+    );
     let preview = shown.screen.preview.unwrap();
     assert_eq!(preview.text, "(Fen, 2025)");
     let checked = engine
