@@ -11,9 +11,9 @@ namespace IbisPicker;
 /// until the person presses Install and Relaunch.</summary>
 internal sealed class SettingsUpdates
 {
-    private sealed record Status(SettingsCard Card, TextBlock State, Button Press, HyperlinkButton Notes);
+    private sealed record StatusRow(SettingsCard Card, TextBlock State, Button Press, HyperlinkButton Notes);
 
-    private readonly List<Status> statuses = [];
+    private readonly List<StatusRow> statuses = [];
     private ToggleSwitch? checks;
     private ComboBox? channel;
     private readonly List<SettingsCard> choiceCards = [];
@@ -35,7 +35,7 @@ internal sealed class SettingsUpdates
         var notes = new HyperlinkButton { Content = Text("whatsNew"), Visibility = Visibility.Collapsed };
         card.Description = new StackPanel { Spacing = 4, Children = { help, state } };
         card.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { notes, press } };
-        statuses.Add(new Status(card, state, press, notes));
+        statuses.Add(new StatusRow(card, state, press, notes));
         // Settings builds its pages once, so the state is read each time the page shows.
         card.Loaded += (_, _) => _ = Ask(new UpdatesRequestRead());
         return press;

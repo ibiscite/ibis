@@ -21,8 +21,8 @@ first three sections on every system. Build new parts the
 | Linux app (GNOME) | 65% | Settings and Ibis window match the Mac; paste on Wayland checked; package on 24.04 and 26.04; updates |
 | Word add-in | 72% | Document tab, highlight card and setup checked in real Word on Windows and Mac |
 | Collaboration (missing citation, pasted refs, shared .bib, Word handoff) | 30% | Missing citation lands (#2924); the other three not started |
-| Settings | 75% | Windows and Linux rows match the Mac; Remove, Reset and Repair in one place |
-| Install, update, uninstall | 45% | Updates on Windows and Linux; `ibis uninstall` and Remove Ibis in Settings |
+| Settings | 80% | Windows and Linux rows match the Mac; one control style per card and visual pickers; Remove, Reset and Repair in one place |
+| Install, update, uninstall | 60% | Windows and Linux updates tried on a device after the first Nightly that publishes their feeds; `ibis uninstall` and Remove Ibis in Settings |
 | End-to-end user test | 0% | [Release test](docs/release-test.md) run from scratch on all three systems |
 | **Overall** | **70%** | |
 
@@ -82,6 +82,8 @@ The Mac app is the general reference, not the final word. Windows and Linux are 
 ## 5. Experience
 
 - [ ] Onboarding, settings and OS permissions: fast and obvious for keyboard and pointer users alike, on every system.
+- [ ] Settings, one control style per card (the maintainer's design review): two or three choices side by side, more in a menu, actions as plain buttons, accent only on a page's main action. A tested start, with the engine rule, GNOME toggle groups and Windows `Segmented`, is in the project files at `settings/segmented-choices.patch`. Then visual pickers (accent swatches, Light/Dark/System thumbnails, density and text-size previews) and master switches with their dependent rows indented and dimmed while off. Post before and after shots on the design review.
+- [ ] Settings: say on the picker or in a notice when newer settings wait in the backup folder, as the update notice does.
 - [ ] Accessibility: VoiceOver, Narrator/NVDA and Orca; text input including Japanese IME.
 
 ## Ideas
