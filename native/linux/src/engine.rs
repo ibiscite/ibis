@@ -389,7 +389,7 @@ impl Stream {
         });
         self.presentation = presentation.clone();
         let opened = self.call::<shell_methods::Open>(&PickerOpenRequest {
-            app_run: None,
+            app_run: editor.is_none().then(|| app_run().to_owned()),
             history_document: None,
             editor,
             file,
@@ -527,6 +527,20 @@ pub fn absolute_filename(path: &OsStr) -> io::Result<String> {
         .map_err(|_| io::ErrorKind::InvalidInput.into())
 }
 
+
+/// This run of the app, as 32 hex digits, so the engine keeps what was cited
+/// since it started (Reference List), as the Mac and Windows pickers do.
+fn app_run() -> &'static str {
+    static RUN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    RUN.get_or_init(|| {
+        use std::hash::BuildHasher;
+        let state = std::collections::hash_map::RandomState::new();
+        let started = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_nanos());
+        format!("{:016x}{:016x}", state.hash_one(std::process::id()), state.hash_one(started))
+    })
+}
 #[cfg(test)]
 mod tests {
     use super::*;

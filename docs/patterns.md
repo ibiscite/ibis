@@ -406,6 +406,10 @@ a declaration before copying it.
 - If one system truly cannot do it yet, the change adds a line to
   `fixtures/parity-gaps.txt` saying so. That list only shrinks; closing a gap
   deletes its line.
+- An app never offers a command it does nothing with. The commands it cannot
+  run yet sit in one arm under the line `// Not built on this system yet`, and
+  `tests/parity.rs` checks that `keys::available` keeps each of them off that
+  system, so they show as gaps rather than as dead buttons.
 - One feature is one piece of work across all three systems. Work for a
   single system is for what only that system has: its integration (Spotlight,
   Windows Search, the portal) and its polish.
