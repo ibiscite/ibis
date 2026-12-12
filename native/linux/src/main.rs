@@ -1,4 +1,5 @@
 mod about;
+mod application;
 mod delivery;
 mod desktop_focus;
 mod details;
@@ -19,11 +20,9 @@ mod settings;
 mod shortcut;
 mod suggestion;
 mod system_search;
-mod application;
 mod tray;
 
 use adw::prelude::*;
-use receipt::Receipt;
 use engine::{Preview, Process, Reply, Row, Stream, Turn, action, row_date};
 use gtk::{gdk, gio, glib, pango};
 use ibis_core::contract::citation::{DisplayTree, Script};
@@ -31,9 +30,9 @@ use ibis_core::contract::diagnostics::ShellFacts;
 use ibis_core::contract::home::{HomeReference, HomeSection};
 use ibis_core::contract::picker::{
     DeliveryAction, DeliveryEffect, DeliveryIntent, NoticeFeedback, NoticePrompt, PasteUncertainty, PickerAction,
-    PickerActionId, PickerChangeFormatRequest, PickerDeliveryReceiptRequest, PickerEntry, PickerForm,
+    PickerActionId, PickerChangeFormatRequest, PickerDeliveryReceiptRequest, PickerEffect, PickerEntry, PickerForm,
     PickerFormsRequest, PickerIntent, PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind,
-    PickerPalette, PickerEffect, PickerRowMenu, PickerPeek, PickerPeekRequest, PickerPracticeRequest, PickerSection,
+    PickerPalette, PickerPeek, PickerPeekRequest, PickerPracticeRequest, PickerRowMenu, PickerSection,
     PickerSectionKind, PickerState, PickerStatusKind,
 };
 use ibis_core::contract::settings::{
@@ -44,6 +43,7 @@ use ibis_core::destination::{CopyReason, PASTE_DEADLINE_MS};
 use ibis_engine::settings::declaration::{self, Declaration, Platform};
 use ibis_engine::{catalogue, keys::Binding};
 use ibis_native::shortcut_portal::{Event, Failure};
+use receipt::Receipt;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::VecDeque;
 use std::io;
@@ -98,7 +98,12 @@ fn preferred_languages(variable: impl Fn(&str) -> Option<String>) -> Vec<String>
     // locale is C, where only the source language (English) is used.
     let listed = set("LANGUAGE")
         .filter(|_| !plain)
-        .map(|list| list.split(':').filter(|tag| !tag.is_empty()).map(str::to_owned).collect::<Vec<_>>())
+        .map(|list| {
+            list.split(':')
+                .filter(|tag| !tag.is_empty())
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
         .filter(|list| !list.is_empty());
     listed.unwrap_or_else(|| locale.into_iter().collect())
 }
@@ -114,9 +119,7 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let preferred = preferred_languages(|name| std::env::var(name).ok());
-    catalogue::use_language(ibis_native::language::for_shell(
-        preferred.iter().map(String::as_str),
-    ));
+    catalogue::use_language(ibis_native::language::for_shell(preferred.iter().map(String::as_str)));
     // D-Bus starts Ibis as a service for GNOME's search (system_search.rs):
     // GApplication runs it without a window until something asks for one.
     let service = arguments.len() == 1 && arguments[0] == "--gapplication-service";
@@ -635,7 +638,11 @@ impl PickerApplication {
     fn run_help(self: &Rc<Self>, app: &adw::Application, command: declaration::HelpCommand, link: Option<&str>) {
         use declaration::HelpCommand::*;
         let open = |uri: &str| {
-            let parent = self.window.borrow().as_ref().map(|window| window.window.clone().upcast::<gtk::Window>());
+            let parent = self
+                .window
+                .borrow()
+                .as_ref()
+                .map(|window| window.window.clone().upcast::<gtk::Window>());
             gtk::UriLauncher::new(uri).launch(parent.as_ref(), gio::Cancellable::NONE, |_| {});
         };
         let feedback = |kind| about::feedback(kind);
@@ -686,7 +693,12 @@ impl PickerApplication {
         // Only while the picker is put away, so the read never sits between a key and its turn.
         if let Some(window) = self.window.borrow().as_ref()
             && !window.window.is_visible()
-            && !window.picker.pending.borrow().iter().any(|input| matches!(input, Input::ReadAiAdditions))
+            && !window
+                .picker
+                .pending
+                .borrow()
+                .iter()
+                .any(|input| matches!(input, Input::ReadAiAdditions))
         {
             window.picker.enqueue(Input::ReadAiAdditions);
         }
@@ -916,6 +928,7 @@ enum Input {
     RecordUse(Option<PickerActionId>, bool),
     NoticeShown(u64, NoticePrompt),
     ChooseLibrary(String),
+    CreateLibrary(String),
     ChooseZotero,
     Discover,
     Command(PickerActionId),
@@ -1236,12 +1249,7 @@ impl Picker {
             .css_classes(["pill", "suggested-action"])
             .build();
         // The engine's other ways out, such as Open Library or Clear Search.
-        let empty_others = [(); 3].map(|_| {
-            gtk::Button::builder()
-                .visible(false)
-                .css_classes(["pill"])
-                .build()
-        });
+        let empty_others = [(); 3].map(|_| gtk::Button::builder().visible(false).css_classes(["pill"]).build());
         // The ways out sit side by side, as on the Mac, so the short frame shows them all.
         let empty_actions = gtk::Box::builder()
             .spacing(12)
@@ -1290,7 +1298,12 @@ impl Picker {
             band.bind_property("visible", &line, "visible").sync_create().build();
             line
         };
-        for band in [scrolled.upcast_ref::<gtk::Widget>(), hint.upcast_ref(), details_button.upcast_ref(), delivery.upcast_ref()] {
+        for band in [
+            scrolled.upcast_ref::<gtk::Widget>(),
+            hint.upcast_ref(),
+            details_button.upcast_ref(),
+            delivery.upcast_ref(),
+        ] {
             band.set_margin_start(16);
             band.set_margin_end(16);
         }
@@ -1335,7 +1348,10 @@ impl Picker {
             .margin_bottom(4)
             .build();
         notice_line.append(&status);
-        status.bind_property("visible", &notice_line, "visible").sync_create().build();
+        status
+            .bind_property("visible", &notice_line, "visible")
+            .sync_create()
+            .build();
         notice_line.append(&notice_fix);
         notice_line.append(&notice_dismiss);
         content.append(&notice_line);
@@ -1664,7 +1680,9 @@ impl Picker {
                 picker.result_stack.set_visible_child_name("format");
             } else {
                 picker.result_stack.set_visible_child_name("results");
-                picker.details_button.set_visible(!picker.practice.get() && !picker.entries.borrow().is_empty());
+                picker
+                    .details_button
+                    .set_visible(!picker.practice.get() && !picker.entries.borrow().is_empty());
                 if picker.search.is_mapped() {
                     picker.search.grab_focus_without_selecting();
                 }
@@ -1701,7 +1719,8 @@ impl Picker {
             self,
             move |_| picker.open_chooser(picker.locating.get())
         ));
-        self.search.set_icon_activatable(gtk::EntryIconPosition::Secondary, true);
+        self.search
+            .set_icon_activatable(gtk::EntryIconPosition::Secondary, true);
         self.search.connect_icon_press(glib::clone!(
             #[weak(rename_to = picker)]
             self,
@@ -1781,7 +1800,10 @@ impl Picker {
         ));
 
         // Drag the citation into any app: from the preview strip, or from the highlighted row it shows.
-        for (widget, row_only) in [(self.details_button.upcast_ref::<gtk::Widget>(), false), (self.results.upcast_ref(), true)] {
+        for (widget, row_only) in [
+            (self.details_button.upcast_ref::<gtk::Widget>(), false),
+            (self.results.upcast_ref(), true),
+        ] {
             let drag = gtk::DragSource::builder().actions(gdk::DragAction::COPY).build();
             drag.connect_prepare(glib::clone!(
                 #[weak(rename_to = picker)]
@@ -2200,6 +2222,7 @@ impl Picker {
             self.choose_library.set_sensitive(false);
             self.enqueue(match choice {
                 settings::LibraryChoice::File(path) => Input::ChooseLibrary(path),
+                settings::LibraryChoice::Create(path) => Input::CreateLibrary(path),
                 settings::LibraryChoice::Zotero => Input::ChooseZotero,
             });
         }
@@ -2310,7 +2333,12 @@ impl Picker {
         if self.practice.get() || self.palette.borrow().is_some() || !self.search.is_sensitive() {
             return false;
         }
-        let Some(item) = self.visible_rows().into_iter().nth(number - 1).and_then(|row| self.row_id(&row)) else {
+        let Some(item) = self
+            .visible_rows()
+            .into_iter()
+            .nth(number - 1)
+            .and_then(|row| self.row_id(&row))
+        else {
             return false;
         };
         self.enqueue(Input::Highlight(item.clone()));
@@ -2345,15 +2373,18 @@ impl Picker {
             return;
         }
         let picker = Rc::downgrade(self);
-        self.numbers.replace(Some(glib::timeout_add_local_once(Duration::from_millis(500), move || {
-            let Some(picker) = picker.upgrade() else { return };
-            picker.numbers.take();
-            if picker.practice.get() || picker.palette.borrow().is_some() {
-                return;
-            }
-            let rows = picker.visible_rows();
-            show_row_numbers(&picker.results, &rows[..rows.len().min(9)]);
-        })));
+        self.numbers.replace(Some(glib::timeout_add_local_once(
+            Duration::from_millis(500),
+            move || {
+                let Some(picker) = picker.upgrade() else { return };
+                picker.numbers.take();
+                if picker.practice.get() || picker.palette.borrow().is_some() {
+                    return;
+                }
+                let rows = picker.visible_rows();
+                show_row_numbers(&picker.results, &rows[..rows.len().min(9)]);
+            },
+        )));
     }
 
     fn row_id(&self, row: &gtk::ListBoxRow) -> Option<ItemRef> {
@@ -2385,6 +2416,7 @@ impl Picker {
                     | Input::UseFormat(_)
                     | Input::ChangeFormat(_)
                     | Input::ChooseLibrary(_)
+                    | Input::CreateLibrary(_)
                     | Input::ChooseZotero
                     | Input::Discover
                     | Input::Edit(_)
@@ -2451,9 +2483,17 @@ impl Picker {
         let (shown, shown_reason) = shown.unwrap_or((DeliveryAction::Copy, None));
         let refusal = (!self.paste_ready()).then_some(CopyReason::PasteUnavailable);
         if bibliography {
-            DeliveryIntent::ReturnBibliography { shown, shown_reason, refusal }
+            DeliveryIntent::ReturnBibliography {
+                shown,
+                shown_reason,
+                refusal,
+            }
         } else {
-            DeliveryIntent::Return { shown, shown_reason, refusal }
+            DeliveryIntent::Return {
+                shown,
+                shown_reason,
+                refusal,
+            }
         }
     }
 
@@ -2503,6 +2543,7 @@ impl Picker {
                 Input::RecordUse(action, mouse) => Turn::InputUsed(action, mouse),
                 Input::NoticeShown(opening, prompt) => Turn::NoticeShown(opening, prompt),
                 Input::ChooseLibrary(path) => Turn::ChooseLibrary(path),
+                Input::CreateLibrary(path) => Turn::CreateLibrary(path),
                 Input::ChooseZotero => Turn::ChooseZotero,
                 Input::Discover => Turn::Discover,
                 Input::StartPractice | Input::WelcomePractice => {
@@ -2523,9 +2564,12 @@ impl Picker {
                 Input::Edit(intent) => Turn::Edit(intent),
                 Input::AskSuggestion => Turn::AskSuggestion,
                 Input::EditReference(item, occurrence) => {
-                    let Some(index) = self.entries.borrow().iter().position(|entry| {
-                        entry.row.id == item && entry.occurrence == occurrence
-                    }) else {
+                    let Some(index) = self
+                        .entries
+                        .borrow()
+                        .iter()
+                        .position(|entry| entry.row.id == item && entry.occurrence == occurrence)
+                    else {
                         continue;
                     };
                     let Some(ticket) = self.ticket.borrow().as_ref().map(|preview| PickerFormsRequest {
@@ -2688,14 +2732,22 @@ impl Picker {
                     Turn::Copy(ticket, glib::uuid_string_random().replace('-', ""), intent)
                 }
                 Input::DeliverBibliography { ticket, shown } => {
-                    let current = self.ticket.borrow().as_ref().is_some_and(|preview| preview.ticket == ticket);
+                    let current = self
+                        .ticket
+                        .borrow()
+                        .as_ref()
+                        .is_some_and(|preview| preview.ticket == ticket);
                     // Bibliography delivery uses the shown preview directly. Only ordinary Return
                     // runs Enter first and sets the resulting state's `deliver` flag.
                     if !current || self.practice.get() {
                         continue;
                     }
                     let Some(preview) = self.ticket.take() else { continue };
-                    Turn::Copy(preview, glib::uuid_string_random().replace('-', ""), self.return_intent(shown, true))
+                    Turn::Copy(
+                        preview,
+                        glib::uuid_string_random().replace('-', ""),
+                        self.return_intent(shown, true),
+                    )
                 }
             };
             self.request(turn, stream);
@@ -2708,7 +2760,10 @@ impl Picker {
         let submitted_revision = self.search_revision.get();
         let summoning = matches!(turn, Turn::Open { summoned: true, .. });
         let waited = matches!(turn, Turn::WaitLibrary(_));
-        let choosing_library = matches!(turn, Turn::ChooseLibrary(_) | Turn::ChooseZotero);
+        let choosing_library = matches!(
+            turn,
+            Turn::ChooseLibrary(_) | Turn::CreateLibrary(_) | Turn::ChooseZotero
+        );
         let sets_query = matches!(turn, Turn::RunPalette(_) | Turn::Edit(_));
         let reading_settings = matches!(turn, Turn::ReadSettings | Turn::Discover);
         let reading_ai_additions = matches!(turn, Turn::ReadAiAdditions);
@@ -2973,7 +3028,11 @@ impl Picker {
                                 let fallback = if missing {
                                     catalogue::text("picker-native-library-missing", None, &[("name", &library.name)])
                                 } else {
-                                    catalogue::text("picker-native-library-unreadable", None, &[("name", &library.name)])
+                                    catalogue::text(
+                                        "picker-native-library-unreadable",
+                                        None,
+                                        &[("name", &library.name)],
+                                    )
                                 };
                                 tray::Library::Problem {
                                     text: opened
@@ -3187,7 +3246,9 @@ impl Picker {
                 }
                 Ok(Reply::FormatPreview(generation, request, result)) => {
                     if picker.presentation.get() == presentation && picker.search_revision.get() == submitted_revision {
-                        picker.format.show_preview(generation, &request, format::Sample::from_result(result));
+                        picker
+                            .format
+                            .show_preview(generation, &request, format::Sample::from_result(result));
                     }
                     picker.stream.set(Some(stream));
                     picker.next();
@@ -3449,7 +3510,12 @@ impl Picker {
                 .collect(),
         );
         self.show_online_actions(&state);
-        if let Some(review) = state.screen.addition.as_ref().and_then(|addition| addition.review.as_ref()) {
+        if let Some(review) = state
+            .screen
+            .addition
+            .as_ref()
+            .and_then(|addition| addition.review.as_ref())
+        {
             self.review_addition(review);
         }
         // The palette takes the frame: no preview strip or action row beside it.
@@ -3582,7 +3648,14 @@ impl Picker {
             .reads_as
             .as_deref()
             .filter(|text| Some(*text) != notice.as_deref())
-            .filter(|text| !palette || !self.rows.borrow().iter().any(|row| row.bylines.iter().any(|line| line == text)));
+            .filter(|text| {
+                !palette
+                    || !self
+                        .rows
+                        .borrow()
+                        .iter()
+                        .any(|row| row.bylines.iter().any(|line| line == text))
+            });
         let changed_hint = hint.filter(|text| self.hint.text() != *text);
         if self.hint.text() != hint.unwrap_or_default() {
             self.hint.set_text(hint.unwrap_or_default());
@@ -3690,13 +3763,14 @@ impl Picker {
         self.tall.set(state.screen.expanded);
         let offered = state.suggestion.as_ref().filter(|_| !self.practice.get());
         let asker = Rc::downgrade(self);
-        self.suggestion.update(offered, state.suggestion_pending && !self.practice.get(), move || {
-            if let Some(picker) = asker.upgrade()
-                && picker.search.is_mapped()
-            {
-                picker.enqueue(Input::AskSuggestion);
-            }
-        });
+        self.suggestion
+            .update(offered, state.suggestion_pending && !self.practice.get(), move || {
+                if let Some(picker) = asker.upgrade()
+                    && picker.search.is_mapped()
+                {
+                    picker.enqueue(Input::AskSuggestion);
+                }
+            });
         self.fit_frame();
         self.ticket.replace(ticket);
         self.preview_pending.set(pending);
@@ -3716,7 +3790,11 @@ impl Picker {
         use ibis_core::contract::settings::SettingsPageId;
         use ibis_engine::settings::declaration::{Binding, Control};
         let declaration = Rc::clone(self.settings_declaration());
-        let Some(page) = declaration.pages.iter().find(|page| page.id == SettingsPageId::Shortcuts) else {
+        let Some(page) = declaration
+            .pages
+            .iter()
+            .find(|page| page.id == SettingsPageId::Shortcuts)
+        else {
             return;
         };
         let text = |id: &str| declaration.words.get(id).cloned().unwrap_or_default();
@@ -3818,7 +3896,10 @@ impl Picker {
             run.connect_activate(glib::clone!(
                 #[weak(rename_to = picker)]
                 self,
-                move |_, _| picker.enqueue(Input::Edit(PickerIntent::RowAction { item: item.clone(), action }))
+                move |_, _| picker.enqueue(Input::Edit(PickerIntent::RowAction {
+                    item: item.clone(),
+                    action
+                }))
             ));
             group.add_action(&run);
             commands.append(Some(&command.label), Some(&format!("row.command-{index}")));
@@ -3891,8 +3972,10 @@ impl Picker {
                 let window = self.search.root().and_downcast::<gtk::Window>();
                 let picker = Rc::downgrade(self);
                 dialog.save(window.as_ref(), gio::Cancellable::NONE, move |chosen| {
-                    let destination =
-                        chosen.ok().and_then(|file| file.path()).and_then(|path| path.into_os_string().into_string().ok());
+                    let destination = chosen
+                        .ok()
+                        .and_then(|file| file.path())
+                        .and_then(|path| path.into_os_string().into_string().ok());
                     if let (Some(picker), Some(destination)) = (picker.upgrade(), destination) {
                         picker.enqueue(Input::Edit(PickerIntent::SavePdfCopy { item, destination }));
                     }
@@ -4005,11 +4088,16 @@ impl Picker {
 
     /// A notice's fix, when it names a command this picker runs, and Dismiss when the engine allows it.
     fn review_addition(self: &Rc<Self>, review: &ibis_core::contract::picker::PickerAdditionReview) {
-        let Some(window) = self.search.root().and_downcast::<gtk::Window>() else { return };
+        let Some(window) = self.search.root().and_downcast::<gtk::Window>() else {
+            return;
+        };
         if self.reviewing_addition.replace(true) {
             return;
         }
-        let attachment = review.attachment.as_ref().map(|name| format!("{} · {name}", review.attachment_label));
+        let attachment = review
+            .attachment
+            .as_ref()
+            .map(|name| format!("{} · {name}", review.attachment_label));
         let dialog = adw::AlertDialog::new(Some(&review.target), attachment.as_deref());
         let text = gtk::Label::builder()
             .label(review.contents.trim())
@@ -4018,7 +4106,10 @@ impl Picker {
             .xalign(0.0)
             .css_classes(["monospace"])
             .build();
-        let contents = gtk::ScrolledWindow::builder().min_content_height(160).child(&text).build();
+        let contents = gtk::ScrolledWindow::builder()
+            .min_content_height(160)
+            .child(&text)
+            .build();
         dialog.set_extra_child(Some(&contents));
         dialog.add_responses(&[("cancel", &review.cancel_label), ("save", &review.save_label)]);
         dialog.set_default_response(Some("cancel"));
@@ -4030,7 +4121,9 @@ impl Picker {
             if let Some(picker) = picker.upgrade() {
                 picker.reviewing_addition.set(false);
                 let intent = if response == "save" {
-                    PickerIntent::ConfirmLookup { confirm: confirm.clone() }
+                    PickerIntent::ConfirmLookup {
+                        confirm: confirm.clone(),
+                    }
                 } else {
                     PickerIntent::CancelLookupPreview
                 };
@@ -4057,8 +4150,10 @@ impl Picker {
             self.notice_fix.set_label(&label);
         }
         let dismissible = notice.is_some_and(|notice| {
-            notice.dismissible && (notice.prompt.is_some() || notice.assistant_output.is_some()
-                || matches!(notice.kind, PickerNoticeKind::OnlineResult))
+            notice.dismissible
+                && (notice.prompt.is_some()
+                    || notice.assistant_output.is_some()
+                    || matches!(notice.kind, PickerNoticeKind::OnlineResult))
         });
         self.notice_dismiss.set_visible(dismissible);
         self.notice.replace(notice.cloned());
@@ -4098,7 +4193,9 @@ impl Picker {
         };
         if let Some(output) = notice.assistant_output {
             self.enqueue(Input::Edit(PickerIntent::AssistantOutput {
-                id: output.id, decision: ibis_core::contract::picker::PickerOutputDecision::Reject, file: None,
+                id: output.id,
+                decision: ibis_core::contract::picker::PickerOutputDecision::Reject,
+                file: None,
             }));
         } else if matches!(notice.kind, PickerNoticeKind::OnlineResult) {
             self.enqueue(Input::Edit(PickerIntent::DismissOnlineResult));
@@ -4113,26 +4210,39 @@ impl Picker {
     }
 
     fn review_assistant_output(
-        self: &Rc<Self>, output: ibis_core::contract::picker::PickerAssistantOutput, label: Option<String>,
+        self: &Rc<Self>,
+        output: ibis_core::contract::picker::PickerAssistantOutput,
+        label: Option<String>,
     ) {
         use ibis_core::contract::picker::{PickerOutputDecision, PickerOutputKind};
         if output.kind == PickerOutputKind::Insert {
             self.enqueue(Input::Edit(PickerIntent::AssistantOutput {
-                id: output.id, decision: PickerOutputDecision::Review, file: None,
+                id: output.id,
+                decision: PickerOutputDecision::Review,
+                file: None,
             }));
             return;
         }
-        let Some(window) = self.search.root().and_downcast::<gtk::Window>() else { return };
-        let save = gtk::FileDialog::builder().modal(true).title(label.unwrap_or_default())
-            .initial_name("references.zip").build();
+        let Some(window) = self.search.root().and_downcast::<gtk::Window>() else {
+            return;
+        };
+        let save = gtk::FileDialog::builder()
+            .modal(true)
+            .title(label.unwrap_or_default())
+            .initial_name("references.zip")
+            .build();
         let picker = Rc::downgrade(self);
         save.save(Some(&window), gio::Cancellable::NONE, move |response| {
             if let Some(picker) = picker.upgrade()
-                && let Some(file) = response.ok().and_then(|file| file.path())
+                && let Some(file) = response
+                    .ok()
+                    .and_then(|file| file.path())
                     .and_then(|path| path.into_os_string().into_string().ok())
             {
                 picker.enqueue(Input::Edit(PickerIntent::AssistantOutput {
-                    id: output.id, decision: PickerOutputDecision::Review, file: Some(file),
+                    id: output.id,
+                    decision: PickerOutputDecision::Review,
+                    file: Some(file),
                 }));
             }
         });
@@ -4144,10 +4254,8 @@ impl Picker {
         match command {
             LookupOnline | RetractionCheck | FindFreeCopy | DeadLinkCheck | ArchiveLink | SaveArchiveLink
             | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult => self.enqueue(Input::Online(command)),
-            Page | Toggle | Undo | Redo | KeepOrder | StartOver | ReopenLast | SortRelevance | SortYear | SortDateAdded
-            | ReferenceList => {
-                self.enqueue(Input::Command(command))
-            }
+            Page | Toggle | Undo | Redo | KeepOrder | StartOver | ReopenLast | SortRelevance | SortYear
+            | SortDateAdded | ReferenceList => self.enqueue(Input::Command(command)),
             DeliverBibliography => {
                 if let Some(input) = self.bibliography_submission() {
                     self.enqueue(input);
@@ -4210,13 +4318,13 @@ impl Picker {
             }
             // Run before this by Return, the palette, a row and notices. Every command is named, so a
             // new one fails to build until GNOME decides.
-            Library | OpenReference | OpenAtPage | RevealInZotero | Settings | Actions | Copy | Deliver | FocusFooter
-            | AllowPaste | AllowFileAccess => {}
+            Library | OpenReference | OpenAtPage | RevealInZotero | Settings | Actions | Copy | Deliver
+            | FocusFooter | AllowPaste | AllowFileAccess => {}
             // Word has no Linux version.
             WordBibliography | WordRefresh | WordRestyle => {}
             // Not built on this system yet: fixtures/parity-gaps.txt lists each.
-            RespondToNotice | DismissNotice | QuickLookPdf | VerifyCitations | LargerPicker
-            | AddReference | CitedSinceOpening | KeepOpen | ResetPosition => {}
+            RespondToNotice | DismissNotice | QuickLookPdf | VerifyCitations | LargerPicker | AddReference
+            | CitedSinceOpening | KeepOpen | ResetPosition => {}
         }
     }
 
@@ -4229,7 +4337,8 @@ impl Picker {
             gtk::EntryIconPosition::Secondary,
             shown.map(|_| "applets-screenshooter-symbolic"),
         );
-        self.search.set_icon_tooltip_text(gtk::EntryIconPosition::Secondary, shown);
+        self.search
+            .set_icon_tooltip_text(gtk::EntryIconPosition::Secondary, shown);
     }
 
     /// Search for the lines Tesseract reads from the selected screen area.
@@ -4345,7 +4454,9 @@ impl Picker {
             .surface()
             .and_then(|surface| surface.display().monitor_at_surface(&surface))
             .map(|monitor| f64::from(monitor.geometry().height()) - 2.0 * f64::from(layout::PICKER_INSET));
-        let height = screen.map_or(f64::from(height) * scale, |screen| (f64::from(height) * scale).min(screen));
+        let height = screen.map_or(f64::from(height) * scale, |screen| {
+            (f64::from(height) * scale).min(screen)
+        });
         let size = ((f64::from(width) * scale) as i32, height as i32);
         if self.frame.maximum_size() != size.0 {
             self.frame.set_maximum_size(size.0);
@@ -4355,7 +4466,11 @@ impl Picker {
         if self.frame.size_request() != (size.0, -1) {
             self.frame.set_size_request(size.0, -1);
         }
-        if let Some(list) = self.results.ancestor(gtk::ScrolledWindow::static_type()).and_downcast::<gtk::ScrolledWindow>() {
+        if let Some(list) = self
+            .results
+            .ancestor(gtk::ScrolledWindow::static_type())
+            .and_downcast::<gtk::ScrolledWindow>()
+        {
             let (_, whole, _, _) = self.frame.measure(gtk::Orientation::Vertical, size.0);
             let (_, body, _, _) = list.measure(gtk::Orientation::Vertical, size.0);
             // The preview, a notice and the action row never squeeze the list
@@ -5288,7 +5403,14 @@ mod tests {
         let menu = actions_menu(&app, &start_over, &online);
         let opener = gtk::MenuButton::builder().popover(&menu).build();
         window.set_child(Some(&opener));
-        for action in ["ibis-window", "settings", "welcome", "about", "copy-diagnostics", "quit"] {
+        for action in [
+            "ibis-window",
+            "settings",
+            "welcome",
+            "about",
+            "copy-diagnostics",
+            "quit",
+        ] {
             app.add_action(&gio::SimpleAction::new(action, None));
         }
         window.present();
@@ -5448,7 +5570,8 @@ mod tests {
                 details,
                 occurrence,
                 ..
-            } = intent else {
+            } = intent
+            else {
                 panic!("expected citation details")
             };
             assert_eq!(actual, item);
@@ -5523,7 +5646,10 @@ mod language_tests {
 
     fn pick(pairs: &[(&str, &str)]) -> Language {
         let preferred = preferred_languages(|name| {
-            pairs.iter().find(|(key, _)| *key == name).map(|(_, value)| (*value).to_owned())
+            pairs
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| (*value).to_owned())
         });
         Language::negotiate(preferred.iter().map(String::as_str))
     }
@@ -5532,11 +5658,20 @@ mod language_tests {
     fn traditional_chinese_never_gets_simplified() {
         assert_eq!(pick(&[("LANG", "zh_TW.UTF-8")]), Language::English);
         assert_eq!(pick(&[("LANG", "zh_CN.UTF-8")]), Language::ChineseSimplified);
-        assert_eq!(pick(&[("LANGUAGE", "fr:ar"), ("LANG", "fr_FR.UTF-8")]), Language::Arabic);
+        assert_eq!(
+            pick(&[("LANGUAGE", "fr:ar"), ("LANG", "fr_FR.UTF-8")]),
+            Language::Arabic
+        );
         assert_eq!(pick(&[("LANGUAGE", "ar"), ("LANG", "C.UTF-8")]), Language::English);
         assert_eq!(pick(&[("LANGUAGE", "fr"), ("LANG", "zh_CN.UTF-8")]), Language::English);
-        assert_eq!(pick(&[("LANGUAGE", ":"), ("LANG", "zh_CN.UTF-8")]), Language::ChineseSimplified);
-        assert_eq!(pick(&[("LC_ALL", "zh_CN.UTF-8"), ("LANG", "en_US.UTF-8")]), Language::ChineseSimplified);
+        assert_eq!(
+            pick(&[("LANGUAGE", ":"), ("LANG", "zh_CN.UTF-8")]),
+            Language::ChineseSimplified
+        );
+        assert_eq!(
+            pick(&[("LC_ALL", "zh_CN.UTF-8"), ("LANG", "en_US.UTF-8")]),
+            Language::ChineseSimplified
+        );
     }
 }
 

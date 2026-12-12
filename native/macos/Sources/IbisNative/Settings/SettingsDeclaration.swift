@@ -155,6 +155,7 @@ struct Onboarding: Hashable, Sendable {
     let writing: [OnboardingWriting]
     let writingFooter: String
     let zotero: String
+    let zoteroFound: String
 }
 struct OnboardingFact: Hashable, Sendable {
     let id: OnboardingFactId
@@ -3207,7 +3208,8 @@ enum SettingsDeclaration {
             )
         ],
         writingFooter: "settings-welcome-writing-footer",
-        zotero: "picker-use-zotero"
+        zotero: "picker-use-zotero",
+        zoteroFound: "settings-welcome-zotero-found"
     )
 
     static let help: [HelpItem] = [

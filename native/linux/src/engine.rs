@@ -3,7 +3,8 @@
 use ibis_core::contract::ItemRef;
 use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
 use ibis_core::contract::home::{
-    HomeJobRequest, HomeJobState, HomeLibraryOverview, HomeModel, HomeOverviewRequest, HomeReadRequest, HomeStartRequest, HomeWork,
+    HomeJobRequest, HomeJobState, HomeLibraryOverview, HomeModel, HomeOverviewRequest, HomeReadRequest,
+    HomeStartRequest, HomeWork,
 };
 use ibis_core::contract::picker::{
     DeliveryId, DeliveryIntent, DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerAction, PickerActionId,
@@ -15,16 +16,17 @@ use ibis_core::contract::picker::{
     ShellError,
 };
 use ibis_core::contract::settings::{
-    Preference, PreferenceValue, SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsChangeRequest,
-    SettingsBackupRequest, SettingsBackupResult, SettingsDetailRequest, SettingsFile, SettingsFileRequest,
+    Preference, PreferenceValue, SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsBackupRequest,
+    SettingsBackupResult, SettingsChangeRequest, SettingsDetailRequest, SettingsFile, SettingsFileRequest,
     SettingsReadRequest, SettingsResult, ZoteroPresence,
 };
 use ibis_core::contract::system_actions::{
-    AiAdditionState, MaintenanceRequest, MaintenanceResult, SystemAction, SystemActionRequest, SystemActionResult, SystemReferenceChange,
+    AiAdditionState, MaintenanceRequest, MaintenanceResult, SystemAction, SystemActionRequest, SystemActionResult,
+    SystemReferenceChange,
 };
 use ibis_core::destination::CopyReason;
-use ibis_engine::{ShellRow, catalogue, protocol, shell_methods};
 use ibis_engine::settings::detail::SettingsDetailResult;
+use ibis_engine::{ShellRow, catalogue, protocol, shell_methods};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
@@ -142,6 +144,7 @@ pub enum Turn {
     InputUsed(Option<PickerActionId>, bool),
     NoticeShown(u64, NoticePrompt),
     ChooseLibrary(String),
+    CreateLibrary(String),
     ChooseZotero,
     Discover,
     Edit(PickerIntent),
@@ -313,9 +316,10 @@ impl Stream {
                 self.previous_zotero = result.previous_nightly_zotero.is_some();
                 Ok(Reply::Settings(Box::new(result)))
             }
-            Turn::ChooseLibrary(_) | Turn::ChooseZotero => {
+            Turn::ChooseLibrary(_) | Turn::CreateLibrary(_) | Turn::ChooseZotero => {
                 let request = match turn {
                     Turn::ChooseLibrary(file) => SettingsChangeRequest::ChooseFile { file },
+                    Turn::CreateLibrary(file) => SettingsChangeRequest::CreateFile { file },
                     _ => SettingsChangeRequest::ChooseZotero {},
                 };
                 let saved = self.call::<shell_methods::SettingsChange>(&request)?;
@@ -425,12 +429,17 @@ impl Stream {
 
     /// The Ibis window's sections and words.
     pub fn home_model(&mut self) -> io::Result<HomeModel> {
-        self.call::<shell_methods::HomeModel>(&HomeReadRequest { language: catalogue::language() })
+        self.call::<shell_methods::HomeModel>(&HomeReadRequest {
+            language: catalogue::language(),
+        })
     }
 
     /// The Library page the window starts on with no document.
     pub fn home_overview(&mut self, library_file: Option<String>) -> io::Result<HomeLibraryOverview> {
-        self.call::<shell_methods::HomeOverview>(&HomeOverviewRequest { language: catalogue::language(), library_file })
+        self.call::<shell_methods::HomeOverview>(&HomeOverviewRequest {
+            language: catalogue::language(),
+            library_file,
+        })
     }
 
     pub fn ai_additions(&mut self, offset: usize) -> io::Result<AiAdditionState> {
@@ -532,7 +541,6 @@ pub fn absolute_filename(path: &OsStr) -> io::Result<String> {
         .map_err(|_| io::ErrorKind::InvalidInput.into())
 }
 
-
 /// This run of the app, as 32 hex digits, so the engine keeps what was cited
 /// since it started (Reference List), as the Mac and Windows pickers do.
 fn app_run() -> &'static str {
@@ -543,7 +551,11 @@ fn app_run() -> &'static str {
         let started = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |since| since.as_nanos());
-        format!("{:016x}{:016x}", state.hash_one(std::process::id()), state.hash_one(started))
+        format!(
+            "{:016x}{:016x}",
+            state.hash_one(std::process::id()),
+            state.hash_one(started)
+        )
     })
 }
 #[cfg(test)]
@@ -656,9 +668,7 @@ mod tests {
                 "settings/read" | "settings/change" => decode::<SettingsResult>(reply.clone(), *id).map(drop),
                 "settings/ai" | "settings/ai-change" => decode::<SettingsAiResult>(reply.clone(), *id).map(drop),
                 "settings/file" => decode::<SettingsFile>(reply.clone(), *id).map(drop),
-                "app/updates" => {
-                    decode::<ibis_core::contract::settings::UpdatesResult>(reply.clone(), *id).map(drop)
-                }
+                "app/updates" => decode::<ibis_core::contract::settings::UpdatesResult>(reply.clone(), *id).map(drop),
                 "settings/catalogue" => decode::<SettingsCatalogueResult>(reply.clone(), *id).map(drop),
                 "settings/detail" => decode::<SettingsDetailResult>(reply.clone(), *id).map(drop),
                 "settings/licences" => decode::<SettingsLicencesResult>(reply.clone(), *id).map(drop),

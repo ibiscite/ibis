@@ -841,6 +841,13 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             libraryChoices.ShowAt(action);
     }
 
+    /// <summary>Welcome's library choices, the same requests as the library menu.</summary>
+    internal void UseZotero() => SubmitLibrary(new SettingsChangeRequestChooseZotero());
+
+    internal void ChooseLibraryFile() => chooseFile(window, this, null);
+
+    internal void CreateLibrary(string file) => SubmitLibrary(new SettingsChangeRequestCreateFile(file));
+
     private void SubmitLibrary(SettingsChangeRequest request)
     {
         if (closed || choosing || !editable)

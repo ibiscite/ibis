@@ -61,9 +61,15 @@ struct State {
 /// The library line and its way out, as the Mac's status menu shows them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Library {
-    Ready { name: String, opens: bool },
+    Ready {
+        name: String,
+        opens: bool,
+    },
     /// What went wrong, and the name to find when the file moved.
-    Problem { text: String, missing: Option<String> },
+    Problem {
+        text: String,
+        missing: Option<String>,
+    },
 }
 
 enum Entry {
@@ -81,7 +87,10 @@ fn help_entries() -> Vec<Entry> {
         if item.group_start && !entries.is_empty() {
             entries.push(Entry::Separator);
         }
-        entries.push(Entry::Run(Action::Help(item.command, item.link), crate::word(item.label)));
+        entries.push(Entry::Run(
+            Action::Help(item.command, item.link),
+            crate::word(item.label),
+        ));
     }
     entries
 }
@@ -110,23 +119,28 @@ impl State {
         match command {
             StatusCommand::Open => {
                 let open = match &self.shortcut {
-                    Some(shortcut) => {
-                        crate::catalogue::text("app-tray-open-shortcut", None, &[("shortcut", shortcut)])
-                            .unwrap_or_else(|| word("app-tray-open"))
-                    }
+                    Some(shortcut) => crate::catalogue::text("app-tray-open-shortcut", None, &[("shortcut", shortcut)])
+                        .unwrap_or_else(|| word("app-tray-open")),
                     None => word("app-tray-open"),
                 };
                 vec![Entry::Run(Action::Open, open)]
             }
             StatusCommand::SearchFromScreen => {
-                vec![Entry::Run(Action::SearchFromScreen, word("picker-native-search-from-screen"))]
+                vec![Entry::Run(
+                    Action::SearchFromScreen,
+                    word("picker-native-search-from-screen"),
+                )]
             }
             StatusCommand::IbisWindow => vec![Entry::Run(Action::IbisWindow, word("home-open"))],
             StatusCommand::RecentCitations if !self.recent.is_empty() => {
                 let mut entries = vec![Entry::Note(word("picker-tray-recent-citations"))];
                 for (index, (label, _)) in self.recent.iter().enumerate() {
                     let shown: String = label.chars().take(RECENT_WIDTH).collect();
-                    let shown = if label.chars().count() > RECENT_WIDTH { format!("{shown}…") } else { shown };
+                    let shown = if label.chars().count() > RECENT_WIDTH {
+                        format!("{shown}…")
+                    } else {
+                        shown
+                    };
                     entries.push(Entry::Run(Action::CopyRecent(index), shown));
                 }
                 entries
@@ -162,7 +176,11 @@ impl State {
                 .paused
                 .iter()
                 .map(|&paused| {
-                    let label = word(if paused { "settings-resume-ai" } else { "settings-pause-ai" });
+                    let label = word(if paused {
+                        "settings-resume-ai"
+                    } else {
+                        "settings-pause-ai"
+                    });
                     Entry::Run(Action::PauseAi(!paused), label)
                 })
                 .collect(),
@@ -220,7 +238,12 @@ pub fn set_ai_additions(additions: &AiAdditionState) {
 
 /// The engine's recent citations, as Settings last read them.
 pub fn set_recent(recent: &[ibis_core::contract::picker::PickerRecentCitation]) {
-    change(|state| state.recent = recent.iter().map(|citation| (citation.label.clone(), citation.text.clone())).collect());
+    change(|state| {
+        state.recent = recent
+            .iter()
+            .map(|citation| (citation.label.clone(), citation.text.clone()))
+            .collect()
+    });
 }
 
 /// The recent citation at that place, to copy again.
@@ -443,7 +466,12 @@ impl Menu {
             let child: Layout = (id, self.properties(id, &property_names), grandchildren);
             Value::new(child).try_to_owned().ok()
         };
-        let help = || Self::help_ids(&entries).into_iter().filter_map(|id| layout(id, Vec::new())).collect();
+        let help = || {
+            Self::help_ids(&entries)
+                .into_iter()
+                .filter_map(|id| layout(id, Vec::new()))
+                .collect()
+        };
         let mut children = Vec::new();
         if parent_id == 0 {
             props.insert("children-display".into(), Str::from("submenu").into());
@@ -632,7 +660,10 @@ mod tests {
                 .call::<_, _, ()>("Event", &(HELP_IDS + report, "clicked", Value::new(0i32), 0u32))
                 .await
                 .unwrap();
-            assert!(matches!(actions.try_recv(), Ok(Action::Help(HelpCommand::ReportProblem, Some(_)))));
+            assert!(matches!(
+                actions.try_recv(),
+                Ok(Action::Help(HelpCommand::ReportProblem, Some(_)))
+            ));
             let label = |id: i32| {
                 let menu_proxy = menu_proxy.clone();
                 async move {

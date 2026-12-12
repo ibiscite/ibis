@@ -67,6 +67,19 @@
             <Style x:Key="WelcomeChip" TargetType="Border">
                 <Setter Property="Background" Value="{ThemeResource AccentFillColorSelectedTextBackgroundBrush}" />
             </Style>
+            <Style x:Key="WelcomePill" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource AccentFillColorSelectedTextBackgroundBrush}" />
+                <Setter Property="CornerRadius" Value="10" />
+                <Setter Property="Padding" Value="8,1,8,2" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+            </Style>
+            <Style x:Key="WelcomePillText" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+                <Setter Property="Foreground" Value="{ThemeResource TextOnAccentFillColorSelectedTextBrush}" />
+            </Style>
+            <Style x:Key="WelcomeCheck" TargetType="FontIcon">
+                <Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                <Setter Property="FontSize" Value="14" />
+            </Style>
             <Style x:Key="WelcomeLanded" TargetType="TextBlock" BasedOn="{StaticResource SubtitleTextBlockStyle}">
                 <Setter Property="Foreground" Value="{ThemeResource TextOnAccentFillColorSelectedTextBrush}" />
                 <Setter Property="FontFamily" Value="Cambria" />

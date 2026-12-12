@@ -75,3 +75,12 @@ window.ibis-text-larger { font-size: 150%; }
 .ibis-sample { font-family: serif; }
 .ibis-sample-heading { font-weight: bold; }
 button.ibis-open { background-color: alpha(currentColor, .1); }
+
+/* Welcome's Recommended pill beside Use Zotero, as on the Mac. */
+.ibis-recommended {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background-color: alpha(@accent_bg_color, 0.15);
+  color: @accent_color;
+  font-weight: bold;
+}

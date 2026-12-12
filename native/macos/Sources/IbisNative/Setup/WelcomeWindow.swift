@@ -519,7 +519,7 @@ private struct WelcomeView: View {
                 choice(declaration.zotero, icon: Self.zoteroIcon.map { AnyView(Image(nsImage: $0).resizable().scaledToFit()) }
                            ?? AnyView(Image(systemName: "books.vertical").imageScale(.large)),
                        appIcon: Self.zoteroIcon != nil, selected: savedZotero && !setup.sample,
-                       subtitle: text("settings-welcome-zotero-found"),
+                       subtitle: text(declaration.zoteroFound),
                        detail: savedZotero ? nil : text("settings-welcome-recommended")) {
                     if savedZotero { setup.sample = false }
                     else { model.apply(.chooseZotero) { setup.sample = false } }

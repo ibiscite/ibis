@@ -286,7 +286,6 @@ pub fn command_icon(id: PickerActionId) -> &'static str {
     }
 }
 
-
 /// What a reference is, in Adwaita icons, matching the Mac's SF Symbols and Windows' Fluent glyphs.
 pub fn type_icon(kind: PickerRowKind, item_type: Option<&str>) -> &'static str {
     match (kind, item_type) {

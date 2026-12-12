@@ -142,7 +142,10 @@ impl Updates {
             return;
         }
         let installing = matches!(request, UpdatesRequest::Install {});
-        let waiting = match (&request, self.shown.borrow().as_ref().and_then(|shown| shown.version.clone())) {
+        let waiting = match (
+            &request,
+            self.shown.borrow().as_ref().and_then(|shown| shown.version.clone()),
+        ) {
             (UpdatesRequest::Install {}, Some(version)) => {
                 ibis_engine::catalogue::say(None, "settings-updates-downloading", &[("value", &version)])
             }
@@ -167,7 +170,10 @@ impl Updates {
             updates.each(|status| status.press.set_sensitive(true));
             match result {
                 Ok(Ok(result)) => {
-                    let ready = result.file.clone().filter(|_| installing && result.state == UpdatesState::Ready);
+                    let ready = result
+                        .file
+                        .clone()
+                        .filter(|_| installing && result.state == UpdatesState::Ready);
                     updates.show(result);
                     if let Some(file) = ready
                         && let Some(status) = updates.statuses.borrow().first()
@@ -185,11 +191,19 @@ impl Updates {
         self.checks.set_visible(result.available);
         self.channel.set_visible(result.available);
         self.checks.set_active(result.checks);
-        if let Some(index) = self.channels.borrow().iter().position(|channel| *channel == result.channel) {
+        if let Some(index) = self
+            .channels
+            .borrow()
+            .iter()
+            .position(|channel| *channel == result.channel)
+        {
             self.channel.set_selected(index as u32);
         }
         self.applying.set(false);
-        let text = match result.checked_at.and_then(|at| glib::DateTime::from_unix_local(at as i64).ok()) {
+        let text = match result
+            .checked_at
+            .and_then(|at| glib::DateTime::from_unix_local(at as i64).ok())
+        {
             Some(at) => result.text.replace(ibis_engine::updates::TIME, &when(&at)),
             None => result.text.replace(ibis_engine::updates::TIME, ""),
         };
@@ -229,11 +243,7 @@ fn when(at: &glib::DateTime) -> String {
 /// on the file in Files does.
 fn install(file: &str, near: &impl IsA<gtk::Widget>) {
     let window = near.root().and_downcast::<gtk::Window>();
-    gtk::FileLauncher::new(Some(&gio::File::for_path(file))).launch(
-        window.as_ref(),
-        None::<&gio::Cancellable>,
-        |_| (),
-    );
+    gtk::FileLauncher::new(Some(&gio::File::for_path(file))).launch(window.as_ref(), None::<&gio::Cancellable>, |_| ());
 }
 
 /// Check in the background a few times a day, and say once per version

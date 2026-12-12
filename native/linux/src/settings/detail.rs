@@ -383,9 +383,8 @@ impl Content {
                     .and_then(|folder| folder.path())
                     .and_then(|path| path.into_os_string().into_string().ok())
                 {
-                    let request = ibis_core::contract::settings::SettingsChangeRequest::SetBackupFolder {
-                        folder: Some(folder),
-                    };
+                    let request =
+                        ibis_core::contract::settings::SettingsChangeRequest::SetBackupFolder { folder: Some(folder) };
                     content.write(false, true, move |stream| {
                         stream.change_settings(&request).map(|result| result.notice)
                     });

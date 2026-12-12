@@ -44,6 +44,9 @@ public sealed partial class WelcomeWindow : Window
     private CommunityToolkit.WinUI.Controls.SettingsCard? recommendedCard;
     private ToggleSwitch? login;
     private bool confirming;
+    private CommunityToolkit.WinUI.Controls.SettingsCard? zoteroChoice, fileChoice;
+    private FontIcon? zoteroCheck, fileCheck, sampleCheck;
+    private bool sampling;
 
     internal WelcomeWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, string?> chooseFile,
         Action reloadLibrary, OpeningShortcutHost opening, Action tryPractice)
@@ -74,6 +77,7 @@ public sealed partial class WelcomeWindow : Window
         {
             found.Visibility = Rows.ZoteroFound ? Visibility.Visible : Visibility.Collapsed;
             ShowRecommended();
+            ShowLibraryChoices();
             Update();
         };
         Closed += (_, _) => Rows.Close();
@@ -157,7 +161,7 @@ public sealed partial class WelcomeWindow : Window
                 break;
             case OnboardingStepId.Library:
                 teach.Children.Add(Secondary(SettingsDeclaration.Text(Words.HelloNote)));
-                Rows.Add(Words.Library, panel);
+                LibraryChoices(panel);
                 break;
             case OnboardingStepId.Practice:
                 teach.Children.Add(TrySteps());
@@ -243,6 +247,78 @@ public sealed partial class WelcomeWindow : Window
                 break;
         }
         return (teach, panel);
+    }
+
+    /// <summary>The library choices, as on the Mac: Use Zotero (when found), Open a Library File,
+    /// Start Fresh and Try Sample References, each a clickable card, the active one checked.</summary>
+    private void LibraryChoices(StackPanel panel)
+    {
+        CommunityToolkit.WinUI.Controls.SettingsCard Choice(string title, string line, string glyph, out FontIcon check, Action click, bool opens)
+        {
+            check = new FontIcon { Glyph = "\uE73E", Style = S("WelcomeCheck"), Visibility = Visibility.Collapsed };
+            var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            content.Children.Add(check);
+            var card = new CommunityToolkit.WinUI.Controls.SettingsCard
+            {
+                Header = SettingsDeclaration.Text(title),
+                Description = SettingsDeclaration.Text(line),
+                HeaderIcon = new FontIcon { Glyph = glyph },
+                Content = content,
+                IsClickEnabled = true,
+                IsActionIconVisible = opens,
+            };
+            card.Click += (_, _) => click();
+            return card;
+        }
+        zoteroChoice = Choice(Words.Zotero, Words.ZoteroFound, "\uE8F1", out zoteroCheck, () =>
+        {
+            sampling = false;
+            Rows.UseZotero();
+        }, false);
+        var pill = new Border
+        {
+            Style = S("WelcomePill"),
+            Child = new TextBlock { Text = SettingsDeclaration.Text("settings-welcome-recommended"), Style = S("WelcomePillText") },
+        };
+        ((StackPanel)zoteroChoice.Content).Children.Insert(0, pill);
+        fileChoice = Choice(Words.File, "settings-welcome-file-line", "\uE8E5", out fileCheck, () =>
+        {
+            sampling = false;
+            Rows.ChooseLibraryFile();
+        }, true);
+        var create = Choice(Words.Create, "settings-welcome-create-line", "\uE8A5", out _, () =>
+        {
+            if (LibraryFilePicker.SaveNew(this, "bib", SettingsDeclaration.Text(Words.Create),
+                    SettingsDeclaration.Text("settings-welcome-filename"), "BibTeX") is { } file)
+            {
+                sampling = false;
+                Rows.CreateLibrary(file);
+            }
+        }, true);
+        var sample = Choice(Words.Sample, "settings-welcome-sample-line", "\uE734", out sampleCheck, () =>
+        {
+            sampling = true;
+            ShowLibraryChoices();
+        }, false);
+        foreach (var card in new[] { zoteroChoice, fileChoice, create, sample })
+            panel.Children.Add(card);
+        panel.Children.Add(Secondary(SettingsDeclaration.Text("settings-welcome-library-footer")));
+        ShowLibraryChoices();
+    }
+
+    /// <summary>Checks the library in use, or the sample when it was picked; Zotero shows when found.</summary>
+    private void ShowLibraryChoices()
+    {
+        if (zoteroChoice is null || fileChoice is null)
+            return;
+        var saved = Rows.Saved?.Libraries.FirstOrDefault();
+        bool zoteroSaved = saved is not null && saved.File is null;
+        zoteroChoice.Visibility = zoteroSaved || Rows.ZoteroFound ? Visibility.Visible : Visibility.Collapsed;
+        zoteroCheck!.Visibility = zoteroSaved && !sampling ? Visibility.Visible : Visibility.Collapsed;
+        bool fileSaved = saved?.File is not null && !sampling;
+        fileCheck!.Visibility = fileSaved ? Visibility.Visible : Visibility.Collapsed;
+        fileChoice.Description = fileSaved ? saved!.Name : SettingsDeclaration.Text("settings-welcome-file-line");
+        sampleCheck!.Visibility = sampling ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>Shows the bundle as the engine reads it: customised still reads as on, and says so.</summary>

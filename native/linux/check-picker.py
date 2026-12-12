@@ -435,6 +435,22 @@ def bundled_format(frame, _citation, reopen, query, format_query):
     print(f"{edition} appeared under More, previewed and copied {expected}, and the next citation returned to APA.")
 
 
+def tab_to(node, label, window=None):
+    """Moves keyboard focus to `node` with Tab, as a keyboard user would: GTK gives
+    list and switch rows no accessible action, and window coordinates differ by display."""
+    window = window or say("onboarding-title")
+    found = output("xdotool", "search", "--onlyvisible", "--name", f"^{window}$").split()
+    if found:
+        subprocess.run(["xdotool", "windowfocus", "--sync", found[0]], check=False,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+    for _ in range(60):
+        if node.getState().contains(pyatspi.STATE_FOCUSED):
+            return
+        key("Tab")
+        time.sleep(0.05)
+    raise AssertionError(f"Tab never reached {label}")
+
+
 def click(root, label):
     def action():
         for node in walk(root):
@@ -627,10 +643,18 @@ def first_run(binary, zotero=False):
                 welcome = wait(lambda: named(desktop, say("onboarding-title"), pyatspi.ROLE_FRAME),
                                "the Welcome window did not open")
                 if zotero:
-                    click(welcome, say("choice-use-zotero"))
-                    wait(lambda: (button := named(welcome, say("choice-use-zotero"))) and
-                         button.getState().contains(pyatspi.STATE_SENSITIVE),
-                         "an unreadable invented Zotero source did not return to the chooser")
+                    # The library page offers Use Zotero first among its choices, as on the Mac.
+                    click(welcome, say("settings-welcome-get-started"))
+                    wait(lambda: named(welcome, say("settings-welcome-setup")), "Welcome did not reach the library page")
+                    use = say("picker-use-zotero")
+                    row = wait(lambda: next((node for node in walk(welcome) if plain(node.name) == use
+                                             and node.getState().contains(pyatspi.STATE_SHOWING)), None),
+                               "Welcome did not offer Use Zotero")
+                    tab_to(row, "Use Zotero")
+                    key("Return")
+                    wait(lambda: row.getState().contains(pyatspi.STATE_SENSITIVE)
+                         and named(welcome, say("settings-welcome-setup")),
+                         "an unreadable invented Zotero source did not return to the choices")
                     print("Welcome offered Use Zotero and recovered after the invented source was refused.")
                     return
                 # Welcome's pages: Get Started, past the library, to the first citation, whose Open Ibis opens the practice picker.
@@ -676,17 +700,7 @@ def first_run(binary, zotero=False):
                 def flip(label, want):
                     # GTK gives a switch row no accessible action, and window coordinates
                     # differ by display, so reach it as a keyboard user would: Tab to it, Space.
-                    window = output("xdotool", "search", "--onlyvisible", "--name",
-                                    f"^{say('onboarding-title')}$").split()[0]
-                    subprocess.run(["xdotool", "windowfocus", "--sync", window], check=False,
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
-                    for _ in range(60):
-                        if switch(label).getState().contains(pyatspi.STATE_FOCUSED):
-                            break
-                        key("Tab")
-                        time.sleep(0.05)
-                    else:
-                        raise AssertionError(f"Tab never reached {say(label)}")
+                    tab_to(switch(label), say(label))
                     key("space")
                     wait(lambda: on(label) == want, f"{say(label)} did not turn {'on' if want else 'off'}")
 

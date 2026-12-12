@@ -247,7 +247,9 @@ impl Selector {
             selector,
             move |_| {
                 if let Some(option) = selector.options().first() {
-                    option.activate_action("format.choice", option.action_target_value().as_ref()).ok();
+                    option
+                        .activate_action("format.choice", option.action_target_value().as_ref())
+                        .ok();
                 }
             }
         ));
@@ -620,7 +622,8 @@ impl Selector {
             "picker-native-format-preview"
         };
         self.preview.set_text(&crate::word(message));
-        self.preview_title.set_text(&crate::word("picker-native-format-preview"));
+        self.preview_title
+            .set_text(&crate::word("picker-native-format-preview"));
         self.entry_heading.set_visible(false);
         self.entry.set_visible(false);
     }
@@ -673,7 +676,10 @@ impl Selector {
         match &shown.sample {
             Some(sample) if sample.note_mark.is_some() => {
                 let mark = sample.note_mark.as_deref().unwrap_or_default();
-                self.preview.set_text(&format!("{}{mark}{}\n\n{mark} {}", sample.before, sample.after, shown.citation));
+                self.preview.set_text(&format!(
+                    "{}{mark}{}\n\n{mark} {}",
+                    sample.before, sample.after, shown.citation
+                ));
             }
             Some(sample) => {
                 self.preview
@@ -716,7 +722,8 @@ impl Selector {
             self.why.set_visible(why.enabled);
             self.why.set_sensitive(why.enabled);
         }
-        self.action.set_state(&state.format.clone().unwrap_or_default().to_variant());
+        self.action
+            .set_state(&state.format.clone().unwrap_or_default().to_variant());
         self.scope.replace(state.format_scope.clone());
         self.format.replace(state.format.clone());
         // One Remember choice for an app the picker can name, unless a project chose the format.
@@ -725,8 +732,10 @@ impl Selector {
             .as_deref()
             .filter(|_| state.format_scope.as_ref().is_some_and(|scope| scope.project.is_none()));
         if let Some(owner) = owner {
-            self.remember
-                .set_label(Some(&crate::word_with("picker-native-remember-format", &[("app", owner)])));
+            self.remember.set_label(Some(&crate::word_with(
+                "picker-native-remember-format",
+                &[("app", owner)],
+            )));
         }
         let once_only = state
             .format
@@ -820,7 +829,10 @@ mod tests {
         let (empty_generation, empty) = selector.menu_request().unwrap();
         selector.show_menu(empty_generation, &empty, Vec::new(), || {});
         assert!(selector.no_matches.is_visible());
-        assert_eq!(selector.preview.text(), crate::word("picker-native-format-preview-unavailable"));
+        assert_eq!(
+            selector.preview.text(),
+            crate::word("picker-native-format-preview-unavailable")
+        );
 
         selector.find.set_text("pandoc");
         selector.find.set_text("");

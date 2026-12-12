@@ -15,7 +15,7 @@ internal enum DemoTabId { Latex, Markdown, Word, Check, Share, Ai }
 internal sealed record DemoTurn(DemoRole Role, string Text, string? Tool);
 internal enum HelpCommand { Welcome, Demo, KeyboardShortcuts, WhatsNew, ReportProblem, SuggestIdea, CopyDiagnostics, About }
 internal sealed record HelpItem(HelpCommand Command, bool GroupStart, string Label, string? Link);
-internal sealed record Onboarding(string Change, string Create, Demo Demo, string Done, OnboardingFact[] Facts, string File, string Finish, string HelloFound, string HelloNote, string Home, OnboardingTip[] Keep, SettingsRow Library, OnboardingTip[] Moves, string OfficeButton, string Open, OnboardingPartWords[] Parts, string ReadyHelp, SettingsRecommended Recommended, string Sample, SettingsRow Shortcut, string SkipPractice, OnboardingStep[] Steps, string Title, string TryDoneButton, string TryOpen, string TrySentence, string TryStepButton, string[] TrySteps, OnboardingWriting[] Writing, string WritingFooter, string Zotero);
+internal sealed record Onboarding(string Change, string Create, Demo Demo, string Done, OnboardingFact[] Facts, string File, string Finish, string HelloFound, string HelloNote, string Home, OnboardingTip[] Keep, SettingsRow Library, OnboardingTip[] Moves, string OfficeButton, string Open, OnboardingPartWords[] Parts, string ReadyHelp, SettingsRecommended Recommended, string Sample, SettingsRow Shortcut, string SkipPractice, OnboardingStep[] Steps, string Title, string TryDoneButton, string TryOpen, string TrySentence, string TryStepButton, string[] TrySteps, OnboardingWriting[] Writing, string WritingFooter, string Zotero, string ZoteroFound);
 internal sealed record OnboardingFact(OnboardingFactId Id, string Line, string Title);
 internal enum OnboardingFactId { Library, Anywhere, Local }
 internal enum OnboardingPart { SetUp, Practice, Yours }
@@ -3067,7 +3067,8 @@ internal static partial class SettingsDeclaration {
             )
         ],
         "settings-welcome-writing-footer",
-        "picker-use-zotero"
+        "picker-use-zotero",
+        "settings-welcome-zotero-found-here"
     );
 
     internal static readonly HelpItem[] Help = [
@@ -3705,6 +3706,7 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-writing-word"] = "Word",
             ["settings-welcome-writing-word-line"] = "مع وظيفة Ibis الإضافية",
             ["settings-welcome-zotero-found"] = "موجود على هذا الـ Mac",
+            ["settings-welcome-zotero-found-here"] = "Found on this computer",
             ["settings-word"] = "لوحة Ibis في Word",
             ["settings-word-expired"] = "شهادة اللوحة توشك على الانتهاء · جدّدها وأكّد نافذة الأمان",
             ["settings-word-fields"] = "استشهادات قابلة للتعديل في Word",
@@ -4444,6 +4446,7 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-writing-word"] = "Word",
             ["settings-welcome-writing-word-line"] = "With the Ibis add-in",
             ["settings-welcome-zotero-found"] = "Found on this Mac",
+            ["settings-welcome-zotero-found-here"] = "Found on this computer",
             ["settings-word"] = "Ibis pane in Word",
             ["settings-word-expired"] = "The pane’s certificate is ending · Renew it and confirm the security prompt",
             ["settings-word-fields"] = "Editable citations in Word",
@@ -5183,6 +5186,7 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-writing-word"] = "Word",
             ["settings-welcome-writing-word-line"] = "Con el complemento de Ibis",
             ["settings-welcome-zotero-found"] = "Encontrado en este Mac",
+            ["settings-welcome-zotero-found-here"] = "Found on this computer",
             ["settings-word"] = "Panel de Ibis en Word",
             ["settings-word-expired"] = "El certificado del panel está a punto de caducar · Renuévalo y confirma el aviso de seguridad",
             ["settings-word-fields"] = "Citas editables en Word",
@@ -5922,6 +5926,7 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-writing-word"] = "Word",
             ["settings-welcome-writing-word-line"] = "Ibisアドインを使用",
             ["settings-welcome-zotero-found"] = "このMacで検出",
+            ["settings-welcome-zotero-found-here"] = "Found on this computer",
             ["settings-word"] = "WordのIbis作業ウインドウ",
             ["settings-word-expired"] = "作業ウインドウの証明書がまもなく期限切れになります。更新して、セキュリティの確認画面で許可してください。",
             ["settings-word-fields"] = "Wordで編集できる引用",
@@ -6661,6 +6666,7 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-writing-word"] = "Word",
             ["settings-welcome-writing-word-line"] = "通过 Ibis 加载项",
             ["settings-welcome-zotero-found"] = "在这台 Mac 上找到",
+            ["settings-welcome-zotero-found-here"] = "Found on this computer",
             ["settings-word"] = "Word 中的 Ibis 窗格",
             ["settings-word-expired"] = "窗格的证书即将到期 · 请续期并确认安全提示",
             ["settings-word-fields"] = "Word 中的可编辑引用",

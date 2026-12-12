@@ -117,6 +117,8 @@ fn own_entry(enabled: bool) -> Option<bool> {
         application_id()
     );
     std::fs::create_dir_all(entry.parent()?).ok()?;
-    ibis_os::atomic_file::AtomicFile::new(&entry, text.as_bytes()).and_then(|file| file.replace()).ok()?;
+    ibis_os::atomic_file::AtomicFile::new(&entry, text.as_bytes())
+        .and_then(|file| file.replace())
+        .ok()?;
     Some(true)
 }

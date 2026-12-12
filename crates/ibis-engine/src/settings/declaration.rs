@@ -2355,6 +2355,8 @@ pub struct Onboarding {
     pub file: &'static str,
     pub sample: &'static str,
     pub create: &'static str,
+    /// The line under Use Zotero when Ibis found it: "on this Mac" or "on this computer".
+    pub zotero_found: &'static str,
     pub change: &'static str,
     pub open: &'static str,
     pub done: &'static str,
@@ -2494,6 +2496,10 @@ fn onboarding(platform: Platform) -> Onboarding {
         file: "settings-welcome-file",
         sample: "setup-samples",
         create: "settings-welcome-create",
+        zotero_found: match platform {
+            Platform::MacOS => "settings-welcome-zotero-found",
+            _ => "settings-welcome-zotero-found-here",
+        },
         change: "settings-welcome-change",
         open: "picker-native-open",
         done: "settings-welcome-done",
@@ -3297,6 +3303,8 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         onboarding.zotero,
         onboarding.file,
         onboarding.sample,
+        onboarding.create,
+        onboarding.zotero_found,
         onboarding.change,
         onboarding.open,
         onboarding.done,
