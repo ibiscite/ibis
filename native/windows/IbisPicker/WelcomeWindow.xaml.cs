@@ -39,10 +39,9 @@ public sealed partial class WelcomeWindow : Window
     private string? landed;
     internal SettingsRows Rows { get; }
     private readonly Action<SettingsRows, SettingsChangeRequest> submit;
-    /// <summary>The recommended settings' one switch, its card, and Open at Login's switch, which it flips too.</summary>
+    /// <summary>The recommended settings' one switch and its card.</summary>
     private readonly ToggleSwitch recommended = new() { IsOn = true, OnContent = "", OffContent = "" };
     private CommunityToolkit.WinUI.Controls.SettingsCard? recommendedCard;
-    private ToggleSwitch? login;
     private bool confirming;
     private CommunityToolkit.WinUI.Controls.SettingsCard? zoteroChoice, fileChoice;
     private FontIcon? zoteroCheck, fileCheck, sampleCheck;
@@ -207,14 +206,14 @@ public sealed partial class WelcomeWindow : Window
                 // then what most people never need, named and left off.
                 var bundle = Words.Recommended;
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(recommended, SettingsDeclaration.Text(bundle.Title));
-                recommended.Toggled += (_, _) =>
+                recommended.Toggled += async (_, _) =>
                 {
                     if (confirming)
                         return;
-                    submit(Rows, new SettingsChangeRequestUseRecommended(recommended.IsOn));
-                    // Open at Login is the system's, so the app flips it with the rest.
-                    if (login is { IsEnabled: true } item)
-                        item.IsOn = recommended.IsOn;
+                    bool enabled = recommended.IsOn;
+                    submit(Rows, new SettingsChangeRequestUseRecommended(enabled));
+                    if (bundle.Rows.Any(row => row.Binding is SettingsBinding.Native { Key: SettingsNative.LoginItem }))
+                        await WindowsLoginItem.UpdateAsync(enabled);
                 };
                 recommendedCard = new CommunityToolkit.WinUI.Controls.SettingsCard
                 {
@@ -224,11 +223,7 @@ public sealed partial class WelcomeWindow : Window
                 };
                 panel.Children.Add(recommendedCard);
                 foreach (var row in bundle.Rows)
-                {
-                    var shown = Rows.Add(row, panel);
-                    if (row.Binding is SettingsBinding.Native { Key: SettingsNative.LoginItem })
-                        login = shown?.Card.Content as ToggleSwitch;
-                }
+                    Rows.Add(row, panel);
                 panel.Children.Add(new CommunityToolkit.WinUI.Controls.SettingsCard
                 {
                     Header = SettingsDeclaration.Text(bundle.ExtrasTitle),

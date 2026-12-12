@@ -14,9 +14,32 @@ internal static class WindowsLoginItem
     private const string ApprovalKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
     private const int MaxRunCommandLength = 260;
 
-    internal readonly record struct State(bool? IsOn, string? Reason = null);
+    internal readonly record struct State(bool? IsOn, string? Reason = null)
+    {
+        internal bool CanToggle => IsOn.HasValue && Reason is not
+            ("startupDisabledByUser" or "startupDisabledByPolicy" or "startupEnabledByPolicy");
+    }
 
-    internal static async Task<State> ReadAsync()
+    // Welcome and Settings share the native LoginItem binding. Serialize a change with
+    // any pending StartupTask read, then show both windows what Windows accepted.
+    private static readonly SemaphoreSlim Gate = new(1, 1);
+    internal static event Action<State>? Changed;
+
+    internal static async Task UpdateAsync(bool? requested = null)
+    {
+        await Gate.WaitAsync();
+        try
+        {
+            var state = requested is { } enabled ? await SetAsync(enabled) : await ReadAsync();
+            Changed?.Invoke(state);
+        }
+        finally
+        {
+            Gate.Release();
+        }
+    }
+
+    private static async Task<State> ReadAsync()
     {
         try
         {
@@ -39,7 +62,7 @@ internal static class WindowsLoginItem
         }
     }
 
-    internal static async Task<State> SetAsync(bool enabled)
+    private static async Task<State> SetAsync(bool enabled)
     {
         try
         {

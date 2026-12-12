@@ -181,8 +181,7 @@ public sealed partial class PickerWindow
                 or PickerActionId.ReopenLast => Search.IsEnabled,
             PickerActionId.SearchFromScreen or PickerActionId.ReferenceList or PickerActionId.SortRelevance
                 or PickerActionId.SortYear or PickerActionId.SortDateAdded => Search.IsEnabled && !opening,
-            PickerActionId.DismissNotice => notice?.Prompt is not null || notice?.AssistantOutput is not null
-                || notice?.Kind == PickerNoticeKind.OnlineResult,
+            PickerActionId.DismissNotice => notice?.Dismissible == true,
             PickerActionId.LookupOnline or PickerActionId.RetractionCheck or PickerActionId.FindFreeCopy
                 or PickerActionId.DeadLinkCheck
                 or PickerActionId.ArchiveLink or PickerActionId.SaveArchiveLink or PickerActionId.AddLookupBibtex
@@ -327,12 +326,9 @@ public sealed partial class PickerWindow
                 SubmitAct(new PickerIntentOnline(id));
                 break;
             case PickerActionId.CopyOnlineResult:
-                if (notice is { Kind: PickerNoticeKind.OnlineResult } result)
-                {
-                    var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
-                    data.SetText(result.Text);
-                    Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
-                }
+                // A problem can cover the result while its command is still available.
+                if (notice is { Dismissible: true, Prompt: null, AssistantOutput: null } result)
+                    CopyText(result.Text);
                 break;
             case PickerActionId.SortRelevance:
                 SubmitAct(new PickerIntentSort(PickerSort.Relevance));
@@ -366,19 +362,22 @@ public sealed partial class PickerWindow
             case PickerActionId.WordBibliography:
             case PickerActionId.WordRefresh:
             case PickerActionId.WordRestyle:
-                // The command works on Word's document, so the picker gives Word back the keyboard.
-                string? format = shownState?.Format;
-                HidePopup(returnFocus: true);
-                _ = RunWordCommand(id, format);
+                _ = RunWordCommand(id);
                 break;
         }
     }
 
-    // The picker is hidden by now, so the report, success or not, comes from the notification area.
-    private async Task RunWordCommand(PickerActionId id, string? format)
+    private async Task RunWordCommand(PickerActionId id)
     {
-        string report = await WordPane.DocumentAsync(id, format);
-        notificationArea?.Notify(report);
+        // Only a format the engine offers for Restyle is a Word style. With a key format
+        // the CLI keeps the document's style, or uses its default for a new document.
+        string? format = Action(PickerActionId.WordRestyle)?.Enabled == true ? shownState?.Format : null;
+        bool ready = await ReturnToWordAsync();
+        if (closing.IsCancellationRequested)
+            return;
+        string report = ready ? await WordPane.DocumentAsync(id, format) : SettingsDeclaration.Text("picker-word-not-done");
+        if (!closing.IsCancellationRequested)
+            notificationArea?.Notify(report);
     }
 
     // VK_PROCESSKEY: Windows reports this key while an input method owns the keystroke.
@@ -778,64 +777,32 @@ public sealed partial class PickerWindow
         Search.Focus(FocusState.Programmatic);
     }
 
-    /// <summary>The notice's own button runs what the engine offers with it.</summary>
-    private static bool CanFix(PickerFix? fix) => fix is PickerFix.ChooseLibrary or PickerFix.LocateLibrary
-        or PickerFix.ReloadLibrary or PickerFix.ClearSearch or PickerFix.ChooseFormat or PickerFix.EditLocator or PickerFix.EditCitation or PickerFix.OpenZotero;
-
-    private bool CanActOnNotice(PickerNotice shown) => shown.Action switch
-    {
-        PickerNoticeAction.Fix => CanFix(shown.Status?.Fix) && !opening,
-        PickerNoticeAction.Undo => Search.IsEnabled,
-        PickerNoticeAction.Respond => shown.Prompt is not null || shown.AssistantOutput is not null,
-        // Any other notice offers its command, as the engine names it, such as Look Up Online,
-        // Turn On Online Lookups, Start Over or Settings: it runs as that command's key would.
-        _ => shown.Command is { } command && command is not (PickerActionId.RespondToNotice or PickerActionId.DismissNotice)
-            && !closing.IsCancellationRequested && CanRunHere(command),
-    };
+    /// <summary>The button and the command's key use the same engine choice. Only a response needs a notice.</summary>
+    private bool CanActOnNotice(PickerNotice shown) =>
+        !closing.IsCancellationRequested && shown.Command is { } command &&
+        (command == PickerActionId.RespondToNotice
+            ? shown.Prompt is not null || shown.AssistantOutput is not null
+            : CanRunHere(command));
 
     private void ActOnNotice(PickerNotice shown)
     {
-        switch (shown.Action)
+        switch (shown.Command)
         {
-            case PickerNoticeAction.Fix:
-                switch (shown.Status?.Fix)
-                {
-                    case PickerFix.ChooseLibrary:
-                        ChooseLibrary(noticeAction);
-                        return;
-                    case PickerFix.LocateLibrary:
-                        LocatePickerLibrary();
-                        return;
-                    case PickerFix.ReloadLibrary:
-                        ReloadLibrary();
-                        break;
-                    case PickerFix.ClearSearch:
-                        ClearSearch();
-                        return;
-                    case PickerFix.ChooseFormat:
-                        OpenFormats();
-                        return;
-                    case PickerFix.EditLocator:
-                    case PickerFix.EditCitation:
-                        EditDetails(shown.Status?.Item, shown.Status?.Occurrence);
-                        return;
-                    case PickerFix.OpenZotero:
-                        OpenSource();
-                        return;
-                }
-                break;
-            case PickerNoticeAction.Undo:
-                SubmitAct(new PickerIntentUndo());
-                break;
-            case PickerNoticeAction.Respond when shown.AssistantOutput is { } output:
+            // A correction names the particular occurrence to edit, even if the editor is open.
+            case PickerActionId.Page when shown.Status is { } status:
+                EditDetails(status.Item, status.Occurrence);
+                return;
+            case PickerActionId.RespondToNotice when shown.AssistantOutput is { } output:
                 ReviewAssistantOutput(output, shown.ActionLabel);
                 break;
-            case PickerNoticeAction.Respond when shown.Prompt is { } prompt:
+            case PickerActionId.RespondToNotice when shown.Prompt is { } prompt:
                 SubmitAct(new PickerIntentNoticeFeedback(NoticeFeedback.Answered, shown.Opening, prompt));
                 break;
-            case null when shown.Command is { } command:
+            case { } command:
                 Execute(command, noticeAction);
-                return;
+                if (command != PickerActionId.Undo)
+                    return;
+                break;
         }
         if (Search.IsEnabled)
             Search.Focus(FocusState.Programmatic);
@@ -868,10 +835,10 @@ public sealed partial class PickerWindow
     {
         if (shown.AssistantOutput is { } output)
             SubmitAct(new PickerIntentAssistantOutput(PickerOutputDecision.Reject, output.Id));
-        else if (shown.Kind == PickerNoticeKind.OnlineResult)
-            SubmitAct(new PickerIntentDismissOnlineResult());
         else if (shown.Prompt is { } prompt)
             SubmitAct(new PickerIntentNoticeFeedback(NoticeFeedback.Dismissed, shown.Opening, prompt));
+        else if (shown.Dismissible)
+            SubmitAct(new PickerIntentDismissOnlineResult());
         if (Search.IsEnabled)
             Search.Focus(FocusState.Programmatic);
     }
