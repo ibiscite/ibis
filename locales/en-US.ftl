@@ -4445,3 +4445,18 @@ home-library-checked-days = { $count ->
     [one] Checked yesterday
    *[other] Checked { $count } days ago
 }
+
+## The private LibreOffice Writer runner. Its command-line diagnostics stay in English.
+cli-writer-automation-failed = Writer couldn’t finish this action.
+cli-writer-closed-uncleanly = Writer automation couldn’t close cleanly.
+cli-writer-document-required = Name an existing .odt with --document.
+cli-writer-field-changed = A Writer field changed before it could be saved.
+cli-writer-invalid-paragraph = --at requires a positive paragraph number with insert or bibliography.
+cli-writer-invalid-reply = Writer automation sent an invalid reply.
+cli-writer-no-paragraph = No body paragraph at the requested position.
+cli-writer-no-reply = Writer automation ended without a reply.
+cli-writer-open-failed = Writer couldn’t open the document.
+cli-writer-program-required = LibreOffice with bundled Python is required. Set LIBREOFFICE_PROGRAM to its program folder.
+cli-writer-read-only = Writer opened the document read-only. Close it in other apps and check permissions.
+cli-writer-start-failed = The private LibreOffice instance didn’t start.
+cli-writer-wrong-document = The file isn’t a Writer text document.

@@ -14,6 +14,7 @@ export const OUTPUTS = Object.freeze({
   macLayout: "native/macos/Sources/IbisNative/Picker/LayoutTokens.swift",
   windowsLayout: "native/windows/IbisPicker/LayoutTokens.g.cs",
   linuxLayout: "native/linux/src/layout_tokens.rs",
+  writerErrors: "plugins/libreoffice/writer-errors.generated.mjs",
   cli: "docs/cli.md",
   obsidianPlugin: "plugins/obsidian/main.js",
   wordActionErrors: "plugins/word/action-errors.generated.mjs",

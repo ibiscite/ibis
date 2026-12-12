@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Edit one Writer document through a private, headless UNO session."""
+# Edit one Writer document through a private, headless UNO session.
 
 import json
 from functools import cmp_to_key
@@ -23,6 +23,10 @@ CITATION = "ZOTERO_ITEM CSL_CITATION "
 BIBLIOGRAPHY = "ZOTERO_BIBL "
 PREF = "ZOTERO_PREF_"
 TEXT = "com.sun.star.text."
+
+
+class WriterError(Exception):
+    """A fixed reason the command line can show in its own words."""
 
 
 def property_value(name, value):
@@ -104,7 +108,7 @@ class Writer:
                 continue
             paragraphs.append(paragraph)
         if not paragraphs or (self.at is not None and self.at > len(paragraphs)):
-            raise ValueError("No body paragraph at the requested position.")
+            raise WriterError("no-paragraph")
         cursor = self.body.createTextCursorByRange(paragraphs[self.at - 1 if self.at else -1].getEnd())
         name += " RND" + secrets.token_hex(5)
         if bibliography:
@@ -189,7 +193,7 @@ class Writer:
         for edit in edits:
             field, obj = fields[edit["id"]]
             if field["code"] != edit["expect"]:
-                raise ValueError("A Writer field changed before it could be saved.")
+                raise WriterError("field-changed")
             self.write(obj, edit)
         if prefs is not None:
             for name in self.pref_names():
@@ -206,12 +210,12 @@ def serve(request, desktop):
         property_value("MacroExecutionMode", NEVER_EXECUTE), property_value("UpdateDocMode", NO_UPDATE),
     ))
     if document is None:
-        raise ValueError("Writer could not open the document.")
+        raise WriterError("open-failed")
     try:
         if not document.supportsService(TEXT + "TextDocument"):
-            raise ValueError("The file is not a Writer text document.")
+            raise WriterError("wrong-document")
         if not request["readOnly"] and document.isReadonly():
-            raise ValueError("Writer opened the document read-only. Close it in other apps and check permissions.")
+            raise WriterError("read-only")
         writer = Writer(document, request["at"])
         actions = {"read": writer.read, "placeholder": writer.placeholder, "save": writer.save}
         reply(result=None)
@@ -264,7 +268,7 @@ def main():
                     break
                 except NoConnectException:
                     if office.poll() is not None or time.monotonic() >= deadline:
-                        raise ValueError("The private LibreOffice instance did not start.") from None
+                        raise WriterError("start-failed") from None
                     time.sleep(0.1)
             desktop = remote.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop", remote)
             serve(request, desktop)
@@ -275,10 +279,10 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except ValueError as error:
-        reply(error=str(error))
+    except WriterError as error:
+        reply(error=error.args[0])
         sys.exit(1)
-    except Exception as error:
+    except Exception:
         # UNO diagnostics can include document text and paths.
-        reply(error=f"Writer automation failed ({type(error).__name__}).")
+        reply(error="automation-failed")
         sys.exit(1)

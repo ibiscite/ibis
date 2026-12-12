@@ -120,6 +120,7 @@ fn shell_sources() -> Vec<std::path::PathBuf> {
         let generated_or_test = name.contains(".test.") || path.components().any(|part| part.as_os_str() == "vendor");
         !(generated_or_test
             || name.ends_with(".g.cs")
+            || name == "writer-errors.generated.mjs"
             || [
                 "EngineContract.swift",
                 "PickerWords.swift",
