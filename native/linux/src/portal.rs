@@ -1,8 +1,8 @@
 //! Request paths are known before a portal call. Install the match first so a
 //! fast response (including a restored permission) cannot pass the shell by.
-use crate::desktop_focus::Paste;
 use futures_util::StreamExt;
 use gtk::glib;
+use crate::desktop_focus::Paste;
 use ibis_core::destination::CopyReason;
 use std::{collections::HashMap, io, time::Duration};
 use zbus::{

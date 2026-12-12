@@ -62,10 +62,7 @@ fn window(reply: &[u8]) -> Option<Window> {
     let address = value["address"].as_str().filter(|address| !address.is_empty())?;
     Some(Window {
         address: address.to_owned(),
-        pid: value["pid"]
-            .as_u64()
-            .and_then(|pid| u32::try_from(pid).ok())
-            .filter(|pid| *pid > 0),
+        pid: value["pid"].as_u64().and_then(|pid| u32::try_from(pid).ok()).filter(|pid| *pid > 0),
     })
 }
 
@@ -97,8 +94,7 @@ mod tests {
 
     #[test]
     fn reads_the_active_window_and_none() {
-        let reply =
-            br#"{"address":"0x5581a2b3c4d0","mapped":true,"pid":4242,"class":"obsidian","title":"Invented notes"}"#;
+        let reply = br#"{"address":"0x5581a2b3c4d0","mapped":true,"pid":4242,"class":"obsidian","title":"Invented notes"}"#;
         assert_eq!(
             window(reply),
             Some(Window {

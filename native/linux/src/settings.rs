@@ -217,9 +217,7 @@ impl Settings {
                 let mut drawn = false;
                 // The rarer settings fold into one expander row under the page's everyday ones.
                 let folded = group.collapsed.then(|| {
-                    let fold = adw::ExpanderRow::builder()
-                        .title(group.title.map(text).unwrap_or_default())
-                        .build();
+                    let fold = adw::ExpanderRow::builder().title(group.title.map(text).unwrap_or_default()).build();
                     section.add(&fold);
                     fold
                 });
@@ -267,10 +265,7 @@ impl Settings {
                             library = Some(view);
                             rendered
                         }
-                        Control::Detail {
-                            target: SettingsDetailTarget::ClearHistory {},
-                            ..
-                        } => {
+                        Control::Detail { target: SettingsDetailTarget::ClearHistory {}, .. } => {
                             // Clear history is a single action, so its button belongs on this row.
                             let shown = action_row(row, &declaration.words);
                             let press = gtk::Button::with_label(&word("settings-clear-button"));
@@ -283,10 +278,7 @@ impl Settings {
                             shown
                         }
                         // A row that sums up a page of its own: its state, dimmed, and a chevron, as GNOME Settings does.
-                        Control::Detail {
-                            button: None,
-                            ref target,
-                        } if LINK_ROWS.contains(&row.id) => {
+                        Control::Detail { button: None, ref target } if LINK_ROWS.contains(&row.id) => {
                             let shown = action_row(row, &declaration.words);
                             let state = link_suffix(&shown);
                             states.push((row.id, state));
@@ -317,14 +309,7 @@ impl Settings {
                             } else {
                                 place(header.upcast_ref());
                                 place(detail.inline(target.clone()).upcast_ref());
-                                targets.push((
-                                    Hit {
-                                        page: page.id,
-                                        row: row.id,
-                                    },
-                                    shown.clone(),
-                                    header,
-                                ));
+                                targets.push((Hit { page: page.id, row: row.id }, shown.clone(), header));
                                 continue;
                             }
                             header
@@ -385,7 +370,8 @@ impl Settings {
                             shown
                         }
                         // About's actions open native GNOME pieces; they need nothing from the engine.
-                        Control::Action { button } if let Some(key) = AboutAct::of(&row.binding) => {
+                        Control::Action { button } if let Some(key) = AboutAct::of(&row.binding) =>
+                        {
                             let shown = action_row(row, &declaration.words);
                             if matches!(key, AboutAct::CopyVersion) {
                                 shown.add_prefix(&crate::icons::welcome_mark());
@@ -424,9 +410,7 @@ impl Settings {
                             shown
                         }
                         Control::Action { button } => {
-                            let Binding::Action { ref key } = row.binding else {
-                                continue;
-                            };
+                            let Binding::Action { ref key } = row.binding else { continue };
                             // Every action says what GNOME does with it, so a new one fails to build until
                             // it is handled.
                             let press = match *key {
@@ -486,11 +470,7 @@ impl Settings {
                             let settings_act = Rc::clone(&settings_act);
                             let opens_file = matches!(press, Press::Act(SettingsAct::OpenFile));
                             let page_name = match press {
-                                Press::Go(target) => declaration
-                                    .pages
-                                    .iter()
-                                    .find(|page| page.id == target)
-                                    .map(|page| page.title),
+                                Press::Go(target) => declaration.pages.iter().find(|page| page.id == target).map(|page| page.title),
                                 _ => None,
                             };
                             button.connect_clicked(glib::clone!(
@@ -533,20 +513,11 @@ impl Settings {
                         Control::Status { .. } => {
                             let shown = action_row(row, &declaration.words);
                             if let Some(target) = row.target
-                                && let Some(target) = declaration
-                                    .pages
-                                    .iter()
-                                    .find(|page| page.id == target)
-                                    .map(|page| page.title)
+                                && let Some(target) = declaration.pages.iter().find(|page| page.id == target).map(|page| page.title)
                             {
                                 let state = link_suffix(&shown);
                                 // The desktop's approval is the opening shortcut; the row shows it.
-                                if matches!(
-                                    row.binding,
-                                    Binding::Native {
-                                        key: Native::ShortcutPortal
-                                    }
-                                ) {
+                                if matches!(row.binding, Binding::Native { key: Native::ShortcutPortal }) {
                                     portal = Some(state);
                                 }
                                 shown.connect_activated(glib::clone!(
@@ -558,15 +529,9 @@ impl Settings {
                             shown
                         }
                         Control::Text { placeholder }
-                            if matches!(
-                                row.binding,
-                                Binding::Action {
-                                    key: Action::SetUnpaywallEmail
-                                }
-                            ) =>
+                            if matches!(row.binding, Binding::Action { key: Action::SetUnpaywallEmail }) =>
                         {
-                            let email =
-                                UnpaywallEmailRow::new(row, &declaration.words, placeholder, settings_act.clone());
+                            let email = UnpaywallEmailRow::new(row, &declaration.words, placeholder, settings_act.clone());
                             let shown = email.row.clone();
                             unpaywall_email = Some(email);
                             shown
@@ -660,8 +625,7 @@ impl Settings {
 
     pub fn copy_diagnostics(&self, text: &str) {
         self.window.clipboard().set_text(text);
-        self.toast
-            .add_toast(adw::Toast::new(&word("picker-native-diagnostics-copied")));
+        self.toast.add_toast(adw::Toast::new(&word("picker-native-diagnostics-copied")));
     }
 
     pub fn set_shortcut(&self, status: Option<&str>) {
@@ -1647,9 +1611,7 @@ impl PreferenceRow {
                     };
                     group.add(adw::Toggle::builder().name(option.id).child(&child).build());
                 }
-                group
-                    .upcast_ref::<gtk::Widget>()
-                    .update_property(&[gtk::accessible::Property::Label(label)]);
+                group.upcast_ref::<gtk::Widget>().update_property(&[gtk::accessible::Property::Label(label)]);
                 shown.add_suffix(&group);
                 PreferenceControl::Segmented(group)
             }
@@ -1809,13 +1771,7 @@ fn swatch(id: &'static str) -> gtk::DrawingArea {
             adw::StyleManager::default().accent_color_rgba()
         };
         let radius = f64::from(width.min(height)) / 2.0;
-        cairo.arc(
-            f64::from(width) / 2.0,
-            f64::from(height) / 2.0,
-            radius,
-            0.0,
-            std::f64::consts::TAU,
-        );
+        cairo.arc(f64::from(width) / 2.0, f64::from(height) / 2.0, radius, 0.0, std::f64::consts::TAU);
         cairo.set_source_rgba(
             f64::from(colour.red()),
             f64::from(colour.green()),
@@ -2072,10 +2028,7 @@ mod tests {
         assert_eq!(changes.borrow().as_slice(), [Some("reader@example.org".to_owned())]);
         settings.unpaywall_email_finished(false);
         assert!(email.entry.is_sensitive());
-        assert_eq!(
-            email.row.subtitle().as_deref(),
-            Some(word("settings-choice-failed").as_str())
-        );
+        assert_eq!(email.row.subtitle().as_deref(), Some(word("settings-choice-failed").as_str()));
 
         fn labels(widget: &gtk::Widget, found: &mut Vec<gtk::Label>) {
             if let Some(label) = widget.downcast_ref::<gtk::Label>() {
@@ -2284,25 +2237,13 @@ mod tests {
         assert!(control.activate_action("navigation.pop", None).is_ok());
         assert!(!split.shows_content());
         assert_eq!(search.text(), "text size");
-        assert_eq!(
-            descendant::<gtk::ListBox>(&side_body.visible_child().unwrap()),
-            Some(results.clone())
-        );
+        assert_eq!(descendant::<gtk::ListBox>(&side_body.visible_child().unwrap()), Some(results.clone()));
         split.set_collapsed(false);
         assert_eq!(side_body.visible_child(), Some(categories));
-        assert_eq!(
-            descendant::<gtk::ListBox>(&content.visible_child().unwrap()),
-            Some(results.clone())
-        );
+        assert_eq!(descendant::<gtk::ListBox>(&content.visible_child().unwrap()), Some(results.clone()));
         split.set_collapsed(true);
-        assert_eq!(
-            descendant::<gtk::ListBox>(&side_body.visible_child().unwrap()),
-            Some(results)
-        );
-        assert_eq!(
-            descendant::<adw::ViewStack>(&content.visible_child().unwrap()),
-            Some(pages)
-        );
+        assert_eq!(descendant::<gtk::ListBox>(&side_body.visible_child().unwrap()), Some(results));
+        assert_eq!(descendant::<adw::ViewStack>(&content.visible_child().unwrap()), Some(pages));
 
         settings.window.close();
         parent.close();

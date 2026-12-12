@@ -55,12 +55,7 @@ fn run(arguments: Vec<String>) -> Result<Vec<Vault>, String> {
     if !output.status.success() {
         // The command words its reason in English (decision 0080), so it stays a detail under ours.
         let said = String::from_utf8_lossy(&output.stderr);
-        let reason = said
-            .lines()
-            .last()
-            .unwrap_or_default()
-            .trim_start_matches("ibis: ")
-            .to_owned();
+        let reason = said.lines().last().unwrap_or_default().trim_start_matches("ibis: ").to_owned();
         return Err(reason);
     }
     Ok(serde_json::from_slice::<Status>(&output.stdout).map_or_else(|_| Vec::new(), |status| status.vaults))
@@ -83,10 +78,7 @@ pub fn row(declared: &Row, words: &BTreeMap<&'static str, String>, window: &adw:
     row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
     row.set_activatable(true);
     let states = match &declared.control {
-        Control::Status { states } => states
-            .iter()
-            .map(|state| (state.id, words[state.text].clone()))
-            .collect(),
+        Control::Status { states } => states.iter().map(|state| (state.id, words[state.text].clone())).collect(),
         _ => BTreeMap::new(),
     };
     let (title, help) = (words[declared.label].clone(), words[declared.help_line].clone());
@@ -217,10 +209,7 @@ impl Vaults {
                 glib::Propagation::Stop,
                 move |_, on| {
                     let action = if on { "setup" } else { "remove" };
-                    vaults.ask(
-                        vec![action.into(), "--vault".into(), path.clone()],
-                        Some((path.clone(), on)),
-                    );
+                    vaults.ask(vec![action.into(), "--vault".into(), path.clone()], Some((path.clone(), on)));
                     glib::Propagation::Proceed
                 }
             ));
@@ -236,9 +225,5 @@ impl Vaults {
 /// Why a vault could not change, with the command's own reason beneath.
 fn failed(reason: &str) -> String {
     let said = word("settings-obsidian-failed");
-    if reason.is_empty() {
-        said
-    } else {
-        format!("{said}\n{reason}")
-    }
+    if reason.is_empty() { said } else { format!("{said}\n{reason}") }
 }

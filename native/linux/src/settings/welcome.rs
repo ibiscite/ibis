@@ -111,15 +111,10 @@ impl Pages {
         let done = [self.opened.get() || landed, landed, landed];
         for (number, (mark, done)) in self.try_marks.iter().zip(done).enumerate() {
             // A done step's number turns into a tick, with a small pop.
-            mark.set_label(&if done {
-                "\u{2713}".to_owned()
-            } else {
-                (number + 1).to_string()
-            });
+            mark.set_label(&if done { "\u{2713}".to_owned() } else { (number + 1).to_string() });
             set_class(mark, "ibis-step-done", done);
         }
-        self.landed
-            .set_label(self.landed_text.borrow().as_deref().unwrap_or_default());
+        self.landed.set_label(self.landed_text.borrow().as_deref().unwrap_or_default());
         self.landed.set_visible(landed);
         set_class(&self.page_card, "ibis-landed", landed);
         self.try_button
@@ -642,11 +637,8 @@ impl Welcome {
         self.confirming.set(false);
         // A mix of its settings and the person's own says so in place of the line.
         let customised = state.recommended.state == ibis_core::contract::settings::RecommendedState::Customised;
-        self.recommended.set_subtitle(if customised {
-            &state.recommended.text
-        } else {
-            &self.recommended_line
-        });
+        self.recommended
+            .set_subtitle(if customised { &state.recommended.text } else { &self.recommended_line });
     }
 
     pub fn unavailable(&self) {
