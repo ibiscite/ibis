@@ -61,9 +61,8 @@ archive for Apple silicon or Intel from a [release](https://github.com/ibiscite/
 [0.3.13 release](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) has the Windows and Linux archives. Unpack it onto PATH. From a checkout:
 `cargo run -p ibis -- --help`.
 
-With Nix on Linux or macOS (x86_64 and aarch64),
-`nix profile add github:ibiscite/ibis` installs the CLI and shell completions.
-See Nix installation for version pins and declarative configuration.
+With Nix, `nix profile add github:ibiscite/ibis#ibis` installs the CLI and
+shell completions on Linux and Apple silicon Macs. See [Nix and NixOS](nix.md).
 
 The standalone macOS CLI is unsigned; the bundled command follows the app's
 signing. If a trusted standalone download is quarantined,

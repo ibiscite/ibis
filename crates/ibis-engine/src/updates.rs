@@ -546,6 +546,9 @@ pub fn answer(
     let device = saved(owner)?;
     let checks = device.update_checks.unwrap_or(true);
     let channel = device.update_channel.unwrap_or_else(built_channel);
+    if let Some(manager) = ibis_core::PACKAGER {
+        return Ok(managed(manager, checks, channel));
+    }
     let (Some(package), Some(folder), Some(installed)) = (Package::here(), folder(), ibis_core::BUILD_STAMP) else {
         return Ok(result(&Memory::default(), None, false, false, checks, channel, None));
     };
@@ -649,6 +652,17 @@ fn result(
         restart,
         checks,
         channel,
+        managed_by: None,
+    }
+}
+
+/// A copy a package manager installed: it never checks GitHub or offers a
+/// download, and says what updates it instead.
+fn managed(manager: &str, checks: bool, channel: UpdateChannel) -> UpdatesResult {
+    UpdatesResult {
+        text: say("settings-updates-managed", manager),
+        managed_by: Some(manager.to_owned()),
+        ..result(&Memory::default(), None, false, false, checks, channel, None)
     }
 }
 
@@ -675,6 +689,15 @@ impl WithFile for UpdatesResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_packaged_copy_names_its_package_manager_and_offers_nothing() {
+        let result = managed("Nix", true, UpdateChannel::Stable);
+        assert!(!result.available);
+        assert_eq!(result.managed_by.as_deref(), Some("Nix"));
+        assert!(result.text.contains("Nix"), "{}", result.text);
+        assert!(result.version.is_none() && result.file.is_none() && result.notes.is_none());
+    }
 
     fn release(body: &[u8], package: Package) -> Release {
         Release {
