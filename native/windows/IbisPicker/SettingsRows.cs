@@ -501,7 +501,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             if (done is { Action: MaintenanceAction.Uninstall, Applied: true }
                 && !done.Steps.Any(step => step.Outcome == MaintenanceOutcome.Failed))
             {
-                await WindowsLoginItem.SetAsync(false);
+                await WindowsLoginItem.UpdateAsync(false);
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:appsfeatures") { UseShellExecute = true });
                 Quit?.Invoke();
             }
@@ -814,7 +814,6 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                 card.ActionIcon = new FontIcon { Glyph = selected ? "\uE73E" : "\uE76C", FontSize = 14 };
                 AutomationProperties.SetItemStatus(card, selected ? Text("settings-welcome-done") : "");
             }
-            OnSaved?.Invoke();
         };
 
         SettingsCard Choice(string title, string glyph, string? line, Action choose)
@@ -1049,6 +1048,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         UpdateKeys();
         UpdateOpening();
         UpdateLibrary();
+        OnSaved?.Invoke();
         foreach (var button in fileActions)
             button.IsEnabled = connected;
         OfferRequestedChoice();
@@ -1214,37 +1214,31 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         AutomationProperties.SetName(toggle, label);
         bool updating = false;
 
-        async Task RefreshAsync(bool? requested = null)
+        void ShowLogin(WindowsLoginItem.State state)
+        {
+            if (closed)
+                return;
+            updating = true;
+            toggle.IsOn = state.IsOn == true;
+            card.Description = state.Reason is { } reason ? Text(reason) : helpLine;
+            toggle.IsEnabled = state.CanToggle;
+            updating = false;
+        }
+
+        WindowsLoginItem.Changed += ShowLogin;
+        window.Closed += (_, _) => WindowsLoginItem.Changed -= ShowLogin;
+        toggle.Loaded += async (_, _) => await WindowsLoginItem.UpdateAsync();
+        toggle.Toggled += async (_, _) =>
         {
             if (closed || updating)
                 return;
-
-            updating = true;
-            try
-            {
-                var update = requested is { } enabled ? WindowsLoginItem.SetAsync(enabled) : WindowsLoginItem.ReadAsync();
-                if (!update.IsCompleted)
-                    toggle.IsEnabled = false;
-                var state = await update;
-                if (closed)
-                    return;
-
-                toggle.IsOn = state.IsOn == true;
-                card.Description = state.Reason is { } reason ? Text(reason) : helpLine;
-                toggle.IsEnabled = state.IsOn.HasValue;
-            }
-            finally
-            {
-                updating = false;
-            }
-        }
-
-        toggle.Loaded += async (_, _) => await RefreshAsync();
-        toggle.Toggled += async (_, _) => await RefreshAsync(toggle.IsOn);
+            toggle.IsEnabled = false;
+            await WindowsLoginItem.UpdateAsync(toggle.IsOn);
+        };
         window.Activated += async (_, args) =>
         {
             if (toggle.IsLoaded && args.WindowActivationState != WindowActivationState.Deactivated)
-                await RefreshAsync();
+                await WindowsLoginItem.UpdateAsync();
         };
         return toggle;
     }

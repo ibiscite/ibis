@@ -112,19 +112,24 @@
                     </StackPanel>
                 </ListView.Header>
                 <ListView.ItemTemplate>
-                    <DataTemplate>
+                    <DataTemplate x:DataType="local:FindingRow">
                         <Grid ColumnSpacing="12" Padding="0,8,0,8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <SymbolIcon Symbol="Important" VerticalAlignment="Top"
                                         AutomationProperties.AccessibilityView="Raw" />
                             <StackPanel Grid.Column="1" Spacing="4">
-                                <TextBlock Text="{Binding Text}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
-                                <TextBlock Text="{Binding Location}" TextWrapping="Wrap"
+                                <TextBlock Text="{x:Bind Finding.Text}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                                <TextBlock Text="{x:Bind RenamePreview}" Visibility="{x:Bind PreviewVisibility}"
+                                           FontFamily="Consolas" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                                <TextBlock Text="{x:Bind Finding.Location}" TextWrapping="Wrap"
                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             </StackPanel>
+                            <Button Grid.Column="2" Content="{x:Bind FixLabel}" Visibility="{x:Bind FixVisibility}"
+                                    AutomationProperties.HelpText="{x:Bind Finding.Text}" Click="FixFindingClicked" />
                         </Grid>
                     </DataTemplate>
                 </ListView.ItemTemplate>

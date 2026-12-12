@@ -1090,8 +1090,7 @@ public sealed partial class PickerWindow : Window
         // A tip is a "Did you know?", not news: a neutral bulb instead of the accent-filled info badge.
         if (notice?.Kind == PickerNoticeKind.Tip)
             NoticeBar.IconSource = TipIcon;
-        NoticeBar.IsClosable = notice is { Dismissible: true }
-            && (notice.Prompt is not null || notice.AssistantOutput is not null || notice.Kind == PickerNoticeKind.OnlineResult);
+        NoticeBar.IsClosable = notice?.Dismissible == true;
     }
 
     /// <summary>A copy's receipt, which names the paste key, stays 3 seconds.</summary>

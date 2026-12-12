@@ -153,7 +153,9 @@ public sealed partial class PickerWindow
     private void PresentPopup(nint foreground, string[]? screenLines = null, bool openLibrary = true)
     {
         pendingScreenLines = screenLines;
-        targetWindow = foreground;
+        // NativePaste retains the previous capture when the picker itself is in front.
+        if (foreground != Handle)
+            targetWindow = foreground;
         // A fresh open starts at the empty height, or the full one when a draft is still waiting.
         expanded = shownState?.Citation.Any(entry => entry.Added) == true;
         Resize();
@@ -351,6 +353,45 @@ public sealed partial class PickerWindow
         {
             // A conflicting shortcut must not leave an unreachable window running.
             Close();
+        }
+    }
+
+    /// <summary>Word's COM commands use the active document and selection. Foreground activation
+    /// crosses input queues, so hiding the picker alone does not mean Word is ready.</summary>
+    private async Task<bool> ReturnToWordAsync()
+    {
+        var showing = capture;
+        nint word = targetWindow;
+        if (showing?.Target is null || showing != openedFor || word == 0 || word == Handle || !AppWindow.IsVisible)
+            return false;
+
+        HidePopup(returnFocus: true);
+        // Let WinUI finish handling Return and the hide. Retry only while the invisible
+        // picker itself still has the keyboard. Never reclaim it from another window.
+        long deadline = Environment.TickCount64 + 1000;
+        bool retried = false;
+        while (true)
+        {
+            await Task.Delay(20);
+            if (closing.IsCancellationRequested || capture != showing || AppWindow.IsVisible)
+                return false;
+            nint foreground = GetForegroundWindow();
+            if (foreground == word)
+                return true;
+            if (foreground != 0 && foreground != Handle)
+                return false;
+            if (Environment.TickCount64 >= deadline)
+            {
+                // If Windows refused the handoff, never leave an invisible input owner.
+                if (foreground == Handle)
+                    ShowPopup();
+                return false;
+            }
+            if (foreground == Handle && !retried)
+            {
+                retried = true;
+                NativePaste.ReturnFocus();
+            }
         }
     }
 
