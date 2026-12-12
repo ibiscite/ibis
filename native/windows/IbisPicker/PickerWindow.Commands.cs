@@ -250,7 +250,9 @@ public sealed partial class PickerWindow
                 }
                 break;
             case PickerActionId.Format:
-                FormatChooser.Flyout.ShowAt(FormatChooser);
+                // The same key closes the chooser again, as its button does.
+                if (!CloseFormats())
+                    OpenFormats();
                 break;
             case PickerActionId.WhyFormat:
                 ExplainFormat();
@@ -428,12 +430,12 @@ public sealed partial class PickerWindow
             return false;
         if (pressed == "Escape" && CancelScreenReading())
             return true;
-        // The open citation's list and fields take plain keys; Control and Alt commands still run, as on the Mac.
-        if (detailsOpen)
+        // The open citation and the format chooser take plain keys; Control and Alt commands still run, as on the Mac.
+        if (detailsOpen || formatOpen)
         {
             if (pressed == "Escape")
             {
-                if (!args.KeyStatus.WasKeyDown)
+                if (!args.KeyStatus.WasKeyDown && !CloseFormats())
                     CloseDetails();
                 return true;
             }
@@ -778,8 +780,7 @@ public sealed partial class PickerWindow
                         ClearSearch();
                         return;
                     case PickerFix.ChooseFormat:
-                        if (FormatChooser.IsEnabled)
-                            FormatChooser.Flyout.ShowAt(FormatChooser);
+                        OpenFormats();
                         return;
                     case PickerFix.EditLocator:
                     case PickerFix.EditCitation:
