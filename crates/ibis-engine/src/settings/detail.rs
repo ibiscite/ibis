@@ -736,12 +736,21 @@ fn zotero_web(saved: &SettingsResult, engine: &crate::Engine) -> Page {
                     sync.controls.clear();
                 }
                 crate::service::zotero_web::WebSync::Done { synced_at_ms, failure } => {
-                    sync.timestamp = synced_at_ms.map(|ms| ms / 1000);
-                    if let Some(failure) = failure {
-                        sync = sync.value(say(crate::library::LoadError::ZoteroWeb(failure).message_id()));
-                    } else if synced_at_ms.is_none() {
-                        sync = sync.value(say("settings-zotero-web-never"));
-                    }
+                    // The time is the row's value. A separate timestamp would show it twice.
+                    let time = synced_at_ms
+                        .and_then(|ms| i64::try_from(ms).ok())
+                        .and_then(|ms| jiff::Timestamp::from_millisecond(ms).ok())
+                        .map(|at| {
+                            at.to_zoned_datetime(jiff::tz::TimeZone::system())
+                                .strftime("%Y-%m-%d %H:%M")
+                                .to_string()
+                        });
+                    let problem = failure.map(|error| say(crate::library::LoadError::ZoteroWeb(error).message_id()));
+                    sync = sync.value(match (time, problem) {
+                        (Some(time), Some(problem)) => format!("{time}\n{problem}"),
+                        (Some(value), None) | (None, Some(value)) => value,
+                        (None, None) => say("settings-zotero-web-never"),
+                    });
                 }
             }
             groups.push(Group {

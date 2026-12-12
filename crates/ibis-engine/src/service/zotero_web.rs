@@ -80,6 +80,7 @@ pub(crate) struct TestPlace {
     pub key: Mutex<Option<String>>,
     pub cache: PathBuf,
     pub http: std::sync::Arc<crate::online::http::Http>,
+    transport: Option<tests::InMemory>,
 }
 
 pub(super) type WebLock = Mutex<WebOwner>;
@@ -108,7 +109,7 @@ fn valid_key(key: &str) -> Option<&str> {
 pub(crate) fn web_error(failure: WebError) -> EngineError {
     use ErrorCode::*;
     match failure {
-        WebError::Offline => EngineError::because(SourceUnavailable, ErrorReason::OnlineOffline),
+        WebError::Offline | WebError::TimedOut => EngineError::because(SourceUnavailable, ErrorReason::OnlineOffline),
         WebError::KeyRefused => EngineError::because(SourceUnavailable, ErrorReason::ZoteroWebKeyRefused),
         WebError::LibraryNotFound => EngineError::because(NotFound, ErrorReason::SourceLibraryNotFound),
         WebError::Busy { .. } => EngineError::because(SourceUnavailable, ErrorReason::OnlineLimited),
@@ -212,6 +213,11 @@ impl WebOwner {
     fn read_kept(&mut self, library: WebLibrary) -> Option<WebCopy> {
         let (copy, kept) = self.kept(library)?;
         self.stamps.insert(library, kept);
+        if copy.carrying_on() {
+            self.failures.insert(library, web_error(WebError::Unfinished));
+        } else {
+            self.failures.remove(&library);
+        }
         Some(copy)
     }
 
@@ -240,7 +246,6 @@ impl WebOwner {
         match self.read_kept(library) {
             Some(kept) => {
                 self.copies.insert(library, kept);
-                self.failures.remove(&library);
                 true
             }
             None => false,
@@ -262,7 +267,13 @@ impl WebOwner {
             let _ = std::fs::set_permissions(&cache, std::fs::Permissions::from_mode(0o700));
         }
         let path = cache.join(copy_name(copy.library()));
-        if let Ok(staged) = ibis_os::atomic_file::AtomicFile::new(&path, &copy.to_bytes())
+        // A checkpoint can hold both the old and new versions of many items.
+        // Never replace a readable file with one we cannot read back.
+        let bytes = copy.to_bytes();
+        if bytes.is_empty() || bytes.len() as u64 > zotero_web::MAX_COPY_BYTES {
+            return;
+        }
+        if let Ok(staged) = ibis_os::atomic_file::AtomicFile::new(&path, &bytes)
             && staged.replace().is_ok()
             && let Some(kept) = stamp(&path)
         {
@@ -368,6 +379,15 @@ impl Engine {
         if let Some(key) = key {
             let http = owner.http();
             let mut transport = Transport { http: &http, key: &key };
+            #[cfg(test)]
+            let mut fake = owner.test.as_ref().and_then(|test| test.transport.clone());
+            #[cfg(test)]
+            let transport: &mut dyn WebTransport = match &mut fake {
+                Some(fake) => fake,
+                None => &mut transport,
+            };
+            #[cfg(not(test))]
+            let transport = &mut transport;
             let started = Instant::now();
             let cancelled = || cancel.is_cancelled();
             for library in owner.chosen.clone() {
@@ -378,7 +398,7 @@ impl Engine {
                     elapsed: SYNC_WITHIN.saturating_sub(started.elapsed()),
                     ..Limits::default()
                 };
-                let synced = copy.sync_within(&mut transport, super::now_ms(), limits, &cancelled);
+                let synced = copy.sync_within(transport, super::now_ms(), limits, &cancelled);
                 match synced {
                     Ok(synced) => {
                         if let Some(seconds) = synced.backoff {
@@ -506,17 +526,26 @@ impl Engine {
             let mut failure = None;
             for &library in libraries {
                 // A copy kept since by another engine or process says when it synced.
-                let at = match owner.copies.get(&library) {
-                    Some(copy) if !owner.kept_since(library) => copy.synced_at_ms(),
-                    _ => owner.kept(library).and_then(|(copy, _)| copy.synced_at_ms()),
+                let (at, problem) = match owner.copies.get(&library) {
+                    Some(copy) if !owner.kept_since(library) => {
+                        (copy.synced_at_ms(), owner.failures.get(&library).copied())
+                    }
+                    _ => owner
+                        .kept(library)
+                        .map(|(copy, _)| {
+                            (
+                                copy.synced_at_ms(),
+                                copy.carrying_on().then(|| web_error(WebError::Unfinished)),
+                            )
+                        })
+                        .unwrap_or_default(),
                 };
+                failure = failure.or(problem);
                 let Some(at) = at else {
                     synced_at_ms = None;
-                    failure = failure.or_else(|| owner.failures.get(&library).copied());
                     break;
                 };
                 synced_at_ms = Some(synced_at_ms.map_or(at, |oldest| oldest.min(at)));
-                failure = failure.or_else(|| owner.failures.get(&library).copied());
             }
             WebSync::Done { synced_at_ms, failure }
         })
@@ -757,6 +786,7 @@ mod tests {
             key: Mutex::new(key.map(str::to_owned)),
             cache: place.join("cache"),
             http: Arc::new(Http::local(url)),
+            transport: None,
         });
         engine
     }
@@ -796,6 +826,158 @@ mod tests {
     }
 
     const USER: WebLibrary = WebLibrary::User(475);
+
+    /// The same answers without a socket, so a request can time out immediately.
+    #[derive(Default, Clone)]
+    pub(super) struct InMemory {
+        requests: Arc<Mutex<Vec<String>>>,
+        empty: Arc<AtomicBool>,
+        timeout_collections: Arc<AtomicBool>,
+    }
+
+    impl InMemory {
+        fn engine(&self, place: &std::path::Path) -> Engine {
+            let mut engine = engine_at(url::Url::parse("http://127.0.0.1:0/").unwrap(), place, Some(KEY));
+            let owners = Arc::get_mut(&mut engine.resources).unwrap();
+            owners.web.get_mut().unwrap().test.as_mut().unwrap().transport = Some(self.clone());
+            engine
+        }
+
+        fn asked(&self) -> Vec<String> {
+            std::mem::take(&mut *self.requests.lock().unwrap())
+        }
+    }
+
+    impl WebTransport for InMemory {
+        fn get(&mut self, path: &str, known: Option<u64>) -> Result<Response, TransportError> {
+            let target = format!("/{path}");
+            self.requests.lock().unwrap().push(target.clone());
+            if path.contains("/collections?") && self.timeout_collections.load(Ordering::Relaxed) {
+                return Err(TransportError::TimedOut);
+            }
+            let (status, headers, mut body) = answer(&target, KEY, known, false, self.empty.load(Ordering::Relaxed));
+            if path.contains("/items?itemKey=") {
+                let rows = body.as_array_mut().unwrap();
+                rows.push(rows[0].clone());
+            }
+            Ok(Response {
+                status,
+                headers: headers
+                    .into_iter()
+                    .map(|(name, value)| (name.to_owned(), value))
+                    .collect(),
+                body: body.to_string().into_bytes(),
+            })
+        }
+    }
+
+    #[test]
+    fn sync_reports_unique_references_when_zotero_repeats_a_row() {
+        let fake = InMemory::default();
+        let place = tempfile::tempdir().unwrap();
+        let engine = fake.engine(place.path());
+        engine
+            .open_zotero_web(Some(&[USER]), false, &Cancellation::default())
+            .unwrap();
+        assert_eq!(web_info(&engine).objects, 2);
+        assert_eq!(titles(&engine), ["Invented harbour tides", "Invented lantern signals"]);
+        assert_eq!(fake.asked().len(), 3);
+    }
+
+    #[test]
+    fn a_collection_timeout_atomically_checkpoints_an_update_for_another_engine() {
+        use std::io::Read;
+        let fake = InMemory::default();
+        let place = tempfile::tempdir().unwrap();
+        let cancel = Cancellation::default();
+        fake.empty.store(true, Ordering::Relaxed);
+        let engine = fake.engine(place.path());
+        engine.open_zotero_web(Some(&[USER]), false, &cancel).unwrap();
+        let last = web_info(&engine).updated_at_ms;
+        let path = place.path().join("cache/user-475.json");
+        let mut reader = std::fs::File::open(&path).unwrap();
+
+        fake.empty.store(false, Ordering::Relaxed);
+        fake.timeout_collections.store(true, Ordering::Relaxed);
+        engine.owner_pace_reset();
+        engine.open_zotero_web(None, true, &cancel).unwrap();
+        let info = web_info(&engine);
+        assert_eq!(info.refresh_reason, Some(ErrorReason::ZoteroWebUnfinished));
+        assert_eq!((info.objects, info.updated_at_ms), (0, last));
+        // An existing reader sees the old file intact. A new one sees the checkpoint.
+        let mut old = Vec::new();
+        reader.read_to_end(&mut old).unwrap();
+        assert!(!WebCopy::from_bytes(&old, USER).unwrap().carrying_on());
+        let kept = WebCopy::from_bytes(&std::fs::read(&path).unwrap(), USER).unwrap();
+        assert!(kept.carrying_on());
+        assert_eq!(kept.synced_at_ms(), Some(last));
+
+        fake.asked();
+        fake.timeout_collections.store(false, Ordering::Relaxed);
+        let other = fake.engine(place.path());
+        assert_eq!(
+            other.zotero_web_sync(&[USER]),
+            WebSync::Done {
+                synced_at_ms: Some(last),
+                failure: Some(web_error(WebError::Unfinished)),
+            }
+        );
+        other.open_zotero_web(Some(&[USER]), false, &cancel).unwrap();
+        assert_eq!(
+            fake.asked(),
+            [
+                "/users/475/items/top?format=versions",
+                "/users/475/collections?format=json&include=data&limit=100&start=0",
+            ]
+        );
+        assert_eq!(web_info(&other).objects, 2);
+        assert_eq!(web_info(&other).refresh_reason, None);
+        assert!(matches!(
+            engine.zotero_web_sync(&[USER]),
+            WebSync::Done { failure: None, .. }
+        ));
+    }
+
+    #[test]
+    fn last_sync_has_a_display_value_after_another_engine_syncs() {
+        use ibis_core::contract::settings::{SettingsDetailRequest, SettingsDetailTarget, SettingsReadRequest};
+        let fake = InMemory::default();
+        let place = tempfile::tempdir().unwrap();
+        let settings = crate::settings::Owner::open(place.path().join("settings.json"));
+        let engine = fake.engine(place.path());
+        let sync_row = || {
+            let mut saved =
+                crate::settings::native::read_settings(SettingsReadRequest::Read {}, &settings, None).unwrap();
+            saved.zotero_web = vec![USER.to_string()];
+            let page = crate::settings::detail::read(
+                SettingsDetailRequest {
+                    target: SettingsDetailTarget::ZoteroWeb {},
+                    query: None,
+                },
+                saved,
+                &[],
+                &engine,
+                || unreachable!(),
+            )
+            .unwrap();
+            page.groups
+                .into_iter()
+                .flat_map(|group| group.rows)
+                .find(|row| row.id == "sync")
+                .unwrap()
+        };
+        assert_eq!(sync_row().value.as_deref(), Some("Not synced yet"));
+        let other = fake.engine(place.path());
+        other
+            .open_zotero_web(Some(&[USER]), false, &Cancellation::default())
+            .unwrap();
+        let row = sync_row();
+        let at = jiff::Timestamp::from_millisecond(web_info(&other).updated_at_ms as i64)
+            .unwrap()
+            .to_zoned_datetime(jiff::tz::TimeZone::system());
+        assert_eq!(row.value, Some(at.strftime("%Y-%m-%d %H:%M").to_string()));
+        assert_eq!(row.timestamp, None);
+    }
 
     #[test]
     fn a_key_is_checked_before_it_is_saved_and_lists_what_it_reads() {

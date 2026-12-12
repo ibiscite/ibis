@@ -267,3 +267,45 @@ fn listing(account: &ibis_engine::ZoteroWebAccount) -> String {
     text.push('\n');
     text
 }
+
+#[test]
+fn empty_web_library_search_names_the_web_flag() {
+    use ibis_sources::zotero_local::api::{Response, TransportError};
+    use ibis_sources::zotero_web::{WebCopy, WebTransport};
+
+    struct Empty;
+    impl WebTransport for Empty {
+        fn get(&mut self, path: &str, _: Option<u64>) -> Result<Response, TransportError> {
+            let body = match path {
+                "users/475/items/top?format=versions" => b"{}",
+                "users/475/collections?format=json&include=data&limit=100&start=0" => b"[]",
+                _ => return Err(TransportError::Malformed),
+            };
+            Ok(Response {
+                status: 200,
+                headers: vec![
+                    ("Last-Modified-Version".into(), "5".into()),
+                    ("Total-Results".into(), "0".into()),
+                ],
+                body: body.to_vec(),
+            })
+        }
+    }
+
+    let mut copy = WebCopy::new(WebLibrary::User(475));
+    copy.sync(&mut Empty, 1, &|| false).unwrap();
+    let engine = ibis_engine::Engine::new().unwrap();
+    engine.publish_library(&copy.loaded(&|| false).unwrap()).unwrap();
+    let mut output = Vec::new();
+    let status = crate::run_with(
+        engine,
+        ["ibis", "search", "tides"].map(Into::into).to_vec(),
+        std::io::empty(),
+        &mut output,
+        std::io::sink(),
+        crate::OutputMode::Plain,
+    );
+    let text = String::from_utf8(output).unwrap();
+    assert_eq!(status, 0, "{text}");
+    assert!(text.contains("--zotero-web"), "{text}");
+}

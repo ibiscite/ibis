@@ -57,6 +57,8 @@ pub trait WebTransport {
 pub enum WebError {
     #[error("zotero.org could not be reached")]
     Offline,
+    #[error("zotero.org did not answer in time")]
+    TimedOut,
     #[error("zotero.org refused the API key: it is wrong, was deleted, or cannot read this library")]
     KeyRefused,
     #[error("zotero.org has no such library, or the key cannot see it")]
@@ -160,7 +162,8 @@ impl Budget<'_> {
         }
         self.limits.requests = self.limits.requests.checked_sub(1).ok_or(WebError::Limit)?;
         let response = transport.get(path, known).map_err(|error| match error {
-            TransportError::Unreachable | TransportError::TimedOut => WebError::Offline,
+            TransportError::Unreachable => WebError::Offline,
+            TransportError::TimedOut => WebError::TimedOut,
             TransportError::TooLarge => WebError::Limit,
             TransportError::Malformed => WebError::Incomplete,
         })?;
@@ -394,38 +397,28 @@ impl WebCopy {
         for _ in 0..3 {
             match self.read(transport, &mut budget) {
                 Err(WebError::Changing) => continue,
+                Err(WebError::TimedOut) if self.carrying_on() => return Err(WebError::Unfinished),
                 Err(error) => return Err(error),
-                Ok(None) => {
+                Ok(synced) => {
                     self.synced_at_ms = now_ms;
-                    return Ok(Synced {
-                        changed: false,
-                        backoff: None,
-                    });
-                }
-                Ok(Some((mut next, backoff))) => {
-                    next.synced_at_ms = now_ms;
-                    let changed = next.version != self.version
-                        || next.items != self.items
-                        || next.collections != self.collections;
-                    *self = next;
-                    return Ok(Synced { changed, backoff });
+                    return Ok(synced);
                 }
             }
         }
         Err(WebError::Changing)
     }
 
-    /// The library read again, or `None` when zotero.org says nothing changed.
-    #[allow(clippy::type_complexity)]
-    fn read(
-        &mut self,
-        transport: &mut dyn WebTransport,
-        budget: &mut Budget<'_>,
-    ) -> Result<Option<(Self, Option<u64>)>, WebError> {
+    fn read(&mut self, transport: &mut dyn WebTransport, budget: &mut Budget<'_>) -> Result<Synced, WebError> {
         let prefix = prefix(self.library);
         let known = (self.version != 0).then_some(self.version);
         let response = match budget.get(transport, &format!("{prefix}/items/top?format=versions"), known)? {
-            Answer::NotModified => return Ok(None),
+            Answer::NotModified => {
+                self.pending.clear();
+                return Ok(Synced {
+                    changed: false,
+                    backoff: None,
+                });
+            }
             Answer::Read(response) => response,
         };
         let version = version(&response)?;
@@ -442,71 +435,46 @@ impl WebCopy {
             }
             versions.insert(key.clone(), item_version.as_u64().ok_or(WebError::Incomplete)?);
         }
-        let mut items: BTreeMap<String, Value> = self
-            .items
+        // Keep only progress that still matches this listing. Fetch directly
+        // into pending so a later collection failure keeps every verified row.
+        self.pending.retain(|key, (item_version, _)| {
+            versions.get(key) == Some(item_version) && self.versions.get(key) != Some(item_version)
+        });
+        let wanted: Vec<String> = versions
             .iter()
-            .filter(|(key, _)| versions.get(*key) == self.versions.get(*key))
-            .map(|(key, row)| (key.clone(), row.clone()))
+            .filter(|(key, item_version)| {
+                self.versions.get(*key) != Some(*item_version) && !self.pending.contains_key(*key)
+            })
+            .map(|(key, _)| key.clone())
             .collect();
-        let changed: Vec<&String> = versions
-            .iter()
-            .filter(|(key, item_version)| self.versions.get(*key) != Some(*item_version))
-            .map(|(key, _)| key)
-            .collect();
-        let mut fetched = BTreeMap::new();
-        let mut wanted = Vec::new();
-        for key in changed {
-            match self.pending.get(key) {
-                Some((pending, row)) if versions.get(key) == Some(pending) => {
-                    if !row.is_null() {
-                        items.insert(key.clone(), row.clone());
-                    }
-                }
-                _ => wanted.push(key.clone()),
-            }
+        self.fetch(transport, budget, &prefix, version, &versions, &wanted)?;
+        // Publish only after the last fallible request. Until then the last
+        // complete version, its items and its collections stay together.
+        if version != self.version {
+            self.collections = self.read_collections(transport, budget, version)?;
         }
-        let fetching = self.fetch(transport, budget, &prefix, version, &versions, &wanted, &mut fetched);
-        for (key, (item_version, row)) in &fetched {
+        let changed = self.version != version || self.versions != versions;
+        self.items.retain(|key, _| versions.get(key) == self.versions.get(key));
+        for (key, (_, row)) in std::mem::take(&mut self.pending) {
             if !row.is_null() {
-                items.insert(key.clone(), row.clone());
-            }
-            if fetching.is_err() && self.pending.len() < budget.limits.items {
-                self.pending.insert(key.clone(), (*item_version, row.clone()));
+                self.items.insert(key, row);
             }
         }
-        fetching?;
-        let collections = if version == self.version {
-            self.collections.clone()
-        } else {
-            self.read_collections(transport, budget, version)?
-        };
-        Ok(Some((
-            Self {
-                format: COPY_VERSION,
-                library: self.library,
-                version,
-                versions,
-                items,
-                collections,
-                synced_at_ms: self.synced_at_ms,
-                pending: BTreeMap::new(),
-            },
-            backoff,
-        )))
+        self.version = version;
+        self.versions = versions;
+        Ok(Synced { changed, backoff })
     }
 
-    /// Fetch `wanted` in batches into `fetched`, each row with its version;
+    /// Fetch `wanted` in batches into `pending`, each row with its version;
     /// a row Ibis keeps nothing of is kept as null so it is not asked again.
-    #[allow(clippy::too_many_arguments)]
     fn fetch(
-        &self,
+        &mut self,
         transport: &mut dyn WebTransport,
         budget: &mut Budget<'_>,
         prefix: &str,
         version: u64,
         versions: &BTreeMap<String, u64>,
         wanted: &[String],
-        fetched: &mut BTreeMap<String, (u64, Value)>,
     ) -> Result<(), WebError> {
         for keys in wanted.chunks(BATCH) {
             let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
@@ -522,7 +490,7 @@ impl WebCopy {
             }
             let rows = json(&response)?;
             let rows = rows.as_array().ok_or(WebError::Incomplete)?;
-            let mut answered = 0;
+            let before = self.pending.len();
             for row in rows {
                 let live::ItemRow {
                     key,
@@ -530,25 +498,29 @@ impl WebCopy {
                     warning,
                     version: row_version,
                 } = live::item_row(row.clone()).map_err(WebError::from)?;
-                let Some(key) = key.filter(|key| keys.contains(&key.as_str())) else {
-                    return Err(WebError::Incomplete);
-                };
+                let key = key.ok_or(WebError::Incomplete)?;
                 let Some(&item_version) = versions.get(&key) else {
                     return Err(WebError::Incomplete);
                 };
                 if row_version.is_some_and(|row_version| row_version != item_version) {
                     return Err(WebError::Changing);
                 }
+                // A repeated row can also be from a previous batch.
+                if self.pending.contains_key(&key) {
+                    continue;
+                }
+                if !keys.contains(&key.as_str()) {
+                    return Err(WebError::Incomplete);
+                }
                 let kept = if item.is_some() || warning.is_some() {
                     row.clone()
                 } else {
                     Value::Null
                 };
-                fetched.insert(key, (item_version, kept));
-                answered += 1;
+                self.pending.insert(key, (item_version, kept));
             }
-            // An item deleted since the listing is missing from the answer.
-            if answered != keys.len() {
+            // Every requested key was absent from pending. Repeats cannot cover a missing key.
+            if self.pending.len() - before != keys.len() {
                 return Err(WebError::Changing);
             }
         }
@@ -664,6 +636,7 @@ mod tests {
     #[derive(Default)]
     struct Fake {
         answers: VecDeque<(String, Option<u64>, Response)>,
+        timeout: Option<&'static str>,
     }
 
     impl Fake {
@@ -694,6 +667,9 @@ mod tests {
 
     impl WebTransport for Fake {
         fn get(&mut self, path: &str, known: Option<u64>) -> Result<Response, TransportError> {
+            if self.timeout == Some(path) {
+                return Err(TransportError::TimedOut);
+            }
             let (expected, expected_known, response) = self.answers.pop_front().expect("an unexpected request");
             assert_eq!((path, known), (expected.as_str(), expected_known));
             Ok(response)
@@ -727,6 +703,72 @@ mod tests {
     }
 
     const LIBRARY: WebLibrary = WebLibrary::User(475);
+    const LIST: &str = "users/475/items/top?format=versions";
+    const COLLECTIONS: &str = "users/475/collections?format=json&include=data&limit=100&start=0";
+
+    #[test]
+    fn duplicate_rows_count_once_and_cannot_stand_in_for_a_missing_key() {
+        let listing = serde_json::json!({"AAAA0001": 3, "AAAA0002": 3});
+        let first = row("AAAA0001", 3, "Invented lanterns");
+        let second = row("AAAA0002", 3, "Invented tides");
+        let mut fake = Fake::default()
+            .expect(LIST, None, 200, Some(3), listing.clone())
+            .expect(
+                "users/475/items?itemKey=AAAA0001,AAAA0002&format=json&include=data&limit=50",
+                None,
+                200,
+                Some(3),
+                serde_json::json!([first, first]),
+            )
+            // Check the listing again and ask only for the missing key.
+            .expect(LIST, None, 200, Some(3), listing)
+            .expect(
+                "users/475/items?itemKey=AAAA0002&format=json&include=data&limit=50",
+                None,
+                200,
+                Some(3),
+                serde_json::json!([second, second]),
+            )
+            .expect(COLLECTIONS, None, 200, Some(3), serde_json::json!([]));
+        let mut copy = WebCopy::new(LIBRARY);
+        copy.sync(&mut fake, 1, &|| false).unwrap();
+        assert_eq!(titles(&copy), ["Invented lanterns", "Invented tides"]);
+        assert!(fake.answers.is_empty());
+    }
+
+    #[test]
+    fn a_collection_timeout_keeps_items_for_the_next_sync() {
+        let listing = serde_json::json!({"AAAA0001": 3});
+        let mut fake = Fake::default()
+            .expect(LIST, None, 200, Some(3), listing.clone())
+            .expect(
+                "users/475/items?itemKey=AAAA0001&format=json&include=data&limit=50",
+                None,
+                200,
+                Some(3),
+                serde_json::json!([row("AAAA0001", 3, "Invented lanterns")]),
+            );
+        fake.timeout = Some(COLLECTIONS);
+        let mut copy = WebCopy::new(LIBRARY);
+        let result = copy.sync(&mut fake, 1, &|| false);
+        let mut copy = WebCopy::from_bytes(&copy.to_bytes(), LIBRARY).unwrap();
+        assert!(copy.carrying_on());
+        assert_eq!(result, Err(WebError::Unfinished));
+        assert_eq!(copy.synced_at_ms(), None);
+        assert!(!copy.complete());
+        assert!(titles(&copy).is_empty());
+        let mut fake = Fake::default().expect(LIST, None, 200, Some(3), listing).expect(
+            COLLECTIONS,
+            None,
+            200,
+            Some(3),
+            serde_json::json!([]),
+        );
+        copy.sync(&mut fake, 2, &|| false).unwrap();
+        assert!(!copy.carrying_on());
+        assert_eq!(copy.synced_at_ms(), Some(2));
+        assert_eq!(titles(&copy), ["Invented lanterns"]);
+    }
 
     #[test]
     fn a_library_is_read_then_only_its_changed_items_and_nothing_when_unchanged() {
@@ -910,7 +952,8 @@ mod tests {
                 None,
                 200,
                 Some(2),
-                serde_json::json!([row(&keys[50], 2, &keys[50])]),
+                // The answer repeats a key from the first batch.
+                serde_json::json!([row(&keys[0], 2, &keys[0]), row(&keys[50], 2, &keys[50])]),
             )
             .expect(
                 "users/475/collections?format=json&include=data&limit=100&start=0",
