@@ -2574,6 +2574,7 @@ enum PickerEnterAction: String, Codable, Hashable, Sendable {
     case deliver = "deliver"
     case recovery = "recovery"
     case runPalette = "run-palette"
+    case confirmAddition = "confirm-addition"
 }
 
 struct PickerEnterPage: Codable, Hashable, Sendable {

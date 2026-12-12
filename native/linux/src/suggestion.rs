@@ -53,7 +53,7 @@ impl SuggestionRow {
         text.append(&citation);
         let cite = gtk::Button::builder()
             .valign(gtk::Align::Center)
-            .css_classes(["pill", "suggested-action"])
+            .css_classes(["pill"])
             .build();
         let row = gtk::Box::builder()
             .spacing(12)

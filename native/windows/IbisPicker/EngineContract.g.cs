@@ -2880,7 +2880,7 @@ internal sealed class PickerEmptyKindConverter : JsonConverter<PickerEmptyKind>
 }
 
 [JsonConverter(typeof(PickerEnterActionConverter))]
-public enum PickerEnterAction { Deliver, Recovery, RunPalette }
+public enum PickerEnterAction { Deliver, Recovery, RunPalette, ConfirmAddition }
 
 internal sealed class PickerEnterActionConverter : JsonConverter<PickerEnterAction>
 {
@@ -2889,6 +2889,7 @@ internal sealed class PickerEnterActionConverter : JsonConverter<PickerEnterActi
         "deliver" => PickerEnterAction.Deliver,
         "recovery" => PickerEnterAction.Recovery,
         "run-palette" => PickerEnterAction.RunPalette,
+        "confirm-addition" => PickerEnterAction.ConfirmAddition,
         _ => null,
     };
 
@@ -2897,6 +2898,7 @@ internal sealed class PickerEnterActionConverter : JsonConverter<PickerEnterActi
         PickerEnterAction.Deliver => "deliver",
         PickerEnterAction.Recovery => "recovery",
         PickerEnterAction.RunPalette => "run-palette",
+        PickerEnterAction.ConfirmAddition => "confirm-addition",
         _ => throw new JsonException($"Unknown PickerEnterAction {value}"),
     };
 

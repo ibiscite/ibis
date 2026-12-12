@@ -489,6 +489,9 @@ public sealed partial class PickerWindow : Window
         ToolTipService.SetToolTip(EmptyDetail, empty.Detail);
         EmptyDetail.Text = empty.Detail ?? "";
         EmptyDetail.Visibility = empty.Detail is null ? Visibility.Collapsed : Visibility.Visible;
+        EmptyPrimary.Style = (Style)Application.Current.Resources[
+            screen?.EnterAction == PickerEnterAction.Recovery && empty.Primary is not null
+                ? "AccentButtonStyle" : "DefaultButtonStyle"];
         ShowEmptyAction(EmptyPrimary, empty.Primary ?? empty.Secondary);
         ShowEmptyAction(EmptySecondary, empty.Primary is null ? null : empty.Secondary);
         // A search's empty state is read out where it appears; a library screen's title goes to the status.
@@ -1003,11 +1006,8 @@ public sealed partial class PickerWindow : Window
         if (!formatOpen)
             FormatRemember.Visibility = Visibility.Collapsed;
         if (!Practicing)
-            CopyCitation.Visibility = Show(!formatOpen && (preview is not null || PreviewPending));
-        // Recovery owns the accent only when there is no delivery button.
-        if (libraryEmpty?.Primary is not null || libraryEmpty?.Secondary is not null)
-            EmptyPrimary.Style = (Style)Application.Current.Resources[
-                CopyCitation.Visibility == Visibility.Visible ? "DefaultButtonStyle" : "AccentButtonStyle"];
+            CopyCitation.Visibility = Show(!formatOpen && screen?.EnterAction == PickerEnterAction.Deliver &&
+                (preview is not null || PreviewPending));
     }
 
     /// <summary>The strip shows while it has a citation or a status, never over a library screen or the palette.</summary>

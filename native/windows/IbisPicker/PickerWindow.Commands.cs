@@ -433,7 +433,7 @@ public sealed partial class PickerWindow
     /// <summary>Match engine commands and handle the picker's native navigation and dismissal.</summary>
     private bool RunKey(KeyRoutedEventArgs args)
     {
-        if (menuOpen || PickerKeys.Pressed(args.Key, args.KeyStatus.ScanCode) is not { } pressed)
+        if (menuOpen || reviewingAddition || PickerKeys.Pressed(args.Key, args.KeyStatus.ScanCode) is not { } pressed)
             return false;
         var origin = FocusManager.GetFocusedElement(Layout.XamlRoot) as Control;
         bool inSearch = Search.FocusState != FocusState.Unfocused;
@@ -534,9 +534,9 @@ public sealed partial class PickerWindow
                     SubmitAct(new PickerIntentAdd(), clearSearch: true);
                 return true;
             }
-            // Return runs the highlighted palette command, or delivers the citation.
+            // Resolve Return before a preview can make Deliver available during a review.
             if (action.Id == PickerActionId.Deliver && Search.IsEnabled && screen?.EnterAction != PickerEnterAction.Recovery &&
-                (palette is not null || InputPending))
+                (screen?.EnterAction is PickerEnterAction.RunPalette or PickerEnterAction.ConfirmAddition || InputPending))
             {
                 if (!args.KeyStatus.WasKeyDown)
                     SubmitReturn(origin);
@@ -643,6 +643,11 @@ public sealed partial class PickerWindow
 
     private void SubmitReturn(Control? origin)
     {
+        if (screen?.EnterAction == PickerEnterAction.ConfirmAddition)
+        {
+            SubmitAct(new PickerIntentEnter(RunAction: true));
+            return;
+        }
         if (!Search.IsEnabled)
             return;
 

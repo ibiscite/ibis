@@ -97,7 +97,7 @@ struct PickerShelf: View {
             .help([store.title(.actions), store.key(for: .actions)?.glyph].compactMap { $0 }.joined(separator: "  "))
             .anchor(.actions)
             .pickerKeyHint(store.key(for: .actions), shown: store.numbers)
-            if store.choosingForHome || store.screen?.enterAction == .deliver {
+            if store.screen?.enterAction == .deliver {
                 ViewThatFits(in: .horizontal) {
                     deliveryButton(store.deliveryTitle)
                     deliveryButton(store.deliveryShortTitle)

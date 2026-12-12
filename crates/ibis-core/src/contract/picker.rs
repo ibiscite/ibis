@@ -805,6 +805,10 @@ pub struct PickerScreen {
     pub row_menus: Vec<PickerRowMenu>,
     pub no_match_actions: Vec<PickerAction>,
     pub notice: Option<PickerNotice>,
+    /// Return's action determines the picker's only accented button. Show the
+    /// footer's Paste or Copy button only for `Deliver`. Accent `empty.primary`
+    /// for `Recovery` and the review's Save for `ConfirmAddition`. `RunPalette`
+    /// runs the highlighted row. It and `None` have no accented button.
     pub enter_action: Option<PickerEnterAction>,
     /// The key that adds the highlighted row and clears the search, present
     /// only while it would: a typed search with a highlight, no palette and
@@ -958,6 +962,7 @@ pub enum PickerEnterAction {
     Deliver,
     Recovery,
     RunPalette,
+    ConfirmAddition,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -1206,8 +1211,8 @@ pub enum PickerIntent {
         clicked: Option<ItemRef>,
         /// A Peek page delivers only while its reference carries this locator.
         page: Option<PickerEnterPage>,
-        /// Return does what the footer offers: run the highlighted command or
-        /// fix the library (a `run` effect) instead of delivering.
+        /// True for Return, which follows `PickerScreen.enter_action`. Explicit
+        /// delivery requests such as clicking a row leave this false.
         run_action: bool,
     },
     /// Tab: what is typed and highlighted joins the citation, and the field clears.

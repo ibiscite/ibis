@@ -834,7 +834,8 @@ private struct EmptyStateView: View {
                 if let tip = store.tipNotice { PickerTipCard(notice: tip, store: store) }
             } else {
                 PickerStateCard(symbol: symbol, title: state.title, line: state.detail,
-                                primary: state.primary.map(action), link: link, showsKeys: store.numbers,
+                                primary: state.primary.map(action), link: link,
+                                prominent: store.screen?.enterAction == .recovery, showsKeys: store.numbers,
                                 focus: state.kind == .noMatches ? focus : nil,
                                 primaryControl: state.primary.map { .noMatch($0.id) },
                                 controlSize: store.showsFooter ? nil : scale.footerControlSize)

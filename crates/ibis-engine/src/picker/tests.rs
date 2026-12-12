@@ -1493,6 +1493,23 @@ fn picker_screen_does_not_offer_paste_without_a_citation() {
 }
 
 #[test]
+fn return_delivers_the_chosen_citation_when_the_next_search_has_no_matches() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    act(&mut picker, &engine, json!({"intent":"add"}));
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"zzqxv"}));
+    let empty = state.screen.empty.unwrap();
+    assert!(matches!(empty.kind, PickerEmptyKind::NoMatches));
+    assert_eq!(empty.primary.unwrap().id, PickerActionId::LookupOnline);
+    assert!(matches!(state.screen.enter_action, Some(PickerEnterAction::Deliver)));
+
+    let entered = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
+    assert!(entered.deliver && entered.effect.is_none());
+    assert_eq!(entered.screen.preview.unwrap().text, "(Vale, 2024)");
+}
+
+#[test]
 fn text_size_actions_follow_the_saved_size() {
     use PickerActionId::{LargerText, ResetTextSize, SmallerText};
     use ibis_core::contract::settings::TextSize;
@@ -2230,13 +2247,12 @@ fn keep_open_is_available_in_every_picker_command_list() {
     let palette = act(&mut picker, &engine, json!({"intent":"open-palette"}));
 
     for state in [search, palette] {
-        assert_eq!(
+        assert!(
             state
                 .screen
                 .actions
                 .iter()
-                .any(|action| action.id == PickerActionId::KeepOpen && action.enabled),
-            true
+                .any(|action| action.id == PickerActionId::KeepOpen && action.enabled)
         );
     }
 }

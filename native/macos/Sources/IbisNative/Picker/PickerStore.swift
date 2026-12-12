@@ -1573,12 +1573,12 @@ final class PickerStore: ObservableObject {
 
     // MARK: Delivery
 
-    /// Return delivers what the footer shows, once the engine has caught up.
+    /// Return follows the engine's action once it has caught up.
     /// ⌥Return copies it instead of pasting.
     func deliver(copyOnly: Bool = false, runAction: Bool = false) {
         guard opening != nil, !isDelivering, !isSearchingScreen else { return }
         let delivery = ReturnDelivery(copyOnly: copyOnly || optionHeld, shown: screen?.deliveryPlan)
-        if choosingForHome || (settled && !practicing && !runAction) {
+        if (choosingForHome && screen?.enterAction == .deliver) || (settled && !practicing && !runAction) {
             deliverCitation(copyOnly: delivery.copyOnly, shown: delivery.shown)
         } else if isOpening || practicing {
             pendingReturn = (query, delivery, runAction)
