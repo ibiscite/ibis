@@ -162,7 +162,7 @@ final class StatusItemMenuTests: XCTestCase {
         _ = try await engine.setPreference(.paste, .boolean(true))
         var fromChoice = StatusItemMenu.State()
         let chosen = try await fromChoice.libraries.replace(with: .file(fixture.library), using: engine)
-        let opened = try await engine.open(fixture.opening)
+        let opened = try await engine.openWhenRead(fixture.opening)
 
         fromChoice.appliedSettings(chosen)
         fromChoice.seed(from: startup)
@@ -325,7 +325,7 @@ final class StatusItemMenuTests: XCTestCase {
 
         let invalid = fixture.root.appendingPathComponent("Invalid.csljson")
         try Data("not CSL JSON".utf8).write(to: invalid)
-        let refused = try await fixture.client().open(PickerOpenRequest(
+        let refused = try await fixture.client().openWhenRead(PickerOpenRequest(
             app: nil, appRun: nil, editor: nil, file: invalid.path, historyDocument: nil, identity: nil, language: PickerWords.language,
             presentation: nil, reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: nil
         ))

@@ -24,8 +24,8 @@ enum PickerCapturePolicyMethod: ReconnectableRPC {
 }
 
 /// Open the picker for a destination, or open it again after a reconnect.
-enum PickerOpenMethod: ReconnectableRPC {
-    static let name = "picker/open"
+enum LibraryOpenMethod: ReconnectableRPC {
+    static let name = "library/open"
     typealias Parameters = PickerOpenRequest
     typealias Reply = PickerOpenResult
 }
@@ -35,13 +35,6 @@ enum PickerEditorWaitMethod: ReconnectableRPC {
     static let name = "picker/editor-wait"
     typealias Parameters = PickerEditorWaitRequest
     typealias Reply = PickerEditorWaitResult
-}
-
-/// The opening again once its library is read, or still loading after a few seconds.
-enum PickerWaitLibraryMethod: ReconnectableRPC {
-    static let name = "picker/wait-library"
-    typealias Parameters = PickerWaitLibraryRequest
-    typealias Reply = PickerOpenResult
 }
 
 /// Open the practice, apart from any library.
@@ -321,9 +314,8 @@ enum HomeCancelMethod: PickerRPC {
 let pickerMethods: [any PickerRPC.Type] = [
     PickerHelloMethod.self,
     PickerCapturePolicyMethod.self,
-    PickerOpenMethod.self,
+    LibraryOpenMethod.self,
     PickerEditorWaitMethod.self,
-    PickerWaitLibraryMethod.self,
     PickerPracticeOpenMethod.self,
     PickerPracticeMethod.self,
     PickerActMethod.self,
@@ -3112,6 +3104,7 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
     let pickerPlacement: OpeningPlacement
     let pickerSize: PickerSize
     let previewPanel: Bool
+    let revision: UInt64
     let searchIcon: SearchIcon
     let showItemType: Bool
     let state: PickerState
@@ -3133,6 +3126,7 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
         case pickerPlacement = "picker_placement"
         case pickerSize = "picker_size"
         case previewPanel = "preview_panel"
+        case revision = "revision"
         case searchIcon = "search_icon"
         case showItemType = "show_item_type"
         case state = "state"
@@ -3652,10 +3646,6 @@ enum PickerSuggestionKind: String, Codable, Hashable, Sendable {
 
 struct PickerUseOnce: Codable, Hashable, Sendable {
     let id: String?
-}
-
-struct PickerWaitLibraryRequest: Codable, Hashable, Sendable {
-    let revision: UInt64
 }
 
 struct PickerWarning: Codable, Hashable, Sendable {

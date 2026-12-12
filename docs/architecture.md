@@ -71,7 +71,7 @@ with other clients.
 Native shells call the shell section of the same method table. The engine
 answers each picker connection (`ibis_engine::picker::connection`); the daemon
 and `__picker_stdio` keep only framing, the delivery fence and the
-acknowledgement deadline. Every `picker/open` starts a check of the open
+acknowledgement deadline. Every `library/open` starts a check of the open
 library beside the reply, one at a time per process, so a reference added in
 a running Zotero is found as the person types. The check only reads: the
 connection takes up what it found at the next search or opening, so every
@@ -80,15 +80,18 @@ reports changed; a read that would start over (Zotero restarted, sharing back
 on) runs whole on an engine of its own, which the next opening without a
 citation in progress takes up. A slow, closed or refusing Zotero never delays
 the picker or its copies.
-An opening that must read its library (a new one, a reload) reads it on an
-engine of its own beside the connection and waits a second for it. A library
-not read by then answers `loading`; the shell asks `picker/wait-library`,
-which waits at most two seconds, well inside each shell's deadline for one
-turn, until the opening arrives ready or with the source's own problem. What
-the opening resumes waits with the read. Choosing another library or closing
-the connection cancels the read; an opening of the same library waits for it.
-Putting the picker away keeps the read, so the next summon takes it up rather
-than starting again, and nothing it read shows until then.
+`library/open` returns the opening immediately. Its `revision` stays fixed
+while the revision of each picker state advances with input. When a read is
+needed, the first reply says `loading`. A matching last good snapshot stays
+searchable. A different file, profile or Zotero selection starts empty.
+The engine reads on a worker and accepts the result between turns, preserving
+the current query and restoring the draft only once the library is ready.
+It pushes the completed opening as the parameters of `ibis/libraryChanged`
+with the same opening revision. A replacement opening cancels the read and
+the engine discards even an already queued completion for an older revision.
+A delivery and its acknowledgement stay together on the stream. Word takes
+the same change through one HTTP subscription outside the pane's turn queue.
+
 Every picker reads and writes the Nightly app's settings folder, the one
 `--app-libraries` reads (`settings::Channel`). A summon of the GTK picker's
 hidden window opens again on its connection, so the warm engine checks the

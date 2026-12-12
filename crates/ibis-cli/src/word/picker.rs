@@ -5,23 +5,29 @@
 use std::collections::HashMap;
 use std::io::{BufReader, Write};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use ibis_engine::protocol::{read_response_frame, write_frame};
 use serde_json::Value;
 
 /// Panes open at once; the one quiet longest makes way for a new one.
-const MOST: usize = 8;
+pub(super) const MOST: usize = 8;
 /// A pane quiet this long lets its engine go; its next turn opens again.
 const IDLE: Duration = Duration::from_secs(10 * 60);
 
 struct Shell {
     child: Child,
     input: ChildStdin,
-    output: BufReader<ChildStdout>,
+    output: mpsc::Receiver<Value>,
+    change: Arc<Mutex<Option<Subscription>>>,
     used: Instant,
+}
+
+struct Subscription {
+    revision: u64,
+    changed: mpsc::Receiver<Value>,
 }
 
 impl Shell {
@@ -44,11 +50,43 @@ impl Shell {
             .stderr(Stdio::null())
             .spawn()?;
         let input = child.stdin.take().ok_or(std::io::ErrorKind::BrokenPipe)?;
-        let output = BufReader::new(child.stdout.take().ok_or(std::io::ErrorKind::BrokenPipe)?);
+        let mut reader = BufReader::new(child.stdout.take().ok_or(std::io::ErrorKind::BrokenPipe)?);
+        let (replies, output) = mpsc::sync_channel(1);
+        let change = Arc::new(Mutex::new(None));
+        let pending = change.clone();
+        std::thread::spawn(move || {
+            let mut notify: Option<mpsc::Sender<Value>> = None;
+            while let Ok(Some(frame)) = read_response_frame(&mut reader) {
+                if frame.get("id").is_none() && frame["method"] == "ibis/libraryChanged" {
+                    if let Some(sender) = notify.take() {
+                        let _ = sender.send(frame);
+                    }
+                    continue;
+                }
+                // Register before publishing the opening. A fast read may
+                // already have completed by the time the pane subscribes.
+                if let Some(revision) = frame["result"]["revision"].as_u64()
+                    && frame["result"]["libraries"].is_array()
+                {
+                    notify = None;
+                    let mut slot = pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                    *slot = None;
+                    if frame["result"]["libraries"][0]["condition"] == "loading" {
+                        let (sender, changed) = mpsc::channel();
+                        *slot = Some(Subscription { revision, changed });
+                        notify = Some(sender);
+                    }
+                }
+                if replies.send(frame).is_err() {
+                    break;
+                }
+            }
+        });
         Ok(Self {
             child,
             input,
             output,
+            change,
             used: Instant::now(),
         })
     }
@@ -61,7 +99,7 @@ impl Shell {
         if !answered {
             return Some(Value::Null);
         }
-        read_response_frame(&mut self.output).ok().flatten()
+        self.output.recv().ok()
     }
 }
 
@@ -96,6 +134,15 @@ impl Shells {
     /// `None` when the pane's session cannot go on; the pane opens again.
     pub(crate) fn call(&self, params: &Value) -> Option<Value> {
         let session = params.get("session").and_then(Value::as_str).filter(|id| valid(id))?;
+        // One outstanding HTTP subscription per opening, outside the shell
+        // lock. Superseding the opening drops its sender and ends this call.
+        if let Some(revision) = params.get("libraryChanged").and_then(Value::as_u64) {
+            let slot = self.shell(session, false)?.lock().ok()?.change.clone();
+            let Some(subscription) = slot.lock().ok()?.take_if(|s| s.revision == revision) else {
+                return Some(Value::Null);
+            };
+            return Some(subscription.changed.recv().unwrap_or(Value::Null));
+        }
         let (frame, answered) = match (params.get("frame"), params.get("acknowledge")) {
             (Some(frame), None) if frame.is_object() => (frame.clone(), true),
             (None, Some(Value::Bool(done))) => (Value::Bool(*done), params.get("editor") == Some(&Value::Bool(true))),
@@ -103,7 +150,7 @@ impl Shells {
         };
         // Only an opening starts an engine: a turn for one that ended, or let
         // go while idle, is refused so the pane opens again.
-        let opening = frame.get("method").and_then(Value::as_str) == Some("picker/open");
+        let opening = frame.get("method").and_then(Value::as_str) == Some("library/open");
         let shell = self.shell(session, opening)?;
         let reply = shell.lock().ok()?.turn(&frame, answered);
         if reply.is_none() {
@@ -183,8 +230,15 @@ mod tests {
                 .call(&json!({"session":session,"frame":{"jsonrpc":"2.0","id":id,"method":method,"params":params}}))
                 .unwrap()
         };
-        let opened = call(1, "picker/open", json!({"app":null,"file":library,"language":"en-US"}));
+        let opened = call(1, "library/open", json!({"app":null,"file":library,"language":"en-US"}));
         assert!(opened["result"]["state"].is_object(), "{opened}");
+        if opened["result"]["libraries"][0]["condition"] == "loading" {
+            let revision = &opened["result"]["revision"];
+            let changed = shells
+                .call(&json!({"session":session, "libraryChanged":revision}))
+                .unwrap();
+            assert_eq!(changed["params"]["revision"], *revision);
+        }
         let typed = call(2, "picker/act", json!({"intent":"type","query":"lantern"}));
         assert!(typed["result"]["screen"]["preview"]["ticket"].is_string(), "{typed}");
         assert!(shells.call(&json!({"session":"short","frame":{}})).is_none());

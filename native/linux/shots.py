@@ -210,10 +210,15 @@ def seed_cited(cli, environment, library, app="org.gnome.TextEditor"):
             except Empty:
                 raise AssertionError(f"the cited fixture timed out in {method}") from None
             assert reply and reply.get("id") == turn and "result" in reply, f"the cited fixture was refused in {method}"
-            return reply["result"]
+            result = reply["result"]
+            if method == "library/open" and result["libraries"][0]["condition"] == "loading":
+                change = replies.get(timeout=10)
+                assert change["method"] == "ibis/libraryChanged" and change["params"]["revision"] == result["revision"]
+                return change["params"]
+            return result
 
         try:
-            call(1, "picker/open", app=app, file=str(library), language="en-US")
+            call(1, "library/open", app=app, file=str(library), language="en-US")
             state = call(2, "picker/act", intent="type", query="lantern gardens")
             preview = state["screen"].get("preview")
             assert preview and "Lindqvist" in preview["text"], "the cited fixture did not find Lantern Gardens"

@@ -1,7 +1,7 @@
 {"transcript": [
   {"shell": {"jsonrpc": "2.0", "id": 1, "method": "settings/change", "params": {"operation": "choose-file", "file": "$library"}}},
   {"engine": {"jsonrpc": "2.0", "id": 1, "result": {"libraries": [{"name": "invented.bib", "file": "$library"}]}}},
-  {"shell": {"jsonrpc": "2.0", "id": 2, "method": "picker/open", "params": {"language": "en-US"}}},
+  {"shell": {"jsonrpc": "2.0", "id": 2, "method": "library/open", "params": {"language": "en-US"}}},
   {"engine": {"jsonrpc": "2.0", "id": 2, "result": {"libraries": [{"condition": "ready"}]}}},
   {"shell": {"jsonrpc": "2.0", "id": 3, "method": "picker/act", "params": {"intent": "type", "query": "lantern"}}},
   {"engine": {"jsonrpc": "2.0", "id": 3, "result": {"screen": {"preview": {"ticket": "$ticket", "content_hash": "$hash", "text": "(Vale, 2026)"}}}}},

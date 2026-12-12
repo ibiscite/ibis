@@ -509,6 +509,11 @@ private struct AddReferenceSheet: View {
 }
 
 private struct HomeCitedView: View {
+    private struct Search: Equatable {
+        let query: String
+        let revision: UInt64
+    }
+
     @ObservedObject var store: HomeStore
     let words: HomeWords
     @State private var query = ""
@@ -607,7 +612,7 @@ private struct HomeCitedView: View {
                 ContentUnavailableView(message, systemImage: "clock")
             }
         }
-        .task(id: query) {
+        .task(id: Search(query: query, revision: store.referenceRevision)) {
             let current = query
             guard !current.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
             do {

@@ -188,7 +188,7 @@ final class PickerStore: ObservableObject {
 
     private let engine: EngineClient
     private let openPicker: (PickerOpenRequest) async throws -> PickerOpenResult
-    private let waitLibrary: (UInt64) async throws -> PickerOpenResult
+    private let libraryChange: (UInt64) async throws -> PickerOpenResult
     private let loginOffer: LoginOffer?
     private let beginCitationWrite: () -> ((PickerDeliverResult) -> UInt32)?
     private let acknowledgeNoticeShown: (PickerIntent) async throws -> Void
@@ -235,14 +235,14 @@ final class PickerStore: ObservableObject {
 
     init(engine: EngineClient, file: URL? = nil, loginOffer: LoginOffer? = nil,
          openPicker: ((PickerOpenRequest) async throws -> PickerOpenResult)? = nil,
-         waitLibrary: ((UInt64) async throws -> PickerOpenResult)? = nil,
+         libraryChange: ((UInt64) async throws -> PickerOpenResult)? = nil,
          writeCitation: ((PickerDeliverResult) -> UInt32)? = nil,
          acknowledgeNoticeShown: ((PickerIntent) async throws -> Void)? = nil,
          now: @escaping () -> Date = Date.init,
          nativePasteDecision: @escaping (Int32, Bool, Bool) -> IbisDelivery = ibis_native_paste_decision) {
         self.engine = engine
         self.openPicker = openPicker ?? engine.open
-        self.waitLibrary = waitLibrary ?? { try await engine.waitLibrary(revision: $0) }
+        self.libraryChange = libraryChange ?? { try await engine.libraryChange(revision: $0) }
         self.loginOffer = loginOffer
         if let writeCitation {
             self.beginCitationWrite = { writeCitation }
@@ -278,7 +278,7 @@ final class PickerStore: ObservableObject {
     var libraryReady: Bool { catalog?.libraries.first?.condition == .ready }
     /// Nothing is in flight for the query on screen, and its citation is formatted.
     var settled: Bool {
-        pump == nil && outbox.isEmpty && state?.query == query && !isOpening && screen?.previewPending != true
+        pump == nil && outbox.isEmpty && state?.query == query && !isOpening && !libraryLoading && screen?.previewPending != true
     }
     var returnPending: Bool {
         guard opening != nil else { return false }
@@ -668,17 +668,9 @@ final class PickerStore: ObservableObject {
                 inFlight = nil
                 sentDetails = [:]
                 chosenKind = [:]
-                var opened = try await openPicker(request)
+                let opened = try await openPicker(request)
                 try Task.checkCancellation()
-                // A large library's first read: its loading card shows, and the
-                // opening asks again until the library is read or names its problem.
-                while opened.libraries.first?.condition == .loading {
-                    libraryLoading = true
-                    apply(opened.state)
-                    opened = try await waitLibrary(opened.state.revision)
-                    try Task.checkCancellation()
-                }
-                libraryLoading = false
+                libraryLoading = opened.libraries.first?.condition == .loading
                 let sources = opened.libraries.isEmpty && ReviewState.requested == nil
                     ? try? await engine.discoverZotero() : nil
                 try Task.checkCancellation()
@@ -722,8 +714,24 @@ final class PickerStore: ObservableObject {
                     send(intent)
                 } else {
                     if let typed { searchInput(typed) }
-                    else if let selection, !resumed, libraryReady { type(selection, selectionSeed: true) }
-                    if let pending, pending.query == query { queueEnter(pending.delivery, runAction: pending.runAction) }
+                    else if let selection, !resumed, libraryReady || libraryLoading { type(selection, selectionSeed: true) }
+                    if let pending, pending.query == query {
+                        if libraryLoading { pendingReturn = pending }
+                        else { queueEnter(pending.delivery, runAction: pending.runAction) }
+                    }
+                }
+                if libraryLoading {
+                    let completed = try await libraryChange(opened.revision)
+                    try Task.checkCancellation()
+                    guard completed.revision == catalog?.revision else { return }
+                    libraryLoading = false
+                    catalog = completed
+                    if completed.state.revision > (state?.revision ?? 0) { apply(completed.state) }
+                    if completed.state.resumed != nil { revealHighlight() }
+                    updateNoticeContext()
+                    if let pending = pendingReturn.take(), pending.query == query, libraryReady {
+                        queueEnter(pending.delivery, runAction: pending.runAction)
+                    }
                 }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -754,6 +762,7 @@ final class PickerStore: ObservableObject {
         highlightHidden = true
         if state?.suggestion != nil { state = catalog?.state }
         openingTask?.cancel()
+        libraryLoading = false
         if wasOpen { hiddenDraft = wasEditor ? .empty : .unconfirmed }
         if wasOpen && !forDelivery {
             let previousDismissal = dismissal
@@ -1158,7 +1167,7 @@ final class PickerStore: ObservableObject {
     private func enqueue(_ intent: PickerIntent, returning delivery: ReturnDelivery? = nil) {
         guard opening != nil, !isOpening, !isDelivering else { return }
         guard practicing ? intent.practiceRequest != nil
-            : delivery != nil || libraryReady || inPalette || intent.opensPalette || intent.isNoticeFeedback || intent.isAddition else { return }
+            : delivery != nil || libraryReady || libraryLoading || inPalette || intent.opensPalette || intent.isNoticeFeedback || intent.isAddition else { return }
         // Passive notice changes carry no new search or delivery intent.
         if !intent.isNoticeFeedback { pendingReturn = nil }
         if case let .details(details, _, _, _) = intent, let target = intent.detailsTarget { sentDetails[target] = details }
@@ -1227,7 +1236,9 @@ final class PickerStore: ObservableObject {
                     let appliedIntent: PickerIntent = if delivery != nil, inPalette, next.palette == nil {
                         .runPalette(item: nil)
                     } else { intent }
-                    apply(next, after: appliedIntent)
+                    if next.revision >= (state?.revision ?? 0) || practicing {
+                        apply(next, after: appliedIntent)
+                    }
                     // What the palette or Return asks waits until the search settles on the
                     // same query and highlight; a row menu's copy or open happens now.
                     if let effect = next.effect {
@@ -1581,7 +1592,7 @@ final class PickerStore: ObservableObject {
         let delivery = ReturnDelivery(copyOnly: copyOnly || optionHeld, shown: screen?.deliveryPlan)
         if choosingForHome || (settled && !practicing && !runAction) {
             deliverCitation(copyOnly: delivery.copyOnly, shown: delivery.shown)
-        } else if isOpening || practicing {
+        } else if isOpening || libraryLoading || practicing {
             pendingReturn = (query, delivery, runAction)
             consumePracticeReturn()
         } else {

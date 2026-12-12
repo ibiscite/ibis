@@ -66,15 +66,6 @@ pub struct PickerEditorWaitRequest {
     pub after: u64,
 }
 
-/// Wait briefly for the library an opening is still loading.
-#[derive(Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PickerWaitLibraryRequest {
-    /// The revision of the loading state the shell shows. A wait from an
-    /// earlier opening answers at once.
-    pub revision: u64,
-}
-
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerEditorWaitResult {
     /// An unchanged generation is a timeout. Keep any editor already open.
@@ -85,6 +76,9 @@ pub struct PickerEditorWaitResult {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerOpenResult {
+    /// Stable from library/open to its ibis/libraryChanged completion. The
+    /// picker state's own revision continues advancing as the person types.
+    pub revision: u64,
     /// The libraries this opening searches: one today, or none before one is chosen.
     pub libraries: Vec<PickerLibrary>,
     pub status: Vec<PickerStatus>,
@@ -121,8 +115,7 @@ pub struct PickerLibrary {
 #[serde(rename_all = "kebab-case")]
 pub enum PickerLibraryCondition {
     Ready,
-    /// Still being read beside the picker. `picker/wait-library` answers
-    /// with the opening once it is read, or still loading after a few seconds.
+    /// Still being read. A matching snapshot stays searchable until completion.
     Loading,
     Missing,
     Unreadable,

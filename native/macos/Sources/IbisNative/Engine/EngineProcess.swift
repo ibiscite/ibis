@@ -91,6 +91,57 @@ final class Frames {
     }
 }
 
+/// A single reader separates unsolicited changes from ordered replies.
+/// Idle time has no deadline. Only a caller expecting a reply starts a timer.
+private final class EngineInbox: @unchecked Sendable {
+    private struct Header: Decodable {
+        let id: UInt64?
+    }
+
+    private let lock = NSCondition()
+    private var replies: [Data] = []
+    private var failure: Error?
+
+    func read(_ frames: Frames, changed: @Sendable (Result<Data, Error>) -> Void) {
+        let decoder = JSONDecoder()
+        do {
+            while true {
+                let data = try frames.receive()
+                let header = try decoder.decode(Header.self, from: data)
+                if header.id == nil {
+                    changed(.success(data))
+                    continue
+                }
+                lock.lock()
+                guard replies.count < 2 else {
+                    lock.unlock()
+                    throw LinkError.invalidFrame
+                }
+                replies.append(data)
+                lock.signal()
+                lock.unlock()
+            }
+        } catch {
+            lock.lock()
+            failure = error
+            lock.broadcast()
+            lock.unlock()
+            changed(.failure(error))
+        }
+    }
+
+    func receive() throws -> Data {
+        let deadline = Date().addingTimeInterval(30)
+        lock.lock()
+        defer { lock.unlock() }
+        while replies.isEmpty {
+            if let failure { throw failure }
+            guard lock.wait(until: deadline) else { throw LinkError.disconnected }
+        }
+        return replies.removeFirst()
+    }
+}
+
 /// The bundled `ibis` on the app's standard streams, the same way in as on
 /// Windows and Linux: `__picker_daemon` or `__library_daemon` relays to the warm
 /// engine, holds the delivery fence and, when no engine of this build can be
@@ -98,10 +149,12 @@ final class Frames {
 final class EngineProcess: EngineLink {
     private let process: Process
     private let toEngine: FileHandle
-    private let fromEngine: FileHandle
     private let frames: Frames
 
-    init(binary: URL, configuration: URL?, arguments: [String]) throws {
+    private let inbox = EngineInbox()
+
+    init(binary: URL, configuration: URL?, arguments: [String],
+         changed: @escaping @Sendable (Result<Data, Error>) -> Void = { _ in }) throws {
         let input = Pipe()
         let output = Pipe()
         let process = Process()
@@ -128,11 +181,13 @@ final class EngineProcess: EngineLink {
             throw LinkError.noEngine
         }
         let frames = Frames(input: fromEngine.fileDescriptor, output: toEngine.fileDescriptor)
-        frames.readLimit = 30_000
         self.process = process
         self.toEngine = toEngine
-        self.fromEngine = fromEngine
         self.frames = frames
+        DispatchQueue.global(qos: .userInitiated).async { [inbox] in
+            defer { try? fromEngine.close() }
+            inbox.read(frames, changed: changed)
+        }
     }
 
     /// Closing its input ends the engine; one still running a moment later is stopped.
@@ -140,12 +195,11 @@ final class EngineProcess: EngineLink {
         try? toEngine.close()
         for _ in 0..<20 where process.isRunning { usleep(10_000) }
         if process.isRunning { process.terminate() }
-        try? fromEngine.close()
     }
 
     func send(_ body: Data) throws { try frames.send(body) }
 
-    func receive() throws -> Data { try frames.receive() }
+    func receive() throws -> Data { try inbox.receive() }
 
     var peerIsOpen: Bool { process.isRunning }
 }

@@ -32,6 +32,9 @@ final class EngineClient: @unchecked Sendable {
     private let decoder = JSONDecoder()
     private var socket: (any EngineLink)?
     private var lastOpening: PickerOpenRequest?
+    private var linkGeneration: UInt64 = 0
+    private typealias Changes = AsyncThrowingStream<PickerOpenResult, Error>
+    private var loading: (revision: UInt64, stream: Changes, continuation: Changes.Continuation)?
     private var practicing = false
     /// After reconnecting, the shell must read the recovered session before editing or delivering.
     private var restoredSession = false
@@ -56,8 +59,8 @@ final class EngineClient: @unchecked Sendable {
         EngineClient(binary: binary, configuration: configuration, nativePaste: nativePaste, insertWord: insertWord)
     }
 
-    func libraryReader(file: URL?) -> LibraryEngine {
-        LibraryEngine(binary: binary, file: file, configuration: configuration)
+    func libraryReader(file: URL?, changed: @escaping @Sendable () -> Void = {}) -> LibraryEngine {
+        LibraryEngine(binary: binary, file: file, configuration: configuration, changed: changed)
     }
 
     func systemAction(_ request: SystemActionRequest) async throws -> SystemActionResult {
@@ -170,27 +173,53 @@ final class EngineClient: @unchecked Sendable {
         try await onQueue(cancellable: request.editor == nil) {
             self.lastOpening = request
             self.practicing = false
-            let opened = try self.read(PickerOpenMethod.self, request, restoring: false)
+            let opened = try self.read(LibraryOpenMethod.self, request, restoring: false)
+            self.observe(opened)
             self.restoredSession = false
             return opened
         }
     }
 
-    /// The opening again once its library is read, or still loading after a
-    /// few seconds. The read lives on this connection, so a lost link fails
-    /// rather than reconnecting.
-    func waitLibrary(revision: UInt64) async throws -> PickerOpenResult {
-        try await readShown(PickerWaitLibraryMethod.self, PickerWaitLibraryRequest(revision: revision))
+    private func observe(_ opened: PickerOpenResult) {
+        loading?.continuation.finish(throwing: LinkError.changed)
+        loading = nil
+        if opened.libraries.first?.condition == .loading {
+            let (stream, continuation) = Changes.makeStream(bufferingPolicy: .bufferingNewest(1))
+            loading = (opened.revision, stream, continuation)
+        }
     }
 
-    /// An opening for callers with nothing to show while a large library
-    /// loads: it returns once the library is read, or could not be.
-    func openWhenRead(_ request: PickerOpenRequest) async throws -> PickerOpenResult {
-        var opened = try await open(request)
-        while opened.libraries.first?.condition == .loading {
-            opened = try await waitLibrary(revision: opened.state.revision)
+    private func libraryChanged(_ frame: Result<Data, Error>, generation: UInt64) {
+        struct Change: Decodable { let method: String; let params: PickerOpenResult }
+        guard generation == linkGeneration, let loading else { return }
+        do {
+            let change = try decoder.decode(Change.self, from: frame.get())
+            guard change.method == "ibis/libraryChanged" else { throw LinkError.invalidFrame }
+            let opened = change.params
+            guard opened.revision == loading.revision else { return }
+            loading.continuation.yield(opened)
+            loading.continuation.finish()
+        } catch {
+            loading.continuation.finish(throwing: error)
         }
+    }
+
+    /// Await a single pushed completion outside the ordered request queue.
+    func libraryChange(revision: UInt64) async throws -> PickerOpenResult {
+        let stream = try await onQueue {
+            guard let loading = self.loading, loading.revision == revision else { throw LinkError.changed }
+            return loading.stream
+        }
+        var changes = stream.makeAsyncIterator()
+        guard let opened = try await changes.next() else { throw LinkError.changed }
         return opened
+    }
+
+    /// A menu reload has no intermediate screen to draw.
+    func openWhenRead(_ request: PickerOpenRequest) async throws -> PickerOpenResult {
+        let opened = try await open(request)
+        guard opened.libraries.first?.condition == .loading else { return opened }
+        return try await libraryChange(revision: opened.revision)
     }
 
     /// A practice opening is safe to retry. The sample lives on that connection,
@@ -199,6 +228,8 @@ final class EngineClient: @unchecked Sendable {
         try await onQueue {
             let opened = try self.read(PickerPracticeOpenMethod.self, PickerPracticeOpenRequest(language: language),
                                        restoring: false)
+            self.loading?.continuation.finish(throwing: LinkError.changed)
+            self.loading = nil
             self.lastOpening = nil
             self.practicing = true
             self.restoredSession = false
@@ -613,7 +644,13 @@ final class EngineClient: @unchecked Sendable {
 
     private func openLink() throws -> any EngineLink {
         if let socket { return socket }
-        return try EngineProcess(binary: binary, configuration: configuration, arguments: ["__picker_daemon"])
+        linkGeneration &+= 1
+        let generation = linkGeneration
+        loading?.continuation.finish(throwing: LinkError.changed)
+        loading = nil
+        return try EngineProcess(binary: binary, configuration: configuration, arguments: ["__picker_daemon"]) { [weak self] frame in
+            self?.queue.async { [weak self] in self?.libraryChanged(frame, generation: generation) }
+        }
     }
 
     private func attach(_ connected: any EngineLink, restoring: Bool) throws -> any EngineLink {
@@ -631,12 +668,7 @@ final class EngineClient: @unchecked Sendable {
                                               language: opening.language, presentation: opening.presentation,
                                               reload: opening.reload, resume: true,
                                               rowsFirst: opening.rowsFirst, site: opening.site, summoned: false)
-            var replayed = try exchange(PickerOpenMethod.self, continued, on: connected)
-            // A new engine may read a large library again: the call goes on once it is read.
-            while replayed.libraries.first?.condition == .loading {
-                replayed = try exchange(PickerWaitLibraryMethod.self,
-                                        PickerWaitLibraryRequest(revision: replayed.state.revision), on: connected)
-            }
+            observe(try exchange(LibraryOpenMethod.self, continued, on: connected))
             restoredSession = true
         }
         socket = connected

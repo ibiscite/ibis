@@ -514,6 +514,7 @@ export function mountPane(page, office, word, host, platform) {
   // view and Swap's search for a replacement draw the same rows.
   function pickerView(session, box, list, empty, { enter, add, choose, shown }) {
     const input = box.control;
+    session.onLibraryChange(render, failed);
     input.setAttribute("role", "combobox");
     input.setAttribute("aria-label", box.getAttribute("placeholder"));
     input.setAttribute("aria-autocomplete", "list");
