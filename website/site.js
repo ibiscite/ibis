@@ -340,11 +340,135 @@ function shorthand() {
   render();
   schedule(begin, 3000);
 }
+// Clips and stories share one player: play once when half visible, rest on the last state, offer a replay,
+// pause offscreen, and never autoplay under reduced motion. A medium supplies play, restart, pause and its end.
+function video(figure, video) {
+  const medium = { element: video, onEnd() {}, play() { video.play()?.catch(() => { /* Blocked or unavailable: leave the poster. */ }); }, pause() { if (!video.paused) video.pause(); },
+    restart() { video.currentTime = 0; }, paused: () => video.paused };
+  video.addEventListener("ended", () => medium.onEnd());
+  // Each clip is recorded in light and dark; follow the page's appearance. True when the sources changed.
+  medium.retheme = () => {
+    const root = document.documentElement, mode = root.dataset.theme === "dark" || (!root.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light";
+    const swap = url => url.replace(/-(light|dark)\.(webp|webm|mp4)$/, `-${mode}.$2`);
+    if (video.dataset.themes === "light" || swap(video.poster) === video.poster) return false;
+    video.poster = swap(video.poster);
+    for (const source of video.querySelectorAll("source")) source.src = swap(source.src);
+    video.load();
+    return true;
+  };
+  return medium;
+}
+// A story's steps are already in the page as finished pictures, so the final state is what shows without a script.
+// The timeline only picks the current picture and types the search text. Timings are the app's feel: about 90 ms a key.
+function story(figure) {
+  const root = figure.querySelector(".story-panel"); if (!root) return;
+  const medium = { element: root, onEnd() {} }, CANCEL = Symbol("cancel");
+  const query = root.querySelector(".story-query"), text = query?.querySelector(".story-text");
+  const scenes = [...root.querySelectorAll(".story-scene")], shelves = [...root.querySelectorAll(".story-shelves .story-layer")], keys = [...root.querySelectorAll(".story-keys .story-layer")];
+  const lines = [...root.querySelectorAll(".chat-line")], answer = root.querySelector("[data-stream]");
+  const finalText = text?.textContent ?? "";
+  let token = 0, gate = false, running = false;
+  const sleep = (ms, mine) => new Promise((resolve, reject) => {
+    let left = ms, last = performance.now();
+    const tick = () => { const now = performance.now(); if (mine !== token) return reject(CANCEL); if (!gate) left -= now - last; last = now; if (left <= 0) resolve(); else setTimeout(tick, 16); };
+    tick();
+  });
+  const enter = element => { element.classList.remove("is-entering"); void element.offsetWidth; element.classList.add("is-entering"); element.addEventListener("animationend", () => element.classList.remove("is-entering"), { once: true }); };
+  const current = (layers, index, animate) => layers.forEach((layer, i) => { layer.classList.toggle("is-current", i === index); if (i === index && animate) enter(layer); });
+  const reveal = index => { current(scenes, index, true); current(shelves, index, true); root.querySelectorAll(".is-pressed").forEach(node => node.classList.remove("is-pressed")); };
+  const setText = value => { if (text) text.textContent = value; };
+  const flash = layer => layer?.querySelectorAll("kbd").forEach(kbd => { kbd.classList.add("pressed"); setTimeout(() => kbd.classList.remove("pressed"), 150); });
+  const done = () => {
+    reveal(scenes.length - 1); current(keys, keys.length - 1); setText(finalText);
+    lines.forEach(line => line.classList.add("is-current")); if (answer) answer.textContent = answer.dataset.stream;
+    delete query?.dataset.typing; delete query?.dataset.selected;
+  };
+  const wait = (ms, mine) => sleep(ms, mine);
+  async function pickerTimeline(mine) {
+    reveal(-1); current(keys, -1); setText("");
+    let shown = "";
+    for (const [index, scene] of scenes.entries()) {
+      const { type, paste, pressPrev } = scene.dataset, last = index === scenes.length - 1;
+      if (type !== undefined) {
+        if (shown) { if ("select" in scene.dataset) { query.dataset.selected = ""; await wait(700, mine); delete query.dataset.selected; } else await wait(500, mine); }
+        reveal(-1); current(keys, -1); setText(shown = "");
+        await wait(350, mine);
+        query.dataset.typing = "";
+        for (const [n, char] of [...type].entries()) {
+          setText(shown += char);
+          await wait(n === 0 ? 160 : char === " " ? 190 : 90 + [0, 18, -8, 30, -12, 10][n % 6], mine);
+        }
+        await wait(150 - 90, mine); delete query.dataset.typing; reveal(index);
+      } else if (paste !== undefined) {
+        if (shown) await wait(500, mine);
+        reveal(-1); current(keys, -1); setText(shown = "");
+        await wait(450, mine);
+        current(keys, index, true); flash(keys[index]); setText(shown = paste);
+        await wait(150, mine); reveal(index);
+      } else {
+        await wait(600, mine);
+        const target = pressPrev && scenes[index - 1].querySelector(`[data-press="${pressPrev}"]`);
+        current(keys, index); flash(keys[index]); target?.classList.add("is-pressed");
+        await wait(target && !keys[index].querySelector("kbd") ? 260 : 150, mine); reveal(index);
+        if (target) target.classList.remove("is-pressed");
+      }
+      current(keys, keys[index].children.length ? index : -1);
+      if (!last) await wait(2200, mine);
+    }
+  }
+  async function chatTimeline(mine) {
+    const full = answer.dataset.stream; lines.forEach(line => line.classList.remove("is-current"));
+    answer.replaceChildren(Object.assign(document.createElement("span"), { textContent: "" }), Object.assign(document.createElement("span"), { className: "rest", textContent: full }));
+    for (const line of lines) {
+      await wait(line === lines[0] ? 300 : 900, mine); line.classList.add("is-current"); enter(line);
+      if (line !== answer) continue;
+      for (let n = 3; n <= full.length + 2; n += 3) { answer.firstChild.textContent = full.slice(0, n); answer.lastChild.textContent = full.slice(n); await wait(35, mine); }
+    }
+    answer.textContent = full;
+  }
+  const begin = () => {
+    const mine = ++token; running = true; gate = false;
+    (query ? pickerTimeline(mine) : chatTimeline(mine)).then(() => { running = false; done(); medium.onEnd(); }, error => { if (error !== CANCEL) throw error; });
+  };
+  Object.assign(medium, { paused: () => !running || gate,
+    play() { if (running) gate = false; else begin(); },
+    pause() { if (running) gate = true; },
+    restart() { token++; running = false; gate = false; } });
+  return medium;
+}
+function clips() {
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  const PLAY = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9.5-5.5z"/></svg>';
+  for (const figure of document.querySelectorAll("figure.clip")) {
+    const clip = figure.querySelector("video"), medium = clip ? video(figure, clip) : story(figure); if (!medium) continue;
+    const button = document.createElement("button"); button.type = "button"; button.className = "clip-play"; button.innerHTML = PLAY;
+    const label = () => { const text = ["ready", "idle"].includes(figure.dataset.state) ? "Play" : "Play again"; button.setAttribute("aria-label", text); button.title = text; };
+    let started = false, visible = false;
+    const rest = () => { figure.dataset.state = still.matches ? "ready" : "idle"; label(); };
+    const run = () => { started = true; figure.dataset.state = "playing"; label(); medium.play(); };
+    button.addEventListener("click", () => { medium.restart(); run(); });
+    medium.onEnd = () => { figure.dataset.state = "ended"; label(); };
+    (figure.querySelector(".story-frame") ?? figure).append(button);
+    rest();
+    still.addEventListener?.("change", () => { if (!started) rest(); });
+    const theme = () => { if (!medium.retheme?.()) return; started = false; rest(); if (visible && !still.matches) run(); };
+    theme();
+    matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", theme);
+    new MutationObserver(theme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    if (!("IntersectionObserver" in window)) { figure.dataset.state = "ready"; label(); continue; }
+    new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting && entry.intersectionRatio >= .5;
+      if (!entry.isIntersecting) { medium.pause(); return; }
+      if (still.matches || figure.dataset.state === "ended") return;
+      if (visible && medium.paused() && (!started || figure.dataset.state === "playing")) run();
+    }, { threshold: [0, .5] }).observe(medium.element);
+  }
+}
 // A link from another page lands on its section at once; smooth scrolling is only for moves within the page.
 globalThis.addEventListener?.("load", () => requestAnimationFrame(() => document.documentElement.classList.add("smooth")));
 document.addEventListener("DOMContentLoaded", () => {
   if (!document.querySelector(".index nav")) return; // Plain pages such as 404 need only the appearance applied above.
-  focusRings(); appearance(); platforms(); keyboardHelp(); outboundLinks(); navigation(); share(); chips(); writingApps(); agentApps(); copyButtons(); shorthand();
+  focusRings(); appearance(); platforms(); keyboardHelp(); outboundLinks(); navigation(); share(); chips(); writingApps(); agentApps(); copyButtons(); shorthand(); clips();
   console.info("Curious how this page works? Ibis is open source: https://github.com/ibiscite/ibis");
   let lastMove = performance.now();
   const markMove = () => { lastMove = performance.now(); };

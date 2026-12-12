@@ -128,3 +128,68 @@
   .pick.is-selected .sub, .pick.is-selected .tile { color: HighlightText; }
   .picker-panel, .picker-shelf { outline: var(--border-width) solid CanvasText; outline-offset: calc(-1 * var(--border-width)); }
 }
+
+/* Stories: the picker above, replayed. Every step is a finished picture in one grid cell, so the
+   panel keeps the height of its tallest step; the player only chooses which one is current. */
+.story { margin-block: var(--website-block-gap); }
+.story figcaption { margin: var(--space-3) 0 0; }
+.story-frame { position: relative; max-width: var(--website-measure); }
+.story-summary { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.story-stage, .story-shelves, .story-keys { display: grid; }
+.story-scene, .story-layer { grid-area: 1 / 1; min-width: 0; visibility: hidden; }
+.story-scene.is-current, .story-layer.is-current { visibility: visible; }
+.story-scene .picker-results { min-height: 0; overflow: visible; }
+.story-scene > * + * { margin-top: var(--row-spacing); }
+.story-stage { align-content: start; }
+.story-stage .picker-meta { margin-inline: var(--inset); }
+.story-shelves { margin-block-start: var(--inset); min-height: var(--space-10); }
+.story-shelves .picker-shelf { min-width: 0; }
+.story-query { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; min-height: var(--type-search-line); }
+.story-query:not(:has(.story-text:not(:empty)))::before { content: attr(data-placeholder); color: var(--text-secondary); }
+.story-text { border-radius: var(--r-small); }
+.story-query[data-selected] .story-text { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+.story-query[data-typing]::after { content: ""; display: inline-block; width: var(--border-width); height: 1.1em; margin-inline-start: 1px; vertical-align: text-bottom; background: var(--accent); }
+.picker-format-static { flex: none; gap: var(--space-1); }
+.picker-format-static .ui-icon { color: var(--text-secondary); }
+.picker-foot { padding-inline-start: var(--inset); }
+/* The footer keeps its words on a phone; only Commands gives up its label, and Paste its Return key. */
+.story .picker-foot { gap: var(--space-1); }
+.story .picker-actions .picker-primary .picker-action-label { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+@container picker (min-width: 29em) { .story .picker-more .picker-action-label { position: static; width: auto; height: auto; overflow: visible; clip-path: none; } }
+@container picker (max-width: 28.75em) { .story .picker-primary .key-caps { display: none; } }
+.flagged { display: flex !important; align-items: center; gap: var(--space-2); }
+.flagged > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.flagged .ui-icon { flex: none; color: var(--status-warning); }
+.ref em { font-style: italic; }
+.story-card, .story-empty { margin-inline: var(--inset); padding: var(--space-3) var(--row-pad); border-radius: var(--r-control); background: var(--fill-control); }
+.story-card p, .story-empty p { margin: var(--space-1) 0 var(--space-3); color: var(--text-secondary); font-size: var(--type-body-size); line-height: var(--type-body-line); overflow-wrap: anywhere; }
+.story-card > p:first-child { color: var(--text); margin-top: 0; }
+.story-card strong, .story-empty strong { display: block; font-size: var(--type-title-size); line-height: var(--type-title-line); font-weight: var(--strong); overflow-wrap: anywhere; }
+.story-empty { display: grid; justify-items: center; text-align: center; background: none; padding-block: var(--space-4); }
+.story-empty .ui-icon { margin-bottom: var(--space-2); color: var(--text-tertiary); }
+.story-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.story-empty .story-buttons { justify-content: center; }
+.story-buttons .picker-static-control { min-height: var(--control-small-h); text-align: center; }
+.picker .picker-static-control.is-pressed { background: var(--fill-control-pressed); scale: .97; }
+.picker .picker-primary.is-pressed, .picker .picker-actions .picker-primary.is-pressed { background: var(--accent-pressed); }
+.story-badge { flex: none; display: grid; place-items: center; min-width: var(--control-small-h); height: var(--control-small-h); padding-inline: var(--space-2); margin-inline-start: auto; border-radius: var(--r-full); background: var(--scarlet); color: var(--on-scarlet); font: var(--strong) var(--type-label-size)/1 var(--font); font-variant-numeric: tabular-nums; }
+.story-buttons .picker-status { display: inline-flex; align-items: center; gap: var(--space-1); height: var(--control-small-h); padding-inline: var(--space-2); border-radius: var(--r-full); background: color-mix(in srgb, var(--status-ok) 14%, transparent); color: var(--text); font: var(--strong) var(--type-label-size)/var(--type-label-line) var(--font); white-space: nowrap; }
+.story-keys > .story-layer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-height: calc(var(--key) + var(--space-3)); padding-block-start: var(--space-3); padding-inline-end: 3rem; color: var(--text-secondary); font: var(--type-label-size)/var(--type-label-line) var(--font); }
+.story-keys kbd { color: var(--text); }
+.story-cue { display: inline-flex; align-items: center; padding-inline: var(--space-2); border-radius: var(--r-full); background: var(--fill-control); color: var(--text-secondary); }
+.story .clip-play, .story[data-state="ready"] .clip-play { inset: auto 0 calc(var(--key) / 2 - 1.125rem) auto; translate: none; inline-size: 2.25rem; block-size: 2.25rem; }
+.story[data-state="ready"] .clip-play svg { inline-size: 1rem; block-size: 1rem; }
+/* The chat is plain site text, not the picker. */
+.story-chat { display: grid; gap: var(--space-3); padding: var(--space-4); border-radius: var(--r-win); background: var(--fill-control); box-shadow: 0 0 0 var(--border-width) var(--separator); font: var(--website-type-small)/1.55 var(--font); color: var(--text); }
+.chat-line { margin: 0; visibility: hidden; min-width: 0; overflow-wrap: anywhere; }
+.chat-line.is-current { visibility: visible; }
+.chat-user { justify-self: end; max-width: 85%; padding: var(--space-2) var(--space-3); border-radius: var(--r-win); background: var(--website-bg); box-shadow: 0 0 0 var(--border-width) var(--separator); }
+.chat-tool { display: grid; gap: var(--space-1); padding: var(--space-2) var(--space-3); border-radius: var(--r-control); border: var(--border-width) solid var(--separator); font: var(--website-type-label)/1.5 var(--mono); color: var(--text-secondary); }
+.chat-name { color: var(--scarlet); font-weight: var(--strong); }
+.chat-answer .rest { visibility: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+  .story-scene.is-entering, .story-layer.is-entering, .chat-line.is-entering { animation: receipt var(--dur-2) var(--ease-out); }
+  .picker .picker-static-control { transition: background-color var(--dur-1) var(--ease-out), scale var(--dur-1) var(--ease-out); }
+  .story-keys kbd.pressed { translate: 0 var(--border-width); }
+}
+.story-frame:has(.story-chat) { padding-block-end: calc(var(--key) + var(--space-3)); }

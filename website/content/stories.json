@@ -1,0 +1,88 @@
+{
+  "picker": {
+    "placeholder": "Search references",
+    "format": "APA",
+    "commands": "Commands",
+    "paste": "Paste into Microsoft Word",
+    "pasted": "Pasted"
+  },
+  "stories": {
+    "find": {
+      "summary": "An example search in Ibis. Typing “crick” finds the Watson and Crick paper from 1953, with the citation (Watson & Crick, 1953). Typing “nature 1953” lists that paper and Franklin and Gosling’s paper, both matched in the year. Pasting the DOI 10.1038/171737a0 finds the Watson and Crick paper, matched in the DOI. Typing “vaswn”, with a typo, still finds Attention Is All You Need by Vaswani et al., 2017, with the citation (Vaswani et al., 2017).",
+      "scenes": [
+        { "type": "crick",
+          "rows": [{ "title": "Molecular Structure of Nucleic Acids: A Structure for Deoxyribose Nucleic Acid", "sub": "James D. Watson, Francis H. C. Crick · Nature 171(4356) · 1953" }],
+          "citation": "(Watson & Crick, 1953)" },
+        { "type": "nature 1953",
+          "rows": [
+            { "title": "Molecular Structure of Nucleic Acids: A Structure for Deoxyribose Nucleic Acid", "sub": "Watson, Crick · Nature 171(4356) · 1953", "note": "Matched in the year" },
+            { "title": "Molecular Configuration in Sodium Thymonucleate", "sub": "Franklin, Gosling · Nature 171(4356) · 1953", "note": "Matched in the year" }] },
+        { "paste": "10.1038/171737a0", "heading": "Pasted list", "keys": ["Command", "V"],
+          "rows": [{ "title": "Molecular Structure of Nucleic Acids: A Structure for Deoxyribose Nucleic Acid", "sub": "James D. Watson, Francis H. C. Crick · Nature 171(4356) · 1953", "note": "Matched in the DOI" }] },
+        { "type": "vaswn",
+          "rows": [{ "title": "Attention Is All You Need", "sub": "Vaswani et al. · 2017", "note": "Spelling match" }],
+          "citation": "(Vaswani et al., 2017)" }
+      ]
+    },
+    "shorthand": {
+      "summary": "An example of typing a whole citation. Typing “see wats 737” finds the Watson and Crick paper at page 737 and previews (see Watson & Crick, 1953, p. 737). Typing “frank” lists Frankfurt’s Freedom of the Will and the Concept of a Person and Franklin and Gosling’s Molecular Configuration in Sodium Thymonucleate. Pressing Down and then Shift Return checks the Franklin and Gosling paper, and the citation becomes (Franklin & Gosling, 1953). Typing “wats” and pressing Shift Return checks the Watson and Crick paper too, and the citation becomes (Franklin & Gosling, 1953; Watson & Crick, 1953), with a count of 2.",
+      "scenes": [
+        { "type": "see wats 737", "heading": "Page 737 · “see” before",
+          "rows": [{ "title": "Molecular Structure of Nucleic Acids: A Structure for Deoxyribose Nucleic Acid", "sub": "James D. Watson, Francis H. C. Crick · Nature 171(4356) · 1953 · p. 737" }],
+          "citation": "(see Watson & Crick, 1953, p. 737)" },
+        { "type": "frank",
+          "rows": [
+            { "title": "Freedom of the Will and the Concept of a Person", "sub": "Harry G. Frankfurt · The Journal of Philosophy 68(1) · 1971" },
+            { "title": "Molecular Configuration in Sodium Thymonucleate", "sub": "Rosalind E. Franklin, R. G. Gosling · Nature 171(4356) · 1953" }] },
+        { "keys": ["Down"], "selected": 1,
+          "rows": [
+            { "title": "Freedom of the Will and the Concept of a Person", "sub": "Harry G. Frankfurt · The Journal of Philosophy 68(1) · 1971" },
+            { "title": "Molecular Configuration in Sodium Thymonucleate", "sub": "Rosalind E. Franklin, R. G. Gosling · Nature 171(4356) · 1953" }],
+          "citation": "(Franklin & Gosling, 1953)" },
+        { "keys": ["Shift", "Return"], "selected": 1,
+          "rows": [
+            { "title": "Freedom of the Will and the Concept of a Person", "sub": "Harry G. Frankfurt · The Journal of Philosophy 68(1) · 1971" },
+            { "title": "Molecular Configuration in Sodium Thymonucleate", "sub": "Rosalind E. Franklin, R. G. Gosling · Nature 171(4356) · 1953", "added": true }],
+          "citation": "(Franklin & Gosling, 1953)" },
+        { "type": "wats", "select": true,
+          "rows": [{ "title": "Molecular Structure of Nucleic Acids: A Structure for Deoxyribose Nucleic Acid", "sub": "James D. Watson, Francis H. C. Crick · Nature 171(4356) · 1953" }],
+          "citation": "(Franklin & Gosling, 1953)" },
+        { "keys": ["Shift", "Return"],
+          "rows": [{ "title": "Molecular Structure of Nucleic Acids: A Structure for Deoxyribose Nucleic Acid", "sub": "James D. Watson, Francis H. C. Crick · Nature 171(4356) · 1953", "added": true }],
+          "citation": "(Franklin & Gosling, 1953; Watson & Crick, 1953)", "badge": "2" }
+      ]
+    },
+    "retracted": {
+      "summary": "An example of a retracted paper. Typing “obok” finds Stimulus-Triggered Fate Conversion of Somatic Cells into Pluripotency by Obokata et al., Nature 2014, with a warning triangle after the title. A card below the row says Retracted: Crossref lists a notice about this work. Read it before citing. It offers an Open Notice button. The citation is (Obokata et al., 2014).",
+      "scenes": [
+        { "type": "obok",
+          "rows": [{ "title": "Stimulus-Triggered Fate Conversion of Somatic Cells into Pluripotency", "sub": "Obokata et al. · Nature 505(7485) · 2014", "flag": true }],
+          "card": { "title": "Retracted", "text": "Crossref lists a notice about this work. Read it before citing.", "buttons": [{ "label": "Open Notice" }] },
+          "citation": "(Obokata et al., 2014)" }
+      ]
+    },
+    "add-doi": {
+      "summary": "An example of adding a reference by DOI. Pasting 10.1113/jphysiol.1962.sp006837 finds no match in the library, so Ibis offers to look it up online. Pressing Return looks it up and finds Hubel and Wiesel’s 1962 paper, Receptive fields, binocular interaction and functional architecture in the cat’s visual cortex, in The Journal of Physiology, with its full APA reference and the buttons Save to BibTeX and Save to Zotero. The citation is (Hubel & Wiesel, 1962). Pressing Save to Zotero shows a Saved to Zotero confirmation.",
+      "scenes": [
+        { "paste": "10.1113/jphysiol.1962.sp006837", "keys": ["Command", "V"],
+          "empty": { "title": "No matches for “10.1113/jphysiol.1962.sp006837”", "text": "Nothing in Library matches. Look it up, or try fewer words.",
+            "buttons": [{ "label": "Look Up “10.1113/jphysiol.1962.s…” Online", "primary": true, "press": "lookup" }, { "label": "Clear Search" }] } },
+        { "keys": ["Return"], "press": "lookup", "cardFirst": true,
+          "card": { "text": "Hubel, D. H., & Wiesel, T. N. (1962). Receptive fields, binocular interaction and functional architecture in the cat’s visual cortex. The Journal of Physiology, 160(1), 106–154. https://doi.org/10.1113/jphysiol.1962.sp006837",
+            "buttons": [{ "label": "Save to BibTeX" }, { "label": "Save to Zotero", "press": "zotero" }] },
+          "rows": [{ "title": "Receptive fields, binocular interaction and functional architecture in the cat’s visual cortex", "sub": "D. H. Hubel, T. N. Wiesel · The Journal of Physiology 160(1) · 1962" }],
+          "citation": "(Hubel & Wiesel, 1962)" },
+        { "press": "zotero", "same": 1, "keys": [], "confirm": "Saved to Zotero" }
+      ]
+    },
+    "ai": {
+      "summary": "An example chat in an AI app. The person asks: Which paper introduced the Transformer? Cite it in APA for my notes. The AI app calls ibis search with the query “transformer attention” and gets 1 reference: Attention Is All You Need (2017). It calls ibis cite with style APA and gets (Vaswani et al., 2017). It answers: The Transformer comes from “Attention Is All You Need” (Vaswani et al., 2017). The citation comes from your library, so it matches your records.",
+      "lines": [
+        { "kind": "user", "text": "Which paper introduced the Transformer? Cite it in APA for my notes." },
+        { "kind": "tool", "name": "ibis · search", "text": "query “transformer attention” → 1 reference: Attention Is All You Need (2017)" },
+        { "kind": "tool", "name": "ibis · cite", "text": "style APA → (Vaswani et al., 2017)" },
+        { "kind": "answer", "text": "The Transformer comes from “Attention Is All You Need” (Vaswani et al., 2017). The citation comes from your library, so it matches your records." }
+      ]
+    }
+  }
+}

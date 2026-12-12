@@ -141,6 +141,16 @@ client IP addresses as well as aggregate statistics.
    Examples, screenshots and clips use real, well-known published works (such
    as Watson and Crick 1953), never invented references or a private library.
    Pictures and clips come from the real app in real use, not mockups.
+   Clips live in `shots/` as short H.264 MP4s with a WebP poster, named
+   `NAME-light` and `NAME-dark`; mark a light-only clip `data-themes="light"`.
+   Clips are for host apps such as Word and Overleaf, which the site cannot draw.
+   Everything Ibis itself draws is a story instead: the picker, live, replaying
+   real captured output from `content/stories.json` (keep strings exactly as
+   captured). The build renders each step as a finished picture in one grid cell,
+   so the panel keeps its tallest height and the page works without a script.
+   Clips and stories share one player: they play once when half visible, rest on
+   the last state, pause offscreen, and show the end state with a Play button under
+   reduced motion.
 8. A PR that changes the app's picker updates the demo in the same PR, using
    the shared app tokens scoped by the build and `demo.css`.
 9. Keep controls visually slim on touch screens; invisible hit areas provide
