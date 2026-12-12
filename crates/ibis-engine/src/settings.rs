@@ -757,10 +757,11 @@ impl Settings {
 }
 
 /// Whether this engine runs for a test: `IBIS_TEST_PROFILE=1`, which every
-/// test home, shell test fixture, dev script and the CI set. Online actions
-/// start off, and no outside host is reached even after a test turns them on.
+/// test home, shell test fixture, dev script and the CI set, or `shots`, for
+/// screenshots. No outside host is reached even after a test turns online
+/// actions on, and update checks wait to be asked.
 pub fn test_profile() -> bool {
-    std::env::var_os("IBIS_TEST_PROFILE").is_some_and(|value| value == "1")
+    std::env::var_os("IBIS_TEST_PROFILE").is_some_and(|value| value == "1" || value == "shots")
 }
 
 fn online_default() -> bool {
@@ -768,7 +769,8 @@ fn online_default() -> bool {
     if cfg!(test) {
         return DEFAULTS.online_actions;
     }
-    !test_profile() && DEFAULTS.online_actions
+    // Tests start offline; screenshots show the real default.
+    DEFAULTS.online_actions && std::env::var_os("IBIS_TEST_PROFILE").is_none_or(|value| value != "1")
 }
 
 impl Portable {

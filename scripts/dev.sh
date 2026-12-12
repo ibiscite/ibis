@@ -13,7 +13,9 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # The invented library is never looked up online; IBIS_TEST_PROFILE=0 to try lookups.
-export IBIS_TEST_PROFILE="${IBIS_TEST_PROFILE:-1}"
+# Screenshots show the real defaults, still without reaching a server.
+if [[ ${1:-} == shots ]]; then export IBIS_TEST_PROFILE="${IBIS_TEST_PROFILE:-shots}"
+else export IBIS_TEST_PROFILE="${IBIS_TEST_PROFILE:-1}"; fi
 
 command=${1:-}
 shift || true

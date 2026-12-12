@@ -53,7 +53,8 @@ runs one. Test the changed path with invented data, never a real library.
 no outside host is reached even after a test turns them on, and update
 checks wait to be asked. The CI, `scripts/check.sh`, `scripts/dev.sh`, the
 Rust test homes and every app's test fixture set it; set `0` to try real
-lookups.
+lookups. `scripts/dev.sh shots` uses `shots`: the real defaults, still
+offline.
 
 On a pull request, Quick check runs the Rust tests and script checks on
 Linux. A desktop app builds in CI only when its own `native/` folder changes.
