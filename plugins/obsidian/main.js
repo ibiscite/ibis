@@ -132,9 +132,12 @@ const WORDS = {
     "notInLibrariesToEdit": "Ibis: \u2068{key}\u2069 ليس في مكتباتك، لذا لا يمكن تعديل هذا الاستشهاد هنا.",
     "notInstalled": "Ibis: لم يُعثر على الأمر ibis. ثبّت Ibis من ibiscite.org، أو اضبط مسار الأمر في إعدادات هذا المكوّن الإضافي.",
     "noteChanged": "Ibis: تغيّرت الملاحظة أثناء الاستشهاد، لذا لم يُدرج شيء. حاول مجددًا.",
+    "noteCitesNothing": "لا تستشهد هذه الملاحظة بشيء من مكتباتك بعد.",
     "noteCopied": "Ibis: نُسخت الملاحظة باستشهاداتها ومراجعها بنمط \u2068{style}\u2069.",
     "noteLink": "ملاحظة",
     "noteUnreadable": "تعذّر على Ibis قراءة استشهادات هذه الملاحظة: \u2068{reason}\u2069",
+    "notesCiteNothing": "لا تستشهد هذه الملاحظات بشيء من مكتباتك بعد.",
+    "notesHeading": "ملاحظات",
     "onlineOff": "Ibis: البحث عن المراجع عبر الإنترنت معطّل. فعّل الإجراءات عبر الإنترنت في Ibis › الإعدادات › الأذونات، ثم حاول مجددًا.",
     "openANote": "افتح ملاحظة لترى ما تستشهد به.",
     "openBase": "افتح القاعدة",
@@ -293,9 +296,12 @@ const WORDS = {
     "notInLibrariesToEdit": "Ibis: \u2068{key}\u2069 isn’t in your libraries, so this citation can’t be edited here.",
     "notInstalled": "Ibis: the ibis command wasn’t found. Install Ibis from ibiscite.org, or set the command’s path in this plugin’s settings.",
     "noteChanged": "Ibis: the note changed while citing, so nothing was inserted. Try again.",
+    "noteCitesNothing": "This note cites nothing in your libraries yet.",
     "noteCopied": "Ibis: note copied with its citations and references in \u2068{style}\u2069.",
     "noteLink": "note",
     "noteUnreadable": "Ibis couldn’t read this note’s citations: \u2068{reason}\u2069",
+    "notesCiteNothing": "These notes cite nothing in your libraries yet.",
+    "notesHeading": "Notes",
     "onlineOff": "Ibis: looking up references online is off. Turn on Online actions in Ibis › Settings › Permissions, then try again.",
     "openANote": "Open a note to see what it cites.",
     "openBase": "Open base",
@@ -454,9 +460,12 @@ const WORDS = {
     "notInLibrariesToEdit": "Ibis: \u2068{key}\u2069 no está en tus bibliotecas, por lo que esta cita no se puede editar aquí.",
     "notInstalled": "Ibis: no se ha encontrado el comando ibis. Instala Ibis desde ibiscite.org o indica la ruta del comando en los ajustes del complemento.",
     "noteChanged": "Ibis: la nota ha cambiado mientras se preparaba la cita. No se ha insertado nada. Inténtalo de nuevo.",
+    "noteCitesNothing": "Esta nota aún no cita ninguna referencia de tus bibliotecas.",
     "noteCopied": "Ibis: se ha copiado la nota con las citas y las referencias en el estilo \u2068{style}\u2069.",
     "noteLink": "nota",
     "noteUnreadable": "Ibis no pudo leer las citas de esta nota: \u2068{reason}\u2069",
+    "notesCiteNothing": "Estas notas aún no citan ninguna referencia de tus bibliotecas.",
+    "notesHeading": "Notas",
     "onlineOff": "Ibis: las búsquedas en línea están desactivadas. Activa «Acciones en línea» en Ibis › Ajustes › Privacidad y permisos y vuelve a intentarlo.",
     "openANote": "Abre una nota para ver qué referencias cita.",
     "openBase": "Abrir base",
@@ -612,9 +621,12 @@ const WORDS = {
     "notInLibrariesToEdit": "Ibis：\u2068{key}\u2069 がライブラリにないため、ここではこの引用を編集できません。",
     "notInstalled": "Ibis：ibisコマンドが見つかりませんでした。ibiscite.orgからIbisをインストールするか、このプラグインの設定でコマンドのパスを指定してください。",
     "noteChanged": "Ibis：引用中にノートが変更されたため、挿入できませんでした。もう一度お試しください。",
+    "noteCitesNothing": "このノートでは、ライブラリの参考文献をまだ引用していません。",
     "noteCopied": "Ibis：引用と参考文献を \u2068{style}\u2069 で整形してノートをコピーしました。",
     "noteLink": "ノート",
     "noteUnreadable": "Ibisはこのノートの引用を読み込めませんでした。\u2068{reason}\u2069",
+    "notesCiteNothing": "これらのノートでは、ライブラリの参考文献をまだ引用していません。",
+    "notesHeading": "メモ",
     "onlineOff": "Ibis：オンラインでの照会はオフです。Ibisの「設定」＞「プライバシーと権限」で「オンライン操作」をオンにしてから、もう一度お試しください。",
     "openANote": "ノートを開くと、引用している参考文献が表示されます。",
     "openBase": "ベースを開く",
@@ -770,9 +782,12 @@ const WORDS = {
     "notInLibrariesToEdit": "Ibis：\u2068{key}\u2069 不在你的文献库中，因此无法在此编辑此引用。",
     "notInstalled": "Ibis：找不到 ibis 命令。请从 ibiscite.org 安装 Ibis，或在此插件的设置中指定命令路径。",
     "noteChanged": "Ibis：引用期间笔记发生了变化，因此没有插入任何内容。请重试。",
+    "noteCitesNothing": "此笔记尚未引用你文献库中的任何内容。",
     "noteCopied": "Ibis：已复制笔记，其中的引文和参考文献均采用 \u2068{style}\u2069 样式。",
     "noteLink": "笔记",
     "noteUnreadable": "Ibis 无法读取此笔记的引用：\u2068{reason}\u2069",
+    "notesCiteNothing": "这些笔记尚未引用你文献库中的任何内容。",
+    "notesHeading": "笔记",
     "onlineOff": "Ibis：在线查询参考文献已关闭。请在 Ibis ›“设置”›“权限”中打开“在线操作”，然后重试。",
     "openANote": "打开一条笔记以查看其引用的内容。",
     "openBase": "打开数据库",
@@ -901,7 +916,7 @@ added: {{date}}
 
 {{abstract}}
 
-## Notes
+## ${noteWord("notesHeading")}
 
 `;
 const NO_MATCHES = word("noMatches");
@@ -2461,7 +2476,7 @@ class Bibliography extends MarkdownRenderChild {
     const missing = new Set(found.citations.flatMap((one) => one.missing));
     const notes = [];
     if (!DESKTOP && !this.plugin.shown[this.path]) notes.push(word("readOnComputer"));
-    else if (!found.entries.length) notes.push(read.paths.length > 1 ? "These notes cite nothing in your libraries yet." : "This note cites nothing in your libraries yet.");
+    else if (!found.entries.length) notes.push(word(read.paths.length > 1 ? "notesCiteNothing" : "noteCitesNothing"));
     if (missing.size) notes.push(word("missingKeys", { keys: [...missing].map((key) => `@${key}`).join(", ") }));
     if (read.missing.length) notes.push(word("noNoteNamed", { links: read.missing.map((link) => `[[${link}]]`).join(", ") }));
     if (notes.length) el.createEl("small", { cls: "ibis-block-note", text: notes.join(" ") });
