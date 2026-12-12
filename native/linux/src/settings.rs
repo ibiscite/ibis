@@ -1,5 +1,6 @@
 mod detail;
 mod login;
+mod obsidian;
 mod search;
 pub mod updates;
 mod welcome;
@@ -325,6 +326,7 @@ impl Settings {
                                 Native::Updates => Some(updates.status_row(row, &declaration.words)),
                                 Native::AutomaticUpdates => Some(updates.checks_row(row, &declaration.words)),
                                 Native::UpdateChannel => Some(updates.channel_row(row, &declaration.words)),
+                                Native::ObsidianVaults => Some(obsidian::row(row, &declaration.words, &window)),
                                 _ => None,
                             } =>
                         {

@@ -205,6 +205,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                     focus = WordPaneControls(card, label, helpLine, status.States);
                 else if (row.Binding is SettingsBinding.Native { Key: SettingsNative.Updates })
                     focus = updates.Status(card, label, helpLine);
+                else if (row.Binding is SettingsBinding.Native { Key: SettingsNative.ObsidianVaults })
+                    focus = ObsidianVaults.Card(card, window, label, helpLine, status.States);
                 else if (row.Target is { } target)
                     focus = Link(card, target, null, null);
             },

@@ -299,6 +299,10 @@ impl EngineError {
                 }
                 ErrorReason::SourceManagerClosed | ErrorReason::SourceFailed => R::Retry,
                 ErrorReason::SourcePermission => R::ReviewSettings,
+                ErrorReason::ZoteroWebKeyNeeded | ErrorReason::ZoteroWebKeyRefused | ErrorReason::ZoteroWebKeyStore => {
+                    R::ReviewSettings
+                }
+                ErrorReason::ZoteroWebUnfinished => R::Retry,
             };
             return RecoveryInfo::new(&format!("reason-{}", name(reason)), recovery);
         }

@@ -677,162 +677,179 @@ impl ZoteroSource {
         library: LibraryId,
         items: impl IntoIterator<Item = ZoteroItem>,
         collections: impl IntoIterator<Item = (&'a String, &'a crate::zotero_local::CollectionData)>,
-        mut warnings: Vec<SourceWarning>,
+        warnings: Vec<SourceWarning>,
         mode: ZoteroMode,
         cancelled: &impl Fn() -> bool,
     ) -> Result<Arc<LoadedLibrary>, ZoteroError> {
-        // While Better BibTeX's keys are unknown, an item keeps only Zotero's
-        // own key or a key pinned in Extra, which Better BibTeX always uses;
-        // an item with neither keeps no key, so key output stays refused.
-        let keys_unknown = warnings
-            .iter()
-            .any(|warning| warning.code == WarningCode::CitationKeysUnavailable);
-        let mut parsed = crate::ParsedLibrary::default();
-        let collection_id = |key: &str| ItemRef {
-            library: library.clone(),
-            key: format!("collection:{key}"),
-        };
-        let mut collections: BTreeMap<_, _> = collections
-            .into_iter()
-            .map(|(key, data)| {
-                (
-                    key.as_str(),
-                    Collection {
-                        id: collection_id(key),
-                        parent: data.parent.as_deref().map(collection_id),
-                        name: data.name.clone(),
-                        items: Vec::new(),
-                    },
-                )
-            })
-            .collect();
-        let mut tags = BTreeMap::<String, Vec<ItemRef>>::new();
-        let candidates = crate::candidates::Candidates::collect(items, |item| (vec![(item.key.clone(), None)], item));
-        for item in candidates.finish(&mut parsed.duplicate_keys, &mut parsed.warnings) {
-            if cancelled() {
-                return Err(LiveError::Cancelled.into());
-            }
-            match zotero::map_item(library.clone(), &item) {
-                Ok(mut mapped) => {
-                    if keys_unknown
-                        && !mapped
-                            .record
-                            .citation_keys
-                            .iter()
-                            .any(|key| matches!(key.source, CitationKeySource::Zotero | CitationKeySource::Extra))
-                    {
-                        mapped.record.citation_keys.clear();
-                    }
-                    let label = mapped
+        map_zotero_items(
+            library,
+            LibraryKind::Zotero,
+            crate::SourceCapability::zotero(!matches!(mode, ZoteroMode::Cached { .. })),
+            items,
+            collections,
+            warnings,
+            cancelled,
+        )
+    }
+}
+
+/// Zotero items, from Zotero or zotero.org, as one published library.
+pub(crate) fn map_zotero_items<'a>(
+    library: LibraryId,
+    kind: LibraryKind,
+    capabilities: &'static [crate::SourceCapability],
+    items: impl IntoIterator<Item = ZoteroItem>,
+    collections: impl IntoIterator<Item = (&'a String, &'a crate::zotero_local::CollectionData)>,
+    mut warnings: Vec<SourceWarning>,
+    cancelled: &impl Fn() -> bool,
+) -> Result<Arc<LoadedLibrary>, ZoteroError> {
+    // While Better BibTeX's keys are unknown, an item keeps only Zotero's
+    // own key or a key pinned in Extra, which Better BibTeX always uses;
+    // an item with neither keeps no key, so key output stays refused.
+    let keys_unknown = warnings
+        .iter()
+        .any(|warning| warning.code == WarningCode::CitationKeysUnavailable);
+    let mut parsed = crate::ParsedLibrary::default();
+    let collection_id = |key: &str| ItemRef {
+        library: library.clone(),
+        key: format!("collection:{key}"),
+    };
+    let mut collections: BTreeMap<_, _> = collections
+        .into_iter()
+        .map(|(key, data)| {
+            (
+                key.as_str(),
+                Collection {
+                    id: collection_id(key),
+                    parent: data.parent.as_deref().map(collection_id),
+                    name: data.name.clone(),
+                    items: Vec::new(),
+                },
+            )
+        })
+        .collect();
+    let mut tags = BTreeMap::<String, Vec<ItemRef>>::new();
+    let candidates = crate::candidates::Candidates::collect(items, |item| (vec![(item.key.clone(), None)], item));
+    for item in candidates.finish(&mut parsed.duplicate_keys, &mut parsed.warnings) {
+        if cancelled() {
+            return Err(LiveError::Cancelled.into());
+        }
+        match zotero::map_item(library.clone(), &item) {
+            Ok(mut mapped) => {
+                if keys_unknown
+                    && !mapped
                         .record
                         .citation_keys
-                        .first()
-                        .map(|key| key.value.clone())
-                        .or_else(|| {
-                            mapped
-                                .record
-                                .csl
-                                .get("title")
-                                .and_then(serde_json::Value::as_str)
-                                .map(str::to_owned)
-                        });
-                    warnings.extend(mapped.warnings.into_iter().map(|warning| {
-                        let (code, cause, field) = match warning {
-                            MappingWarning::UnknownField => {
-                                (WarningCode::Field, crate::WarningCause::UnknownField, None)
-                            }
-                            MappingWarning::SkippedCreator => {
-                                (WarningCode::Field, crate::WarningCause::Names, Some("creators"))
-                            }
-                            MappingWarning::InvalidCitationKey => {
-                                (WarningCode::Field, crate::WarningCause::Value, Some("citationKey"))
-                            }
-                            MappingWarning::InvalidAlias => {
-                                (WarningCode::Field, crate::WarningCause::Value, Some("extra"))
-                            }
-                            MappingWarning::PrivateUrl => (WarningCode::Field, crate::WarningCause::Link, Some("url")),
-                            MappingWarning::DateParseLimit(field) => {
-                                (WarningCode::WorkLimit, crate::WarningCause::TooLarge, Some(field))
-                            }
-                        };
-                        SourceWarning::at(code, None)
-                            .because(cause, field)
-                            .for_entry(label.as_deref())
-                    }));
-                    for name in item.tags {
-                        tags.entry(name).or_default().push(mapped.record.id.clone());
-                    }
-                    for key in item.collections {
-                        if let Some(collection) = collections.get_mut(key.as_str()) {
-                            collection.items.push(mapped.record.id.clone());
-                        }
-                    }
-                    parsed.records.push(mapped.record);
+                        .iter()
+                        .any(|key| matches!(key.source, CitationKeySource::Zotero | CitationKeySource::Extra))
+                {
+                    mapped.record.citation_keys.clear();
                 }
-                Err(MappingError::UnsupportedType) => warnings.push(
-                    SourceWarning::at(WarningCode::Field, None)
-                        .because(crate::WarningCause::UnknownType, Some("itemType"))
-                        .for_entry(
-                            item.fields
-                                .get("citationKey")
-                                .or_else(|| item.fields.get("title"))
-                                .map(String::as_str),
-                        ),
-                ),
-                Err(MappingError::InputLimit) => warnings.push(
-                    SourceWarning::at(WarningCode::WorkLimit, None).for_entry(
+                let label = mapped
+                    .record
+                    .citation_keys
+                    .first()
+                    .map(|key| key.value.clone())
+                    .or_else(|| {
+                        mapped
+                            .record
+                            .csl
+                            .get("title")
+                            .and_then(serde_json::Value::as_str)
+                            .map(str::to_owned)
+                    });
+                warnings.extend(mapped.warnings.into_iter().map(|warning| {
+                    let (code, cause, field) = match warning {
+                        MappingWarning::UnknownField => (WarningCode::Field, crate::WarningCause::UnknownField, None),
+                        MappingWarning::SkippedCreator => {
+                            (WarningCode::Field, crate::WarningCause::Names, Some("creators"))
+                        }
+                        MappingWarning::InvalidCitationKey => {
+                            (WarningCode::Field, crate::WarningCause::Value, Some("citationKey"))
+                        }
+                        MappingWarning::InvalidAlias => (WarningCode::Field, crate::WarningCause::Value, Some("extra")),
+                        MappingWarning::PrivateUrl => (WarningCode::Field, crate::WarningCause::Link, Some("url")),
+                        MappingWarning::DateParseLimit(field) => {
+                            (WarningCode::WorkLimit, crate::WarningCause::TooLarge, Some(field))
+                        }
+                    };
+                    SourceWarning::at(code, None)
+                        .because(cause, field)
+                        .for_entry(label.as_deref())
+                }));
+                for name in item.tags {
+                    tags.entry(name).or_default().push(mapped.record.id.clone());
+                }
+                for key in item.collections {
+                    if let Some(collection) = collections.get_mut(key.as_str()) {
+                        collection.items.push(mapped.record.id.clone());
+                    }
+                }
+                parsed.records.push(mapped.record);
+            }
+            Err(MappingError::UnsupportedType) => warnings.push(
+                SourceWarning::at(WarningCode::Field, None)
+                    .because(crate::WarningCause::UnknownType, Some("itemType"))
+                    .for_entry(
                         item.fields
                             .get("citationKey")
                             .or_else(|| item.fields.get("title"))
                             .map(String::as_str),
                     ),
+            ),
+            Err(MappingError::InputLimit) => warnings.push(
+                SourceWarning::at(WarningCode::WorkLimit, None).for_entry(
+                    item.fields
+                        .get("citationKey")
+                        .or_else(|| item.fields.get("title"))
+                        .map(String::as_str),
                 ),
-                Err(_) => return Err(ZoteroError::InvalidData),
-            }
+            ),
+            Err(_) => return Err(ZoteroError::InvalidData),
         }
-        warnings.extend(parsed.warnings);
-        let ordered = |mut items: Vec<ItemRef>| {
-            items.sort_unstable();
-            items.dedup();
-            items
-        };
-        let objects = parsed
-            .records
-            .into_iter()
-            .map(LibraryObject::Record)
-            .chain(collections.into_values().map(|mut collection| {
-                collection.items = ordered(collection.items);
-                LibraryObject::Collection(collection)
-            }))
-            .chain(tags.into_iter().map(|(name, items)| {
-                LibraryObject::Tag(Tag {
-                    id: ItemRef {
-                        library: library.clone(),
-                        key: format!(
-                            "tag:{}",
-                            ibis_core::contract::Fingerprint::of_bytes(name.as_bytes()).as_str()
-                        ),
-                    },
-                    name,
-                    items: ordered(items),
-                })
-            }));
-        let snapshot = Snapshot::new(objects.collect()).map_err(|_| ZoteroError::InvalidData)?;
-        if cancelled() {
-            return Err(LiveError::Cancelled.into());
-        }
-        let loaded = Arc::new(LoadedLibrary {
-            library,
-            kind: LibraryKind::Zotero,
-            capabilities: crate::SourceCapability::zotero(!matches!(mode, ZoteroMode::Cached { .. })),
-            snapshot,
-            warnings,
-            duplicate_keys: parsed.duplicate_keys,
-            cut_short: false,
-            damaged_keys: Default::default(),
-        });
-        Ok(loaded)
     }
+    warnings.extend(parsed.warnings);
+    let ordered = |mut items: Vec<ItemRef>| {
+        items.sort_unstable();
+        items.dedup();
+        items
+    };
+    let objects = parsed
+        .records
+        .into_iter()
+        .map(LibraryObject::Record)
+        .chain(collections.into_values().map(|mut collection| {
+            collection.items = ordered(collection.items);
+            LibraryObject::Collection(collection)
+        }))
+        .chain(tags.into_iter().map(|(name, items)| {
+            LibraryObject::Tag(Tag {
+                id: ItemRef {
+                    library: library.clone(),
+                    key: format!(
+                        "tag:{}",
+                        ibis_core::contract::Fingerprint::of_bytes(name.as_bytes()).as_str()
+                    ),
+                },
+                name,
+                items: ordered(items),
+            })
+        }));
+    let snapshot = Snapshot::new(objects.collect()).map_err(|_| ZoteroError::InvalidData)?;
+    if cancelled() {
+        return Err(LiveError::Cancelled.into());
+    }
+    let loaded = Arc::new(LoadedLibrary {
+        library,
+        kind,
+        capabilities,
+        snapshot,
+        warnings,
+        duplicate_keys: parsed.duplicate_keys,
+        cut_short: false,
+        damaged_keys: Default::default(),
+    });
+    Ok(loaded)
 }
 
 impl ZoteroSource {

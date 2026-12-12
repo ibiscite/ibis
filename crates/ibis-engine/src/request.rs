@@ -50,6 +50,32 @@ pub enum LibrariesRequest {
         #[serde(default)]
         library: Option<LibraryId>,
     },
+    /// Read zotero.org libraries with the saved API key. `libraries` replaces
+    /// the open ones; omitted, the open ones are synced again. Kept copies open
+    /// at once; a sync runs when one is due or `reload` asks for one.
+    OpenZoteroWeb {
+        #[serde(default)]
+        #[schemars(length(min = 1, max = 32))]
+        libraries: Option<Vec<ibis_core::zotero::WebLibrary>>,
+        #[serde(default)]
+        reload: bool,
+    },
+    /// Check a zotero.org API key with zotero.org, then save it in this
+    /// computer's password store. Answers the libraries it reads.
+    ZoteroWebKey {
+        #[schemars(length(min = 1, max = 64))]
+        key: String,
+    },
+    /// The libraries the saved zotero.org key reads, asked of zotero.org.
+    ZoteroWebAccount {},
+    /// Remove the saved zotero.org key, and the kept copies of `libraries`.
+    /// Zotero and zotero.org are not changed.
+    ForgetZoteroWeb {
+        #[serde(default)]
+        libraries: Vec<ibis_core::zotero::WebLibrary>,
+        #[serde(default)]
+        key: bool,
+    },
 }
 impl Default for LibrariesRequest {
     fn default() -> Self {

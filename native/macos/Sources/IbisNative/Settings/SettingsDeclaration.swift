@@ -271,6 +271,7 @@ enum SettingsCapability: String, Hashable, Sendable {
     case updates = "updates"
     case settingsFile = "settings-file"
     case wordPane = "word-pane"
+    case obsidianVaults = "obsidian-vaults"
     case pickerPlacement = "picker-placement"
 }
 enum SettingsChoiceStyle: String, Hashable, Sendable {
@@ -314,6 +315,7 @@ enum SettingsNative: String, Hashable, Sendable {
     case automaticUpdates = "automatic-updates"
     case updateChannel = "update-channel"
     case wordPane = "word-pane"
+    case obsidianVaults = "obsidian-vaults"
 }
 struct SettingsOption: Hashable, Sendable {
     let id: String
