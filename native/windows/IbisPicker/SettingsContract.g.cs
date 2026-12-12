@@ -15,7 +15,7 @@ internal enum DemoTabId { Latex, Markdown, Word, Check, Share, Ai }
 internal sealed record DemoTurn(DemoRole Role, string Text, string? Tool);
 internal enum HelpCommand { Welcome, Demo, KeyboardShortcuts, WhatsNew, ReportProblem, SuggestIdea, CopyDiagnostics, About }
 internal sealed record HelpItem(HelpCommand Command, bool GroupStart, string Label, string? Link);
-internal sealed record Onboarding(string Change, string Create, Demo Demo, string Done, OnboardingFact[] Facts, string File, string Finish, string HelloFound, string HelloNote, string Home, OnboardingTip[] Keep, SettingsRow Library, OnboardingTip[] Moves, string OfficeButton, string Open, OnboardingPartWords[] Parts, string ReadyHelp, SettingsRecommended Recommended, string Sample, SettingsRow Shortcut, string SkipPractice, OnboardingStep[] Steps, string Title, string TryDoneButton, string TryOpen, string TrySentence, string TryStepButton, string[] TrySteps, OnboardingWriting[] Writing, string WritingFooter, string Zotero, string ZoteroFound, string ZoteroOpening);
+internal sealed record Onboarding(string Change, string Create, Demo Demo, string Done, OnboardingFact[] Facts, string File, string Finish, string HelloFound, string HelloNote, string Home, OnboardingTip[] Keep, SettingsRow Library, OnboardingTip[] Moves, string OfficeButton, string Open, OnboardingPartWords[] Parts, string ReadyHelp, SettingsRecommended Recommended, string Sample, SettingsRow Shortcut, string SkipPractice, OnboardingStep[] Steps, string Title, string TryDoneButton, string TryOpen, string TrySentence, string TryStepButton, string[] TrySteps, OnboardingWriting[] Writing, string WritingFooter, string Zotero, string ZoteroFound, string ZoteroOpening, string ZoteroWeb, string ZoteroWebLine);
 internal sealed record OnboardingFact(OnboardingFactId Id, string Line, string Title);
 internal enum OnboardingFactId { Library, Anywhere, Local }
 internal enum OnboardingPart { SetUp, Practice, Yours }
@@ -813,6 +813,19 @@ internal static partial class SettingsDeclaration {
                             "settings-library-details",
                             [],
                             "library",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.OpenPage),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail("settings-zotero-web-set-up", new SettingsDetailTargetZoteroWeb()),
+                            null,
+                            "settings-zotero-web-row-line",
+                            "settings-zotero-web-row-line",
+                            SettingsRowId.ZoteroWeb,
+                            "settings-zotero-web",
+                            [],
+                            null,
                             null
                         ),
                         new SettingsRow(
@@ -3053,7 +3066,9 @@ internal static partial class SettingsDeclaration {
         "settings-welcome-writing-footer",
         "picker-use-zotero",
         "settings-welcome-zotero-found-here",
-        "settings-welcome-zotero-opening"
+        "settings-welcome-zotero-opening",
+        "settings-zotero-web-welcome",
+        "settings-zotero-web-welcome-line"
     );
 
     internal static readonly HelpItem[] Help = [
@@ -3728,6 +3743,11 @@ internal static partial class SettingsDeclaration {
             ["settings-zotero-profile"] = "ملف Zotero الشخصي",
             ["settings-zotero-profile-default"] = "اسأل عند الحاجة",
             ["settings-zotero-profile-line"] = "اختر المكتبة التي يقرأها Ibis حين يكون Zotero مغلقًا.",
+            ["settings-zotero-web"] = "zotero.org",
+            ["settings-zotero-web-row-line"] = "استخدم مكتبتك على zotero.org من دون تطبيق Zotero.",
+            ["settings-zotero-web-set-up"] = "إعداد…",
+            ["settings-zotero-web-welcome"] = "استخدم zotero.org…",
+            ["settings-zotero-web-welcome-line"] = "مكتبة Zotero على الإنترنت، من دون تطبيق Zotero",
             ["setup-open-without-shortcut"] = "افتح Ibis من شريط القوائم أو علبة النظام.",
             ["setup-sample-title"] = "مراجع نموذجية",
             ["setup-samples"] = "جرّب مراجع نموذجية",
@@ -4484,6 +4504,11 @@ internal static partial class SettingsDeclaration {
             ["settings-zotero-profile"] = "Zotero profile",
             ["settings-zotero-profile-default"] = "Ask when needed",
             ["settings-zotero-profile-line"] = "Choose the library Ibis reads when Zotero is closed.",
+            ["settings-zotero-web"] = "zotero.org",
+            ["settings-zotero-web-row-line"] = "Use your library on zotero.org, without the Zotero app.",
+            ["settings-zotero-web-set-up"] = "Set Up…",
+            ["settings-zotero-web-welcome"] = "Use zotero.org…",
+            ["settings-zotero-web-welcome-line"] = "Your Zotero library online, without the Zotero app",
             ["setup-open-without-shortcut"] = "Open Ibis from the menu bar or tray.",
             ["setup-sample-title"] = "Sample references",
             ["setup-samples"] = "Try Sample References",
@@ -5240,6 +5265,11 @@ internal static partial class SettingsDeclaration {
             ["settings-zotero-profile"] = "Perfil de Zotero",
             ["settings-zotero-profile-default"] = "Preguntar cuando haga falta",
             ["settings-zotero-profile-line"] = "Elige qué biblioteca lee Ibis cuando Zotero está cerrado.",
+            ["settings-zotero-web"] = "zotero.org",
+            ["settings-zotero-web-row-line"] = "Usa tu biblioteca de zotero.org sin la app de Zotero.",
+            ["settings-zotero-web-set-up"] = "Configurar…",
+            ["settings-zotero-web-welcome"] = "Usar zotero.org…",
+            ["settings-zotero-web-welcome-line"] = "Tu biblioteca de Zotero en línea, sin la app de Zotero",
             ["setup-open-without-shortcut"] = "Abre Ibis desde la barra de menús o la bandeja del sistema.",
             ["setup-sample-title"] = "Referencias de muestra",
             ["setup-samples"] = "Probar con referencias de muestra",
@@ -5996,6 +6026,11 @@ internal static partial class SettingsDeclaration {
             ["settings-zotero-profile"] = "Zoteroプロファイル",
             ["settings-zotero-profile-default"] = "必要なときに確認",
             ["settings-zotero-profile-line"] = "Zoteroが閉じているときにIbisが読み込むライブラリを選択します。",
+            ["settings-zotero-web"] = "zotero.org",
+            ["settings-zotero-web-row-line"] = "Zotero アプリなしで zotero.org のライブラリを使います。",
+            ["settings-zotero-web-set-up"] = "設定…",
+            ["settings-zotero-web-welcome"] = "zotero.org を使う…",
+            ["settings-zotero-web-welcome-line"] = "Zotero アプリなしで使うオンラインの Zotero ライブラリ",
             ["setup-open-without-shortcut"] = "メニューバーまたはシステムトレイからIbisを開いてください。",
             ["setup-sample-title"] = "サンプル参考文献",
             ["setup-samples"] = "サンプル参考文献を試す",
@@ -6752,6 +6787,11 @@ internal static partial class SettingsDeclaration {
             ["settings-zotero-profile"] = "Zotero 配置文件",
             ["settings-zotero-profile-default"] = "需要时询问",
             ["settings-zotero-profile-line"] = "选择 Zotero 关闭时 Ibis 读取的文献库。",
+            ["settings-zotero-web"] = "zotero.org",
+            ["settings-zotero-web-row-line"] = "无需 Zotero 应用，直接使用你在 zotero.org 上的文献库。",
+            ["settings-zotero-web-set-up"] = "设置…",
+            ["settings-zotero-web-welcome"] = "使用 zotero.org…",
+            ["settings-zotero-web-welcome-line"] = "在线 Zotero 文献库，无需 Zotero 应用",
             ["setup-open-without-shortcut"] = "请从菜单栏或托盘打开 Ibis。",
             ["setup-sample-title"] = "示例参考文献",
             ["setup-samples"] = "试用示例参考文献",

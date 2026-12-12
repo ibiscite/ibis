@@ -157,6 +157,8 @@ struct Onboarding: Hashable, Sendable {
     let zotero: String
     let zoteroFound: String
     let zoteroOpening: String
+    let zoteroWeb: String
+    let zoteroWebLine: String
 }
 struct OnboardingFact: Hashable, Sendable {
     let id: OnboardingFactId
@@ -937,6 +939,19 @@ enum SettingsDeclaration {
                             label: "settings-library-details",
                             searchWords: [],
                             settingsKey: "library",
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .action(key: .openPage),
+                            capability: .always,
+                            control: .detail(button: "settings-zotero-web-set-up", target: .zoteroWeb),
+                            enabledWhen: nil,
+                            help: "settings-zotero-web-row-line",
+                            helpLine: "settings-zotero-web-row-line",
+                            id: .zoteroWeb,
+                            label: "settings-zotero-web",
+                            searchWords: [],
+                            settingsKey: nil,
                             target: nil
                         )
                     ],
@@ -2546,6 +2561,7 @@ enum SettingsDeclaration {
     static let librariesPage = pages[1]
     static let library = pages[1].groups[0].rows[0]
     static let libraryDetails = pages[1].groups[0].rows[1]
+    static let zoteroWeb = pages[1].groups[0].rows[2]
     static let onlineActions = pages[1].groups[1].rows[0]
     static let onlineServices = pages[1].groups[1].rows[1]
     static let unpaywallEmail = pages[1].groups[1].rows[2]
@@ -3242,7 +3258,9 @@ enum SettingsDeclaration {
         writingFooter: "settings-welcome-writing-footer",
         zotero: "picker-use-zotero",
         zoteroFound: "settings-welcome-zotero-found",
-        zoteroOpening: "settings-welcome-zotero-opening"
+        zoteroOpening: "settings-welcome-zotero-opening",
+        zoteroWeb: "settings-zotero-web-welcome",
+        zoteroWebLine: "settings-zotero-web-welcome-line"
     )
 
     static let help: [HelpItem] = [
@@ -3936,6 +3954,11 @@ enum SettingsDeclaration {
         "settings-zotero-profile": .settingsZoteroProfile,
         "settings-zotero-profile-default": .settingsZoteroProfileDefault,
         "settings-zotero-profile-line": .settingsZoteroProfileLine,
+        "settings-zotero-web": .settingsZoteroWeb,
+        "settings-zotero-web-row-line": .settingsZoteroWebRowLine,
+        "settings-zotero-web-set-up": .settingsZoteroWebSetUp,
+        "settings-zotero-web-welcome": .settingsZoteroWebWelcome,
+        "settings-zotero-web-welcome-line": .settingsZoteroWebWelcomeLine,
         "setup-open-without-shortcut": .setupOpenWithoutShortcut,
         "setup-sample-title": .setupSampleTitle,
         "setup-samples": .setupSamples,

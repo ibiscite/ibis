@@ -1156,6 +1156,7 @@ dependencies = [
  "ibis-sources",
  "indexmap",
  "intl_pluralrules",
+ "jiff",
  "libc",
  "md-5",
  "notify",

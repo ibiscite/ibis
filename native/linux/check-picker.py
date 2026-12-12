@@ -673,10 +673,10 @@ def first_run(binary, zotero=False):
                 desktop = pyatspi.Registry.getDesktop(0)
                 welcome = wait(lambda: named(desktop, say("onboarding-title"), pyatspi.ROLE_FRAME),
                                "the Welcome window did not open")
+                click(welcome, say("settings-welcome-get-started"))
+                wait(lambda: named(welcome, say("settings-welcome-setup")), "Welcome did not reach the library page")
+                wait(lambda: named(welcome, say("settings-zotero-web-welcome")), "Welcome did not offer zotero.org")
                 if zotero:
-                    # The library page offers Use Zotero first among its choices, as on the Mac.
-                    click(welcome, say("settings-welcome-get-started"))
-                    wait(lambda: named(welcome, say("settings-welcome-setup")), "Welcome did not reach the library page")
                     use = say("picker-use-zotero")
                     row = wait(lambda: next((node for node in walk(welcome) if plain(node.name) == use
                                              and node.getState().contains(pyatspi.STATE_SHOWING)), None),
@@ -688,9 +688,7 @@ def first_run(binary, zotero=False):
                          "an unreadable invented Zotero source did not return to the choices")
                     print("Welcome offered Use Zotero and recovered after the invented source was refused.")
                     return
-                # Welcome's pages: Get Started, past the library, to the first citation, whose Open Ibis opens the practice picker.
-                click(welcome, say("settings-welcome-get-started"))
-                wait(lambda: named(welcome, say("settings-welcome-setup")), "Welcome did not reach the library page")
+                # Open Ibis on the first citation page opens the practice picker.
                 click(welcome, say("onboarding-next"))
                 wait(lambda: named(welcome, say("settings-welcome-try-title")), "Welcome did not reach Try it")
                 before = b"practice clipboard sentinel"

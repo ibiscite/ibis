@@ -1160,6 +1160,14 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                         "settings-connection-open",
                         A::OpenPage,
                     ),
+                    // Found here, not under Library details: people without the Zotero app look for it first.
+                    action(
+                        R::ZoteroWeb,
+                        "settings-zotero-web",
+                        "settings-zotero-web-row-line",
+                        "settings-zotero-web-set-up",
+                        A::OpenPage,
+                    ),
                     row(Preference::SearchLibrary),
                 ],
             ),
@@ -2399,6 +2407,9 @@ pub struct Onboarding {
     pub library: Row,
     pub shortcut: Row,
     pub zotero: &'static str,
+    /// zotero.org without the Zotero app: opens Settings at its page.
+    pub zotero_web: &'static str,
+    pub zotero_web_line: &'static str,
     pub file: &'static str,
     pub sample: &'static str,
     pub create: &'static str,
@@ -2542,6 +2553,8 @@ fn onboarding(platform: Platform) -> Onboarding {
         library: library_row(),
         shortcut: shortcut_row(platform),
         zotero: "picker-use-zotero",
+        zotero_web: "settings-zotero-web-welcome",
+        zotero_web_line: "settings-zotero-web-welcome-line",
         file: "settings-welcome-file",
         sample: "setup-samples",
         create: "settings-welcome-create",
@@ -3153,6 +3166,7 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                     }
                     let target = match row.id {
                         RowId::LibraryDetails => Detail::Library {},
+                        RowId::ZoteroWeb => Detail::ZoteroWeb {},
                         RowId::ImportPreflight => Detail::ImportPreflight { file: None },
                         RowId::KeptBib => Detail::KeptBib {},
                         RowId::ZoteroProfile => Detail::ZoteroProfile {},
@@ -3347,6 +3361,8 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
     for id in [
         onboarding.title,
         onboarding.zotero,
+        onboarding.zotero_web,
+        onboarding.zotero_web_line,
         onboarding.file,
         onboarding.sample,
         onboarding.create,
