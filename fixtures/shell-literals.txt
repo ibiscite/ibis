@@ -84,18 +84,4 @@ plugins/libreoffice/writer.py: The file is not a Writer text document.
 plugins/libreoffice/writer.py: The private LibreOffice instance did not start.
 plugins/libreoffice/writer.py: Writer could not open the document.
 plugins/libreoffice/writer.py: Writer opened the document read-only. Close it in other apps and check permissions.
-plugins/word/client.mjs: Choose a language from the list.
-plugins/word/client.mjs: Choose a style that keeps citations in the same place, in the text or in notes.
-plugins/word/client.mjs: Ibis could not be asked.
-plugins/word/client.mjs: Ibis returned an invalid answer.
-plugins/word/client.mjs: The document changed after placing the new field. Run it again.
-plugins/word/client.mjs: The document changed while Ibis worked. Run it again.
-plugins/word/client.mjs: The document changed. Find Placeholders again.
-plugins/word/client.mjs: The selected citation changed. Read the citations again.
 plugins/word/mac.mjs: Microsoft Word
-plugins/word/mac.mjs: No Reference
-plugins/word/office.mjs: Ibis did not format every selected placeholder.
-plugins/word/office.mjs: The document changed. Find Placeholders again.
-plugins/word/office.mjs: Word did not keep the new field.
-plugins/word/taskpane.mjs: Its empty field
-plugins/word/windows.mjs: Word did not do it.

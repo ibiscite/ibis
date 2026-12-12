@@ -16,7 +16,7 @@
 // IBIS names the `ibis` command; the default is `ibis` on the PATH.
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { desktop, desktopSnapshot } from "./client.mjs";
+import { desktop, desktopSnapshot, WordActionError } from "./client.mjs";
 
 const US = "\u001f";
 const RS = "\u001e";
@@ -29,7 +29,7 @@ function osascript(source, args = []) {
       .replace(/\n$/, "");
   } catch (failure) {
     const code = /\((-?\d+)\)\s*$/.exec(String(failure.stderr ?? ""))?.[1];
-    throw new Error(`Word did not do it${code ? ` (error ${code})` : ""}.`);
+    throw code ? new WordActionError("actionAutomationCode", { code }) : new WordActionError("actionAutomationFailed");
   }
 }
 
@@ -221,7 +221,7 @@ on run argv
     set d to document docName
     if inNote is "1" then
       set newNote to make new footnote at d
-      -- A new note made this way holds the words "No Reference" (Zotero
+      -- A new note made this way holds Word's No Reference text (Zotero
       -- overwrites them too); its text has to start empty.
       set content of text object of newNote to ""
       make new field at text object of newNote with properties {field type:field print date}
