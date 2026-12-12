@@ -2638,7 +2638,11 @@ settings-backup-current-newer = { $reason }. Actualiza Ibis antes de volver a in
 settings-backup-current-repair = { $reason }. Abre Ibis para repararlos.
 settings-backup-exists = ese archivo ya existe. Elige otro nombre o añade --force para reemplazarlo.
 settings-backup-not-saved = la copia de seguridad no se pudo escribir allí.
-settings-backup-not-downloaded = la copia de seguridad aún no se ha descargado en este equipo. Ábrela en el Finder o en el Explorador de archivos para descargarla y vuelve a intentarlo.
+settings-backup-not-downloaded = la copia de seguridad aún no se ha descargado en este equipo. Ábrela en { $platform ->
+        [macos] el Finder
+        [windows] el Explorador de archivos
+       *[other] Archivos
+    } para descargarla y vuelve a intentarlo.
 settings-backup-no-file = no hay ninguna copia de seguridad en esa ruta.
 settings-backup-unreadable = el archivo de copia de seguridad no se pudo leer.
 settings-backup-not-a-backup = ese archivo no es una copia de seguridad de los ajustes de Ibis.

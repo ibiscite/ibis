@@ -66,11 +66,12 @@ pub struct Row {
 /// detail row without a button, it shows the row's state word from the
 /// settings result, dimmed, with a chevron. A press opens the row's target
 /// page where the shell has it, and its detail otherwise.
-pub const LINK_ROWS: [RowId; 4] = [
+pub const LINK_ROWS: [RowId; 5] = [
     RowId::AiPermission,
     RowId::OnlinePermission,
     RowId::EditorPermission,
     RowId::PauseAi,
+    RowId::BackupFolder,
 ];
 
 /// What a row draws. Each shell has one renderer per kind.
@@ -1780,6 +1781,16 @@ fn link(id: RowId, target: PageId, line: &'static str) -> Row {
     }
 }
 
+/// The label of the row a saved key belongs to on this system, as Settings shows it.
+pub(super) fn key_label(key: &str) -> Option<&'static str> {
+    platform_pages(Platform::HERE)
+        .into_iter()
+        .flat_map(|page| page.groups)
+        .flat_map(|group| group.rows)
+        .find(|row| settings_key(row, Platform::HERE).as_deref() == Some(key))
+        .map(|row| row.label)
+}
+
 /// Keys reflect the settings file as written. Some rows are actions or facts
 /// owned by the OS, and have no key in that file.
 fn settings_key(row: &Row, platform: Platform) -> Option<Cow<'static, str>> {
@@ -3037,6 +3048,7 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                             | RowId::CopyDiagnostics
                             | RowId::AboutDiagnostics
                             | RowId::PauseAi
+                            | RowId::BackupFolder
                             | RowId::ClearHistory
                             | RowId::ClearSearchHistory
                             | RowId::ResetPickerKeys,

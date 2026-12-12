@@ -3,7 +3,7 @@
 //! list exact: a new gap fails it, and so does a closed gap still listed. The
 //! list may only shrink.
 
-#![allow(clippy::unwrap_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use ibis_core::destination::System;
 use ibis_engine::keys;

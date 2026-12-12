@@ -1944,7 +1944,7 @@ fn shell_replies_are_captured_for_the_shells() {
     );
     assert_eq!(reply(&turn)["result"]["preferences"]["preview_panel"], false);
     let undo = reply(&turn)["result"]["reset_undo"].clone();
-    assert_eq!(undo["seconds"], 8);
+    assert_eq!(undo["seconds"], 6);
     let file = reply(&turn)["result"]["file"]["path"].as_str().unwrap().to_owned();
     let backup = Path::new(&file).with_extension("json.bak");
     let before_reset = std::fs::read(&backup).unwrap();

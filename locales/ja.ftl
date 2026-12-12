@@ -2571,7 +2571,11 @@ settings-backup-current-newer = { $reason } Ibisをアップデートしてか�
 settings-backup-current-repair = { $reason } Ibisを開いて設定を修復してください。
 settings-backup-exists = ファイルがすでに存在します。別の名前を指定するか、--force を追加して置き換えてください。
 settings-backup-not-saved = 指定の場所にバックアップを書き込めませんでした。
-settings-backup-not-downloaded = バックアップがこのコンピュータにまだダウンロードされていません。Finderまたはエクスプローラーで開いてダウンロードし、もう一度お試しください。
+settings-backup-not-downloaded = バックアップがこのコンピュータにまだダウンロードされていません。{ $platform ->
+        [macos] Finder
+        [windows] エクスプローラー
+       *[other] ファイル
+    }で開いてダウンロードし、もう一度お試しください。
 settings-backup-no-file = 指定したパスにバックアップファイルがありません。
 settings-backup-unreadable = バックアップファイルを読み込めませんでした。
 settings-backup-not-a-backup = そのファイルはIbis設定のバックアップではありません。

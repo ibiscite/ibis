@@ -595,7 +595,6 @@ enum PickerWord {
     case settingsAppearanceWords
     case settingsBackup
     case settingsBackupFolder
-    case settingsBackupFolderButton
     case settingsBackupFolderLine
     case settingsBackupFolderShort
     case settingsBackupFolderWords
@@ -1593,7 +1592,6 @@ enum PickerWords {
             .settingsAppearanceWords: "الوضع الداكن الفاتح السمة النظام dark light theme system",
             .settingsBackup: "Backup and sync",
             .settingsBackupFolder: "Backup folder",
-            .settingsBackupFolderButton: "Set Up…",
             .settingsBackupFolderLine: "Keeps a copy of your settings in a folder you choose, such as one in iCloud Drive, Dropbox or OneDrive. Your other computers offer it to you; nothing changes until you say so.",
             .settingsBackupFolderShort: "Keep your settings in a synced folder your other computers can use.",
             .settingsBackupFolderWords: "sync cloud icloud dropbox onedrive another computer copy",
@@ -2527,7 +2525,6 @@ enum PickerWords {
             .settingsAppearanceWords: "dark mode light theme system",
             .settingsBackup: "Backup and sync",
             .settingsBackupFolder: "Backup folder",
-            .settingsBackupFolderButton: "Set Up…",
             .settingsBackupFolderLine: "Keeps a copy of your settings in a folder you choose, such as one in iCloud Drive, Dropbox or OneDrive. Your other computers offer it to you; nothing changes until you say so.",
             .settingsBackupFolderShort: "Keep your settings in a synced folder your other computers can use.",
             .settingsBackupFolderWords: "sync cloud icloud dropbox onedrive another computer copy",
@@ -3461,7 +3458,6 @@ enum PickerWords {
             .settingsAppearanceWords: "aspecto tema sistema claro oscuro modo",
             .settingsBackup: "Backup and sync",
             .settingsBackupFolder: "Backup folder",
-            .settingsBackupFolderButton: "Set Up…",
             .settingsBackupFolderLine: "Keeps a copy of your settings in a folder you choose, such as one in iCloud Drive, Dropbox or OneDrive. Your other computers offer it to you; nothing changes until you say so.",
             .settingsBackupFolderShort: "Keep your settings in a synced folder your other computers can use.",
             .settingsBackupFolderWords: "sync cloud icloud dropbox onedrive another computer copy",
@@ -4395,7 +4391,6 @@ enum PickerWords {
             .settingsAppearanceWords: "ダークモード ライト テーマ システム",
             .settingsBackup: "Backup and sync",
             .settingsBackupFolder: "Backup folder",
-            .settingsBackupFolderButton: "Set Up…",
             .settingsBackupFolderLine: "Keeps a copy of your settings in a folder you choose, such as one in iCloud Drive, Dropbox or OneDrive. Your other computers offer it to you; nothing changes until you say so.",
             .settingsBackupFolderShort: "Keep your settings in a synced folder your other computers can use.",
             .settingsBackupFolderWords: "sync cloud icloud dropbox onedrive another computer copy",
@@ -5329,7 +5324,6 @@ enum PickerWords {
             .settingsAppearanceWords: "深色模式 浅色 主题 系统 dark mode light theme system",
             .settingsBackup: "Backup and sync",
             .settingsBackupFolder: "Backup folder",
-            .settingsBackupFolderButton: "Set Up…",
             .settingsBackupFolderLine: "Keeps a copy of your settings in a folder you choose, such as one in iCloud Drive, Dropbox or OneDrive. Your other computers offer it to you; nothing changes until you say so.",
             .settingsBackupFolderShort: "Keep your settings in a synced folder your other computers can use.",
             .settingsBackupFolderWords: "sync cloud icloud dropbox onedrive another computer copy",

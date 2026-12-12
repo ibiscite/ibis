@@ -61,7 +61,8 @@ pub enum State {
     /// No copy yet: this computer writes one after its next change.
     Empty,
     /// The copy is this computer's own, or holds these settings already.
-    Current { origin: Option<Origin> },
+    /// `same` says it holds exactly these settings.
+    Current { origin: Option<Origin>, same: bool },
     /// Another computer kept different settings there. Nothing changes until
     /// the person applies them or keeps their own.
     Offer { backup: Box<Backup>, plan: Box<Plan> },
@@ -88,7 +89,10 @@ pub fn state(folder: &Path, current: &Settings) -> State {
     let seen = backup.origin.is_some() && backup.origin == current.device.backup_seen;
     let plan = backup::plan(current, &backup, |library| library.try_exists().unwrap_or(false));
     if mine || seen || plan.changes.is_empty() {
-        return State::Current { origin: backup.origin };
+        return State::Current {
+            same: backup.settings == backup::kept(current),
+            origin: backup.origin,
+        };
     }
     State::Offer {
         backup: Box::new(backup),
@@ -103,8 +107,10 @@ pub fn keep(settings: &Settings, version: &str, now: u64) -> io::Result<bool> {
         return Ok(false);
     };
     match state(&folder, settings) {
-        State::Empty | State::Current { .. } => {}
-        State::Offer { .. } | State::Unusable(_) => return Ok(false),
+        State::Empty | State::Current { same: false, .. } => {}
+        // A copy that holds these settings already keeps the computer that
+        // made it: applying it writes nothing back, so Undo offers it again.
+        State::Current { same: true, .. } | State::Offer { .. } | State::Unusable(_) => return Ok(false),
     }
     let origin = Origin {
         computer,
@@ -179,14 +185,44 @@ mod tests {
     }
 
     #[test]
+    fn another_computers_copy_never_changes_this_computers_library() {
+        use crate::settings::LibrarySetting;
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path();
+        let mut first = computer("aaaa", folder);
+        first.portable.text_size = Some(TextSize::Larger);
+        let mut second = computer("bbbb", folder);
+        let own = Some(LibrarySetting::Bibtex("/Invented/second.bib".into()));
+        second.portable.library = own.clone();
+        // A copy with no library, and one with another computer's library.
+        for library in [None, Some(LibrarySetting::Bibtex("/Invented/first.bib".into()))] {
+            first.portable.library = library;
+            assert!(keep(&first, "0.0.0", 100).unwrap());
+            let State::Offer { plan, .. } = state(folder, &second) else {
+                panic!("the other computer was not offered the copy");
+            };
+            assert_eq!(plan.restored.portable.library, own);
+            assert!(
+                plan.changes.iter().all(|change| change.setting != "library"),
+                "{:?}",
+                plan.changes
+            );
+            assert!(plan.notes.is_empty(), "{:?}", plan.notes);
+        }
+    }
+
+    #[test]
     fn the_same_settings_from_another_computer_ask_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let folder = dir.path();
         let mac = computer("aaaa", folder);
         let windows = computer("bbbb", folder);
         assert!(keep(&mac, "0.0.0", 100).unwrap());
-        assert!(matches!(state(folder, &windows), State::Current { .. }));
-        assert!(keep(&windows, "0.0.0", 200).unwrap());
+        assert!(matches!(state(folder, &windows), State::Current { same: true, .. }));
+        assert!(
+            !keep(&windows, "0.0.0", 200).unwrap(),
+            "the same settings are not written again"
+        );
     }
 
     #[test]
