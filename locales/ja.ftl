@@ -3204,6 +3204,26 @@ obsidian-stopped-unexpectedly = Ibisは予期せず終了しました。もう�
 obsidian-add-where = Ibis：参考文献を追加するには、このプラグインの設定で「ライブラリファイル」に .bibファイルを指定するか、Zoteroをオンにしてください。
 obsidian-add-to = { $library } に追加
 obsidian-cancel = キャンセル
+
+obsidian-choose-style = このノートの引用スタイルを選ぶ
+obsidian-browse-styles = すべて見る
+obsidian-style-placeholder = 名前、分野、学術誌で引用スタイルを検索
+obsidian-style-default = 既定のスタイル（{ $style }）を使用
+obsidian-in-use = 使用中
+obsidian-style-set = Ibis：このノートの引用スタイルを { $style } に変更しました。
+obsidian-copy-note = 引用を整形してノートをコピー
+obsidian-note-copied = Ibis：引用と参考文献を { $style } で整形してノートをコピーしました。
+obsidian-references-heading = 参考文献
+obsidian-read-on-computer = Ibisが入ったコンピューターでこのノートを一度開くと、ここでも参考文献を表示できます。
+obsidian-no-library-chosen = Ibis：ライブラリがまだ選択されていません。Ibisアプリで選ぶか、このプラグインの設定でライブラリファイルを指定するか、Zoteroをオンにしてください。
+obsidian-ready = Ibisの準備ができました。ノートに @ を入力すると引用できます。
+obsidian-did-you-mean = { $keys } ですか？
+obsidian-use-key = { $key } を使う
+obsidian-key-changed = このノートの { $old } を { $new } に変更しました。
+obsidian-undo = 取り消す
+obsidian-added = { $key } を { $library } に追加しました。
+obsidian-add-undone = 追加した { $key } を削除しました。
+obsidian-flatpak-no-host = Ibis：Flathub版のObsidianから ibis コマンドにアクセスできません。FlatsealでObsidianが org.freedesktop.Flatpak と通信できるようにするか、`flatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian` を実行してください。その後、Obsidianを再起動してください。
 # Quoting a reference's PDF, with the page the quotation is printed on.
 obsidian-quote-from-pdf = 参考文献のPDFから引用
 obsidian-quote-reference-placeholder = 引用する参考文献を検索
