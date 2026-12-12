@@ -1411,7 +1411,12 @@ pub struct PickerNotice {
     pub kind: PickerNoticeKind,
     pub placement: PickerNoticePlacement,
     pub action: Option<PickerNoticeAction>,
+    /// The words on the notice's one button.
     pub action_label: Option<String>,
+    /// What the button does. Every shell shows the button whenever this is set and runs it as the
+    /// command's own key would (a fix, Undo, an online step, Start Over, Settings), even when
+    /// the command is not offered elsewhere on this system. `RespondToNotice` answers the
+    /// notice's prompt or AI output.
     pub command: Option<PickerActionId>,
     pub status: Option<PickerStatus>,
     pub dismissible: bool,
