@@ -69,3 +69,9 @@ window.ibis-text-larger { font-size: 150%; }
 .ibis-landed-citation { font-family: serif; color: @accent_color; animation: ibis-pop 300ms ease-out; }
 .ibis-caret { min-width: 2px; }
 .ibis-found { padding: 6px 12px; border-radius: 999px; background-color: alpha(@success_bg_color, .15); }
+
+/* The format chooser's preview page: the sentence that cites, then the entry, on paper. */
+.ibis-sample-page { padding: 12px 14px; }
+.ibis-sample { font-family: serif; }
+.ibis-sample-heading { font-weight: bold; }
+button.ibis-open { background-color: alpha(currentColor, .1); }

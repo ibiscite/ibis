@@ -4244,6 +4244,10 @@ obsidian-use-key = Use { $key }
 # After the above: $old and $new are keys such as @vale2024.
 obsidian-key-changed = Changed { $old } to { $new } in this note.
 obsidian-undo = Undo
+# After a looked-up reference is added: $key such as @lin2025, $library a file's name or Zotero.
+obsidian-added = Added { $key } to { $library }.
+# After Undo of the above.
+obsidian-add-undone = Removed { $key } again.
 obsidian-flatpak-no-host = Ibis: Obsidian from Flathub cannot reach the ibis command. In Flatseal, let Obsidian talk to org.freedesktop.Flatpak, or run `flatpak override --user --talk-name=org.freedesktop.Flatpak md.obsidian.Obsidian`. Then restart Obsidian.
 
 ## The Word pane. `ibis word serve` hands the pane these in the app's
