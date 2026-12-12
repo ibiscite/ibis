@@ -17,23 +17,38 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <Grid x:Name="SearchArea" Height="56" Padding="16,0">
-            <!-- A native search box 40 tall with 18 text; its own Clear button shows only while there is text. -->
+        <!-- The query is the picker's headline, as in the Windows 11 Command Palette: large text on the window's own
+             material with no field box, the Ibis mark leading it, and a divider under the header. -->
+        <Grid x:Name="SearchArea" Height="64" Padding="16,0" BorderThickness="0,0,0,1"
+              BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
             <TextBox x:Name="Search"
-                     Height="40" FontSize="18"
+                     Height="48" FontSize="20"
                      VerticalAlignment="Center" VerticalContentAlignment="Center"
-                     Padding="42,6,6,0"
+                     Padding="46,8,8,0"
                      IsSpellCheckEnabled="False"
                      IsTextPredictionEnabled="False"
                      IsEnabled="False"
                      TextChanged="QueryChanged"
                      TextCompositionStarted="CompositionStarted"
-                     TextCompositionEnded="CompositionEnded" />
+                     TextCompositionEnded="CompositionEnded">
+                <TextBox.Resources>
+                    <SolidColorBrush x:Key="TextControlBackground" Color="Transparent" />
+                    <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="Transparent" />
+                    <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent" />
+                    <SolidColorBrush x:Key="TextControlBackgroundDisabled" Color="Transparent" />
+                    <SolidColorBrush x:Key="TextControlBorderBrush" Color="Transparent" />
+                    <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="Transparent" />
+                    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="Transparent" />
+                    <SolidColorBrush x:Key="TextControlBorderBrushDisabled" Color="Transparent" />
+                    <Thickness x:Key="TextControlBorderThemeThickness">0</Thickness>
+                    <Thickness x:Key="TextControlBorderThemeThicknessFocused">0</Thickness>
+                </TextBox.Resources>
+            </TextBox>
             <BitmapIcon x:Name="IbisSearchMark" UriSource="ms-appx:///Assets/PickerMark.png"
                         ShowAsMonochrome="True"
                         Foreground="{ThemeResource PickerMarkBrush}"
-                        Width="24" Height="24"
-                        Margin="10,0,0,0"
+                        Width="30" Height="30"
+                        Margin="6,0,0,0"
                         HorizontalAlignment="Left"
                         VerticalAlignment="Center"
                         IsHitTestVisible="False"
@@ -55,7 +70,7 @@
                 </Button>
             </StackPanel>
         </Grid>
-        <StackPanel Grid.Row="1">
+        <StackPanel x:Name="SuggestionArea" Grid.Row="1">
             <TextBlock x:Name="ReadsAs" Margin="58,0,16,8" Visibility="Collapsed"
                        MaxLines="1" TextTrimming="CharacterEllipsis"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -132,7 +147,9 @@
                 <Style TargetType="ListViewItem">
                     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                     <Setter Property="VerticalContentAlignment" Value="Stretch" />
-                    <Setter Property="Padding" Value="8,0,8,0" />
+                    <!-- The row's end keeps the same inset as its start (pill, then 8 + 8), so the year never
+                         touches the selection's edge. -->
+                    <Setter Property="Padding" Value="8,0,16,0" />
                     <Setter Property="CornerRadius" Value="4" />
                 </Style>
             </ListView.ItemContainerStyle>
@@ -145,6 +162,7 @@
                             <ColumnDefinition Width="3" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
                             <!-- The check keeps its slot, so the toggle and year never move when a row is added. -->
                             <ColumnDefinition Width="20" />
                             <!-- Wide enough for the Alt+9 keycap, so it never clips at the row end. -->
@@ -154,7 +172,7 @@
                         <Border Width="3" Height="16" CornerRadius="1.5" VerticalAlignment="Center"
                                 Background="{ThemeResource AccentFillColorDefaultBrush}"
                                 Visibility="{x:Bind ActiveVisibility, Mode=OneWay}" />
-                        <!-- A command's glyph leads its name; reference rows have none, so their text keeps its place. -->
+                        <!-- A command's glyph, or what a reference is (Settings > Picker > Show item type), leads the row. -->
                         <Grid Grid.Column="1" VerticalAlignment="Center">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
@@ -184,17 +202,26 @@
                                 Click="RowToggleClicked">
                             <FontIcon Glyph="{x:Bind ToggleGlyph, Mode=OneWay}" FontSize="14" />
                         </Button>
-                        <FontIcon Grid.Column="3" Glyph="&#xE73E;" FontSize="14" VerticalAlignment="Center"
+                        <!-- Peek, beside Add, as the Mac's eye: details and the PDF beside the picker. -->
+                        <Button Grid.Column="3" Width="36" Height="36" Padding="0"
+                                VerticalAlignment="Center" Opacity="{x:Bind ToggleOpacity, Mode=OneWay}" IsTabStop="False"
+                                Style="{StaticResource SubtleButtonStyle}"
+                                AutomationProperties.Name="{x:Bind PeekLabel}"
+                                ToolTipService.ToolTip="{x:Bind PeekLabel}"
+                                Click="RowPeekClicked">
+                            <FontIcon Glyph="&#xE7B3;" FontSize="14" />
+                        </Button>
+                        <FontIcon Grid.Column="4" Glyph="&#xE73E;" FontSize="14" VerticalAlignment="Center"
                                   Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
                                   Visibility="{x:Bind AddedVisibility, Mode=OneWay}"
                                   AutomationProperties.Name="{x:Bind AddedLabel}" />
-                        <TextBlock Grid.Column="4" Text="{x:Bind Trailing}" MaxWidth="120"
+                        <TextBlock Grid.Column="5" Text="{x:Bind Trailing}" MaxWidth="120"
                                    VerticalAlignment="Center" HorizontalAlignment="Right" TextAlignment="Right"
                                    FontSize="13" MaxLines="1" TextTrimming="CharacterEllipsis"
                                    Typography.NumeralAlignment="Tabular"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         <!-- Alt+number, laid over the year while Alt is held, so nothing in the row moves. -->
-                        <Border Grid.Column="3" Grid.ColumnSpan="2" HorizontalAlignment="Right" VerticalAlignment="Center"
+                        <Border Grid.Column="4" Grid.ColumnSpan="2" HorizontalAlignment="Right" VerticalAlignment="Center"
                                 Padding="6,1" CornerRadius="4" BorderThickness="1"
                                 Background="{ThemeResource ControlSolidFillColorDefaultBrush}"
                                 BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
@@ -224,34 +251,62 @@
                         Click="EmptySecondaryClicked" />
             </StackPanel>
         </StackPanel>
-        <!-- The preview strip: exactly what Enter delivers, up to two lines, and how many are chosen. A status
-             such as a refusal takes the citation's place. 36 tall for one line, 52 for two. With nothing to deliver
-             and nothing to say, and in palette mode, it hides. -->
-        <Border x:Name="PreviewStrip" Grid.Row="3" Height="36" Padding="12,0,16,0" Visibility="Collapsed"
-                BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
-            <Grid x:Name="PreviewLine" ColumnSpacing="8" VerticalAlignment="Center">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <Button x:Name="CitationPreviewButton" Padding="4,2" Visibility="Collapsed"
-                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                        Style="{StaticResource SubtleButtonStyle}" Click="CitationPreviewClicked">
-                    <TextBlock x:Name="Preview" MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
+        <!-- The citation shelf: exactly what Enter delivers, as a Fluent card with the Ibis quote marks, the count
+             and a chevron, the shape Windows uses for a card that opens (Expander, SettingsCard). A status such as a
+             refusal takes the card's place as a quiet line. With nothing to deliver and nothing to say, and in
+             palette mode, it hides. -->
+        <!-- The opened citation: the shelf moves up under the search and its references or editor open below
+             it, where the results were, as on the Mac and GNOME. -->
+        <ScrollViewer x:Name="CitationDetailsArea" Grid.Row="2" Padding="12,0,12,8" Visibility="Collapsed"
+                      HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="CitationDetailsContent" Spacing="4" />
+        </ScrollViewer>
+        <Border x:Name="PreviewStrip" Grid.Row="3" Padding="12,4,12,8" Visibility="Collapsed">
+            <Grid x:Name="PreviewLine" VerticalAlignment="Center">
+                <Button x:Name="CitationPreviewButton" Visibility="Collapsed" MinHeight="44" Padding="12,6,8,6"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                        CornerRadius="{ThemeResource OverlayCornerRadius}"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        Click="CitationPreviewClicked">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="32" />
+                        </Grid.ColumnDefinitions>
+                        <!-- The Ibis quote beak, the brand's own quote marks, as on the Mac shelf. -->
+                        <Image Width="20" Height="18" VerticalAlignment="Center"
+                               AutomationProperties.AccessibilityView="Raw">
+                            <Image.Source>
+                                <SvgImageSource UriSource="ms-appx:///Assets/QuoteBeak.svg" />
+                            </Image.Source>
+                        </Image>
+                        <TextBlock x:Name="Preview" Grid.Column="1" FontSize="15" VerticalAlignment="Center"
+                                   MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
+                        <!-- How many references the citation holds, a round badge for one digit. -->
+                        <Border x:Name="ReferencesBadge" Grid.Column="2" Visibility="Collapsed" VerticalAlignment="Center"
+                                MinWidth="24" Height="24" Padding="7,0" CornerRadius="12"
+                                Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1"
+                                AutomationProperties.AccessibilityView="Raw">
+                            <TextBlock x:Name="ReferencesLabel" FontSize="12" FontWeight="SemiBold"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Typography.NumeralAlignment="Tabular" />
+                        </Border>
+                        <FontIcon x:Name="ShelfChevron" Grid.Column="3" Glyph="&#xE70D;" FontSize="12"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center"
+                                  Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                  AutomationProperties.AccessibilityView="Raw" />
+                    </Grid>
                 </Button>
                 <TextBlock x:Name="Status"
-                           Margin="4,0,0,0" VerticalAlignment="Center"
+                           Margin="4,6,0,2" VerticalAlignment="Center"
                            Visibility="Collapsed"
                            AutomationProperties.LiveSetting="Polite"
                            TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                <Button x:Name="ReferencesButton" Grid.Column="1" Visibility="Collapsed" VerticalAlignment="Center"
-                        Style="{StaticResource SubtleButtonStyle}" Click="ReferencesClicked">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <TextBlock x:Name="ReferencesLabel" VerticalAlignment="Center" />
-                        <FontIcon Glyph="&#xE70E;" FontSize="10" VerticalAlignment="Center" />
-                    </StackPanel>
-                </Button>
             </Grid>
         </Border>
         <!-- The action row: the format and Actions on the leading side, Enter's own accent button at the far end.

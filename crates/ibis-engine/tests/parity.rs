@@ -1,0 +1,175 @@
+//! Every system offers the same things. What one system lacks is written down
+//! in `fixtures/parity-gaps.txt`, one line per gap, and this test keeps that
+//! list exact: a new gap fails it, and so does a closed gap still listed. The
+//! list may only shrink.
+
+#![allow(clippy::unwrap_used)]
+
+use ibis_core::destination::System;
+use ibis_engine::keys;
+use ibis_engine::settings::declaration::{self, Platform};
+use std::collections::BTreeSet;
+
+const SYSTEMS: [(System, Platform, &str); 3] = [
+    (System::Macos, Platform::MacOS, "mac"),
+    (System::Windows, Platform::Windows, "windows"),
+    (System::Linux, Platform::Linux, "gnome"),
+];
+
+fn name<T: serde::Serialize>(value: T) -> String {
+    serde_json::to_value(value).unwrap().as_str().unwrap().to_owned()
+}
+
+/// Gaps that are not gaps: the system has nothing to offer there.
+fn not_applicable(system: &str, surface: &str, item: &str) -> bool {
+    // Word has no Linux version.
+    system == "gnome" && surface == "picker" && item.starts_with("word-")
+}
+
+fn gaps() -> BTreeSet<String> {
+    let mut gaps = BTreeSet::new();
+    let mut note = |system: &str, surface: &str, item: String| {
+        if !not_applicable(system, surface, &item) {
+            gaps.insert(format!("{system} {surface} {item}"));
+        }
+    };
+    // Picker commands: any command one system offers, the others should too.
+    for command in keys::COMMANDS {
+        if !SYSTEMS.iter().any(|(system, ..)| keys::available(command, *system)) {
+            continue;
+        }
+        for (system, _, label) in SYSTEMS {
+            if !keys::available(command, system) {
+                note(label, "picker", name(command));
+            }
+        }
+    }
+    // The menu bar or tray menu.
+    let menus: Vec<_> = SYSTEMS
+        .iter()
+        .map(|(_, platform, label)| (*label, declaration::status_menu(*platform)))
+        .collect();
+    let every: BTreeSet<String> = menus
+        .iter()
+        .flat_map(|(_, items)| items.iter().map(|item| name(item.command)))
+        .collect();
+    for (label, items) in &menus {
+        let here: BTreeSet<String> = items.iter().map(|item| name(item.command)).collect();
+        for command in every.difference(&here) {
+            note(label, "menu", command.clone());
+        }
+    }
+    gaps
+}
+
+#[test]
+fn every_gap_between_systems_is_written_down_and_the_list_only_shrinks() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/parity-gaps.txt");
+    let listed: BTreeSet<String> = std::fs::read_to_string(path)
+        .unwrap()
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(str::to_owned)
+        .collect();
+    let found = gaps();
+    let new: Vec<_> = found.difference(&listed).collect();
+    let closed: Vec<_> = listed.difference(&found).collect();
+    assert!(
+        new.is_empty(),
+        "New gaps between systems. Build the feature on every system in the same change, \
+         rather than adding it here: {new:#?}"
+    );
+    assert!(
+        closed.is_empty(),
+        "These gaps are closed. Delete their lines from {path}: {closed:#?}"
+    );
+}
+
+/// The native apps' own source, without generated files.
+fn shell_sources() -> Vec<std::path::PathBuf> {
+    fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, out);
+            } else if path
+                .extension()
+                .is_some_and(|ext| ext == "swift" || ext == "cs" || ext == "rs")
+            {
+                out.push(path);
+            }
+        }
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut files = Vec::new();
+    for dir in ["native/macos/Sources", "native/windows/IbisPicker", "native/linux/src"] {
+        walk(&root.join(dir), &mut files);
+    }
+    files.retain(|path| {
+        let name = path.file_name().unwrap().to_string_lossy();
+        !(name.ends_with(".g.cs")
+            || [
+                "EngineContract.swift",
+                "PickerWords.swift",
+                "SettingsDeclaration.swift",
+                "LayoutTokens.swift",
+            ]
+            .contains(&name.as_ref()))
+    });
+    files.sort();
+    files
+}
+
+/// English an app writes itself instead of reading it from `locales/`: a
+/// capitalised phrase of two or more words in a string literal, outside
+/// comments and tests.
+fn shell_literals() -> BTreeSet<String> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let literal = regex::Regex::new(r#""((?:[^"\\]|\\.)*)""#).unwrap();
+    let phrase = regex::Regex::new(r"^[A-Z][a-z]+(?:[ ’'][A-Za-z…,.!?’'-]+)+[.…!?]?$").unwrap();
+    let mut found = BTreeSet::new();
+    for path in shell_sources() {
+        let relative = path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
+        for line in std::fs::read_to_string(&path).unwrap().lines() {
+            let code = line.trim_start();
+            if code.starts_with("#[cfg(test)]") || code.starts_with("mod tests") {
+                break;
+            }
+            if code.starts_with("//") || code.starts_with('*') || code.starts_with("///") {
+                continue;
+            }
+            for capture in literal.captures_iter(line) {
+                let text = &capture[1];
+                if phrase.is_match(text) {
+                    found.insert(format!("{relative}: {text}"));
+                }
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn the_apps_write_no_english_of_their_own_and_the_list_only_shrinks() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/shell-literals.txt");
+    let listed: BTreeSet<String> = std::fs::read_to_string(path)
+        .unwrap()
+        .lines()
+        .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
+        .map(str::to_owned)
+        .collect();
+    let found = shell_literals();
+    let new: Vec<_> = found.difference(&listed).collect();
+    let gone: Vec<_> = listed.difference(&found).collect();
+    assert!(
+        new.is_empty(),
+        "English written in an app. Put it in locales/en-US.ftl and read it through the generated words, \
+         or, for a name that is never translated (a file name, a font), add its line to {path}: {new:#?}"
+    );
+    assert!(
+        gone.is_empty(),
+        "These lines are gone from the apps. Delete them from {path}: {gone:#?}"
+    );
+}

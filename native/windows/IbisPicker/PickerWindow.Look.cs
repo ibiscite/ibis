@@ -111,11 +111,9 @@ public sealed partial class PickerWindow
         // Windows 11 draws the frame's edge and rounds the corners; Windows 10 gets a drawn 1 px edge.
         if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
             Layout.BorderThickness = new Thickness(1);
-        SearchArea.Height = LayoutTokens.PickerHeader;
+        // The query is the headline on Windows: 8 taller than the shared header for its 20 text and the larger mark.
+        SearchArea.Height = LayoutTokens.PickerHeader + 8;
         CitationFooter.Height = LayoutTokens.PickerActionRow;
-        PreviewStrip.Height = LayoutTokens.PickerPreviewOneLine;
-        PreviewLine.SizeChanged += (_, args) => PreviewStrip.Height = args.NewSize.Height > 34
-            ? LayoutTokens.PickerPreviewTwoLines : LayoutTokens.PickerPreviewOneLine;
         Scaler.SizeChanged += (_, args) => FitLayout(args.NewSize.Width, args.NewSize.Height);
         Layout.LayoutUpdated += (_, _) => FollowContent();
         Results.ContainerContentChanging += (_, args) =>

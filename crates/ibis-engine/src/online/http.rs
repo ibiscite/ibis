@@ -23,6 +23,8 @@ use ureq::{Agent, Body, Proxy, ProxyProtocol, config::Config};
 use url::Url;
 
 const MAX_BODY: u64 = 1024 * 1024;
+/// One page of zotero.org items: 50 full items, with room for long notes and abstracts.
+const ZOTERO_WEB_BODY: u64 = 16 * 1024 * 1024;
 pub(crate) const REDIRECTS: usize = 5;
 
 #[derive(Clone)]
@@ -110,7 +112,7 @@ impl Http {
     }
 
     #[cfg(test)]
-    pub(super) fn local(url: Url) -> Self {
+    pub(crate) fn local(url: Url) -> Self {
         Self::new(Some(url))
     }
 
@@ -224,6 +226,70 @@ impl Http {
             .build()
             .call()
             .map_err(unreached)
+    }
+
+    /// One GET to zotero.org's Web API with the person's key, for a
+    /// zotero.org library they added. `known` asks for "not modified" when
+    /// the library is still at that version. Never follows a redirect.
+    pub(crate) fn zotero_web(
+        &self,
+        path: &str,
+        key: &str,
+        known: Option<u64>,
+    ) -> Result<ibis_sources::zotero_local::api::Response, ibis_sources::zotero_local::api::TransportError> {
+        use ibis_sources::zotero_local::api::{Response as Answer, TransportError};
+        let url = Url::parse("https://api.zotero.org/")
+            .and_then(|base| base.join(path))
+            .map_err(|_| TransportError::Malformed)?;
+        #[cfg(test)]
+        let local = self.local.as_ref().map(|local| {
+            let mut local = local.clone();
+            local.set_path(url.path());
+            local.set_query(url.query());
+            local
+        });
+        #[cfg(test)]
+        let url = local.unwrap_or(url);
+        let mut request = self
+            .agent
+            .get(url.as_str())
+            .header("Zotero-API-Key", key)
+            .header("Zotero-API-Version", "3")
+            .header("Accept", "application/json");
+        if let Some(known) = known {
+            request = request.header("If-Modified-Since-Version", known.to_string());
+        }
+        let mut response = request
+            .config()
+            .timeout_global(Some(Duration::from_secs(30)))
+            .build()
+            .call()
+            .map_err(|error| match error {
+                ureq::Error::Timeout(_) => TransportError::TimedOut,
+                ureq::Error::Io(_) | ureq::Error::ConnectionFailed | ureq::Error::HostNotFound => {
+                    TransportError::Unreachable
+                }
+                _ => TransportError::Malformed,
+            })?;
+        let headers = ["Last-Modified-Version", "Total-Results", "Backoff", "Retry-After"]
+            .into_iter()
+            .filter_map(|name| {
+                let value = response.headers().get(name)?.to_str().ok()?;
+                Some((name.to_owned(), value.to_owned()))
+            })
+            .collect();
+        let status = response.status().as_u16();
+        let body = response
+            .body_mut()
+            .with_config()
+            .limit(ZOTERO_WEB_BODY)
+            .read_to_vec()
+            .map_err(|error| match error {
+                ureq::Error::BodyExceedsLimit(_) => TransportError::TooLarge,
+                ureq::Error::Timeout(_) => TransportError::TimedOut,
+                _ => TransportError::Unreachable,
+            })?;
+        Ok(Answer { status, headers, body })
     }
 
     pub(super) fn probe(&self, url: &Url, get: bool, remaining: Duration) -> Result<Response<Body>, EngineError> {

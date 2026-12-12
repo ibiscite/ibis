@@ -15,7 +15,7 @@ spec = importlib.util.spec_from_file_location("check_picker", Path(__file__).wit
 check = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check)
 REVIEW = json.loads((check.ROOT / "fixtures/review-scenarios.json").read_text(encoding="utf-8"))
-SUPPORTED = {"empty", "results", "chosen", "no-matches", "settings-general", "welcome"}
+SUPPORTED = {"empty", "results", "chosen", "citation-details", "no-matches", "settings-general", "welcome"}
 DOCUMENT_TITLE = "Ibis Review Document"
 
 
@@ -135,6 +135,11 @@ def capture(executable, scenario, theme, output, module, driver, document):
                         no_matches = identifier == "no-matches" and term == scenario["queries"][-1]
                         wait(process, lambda: search_is(term, ready=not no_matches, empty=no_matches),
                              f"search results for {term}")
+                if scenario.get("openCitation"):
+                    # Shift+Tab reaches the citation shelf; Return opens it under Search with its list.
+                    press(check.SHIFT, check.TAB)
+                    press(check.ENTER)
+                    sleep(1)
                 if identifier == "settings-general":
                     press(check.CTRL, 0xBC)  # Ctrl+comma
                     window = show_window(driver, process, "Ibis Settings")

@@ -223,26 +223,16 @@ impl ScreenInput<'_> {
                     false,
                 )
             }))
+            // Where each command runs is declared once, in `keys::available`; the
+            // rest (a row's own buttons, a notice's fixes) stay out of the Commands
+            // list off the Mac, which shows them where they apply.
             .filter(|(id, _, _, _, _, mac_only)| {
-                (!self.palette && *id != LargerPicker) || !mac_only || cfg!(target_os = "macos")
+                if crate::keys::COMMANDS.contains(id) {
+                    crate::keys::available(*id, crate::SYSTEM)
+                } else {
+                    !self.palette || !mac_only || mac
+                }
             })
-            .filter(|(id, ..)| {
-                crate::SYSTEM == ibis_core::destination::System::Macos
-                    || !matches!(
-                        id,
-                        OpenIbisWindow
-                            | ShareReferences
-                            | CitationDetails
-                            | SortRelevance
-                            | SortYear
-                            | SortDateAdded
-                            | AddReference
-                            | CitedSinceOpening
-                            | ResetPosition
-                            | VerifyCitations
-                    )
-            })
-            .filter(|(id, ..)| *id != KeepOpen || cfg!(any(target_os = "macos", target_os = "windows")))
             .filter(|(id, ..)| !mac || *id != Library)
             .filter(|(id, ..)| *id != SearchFromScreen || !crate::keys::defaults(*id, crate::SYSTEM).is_empty())
             .filter(|(id, ..)| *id != ReferenceList || has_reference_list)

@@ -242,6 +242,15 @@ choose on any site is remembered for that site. Without the macOS
 Accessibility permission, on Linux, or when the site cannot be read, the
 browser is one app.
 
+On Linux the app in front chooses the format too: Ibis knows common writing
+apps by their Flathub ID or, for a distribution package, by their program
+name. Obsidian, Typora, Zettlr, VS Code, VSCodium, Sublime Text, Zed, RStudio
+and Positron take Pandoc keys; TeXstudio, Texmaker, Kile, TeXworks and Setzer
+take BibLaTeX keys; Logseq takes `[[@key]]`; LibreOffice, Thunderbird and
+browsers take formatted text. The desktop still decides whether Enter pastes,
+except in terminals (Ptyxis, GNOME Terminal, Console, Konsole and others),
+where Ctrl+V would not paste and the citation is copied instead.
+
 ### Word and LibreOffice
 
 Paste gives fixed text that never updates. Editable citations keep the
@@ -392,8 +401,10 @@ citation logic of their own:
   to match; a note's `csl` and `lang` properties choose its style. If the selected
   reference changes while citing, Ibis asks you to search again and leaves the
   note alone. It runs on Obsidian's desktop apps only and is not yet in
-  Obsidian's community directory. `ibis obsidian setup --vault FOLDER` installs
-  the copy that comes with Ibis and turns it on, and `ibis obsidian update`
+  Obsidian's community directory. Settings › Connections › Obsidian (Settings ›
+  Citing on the Mac), or `ibis obsidian setup --vault FOLDER`, installs the copy
+  that comes with Ibis and turns it on; Obsidian from Flathub or the Snap Store
+  is found too, and `ibis obsidian update`
   keeps the copies in the vaults set up from Ibis current, looking inside no
   other vault. It leaves a newer copy, such as one Obsidian updated, as it is.
 
@@ -405,6 +416,20 @@ CSL-JSON file: point it at [the `.bib` Ibis keeps of your
 libraries](#a-bib-ibis-keeps-of-your-libraries), or at a Better BibTeX export
 Zotero keeps current. Neither has been checked by hand in
 Zettlr yet.
+
+LyX takes a citation through its LyXServer pipe, as JabRef and Zotero's LyX
+tools use it. Turn the server on in LyX's **Preferences › Paths › LyXServer
+pipe** (for example `~/.lyx/lyxpipe`) and restart LyX. With LyX in front,
+Enter in the picker then sends `citation-insert` with the chosen keys, and LyX
+makes a real citation inset at its cursor; the citation is on the clipboard
+too. Ibis reads the pipe from LyX's preferences, or uses the `.lyxpipe` in
+LyX's user folder (`~/.lyx`, `~/.config/LyX`, or for the Flathub build its
+folder under `~/.var/app/org.lyx.LyX`), and never changes them. The citation
+goes to the LyX build in front, and when LyX answers that it could not insert
+one, as with no document open, the citation is pasted as text instead. With the server off, or a
+reference without a citation key, the picker pastes the citation as text, as
+in any other app. This is checked against a stand-in pipe; it has not yet been
+checked by hand in LyX.
 
 `fidelity.rs` renders a document through Pandoc 3.1 twice, once from the
 `.bib` and once through the filter, and requires the same text.

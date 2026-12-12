@@ -799,6 +799,22 @@
                 {
                   "const": "source-failed",
                   "type": "string"
+                },
+                {
+                  "const": "zotero-web-key-needed",
+                  "type": "string"
+                },
+                {
+                  "const": "zotero-web-key-refused",
+                  "type": "string"
+                },
+                {
+                  "const": "zotero-web-key-store",
+                  "type": "string"
+                },
+                {
+                  "const": "zotero-web-unfinished",
+                  "type": "string"
                 }
               ]
             },
@@ -919,6 +935,16 @@
                       "type": "null"
                     }
                   ]
+                },
+                "zotero_web": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/ZoteroWebLibrary"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -959,6 +985,10 @@
                 },
                 {
                   "const": "folder",
+                  "type": "string"
+                },
+                {
+                  "const": "zotero-web",
                   "type": "string"
                 }
               ]
@@ -1760,6 +1790,69 @@
                   "type": "object"
                 }
               ]
+            },
+            "ZoteroWebAccount": {
+              "properties": {
+                "libraries": {
+                  "items": {
+                    "$ref": "#/$defs/ZoteroWebChoice"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "libraries"
+              ],
+              "type": "object"
+            },
+            "ZoteroWebChoice": {
+              "properties": {
+                "library": {
+                  "$ref": "#/$defs/ZoteroWebLibrary"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "library",
+                "name"
+              ],
+              "type": "object"
+            },
+            "ZoteroWebLibrary": {
+              "oneOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "user": {
+                      "format": "uint64",
+                      "maximum": 9223372036854775807,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "user"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "group": {
+                      "format": "uint64",
+                      "maximum": 9223372036854775807,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "group"
+                  ],
+                  "type": "object"
+                }
+              ]
             }
           },
           "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1794,6 +1887,22 @@
               },
               "type": [
                 "array",
+                "null"
+              ]
+            },
+            "zotero_web": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ZoteroWebAccount"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "zotero_web_key_saved": {
+              "type": [
+                "boolean",
                 "null"
               ]
             }
@@ -2500,6 +2609,22 @@
                 },
                 {
                   "const": "source-failed",
+                  "type": "string"
+                },
+                {
+                  "const": "zotero-web-key-needed",
+                  "type": "string"
+                },
+                {
+                  "const": "zotero-web-key-refused",
+                  "type": "string"
+                },
+                {
+                  "const": "zotero-web-key-store",
+                  "type": "string"
+                },
+                {
+                  "const": "zotero-web-unfinished",
                   "type": "string"
                 }
               ]

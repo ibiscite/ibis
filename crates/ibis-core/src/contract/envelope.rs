@@ -293,6 +293,17 @@ pub enum ErrorReason {
     /// The source adapter did not read the library: it could not, it
     /// stopped, it took too long or its answer was not one Ibis accepts.
     SourceFailed,
+    /// A zotero.org library needs the person's API key, and none is saved.
+    ZoteroWebKeyNeeded,
+    /// zotero.org refused the API key: it is wrong, was deleted, or may no
+    /// longer read the library.
+    ZoteroWebKeyRefused,
+    /// The system's password store did not give Ibis the zotero.org key:
+    /// it is locked, or this computer has none.
+    ZoteroWebKeyStore,
+    /// zotero.org was still sending the library when Ibis stopped for now;
+    /// the next sync carries on from there.
+    ZoteroWebUnfinished,
 }
 
 /// A fixed database identifier, never a name supplied by an untrusted source.

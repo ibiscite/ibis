@@ -82,6 +82,47 @@ pub enum LibrarySetting {
     /// `{"zotero": {"group": 42}}`, or several read together:
     /// `{"zotero": ["user", {"group": 42}]}`.
     Zotero(ZoteroLibraries),
+    /// zotero.org libraries read online with the person's API key and kept
+    /// on this computer: `{"zotero-web": [{"user": 475}, {"group": 42}]}`.
+    #[serde(rename = "zotero-web")]
+    ZoteroWeb(WebLibraries),
+}
+
+/// One or more zotero.org libraries, in the order chosen, each at most once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(try_from = "Vec<WebLibrary>", into = "Vec<WebLibrary>")]
+#[schemars(with = "WebLibraryList")]
+pub struct WebLibraries(Vec<WebLibrary>);
+
+pub use ibis_core::zotero::WebLibrary;
+
+#[derive(schemars::JsonSchema)]
+#[allow(dead_code)]
+struct WebLibraryList(#[schemars(length(min = 1, max = 32))] Vec<WebLibrary>);
+
+impl WebLibraries {
+    /// The libraries, or `None` when there are none, too many, or one repeats.
+    pub fn new(libraries: Vec<WebLibrary>) -> Option<Self> {
+        let repeats = libraries.iter().enumerate().any(|(i, l)| libraries[..i].contains(l));
+        (!libraries.is_empty() && libraries.len() <= 32 && !repeats).then_some(Self(libraries))
+    }
+
+    pub fn libraries(&self) -> &[WebLibrary] {
+        &self.0
+    }
+}
+
+impl TryFrom<Vec<WebLibrary>> for WebLibraries {
+    type Error = &'static str;
+    fn try_from(value: Vec<WebLibrary>) -> Result<Self, Self::Error> {
+        Self::new(value).ok_or("zotero.org libraries must be a list of 1 to 32 without repeats")
+    }
+}
+
+impl From<WebLibraries> for Vec<WebLibrary> {
+    fn from(value: WebLibraries) -> Self {
+        value.0
+    }
 }
 
 /// One or more Zotero libraries, in the order chosen, each at most once.
@@ -349,9 +390,8 @@ pub const fn paste_default(linux: bool) -> bool {
     DEFAULTS.paste && !linux
 }
 
-pub const fn show_item_type_default(macos: bool) -> bool {
-    macos
-}
+/// Every shell draws the item-type mark now, so it is on everywhere.
+pub const SHOW_ITEM_TYPE_DEFAULT: bool = true;
 
 /// A choice as the file stores it: nothing when it is the default.
 pub fn unless_default<T: PartialEq>(value: T, default: T) -> Option<T> {
@@ -385,7 +425,7 @@ macro_rules! resolved {
             pub fn bibliography_format(&self) -> BibliographyFormat { self.bibliography_format.unwrap_or_default() }
             pub fn double_click_sends(&self) -> bool { self.double_click_sends.unwrap_or(DEFAULTS.double_click_sends) }
             pub fn commands_in_search(&self) -> bool { self.commands_in_search.unwrap_or(DEFAULTS.commands_in_search) }
-            pub fn show_item_type(&self) -> bool { self.show_item_type.unwrap_or(show_item_type_default(cfg!(target_os = "macos"))) }
+            pub fn show_item_type(&self) -> bool { self.show_item_type.unwrap_or(SHOW_ITEM_TYPE_DEFAULT) }
             pub fn remember_search(&self) -> bool { self.remember_search.unwrap_or(DEFAULTS.remember_search) }
             pub fn picker_size(&self) -> PickerSize { self.picker_size.unwrap_or_default() }
             pub fn search_icon(&self) -> SearchIcon { self.search_icon.unwrap_or_default() }

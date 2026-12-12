@@ -826,6 +826,7 @@ enum CopyReason: String, Codable, Hashable, Sendable {
     case selectionNotShown = "selection-not-shown"
     case citationNotSelected = "citation-not-selected"
     case priorPaste = "prior-paste"
+    case sentToApp = "sent-to-app"
 }
 
 enum DeliveryAction: String, Codable, Hashable, Sendable {
@@ -1169,6 +1170,10 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case sourceLibraryNotFound = "source-library-not-found"
     case sourcePermission = "source-permission"
     case sourceFailed = "source-failed"
+    case zoteroWebKeyNeeded = "zotero-web-key-needed"
+    case zoteroWebKeyRefused = "zotero-web-key-refused"
+    case zoteroWebKeyStore = "zotero-web-key-store"
+    case zoteroWebUnfinished = "zotero-web-unfinished"
 }
 
 enum FeedbackKind: String, Codable, Hashable, Sendable {
@@ -2056,6 +2061,7 @@ enum LibraryKind: String, Codable, Hashable, Sendable {
     case snapshot = "snapshot"
     case adapter = "adapter"
     case folder = "folder"
+    case zoteroWeb = "zotero-web"
 }
 
 struct Locator: Codable, Hashable, Sendable {
@@ -4036,6 +4042,9 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     case forgetApp(app: AppId)
     case setZoteroProfile(profile: String?)
     case setZoteroLibrary(group: UInt64?, include: Bool)
+    case setZoteroWebLibrary(include: Bool, library: String)
+    case forgetZoteroWebKey
+    case enter(purpose: SettingsEntryPurpose, text: String)
     case setZoteroBetterBibtex(enabled: Bool)
     case setOutsideFiles(enabled: Bool)
     case undoReset(token: UInt64)
@@ -4075,6 +4084,8 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case profile = "profile"
         case group = "group"
         case include = "include"
+        case purpose = "purpose"
+        case text = "text"
         case token = "token"
         case folder = "folder"
     }
@@ -4122,6 +4133,9 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case "forget-app": self = .forgetApp(app: try container.decode(AppId.self, forKey: .app))
         case "set-zotero-profile": self = .setZoteroProfile(profile: try container.decodeIfPresent(String.self, forKey: .profile))
         case "set-zotero-library": self = .setZoteroLibrary(group: try container.decodeIfPresent(UInt64.self, forKey: .group), include: try container.decode(Bool.self, forKey: .include))
+        case "set-zotero-web-library": self = .setZoteroWebLibrary(include: try container.decode(Bool.self, forKey: .include), library: try container.decode(String.self, forKey: .library))
+        case "forget-zotero-web-key": self = .forgetZoteroWebKey
+        case "enter": self = .enter(purpose: try container.decode(SettingsEntryPurpose.self, forKey: .purpose), text: try container.decode(String.self, forKey: .text))
         case "set-zotero-better-bibtex": self = .setZoteroBetterBibtex(enabled: try container.decode(Bool.self, forKey: .enabled))
         case "set-outside-files": self = .setOutsideFiles(enabled: try container.decode(Bool.self, forKey: .enabled))
         case "undo-reset": self = .undoReset(token: try container.decode(UInt64.self, forKey: .token))
@@ -4267,6 +4281,16 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
             try container.encode("set-zotero-library", forKey: .operation)
             try container.encodeIfPresent(group, forKey: .group)
             try container.encode(include, forKey: .include)
+        case let .setZoteroWebLibrary(include, library):
+            try container.encode("set-zotero-web-library", forKey: .operation)
+            try container.encode(include, forKey: .include)
+            try container.encode(library, forKey: .library)
+        case .forgetZoteroWebKey:
+            try container.encode("forget-zotero-web-key", forKey: .operation)
+        case let .enter(purpose, text):
+            try container.encode("enter", forKey: .operation)
+            try container.encode(purpose, forKey: .purpose)
+            try container.encode(text, forKey: .text)
         case let .setZoteroBetterBibtex(enabled):
             try container.encode("set-zotero-better-bibtex", forKey: .operation)
             try container.encode(enabled, forKey: .enabled)
@@ -4388,6 +4412,7 @@ enum SettingsDetailControl: Codable, Hashable, Sendable {
     case button(action: SettingsDetailAction, label: String, main: Bool)
     case toggle(action: SettingsDetailAction?, on: Bool)
     case choice(options: [SettingsDetailChoice], selected: String)
+    case entry(label: String, placeholder: String, purpose: SettingsEntryPurpose, secret: Bool)
 
     private enum CodingKeys: String, CodingKey {
         case kind = "kind"
@@ -4397,6 +4422,9 @@ enum SettingsDetailControl: Codable, Hashable, Sendable {
         case on = "on"
         case options = "options"
         case selected = "selected"
+        case placeholder = "placeholder"
+        case purpose = "purpose"
+        case secret = "secret"
     }
 
     init(from decoder: Decoder) throws {
@@ -4405,6 +4433,7 @@ enum SettingsDetailControl: Codable, Hashable, Sendable {
         case "button": self = .button(action: try container.decode(SettingsDetailAction.self, forKey: .action), label: try container.decode(String.self, forKey: .label), main: try container.decode(Bool.self, forKey: .main))
         case "toggle": self = .toggle(action: try container.decodeIfPresent(SettingsDetailAction.self, forKey: .action), on: try container.decode(Bool.self, forKey: .on))
         case "choice": self = .choice(options: try container.decode([SettingsDetailChoice].self, forKey: .options), selected: try container.decode(String.self, forKey: .selected))
+        case "entry": self = .entry(label: try container.decode(String.self, forKey: .label), placeholder: try container.decode(String.self, forKey: .placeholder), purpose: try container.decode(SettingsEntryPurpose.self, forKey: .purpose), secret: try container.decode(Bool.self, forKey: .secret))
         default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown SettingsDetailControl")
         }
     }
@@ -4425,6 +4454,12 @@ enum SettingsDetailControl: Codable, Hashable, Sendable {
             try container.encode("choice", forKey: .kind)
             try container.encode(options, forKey: .options)
             try container.encode(selected, forKey: .selected)
+        case let .entry(label, placeholder, purpose, secret):
+            try container.encode("entry", forKey: .kind)
+            try container.encode(label, forKey: .label)
+            try container.encode(placeholder, forKey: .placeholder)
+            try container.encode(purpose, forKey: .purpose)
+            try container.encode(secret, forKey: .secret)
         }
     }
 }
@@ -4477,6 +4512,7 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
     case library
     case zoteroProfile
     case zoteroGroups
+    case zoteroWeb
     case defaultFormat
     case defaultKeyFormat
     case citationLocale
@@ -4522,6 +4558,7 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
         case "library": self = .library
         case "zotero-profile": self = .zoteroProfile
         case "zotero-groups": self = .zoteroGroups
+        case "zotero-web": self = .zoteroWeb
         case "default-format": self = .defaultFormat
         case "default-key-format": self = .defaultKeyFormat
         case "citation-locale": self = .citationLocale
@@ -4566,6 +4603,8 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
             try container.encode("zotero-profile", forKey: .kind)
         case .zoteroGroups:
             try container.encode("zotero-groups", forKey: .kind)
+        case .zoteroWeb:
+            try container.encode("zotero-web", forKey: .kind)
         case .defaultFormat:
             try container.encode("default-format", forKey: .kind)
         case .defaultKeyFormat:
@@ -4641,6 +4680,10 @@ struct SettingsEditorEndpoint: Codable, Hashable, Sendable {
     let address: String?
     let note: String?
     let on: Bool
+}
+
+enum SettingsEntryPurpose: String, Codable, Hashable, Sendable {
+    case zoteroWebKey = "zotero-web-key"
 }
 
 struct SettingsFile: Codable, Hashable, Sendable {
@@ -4955,6 +4998,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let zoteroPresence: ZoteroPresence?
     let zoteroProfile: String?
     let zoteroSelection: SettingsZoteroSelection?
+    let zoteroWeb: [String]?
 
     enum CodingKeys: String, CodingKey {
         case aboutLinks = "about_links"
@@ -4997,6 +5041,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case zoteroPresence = "zotero_presence"
         case zoteroProfile = "zotero_profile"
         case zoteroSelection = "zotero_selection"
+        case zoteroWeb = "zotero_web"
     }
 }
 
@@ -5091,6 +5136,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case removeIbis = "remove-ibis"
     case openPicker = "open-picker"
     case wordPane = "word-pane"
+    case obsidianVaults = "obsidian-vaults"
     case tryPractice = "try-practice"
     case editorEndpoint = "editor-endpoint"
     case showShortcutCard = "show-shortcut-card"

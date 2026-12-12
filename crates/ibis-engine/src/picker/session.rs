@@ -1072,8 +1072,15 @@ impl PickerSession {
             &Cancellation::default(),
         )?;
         let snapshot = engine.snapshot()?;
-        self.online
-            .supply_row(&self.query, &mut found, self.language, self.choices.details, &snapshot);
+        let library = self.opening.library.as_ref().map(|library| library.name.as_str());
+        self.online.supply_row(
+            &self.query,
+            &mut found,
+            self.language,
+            self.choices.details,
+            &snapshot,
+            library,
+        );
         self.found = Some(found);
         if !self
             .highlight

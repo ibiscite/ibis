@@ -49,12 +49,15 @@ what it held before.
 | Word (live field, see section 3) | | | n/a |
 | LibreOffice Writer | | | |
 | Obsidian (test vault, Ibis plugin on) | | | |
+| LyX with its server pipe on (real citation inset) | | | |
 | Browser text box (Google Docs or an issue form) | | | |
 | Terminal (copies instead of pasting) | | | |
 
 Then, on each system:
 
 - Two references in one citation (Tab adds, Return inserts).
+- On Ubuntu, the format follows the app in front: Pandoc keys in VS Code or
+  Obsidian, BibLaTeX keys in TeXstudio, formatted text in LibreOffice.
 - A page locator (`p. 12`) and a prefix.
 - Change the format inline; the next citation keeps the new format.
 - Cmd/Ctrl+E reopens the last citation for editing.
@@ -62,6 +65,9 @@ Then, on each system:
 - Peek (preview beside the picker) shows the reference; open its PDF at the page.
 - Paste an identifier (DOI, arXiv id, ISBN): Ibis looks it up, shows the
   record with Save or Cancel, and after Save the reference is in the library.
+- Paste a whole reference copied from a paper's reference list (with and
+  without a DOI): Ibis offers that one work, or says it found nothing; it
+  never offers a different paper.
 - Read text from screen: pick an area with a reference in it; the likeliest
   title is searched.
 - The suggestion row: select two items in Zotero, open the picker; "Cite

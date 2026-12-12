@@ -166,6 +166,11 @@ fn serve(mut socket: TcpStream) -> Request {
             "",
             r#"{"type":"journal-article","title":["The invented lantern trial"],"author":[{"family":"Fen","given":"Rui"}],"issued":{"date-parts":[[2025]]},"container-title":"Invented Signals","DOI":"10.5555/lanterns"}"#,
         ),
+        "/10.5555/beacon" => (
+            "200 OK",
+            "",
+            r#"{"type":"journal-article","title":["Invented beacon study"],"author":[{"family":"Fen","given":"Rui"}],"issued":{"date-parts":[[2025]]},"container-title":"Invented Signals","DOI":"10.5555/beacon"}"#,
+        ),
         "/api/query" if target.contains("2601.00001") => (
             "200 OK",
             "",
@@ -241,7 +246,16 @@ fn serve(mut socket: TcpStream) -> Request {
         "/v2/10.5555/lanterns" if target.contains("email=reader%40example.org") => (
             "200 OK",
             "",
-            r#"{"is_oa":true,"oa_status":"green","best_oa_location":{"url":"https://example.invalid/lanterns","url_for_pdf":"https://example.invalid/lanterns.pdf","license":"cc-by","version":"acceptedVersion"}}"#,
+            r#"{
+                "is_oa":true,
+                "oa_status":"green",
+                "best_oa_location":{"url":"https://example.invalid/lanterns","url_for_pdf":null,"license":"cc-by-nc","version":"publishedVersion"},
+                "oa_locations":[
+                    {"url":"https://example.invalid/lanterns","url_for_pdf":null},
+                    {"url":"https://example.invalid/repository/lanterns","url_for_pdf":"https://example.invalid/lanterns.pdf","license":"cc-by","version":"acceptedVersion"},
+                    {"url_for_pdf":"https://example.invalid/other.pdf"}
+                ]
+            }"#,
         ),
         "/v2/10.5555/gated" => (
             "200 OK",
@@ -342,6 +356,11 @@ fn a_lookup_result_uses_the_regular_citation_ticket_and_can_supply_word_fields()
             },
         )
         .unwrap();
+    // A work the person doesn't have says so before they think of adding it.
+    assert_eq!(
+        shown.screen.sections[0].title.as_deref(),
+        Some("Not in your libraries yet")
+    );
     let preview = shown.screen.preview.unwrap();
     assert_eq!(preview.text, "(Fen, 2025)");
     let checked = engine
@@ -399,7 +418,8 @@ fn a_lookup_result_uses_the_regular_citation_ticket_and_can_supply_word_fields()
             .unwrap()
             .contains("invented lantern trial")
     );
-    session
+    // Looked up again, the work is already held: the result says where, and offers it to cite, not to add.
+    let again = session
         .act(
             &engine,
             PickerIntent::LookupText {
@@ -407,15 +427,12 @@ fn a_lookup_result_uses_the_regular_citation_ticket_and_can_supply_word_fields()
             },
         )
         .unwrap();
-    let duplicate = session
-        .act(
-            &engine,
-            PickerIntent::Online {
-                command: PickerActionId::AddLookupBibtex,
-            },
-        )
-        .unwrap();
-    let duplicate = duplicate.screen.addition.unwrap();
+    assert_eq!(
+        again.screen.sections[0].title.as_deref(),
+        Some("Already in \u{2068}Invented references\u{2069}")
+    );
+    assert_eq!(again.screen.sections[0].rows[0].id, saved_item);
+    let duplicate = again.screen.addition.unwrap();
     assert_eq!(duplicate.existing, Some(saved_item));
     assert!(duplicate.destinations.is_empty() && duplicate.review.is_none());
     session
@@ -1191,10 +1208,11 @@ fn identifier_and_name_reviews_suggest_changes_without_writing_them() {
         Method::OpenAccess,
         json!({"target":{"scope":"one","value":"10.5555/lanterns"}}),
     );
-    assert_eq!(
-        free["checks"][0]["open_access"]["pdf_url"],
-        "https://example.invalid/lanterns.pdf"
-    );
+    let location = &free["checks"][0]["open_access"];
+    assert_eq!(location["pdf_url"], "https://example.invalid/lanterns.pdf");
+    assert_eq!(location["url"], "https://example.invalid/repository/lanterns");
+    assert_eq!(location["license"], "cc-by");
+    assert_eq!(location["version"], "acceptedVersion");
     // A second check is answered from the kept status.
     let before = server.requests.lock().unwrap().len();
     dispatch(
@@ -1605,4 +1623,67 @@ fn free_pdfs_are_saved_beside_the_library_attached_and_removed_by_undo_while_unc
     assert!(!saved.exists());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), bib);
     assert!(folder.path().join("papers/kai.pdf").exists());
+}
+
+#[test]
+fn a_pasted_reference_becomes_the_one_work_it_names_or_nothing() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let lookup = |text: &str| engine.dispatch(Method::Lookup, &json!({ "identifier": text }), &Cancellation::default());
+    let sent = |needle: &str| {
+        server
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|request| request.line.contains(needle))
+            .count()
+    };
+
+    // Copied from a numbered list in a PDF: the line break and number go,
+    // and the DOI it gives is looked up, not searched.
+    let pasted =
+        "[3] Fen, R. (2025). The invented lantern trial.\nInvented Signals, 3, 1-9. https://doi.org/10.5555/lanterns";
+    assert!(super::lookup_input::accepts_text(pasted));
+    let found = lookup(pasted).unwrap().data;
+    assert_eq!(found["record"]["title"], "The invented lantern trial");
+    assert_eq!(sent("search="), 0);
+    assert_eq!(sent("query.bibliographic="), 0);
+
+    // A DOI that belongs to another work is a typo: nothing is offered.
+    let wrong = lookup("Moss, T. (2024). An invented lamp. doi:10.5555/lanterns").unwrap_err();
+    assert_eq!(wrong.reason, Some(ErrorReason::OnlineNotFound));
+
+    // No DOI: the one work with its title, author and year.
+    let found = lookup("Fen, R. (2025). Invented beacon study. Invented Signals, 3, 1-9.")
+        .unwrap()
+        .data;
+    assert_eq!(found["record"]["DOI"], "10.5555/beacon");
+    assert_eq!(found["record"]["title"], "Invented beacon study");
+
+    // A reference no service holds is not found, never the first search hit.
+    let missing = lookup("Moss, T. (2024). An invented lamp that never was.").unwrap_err();
+    assert_eq!(missing.reason, Some(ErrorReason::OnlineNotFound));
+
+    // A plain title is still a search, and so is one that only has a year.
+    let found = lookup("Invented open lanterns").unwrap().data;
+    assert_eq!(found["record"]["title"], "Invented open lanterns");
+    let found = lookup("Python (2024). Pattern matching").unwrap().data;
+    assert_eq!(found["record"]["title"], "Invented open lanterns");
+
+    // Several references are never folded into the first one.
+    let list = "1. Fen, R. (2025). The invented lantern trial. doi:10.5555/lanterns\n\
+                2. Fen, R. (2025). Invented beacon study. doi:10.5555/beacon";
+    assert_eq!(lookup(list).unwrap_err().reason, Some(ErrorReason::OnlineInput));
+
+    // With Crossref off, OpenAlex's own record of the one matching work serves.
+    std::fs::write(
+        folder.path().join("settings.json"),
+        r#"{"online_actions":true,"online_services":["openalex"]}"#,
+    )
+    .unwrap();
+    let found = lookup("Vale, B. (2026). Invented open lanterns.").unwrap().data;
+    assert_eq!(found["record"]["title"], "Invented open lanterns");
+    assert_eq!(found["record"]["DOI"], "10.5555/open-lanterns");
 }

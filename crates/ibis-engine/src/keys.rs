@@ -252,6 +252,8 @@ pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static s
         // GNOME's own shortcut for an app's Keyboard Shortcuts window.
         KeyboardHelp if linux => &["Control+?"],
         KeyboardHelp => &["Control+/"],
+        // The Ibis window's key, which GNOME also binds for the whole app.
+        OpenIbisWindow if !mac => &["Control+Shift+l"],
         WhyFormat | RespondToNotice | DismissNotice | AllowPaste | AllowFileAccess | LocateLibrary | KeepOrder
         | StartOver | Library | Practice | OpenReference | OpenAtPage | RevealInZotero | LookupOnline
         | EnableOnlineLookup | RetractionCheck | FindFreeCopy | DeadLinkCheck | ArchiveLink | SaveArchiveLink
@@ -351,11 +353,11 @@ pub const fn available(command: PickerActionId, system: System) -> bool {
     let windows = matches!(system, System::Windows);
     let linux = matches!(system, System::Linux);
     match command {
-        OpenIbisWindow | ShareReferences | VerifyCitations | CitationDetails | AddReference | QuickLookPdf
-        | SortRelevance | SortYear | SortDateAdded | CitedSinceOpening | ResetPosition | LargerPicker
-        | ReferenceList => mac,
+        // Not built on Windows or GNOME yet: fixtures/parity-gaps.txt lists each.
+        VerifyCitations | CitationDetails | AddReference | QuickLookPdf | ResetPosition | LargerPicker => mac,
+        CitedSinceOpening => mac || windows,
+        ShareReferences => mac || linux,
         KeepOpen | RespondToNotice | DismissNotice => mac || windows,
-        KeyboardHelp => mac || linux,
         WordBibliography | WordRefresh | WordRestyle => windows || mac,
         // The highlighted row's own commands and a notice's buttons act on
         // what is in front of the person, so they keep their buttons only.
@@ -692,6 +694,33 @@ mod tests {
         }
     }
 
+    /// Command names read as titles in menus, Commands and Settings >
+    /// Shortcuts on every system: each word capitalised except short joining
+    /// words, as Apple and Microsoft style them.
+    #[test]
+    fn every_command_name_is_a_title() {
+        // Articles, joining words and prepositions of four letters or fewer (Apple's rule).
+        const JOINING: [&str; 19] = [
+            "a", "an", "the", "and", "but", "or", "nor", "for", "as", "at", "by", "from", "in", "into", "of", "on",
+            "to", "via", "with",
+        ];
+        for command in COMMANDS {
+            let name = crate::catalogue::say(None, label_id(command), &[]);
+            let words: Vec<&str> = name
+                .split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '’'))
+                .filter(|word| !word.is_empty())
+                .collect();
+            for (index, word) in words.iter().enumerate() {
+                let edge = index == 0 || index + 1 == words.len();
+                let lower = word.chars().next().is_some_and(char::is_lowercase);
+                assert!(
+                    !lower || (!edge && JOINING.contains(word)),
+                    "{command:?}: write “{name}” as a title"
+                );
+            }
+        }
+    }
+
     #[test]
     fn every_default_is_canonical_and_no_two_targets_share_a_key() {
         for system in SYSTEMS {
@@ -831,11 +860,11 @@ mod tests {
             }
         }
         // A key is offered only where the picker can run the command.
-        assert!(rebindable(SortYear, System::Macos) && !rebindable(SortYear, System::Linux));
+        assert!(rebindable(CitedSinceOpening, System::Macos) && !rebindable(CitedSinceOpening, System::Linux));
         assert!(rebindable(WordRefresh, System::Windows) && rebindable(WordRefresh, System::Macos));
         assert!(!rebindable(WordRefresh, System::Linux));
-        let sorted = BTreeMap::from([(SortYear, "Control+Shift+w".to_owned())]);
-        assert!(picker_keys(System::Linux, None, &sorted)[&SortYear].is_empty());
+        let cited = BTreeMap::from([(CitedSinceOpening, "Control+Shift+w".to_owned())]);
+        assert!(picker_keys(System::Linux, None, &cited)[&CitedSinceOpening].is_empty());
     }
 
     #[test]

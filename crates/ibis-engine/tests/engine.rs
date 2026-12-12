@@ -14,6 +14,7 @@ mod latex_postnotes;
 mod methods;
 mod natbib_sources;
 mod outputs;
+mod parity;
 mod prepared;
 mod records;
 mod search_quality;

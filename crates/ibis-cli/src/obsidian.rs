@@ -196,10 +196,24 @@ fn profile() -> Option<PathBuf> {
     } else if cfg!(windows) {
         var("APPDATA").map(|root| root.join("obsidian"))
     } else {
-        var("XDG_CONFIG_HOME")
+        let home = var("HOME");
+        let native = var("XDG_CONFIG_HOME")
             .filter(|path| path.is_absolute())
-            .or_else(|| var("HOME").map(|home| home.join(".config")))
-            .map(|root| root.join("obsidian"))
+            .or_else(|| home.as_ref().map(|home| home.join(".config")))
+            .map(|root| root.join("obsidian"));
+        // Obsidian from Flathub or the Snap Store keeps its settings in its own folder.
+        let sandboxed = home.iter().flat_map(|home| {
+            [
+                home.join(".var/app/md.obsidian.Obsidian/config/obsidian"),
+                home.join("snap/obsidian/current/.config/obsidian"),
+            ]
+        });
+        native
+            .iter()
+            .cloned()
+            .chain(sandboxed)
+            .find(|folder| folder.join("obsidian.json").is_file())
+            .or(native)
     }
 }
 

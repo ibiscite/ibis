@@ -699,6 +699,26 @@ mod tests {
         }
     }
 
+    /// One name per thing: a surface or command keeps the name it shows,
+    /// so a person who reads a name in a tip finds the same name on screen.
+    /// Shared names are Fluent terms (`-commands-name`) or message references.
+    #[test]
+    fn every_thing_has_one_name_in_english() {
+        let synonyms: [(&str, &str); 3] = [
+            // The command list is Commands, from Cmd+K, Ctrl+K and `>`.
+            (r"\b(open|in|from) Actions\b", "{ -commands-name }"),
+            (r"\bActions menu\b", "{ -commands-name }"),
+            // The command that checks copied citations.
+            (r"\bVerify Citations\b", "{ verify-command }"),
+        ];
+        for line in SOURCE.lines().filter(|line| !line.starts_with('#')) {
+            for (pattern, name) in synonyms {
+                let pattern = regex::Regex::new(pattern).unwrap();
+                assert!(!pattern.is_match(line), "say {name} instead: {line}");
+            }
+        }
+    }
+
     #[test]
     fn every_language_parses_and_says_every_engine_code() {
         for language in Language::ALL {

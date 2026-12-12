@@ -447,3 +447,33 @@ fn library_overview_counts_the_library_and_remembers_the_last_check() {
     assert!(gone.references.is_none());
     assert!(gone.problem.is_some());
 }
+
+#[test]
+fn a_check_names_a_trial_number_of_the_wrong_length_where_it_is() {
+    let mut fixture = Fixture::new();
+    let path = fixture.path("trial.md");
+    fs::write(
+        &path,
+        "An invented trial, NCT01234567, enrolled 40 people.\n\nIts follow-up is NCT0123456.\n",
+    )
+    .unwrap();
+    let report = fixture.report(HomeWork::CheckDocument { path });
+    let trials: Vec<_> = report
+        .findings
+        .iter()
+        .filter(|finding| finding.text.contains("NCT"))
+        .collect();
+    assert_eq!(
+        trials.len(),
+        1,
+        "{:?}",
+        report.findings.iter().map(|f| &f.text).collect::<Vec<_>>()
+    );
+    assert!(matches!(trials[0].kind, HomeFindingKind::Identifier));
+    assert!(
+        trials[0].text.contains("NCT0123456") && trials[0].text.contains('8'),
+        "{}",
+        trials[0].text
+    );
+    assert_eq!(trials[0].place.as_ref().map(|place| place.line), Some(3));
+}
