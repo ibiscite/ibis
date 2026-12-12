@@ -3506,3 +3506,380 @@ settings-zotero-web-unreachable = No se pudieron listar tus bibliotecas
 settings-zotero-web-sync = Última sincronización
 settings-zotero-web-sync-line = Ibis pregunta a zotero.org por cambios cada pocos minutos y solo descarga lo que cambió. Edita tus referencias en Zotero o en zotero.org.
 settings-zotero-web-sync-button = Sincronizar ahora
+
+## Additional interface messages
+
+about-idea = Sugerir una idea
+ai-apps-attachment-defaults = Acceso a archivos predeterminado
+ai-apps-attachments = Leer archivos
+app-share-page-pdfs = La carpeta Attachments contiene los archivos adjuntos.
+app-tray-update-ready = Actualizar a Ibis { $value }…
+attachment-text-outside-description = Permite leer e incluir en paquetes los archivos adjuntos que indica una biblioteca, estén donde estén en este equipo. Las apps de IA que autorices también podrán leerlos. Puedes abrir un archivo o mostrarlo en su carpeta sea cual sea su ubicación. Deja esta opción desactivada cuando uses archivos .bib de otras personas.
+attachment-text-outside-label = Leer archivos adjuntos fuera de las carpetas de la biblioteca
+home-check-candidate = Quizá sea { $work }.
+home-check-library = Revisar biblioteca
+home-check-near = ¿Querías decir { $keys }?
+home-check-trial = Puede que falte un dígito en el número de ensayo { $number }. Los números de este registro tienen { $digits } dígitos.
+home-checking-free-copies = Buscando copias de acceso libre…
+home-checking-identifiers = Comprobando DOI e ISBN…
+home-checking-names = Consultando ORCID para obtener los nombres completos…
+home-fix-add = Añadir a { $file }
+home-fix-rename = Usar { $key }
+home-fix-renamed = { $document } ahora cita { $key }.
+home-free-copy = Una copia de acceso libre de «{ $title }»
+home-free-pdfs = Obtener PDF de acceso libre…
+home-include-pdfs = Incluir archivos adjuntos
+home-library-checked = { $changes ->
+    [0] No hay cambios que sugerir
+    [one] 1 cambio para revisar
+   *[other] { $changes } cambios para revisar
+}, { $findings ->
+    [0] sin otros hallazgos.
+    [one] 1 hallazgo más.
+   *[other] { $findings } hallazgos más.
+}
+home-library-checked-days = { $count ->
+    [one] Se revisó ayer
+   *[other] Se revisó hace { $count } días
+}
+home-library-checked-never = Todavía sin revisar
+home-library-checked-today = Se revisó hoy
+home-library-kind-file = Archivo de biblioteca
+home-library-kind-zotero = Biblioteca de Zotero
+home-library-references = { $count ->
+    [one] Una referencia
+   *[other] { $count } referencias
+}
+home-pack-numbered = Numerado
+home-pack-omissions = Se han omitido algunos archivos adjuntos o no se han podido guardar algunas referencias en todos los formatos.
+home-rename-files = Cambiar el nombre de los archivos adjuntos…
+home-share-link = Compartir como enlace
+home-share-link-help = Ibis guarda el paquete en esta carpeta en la nube y abre el menú para compartirlo. El servicio en la nube crea el enlace. Cualquiera que lo tenga podrá abrir el paquete, incluidos los PDF.
+home-upload-to-zenodo = Subir a Zenodo
+home-uploaded-gist = Se ha creado un Gist secreto con { $files } archivos. No aparece en los listados, pero cualquiera con su enlace puede leerlo.
+home-uploaded-zenodo = Se ha creado un borrador en Zenodo con { $files } archivos. Solo tú puedes verlo. Ábrelo, añade los autores y, cuando esté listo, pulsa Publicar en Zenodo.
+home-uploading = Subiendo el paquete…
+home-zenodo-attachment-help = Excluye los PDF para los que no tengas permiso de publicación.
+home-zenodo-open-draft = Abrir borrador
+home-zenodo-save-token = Guardar token
+home-zenodo-token = Token de Zenodo
+home-zenodo-token-help = Crea un token de Zenodo con el permiso deposit:write como único ámbito.
+home-zenodo-token-saved = Token guardado en el llavero
+maintenance-failed = Algunos pasos no se completaron
+maintenance-ok = Aceptar
+maintenance-remove-button = Quitar
+maintenance-remove-done = Se ha quitado Ibis de tus otras apps
+maintenance-remove-done-line-linux = Ibis se cerrará. Para terminar, quita Ibis desde tu gestor de software.
+maintenance-remove-done-line-macos = Ibis se cerrará y se mostrará en el Finder. Para terminar, muévelo a la papelera.
+maintenance-remove-done-line-windows = Ibis se cerrará y abrirá Aplicaciones instaladas. Allí, elige Ibis y después Desinstalar.
+maintenance-remove-line = Ibis quitará lo que añadió a otras apps y se cerrará para que puedas desinstalarlo. Se conservarán tus bibliotecas, documentos y ajustes.
+maintenance-remove-title = ¿Quitar Ibis?
+maintenance-repair-button = Reparar
+maintenance-repair-done = Ibis se ha reparado
+maintenance-repair-line = Ibis hará lo siguiente:
+maintenance-repair-nothing = No hay nada que reparar
+maintenance-repair-nothing-line = Todo lo que Ibis añadió a otras apps está configurado y actualizado.
+maintenance-repair-title = ¿Reparar Ibis?
+maintenance-step-ai-remove = Quitar Ibis de { $target }
+maintenance-step-ai-repair = Actualizar Ibis en { $target }
+maintenance-step-cache-remove = Eliminar los datos descargados que Ibis puede volver a obtener
+maintenance-step-failed = { $step }: no se completó. { $detail }
+maintenance-step-obsidian-remove = Quitar el complemento de Ibis de la bóveda { $target }
+maintenance-step-obsidian-repair = Actualizar el complemento de Ibis en la bóveda { $target }
+maintenance-step-word-remove = Quitar de Word el complemento de Ibis y su certificado
+maintenance-step-word-repair = Volver a configurar el panel de Ibis en Word
+picker-delivery-sent-to-app =
+    { $named ->
+        [yes] Se ha citado en { $app }.
+       *[no] Se ha citado en la app.
+    }
+picker-flag-zotero-line = Zotero marca este trabajo como retractado. Lee el aviso antes de citarlo.
+picker-native-cite-selection = Citar selección
+picker-native-copy-reference-bibtex = Copiar el BibTeX de las referencias citadas
+picker-native-paste-reference-bibtex = Pegar el BibTeX de las referencias citadas
+picker-native-reference-bibtex-detail =
+    { $count ->
+        [one] BibTeX para tu archivo .bib de la referencia que citaste en { $app } desde que abriste Ibis
+       *[other] BibTeX para tu archivo .bib de las { $count } referencias que citaste en { $app } desde que abriste Ibis
+    }
+picker-native-repeat-reference = Volver a citar esta referencia
+picker-native-screen-area = Arrastra sobre el texto que quieres leer. Pulsa Escape para cancelar.
+picker-native-screen-capture-unavailable = Este escritorio no permitió a Ibis hacer una captura de pantalla. Copia el texto y pégalo en el cuadro de búsqueda.
+picker-native-screen-reader-missing = Para leer texto de la pantalla, instala Tesseract (el paquete tesseract-ocr) y vuelve a intentarlo.
+picker-online-free-copy = Buscar una copia de acceso libre
+picker-online-held = Ya está en { $library }
+picker-online-held-unnamed = Ya está en tu biblioteca
+picker-online-not-held = Aún no está en tus bibliotecas
+picker-row-drag-file = Arrastrar archivo
+picker-suggestion-zotero-selection =
+    { $count ->
+        [one] 1 referencia seleccionada en Zotero
+       *[other] { $count } referencias seleccionadas en Zotero
+    }
+picker-word-done = Se ha completado en Word.
+picker-word-not-done = Word no pudo completar la operación.
+reason-attachment-outside-library = Este archivo adjunto está fuera de la carpeta de la biblioteca y de las carpetas de Zotero. Para leerlo o incluirlo en un paquete, activa «Leer archivos adjuntos fuera de las carpetas de la biblioteca» en Ibis, en Ajustes › Bibliotecas. Puedes abrirlo tú en cualquier momento.
+reason-upload-sign-in = El servicio rechazó el token de acceso. Crea otro con el ámbito que indica Ibis y añádelo de nuevo.
+recommended-extras = La mayoría no necesita estas opciones
+recommended-line = Opciones que suelen ser útiles. Puedes cambiarlas ahora o más adelante en Ajustes.
+recommended-title = Ajustes recomendados
+recommended-why-learn = Aprende de tus búsquedas para ordenar los resultados. No se envía ningún dato.
+recommended-why-login = Tu atajo funciona en cuanto inicias sesión.
+recommended-why-online = Solo consulta el identificador o título que añades y comprueba si un DOI nuevo corresponde a un trabajo retractado.
+recommended-why-preview = Amplía el selector para mostrar cada referencia al lado de la lista.
+recommended-why-recent = Coloca primero lo que más citas. Los datos se guardan en este equipo.
+recommended-why-remember = Al abrirse, muestra tu última búsqueda en el cuadro de búsqueda.
+recommended-why-rows = Muestra más información en cada fila de resultados.
+recommended-why-services = Unpaywall necesita tu correo electrónico. Al comprobar enlaces se contacta con cada sitio enlazado y Wayback publica el enlace.
+updates-available-body = Abre Ajustes para instalar la actualización.
+updates-available-title = Ibis { $value } está disponible
+verify-author = El primer autor no coincide
+verify-concern = Hay una nota de preocupación
+verify-limit = Sin comprobar: se alcanzó el límite de consultas en línea de esta solicitud
+verify-not-checked = Sin comprobar
+verify-retracted = Retractado
+word-pane-document-preferences = Preferencias del documento
+word-pane-go-to-bibliography = Ir a la bibliografía
+word-pane-include-paginated-urls = Incluir las URL de los artículos paginados en las referencias
+word-pane-more-actions = Más acciones
+word-pane-other-citations =
+    { $count ->
+        [one] { $count } cita de { $app } se mantiene sin cambios. Actualízala en { $app }.
+       *[other] { $count } citas de { $app } se mantienen sin cambios. Actualízalas en { $app }.
+    }
+word-pane-reconnected = Ibis se reinició y el panel volvió a cargarse. Inténtalo de nuevo.
+word-pane-tracked-body = Ibis actualizará las citas de este documento y Word registrará cada actualización como un cambio.
+word-pane-tracked-confirm = Actualizar de todos modos
+word-pane-tracked-title = El control de cambios está activado
+word-pane-use-medline-abbreviations = Usar las abreviaturas de revista de MEDLINE
+settings-library-details-description = Consulta el contenido de cada biblioteca y cómo solucionar los problemas de lectura.
+settings-online-services-help = Cada servicio recibe datos únicamente si lo activas. Con Acciones en línea activado, un enlace a software o contenido multimedia se consulta en su sitio de origen: PyPI, npm, CRAN, GitHub, Zenodo, YouTube, Vimeo, Spotify o Apple Podcasts.
+settings-permissions-access = Acceso
+settings-permissions-history = Historial
+settings-word-refresh-blocked = Hay que actualizar el complemento de Word · macOS no permite que Ibis acceda a la carpeta de Word. Mostrar archivos abre las dos carpetas. Arrastra el nuevo ibis-word.xml a la carpeta donde está el anterior, elige Reemplazar y reinicia Word.
+settings-word-show-files = Mostrar archivos
+settings-updates-managed = { $value } mantiene Ibis al día. Actualiza Ibis como los demás paquetes de { $value }.
+settings-updates-damaged = La descarga no coincidía con lo indicado en la publicación, así que Ibis la eliminó. Inténtalo de nuevo más tarde.
+settings-updates-folder-locked = Ibis no puede escribir en su propia carpeta. Descarga la nueva versión desde su página de publicación.
+settings-updates-io = No se pudo guardar la actualización. Comprueba que haya espacio libre y vuelve a intentarlo.
+settings-updates-whats-new = Novedades
+settings-updates-channel = Canal de actualizaciones
+settings-updates-channel-line = Stable recibe las versiones probadas. Nightly recibe los cambios más recientes.
+settings-updates-channel-description = Stable recibe las versiones probadas. Nightly recibe los cambios más recientes. Si cambias a Stable, se conserva tu versión hasta que salga una versión estable más reciente.
+settings-updates-channel-stable = Stable
+settings-updates-channel-nightly = Nightly
+settings-file-sync-copies = Un servicio de sincronización ha creado una copia de este archivo: { $names }. Ibis solo usa settings.json. Revisa si quieres conservar algún cambio de la copia y después elimínala.
+settings-repair-ibis = Reparar Ibis
+settings-repair-ibis-line = Si algo ha dejado de funcionar, vuelve a configurar lo que Ibis añadió a Word, Obsidian y las apps de IA.
+settings-repair-ibis-button = Reparar…
+settings-repair-ibis-words = reparar arreglar reinstalar word obsidian complemento
+settings-remove-ibis = Quitar Ibis
+settings-remove-ibis-line = Quita Ibis de Word, Obsidian y las apps de IA, y conserva tus bibliotecas y ajustes.
+settings-remove-ibis-button = Quitar…
+settings-remove-ibis-words = quitar desinstalar eliminar limpiar
+settings-default-key-format = Formato de clave de cita predeterminado
+settings-default-key-format-line = Elige cómo se insertan normalmente las claves de cita en LaTeX, Markdown y otros editores de texto.
+settings-keys-word = Word
+settings-keys-more-footer = Los comandos sin atajo siempre están en { -commands-name }. Asigna un atajo a los que uses a menudo.
+settings-state-on = Activado
+settings-state-off = Desactivado
+settings-state-paused = En pausa
+settings-state-customised = Personalizado
+settings-backup = Copia de seguridad y sincronización
+settings-backup-folder = Carpeta de copia de seguridad
+settings-backup-folder-line = Guarda una copia de tus ajustes en la carpeta que elijas, por ejemplo, de iCloud Drive, Dropbox o OneDrive. Tus otros equipos te ofrecerán usarla y esperarán a que confirmes.
+settings-backup-folder-short = Guarda tus ajustes en una carpeta sincronizada que puedan usar tus otros equipos.
+settings-backup-folder-none = Sin configurar
+settings-backup-folder-choose = Elegir carpeta…
+settings-backup-folder-change = Cambiar carpeta…
+settings-backup-folder-stop = Detener
+settings-backup-folder-button = Configurar…
+settings-backup-folder-slow = La carpeta de copia de seguridad no responde. Ibis lo volverá a intentar más tarde.
+settings-backup-folder-words = sincronizar nube icloud dropbox onedrive otro equipo copia
+settings-backup-from-macos = Ajustes más recientes de tu Mac
+settings-backup-from-windows = Ajustes más recientes de tu equipo Windows
+settings-backup-from-linux = Ajustes más recientes de tu equipo Linux
+settings-backup-from-other = Ajustes más recientes de otro equipo
+settings-backup-change = { $from } → { $to }
+settings-backup-default = Predeterminado
+settings-backup-on = Activado
+settings-backup-off = Desactivado
+settings-backup-review = ¿Usar estos ajustes en este equipo?
+settings-backup-review-line = Puedes deshacer el cambio justo después. Conservar mis ajustes deja este equipo como está.
+settings-backup-review-body = Abre Ajustes para revisarlos. Los cambios esperan a que decidas.
+settings-backup-apply = Aplicar
+settings-backup-keep-mine = Conservar mis ajustes
+settings-kept-bib = Mantener un .bib de tus bibliotecas
+settings-kept-bib-line = Mantiene al día un único .bib para Zettlr, Typst y editores de LaTeX cada vez que cambian tus bibliotecas.
+settings-kept-bib-help = Ibis escribe todas las referencias que tienen clave de cita, ordenadas por clave, y actualiza el archivo cuando cambian tus bibliotecas. Así, las apps que leen archivos .bib, como Zettlr, Typst, VS Code y Neovim, ven las mismas referencias que el selector.
+settings-kept-bib-none = Ningún archivo elegido
+settings-kept-bib-choose = Elegir archivo…
+settings-kept-bib-change = Cambiar…
+settings-kept-bib-waiting = Ibis escribirá el archivo la próxima vez que se abra el selector.
+settings-kept-bib-written = { $references ->
+    [one] 1 referencia
+   *[other] { $references } referencias
+}{ $left ->
+    [0] {""}
+    [one] {" "}· se ha omitido 1 sin clave de cita
+   *[other] {" "}· se han omitido { $left } sin clave de cita
+}
+settings-kept-bib-not-ours = No se guardó: este .bib no lo creó Ibis. Elige un archivo nuevo.
+settings-kept-bib-open-zotero = Esperando a Zotero: Better BibTeX creó este archivo. Abre Zotero para actualizarlo.
+settings-kept-bib-unwritable = No se guardó: Ibis no puede escribir en esta carpeta.
+settings-kept-bib-failed = No se guardó. Ibis lo volverá a intentar cuando cambien tus bibliotecas.
+settings-kept-bib-stop = Dejar de actualizar
+settings-kept-bib-stop-line = El archivo se queda en su sitio e Ibis deja de actualizarlo.
+settings-obsidian-help = Activa una bóveda para instalar y activar el complemento de Ibis. Después, vuelve a abrirla en Obsidian. Al desactivarla, se quita el complemento, pero se conservan sus ajustes. Ibis solo consulta las bóvedas que enumera Obsidian.
+settings-obsidian-words = obsidian bóveda complemento markdown notas complementos de la comunidad
+settings-obsidian-none = Ibis no ha encontrado ninguna bóveda que pueda abrir. Abre o crea una en Obsidian y vuelve aquí para activar Ibis en ella.
+settings-welcome-online-line = Al añadir una referencia o hacer una comprobación, Ibis consulta en línea su DOI, identificador o título. Solo envía el identificador o el título.
+settings-found-in = Abierta en { $app }
+settings-use-found = Usar
+settings-found-title = Encontradas en este equipo
+settings-welcome-hello-found = Ibis ha encontrado tu biblioteca de Zotero.
+settings-welcome-try-title = Prueba tu primera cita
+settings-welcome-try-line = Esta cita usa referencias de muestra y deja intactos tus datos.
+settings-welcome-try-prompt = Pulsa { $value }, escribe «shannon» y pulsa Intro.
+settings-welcome-try-prompt-button = Haz clic en Abrir Ibis, escribe «shannon» y pulsa Intro.
+settings-welcome-try-done = Ya está. Pulsa { $value } en cualquier app para citar desde tu propia biblioteca.
+settings-welcome-try-done-open = Ya está. Abre Ibis cuando quieras citar desde tu propia biblioteca.
+settings-welcome-try-again = Volver a intentar
+settings-welcome-skip = Omitir
+settings-welcome-tour-title = Atajos útiles
+settings-welcome-tour-line = Funcionan mientras Ibis está abierto.
+settings-welcome-tip-several = Citar varias referencias
+settings-welcome-tip-several-line = Añade la referencia resaltada y sigue buscando.
+settings-welcome-tip-peek = Vista previa
+settings-welcome-tip-peek-line = Consulta la referencia completa y abre su PDF.
+settings-welcome-tip-format = Cambiar de estilo
+settings-welcome-tip-format-line = APA, Chicago, claves de LaTeX y muchos más.
+settings-welcome-tip-again = Volver a citar
+settings-welcome-tip-again-line = Recupera la última cita para modificarla.
+settings-welcome-tip-commands = Comandos
+settings-welcome-tip-commands-line = Busca por su nombre cualquier otra acción de Ibis.
+settings-welcome-home-mac = Ibis está en la barra de menús. Usa el atajo desde cualquier app o haz clic en el pájaro.
+settings-welcome-home-windows = Ibis está en el área de notificación. Usa el atajo desde cualquier app o haz clic en el pájaro.
+settings-welcome-home-linux = Ibis se ejecuta en segundo plano. Usa el atajo desde cualquier app o abre Ibis desde Actividades.
+settings-welcome-finish = Empezar a citar
+demo-cite = Citar…
+demo-end = Terminar demostración
+demo-present = Presentar
+demo-end-presentation = Terminar presentación
+demo-presenter-notes = Notas del presentador
+demo-replay-scene = Repetir escena
+demo-scene = Escena
+demo-previous-scene = Escena anterior
+demo-next-scene = Escena siguiente
+demo-library-copy = Copia de la biblioteca para la demostración
+demo-choose-library-copy = Importar una copia de la biblioteca…
+demo-library-import-failed = Ibis no pudo crear una copia de la biblioteca para la demostración. Elige una exportación de BibTeX o CSL-JSON que contenga referencias.
+demo-word-unavailable = Instala Microsoft Word para abrir el documento editable de la demostración.
+demo-markdown-unavailable = Instala Pandoc para previsualizar el archivo Markdown de la demostración.
+demo-latex-unavailable = Instala latexmk y pdfLaTeX para compilar el capítulo de la demostración.
+demo-external-failed = Ibis no pudo abrir el resultado de la demostración. Comprueba la herramienta seleccionada y vuelve a intentarlo.
+demo-open-word = Abrir en Word…
+demo-render-markdown = Previsualizar Markdown
+demo-compile-latex = Compilar PDF
+demo-tab-latex = chapter.tex
+demo-tab-markdown = notes.md
+demo-tab-word = Ensayo
+demo-tab-check = Revisar borrador
+demo-tab-share = Paquete de lecturas
+demo-tab-ai = App de IA
+demo-cue-latex = Cita dos referencias juntas. Añade un número de página para mostrar cómo escribe Ibis los comandos de cita de LaTeX.
+demo-cue-markdown = Inserta una cita en Markdown y elige otro formato para mostrar la misma referencia con un estilo distinto.
+demo-cue-word = Abre el ensayo en Word, coloca el cursor después de la última palabra y usa el atajo de Ibis para insertar una cita editable.
+demo-cue-check = Revisa un borrador que tiene una cita válida y otra cuya referencia falta. Muestra cómo Ibis detecta el problema antes de enviar el borrador.
+demo-cue-share = Prepara un paquete que otra persona pueda abrir con sus propias herramientas. Muestra la lista de lecturas y los archivos de biblioteca que la acompañan.
+demo-check-action = Revisar citas
+demo-share-action = Previsualizar el paquete de lecturas
+demo-example-continue = Ejecutar el paso siguiente
+demo-check-manuscript =
+    Empieza con esta referencia [@{ $known }].
+    A esta otra afirmación todavía le falta una fuente [@{ $missing }].
+demo-share-manuscript = Lecturas para compartir [{ $citations }].
+demo-intro-title = Tu próxima cita, a un atajo de distancia
+demo-intro-line = Ibis busca en tu biblioteca e inserta la cita donde estás escribiendo. Es gratis, funciona sin conexión y no requiere una cuenta.
+demo-outro-title = Prueba Ibis
+demo-outro-line = Gratis, con Zotero o una biblioteca BibTeX. Descárgalo en ibiscite.org.
+demo-slide-latex = La misma referencia en LaTeX
+demo-slide-latex-line = Ibis recuerda el formato de cada app. Aquí usa el comando de cita de LaTeX.
+demo-slide-markdown = Cita sin salir de la frase
+demo-slide-markdown-line = Pulsa el atajo y escribe un autor y una página. La cita se inserta donde estabas escribiendo. Pandoc la muestra junto con la bibliografía.
+demo-slide-word = Citas editables en Word
+demo-slide-word-line = Ibis inserta un campo de cita que Word puede actualizar, junto con su entrada en la bibliografía.
+demo-slide-check = Detecta las fuentes que faltan antes de enviar el borrador
+demo-slide-check-line = Ibis coteja cada cita del borrador con tu biblioteca en tu Mac.
+demo-slide-share = Comparte lo que citas
+demo-slide-share-line = Una lista de lecturas y los archivos de biblioteca que otra persona puede abrir con sus propias herramientas.
+demo-slide-ai = Tu app de IA consulta tu biblioteca
+demo-slide-ai-line = Con las herramientas MCP de Ibis, una app de IA busca, cita y verifica referencias reales.
+demo-explain-how = Cómo funciona Ibis
+demo-explain-how-line = Ibis lee tu biblioteca donde ya la tienes y escribe cada cita en el formato que espera tu editor.
+demo-explain-library = Tu biblioteca
+demo-explain-library-line = Zotero, un archivo BibTeX o CSL JSON
+demo-explain-ibis = Ibis
+demo-explain-ibis-line = Busca y aplica el formato en tu Mac
+demo-explain-editors = Donde escribes
+demo-explain-editors-line = LaTeX, Markdown, Word y otros
+demo-explain-ai = Cómo consulta tu biblioteca una app de IA
+demo-explain-ai-line = La app de IA pregunta a Ibis, e Ibis responde desde tu biblioteca. Así, cada cita corresponde a una referencia que tienes.
+demo-explain-ai-app = Tu app de IA
+demo-explain-ai-app-line = Cualquier app que se conecte a herramientas MCP
+demo-explain-ibis-tools = Ibis
+demo-explain-ibis-tools-line = Busca, cita y verifica
+demo-explain-library-local = Tu biblioteca
+demo-explain-library-local-line = Ibis la lee en tu Mac. La app solo recibe las respuestas.
+demo-explain-word = Dos formas de citar en Word
+demo-explain-word-line = Inserta una cita rápida con el atajo o citas editables desde el panel.
+demo-explain-word-shortcut = El atajo
+demo-explain-word-shortcut-line = Púlsalo en Word y elige una referencia. En Windows se inserta un campo activo y en Mac, texto con formato.
+demo-explain-word-pane = El panel de Ibis
+demo-explain-word-pane-line = Opcional, en la pestaña Inicio de Word. Permite insertar citas editables que Zotero puede actualizar y la lista de referencias.
+demo-explain-fit = Qué hace Ibis
+demo-explain-fit-line = Ibis cita desde la biblioteca que ya tienes, donde sigues guardando tus referencias.
+demo-explain-fit-library = Tu biblioteca sigue siendo tuya
+demo-explain-fit-library-line = Ibis lee Zotero, BibTeX o CSL JSON en su ubicación actual
+demo-explain-fit-offline = Sin conexión, en tu Mac
+demo-explain-fit-offline-line = La búsqueda y el formato funcionan sin conexión y sin cuenta ni telemetría
+demo-explain-fit-online = En línea solo cuando lo pides
+demo-explain-fit-online-line = Solo se envía el identificador o enlace que quieres consultar, comprobar o archivar
+demo-cue-ai = Muestra cómo una app de IA puede encontrar, citar y verificar una referencia mediante Ibis.
+demo-text-markdown =
+    La información puede medirse en bits, una idea en la que se han basado todas las redes posteriores
+demo-text-word = En condiciones de riesgo, las decisiones no dependen solo del valor esperado: la gente da más peso a una pérdida que a una ganancia del mismo tamaño
+demo-tour-title = Recorrido
+demo-tour-progress = { $value } de { $count } completados
+demo-tour-done = Ya has probado lo esencial. Sigue explorando o vuelve a empezar.
+demo-reset = Volver a empezar
+demo-reset-line = Borra el documento y reinicia el recorrido.
+demo-step-cite = Citar una referencia
+demo-step-cite-hint = Abre Ibis en el documento, escribe turing y pulsa Intro.
+demo-step-add = Citar dos referencias a la vez
+demo-step-add-hint = Añade una con esta tecla, elige otra y pulsa Intro.
+demo-step-locator = Citar una página
+demo-step-locator-hint = Escribe la página tras una coma, por ejemplo, turing, 433.
+demo-step-format = Cambiar el formato
+demo-step-format-hint = Elige otro formato e Ibis lo recordará para esta pestaña.
+demo-step-peek = Previsualizar una referencia
+demo-step-peek-hint = Consulta la referencia completa antes de citarla.
+demo-step-bibliography = Pegar una entrada bibliográfica
+demo-step-bibliography-hint = Pulsa esta tecla en lugar de Intro.
+demo-step-commands = Abrir Comandos
+demo-step-commands-hint = Busca todas las acciones en una sola lista.
+demo-example = Ejemplo
+demo-example-line = Una conversación inventada en la que una app de IA pide referencias a Ibis mediante sus herramientas MCP.
+demo-ai-ask = ¿Qué artículo presentó el modelo Transformer? Cítalo en APA para mis notas.
+demo-ai-search = búsqueda «transformer attention» → 1 referencia: Attention Is All You Need (2017)
+demo-ai-cite = estilo APA → (Vaswani et al., 2017)
+demo-ai-answer = El modelo Transformer se presentó en «Attention Is All You Need» (Vaswani et al., 2017). La cita sale de tu biblioteca y coincide con la referencia que tienes.
+demo-ai-check = ¿Es correcta la cita de Turing en mi borrador?
+demo-ai-verify = texto «(Turing, 1950)» → coincide con Computing Machinery and Intelligence, Mind 59
+demo-ai-verified = Sí. (Turing, 1950) coincide con «Computing Machinery and Intelligence» en tu biblioteca.
+picker-sort-by-relevance = Ordenar por relevancia
+picker-sort-by-year = Ordenar por año
+picker-sort-by-date-added = Ordenar por fecha de incorporación
+picker-sorted-by = Ordenado por { $order }
+reason-settings-invalid = Ibis no pudo leer su archivo de ajustes. Abre los ajustes para ver qué falla o para restablecerlos. Tu biblioteca no ha cambiado.
+shortcuts-hyprland = Hyprland guarda los atajos en sus propios ajustes. Asigna allí una combinación como Super+I para ejecutar { $command } y abrir Ibis.
