@@ -3922,6 +3922,21 @@ settings-connection-services = Assistants and online services
 settings-connection-open = Open Details
 settings-libreoffice = LibreOffice
 ## The Ibis add-on inside LibreOffice Writer: its menu, Undo steps and messages.
+libreoffice-addon-document = Name an existing .odt file with --document.
+libreoffice-addon-position = Use --at with a positive paragraph number and insert or bibliography.
+libreoffice-addon-program = LibreOffice with bundled Python is required. Set LIBREOFFICE_PROGRAM to its program folder.
+libreoffice-addon-close = Writer automation couldn’t close cleanly.
+libreoffice-addon-reply = Writer automation ended without a reply.
+libreoffice-addon-format = The file isn’t a Writer text document.
+libreoffice-addon-start = The private LibreOffice instance didn’t start.
+libreoffice-addon-open = Writer couldn’t open the document.
+libreoffice-addon-read-only = Writer opened the document read-only. Close it in other apps and check permissions.
+libreoffice-addon-paragraph = No body paragraph at the requested position.
+libreoffice-addon-field-changed = A Writer field changed before it could be saved.
+libreoffice-addon-no-citation = The citation from the Ibis picker didn’t arrive in time. Choose it again.
+libreoffice-addon-unfinished = LibreOffice didn’t finish the change. Check the document, then try again.
+libreoffice-addon-open-first = Open a Writer document first.
+libreoffice-addon-automation = Writer automation failed ({ $kind }).
 libreoffice-addon-add-citation = Add Citation…
 libreoffice-addon-add-bibliography = Add Bibliography
 libreoffice-addon-refresh = Refresh Citations
@@ -3953,11 +3968,16 @@ settings-accent = Accent
 settings-accent-line = Choose the picker’s accent colour.
 settings-accent-ibis = Ibis
 settings-interface-language = Interface language
-settings-interface-language-line = Choose the language of Ibis’s menus and messages.
+language-preview = Machine-translated preview.
+language-preview-name = { $name } (machine-translated preview)
+settings-interface-language-line = { $review ->
+    [machine] { language-preview } Choose the language of Ibis’s menus and messages.
+   *[reviewed] Choose the language of Ibis’s menus and messages.
+}
 # The Mac's row, which opens System Settings. $review is "machine" while the
 # language is a machine translation nobody fluent has reviewed yet.
 settings-interface-language-system-line = { $review ->
-    [machine] Translated by machine. Choose Ibis’s language under Language & Region › Applications in System Settings.
+    [machine] { language-preview } Choose Ibis’s language under Language & Region › Applications in System Settings.
    *[reviewed] Choose Ibis’s language under Language & Region › Applications in System Settings.
 }
 settings-interface-language-open = Open System Settings
@@ -4236,6 +4256,12 @@ obsidian-show-references = Show references in this note
 obsidian-edit-citation = Edit citation
 obsidian-open-note-for = Open note for { $key }
 # How many works a note cites, in the References view and the status bar.
+obsidian-byline-pair = { $first } and { $second }
+obsidian-byline-others = { $first } { row-et-al }
+obsidian-picked-count = { $count ->
+    [one] { $count } reference
+   *[other] { $count } references
+}
 obsidian-cited-count = { $count } cited
 # How many of a note's citations are not in the libraries, after the above.
 obsidian-missing-count = { $count } missing
@@ -4419,6 +4445,10 @@ word-pane-action-clues-not-formatted = Ibis didn’t format every selected place
 # Diagnostics for the English command-line Word adapters.
 word-pane-action-automation-failed = { word-pane-word-error }
 word-pane-action-automation-code = Word couldn’t finish this action (error { $code }).
+word-pane-action-need-key = Specify the reference with --key.
+word-pane-action-need-field = Use --field to choose a citation listed by read.
+word-pane-action-unknown-command = Unknown command: { $command }
+word-pane-action-unknown-field = No such field: { $id }
 word-pane-action-document-switched = Another document came to the front, so Ibis stopped making changes.
 word-pane-refusal-no-style = Choose a citation style for this document.
 word-pane-refusal-unknown-style = Ibis doesn’t recognise this citation style.

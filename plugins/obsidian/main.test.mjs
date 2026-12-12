@@ -37,7 +37,7 @@ const obsidian = {
       };
     }
     addCommand(c) { this.commands.push(c); }
-    addSettingTab() {}
+    addSettingTab(tab) { this.settingsTab = tab; }
     registerView() {}
     registerEditorExtension() {}
     registerMarkdownPostProcessor() {}
@@ -137,7 +137,7 @@ test("searching and choosing inserts the citation in Obsidian's format", { skip:
     return { createEl: make, createDiv: (options) => make("div", options), createSpan: (options) => make("span", options), addClass() {} };
   };
   opened.renderSuggestion(found[0], element());
-  assert.deepEqual(rendered, ["Synthetic signals", "Taylor and Dale, 2026", "Imaginary Press", "taylor2026"]);
+  assert.deepEqual(rendered, ["Synthetic signals", "\u2068Taylor\u2069 and \u2068Dale\u2069, 2026", "Imaginary Press", "taylor2026"]);
   await opened.onChooseSuggestion(found[0]);
   assert.equal(editor.value, "See [@taylor2026].");
 });
@@ -280,6 +280,36 @@ test("the plugin speaks Obsidian's language, with English for any word a transla
   } finally {
     delete obsidian.getLanguage;
     await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("Obsidian shows one preview line in settings only for machine translations", async (t) => {
+  const require = createRequire(import.meta.url);
+  const main = require.resolve("./main.js");
+  const original = Module._cache[main];
+  t.after(() => {
+    delete obsidian.getLanguage;
+    delete obsidian.Platform;
+    Module._cache[main] = original;
+  });
+  for (const isDesktopApp of [true, false]) {
+    obsidian.Platform = { isDesktopApp };
+    for (const language of ["en", "ar", "es", "ja", "zh"]) {
+      delete Module._cache[main];
+      obsidian.getLanguage = () => language;
+      const Plugin = require(main);
+      const plugin = new Plugin();
+      await plugin.onload();
+      plugins.push(plugin);
+      const groups = plugin.settingsTab?.getSettingDefinitions() ?? [];
+      const preview = groups.filter((group) => group.id === "language");
+      assert.equal(preview.length, language === "en" ? 0 : 1, language);
+      if (preview.length) {
+        const expected = await readFile(join(here, "../../locales", (language === "zh" ? "zh-Hans" : language) + ".ftl"), "utf8");
+        assert.equal(preview[0].items[0].desc, /^language-preview = (.+)$/m.exec(expected)[1]);
+      }
+      if (!isDesktopApp) assert.equal(groups.length, preview.length);
+    }
   }
 });
 

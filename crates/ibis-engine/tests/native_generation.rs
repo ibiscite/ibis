@@ -42,7 +42,7 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
         .map(|language| (language.tag(), picker::system_words(language)))
         .collect();
     fs::write(directory.join("system-words.json"), serde_json::to_vec(&system_words)?)?;
-    let word_errors: BTreeMap<_, _> = picker::word_pane_words(Language::English)
+    let mut word_errors: BTreeMap<_, _> = picker::word_pane_words(Language::English)
         .words
         .into_iter()
         .filter_map(|(id, word)| match word {
@@ -52,6 +52,7 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
             _ => None,
         })
         .collect();
+    word_errors.extend(ibis_engine::libreoffice::writer_errors());
     fs::write(directory.join("word-errors.json"), serde_json::to_vec(&word_errors)?)?;
     let obsidian_words: BTreeMap<_, _> = Language::ALL
         .into_iter()

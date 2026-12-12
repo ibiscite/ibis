@@ -137,14 +137,32 @@ fn shell_sources() -> Vec<std::path::PathBuf> {
 }
 
 /// Stable names, review harness inputs and invented records have no interface translation.
-fn named_non_copy(path: &str, text: &str) -> bool {
+fn named_non_copy(path: &str, before: &str, text: &str) -> bool {
+    // In WinUI Text("key") looks up a generated word. Text = "Label" is visible copy.
+    if path.ends_with(".cs")
+        && before.trim_end().ends_with("Text(")
+        && text.starts_with(|c: char| c.is_ascii_lowercase())
+        && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    {
+        return true;
+    }
     let names: &[&str] = match path {
         "native/linux/src/main.rs" => &["Ibis Nightly"],
         "native/linux/src/settings/login.rs" => &["Desktop Entry"],
+        // PowerShell suppresses exception text and sends only the HRESULT to WordActionError.
+        "plugins/word/windows.mjs" => &[
+            "Place the selection in the main text.",
+            "Word did not keep the new field.",
+        ],
         "plugins/word/mac.mjs" => &["Microsoft Word"],
+        // A protocol invariant in the copy-only path, never a UI label.
+        "native/windows/IbisPicker/PickerEngine.cs" => &["A copy cannot run a paste."],
+        // Font-size specimen, with the actual choice label underneath.
+        "native/windows/IbisPicker/SettingsRows.cs" => &["Aa"],
         "native/windows/IbisPicker/PickerWindow.Peek.cs" => &["Cascadia Mono, Consolas"],
         _ => match path.strip_prefix("native/macos/Sources/IbisNative/") {
             Some("App/ReviewState.swift") => &[
+                r"\(count) results below the stationary search field",
                 "Check Library in Cited",
                 "Differentiate Without Colour is off",
                 "Each tide rewrote the edge of the harbour.",
@@ -167,7 +185,13 @@ fn named_non_copy(path: &str, text: &str) -> bool {
             Some("Demo/DemoExternal.swift") => &["Microsoft Word"],
             Some("Demo/DemoSession.swift") => &["Demo Library Copy.json", "Sample References.json"],
             Some("Engine/EngineClient.swift") => &["Ibis engine"],
-            Some("Home/HomeStore.swift") => &["Ibis Packs", "Ibis Share", "Reading list.html", "Reading list.txt"],
+            Some("Home/HomeStore.swift") => &[
+                r"\(name) \(suffix).zip",
+                "Ibis Packs",
+                "Ibis Share",
+                "Reading list.html",
+                "Reading list.txt",
+            ],
             Some("Library/LibraryEngine.swift") => &["Ibis Library engine"],
             Some("Picker/PickerCitationShelf.swift") => &["Details Back", "Details Copy"],
             Some("Picker/PickerFormatMenu.swift") => &["Format Back", "Format Options", "Remember Format"],
@@ -179,12 +203,72 @@ fn named_non_copy(path: &str, text: &str) -> bool {
     names.contains(&text)
 }
 
-/// English an app writes itself instead of reading it from `locales/`: a
-/// capitalised phrase of two or more words in a string literal, outside
-/// comments and tests.
+/// Check visible one-word labels as well as phrases. Keep the original spelling
+/// in reports, including the expression in an interpolated message.
+struct ShellCopy {
+    literal: regex::Regex,
+    phrase: regex::Regex,
+    label: regex::Regex,
+    word: regex::Regex,
+    error: regex::Regex,
+    interpolation: regex::Regex,
+}
+
+impl ShellCopy {
+    fn new() -> Self {
+        let re = |pattern| regex::Regex::new(pattern).unwrap();
+        Self {
+            literal: re(r#""((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|`((?:[^`\\]|\\.)*)`"#),
+            phrase: re(r"^[A-Z][a-z]*[,:]?(?:[ ’'][A-Za-z…,.!?’'-]+)+[.…!?]?$"),
+            label: re(r"\b(?:(?:Text|Content|Header|Label)\s*=|(?:Text|Label|Button|Toggle|Menu|say)\s*\()\s*$"),
+            error: re(r"\b(?:new Error|raise (?:ValueError|WriterError|RuntimeError|Exception))\(\s*f?$"),
+            word: re(r"^[A-Za-z]+[.…!?]?$"),
+            interpolation: re(r"\$?\{[^{}]+\}|\\\([^()]+\)"),
+        }
+    }
+
+    fn visible(&self, before: &str, text: &str) -> bool {
+        let plain = self.interpolation.replace_all(text, "Value");
+        (self.phrase.is_match(&plain)
+            && self
+                .interpolation
+                .replace_all(text, "")
+                .contains(|c: char| c.is_ascii_alphabetic()))
+            || (self.error.is_match(before) && text.contains(' '))
+            || (self.word.is_match(text) && self.label.is_match(before))
+    }
+}
+
+#[test]
+fn shell_copy_includes_short_labels_and_interpolated_phrases() {
+    let copy = ShellCopy::new();
+    for example in [
+        r#"Text="Help""#,
+        "Content = 'Cancel'",
+        "Header=\"Details\"",
+        "Label(\"Save\", systemImage: icon)",
+        "Button(\"Open\")",
+        "say('Retry')",
+        "throw new Error(`unknown command: ${command}`)",
+        "raise ValueError('Try again.')",
+        "throw Error(`Could not open ${file}.`)",
+        "alert(`Try again`)",
+        "alert(`Hello, ${name}!`)",
+        "say(f'Open {name}')",
+    ] {
+        let literal = copy.literal.captures(example).unwrap();
+        let text = literal.iter().skip(1).flatten().next().unwrap();
+        assert!(
+            copy.visible(&example[..literal.get(0).unwrap().start()], text.as_str()),
+            "{example}"
+        );
+    }
+}
+
+/// English an app writes itself instead of reading it from `locales/`.
 fn shell_literals() -> BTreeSet<String> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let literal = regex::Regex::new(r#""((?:[^"\\]|\\.)*)""#).unwrap();
+    let copy = ShellCopy::new();
     // Swift's static metadata needs its English fallback at the call site. The
     // bundle check in scripts/macos-system-words.mjs checks the compiled metadata.
     let intent_default =
@@ -192,7 +276,8 @@ fn shell_literals() -> BTreeSet<String> {
             .unwrap();
     let system_words = ibis_engine::picker::system_words(Language::English);
     let system_english = &system_words["Localizable"];
-    let phrase = regex::Regex::new(r"^[A-Z][a-z]+(?:[ ’'][A-Za-z…,.!?’'-]+)+[.…!?]?$").unwrap();
+    // Shortcuts use \(.applicationName) and parameter summaries use \(\.$query).
+    let swift_parameter = regex::Regex::new(r"\\\(\\?\.\$?(\w+)\)").unwrap();
     let mut found = BTreeSet::new();
     for path in shell_sources() {
         let relative = path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
@@ -215,11 +300,12 @@ fn shell_literals() -> BTreeSet<String> {
             if code.starts_with("#[cfg(test)]") || code.starts_with("mod tests") {
                 break;
             }
-            if code.starts_with("//") || code.starts_with('*') || code.starts_with("///") {
+            if code.starts_with("//") || code.starts_with('*') || (relative.ends_with(".py") && code.starts_with('#')) {
                 continue;
             }
-            for capture in literal.captures_iter(line) {
-                let value = capture.get(1).unwrap();
+            for capture in copy.literal.captures_iter(line) {
+                let before = &line[..capture.get(0).unwrap().start()];
+                let value = capture.iter().skip(1).flatten().next().unwrap();
                 let text = value.as_str();
                 let checked = relative.ends_with(".swift")
                     && intent_default.captures_iter(line).any(|intent| {
@@ -234,7 +320,16 @@ fn shell_literals() -> BTreeSet<String> {
                         );
                         true
                     });
-                if !checked && phrase.is_match(text) && !named_non_copy(&relative, text) {
+                // App Intents also require literal parameter summaries and shortcut phrases.
+                if relative.ends_with(".swift") && swift_parameter.is_match(text) {
+                    let key = swift_parameter.replace_all(text, "$${$1}");
+                    assert!(
+                        system_words.values().any(|table| table.contains_key(key.as_ref())),
+                        "{relative}: no catalogue entry for {key}"
+                    );
+                    continue;
+                }
+                if !checked && copy.visible(before, text) && !named_non_copy(&relative, before, text) {
                     found.insert(format!("{relative}: {text}"));
                 }
             }

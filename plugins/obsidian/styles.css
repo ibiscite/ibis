@@ -265,16 +265,16 @@
 }
 
 .ibis-entry-text {
-  padding-left: 1.5em;
+  padding-inline-start: 1.5em;
   line-height: var(--line-height-normal);
   /* A DOI or URL breaks to fit a narrow side panel. */
   overflow-wrap: anywhere;
 }
 
-/* A hanging indent: the first line starts 1.5em left of the rest. */
+/* Keep the hanging indent on the leading edge in Obsidian's text direction. */
 .ibis-entry-text::before {
   content: "";
-  margin-left: -1.5em;
+  margin-inline-start: -1.5em;
 }
 
 .ibis-links,
@@ -283,7 +283,7 @@
 }
 
 .ibis-entry .ibis-links {
-  padding-left: 1.5em;
+  padding-inline-start: 1.5em;
 }
 
 /* A citation shown as the style prints it; its source shows on hover. */

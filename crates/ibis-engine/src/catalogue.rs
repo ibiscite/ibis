@@ -848,6 +848,33 @@ mod tests {
         }
     }
 
+    #[test]
+    fn every_machine_preview_has_all_current_messages() {
+        let english = record::ids(SOURCE);
+        let mut gaps = Vec::new();
+        for language in Language::ALL {
+            if language.review() != ibis_core::contract::Review::Machine {
+                continue;
+            }
+            let tag = language.tag();
+            let translation = source(language);
+            let ids: BTreeSet<_> = record::ids(translation).into_iter().collect();
+            for id in &english {
+                if !ids.contains(id) {
+                    gaps.push(format!("{tag} missing {id}"));
+                }
+            }
+            for id in record::stale(SOURCE, translation, &read_record(tag)) {
+                gaps.push(format!("{tag} stale {id}"));
+            }
+        }
+        assert!(
+            gaps.is_empty(),
+            "Translate and record these messages:\n{}",
+            gaps.join("\n")
+        );
+    }
+
     /// `node scripts/translations.mjs` runs this: `stale` lists messages whose
     /// English changed since they were drafted; `record` notes the English
     /// they follow now, for the ids given or else every one not yet noted.

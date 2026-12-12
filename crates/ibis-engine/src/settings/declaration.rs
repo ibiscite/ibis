@@ -2857,6 +2857,17 @@ impl Platform {
 
     /// A word as this system shows it; `{IBIS_VALUE}` marks a value the shell fills in.
     fn text(self, language: Language, id: &'static str) -> Result<String, DeclarationError> {
+        if let Some(choice) = id
+            .strip_prefix(catalogue::parity::OWN_NAME)
+            .and_then(Language::from_tag)
+            && choice.review() == ibis_core::contract::Review::Machine
+        {
+            return Ok(catalogue::say(
+                language,
+                "language-preview-name",
+                &[("name", choice.name())],
+            ));
+        }
         catalogue::text_in(
             language,
             id,
@@ -3603,6 +3614,33 @@ mod tests {
             (Platform::Linux, "Start on login"),
         ] {
             assert_eq!(platform.text(Language::English, "general-login-label").unwrap(), label);
+        }
+    }
+
+    #[test]
+    fn language_choices_mark_only_machine_previews() {
+        for platform in Platform::ALL {
+            for language in Language::ALL {
+                let line = if matches!(platform, Platform::MacOS) {
+                    "settings-interface-language-system-line"
+                } else {
+                    "settings-interface-language-line"
+                };
+                let help = platform.text(language, line).unwrap();
+                let preview = catalogue::say(language, "language-preview", &[]);
+                assert_eq!(
+                    help.contains(&preview),
+                    language.review() == ibis_core::contract::Review::Machine
+                );
+                for (option, choice) in InterfaceLanguage::OPTIONS[1..].iter().zip(Language::ALL) {
+                    let label = platform.text(language, option.label).unwrap();
+                    assert!(label.contains(choice.name()));
+                    assert_eq!(
+                        label == choice.name(),
+                        choice.review() == ibis_core::contract::Review::Reviewed
+                    );
+                }
+            }
         }
     }
 

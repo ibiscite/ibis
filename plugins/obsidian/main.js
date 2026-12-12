@@ -39,6 +39,8 @@ const WORDS = {
     "before": "قبله",
     "beforeExample": "انظر",
     "browseStyles": "تصفّح كل الأنماط",
+    "bylineOthers": "\u2068{first}\u2069 وآخرون",
+    "bylinePair": "\u2068{first}\u2069 و\u2068{second}\u2069",
     "cancel": "إلغاء",
     "chip": "\u2068{title}\u2069. انقر لتغيير صفحته أو صياغته.",
     "chooseStyle": "اختر نمط الاستشهاد لهذه الملاحظة",
@@ -97,6 +99,7 @@ const WORDS = {
     "keyLink": "اربط ملاحظته",
     "keyNarrative": "المؤلف في الجملة",
     "keyUpdate": "حدّث",
+    "languagePreview": "نسخة تجريبية مترجمة آليًا.",
     "libraryFiles": "ملفات المكتبة",
     "libraryFilesAbout": "ملف \u200e.bib أو CSL-JSON أو RIS للبحث فيه، مسار واحد في كل سطر: مسار كامل، أو مسار يبدأ بـ ~/، أو ملف في هذا المخزن مثل References/library.bib. اتركه فارغًا لاستخدام المكتبات المختارة في تطبيق Ibis.",
     "libraryGone": "Ibis: لم يُعثر على أحد ملفات المكتبة. راجع «ملفات المكتبة» في إعدادات هذه الإضافة.",
@@ -149,6 +152,17 @@ const WORDS = {
     "paragraphTooLong": "Ibis: هذه الفقرة أطول من أن تُقرأ دفعة واحدة.",
     "paragraphUnreadable": "تعذّر على Ibis قراءة استشهادات هذه الفقرة.",
     "partlyRead": "الملاحظة أطول مما يقرؤه Ibis دفعة واحدة؛ لا تُسرد الاستشهادات اللاحقة.",
+    "pickedCount": {
+      "forms": {
+        "few": "{count} مراجع",
+        "many": "{count} مرجعًا",
+        "one": "مرجع واحد",
+        "other": "{count} مرجع",
+        "two": "مرجعان",
+        "zero": "لا مراجع"
+      },
+      "rules": "ar"
+    },
     "putCursor": "Ibis: ضع المؤشر داخل استشهاد مثل [@key, p. 4] لتعديله.",
     "quoteFromPdf": "اقتبس من ملف PDF لمرجع",
     "quoteNoPdf": "Ibis: لا يوجد لـ \u2068{key}\u2069 ملف PDF يستطيع Ibis قراءة نصه.",
@@ -215,6 +229,8 @@ const WORDS = {
     "before": "Before",
     "beforeExample": "see",
     "browseStyles": "Browse all",
+    "bylineOthers": "\u2068{first}\u2069 et al.",
+    "bylinePair": "\u2068{first}\u2069 and \u2068{second}\u2069",
     "cancel": "Cancel",
     "chip": "\u2068{title}\u2069. Click to change its page or wording.",
     "chooseStyle": "Choose citation style for this note",
@@ -265,6 +281,7 @@ const WORDS = {
     "keyLink": "link its note",
     "keyNarrative": "author in the sentence",
     "keyUpdate": "update",
+    "languagePreview": "",
     "libraryFiles": "Library files",
     "libraryFilesAbout": "A .bib, CSL-JSON or RIS file to search, one path per line: a full path, one starting with ~/, or one in this vault, such as References/library.bib. Leave empty to use the libraries chosen in the Ibis app.",
     "libraryGone": "Ibis: a library file wasn’t found. Check Library files in this plugin’s settings.",
@@ -313,6 +330,13 @@ const WORDS = {
     "paragraphTooLong": "Ibis: this paragraph is too long to read at once.",
     "paragraphUnreadable": "Ibis couldn’t read this paragraph’s citations.",
     "partlyRead": "The note is longer than Ibis reads at once; later citations aren’t listed.",
+    "pickedCount": {
+      "forms": {
+        "one": "{count} reference",
+        "other": "{count} references"
+      },
+      "rules": "en-US"
+    },
     "putCursor": "Ibis: put the cursor in a citation such as [@key, p. 4] to edit it.",
     "quoteFromPdf": "Quote from a reference’s PDF",
     "quoteNoPdf": "Ibis: \u2068{key}\u2069 has no PDF whose text Ibis can read.",
@@ -379,6 +403,8 @@ const WORDS = {
     "before": "Antes",
     "beforeExample": "ver",
     "browseStyles": "Ver todos",
+    "bylineOthers": "\u2068{first}\u2069 et al.",
+    "bylinePair": "\u2068{first}\u2069 y \u2068{second}\u2069",
     "cancel": "Cancelar",
     "chip": "\u2068{title}\u2069. Haz clic para cambiar la página o la forma de citar la referencia.",
     "chooseStyle": "Elegir el estilo de cita de esta nota",
@@ -429,6 +455,7 @@ const WORDS = {
     "keyLink": "enlazar su nota",
     "keyNarrative": "nombre en la frase",
     "keyUpdate": "actualizar",
+    "languagePreview": "Versión preliminar con traducción automática.",
     "libraryFiles": "Archivos de biblioteca",
     "libraryFilesAbout": "Indica una ruta por línea para cada archivo .bib, CSL-JSON o RIS en el que quieras buscar. Usa una ruta absoluta, una que empiece por ~/ o una relativa a esta bóveda, como References/library.bib. Deja el campo vacío para usar las bibliotecas elegidas en Ibis.",
     "libraryGone": "Ibis: no se ha encontrado un archivo de biblioteca. Revisa «Archivos de biblioteca» en los ajustes del complemento.",
@@ -477,6 +504,13 @@ const WORDS = {
     "paragraphTooLong": "Ibis: este párrafo es demasiado largo para leerlo de una vez.",
     "paragraphUnreadable": "Ibis no pudo leer las citas de este párrafo.",
     "partlyRead": "La nota supera el tamaño que Ibis puede leer de una vez. La lista solo incluye las citas de la parte que se ha leído.",
+    "pickedCount": {
+      "forms": {
+        "one": "{count} referencia",
+        "other": "{count} referencias"
+      },
+      "rules": "es"
+    },
     "putCursor": "Ibis: coloca el cursor dentro de una cita como [@key, p. 4] para editarla.",
     "quoteFromPdf": "Citar un fragmento del PDF de una referencia",
     "quoteNoPdf": "Ibis: \u2068{key}\u2069 no tiene ningún PDF cuyo texto Ibis pueda leer.",
@@ -543,6 +577,8 @@ const WORDS = {
     "before": "前に付けるテキスト",
     "beforeExample": "参照",
     "browseStyles": "すべて見る",
+    "bylineOthers": "\u2068{first}\u2069ほか",
+    "bylinePair": "\u2068{first}\u2069、\u2068{second}\u2069",
     "cancel": "キャンセル",
     "chip": "\u2068{title}\u2069。クリックすると、ページ番号や文言を変更できます。",
     "chooseStyle": "このノートの引用スタイルを選ぶ",
@@ -591,6 +627,7 @@ const WORDS = {
     "keyLink": "ノートにリンク",
     "keyNarrative": "著者名を文中に表示",
     "keyUpdate": "更新",
+    "languagePreview": "機械翻訳によるプレビュー版です。",
     "libraryFiles": "ライブラリファイル",
     "libraryFilesAbout": "検索する .bib、CSL-JSON、RISファイルを1行に1パスずつ指定します。絶対パス、~/ から始まるパス、この保管庫内のパス（例：References/library.bib）が使えます。空欄の場合は、Ibisアプリで選んだライブラリを使います。",
     "libraryGone": "Ibis：ライブラリファイルが見つかりませんでした。このプラグインの設定で「ライブラリファイル」を確認してください。",
@@ -638,6 +675,12 @@ const WORDS = {
     "paragraphTooLong": "Ibis：この段落は長すぎて一度に読み込めません。",
     "paragraphUnreadable": "Ibisはこの段落の引用を読み込めませんでした。",
     "partlyRead": "ノートが長くて一度に読み込めないため、後半の引用は表示されません。",
+    "pickedCount": {
+      "forms": {
+        "other": "参考文献 {count} 件"
+      },
+      "rules": "ja"
+    },
     "putCursor": "Ibis：編集するには、[@key, p. 4] のような引用にカーソルを置いてください。",
     "quoteFromPdf": "参考文献のPDFから引用",
     "quoteNoPdf": "Ibis：\u2068{key}\u2069 に、Ibisがテキストを読み込めるPDFがありません。",
@@ -704,6 +747,8 @@ const WORDS = {
     "before": "前置",
     "beforeExample": "参见",
     "browseStyles": "浏览所有样式",
+    "bylineOthers": "\u2068{first}\u2069等",
+    "bylinePair": "\u2068{first}\u2069和\u2068{second}\u2069",
     "cancel": "取消",
     "chip": "\u2068{title}\u2069。点按以更改页码或措辞。",
     "chooseStyle": "为此笔记选择引文样式",
@@ -752,6 +797,7 @@ const WORDS = {
     "keyLink": "链接其笔记",
     "keyNarrative": "作者在句中",
     "keyUpdate": "更新",
+    "languagePreview": "此预览版采用机器翻译。",
     "libraryFiles": "文献库文件",
     "libraryFilesAbout": "要搜索的 .bib、CSL-JSON 或 RIS 文件，每行一个路径：完整路径、以 ~/ 开头的路径，或此仓库中的文件，例如 References/library.bib。留空则使用 Ibis 应用中选择的文献库。",
     "libraryGone": "Ibis：有一个文献库文件未找到。请检查此插件设置中的“文献库文件”。",
@@ -799,6 +845,12 @@ const WORDS = {
     "paragraphTooLong": "Ibis：此段落太长，无法一次读取。",
     "paragraphUnreadable": "Ibis 无法读取此段落的引用。",
     "partlyRead": "此笔记超过 Ibis 一次能读取的长度；后面的引用不会列出。",
+    "pickedCount": {
+      "forms": {
+        "other": "{count} 条参考文献"
+      },
+      "rules": "zh-Hans"
+    },
     "putCursor": "Ibis：请将光标放在 [@key, p. 4] 这样的引用中以进行编辑。",
     "quoteFromPdf": "从参考文献的 PDF 中引用",
     "quoteNoPdf": "Ibis：\u2068{key}\u2069 没有 Ibis 能读取文本的 PDF。",
@@ -1066,7 +1118,7 @@ class Engine {
     const generation = this.generation;
     if (!this.plugin.settings.command && !this.plugin.found) await run(this.plugin, ["--version"]);
     // Stopped while the command was being found: start nothing.
-    if (generation !== this.generation) throw new Error("ibis serve stopped");
+    if (generation !== this.generation) throw new Error(word("stoppedUnexpectedly"));
     const command = this.plugin.settings.command || this.plugin.found;
     // With no library named, the Ibis app's own; files are opened once it runs.
     const named = libraryFiles(this.plugin).length || this.plugin.settings.zotero;
@@ -1155,7 +1207,7 @@ class Engine {
     this.child = null;
     this.starting = null;
     this.generation++;
-    for (const waiting of this.pending.values()) waiting.reject(new Error("ibis serve stopped"));
+    for (const waiting of this.pending.values()) waiting.reject(new Error(word("stoppedUnexpectedly")));
     this.pending.clear();
     if (child) {
       child.stdin.end();
@@ -1165,10 +1217,12 @@ class Engine {
 }
 
 /** Authors and year, as a list row shows them: "Vale and Oro, 2026". */
-function byline(csl) {
+function byline(csl, translate = word) {
   const names = (csl.author || csl.editor || []).map((name) => name.family || name.literal).filter(Boolean);
   const year = csl.issued && csl.issued["date-parts"] && csl.issued["date-parts"][0] && csl.issued["date-parts"][0][0];
-  return [names.length > 2 ? `${names[0]} et al.` : names.join(" and "), year].filter(Boolean).join(", ");
+  const authors = names.length > 2 ? translate("bylineOthers", { first: names[0] })
+    : names.length === 2 ? translate("bylinePair", { first: names[0], second: names[1] }) : names[0];
+  return [authors, year].filter(Boolean).join(", ");
 }
 
 /** One search hit as the modal shows it, with what Ibis read off the query's ends. */
@@ -1731,7 +1785,7 @@ class CiteModal extends SuggestModal {
     if (item.chosen) {
       el.addClass?.("ibis-row-insert");
       this.insertEl = el.createDiv({ cls: "ibis-row-title", text: this.label() });
-      el.createDiv({ cls: "ibis-row-meta", text: `${this.picks.length} ${this.picks.length === 1 ? "reference" : "references"}` });
+      el.createDiv({ cls: "ibis-row-meta", text: word("pickedCount", { count: this.picks.length }) });
       return;
     }
     const main = el.createDiv({ cls: "ibis-row-main" });
@@ -3055,7 +3109,7 @@ function fields(key, csl) {
     title: csl.title || "",
     authors: people,
     year: Number(year) || "",
-    byline: byline(csl),
+    byline: byline(csl, noteWord),
     venue: csl["container-title"] || csl.publisher || "",
     container: csl["container-title"] ? ` · ${csl["container-title"]}` : csl.publisher ? ` · ${csl.publisher}` : "",
     publisher: csl.publisher || "",
@@ -3456,6 +3510,9 @@ class IbisSettings extends PluginSettingTab {
    * puts them in the settings search; older versions call `display`.
    */
   groups() {
+    const preview = word("languagePreview");
+    const info = preview ? [{ id: "language", items: [{ name: "Ibis", desc: preview, render: () => {} }] }] : [];
+    if (!DESKTOP) return info;
     const settings = this.plugin.settings;
     const save = (key) => async (value) => {
       settings[key] = value;
@@ -3466,6 +3523,7 @@ class IbisSettings extends PluginSettingTab {
       this.plugin.refresh(600);
     };
     return [
+      ...info,
       {
         items: [
           {
@@ -3562,9 +3620,9 @@ class IbisSettings extends PluginSettingTab {
 
   getSettingDefinitions() {
     // A row's `render` returns its Setting, which Obsidian would take for a cleanup function.
-    return this.groups().map(({ heading, items }) => ({
+    return this.groups().map(({ id, heading, items }) => ({
       type: "group",
-      id: heading ?? "general",
+      id: id ?? heading ?? "general",
       heading,
       items: items.map((item) => ({
         ...item,
@@ -3588,7 +3646,10 @@ class IbisSettings extends PluginSettingTab {
 class IbisPlugin extends Plugin {
   async onload() {
     await this.loadSettings();
-    if (!DESKTOP) return this.readOnly();
+    if (!DESKTOP) {
+      if (word("languagePreview")) this.addSettingTab(new IbisSettings(this));
+      return this.readOnly();
+    }
     this.found = null;
     this.engine = new Engine(this);
     // For other plugins and scripts: app.plugins.plugins.ibis.api.v1.
