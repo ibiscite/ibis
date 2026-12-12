@@ -225,7 +225,7 @@ public sealed partial class PickerWindow
     private ListViewItem FormatItem(PickerFormatOption format, PickerState state)
     {
         bool current = format.Id == state.Format;
-        var row = new Grid { ColumnSpacing = 8 };
+        var row = new Grid { ColumnSpacing = DesignTokens.GapRelated };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -235,7 +235,7 @@ public sealed partial class PickerWindow
         {
             Content = new FontIcon { Glyph = format.Pinned ? "\uE735" : "\uE734", FontSize = 14 },
             Style = (Style)Application.Current.Resources["SubtleButtonStyle"],
-            Padding = new Thickness(6),
+            Padding = new Thickness(DesignTokens.GapTight),
         };
         string label = SettingsDeclaration.Text(format.Pinned ? "unpinFormat" : "pinFormat");
         AutomationProperties.SetName(pin, label);

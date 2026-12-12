@@ -13,7 +13,13 @@ pub fn register() {
     let display = gdk::Display::default().expect("GTK has a display");
     gtk::IconTheme::for_display(&display).add_resource_path(THEME);
     let style = gtk::CssProvider::new();
-    style.load_from_string(&format!("{}{}", include_str!("style.css"), scaled_css()));
+    // The design roles come first, so style.css reads them as var(--ibis-…).
+    style.load_from_string(&format!(
+        "{}{}{}",
+        include_str!("tokens.css"),
+        include_str!("style.css"),
+        scaled_css()
+    ));
     gtk::style_context_add_provider_for_display(&display, &style, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
     follow_style(&display);
     gtk::Window::set_default_icon_name(crate::application_id());

@@ -16,6 +16,7 @@ mod actions;
 pub mod assistant;
 pub mod connection;
 mod delivery;
+pub mod design;
 mod draft;
 pub mod editors;
 mod format_scope;

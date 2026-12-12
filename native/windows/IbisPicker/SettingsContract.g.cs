@@ -356,45 +356,6 @@ internal static partial class SettingsDeclaration {
                     "privacy",
                     [
                         new SettingsRow(
-                            new SettingsBinding.Native(SettingsNative.AiPermission),
-                            SettingsCapability.Always,
-                            new SettingsControl.Detail(null, new SettingsDetailTargetAssistantGrants()),
-                            null,
-                            "settings-permission-ai-line",
-                            "settings-permission-ai-line",
-                            SettingsRowId.AiPermission,
-                            "ai-apps-group",
-                            ["settings-permission-words"],
-                            null,
-                            null
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.Native(SettingsNative.OnlinePermission),
-                            SettingsCapability.Always,
-                            new SettingsControl.Detail(null, new SettingsDetailTargetOnlineGrant()),
-                            null,
-                            "settings-permission-online-line",
-                            "settings-permission-online-line",
-                            SettingsRowId.OnlinePermission,
-                            "settings-online-actions",
-                            ["settings-permission-words"],
-                            "online_actions",
-                            SettingsPageId.Online
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.Native(SettingsNative.EditorPermission),
-                            SettingsCapability.Always,
-                            new SettingsControl.Detail(null, new SettingsDetailTargetEditorGrant()),
-                            null,
-                            "settings-permission-editor-line",
-                            "settings-permission-editor-line",
-                            SettingsRowId.EditorPermission,
-                            "settings-editor-title",
-                            ["settings-permission-words"],
-                            "editor_endpoint",
-                            SettingsPageId.Editors
-                        ),
-                        new SettingsRow(
                             new SettingsBinding.Preference(SettingsPreference.RecentCitations),
                             SettingsCapability.Always,
                             new SettingsControl.Toggle(true),
@@ -452,40 +413,6 @@ internal static partial class SettingsDeclaration {
                 new SettingsGroup(
                     false,
                     null,
-                    "file",
-                    [
-                        new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.OpenSettingsFile),
-                            SettingsCapability.Always,
-                            new SettingsControl.Action("settings-file-open"),
-                            null,
-                            "settings-file-line",
-                            "settings-file-line",
-                            SettingsRowId.SettingsFile,
-                            "settings-file",
-                            [],
-                            null,
-                            null
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.InstallCli),
-                            SettingsCapability.Always,
-                            new SettingsControl.Detail("settings-install-cli-button", new SettingsDetailTargetInstallCli()),
-                            null,
-                            "settings-install-cli-line",
-                            "settings-install-cli-line",
-                            SettingsRowId.InstallCli,
-                            "settings-install-cli",
-                            [],
-                            null,
-                            null
-                        )
-                    ],
-                    "settings-settings-files"
-                ),
-                new SettingsGroup(
-                    false,
-                    null,
                     "backup",
                     [
                         new SettingsRow(
@@ -531,10 +458,36 @@ internal static partial class SettingsDeclaration {
                     "settings-backup"
                 ),
                 new SettingsGroup(
-                    false,
+                    true,
                     null,
-                    "troubleshooting",
+                    "more",
                     [
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.OpenSettingsFile),
+                            SettingsCapability.Always,
+                            new SettingsControl.Action("settings-file-open"),
+                            null,
+                            "settings-file-line",
+                            "settings-file-line",
+                            SettingsRowId.SettingsFile,
+                            "settings-file",
+                            [],
+                            null,
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Action(SettingsAction.InstallCli),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail("settings-install-cli-button", new SettingsDetailTargetInstallCli()),
+                            null,
+                            "settings-install-cli-line",
+                            "settings-install-cli-line",
+                            SettingsRowId.InstallCli,
+                            "settings-install-cli",
+                            [],
+                            null,
+                            null
+                        ),
                         new SettingsRow(
                             new SettingsBinding.Action(SettingsAction.CopyDiagnostics),
                             SettingsCapability.Always,
@@ -588,7 +541,7 @@ internal static partial class SettingsDeclaration {
                             null
                         )
                     ],
-                    "settings-troubleshooting"
+                    "settings-more"
                 )
             ],
             SettingsPageId.General,
@@ -707,6 +660,19 @@ internal static partial class SettingsDeclaration {
                             ["settings-online-services-words"],
                             "unpaywall_email",
                             null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Native(SettingsNative.OnlinePermission),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail(null, new SettingsDetailTargetOnlineGrant()),
+                            null,
+                            "settings-permission-online-line",
+                            "settings-permission-online-line",
+                            SettingsRowId.OnlinePermission,
+                            "settings-online-actions",
+                            ["settings-permission-words"],
+                            "online_actions",
+                            SettingsPageId.Online
                         )
                     ],
                     "settings-online-services"
@@ -1998,6 +1964,19 @@ internal static partial class SettingsDeclaration {
                             ["ai-apps-words"],
                             null,
                             null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Native(SettingsNative.AiPermission),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail(null, new SettingsDetailTargetAssistantGrants()),
+                            null,
+                            "settings-permission-ai-line",
+                            "settings-permission-ai-line",
+                            SettingsRowId.AiPermission,
+                            "ai-apps-group",
+                            ["settings-permission-words"],
+                            null,
+                            null
                         )
                     ],
                     null
@@ -2221,6 +2200,19 @@ internal static partial class SettingsDeclaration {
                             ["citations-editor-words"],
                             "editor_endpoint",
                             null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Native(SettingsNative.EditorPermission),
+                            SettingsCapability.Always,
+                            new SettingsControl.Detail(null, new SettingsDetailTargetEditorGrant()),
+                            null,
+                            "settings-permission-editor-line",
+                            "settings-permission-editor-line",
+                            SettingsRowId.EditorPermission,
+                            "settings-editor-title",
+                            ["settings-permission-words"],
+                            "editor_endpoint",
+                            SettingsPageId.Editors
                         )
                     ],
                     null
@@ -3356,7 +3348,6 @@ internal static partial class SettingsDeclaration {
             ["settings-search-icon-magnifier"] = "عدسة مكبرة",
             ["settings-search-icon-none"] = "بلا",
             ["settings-search-icon-words"] = "طائر عدسة مكبرة شعار بلا ترويسة bird magnifier logo none",
-            ["settings-settings-files"] = "ملفات الإعدادات",
             ["settings-shortcut-edge"] = "يفتح Ctrl+Shift+Y أيضًا المجموعات في Microsoft Edge؛ يأخذه Ibis أثناء تشغيله. غيّره هنا إن كنت تستخدم المجموعات.",
             ["settings-shortcut-edge-line"] = "يفتح Ctrl+Shift+Y أيضًا مجموعات Edge؛ غيّره هنا إن كنت تستخدمها.",
             ["settings-shortcut-words"] = "لوحة المفاتيح اختصار ربط المفاتيح keyboard hotkey keybinding",
@@ -3368,7 +3359,6 @@ internal static partial class SettingsDeclaration {
             ["settings-tips-words"] = "هل تعلم تلميح مساعدة تعلّم tip hint help",
             ["settings-tool-installed"] = "ثُبّتت أداة سطر الأوامر.",
             ["settings-tool-path-installed"] = "ثُبّتت أداة سطر الأوامر. افتح طرفية جديدة لاستخدامها.",
-            ["settings-troubleshooting"] = "استكشاف الأخطاء وإصلاحها",
             ["settings-unpaywall-email"] = "البريد الإلكتروني لـ Unpaywall",
             ["settings-unpaywall-email-line"] = "يحتاج Unpaywall إلى عنوان بريد إلكتروني، لا يُرسل إلا إلى Unpaywall مع كل فحص.",
             ["settings-unpaywall-email-placeholder"] = "you@example.org",
@@ -4131,7 +4121,6 @@ internal static partial class SettingsDeclaration {
             ["settings-search-icon-magnifier"] = "Magnifier",
             ["settings-search-icon-none"] = "None",
             ["settings-search-icon-words"] = "bird magnifier logo none header",
-            ["settings-settings-files"] = "Settings files",
             ["settings-shortcut-edge"] = "Ctrl+Shift+Y also opens Collections in Microsoft Edge; Ibis takes it while running. Change it here if you use Collections.",
             ["settings-shortcut-edge-line"] = "Ctrl+Shift+Y also opens Edge Collections; change it here if you use them.",
             ["settings-shortcut-words"] = "keyboard hotkey keybinding",
@@ -4143,7 +4132,6 @@ internal static partial class SettingsDeclaration {
             ["settings-tips-words"] = "did you know hint help learn",
             ["settings-tool-installed"] = "Command-line tool installed.",
             ["settings-tool-path-installed"] = "Command-line tool installed. Open a new terminal to use it.",
-            ["settings-troubleshooting"] = "Troubleshooting",
             ["settings-unpaywall-email"] = "Email for Unpaywall",
             ["settings-unpaywall-email-line"] = "Unpaywall needs an email address, sent only to Unpaywall with each check.",
             ["settings-unpaywall-email-placeholder"] = "you@example.org",
@@ -4906,7 +4894,6 @@ internal static partial class SettingsDeclaration {
             ["settings-search-icon-magnifier"] = "Lupa",
             ["settings-search-icon-none"] = "Ninguno",
             ["settings-search-icon-words"] = "icono símbolo ibis lupa ninguno cabecera",
-            ["settings-settings-files"] = "Archivos de ajustes",
             ["settings-shortcut-edge"] = "Ctrl+Shift+Y también abre Colecciones en Microsoft Edge. Ibis usa el atajo mientras está abierto. Cámbialo aquí si usas Colecciones.",
             ["settings-shortcut-edge-line"] = "Ctrl+Shift+Y también abre Colecciones de Edge. Cambia el atajo aquí si las usas.",
             ["settings-shortcut-words"] = "atajo teclado teclas combinación",
@@ -4918,7 +4905,6 @@ internal static partial class SettingsDeclaration {
             ["settings-tips-words"] = "consejo pista ayuda aprender sabías",
             ["settings-tool-installed"] = "Se instaló la herramienta de línea de comandos.",
             ["settings-tool-path-installed"] = "Se ha instalado la herramienta de línea de comandos. Abre otra ventana de la terminal para usarla.",
-            ["settings-troubleshooting"] = "Solución de problemas",
             ["settings-unpaywall-email"] = "Correo electrónico para Unpaywall",
             ["settings-unpaywall-email-line"] = "Unpaywall necesita una dirección de correo electrónico. Con cada consulta, Ibis solo envía esta dirección a Unpaywall.",
             ["settings-unpaywall-email-placeholder"] = "you@example.org",
@@ -5681,7 +5667,6 @@ internal static partial class SettingsDeclaration {
             ["settings-search-icon-magnifier"] = "虫眼鏡",
             ["settings-search-icon-none"] = "なし",
             ["settings-search-icon-words"] = "鳥 虫眼鏡 ロゴ なし ヘッダー",
-            ["settings-settings-files"] = "設定ファイル",
             ["settings-shortcut-edge"] = "Ctrl+Shift+Yは Microsoft Edgeの「コレクション」も開きます。Ibisが起動中はこのショートカットを使用します。「コレクション」を使う場合は、ここで変更してください。",
             ["settings-shortcut-edge-line"] = "Ctrl+Shift+Yは Edgeの「コレクション」も開きます。使っている場合は、ここでショートカットを変更してください。",
             ["settings-shortcut-words"] = "キーボード ホットキー キー割り当て",
@@ -5693,7 +5678,6 @@ internal static partial class SettingsDeclaration {
             ["settings-tips-words"] = "豆知識 ヒント ヘルプ 学習",
             ["settings-tool-installed"] = "コマンドラインツールをインストールしました。",
             ["settings-tool-path-installed"] = "コマンドラインツールをインストールしました。使用するには、新しいターミナルを開いてください。",
-            ["settings-troubleshooting"] = "トラブルシューティング",
             ["settings-unpaywall-email"] = "Unpaywall用のメールアドレス",
             ["settings-unpaywall-email-line"] = "Unpaywallの照会にはメールアドレスが必要です。照会時に Unpaywallにだけ送信します。",
             ["settings-unpaywall-email-placeholder"] = "you@example.org",
@@ -6456,7 +6440,6 @@ internal static partial class SettingsDeclaration {
             ["settings-search-icon-magnifier"] = "放大镜",
             ["settings-search-icon-none"] = "无",
             ["settings-search-icon-words"] = "鸟 放大镜 标志 无 标题栏 bird magnifier logo none header",
-            ["settings-settings-files"] = "设置文件",
             ["settings-shortcut-edge"] = "Ctrl+Shift+Y 也会打开 Microsoft Edge 中的“集锦”；Ibis 运行时会占用它。如果你使用“集锦”，请在此更改。",
             ["settings-shortcut-edge-line"] = "Ctrl+Shift+Y 也会打开 Edge 的“集锦”；如果你使用它，请在此更改。",
             ["settings-shortcut-words"] = "键盘 热键 按键绑定 keyboard hotkey keybinding",
@@ -6468,7 +6451,6 @@ internal static partial class SettingsDeclaration {
             ["settings-tips-words"] = "你知道吗 提示 帮助 学习 did you know hint help learn",
             ["settings-tool-installed"] = "命令行工具已安装。",
             ["settings-tool-path-installed"] = "命令行工具已安装。请打开新的终端来使用它。",
-            ["settings-troubleshooting"] = "故障排除",
             ["settings-unpaywall-email"] = "用于 Unpaywall 的电子邮件",
             ["settings-unpaywall-email-line"] = "Unpaywall 需要电子邮件地址，每次检查时只发送给 Unpaywall。",
             ["settings-unpaywall-email-placeholder"] = "you@example.org",
