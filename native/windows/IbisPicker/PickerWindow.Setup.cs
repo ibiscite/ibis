@@ -260,6 +260,8 @@ public sealed partial class PickerWindow
             ApplyAppearance(settings);
         if (welcomeWindow is { } welcome)
             ApplyAppearance(welcome);
+        if (ibisWindow is { } ibis)
+            ApplyAppearance(ibis);
     }
 
     /// <summary>Settings > Accent, for the picker and its windows.</summary>

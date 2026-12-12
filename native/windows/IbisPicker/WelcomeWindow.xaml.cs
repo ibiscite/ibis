@@ -2,7 +2,6 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
 using Windows.Graphics;
 using Windows.System;
 
@@ -60,10 +59,7 @@ public sealed partial class WelcomeWindow : Window
         this.tryPractice = tryPractice;
         this.submit = submit;
         choosePlaces = chosen => submit(Rows!, new SettingsChangeRequestChooseWritingPlaces(chosen));
-        Title = SettingsDeclaration.Text(Words.Title);
-        SystemBackdrop = new MicaBackdrop();
-        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Window.ico"));
-        WindowChrome.Extend(this, WindowTitleBar, Title, tall: false);
+        WindowChrome.Extend(this, WindowTitleBar, SettingsDeclaration.Text(Words.Title));
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
             presenter.IsMaximizable = false;
@@ -527,7 +523,7 @@ public sealed partial class WelcomeWindow : Window
             return;
         double scale = root.RasterizationScale;
         Layout.Measure(new global::Windows.Foundation.Size(LayoutTokens.WelcomeWidth, double.PositiveInfinity));
-        double height = Math.Max(LayoutTokens.WelcomeHeight + WindowChrome.Height(tall: false), Layout.DesiredSize.Height);
+        double height = Math.Max(LayoutTokens.WelcomeHeight + WindowTitleBar.DesiredSize.Height, Layout.DesiredSize.Height);
         var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
         int client = Math.Min((int)Math.Ceiling(height * scale), work.Height);
         if (!center && client <= AppWindow.ClientSize.Height)
