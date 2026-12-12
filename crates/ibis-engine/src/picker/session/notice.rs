@@ -126,6 +126,11 @@ pub(super) fn resolve_action_label(notice: &mut PickerNotice, language: Language
         None => notice.command,
     };
     notice.action_label = id.map(|id| crate::catalogue::say(language, id, &[]));
+    // One rule for every shell: a notice has a button exactly when it names a command, and the
+    // button runs that command. A notice with no words for a button offers none.
+    if notice.action_label.is_none() {
+        notice.command = None;
+    }
 }
 
 pub(super) fn problem(status: PickerStatus) -> PickerNotice {

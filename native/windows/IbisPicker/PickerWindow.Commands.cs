@@ -147,6 +147,12 @@ public sealed partial class PickerWindow
             return false;
         if (notice is { } shown && shown.Command == id)
             return CanActOnNotice(shown);
+        return CanRunHere(id);
+    }
+
+    /// <summary>Whether this window can run the command now, apart from a notice that offers it.</summary>
+    private bool CanRunHere(PickerActionId id)
+    {
         return id switch
         {
             PickerActionId.Settings or PickerActionId.Actions or PickerActionId.KeepOpen or PickerActionId.KeyboardHelp
@@ -194,6 +200,12 @@ public sealed partial class PickerWindow
             ActOnNotice(shown);
             return;
         }
+        Execute(id, origin);
+    }
+
+    /// <summary>The command itself, as its key runs it.</summary>
+    private void Execute(PickerActionId id, Control? origin = null)
+    {
         switch (id)
         {
             case PickerActionId.Settings:
@@ -756,7 +768,10 @@ public sealed partial class PickerWindow
         PickerNoticeAction.Fix => CanFix(shown.Status?.Fix) && !opening,
         PickerNoticeAction.Undo => Search.IsEnabled,
         PickerNoticeAction.Respond => shown.Prompt is not null || shown.AssistantOutput is not null,
-        _ => false,
+        // Any other notice offers its command, as the engine names it, such as Look Up Online,
+        // Turn On Online Lookups, Start Over or Settings: it runs as that command's key would.
+        _ => shown.Command is { } command && command is not (PickerActionId.RespondToNotice or PickerActionId.DismissNotice)
+            && !closing.IsCancellationRequested && CanRunHere(command),
     };
 
     private void ActOnNotice(PickerNotice shown)
@@ -799,6 +814,9 @@ public sealed partial class PickerWindow
             case PickerNoticeAction.Respond when shown.Prompt is { } prompt:
                 SubmitAct(new PickerIntentNoticeFeedback(NoticeFeedback.Answered, shown.Opening, prompt));
                 break;
+            case null when shown.Command is { } command:
+                Execute(command, noticeAction);
+                return;
         }
         if (Search.IsEnabled)
             Search.Focus(FocusState.Programmatic);
