@@ -26,7 +26,9 @@ const LANGUAGES = {
 const WORDS = {
   "ar": {
     "addTo": "أضف إلى \u2068{library}\u2069",
+    "addUndone": "Removed \u2068{key}\u2069 again.",
     "addWhere": "Ibis: لإضافة مرجع، سمِّ ملف \u200e.bib تحت «ملفات المكتبة»، أو فعّل Zotero، في إعدادات هذا المكوّن الإضافي.",
+    "added": "Added \u2068{key}\u2069 to \u2068{library}\u2069.",
     "after": "بعده",
     "afterExample": "التشديد مضاف",
     "authorLeftOut": "المؤلف محذوف",
@@ -197,7 +199,9 @@ const WORDS = {
   },
   "en-US": {
     "addTo": "Add to \u2068{library}\u2069",
+    "addUndone": "Removed \u2068{key}\u2069 again.",
     "addWhere": "Ibis: to add a reference, name a .bib file under Library files, or turn on Zotero, in this plugin’s settings.",
+    "added": "Added \u2068{key}\u2069 to \u2068{library}\u2069.",
     "after": "After",
     "afterExample": "emphasis added",
     "authorLeftOut": "author left out",
@@ -356,7 +360,9 @@ const WORDS = {
   },
   "es": {
     "addTo": "Añadir a \u2068{library}\u2069",
+    "addUndone": "Removed \u2068{key}\u2069 again.",
     "addWhere": "Ibis: para añadir una referencia, indica un archivo .bib en «Archivos de biblioteca» o activa Zotero en los ajustes del complemento.",
+    "added": "Added \u2068{key}\u2069 to \u2068{library}\u2069.",
     "after": "Después",
     "afterExample": "énfasis añadido",
     "authorLeftOut": "autor omitido",
@@ -515,7 +521,9 @@ const WORDS = {
   },
   "ja": {
     "addTo": "\u2068{library}\u2069 に追加",
+    "addUndone": "Removed \u2068{key}\u2069 again.",
     "addWhere": "Ibis：参考文献を追加するには、このプラグインの設定で「ライブラリファイル」に .bibファイルを指定するか、Zoteroをオンにしてください。",
+    "added": "Added \u2068{key}\u2069 to \u2068{library}\u2069.",
     "after": "後ろに付けるテキスト",
     "afterExample": "強調は引用者",
     "authorLeftOut": "著者名を省略",
@@ -671,7 +679,9 @@ const WORDS = {
   },
   "zh-Hans": {
     "addTo": "添加到 \u2068{library}\u2069",
+    "addUndone": "Removed \u2068{key}\u2069 again.",
     "addWhere": "Ibis：若要添加参考文献，请在此插件的设置中，在“文献库文件”下指定一个 .bib 文件，或打开 Zotero。",
+    "added": "Added \u2068{key}\u2069 to \u2068{library}\u2069.",
     "after": "后置",
     "afterExample": "着重号为引者所加",
     "authorLeftOut": "已省略作者",
@@ -1378,18 +1388,47 @@ function identifierIn(query) {
   return null;
 }
 
-/** Where a looked-up reference is added: the first .bib file named, else Zotero. */
+/**
+ * Where a looked-up reference is added: the first .bib file named, else
+ * Zotero; with neither named, the library the Ibis app adds to, such as the
+ * file its Welcome made for someone with no reference manager.
+ */
 function destination(plugin) {
   const bib = libraryFiles(plugin).find((file) => /\.bib(tex)?$/i.test(file));
   if (bib) return { kind: "bibtex", path: bib };
   if (plugin.settings.zotero) return { kind: "zotero" };
+  if (!libraryFiles(plugin).length) return { kind: "library" };
   return null;
+}
+
+/** Says what was added, with Undo while the addition is as Ibis wrote it. */
+function addedNotice(plugin, key, library, undo) {
+  let link;
+  const notice = new Notice(
+    createFragment((el) => {
+      el.appendText(`${word("added", { key: `@${key}`, library })} `);
+      link = el.createEl("a", { text: word("undo"), href: "#" });
+    }),
+    6000,
+  );
+  link.addEventListener("click", async (event) => {
+    event.preventDefault();
+    notice.hide();
+    try {
+      await plugin.engine.call("undo", { undo });
+      new Notice(word("addUndone", { key: `@${key}` }));
+    } catch (error) {
+      new Notice(error.message);
+    }
+  });
 }
 
 /** Words for a failed lookup or addition, from the reason Ibis gives. */
 function onlineProblem(error) {
   if (error.data?.reason === "online-actions-off") return word("onlineOff");
   if (error.data?.reason === "online-service-off") return word("serviceOff");
+  // Ibis's app has several libraries that take additions and the plugin names none.
+  if (error.data?.refusal === "no-target") return word("addWhere");
   return error.message;
 }
 
@@ -1733,17 +1772,20 @@ class CiteModal extends SuggestModal {
       new Notice(word("addWhere"));
       return reopen(identifier);
     }
-    const library = where.kind === "bibtex" ? where.path.split(/[\\/]/).pop() : "Zotero";
     try {
       const found = await this.plugin.engine.call("lookup", { identifier });
       const first = await this.plugin.engine.call("add", { record: found.record, destination: where });
       // The search that opens again: the key it now has, else the identifier.
       const keyOf = (record) => record?.citation_keys?.[0]?.value;
       if (first.destination === "existing") return reopen(keyOf(first.record) || identifier);
+      // The library by the name the person knows, as the change names it.
+      const library = where.kind === "bibtex" ? where.path.split(/[\\/]/).pop() : first.preview.changes?.file || "Zotero";
       const yes = await new Promise((resolve) => new AddModal(this.plugin.app, first.preview, library, resolve).open());
       if (!yes) return reopen(identifier);
       const added = await this.plugin.engine.call("add", { record: found.record, destination: where, confirm: first.preview.changes.confirm });
-      reopen(added.key || keyOf(added.record) || identifier);
+      const key = added.key || keyOf(added.record);
+      if (key && added.undo) addedNotice(this.plugin, key, library, added.undo);
+      reopen(key || identifier);
     } catch (error) {
       new Notice(onlineProblem(error));
       reopen(identifier);
