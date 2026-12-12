@@ -528,6 +528,14 @@ def details_and_headings(frame, _citation, _reopen):
     preview = wait(lambda: next((node for node in walk(frame)
                                  if node.getRole() == pyatspi.ROLE_PUSH_BUTTON and "417" in plain(node.name)), None),
                    "the reordered preview was not shown")
+    # The shelf is a disclosure: with the references still open, one click folds them and the next reopens.
+    if preview.getState().contains(pyatspi.STATE_EXPANDED):
+        assert preview.queryAction().doAction(0)
+        # Folding moves the shelf back under the results, so it is found again.
+        preview = wait(lambda: next((node for node in walk(frame)
+                                     if node.getRole() == pyatspi.ROLE_PUSH_BUTTON and "417" in plain(node.name)
+                                     and not node.getState().contains(pyatspi.STATE_EXPANDED)), None),
+                       "clicking the open shelf did not fold it")
     assert preview.queryAction().doAction(0)
     click(frame, "Maps of islands that drift")
     click(frame, say("key-remove-from-citation"))

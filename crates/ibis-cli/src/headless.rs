@@ -576,7 +576,9 @@ impl<'a> Backend<'a> {
             Self::Remote(remote) => {
                 let mut params = params.clone();
                 absolute_params(method, &mut params)?;
-                if method == Method::Libraries && params["action"] == "open-zotero" {
+                if method == Method::Libraries
+                    && (params["action"] == "open-zotero" || params["action"] == "open-zotero-web")
+                {
                     return locked(remote)
                         .setup(Intent::Method { method, params }, true)
                         .map(MethodReply::into_result);

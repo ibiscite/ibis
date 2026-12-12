@@ -18,6 +18,8 @@ pub enum LoadError {
     FileRefresh(EngineError),
     /// Reading Zotero failed.
     Zotero(EngineError),
+    /// Reading zotero.org failed.
+    ZoteroWeb(EngineError),
     /// The file dialog returned something that is not a local file.
     NotLocal,
     /// The background load ended without a result.
@@ -42,6 +44,14 @@ impl LoadError {
                 let mut problem: Problem = error.into();
                 if error.reason.is_none() && matches!(error.code, ErrorCode::BadInput | ErrorCode::ResourceLimit) {
                     problem.info = RecoveryInfo::new(&problem.info.message.id, R::ChooseLibrary);
+                }
+                problem.info.message.id = id.into();
+                problem
+            }
+            Self::ZoteroWeb(error) => {
+                let mut problem: Problem = error.into();
+                if error.reason.is_none() {
+                    problem.info = RecoveryInfo::new(&problem.info.message.id, R::Retry);
                 }
                 problem.info.message.id = id.into();
                 problem
@@ -92,7 +102,7 @@ impl LoadError {
                 || match self {
                     Self::File(error) => crate::health::retains(&error, false),
                     Self::FileRefresh(error) => crate::health::retains(&error, true),
-                    Self::Zotero(_) => true,
+                    Self::Zotero(_) | Self::ZoteroWeb(_) => true,
                     Self::NotLocal | Self::Stopped => false,
                 })
     }
@@ -140,6 +150,18 @@ impl LoadError {
                 (_, ErrorCode::NewerFormat) => "app-library-zotero-newer",
                 (_, ErrorCode::NotFound) => "app-library-zotero-group-not-found",
                 _ => "app-library-zotero-try-again",
+            },
+            Self::ZoteroWeb(error) => match (error.reason, error.code) {
+                (Some(ErrorReason::ZoteroWebKeyNeeded), _) => "app-library-zotero-web-key-needed",
+                (Some(ErrorReason::ZoteroWebKeyRefused), _) => "app-library-zotero-web-key-refused",
+                (Some(ErrorReason::ZoteroWebKeyStore), _) => "app-library-zotero-web-key-store",
+                (Some(ErrorReason::ZoteroWebUnfinished), _) => "app-library-zotero-web-unfinished",
+                (Some(ErrorReason::OnlineOffline), _) => "app-library-zotero-web-offline",
+                (Some(ErrorReason::OnlineLimited), _) => "app-library-zotero-web-busy",
+                (_, ErrorCode::NotFound) => "app-library-zotero-web-not-found",
+                (_, ErrorCode::Cancelled) => "app-library-zotero-cancelled",
+                (_, ErrorCode::ResourceLimit) => "app-library-zotero-work-limit",
+                _ => "app-library-zotero-web-try-again",
             },
             Self::NotLocal => "app-library-not-local",
             Self::Stopped => "app-library-stopped",

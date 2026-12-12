@@ -68,7 +68,8 @@ public sealed partial class PickerWindow
                 openFlyout = null;
             dispatcher.TryEnqueue(() =>
             {
-                if (!menuOpen && active && AppWindow.IsVisible && settingsWindow is null && Search.IsEnabled)
+                // Inside the open citation, a reference's menu hands focus back to its row.
+                if (!menuOpen && !detailsOpen && active && AppWindow.IsVisible && settingsWindow is null && Search.IsEnabled)
                     Search.Focus(FocusState.Programmatic);
                 HideIfInactive();
             });
@@ -180,6 +181,7 @@ public sealed partial class PickerWindow
             PickerActionId.ReferenceList => Search.IsEnabled && !opening && !Practicing,
             PickerActionId.EnableOnlineLookup => !opening,
             PickerActionId.LargerPicker => true,
+            PickerActionId.CitationDetails => CitationPreviewButton.Visibility == Visibility.Visible,
             // Only through the notice that offers it, above.
             PickerActionId.RespondToNotice => false,
             // A row's own menu and buttons and a notice's fixes run where they show, not from here.
@@ -187,7 +189,7 @@ public sealed partial class PickerWindow
                 or PickerActionId.RevealInZotero or PickerActionId.AllowPaste or PickerActionId.AllowFileAccess => false,
             // Not built on this system yet: fixtures/parity-gaps.txt lists each.
             PickerActionId.QuickLookPdf or PickerActionId.ShareReferences or PickerActionId.VerifyCitations
-                or PickerActionId.CitationDetails or PickerActionId.AddReference or PickerActionId.ResetPosition => false,
+                or PickerActionId.AddReference or PickerActionId.ResetPosition => false,
         };
     }
 
@@ -263,10 +265,16 @@ public sealed partial class PickerWindow
                 SubmitAct(new PickerIntentToggle(item));
                 break;
             case PickerActionId.Page:
-                EditDetails();
+                // The same key folds the open citation away again.
+                if (!CloseDetails())
+                    EditDetails();
                 break;
             case PickerActionId.Peek:
                 TogglePeek();
+                break;
+            case PickerActionId.CitationDetails when CitationPreviewButton.Visibility == Visibility.Visible:
+                // Opens or folds the citation, as clicking its shelf does.
+                CitationPreviewClicked(CitationPreviewButton, new RoutedEventArgs());
                 break;
             case PickerActionId.KeepOrder when shownState is { } state:
                 SubmitAct(new PickerIntentKeepOrder(!state.KeepOrder));
@@ -426,6 +434,18 @@ public sealed partial class PickerWindow
             return false;
         if (pressed == "Escape" && CancelScreenReading())
             return true;
+        // The open citation's list and fields take plain keys; Control and Alt commands still run, as on the Mac.
+        if (detailsOpen)
+        {
+            if (pressed == "Escape")
+            {
+                if (!args.KeyStatus.WasKeyDown)
+                    CloseDetails();
+                return true;
+            }
+            if (!pressed.StartsWith("Control+", StringComparison.Ordinal) && !pressed.StartsWith("Alt+", StringComparison.Ordinal))
+                return false;
+        }
         if (pressed == "Escape" && peekItem is not null)
         {
             ClosePeek();
