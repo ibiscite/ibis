@@ -127,6 +127,8 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
   // The citation is taken once; the add-on's menu still finds this ibis.
   const left = JSON.parse(await readFile(join(runtime, `ibis-libreoffice-${userInfo().username}.json`), "utf8"));
   assert.deepEqual(left, { ibis, sent: left.sent });
+  // Edit › Undo names the step as the Ibis menu does.
+  assert.equal(cited.steps[0], "Add Citation");
 
   // The Ibis menu's Add Bibliography, then Refresh after the library changed.
   script("ibis.oxt", "add_bibliography");
@@ -135,6 +137,10 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
     return now.sections.length === 1 && now;
   }, "the bibliography");
   assert.match(listed.sections[0].text, /Vale, A\. \(2024\)\. Lanterns of the North/);
+  // As in Word: its own heading, and each entry's later lines hang.
+  assert.deepEqual(listed.headings, ["References"]);
+  assert.deepEqual(listed.indents, [[1270, -1270]]);
+  assert.equal(listed.steps[0], "Add Bibliography");
   // A second citation updates the bibliography in the same step.
   const send = (query) => writeFile(join(runtime, `ibis-libreoffice-${userInfo().username}.json`), JSON.stringify({
     ibis, sent: Math.floor(Date.now() / 1000), citation: { style: "apa", references: [{ item: found(query) }] },
@@ -147,6 +153,7 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
     return now.marks.length === 2 && /Clouds/.test(now.sections[0]?.text ?? "") && now;
   }, "the second citation");
   assert.match(both.sections[0].text, /^Fen, R\. \(2023\)\. Clouds over Invented Hills/);
+  assert.deepEqual(both.indents, [[1270, -1270], [1270, -1270]]);
 
   // Refresh finds everything current and changes nothing.
   script("ibis.oxt", "refresh");
@@ -159,7 +166,9 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
   assert.doesNotMatch((await look()).sections[0].text, /Clouds/);
   script("probe.oxt", "undo");
   await until(async () => (await look()).sections.length === 0, "undoing the bibliography");
-  assert.equal((await look()).marks[0].text, "(Vale, 2024, p. 7)");
+  const undone = await look();
+  assert.equal(undone.marks[0].text, "(Vale, 2024, p. 7)");
+  assert.deepEqual(undone.headings, [], "the heading went with the bibliography");
 });
 
 /** A test-only extension with `probe` and `undo` scripts. */
@@ -192,7 +201,20 @@ def probe(*_):
         "sections": [{"name": n, "text": sections.getByName(n).getAnchor().getString()}
                      for n in sections.getElementNames() if n.startswith("ZOTERO_BIBL")],
         "prefs": len([p for p in props if p.Name.startswith("ZOTERO_PREF_")]),
+        "headings": [],
+        "indents": [],
+        "steps": list(doc.getUndoManager().getAllUndoActionTitles()),
     }
+    paragraphs = doc.getText().createEnumeration()
+    while paragraphs.hasMoreElements():
+        paragraph = paragraphs.nextElement()
+        if not paragraph.supportsService("com.sun.star.text.Paragraph"):
+            continue
+        if paragraph.ParaStyleName == "Heading 1":
+            out["headings"].append(paragraph.getString())
+        section = paragraph.TextSection
+        if section and section.Name.startswith("ZOTERO_BIBL") and paragraph.getString():
+            out["indents"].append([paragraph.ParaLeftMargin, paragraph.ParaFirstLineIndent])
     path = os.environ["IBIS_TEST_PROBE"]
     with open(path + ".part", "w") as file:
         json.dump(out, file)

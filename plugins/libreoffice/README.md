@@ -13,10 +13,10 @@ In Writer:
   private request file and asks the running LibreOffice to run the add-on's
   `insert` macro, which puts a live citation at the cursor.
 - **Ibis › Add Citation…** opens the picker.
-- **Ibis › Add Bibliography** adds the bibliography at the cursor.
+- **Ibis › Add Bibliography** adds the bibliography after the cursor, under a heading the style names (such as References), with hanging indents as in Word.
 - **Ibis › Refresh Citations** updates every citation and the bibliography.
 
-Each command is one Undo step. The macros run the hidden `ibis libreoffice edit`
+Each command is one Undo step, named as the menu names it. The macros run the hidden `ibis libreoffice edit`
 command and answer its read and write requests on Writer's open document, the same
 steps the Word integration uses. Citations are stored as Zotero stores them, so
 Zotero's own toolbar can keep working on the same document.

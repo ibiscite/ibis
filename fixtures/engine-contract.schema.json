@@ -912,7 +912,7 @@
           "const": "prior-paste"
         },
         {
-          "description": "The citation went into the app another way, such as LyX's server\npipe, which makes a real citation; it is on the clipboard too.",
+          "description": "The citation went into the app another way, such as LyX's server\npipe or the LibreOffice add-on, which make a real citation; it is on\nthe clipboard too. The picker closes and gives that app the keyboard\nback, as after a paste.",
           "type": "string",
           "const": "sent-to-app"
         }

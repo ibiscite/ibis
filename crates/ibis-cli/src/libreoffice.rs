@@ -246,13 +246,14 @@ impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
         Ok(Snapshot::new("writer".to_owned(), pieces, fields))
     }
 
-    fn placeholder(&mut self, code: &str, footnote: bool) -> Result<String, Problem> {
+    fn placeholder(&mut self, code: &str, footnote: bool, heading: Option<&str>) -> Result<String, Problem> {
         let name = code.trim().trim_start_matches("ADDIN ");
         let placed = self.ask(json!({
             "action": "placeholder",
             "name": name,
             "bibliography": name.starts_with("ZOTERO_BIBL"),
             "footnote": footnote,
+            "heading": heading,
         }))?;
         let id = placed.as_str().ok_or(Problem::Word(None))?.to_owned();
         self.placed = Some(id.clone());

@@ -97,10 +97,10 @@ class Writer:
             raise ValueError("selection")
         return text.createTextCursorByRange(view.getEnd())
 
-    def placeholder(self, name, bibliography, footnote):
+    def placeholder(self, name, bibliography, footnote, heading=None):
         self.document.RecordChanges = False
         if self.live:
-            return self.place(self.cursor(), name, bibliography, footnote)
+            return self.place(self.cursor(), name, bibliography, footnote, heading)
         paragraphs = []
         body = self.body.createEnumeration()
         while body.hasMoreElements():
@@ -119,12 +119,11 @@ class Writer:
         cursor = self.body.createTextCursorByRange(paragraphs[self.at - 1 if self.at else -1].getEnd())
         return self.place(cursor, name, bibliography, footnote)
 
-    def place(self, cursor, name, bibliography, footnote):
+    def place(self, cursor, name, bibliography, footnote, heading=None):
         text = cursor.getText()
         name += " RND" + secrets.token_hex(5)
         if bibliography:
-            text.insertControlCharacter(cursor, PARAGRAPH_BREAK, True)
-            cursor.collapseToEnd()
+            cursor = self.under_heading(cursor, heading if text == self.body else None)
         elif footnote and text == self.body:
             note = self.document.createInstance(TEXT + "Footnote")
             text.insertTextContent(cursor, note, False)
@@ -139,20 +138,69 @@ class Writer:
         self.attach(cursor, name, bibliography)
         return next(field["id"] for field, _ in self.fields() if field["code"] == name)
 
+    def under_heading(self, cursor, heading):
+        """A new paragraph for a bibliography after the cursor's paragraph, under
+        `heading` in Heading 1, as Word's bibliography is. A heading with that
+        text already at the cursor, or just above an empty line, is used as it is."""
+        text = cursor.getText()
+        paragraph = text.createTextCursorByRange(cursor)
+        paragraph.gotoStartOfParagraph(False)
+        paragraph.gotoEndOfParagraph(True)
+        here = paragraph.String.strip()
+        above = text.createTextCursorByRange(paragraph.getStart())
+        above_text = ""
+        if above.gotoPreviousParagraph(False):
+            above.gotoEndOfParagraph(True)
+            above_text = above.String.strip()
+        named = heading and heading.strip().casefold()
+        # Where the bibliography starts, so a failed command can take back what it added.
+        self.placed_from = text.createTextCursorByRange(paragraph.getEnd())
+        if not here and named and above_text.casefold() == named:
+            # An empty line under the heading takes the bibliography itself.
+            self.placed_from = None
+            paragraph.collapseToStart()
+            paragraph.ParaStyleName = "Standard"
+            return paragraph
+        cursor = text.createTextCursorByRange(paragraph.getEnd())
+        if named and here.casefold() != named:
+            if here:
+                text.insertControlCharacter(cursor, PARAGRAPH_BREAK, False)
+                cursor.collapseToEnd()
+            cursor.ParaStyleName = "Heading 1"
+            text.insertString(cursor, heading.strip(), False)
+            cursor.collapseToEnd()
+        elif not here and not named:
+            cursor.ParaStyleName = "Standard"
+            return cursor
+        text.insertControlCharacter(cursor, PARAGRAPH_BREAK, False)
+        cursor.collapseToEnd()
+        cursor.ParaStyleName = "Standard"
+        return cursor
+
     def remove(self, id):
-        """Takes out a placeholder that is still empty, and the note made for it."""
+        """Takes out a placeholder that is still empty, and the note made for it,
+        or the heading and lines made for a bibliography."""
         for field, obj in self.fields():
             if field["id"] != id or field["text"]:
                 continue
             text = obj.getAnchor().getText()
+            if obj.supportsService(TEXT + "TextSection"):
+                end = obj.getAnchor().getEnd()
+                obj.dispose()
+                start = getattr(self, "placed_from", None)
+                if start is not None:
+                    added = text.createTextCursorByRange(start)
+                    added.gotoRange(end, True)
+                    added.setString("")
+                return
             obj.dispose()
             if text.supportsService(TEXT + "Footnote") and not text.getString():
                 text.getAnchor().setString("")
                 text.dispose()
             return
 
+    # Puts the window's cursor just after a field, as typing continues there.
     def after(self, id):
-        """Puts the window's cursor just after a field, as typing continues there."""
         for field, obj in self.fields():
             if field["id"] == id:
                 self.document.getCurrentController().getViewCursor().gotoRange(obj.getAnchor().getEnd(), False)
@@ -204,8 +252,8 @@ class Writer:
             if bibliography:
                 hanging = edit.get("hanging_indent")
                 cursor.ParaIsAutoFirstLineIndent = False
-                cursor.ParaLeftMargin = 635 if hanging else 0  # A quarter inch in 1/100 mm.
-                cursor.ParaFirstLineIndent = -635 if hanging else 0
+                cursor.ParaLeftMargin = 1270 if hanging else 0  # Half an inch in 1/100 mm, as Word hangs it.
+                cursor.ParaFirstLineIndent = -1270 if hanging else 0
         self.attach(cursor, edit["code"], bibliography)
 
     def write_text(self, cursor, paragraphs):

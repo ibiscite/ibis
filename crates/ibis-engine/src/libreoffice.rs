@@ -47,12 +47,46 @@ const FILES: [(&str, &str); 6] = [
     ),
 ];
 
-/// The add-on this Ibis carries, as a LibreOffice extension file.
+/// The words the add-on shows, by the key its macros use.
+const WORDS: [&str; 8] = [
+    "step-insert",
+    "step-bibliography",
+    "step-refresh",
+    "not-writer",
+    "no-ibis",
+    "no-picker",
+    "failed",
+    "selection",
+];
+
+/// The add-on this Ibis carries, as a LibreOffice extension file, in the
+/// person's Ibis language: its menu and messages come from the catalogue.
 pub fn extension() -> Vec<u8> {
+    let language = crate::catalogue::language();
+    let say = |key: &str| crate::catalogue::say(language, &format!("libreoffice-addon-{key}"), &[]);
+    // XML text: the menu file keeps its markup.
+    let xml = |text: String| text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let words: serde_json::Map<String, serde_json::Value> =
+        WORDS.iter().map(|key| ((*key).to_owned(), say(key).into())).collect();
+    // A JSON object of strings is also a Python dict.
+    let module = format!(
+        "# Written by Ibis from its catalogue when it built this add-on.\nWORDS = {}\n",
+        serde_json::Value::Object(words)
+    );
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-    for (name, text) in FILES {
-        let text = text.replace("@VERSION@", version());
+    let files = FILES
+        .iter()
+        .map(|(name, text)| {
+            let text = text
+                .replace("@VERSION@", version())
+                .replace("@ADD_CITATION@", &xml(say("add-citation")))
+                .replace("@ADD_BIBLIOGRAPHY@", &xml(say("add-bibliography")))
+                .replace("@REFRESH@", &xml(say("refresh")));
+            (*name, text)
+        })
+        .chain([("python/pythonpath/ibis_words.py", module)]);
+    for (name, text) in files {
         // Writing to memory cannot fail.
         let _ = zip.start_file(name, options);
         let _ = zip.write_all(text.as_bytes());
@@ -274,6 +308,20 @@ mod tests {
             assert!(macros.contains(&format!("def {function}(")), "{function}");
         }
         assert!(macros.contains("def insert("));
+        // The menu and the macros' words come from the catalogue, every one of them.
+        let read = |archive: &mut zip::ZipArchive<_>, name| {
+            let mut text = String::new();
+            std::io::Read::read_to_string(&mut archive.by_name(name).unwrap(), &mut text).unwrap();
+            text
+        };
+        let menu = read(&mut archive, "Addons.xcu");
+        assert!(!menu.contains('@'), "{menu}");
+        assert!(menu.contains(&crate::catalogue::say(None, "libreoffice-addon-add-citation", &[])));
+        let words = read(&mut archive, "python/pythonpath/ibis_words.py");
+        for key in WORDS {
+            let said = crate::catalogue::say(None, &format!("libreoffice-addon-{key}"), &[]);
+            assert!(!said.starts_with("libreoffice-addon-") && words.contains(key), "{key}");
+        }
     }
 
     #[cfg(unix)]

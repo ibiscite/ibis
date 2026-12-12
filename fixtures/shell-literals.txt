@@ -79,7 +79,7 @@ native/windows/IbisPicker/PickerWindow.Peek.cs: Cascadia Mono, Consolas
 plugins/libreoffice/writer.mjs: Writer automation could not close cleanly.
 plugins/libreoffice/writer.mjs: Writer automation ended without a reply.
 plugins/libreoffice/writer.py: Edit one Writer document through a private, headless UNO session.
-plugins/libreoffice/writer.py: No body paragraph at the requested position.
+plugins/libreoffice/extension/python/pythonpath/ibis_writer.py: No body paragraph at the requested position.
 plugins/libreoffice/writer.py: The file is not a Writer text document.
 plugins/libreoffice/writer.py: The private LibreOffice instance did not start.
 plugins/libreoffice/writer.py: Writer could not open the document.

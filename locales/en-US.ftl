@@ -3904,6 +3904,19 @@ settings-connection-writing = Writing apps
 settings-connection-services = Assistants and online services
 settings-connection-open = Open Details
 settings-libreoffice = LibreOffice
+## The Ibis add-on inside LibreOffice Writer: its menu, Undo steps and messages.
+libreoffice-addon-add-citation = Add Citation…
+libreoffice-addon-add-bibliography = Add Bibliography
+libreoffice-addon-refresh = Refresh Citations
+libreoffice-addon-step-insert = Add Citation
+libreoffice-addon-step-bibliography = Add Bibliography
+libreoffice-addon-step-refresh = Refresh Citations
+libreoffice-addon-not-writer = Ibis citations go into Writer documents. The citation is on the clipboard.
+libreoffice-addon-no-ibis = Ibis isn’t installed, or this add-on can’t find it. Install Ibis from ibiscite.org, then try again.
+libreoffice-addon-no-picker = Ibis couldn’t open its picker. Open Ibis, then press its shortcut.
+libreoffice-addon-failed = Ibis couldn’t finish. Nothing was changed.
+libreoffice-addon-selection = Put the cursor in the main text or a footnote, then try again.
+
 settings-libreoffice-line = Live citations in Writer, from the picker and an Ibis menu.
 settings-libreoffice-help = Add to LibreOffice opens the Ibis add-on in LibreOffice, which asks before installing it. Then restart LibreOffice. In Writer, the picker inserts citations you can update later, and the Ibis menu adds a bibliography and refreshes every citation. Citations are stored as Zotero stores them.
 settings-libreoffice-words = libreoffice writer odt add-on extension citations bibliography zotero

@@ -17,29 +17,23 @@ import threading
 from com.sun.star.awt.MessageBoxButtons import BUTTONS_OK
 from com.sun.star.awt.MessageBoxType import INFOBOX
 from ibis_writer import Writer
+# Words shown in Writer, in the person's Ibis language: Ibis writes this module
+# from its catalogue when it builds the add-on. The rest come from `ibis`.
+from ibis_words import WORDS
 
 # Ibis answers within this many seconds, or the command stops.
 DEADLINE = 120
 
-# Words shown in Writer; the rest come from Ibis in its own words.
-WORDS = {
-    "not-writer": "Ibis citations go into Writer documents. The citation is on the clipboard.",
-    "no-ibis": "Ibis isn't installed, or this add-on can't find it. Install Ibis from ibiscite.org, then try again.",
-    "no-picker": "Ibis couldn't open its picker. Open Ibis, then press its shortcut.",
-    "failed": "Ibis couldn't finish. Nothing was changed.",
-    "selection": "Put the cursor in the main text or a footnote, then try again.",
-}
 
-
+# Where the Ibis picker leaves the citation it sends, as Ibis names it.
 def request_path():
-    """Where the Ibis picker leaves the citation it sends, as Ibis names it."""
     user = os.environ.get("USER") or os.environ.get("USERNAME") or "user"
     folder = os.environ.get("XDG_RUNTIME_DIR") if sys.platform.startswith("linux") else None
     return os.path.join(folder or tempfile.gettempdir(), f"ibis-libreoffice-{user}.json")
 
 
+# The `ibis` the picker named last, then the places Ibis installs it.
 def ibis_command():
-    """The `ibis` the picker named last, then the places Ibis installs it."""
     try:
         with open(request_path(), encoding="utf-8") as file:
             named = json.load(file).get("ibis")
@@ -61,8 +55,8 @@ def ibis_command():
     return next((place for place in places if os.path.isfile(place)), None)
 
 
+# Keeps a console window from flashing up on Windows.
 def hidden():
-    """Keeps a console window from flashing up on Windows."""
     return {"creationflags": 0x08000000} if sys.platform == "win32" else {}
 
 
@@ -101,8 +95,8 @@ def writer_document():
     return document
 
 
+# Runs one `ibis libreoffice edit` command against the front document.
 def edit(command):
-    """Runs one `ibis libreoffice edit` command against the front document."""
     document = writer_document()
     if document is None:
         say(WORDS["not-writer"])
@@ -121,7 +115,8 @@ def edit(command):
     }
     failed = None
     undo = document.getUndoManager()
-    undo.enterUndoContext("Ibis")
+    # Writer's Undo list names the step as the Ibis menu does.
+    undo.enterUndoContext(WORDS["step-" + command])
     try:
         process = subprocess.Popen(
             [ibis, "libreoffice", "edit", command], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -163,8 +158,8 @@ def edit(command):
         say(failed)
 
 
+# The Ibis picker sends a citation here: `ibis` holds what it chose.
 def insert(*_):
-    """The Ibis picker sends a citation here: `ibis` holds what it chose."""
     edit("insert")
 
 
@@ -176,8 +171,8 @@ def refresh(*_):
     edit("refresh")
 
 
+# Opens the Ibis picker over Writer; its Enter comes back through `insert`.
 def add_citation(*_):
-    """Opens the Ibis picker over Writer; its Enter comes back through `insert`."""
     if writer_document() is None:
         say(WORDS["not-writer"])
         return
