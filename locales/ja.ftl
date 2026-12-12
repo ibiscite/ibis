@@ -2646,23 +2646,8 @@ app-failure-connect-agent-app = { ai-apps-failed }
 app-failure-disconnect-agent-app = { ai-apps-failed }
 
 # Native macOS Library window.
-library-window-pdf-not-indexed = PDFテキストの索引が未作成
-library-window-no-local-pdf = ローカルのPDFファイルなし
-library-window-pdf-text-unavailable = PDFテキストを利用できません
-library-window-pdf-too-large = PDFが大きすぎて検索できません
-library-window-pdf-missing = PDFファイルが見つかりません
-library-window-pdf-not-local = PDFをローカルファイルとして読み込めません
-library-window-file-not-pdf = PDFファイルではありません
-library-window-pdf-damaged = PDFが破損しています
-library-window-pdf-locked = PDFにはパスワードが必要です
-library-window-pdf-cloud-only = PDFはオンラインにのみあります。このコンピュータにダウンロードしてください
-library-window-pdf-not-downloaded = ZoteroはこのPDFをまだダウンロードしていません。Zoteroで一度開いてください
-library-window-pdf-no-text = このPDFに検索できるテキストがありません。スキャン画像の場合はOCRが必要です。
-library-window-pdf-timed-out = PDFのテキストの読み込みがタイムアウトしました。
-library-window-pdf-outside-library = PDFはライブラリのフォルダの外にあります
 library-window-passage-changed = PDFまたは該当箇所が変更されました。検索し直してください。
 library-window-reference-changed = この参考文献が変更されました。ピッカーで探して、もう一度開いてください。
-library-window-no-physical-page = PDF内でこの一節の位置を特定できませんでした。
 
 # Native macOS picker and menu bar.
 picker-native-app = Ibis

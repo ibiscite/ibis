@@ -327,7 +327,7 @@ final class PeekPDFPlaceTests: XCTestCase {
 
     @MainActor
     private func peekedPicker(_ fixture: Fixture, query: String, wide: Bool = false, labeled: Bool = false) async throws -> PickerStore {
-        try invented(wide: wide, labeled: labeled, pages: [
+        try inventedPDF(wide: wide, labeled: labeled, pages: [
             "Invented preface on lanterns.",
             "Invented chapter opening.",
             "Invented page about lanterns at dusk.",
@@ -364,7 +364,7 @@ final class PeekPDFPlaceTests: XCTestCase {
 
 /// One line of text on each page, optionally with a cover numbered i.
 /// `wide` makes 16:9 slides.
-private func invented(wide: Bool = false, labeled: Bool = false, pages: [String]) -> Data {
+func inventedPDF(wide: Bool = false, labeled: Bool = false, pages: [String]) -> Data {
     let numbering = labeled ? " /PageLabels << /Nums [0 << /S /r >> 1 << /S /D >>] >>" : ""
     let kids = pages.indices.map { "\(4 + 2 * $0) 0 R" }.joined(separator: " ")
     var objects = [

@@ -3594,23 +3594,8 @@ app-failure-connect-agent-app = { ai-apps-failed }
 app-failure-disconnect-agent-app = { ai-apps-failed }
 
 # Native macOS Library window.
-library-window-pdf-not-indexed = PDF text hasn’t been indexed
-library-window-no-local-pdf = No local PDF file
-library-window-pdf-text-unavailable = PDF text unavailable
-library-window-pdf-too-large = PDF too large to search
-library-window-pdf-missing = PDF file missing
-library-window-pdf-not-local = PDF can’t be read as a local file
-library-window-file-not-pdf = File isn’t a PDF
-library-window-pdf-damaged = PDF is damaged
-library-window-pdf-locked = PDF needs a password
-library-window-pdf-cloud-only = PDF is kept online only; download it to this computer
-library-window-pdf-not-downloaded = Zotero hasn’t downloaded this PDF; open it in Zotero once
-library-window-pdf-no-text = This PDF has no text to search; it may be a scan that needs OCR.
-library-window-pdf-timed-out = Reading PDF text timed out
-library-window-pdf-outside-library = PDF is outside the library’s folders
 library-window-passage-changed = This PDF or passage has changed. Search again to find it.
 library-window-reference-changed = This reference has changed. Find it in the picker and open it again.
-library-window-no-physical-page = Ibis couldn’t determine where this passage is in the PDF.
 
 # Native macOS picker and menu bar.
 picker-native-app = Ibis
