@@ -2364,6 +2364,11 @@ fn browsing_commands_groups_them_by_job_and_typing_ranks_one_list() {
     let mut unique = titles.clone();
     unique.dedup();
     assert_eq!(unique, titles, "a group appears once");
+    let names: Vec<_> = citation.rows.iter().map(|row| row.title.clone()).collect();
+    let mut once = names.clone();
+    once.sort();
+    once.dedup();
+    assert_eq!(once.len(), names.len(), "no command stands twice under one name: {names:?}");
     let typed = act(&mut picker, &engine, json!({"intent":"type","query":">settings"}));
     assert_eq!(typed.screen.sections.len(), 1);
     assert!(typed.screen.sections[0].title.is_none());
