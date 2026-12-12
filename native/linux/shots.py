@@ -219,7 +219,7 @@ def seed_cited(cli, environment, library, app="org.gnome.TextEditor"):
             assert preview and "Lindqvist" in preview["text"], "the cited fixture did not find Lantern Gardens"
             call(3, "picker/deliver", ticket=preview["ticket"], content_hash=preview["content_hash"],
                  intent={"action": "copy"}, delivery="0123456789abcdef0123456789abcdef")
-            write(True)
+            write("written")
             call(4, "settings/read", operation="read")
             engine.stdin.close()
             assert engine.wait(timeout=10) == 0, "the cited fixture could not save the delivery"

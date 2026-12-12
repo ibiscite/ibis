@@ -230,6 +230,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ),
         ("readingScreenText", "picker-native-reading-screen-text"),
         ("secureInputShortcut", "picker-native-secure-input-shortcut"),
+        ("timedOut", "error-timed-out"),
         ("disconnected", "picker-native-engine-disconnected"),
         ("invalidFrame", "picker-native-engine-invalid"),
         ("editorDeliveryUnconfirmed", "picker-native-editor-delivery-unconfirmed"),

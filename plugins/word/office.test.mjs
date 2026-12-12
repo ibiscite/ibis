@@ -1019,3 +1019,11 @@ test("other reference managers' citations are counted by app and left alone", ()
     { Mendeley: 2, EndNote: 1 },
   );
 });
+
+test("the engine deadline includes a stalled response body", async () => {
+  const { engineCall, TimedOut } = await import("./client.mjs");
+  const send = async (signal) => ({
+    json: () => new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))),
+  });
+  await assert.rejects(engineCall("fields", {}, send, "Unavailable", 25), TimedOut);
+});

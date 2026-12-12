@@ -401,6 +401,18 @@ impl History {
     }
 }
 
+/// Snapshot the target at grant time. Re-entry can change the picker
+/// before a held write finishes, and an uncertain write is not a success.
+struct Delivered {
+    items: Vec<ItemRef>,
+    citation: Option<(PickerDraft, SystemCitation, Option<SystemCitation>)>,
+    reference_list: Option<(super::reference_list::AppReferenceList, Arc<()>)>,
+    target: Option<AppId>,
+    identity: Option<String>,
+    name: Option<String>,
+    document: Option<PickerHistoryDocument>,
+}
+
 /// One shell's picker session and the settings profile it reads.
 pub struct Connection<'a> {
     services: Services<'a>,
@@ -417,6 +429,7 @@ pub struct Connection<'a> {
     history_document: Option<PickerHistoryDocument>,
     site: Option<AppId>,
     session: PickerSession,
+    pending: Option<(DeliveryId, Instant, Delivered)>,
     /// The shell asks for each citation preview after the rows (`rows_first`).
     rows_first: bool,
     home: crate::home::Session,
@@ -475,6 +488,7 @@ impl<'a> Connection<'a> {
             history_document: None,
             site: None,
             session: PickerSession::default(),
+            pending: None,
             rows_first: false,
             home: crate::home::Session::default(),
             spotlight: crate::system_actions::Spotlight::default(),
@@ -720,7 +734,7 @@ impl<'a> Connection<'a> {
         &mut self,
         method: ShellMethod,
         params: &Value,
-        grant: impl FnOnce(&PickerDeliverResult) -> io::Result<bool>,
+        grant: impl FnOnce(&PickerDeliverResult) -> io::Result<DeliveryAck>,
     ) -> io::Result<Turned> {
         // Every word in this turn is in the shell's language, whatever the
         // process's: Settings, notices and refusals included.
@@ -759,6 +773,25 @@ impl<'a> Connection<'a> {
                 super::capture_policy(&request, &self.settings)
             }),
             ShellMethod::DeliveryReceipt => answer::<shell_methods::DeliveryReceipt>(params, |request| {
+                if let Some((id, until, _)) = &self.pending {
+                    if *id != request.delivery {
+                        return Err(ErrorCode::BadInput.into());
+                    }
+                    if Instant::now() >= *until {
+                        return Err(ErrorCode::TimedOut.into());
+                    }
+                    crate::delivered::Deliveries::beside(&self.settings)
+                        .finish(id, request.effect)
+                        .map_err(|_| ErrorCode::SourceUnavailable)?;
+                    if let Some((_, _, delivered)) = self.pending.take()
+                        && !matches!(
+                            request.effect,
+                            DeliveryEffect::Unknown { .. } | DeliveryEffect::WriteFailed {}
+                        )
+                    {
+                        self.record_delivery(delivered);
+                    }
+                }
                 Ok(delivery::receipt(crate::SYSTEM, request))
             }),
             ShellMethod::Bib => answer::<shell_methods::Bib>(params, |request| {
@@ -2235,7 +2268,7 @@ impl<'a> Connection<'a> {
     fn deliver(
         &mut self,
         params: &Value,
-        grant: impl FnOnce(&PickerDeliverResult) -> io::Result<bool>,
+        grant: impl FnOnce(&PickerDeliverResult) -> io::Result<DeliveryAck>,
     ) -> io::Result<Turned> {
         let method = ShellMethod::Deliver.as_str();
         let refuse = |connection: &Self, error: EngineError| {
@@ -2269,6 +2302,15 @@ impl<'a> Connection<'a> {
         let Ok(request) = decode::<shell_methods::Deliver>(params) else {
             return refuse(self, ErrorCode::BadInput.into());
         };
+        let delivery = request.delivery.clone();
+        // Check before looking up a spent ticket, even after reconnecting.
+        // The atomic claim under the writer leases also catches races.
+        if crate::delivered::Deliveries::beside(&self.settings).contains(&delivery) {
+            return refuse(self, ErrorCode::AlreadyDelivered.into());
+        }
+        if self.pending.is_some() {
+            return refuse(self, ErrorCode::Cancelled.into());
+        }
         let editor = self
             .editor
             .clone()
@@ -2327,25 +2369,37 @@ impl<'a> Connection<'a> {
                             .is_some_and(|scope| super::scope_is_current(scope, saved, target, site))
                 }
             },
-            |result: PickerDeliverResult| -> io::Result<bool> {
+            |result: PickerDeliverResult| -> io::Result<DeliveryAck> {
                 if let Some((request, editors)) = &editor {
                     // The request may have ended between checking the ticket and the grant.
                     if !editors.waiting(request.id) {
                         editor_finished = true;
-                        return Ok(false);
+                        return Ok(DeliveryAck::Declined);
                     }
                     let accepted = grant(&result)?;
                     editor_finished = true;
+                    if accepted == DeliveryAck::Held {
+                        return Err(io::ErrorKind::InvalidData.into());
+                    }
                     if copy_to_clipboard {
                         return Ok(accepted);
                     }
                     // The optional clipboard effect ends before the editor receives its citation.
-                    return Ok(accepted && editors.answer(request.id, result.text));
+                    return Ok(
+                        if accepted == DeliveryAck::Written && editors.answer(request.id, result.text) {
+                            DeliveryAck::Written
+                        } else {
+                            DeliveryAck::Declined
+                        },
+                    );
                 }
                 pasting = result.plan.action == DeliveryAction::Paste;
                 // The shell keeps the restart fence until its last native effect.
                 let accepted = grant(&result)?;
-                if accepted && remember_citation {
+                if accepted == DeliveryAck::Held && result.word.is_none() && !session.word_pane() {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+                if accepted != DeliveryAck::Declined && remember_citation {
                     citation_text = Some(SystemCitation {
                         text: result.text,
                         html: result.html,
@@ -2360,7 +2414,7 @@ impl<'a> Connection<'a> {
         }
         match delivered {
             Ok((completed, _)) if editor.is_some() => {
-                if completed? {
+                if completed? == DeliveryAck::Written {
                     Ok(Turned::Reply(Ok(Value::Bool(true))))
                 } else {
                     refuse(self, ErrorCode::Cancelled.into())
@@ -2373,8 +2427,8 @@ impl<'a> Connection<'a> {
                     self.session.delivered();
                     self.keep();
                 }
-                if copied? {
-                    let (settings, target) = (self.settings.clone(), self.target.clone());
+                let ack = copied?;
+                if ack != DeliveryAck::Declined {
                     let citation = citation_text.map(|citation| {
                         let bibliography = self
                             .session
@@ -2390,38 +2444,24 @@ impl<'a> Connection<'a> {
                             });
                         (self.session.delivery_draft(), citation, bibliography)
                     });
-                    if remember_citation && !items.iter().any(|item| item.library == crate::online::lookup_library()) {
-                        let context = crate::recents::learning::Context {
-                            app: target.as_ref(),
-                            document: self.history_document.as_ref().map(|doc| doc.identity.as_str()),
-                            shelf: &[],
-                        };
-                        let _ = crate::recents::learning::record(&settings, context, &items);
-                        self.session.has_last_citation = self.history().record(
-                            &settings,
-                            target.as_ref(),
-                            self.history_document.as_ref(),
-                            &items,
-                            citation,
-                            reference_list,
-                        );
+                    let delivered = Delivered {
+                        items,
+                        citation,
+                        reference_list,
+                        target: self.target.clone(),
+                        identity: self.target_identity.clone(),
+                        name: self.session.captured_name().map(str::to_owned),
+                        document: self.history_document.clone(),
+                    };
+                    if ack == DeliveryAck::Held {
+                        self.pending = Some((
+                            delivery,
+                            Instant::now() + ShellMethod::DeliveryReceipt.deadline().duration(),
+                            delivered,
+                        ));
+                    } else {
+                        self.record_delivery(delivered);
                     }
-                    if let Some(app) = &target {
-                        crate::grants::Grants::beside(&settings).remember(
-                            app,
-                            self.target_identity.as_deref(),
-                            self.session.captured_name(),
-                        );
-                    }
-                    let _ = self.owner().change(|saved| {
-                        let surprises = saved.portable.small_surprises();
-                        let delights = saved.device.delights.get_or_insert_default();
-                        delights.paste_count = delights.paste_count.saturating_add(1);
-                        if surprises && matches!(delights.paste_count, 1 | 10 | 100 | 1_000 | 10_000) {
-                            delights.citation_milestone = Some(delights.paste_count);
-                        }
-                        Ok::<_, settings::SettingsError>(())
-                    });
                     self.session.delivered();
                     self.keep();
                 } else {
@@ -2439,6 +2479,47 @@ impl<'a> Connection<'a> {
                 Ok(Turned::Reply(Err(self.refusal(error))))
             }
         }
+    }
+
+    fn record_delivery(&mut self, delivered: Delivered) {
+        let Delivered {
+            items,
+            citation,
+            reference_list,
+            target,
+            identity,
+            name,
+            document,
+        } = delivered;
+        let settings = self.settings.clone();
+        if citation.is_some() && !items.iter().any(|item| item.library == crate::online::lookup_library()) {
+            let context = crate::recents::learning::Context {
+                app: target.as_ref(),
+                document: document.as_ref().map(|doc| doc.identity.as_str()),
+                shelf: &[],
+            };
+            let _ = crate::recents::learning::record(&settings, context, &items);
+            self.session.has_last_citation = self.history().record(
+                &settings,
+                target.as_ref(),
+                document.as_ref(),
+                &items,
+                citation,
+                reference_list,
+            );
+        }
+        if let Some(app) = &target {
+            crate::grants::Grants::beside(&settings).remember(app, identity.as_deref(), name.as_deref());
+        }
+        let _ = self.owner().change(|saved| {
+            let surprises = saved.portable.small_surprises();
+            let delights = saved.device.delights.get_or_insert_default();
+            delights.paste_count = delights.paste_count.saturating_add(1);
+            if surprises && matches!(delights.paste_count, 1 | 10 | 100 | 1_000 | 10_000) {
+                delights.citation_milestone = Some(delights.paste_count);
+            }
+            Ok::<_, settings::SettingsError>(())
+        });
     }
 
     /// Save the citation when it changed, for an engine that takes over

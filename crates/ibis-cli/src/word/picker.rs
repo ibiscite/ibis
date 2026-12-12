@@ -3,13 +3,13 @@
 //! its Cite tab shows the picker's rows, preview, keys and actions.
 
 use std::collections::HashMap;
-use std::io::{BufReader, Write};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use ibis_engine::protocol::{read_response_frame, write_frame};
+use ibis_core::contract::picker::DeliveryAck;
+use ibis_engine::{ShellMethod, protocol::PipeClient};
 use serde_json::Value;
 
 /// Panes open at once; the one quiet longest makes way for a new one.
@@ -18,9 +18,9 @@ const MOST: usize = 8;
 const IDLE: Duration = Duration::from_secs(10 * 60);
 
 struct Shell {
-    child: Child,
-    input: ChildStdin,
-    output: BufReader<ChildStdout>,
+    child: Arc<Mutex<Child>>,
+    pipe: PipeClient,
+    grant: Option<Instant>,
     used: Instant,
 }
 
@@ -37,38 +37,46 @@ impl Shell {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             command.creation_flags(CREATE_NO_WINDOW);
         }
-        let mut child = command
+        let child = command
             .arg("__picker_daemon")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()?;
-        let input = child.stdin.take().ok_or(std::io::ErrorKind::BrokenPipe)?;
-        let output = BufReader::new(child.stdout.take().ok_or(std::io::ErrorKind::BrokenPipe)?);
+        let child = Arc::new(Mutex::new(child));
         Ok(Self {
+            pipe: PipeClient::new(child.clone())?,
             child,
-            input,
-            output,
             used: Instant::now(),
+            grant: None,
         })
     }
 
-    /// One frame to the engine and, when it answers one, its reply.
-    fn turn(&mut self, frame: &Value, answered: bool) -> Option<Value> {
+    fn turn(&mut self, frame: Value, answered: bool) -> Option<Value> {
         self.used = Instant::now();
-        write_frame(&mut self.input, frame).ok()?;
-        self.input.flush().ok()?;
-        if !answered {
-            return Some(Value::Null);
+        let method = frame.get("method").and_then(Value::as_str).and_then(ShellMethod::parse);
+        let until = match method {
+            Some(method) => self.used + method.deadline().duration(),
+            None => self.grant.take()?,
+        };
+        let id = frame["id"].clone();
+        let reply = self.pipe.turn(frame, answered, until).ok()?;
+        if answered && method.is_some() && (reply["id"] != id || reply["jsonrpc"] != "2.0") {
+            return None;
         }
-        read_response_frame(&mut self.output).ok().flatten()
+        if method == Some(ShellMethod::Deliver) && reply.get("result").is_some() {
+            self.grant = Some(until);
+        }
+        Some(reply)
     }
 }
 
 impl Drop for Shell {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        self.pipe.close();
+        if let Ok(mut child) = self.child.lock() {
+            let _ = child.wait();
+        }
     }
 }
 
@@ -98,14 +106,17 @@ impl Shells {
         let session = params.get("session").and_then(Value::as_str).filter(|id| valid(id))?;
         let (frame, answered) = match (params.get("frame"), params.get("acknowledge")) {
             (Some(frame), None) if frame.is_object() => (frame.clone(), true),
-            (None, Some(Value::Bool(done))) => (Value::Bool(*done), params.get("editor") == Some(&Value::Bool(true))),
+            (None, Some(ack)) => {
+                serde_json::from_value::<DeliveryAck>(ack.clone()).ok()?;
+                (ack.clone(), params.get("editor") == Some(&Value::Bool(true)))
+            }
             _ => return None,
         };
         // Only an opening starts an engine: a turn for one that ended, or let
         // go while idle, is refused so the pane opens again.
         let opening = frame.get("method").and_then(Value::as_str) == Some("picker/open");
         let shell = self.shell(session, opening)?;
-        let reply = shell.lock().ok()?.turn(&frame, answered);
+        let reply = shell.lock().ok()?.turn(frame, answered);
         if reply.is_none() {
             // The engine ended: the pane's next opening starts another.
             self.lock().remove(session);

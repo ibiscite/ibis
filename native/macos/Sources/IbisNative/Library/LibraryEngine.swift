@@ -377,6 +377,8 @@ final class LibraryEngine: @unchecked Sendable {
         nextID += 1
         let request = Request(id: nextID, method: method, params: params)
         do {
+            guard let ms = publicDeadlines[method] else { throw LinkError.invalidFrame }
+            connection.deadline = .now + .milliseconds(ms)
             try connection.send(JSONEncoder().encode(request))
             let decoder = JSONDecoder()
             while true {
@@ -393,6 +395,10 @@ final class LibraryEngine: @unchecked Sendable {
                 return result
             }
         } catch let error as Rejected {
+            if error.data?.code == "timed-out" {
+                self.connection = nil
+                throw LinkError.timedOut
+            }
             throw error
         } catch {
             self.connection = nil

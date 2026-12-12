@@ -912,6 +912,8 @@ a panic produces an internal error envelope if stdout is still empty.
 | 6 | `newer-format` |
 | 70 | `internal` |
 | 130 | `cancelled` |
+| 5 | `timed-out` |
+| 130 | `already-delivered` |
 
 <!-- /gen:errors -->
 

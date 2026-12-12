@@ -236,7 +236,7 @@ public sealed partial class PickerWindow
         });
         try
         {
-            return await found.Task.WaitAsync(TimeSpan.FromSeconds(5), closing.Token);
+            return await found.Task.WaitAsync(TimeSpan.FromMilliseconds(EngineMethods.SettingsSearch.DeadlineMs), closing.Token);
         }
         catch (Exception error) when (error is TimeoutException or OperationCanceledException)
         {

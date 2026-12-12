@@ -41,7 +41,7 @@ struct Turn {
 
 /// A transcript is shell frames and engine frames in the order they cross the
 /// wire. Every request is answered by the next frame, with its id; a granted
-/// delivery is held until the shell acknowledges it with a boolean.
+/// delivery is held until the shell acknowledges it with a DeliveryAck.
 fn turns(name: &str, frames: &[Value]) -> Vec<Turn> {
     let mut frames = frames.iter().enumerate();
     let mut turns = Vec::new();
@@ -57,7 +57,7 @@ fn turns(name: &str, frames: &[Value]) -> Vec<Turn> {
         if held && reply.get("result").is_some() {
             let acknowledgement = frames.next().map(|(_, frame)| &frame["shell"]);
             assert!(
-                acknowledgement.is_some_and(Value::is_boolean),
+                acknowledgement.is_some_and(|ack| serde_json::from_value::<DeliveryAck>(ack.clone()).is_ok()),
                 "{at}: a grant is acknowledged"
             );
         }
@@ -155,6 +155,8 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                     ErrorCode::ResourceLimit => -32000,
                     ErrorCode::NewerFormat => -32006,
                     ErrorCode::Internal => -32603,
+                    ErrorCode::TimedOut => -32007,
+                    ErrorCode::AlreadyDelivered => -32008,
                     ErrorCode::Cancelled => -32800,
                 };
                 assert_eq!(error["code"], code, "{at}");

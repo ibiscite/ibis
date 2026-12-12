@@ -274,7 +274,7 @@ fn the_word_pane_is_granted_the_citation_as_word_fields_hold_it() {
                     shown_reason: None,
                     refusal: None,
                 },
-                delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
+                delivery: format!("{:032x}", u8::from(word_pane)).try_into().unwrap(),
             },
             Context {
                 word_pane,
@@ -283,11 +283,11 @@ fn the_word_pane_is_granted_the_citation_as_word_fields_hold_it() {
             |_| true,
             |grant| {
                 word = grant.word;
-                Ok(true)
+                Ok(DeliveryAck::Written)
             },
         )
         .unwrap();
-        assert!(acknowledged.unwrap());
+        assert_eq!(acknowledged.unwrap(), DeliveryAck::Written);
         (word, state.citation[0].row.id.clone())
     };
     // A copy carries no Word citation; the pane, which writes it itself, does.
@@ -351,11 +351,11 @@ fn only_the_cited_file_can_withhold_picker_delivery() {
         |_| true,
         |grant| {
             assert_eq!(grant.text, "(Vale, 2026)");
-            Ok(true)
+            Ok(DeliveryAck::Written)
         },
     )
     .unwrap();
-    assert!(acknowledged.unwrap());
+    assert_eq!(acknowledged.unwrap(), DeliveryAck::Written);
 }
 
 #[test]
@@ -829,11 +829,11 @@ fn repeated_reference_occurrences_keep_their_pages_through_delivery() {
         |_| true,
         |grant| {
             assert_eq!(grant.text, reversed);
-            Ok(true)
+            Ok(DeliveryAck::Written)
         },
     )
     .unwrap();
-    assert!(acknowledged.unwrap());
+    assert_eq!(acknowledged.unwrap(), DeliveryAck::Written);
 
     let mut entries_only = session(&engine, "ieee");
     act(&mut entries_only, &engine, json!({"intent":"type","query":"taylor"}));
@@ -1887,6 +1887,7 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
         let text = receipt(
             system,
             PickerDeliveryReceiptRequest {
+                delivery: "a".repeat(32).try_into().unwrap(),
                 language: Language::English,
                 effect: DeliveryEffect::Copied { reason },
                 target_label: app.map(str::to_owned),
@@ -1910,6 +1911,7 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
     let sent = receipt(
         System::Windows,
         PickerDeliveryReceiptRequest {
+            delivery: "a".repeat(32).try_into().unwrap(),
             effect: DeliveryEffect::PasteSent {},
             target_label: Some("Word".into()),
             attempted_paste: true,
@@ -1922,6 +1924,7 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
     let uncertain = receipt(
         System::Windows,
         PickerDeliveryReceiptRequest {
+            delivery: "a".repeat(32).try_into().unwrap(),
             effect: DeliveryEffect::Unknown {
                 uncertainty: PasteUncertainty::PartialInput,
             },
@@ -1944,6 +1947,7 @@ fn word_automation_refused_by_macos_offers_its_setting() {
         receipt(
             system,
             PickerDeliveryReceiptRequest {
+                delivery: "a".repeat(32).try_into().unwrap(),
                 effect: DeliveryEffect::PasteSent {},
                 target_label: Some("Word".into()),
                 attempted_paste: true,

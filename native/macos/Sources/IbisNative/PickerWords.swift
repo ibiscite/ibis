@@ -264,6 +264,7 @@ enum PickerWord {
     case startupReadFailed
     case switchLibrary
     case system
+    case timedOut
     case tipTitle
     case token
     case tryAgain
@@ -1275,6 +1276,7 @@ enum PickerWords {
             .startupReadFailed: "تعذّر على Ibis قراءة إعداد بدء التشغيل في Windows.",
             .switchLibrary: "بدّل المكتبة…",
             .system: "النظام",
+            .timedOut: "Ibis didn’t answer in time.",
             .tipTitle: "هل تعلم؟",
             .token: "الاستشهاد: \u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "حاول مجددًا",
@@ -2222,6 +2224,7 @@ enum PickerWords {
             .startupReadFailed: "Ibis couldn’t read the Windows startup setting.",
             .switchLibrary: "Switch Library…",
             .system: "System",
+            .timedOut: "Ibis didn’t answer in time.",
             .tipTitle: "Did you know?",
             .token: "Citation: \u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "Try Again",
@@ -3169,6 +3172,7 @@ enum PickerWords {
             .startupReadFailed: "Ibis no pudo leer el ajuste de inicio de Windows.",
             .switchLibrary: "Cambiar biblioteca…",
             .system: "Sistema",
+            .timedOut: "Ibis didn’t answer in time.",
             .tipTitle: "¿Sabías que…?",
             .token: "Cita: \u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "Volver a intentar",
@@ -4116,6 +4120,7 @@ enum PickerWords {
             .startupReadFailed: "Windowsのスタートアップ設定を読み込めませんでした。",
             .switchLibrary: "ライブラリを切り替え…",
             .system: "システム",
+            .timedOut: "Ibis didn’t answer in time.",
             .tipTitle: "ヒント",
             .token: "引用：\u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "再試行",
@@ -5063,6 +5068,7 @@ enum PickerWords {
             .startupReadFailed: "Ibis 无法读取 Windows 启动设置。",
             .switchLibrary: "切换文献库…",
             .system: "跟随系统",
+            .timedOut: "Ibis didn’t answer in time.",
             .tipTitle: "你知道吗？",
             .token: "引用：\u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "重试",

@@ -218,6 +218,7 @@ final class EngineClient: @unchecked Sendable {
                 throw error
             } catch {
                 self.socket = nil
+                if error as? LinkError == .timedOut { throw error }
                 throw LinkError.changed
             }
         }
@@ -244,6 +245,7 @@ final class EngineClient: @unchecked Sendable {
                     throw error
                 } catch {
                     self.socket = nil
+                    if error as? LinkError == .timedOut { throw error }
                 }
             }
             // A new connection holds a new, empty session. Connect now, so an
@@ -473,9 +475,10 @@ final class EngineClient: @unchecked Sendable {
             guard let socket = self.socket, !self.restoredSession else { throw LinkError.changed }
             let app = self.lastOpening?.app
             do {
+                var heldUntil: ContinuousClock.Instant?
                 let facts = try { () throws -> PickerDeliveryReceiptRequest? in
                     let grant = try self.exchange(PickerDeliverMethod.self, request, on: socket)
-                    let receipt = DispatchQueue.main.sync { socket.peerIsOpen ? write(grant) : 0 }
+                    let receipt = DispatchQueue.main.sync { socket.peerIsOpen && ContinuousClock.now < socket.deadline ? write(grant) : 0 }
                     let pasting = grant.plan.action == .paste
                     let held = receipt == WordPane.held
                     var wordFallback = false
@@ -484,11 +487,15 @@ final class EngineClient: @unchecked Sendable {
                     var result: IbisDelivery? = receipt == 0 || held ? nil
                         : (pasting ? Self.paste(receipt, on: socket, native: self.nativePaste) : IbisCopied)
                     do {
-                        try socket.send(Data((receipt != 0 ? "true" : "false").utf8))
+                        let ack: DeliveryAck = held ? .held : receipt == 0 ? .declined : .written
+                        if held { heldUntil = .now + .milliseconds(PickerDeliveryReceiptMethod.deadlineMs) }
+                        try socket.send(self.encoder.encode(ack))
                     } catch {
-                        // The effect already happened. Reconnect on the next read.
                         self.socket = nil
+                        // A hidden picker still owes a receipt if Word never got the grant.
+                        if held { return nil }
                         if grant.editor != nil { throw error }
+                        // A clipboard write already happened. Report its actual effect below.
                     }
                     if grant.editor != nil {
                         let completed = try Self.reply(Bool.self, id: self.nextID, from: socket.receive(), decoder: self.decoder)
@@ -497,17 +504,17 @@ final class EngineClient: @unchecked Sendable {
                         return nil
                     }
                     // Release the turn before the pane asks the engine to format the field.
-                    if held, let citation = grant.word {
+                    if held, let deadline = heldUntil, let citation = grant.word {
                         func inFront() -> Bool {
-                            socket.peerIsOpen && DispatchQueue.main.sync {
+                            ContinuousClock.now < deadline && socket.peerIsOpen && DispatchQueue.main.sync {
                                 guard let app else { return false }
                                 return self.frontApp()?.lowercased() == app.lowercased()
                             }
                         }
                         let insertion: WordPane.Insertion = inFront()
-                            ? (self.insertWord?(citation, self.lastOpening?.file) ?? WordPane.insert(citation, inFront: inFront))
+                            ? (self.insertWord?(citation, self.lastOpening?.file) ?? WordPane.insert(citation, until: deadline, inFront: inFront))
                             : .refused
-                        switch insertion {
+                        switch ContinuousClock.now < deadline ? insertion : .unconfirmed {
                         case .written:
                             result = IbisPasted
                         case .unconfirmed:
@@ -515,7 +522,7 @@ final class EngineClient: @unchecked Sendable {
                         case .refused, .denied:
                             wordFallback = true
                             automationDenied = insertion == .denied
-                            let late = DispatchQueue.main.sync { paste(grant) }
+                            let late = DispatchQueue.main.sync { socket.peerIsOpen && ContinuousClock.now < deadline ? paste(grant) : 0 }
                             result = late == 0 ? nil : Self.paste(late, on: socket, native: self.nativePaste)
                         }
                     }
@@ -528,17 +535,23 @@ final class EngineClient: @unchecked Sendable {
                     case let result?:
                         effect = .copied(reason: pasting ? result.copyReason ?? .pasteUnavailable : grant.plan.reason)
                     }
-                    return PickerDeliveryReceiptRequest(attemptedPaste: pasting, effect: effect,
+                    return PickerDeliveryReceiptRequest(attemptedPaste: pasting, delivery: request.delivery, effect: effect,
                                                         language: self.lastOpening?.language ?? PickerWords.language,
                                                         targetLabel: grant.plan.targetLabel, wordAutomationDenied: automationDenied,
                                                         wordFallback: wordFallback)
                 }()
-                guard let facts else { return nil }
-                // Only the words are retryable. The clipboard and paste
-                // effects have ended, and the relay has released the restart fence.
+                guard let facts else {
+                    guard heldUntil != nil else { return nil } // Editor completion.
+                    self.deliveries.record(app: app, result: nil)
+                    return DeliveryReceipt(countsForLogin: false, effect: .writeFailed, fix: nil,
+                                           text: PickerWords.text(.wordInsertFailed))
+                }
+                // Only this connection owns the fence. Never repeat a native
+                // effect when its receipt or the daemon was lost.
                 do {
-                    return try self.read(PickerDeliveryReceiptMethod.self, facts, restoring: false)
+                    return try self.exchange(PickerDeliveryReceiptMethod.self, facts, on: socket, until: heldUntil)
                 } catch {
+                    self.socket = nil
                     let word: PickerWord
                     switch (facts.wordFallback == true, facts.effect) {
                     case (_, .copied(.clipboardChanged)): word = .deliveryClipboardChanged
@@ -555,8 +568,9 @@ final class EngineClient: @unchecked Sendable {
                     }
                     return DeliveryReceipt(countsForLogin: false, effect: facts.effect, fix: nil, text: PickerWords.text(word))
                 }
-            } catch is Rejected {
+            } catch let error as Rejected {
                 self.deliveries.record(app: app, result: nil)
+                if error.data.code == .alreadyDelivered || error.data.code == .timedOut { throw error }
                 throw LinkError.changed
             } catch {
                 self.deliveries.record(app: app, result: nil)
@@ -602,6 +616,7 @@ final class EngineClient: @unchecked Sendable {
             } catch {
                 socket = nil
                 lastConnectionError = Diagnostics.connectionCode(error)
+                if error as? LinkError == .timedOut { throw error }
                 return try exchange(method, params, on: connect(restoring: restoring))
             }
         } catch let error as Rejected {
@@ -671,11 +686,21 @@ final class EngineClient: @unchecked Sendable {
         var errorDescription: String? { data.text }
     }
 
-    private func exchange<M: PickerRPC>(_ method: M.Type, _ params: M.Parameters, on socket: any EngineLink) throws -> M.Reply {
+    private func exchange<M: PickerRPC>(_ method: M.Type, _ params: M.Parameters, on socket: any EngineLink,
+                                       until deadline: ContinuousClock.Instant? = nil) throws -> M.Reply {
+        socket.deadline = deadline ?? .now + .milliseconds(method.deadlineMs)
         nextID += 1
         let request = Request(id: nextID, method: method.name, params: params)
-        try socket.send(encoder.encode(request))
-        return try Self.reply(method, id: nextID, from: socket.receive(), decoder: decoder)
+        do {
+            try socket.send(encoder.encode(request))
+            return try Self.reply(method, id: nextID, from: socket.receive(), decoder: decoder)
+        } catch let error as Rejected {
+            if error.data.code == .timedOut { self.socket = nil; throw LinkError.timedOut }
+            throw error
+        } catch {
+            self.socket = nil
+            throw error
+        }
     }
 
     /// The reply frame to request `id`; the contract fixture tests decode through it too.

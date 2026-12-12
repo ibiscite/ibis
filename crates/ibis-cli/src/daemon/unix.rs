@@ -45,11 +45,6 @@ impl Address {
         self.0.parent().unwrap_or(&self.0)
     }
 
-    #[cfg(target_os = "macos")]
-    pub(super) fn socket_path(&self) -> &Path {
-        &self.0
-    }
-
     pub fn prepare(&self) -> io::Result<()> {
         let dir = self.runtime_dir();
         let parent = dir.parent().ok_or(io::ErrorKind::InvalidInput)?;
@@ -273,6 +268,54 @@ mod tests {
         let timeout = Duration::from_secs(2);
         let error = Stream(client).set_timeouts(Some(timeout), timeout).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::ConnectionReset);
+    }
+
+    #[test]
+    fn losing_the_daemon_does_not_release_a_held_word_write() {
+        use super::super::{Endpoint, Framed, relay_picker};
+        use serde_json::{Value, json};
+
+        let root = tempfile::tempdir().unwrap();
+        let address = Address(root.path().join("invented.sock"));
+        let endpoint = Endpoint(address.clone());
+        let pair = || {
+            let (a, b) = UnixStream::pair().unwrap();
+            (Framed::hello(Stream(a)).unwrap(), Framed::hello(Stream(b)).unwrap())
+        };
+        let (mut picker, shell) = pair();
+        let (mut daemon, engine) = pair();
+        let relay = std::thread::spawn(move || relay_picker(engine, endpoint, shell));
+        let id = "c".repeat(32);
+        picker
+            .send(&json!({"jsonrpc":"2.0","id":1,"method":"picker/deliver","params":{"delivery":id}}))
+            .unwrap();
+        assert_eq!(daemon.receive::<Value>().unwrap()["id"], 1);
+        daemon
+            .send(&json!({"jsonrpc":"2.0","id":1,"result":{"word":{}}}))
+            .unwrap();
+        assert!(picker.receive::<Value>().unwrap()["result"]["word"].is_object());
+        picker.send(&json!("held")).unwrap();
+        assert_eq!(daemon.receive::<Value>().unwrap(), "held");
+        drop(daemon);
+
+        // Word still owns permission to write. Even after the relay notices
+        // the loss, an unrelated receipt must not let a successor through.
+        let mut document = Vec::new();
+        for (turn, delivery) in [(2, "d".repeat(32)), (3, id)] {
+            assert!(address.lock("delivery").unwrap().is_none());
+            if turn == 3 {
+                document.push("Vale");
+            }
+            picker
+                .send(&json!({"jsonrpc":"2.0","id":turn,"method":"picker/delivery-receipt",
+                                "params":{"delivery":delivery,"effect":{"outcome":"word-inserted"}}}))
+                .unwrap();
+            let reply = picker.receive::<Value>().unwrap();
+            assert_eq!(reply["error"]["data"]["code"], "source-unavailable");
+        }
+        assert!(relay.join().unwrap().is_err());
+        assert!(address.lock("delivery").unwrap().is_some());
+        assert_eq!(document, ["Vale"]);
     }
 
     #[test]

@@ -347,7 +347,7 @@ final class PickerStore: ObservableObject {
         guard case .operation(let error)? = failure, let link = error as? LinkError else { return nil }
         switch link {
         case .changed: return nil
-        case .disconnected, .invalidFrame, .noEngine:
+        case .timedOut, .disconnected, .invalidFrame, .noEngine:
             return (.tryAgain, { [weak self] in
                 self?.failure = nil
                 self?.reload()

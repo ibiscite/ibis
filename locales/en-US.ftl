@@ -31,6 +31,8 @@ error-internal = Ibis couldn’t finish this.
     .cli = Please report it at https://github.com/ibiscite/ibis/issues
     .agent = Try again.
     .app = Try again.
+error-timed-out = Ibis didn’t answer in time.
+error-already-delivered = Ibis already sent this citation for writing. Check the document before sending it again.
 error-cancelled = The request was cancelled.
 
 ## Why, when the code alone cannot say.

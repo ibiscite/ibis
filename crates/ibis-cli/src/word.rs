@@ -344,13 +344,8 @@ fn edit(
     };
     let outcome =
         match word.and_then(|mut word| document::run(&mut word, command, style.as_deref(), restyle, &mut fields)) {
-            // The app says why, so it can offer the setting that lets Ibis in.
-            Err(problem @ document::Problem::ChangeUnconfirmed) if with_app => {
-                app_outcome(output, &problem)?;
-                return Ok(ExitCode::Findings);
-            }
-            #[cfg(target_os = "macos")]
-            Err(problem @ document::Problem::Automation) if with_app => {
+            // The app needs an explicit refusal to authorize a fallback.
+            Err(problem) if with_app => {
                 app_outcome(output, &problem)?;
                 return Ok(ExitCode::Findings);
             }
@@ -609,8 +604,11 @@ impl<'a> Libraries<'a> {
 
     pub(crate) fn call(&self, call: &Value) -> Result<Value, Refusal> {
         let mut open = self.lock();
-        // The same call again once, on a fresh connection, when the warm engine
-        // was replaced or stopped between requests.
+        // Only the method row can permit a repeat after a lost reply.
+        let repeatable = call["method"]
+            .as_str()
+            .and_then(|name| Method::parse(name).ok())
+            .is_some_and(Method::repeatable);
         for attempt in 0..2 {
             let stale = open
                 .as_ref()
@@ -655,7 +653,11 @@ impl<'a> Libraries<'a> {
                 }) => {
                     return Err(refuse(BAD, "online-service"));
                 }
-                Err(error) if error.code == ErrorCode::SourceUnavailable && attempt == 0 => {}
+                Err(error) if error.code == ErrorCode::TimedOut => {
+                    *open = None;
+                    return Err(refuse("504 Gateway Timeout", "timed-out"));
+                }
+                Err(error) if repeatable && error.code == ErrorCode::SourceUnavailable && attempt == 0 => {}
                 Err(error) => {
                     eprintln!("ibis word: the engine refused a request ({:?})", error.code);
                     return Err(refuse(BAD, "engine-request"));
@@ -758,7 +760,8 @@ fn app_outcome(output: &mut impl Write, problem: &document::Problem) -> Result<(
     let outcome = match problem {
         #[cfg(target_os = "macos")]
         document::Problem::Automation => "automation",
-        _ => "unconfirmed",
+        document::Problem::ChangeUnconfirmed => "unconfirmed",
+        _ => "refused",
     };
     writeln!(output, "{}", json!({ "outcome": outcome }))
         .and_then(|()| output.flush())
@@ -1032,6 +1035,10 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/action-errors.generated.mjs" => (
             "text/javascript; charset=utf-8",
             include_bytes!("../../../plugins/word/action-errors.generated.mjs"),
+        ),
+        "/deadlines.generated.mjs" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../plugins/word/deadlines.generated.mjs"),
         ),
         "/session.mjs" => (
             "text/javascript; charset=utf-8",

@@ -154,10 +154,12 @@ A shell that writes the clipboard itself, such as the
 [WinUI picker](../native/windows/README.md) or [GTK picker](../native/linux/README.md),
 starts `ibis __picker_daemon`. It authenticates the same-user socket or
 named pipe and relays the picker session to the warm engine. The engine checks
-the preview ticket and holds the delivery until the shell acknowledges the
-native write. A relay that can paste holds the delivery fence across that
-turn. A drain for a newer build waits for the acknowledgement or its
-deadline. If no daemon of its build can be used, the relay serves the shell
+the preview ticket and waits for the shell to acknowledge the grant.
+Each method row supplies a monotonic deadline for the request and reply.
+For Word, a held acknowledgement frees the connection for field requests.
+The relay retains the delivery fence until it forwards the matching receipt
+reply, the shell disconnects or the held write expires. A successor waits
+for that fence before opening its listener. If no daemon of its build can be used, the relay serves the shell
 with an engine of its own, as `ibis __picker_stdio` does.
 The engine interprets captured app identifiers on the running operating
 system for both format selection and paste policy.
@@ -180,10 +182,10 @@ through `picker/pdf-place`; `ibis_engine::picker::pdf_places` keeps the page
 and a learned printed-page offset per attachment in `pdf-places.json`, and
 Peek returns them with the PDF. Verified page labels win over an offset.
 Every Return carries a new
-`DeliveryId`. Before granting the paste, `ibis_engine::delivered` claims it in
-`deliveries.json` under a lock all processes share. A Return asked for again
-with the same ID, of the same or another engine, can copy but never paste a
-second time.
+`DeliveryId`. Before granting a delivery, `ibis_engine::delivered` claims it in
+`deliveries.json` under a lock all processes share. A repeat of a recorded ID
+returns `already-delivered`, even after a restart. A held Word write stays
+unknown on disk until the engine receives its outcome.
 
 ## Data and identity
 
@@ -366,7 +368,7 @@ identity and the citable revision checked during commit; the app holds the engin
 clipboard on the main thread. Clipboard and paste proof remain native-owned.
 Enter sends one `picker/deliver` with the shown ticket and content hash. The
 engine re-cites and commits the citation, checks a project's keys, claims the
-delivery so a repeat can only copy, and returns one grant: the text with its
+delivery ID and returns one grant containing the text with its
 HTML and RTF, the plan (paste, or copy with its reason), any Word field, and a
 project append with its undo. The shell writes the clipboard, pastes when the
 plan says so and answers with one receipt. A declined native effect rolls the
@@ -442,8 +444,8 @@ The picker screen's `DeliveryPlan` names the action, target and any reason
 for Copy. Return carries the plan that was shown. The engine can revoke an
 offered paste before granting the checked write, and a shown Copy stays Copy.
 After acknowledging the write, shells send a typed `DeliveryEffect` to
-`picker/delivery-receipt` for the wording. That read can be retried without
-repeating a clipboard write or paste. Paste uses a one-use proof tied to
+`picker/delivery-receipt` with the original delivery ID. A lost reply never
+triggers another native write. Paste uses a one-use proof tied to
 the target, picker presentation and clipboard generation:
 
 - **macOS:** requires Accessibility and paste-event authorization. Captured
@@ -514,8 +516,8 @@ Delivery begins with the shown preview's one-use ticket. The daemon recites
 it and keeps the checked preview, library publication lock and settings
 writer lease through the shell's acknowledgment. The shell holds a local
 file lock that keeps a replacement daemon from starting while the native
-effect is in flight. Drain lets an admitted delivery finish. An acknowledgement deadline
-bounds the guard at two seconds. EOF also releases it. The C ABI writes the engine's plain text, HTML and RTF in the app
+effect is in flight. The initial acknowledgement is due within the delivery
+budget. A held Word insertion has its own deadline through the receipt reply. The C ABI writes the engine's plain text, HTML and RTF in the app
 with the Accessibility grant. It then uses the existing focus, clipboard and
 timing proofs in 0029 to paste after the
 panel hides. A lost delivery reply is never replayed. Nor is a picker intent:

@@ -154,6 +154,8 @@ pub enum ErrorCode {
     NewerFormat,
     Internal,
     Cancelled,
+    TimedOut,
+    AlreadyDelivered,
 }
 
 /// Why a request failed, when the code alone cannot tell a caller what to change.
@@ -519,7 +521,7 @@ impl ExitCode {
     }
 }
 impl ErrorCode {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::Usage,
         Self::BadInput,
         Self::NotFound,
@@ -528,6 +530,8 @@ impl ErrorCode {
         Self::NewerFormat,
         Self::Internal,
         Self::Cancelled,
+        Self::TimedOut,
+        Self::AlreadyDelivered,
     ];
     pub const fn exit_code(self) -> ExitCode {
         match self {
@@ -537,7 +541,8 @@ impl ErrorCode {
             Self::SourceUnavailable | Self::ResourceLimit => ExitCode::SourceUnavailable,
             Self::NewerFormat => ExitCode::NewerFormat,
             Self::Internal => ExitCode::Internal,
-            Self::Cancelled => ExitCode::Cancelled,
+            Self::TimedOut => ExitCode::SourceUnavailable,
+            Self::AlreadyDelivered | Self::Cancelled => ExitCode::Cancelled,
         }
     }
 }
@@ -592,7 +597,7 @@ mod tests {
         assert_eq!(ExitCode::ALL.map(ExitCode::value), [0, 1, 2, 3, 4, 5, 6, 70, 130]);
         assert_eq!(
             ErrorCode::ALL.map(|code| code.exit_code().value()),
-            [2, 3, 4, 5, 5, 6, 70, 130]
+            [2, 3, 4, 5, 5, 6, 70, 130, 5, 130]
         );
         Ok(())
     }

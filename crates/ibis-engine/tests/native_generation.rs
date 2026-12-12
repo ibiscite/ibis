@@ -32,6 +32,11 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
         serde_json::to_vec(&ShellMethod::schemas())?,
     )?;
     fs::write(directory.join("picker-words.json"), serde_json::to_vec(&picker_words)?)?;
+    let public: BTreeMap<_, _> = ibis_engine::Method::ALL
+        .into_iter()
+        .map(|method| (method.as_str(), method.deadline().millis()))
+        .collect();
+    fs::write(directory.join("public-deadlines.json"), serde_json::to_vec(&public)?)?;
     let directions: BTreeMap<_, _> = Language::ALL
         .into_iter()
         .map(|language| (language.tag(), language.direction()))

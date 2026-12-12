@@ -680,10 +680,12 @@ public sealed partial class PickerWindow : Window
                 }
                 return receipt;
             }, receipt => Task.Run(() => NativePaste.Paste(receipt, () => engine.Running)), closing.Token,
-            async grant =>
+            async (grant, token) =>
             {
-                if (grant.Word is { } citation && await WordPane.InsertAsync(citation))
-                    return new DeliveryEffectWordInserted();
+                if (grant.Word is { } citation && await WordPane.InsertAsync(citation, token) is { } effect)
+                    return effect;
+                token.ThrowIfCancellationRequested();
+                if (!engine.Running) return new DeliveryEffectWriteFailed();
                 // A fresh write, since the held one's time to paste has run.
                 uint late = NativePaste.Write(NativePaste.Begin(openedFor), grant, true);
                 return late == 0 ? new DeliveryEffectWriteFailed() : await Task.Run(() => NativePaste.Paste(late, () => engine.Running));

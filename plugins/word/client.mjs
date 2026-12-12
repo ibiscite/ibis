@@ -5,6 +5,36 @@
 // both may answer with promises.
 
 import english from "./action-errors.generated.mjs";
+import { deadlineMs } from "./deadlines.generated.mjs";
+
+export class TimedOut extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "TimedOut";
+    this.code = "timed-out";
+  }
+}
+
+/** The response body belongs to the turn too. Abort a stalled fetch even
+ * when the server sent headers or trickles out the JSON one byte at a time. */
+export async function engineCall(method, params, send, unavailable, budget) {
+  const name = method === "picker" ? params.frame?.method ?? "picker/deliver"
+    : method === "desktop-citation" ? "picker/delivery-receipt" : method;
+  const ms = budget ?? deadlineMs[name];
+  if (ms === undefined) throw new Error(unavailable);
+  if (ms <= 0) throw new TimedOut(unavailable);
+  const until = performance.now() + ms;
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), ms);
+  try {
+    const response = await send(abort.signal);
+    const answer = await response.json();
+    return { response, answer };
+  } finally {
+    clearTimeout(timer);
+    if (abort.signal.aborted || performance.now() >= until) throw new TimedOut(unavailable);
+  }
+}
 
 /** Failures the pane words from its catalogue and the desktop scripts print in English. */
 export class WordActionError extends Error {
@@ -80,9 +110,12 @@ export async function fields(command, options, params) {
       input: JSON.stringify(params),
       encoding: "utf8",
       maxBuffer: 64 << 20,
+      timeout: deadlineMs.fields,
+      killSignal: "SIGKILL",
       stdio: ["pipe", "pipe", "pipe"],
     });
   } catch (failure) {
+    if (failure.code === "ETIMEDOUT") throw new TimedOut(english.actionEngineUnavailable);
     if (!failure.stdout) throw new WordActionError("actionEngineUnavailable");
     out = failure.stdout;
   }

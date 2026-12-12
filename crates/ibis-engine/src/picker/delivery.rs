@@ -4,7 +4,7 @@ use crate::citations::{SessionError, SessionId};
 use crate::grants::Grants;
 use crate::{Engine, settings};
 use ibis_core::contract::picker::{
-    DeliveryAction, DeliveryEffect, DeliveryIntent, DeliveryPlan, DeliveryReceipt, PickerDeliverRequest,
+    DeliveryAck, DeliveryAction, DeliveryEffect, DeliveryIntent, DeliveryPlan, DeliveryReceipt, PickerDeliverRequest,
     PickerDeliverResult, PickerDeliveryReceiptRequest, PickerEditorDelivery, PickerFix,
 };
 use ibis_core::contract::{ClipboardContent, ErrorCode, ItemRef, Language};
@@ -236,6 +236,7 @@ pub(super) fn permission_fix(system: System, reason: Option<CopyReason>) -> Opti
 
 pub(super) fn receipt(system: System, request: PickerDeliveryReceiptRequest) -> DeliveryReceipt {
     let PickerDeliveryReceiptRequest {
+        delivery: _,
         effect,
         target_label,
         attempted_paste,
@@ -322,8 +323,8 @@ pub(super) fn deliver(
     request: PickerDeliverRequest,
     context: Context<'_>,
     format_is_current: impl FnOnce(Option<&settings::Settings>) -> bool,
-    write: impl FnOnce(PickerDeliverResult) -> io::Result<bool>,
-) -> Result<(io::Result<bool>, Vec<ItemRef>), SessionError> {
+    write: impl FnOnce(PickerDeliverResult) -> io::Result<DeliveryAck>,
+) -> Result<(io::Result<DeliveryAck>, Vec<ItemRef>), SessionError> {
     let bibliography = if request.intent.bibliography() {
         Some(context.bibliography.ok_or(ErrorCode::BadInput)?)
     } else {
@@ -382,30 +383,20 @@ pub(super) fn deliver(
                 (true, reason)
             }
             DeliveryIntent::Return { refusal, .. } | DeliveryIntent::ReturnBibliography { refusal, .. } => {
-                let reason = refusal
-                    .or(context.refusal)
-                    .or_else(|| {
-                        policy(
-                            context.system,
-                            context.destination.map(|(app, _)| app),
-                            enabled,
-                            true,
-                            || {
-                                let (app, identity) = context.destination.ok_or(CopyReason::NoTarget)?;
-                                let locked = Grants::beside(settings_path).paste_lease(app, identity)?;
-                                Ok(lease.insert(locked).preference)
-                            },
-                        )
-                        .err()
-                    })
-                    .or_else(|| {
-                        // Claim before the grant leaves the engine. A repeat may
-                        // copy the checked citation, but cannot send paste again.
-                        (!crate::delivered::Deliveries::beside(settings_path)
-                            .claim(&request.delivery)
-                            .unwrap_or(false))
-                        .then_some(CopyReason::PriorPaste)
-                    });
+                let reason = refusal.or(context.refusal).or_else(|| {
+                    policy(
+                        context.system,
+                        context.destination.map(|(app, _)| app),
+                        enabled,
+                        true,
+                        || {
+                            let (app, identity) = context.destination.ok_or(CopyReason::NoTarget)?;
+                            let locked = Grants::beside(settings_path).paste_lease(app, identity)?;
+                            Ok(lease.insert(locked).preference)
+                        },
+                    )
+                    .err()
+                });
                 (false, reason)
             }
         };
@@ -421,6 +412,18 @@ pub(super) fn deliver(
                 context.shares_references,
             )
         };
+        // Claim before even an engine-side effect (LyX, Writer, project append).
+        let word_fields = saved.is_none_or(|settings| settings.portable.word_fields());
+        let into_word = (context.word_pane && word_fields)
+            || word_paste(&plan, context.destination.map(|(app, _)| app), word_fields);
+        let claims = crate::delivered::Deliveries::beside(settings_path);
+        let held_for_word = context.word_pane || into_word;
+        if !claims
+            .claim(&request.delivery, held_for_word)
+            .map_err(|_| ErrorCode::SourceUnavailable)?
+        {
+            return Err(ErrorCode::AlreadyDelivered.into());
+        }
         // LyX makes a real citation from its server pipe; when that is on,
         // the keys go there and the text is only copied.
         if plan.action == DeliveryAction::Paste
@@ -442,7 +445,6 @@ pub(super) fn deliver(
         }
         // A Writer window with the Ibis add-on takes a live citation, sent
         // through LibreOffice; the text is only copied.
-        let word_fields = saved.is_none_or(|settings| settings.portable.word_fields());
         if plan.action == DeliveryAction::Paste
             && bibliography.is_none()
             && word_fields
@@ -467,8 +469,6 @@ pub(super) fn deliver(
         // A paste into Word, or the Office pane's own write, carries the
         // citation for a live field, unless the person turned editable Word
         // citations off.
-        let into_word = (context.word_pane && word_fields)
-            || word_paste(&plan, context.destination.map(|(app, _)| app), word_fields);
         let word = (bibliography.is_none() && into_word)
             .then(|| checked.citation().word_citation())
             .flatten();
@@ -519,7 +519,7 @@ pub(super) fn deliver(
         drop(guard);
         // A missing acknowledgement is ambiguous. Roll back only a declined
         // native effect, and only while this exact append is still current.
-        if matches!(result, Ok(false))
+        if matches!(result, Ok(DeliveryAck::Declined))
             && let Some(token) = undo
             && let Some(path) = writing.and_then(|project| project.bibliography.as_deref())
             && let Ok(store) = engine.project_store()
@@ -527,6 +527,11 @@ pub(super) fn deliver(
             let _ = crate::write::bib::undo(&store, path, &token, &cancel);
         }
         engine.citations().invalidate(SessionId::PICKER);
+        if held_for_word && matches!(result, Ok(DeliveryAck::Declined)) {
+            claims
+                .finish(&request.delivery, DeliveryEffect::WriteFailed {})
+                .map_err(|_| ErrorCode::SourceUnavailable)?;
+        }
         Ok((result, items))
     })
     .map_err(|_| SessionError::from(ErrorCode::SourceUnavailable))?
@@ -588,7 +593,7 @@ mod tests {
             |_| true,
             |grant| {
                 received = Some(grant);
-                Ok(true)
+                Ok(DeliveryAck::Written)
             },
         )
         .unwrap()
@@ -703,7 +708,7 @@ mod tests {
                 |_| true,
                 |grant| {
                     received = Some(grant);
-                    Ok(true)
+                    Ok(DeliveryAck::Written)
                 },
             )
             .unwrap()
@@ -721,7 +726,7 @@ mod tests {
 
         let (dir, engine) = tests::two_books();
         let settings_path = dir.path().join("settings.json");
-        let deliver_linux = || {
+        let deliver_linux = |id: &str| {
             let mut session = tests::session(&engine, "apa");
             let preview = tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}))
                 .screen
@@ -735,7 +740,7 @@ mod tests {
                     ticket: preview.ticket,
                     content_hash: preview.content_hash,
                     intent: return_to(DeliveryAction::Paste),
-                    delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
+                    delivery: id.repeat(32).try_into().unwrap(),
                 },
                 Context {
                     system: System::Linux,
@@ -744,20 +749,19 @@ mod tests {
                 |_| true,
                 |grant| {
                     received = Some(grant);
-                    Ok(true)
+                    Ok(DeliveryAck::Written)
                 },
             )
-            .unwrap()
-            .0
-            .unwrap();
-            received.unwrap()
+            .map(|_| received.unwrap())
         };
         std::fs::write(&settings_path, r#"{"paste":false}"#).unwrap();
-        assert_eq!(deliver_linux().plan.reason, Some(CopyReason::PasteOff));
+        assert_eq!(deliver_linux("a").unwrap().plan.reason, Some(CopyReason::PasteOff));
         std::fs::write(&settings_path, r#"{"paste":true,"give_back_clipboard":true}"#).unwrap();
-        let grant = deliver_linux();
+        let grant = deliver_linux("b").unwrap();
         assert!(grant.plan.action == DeliveryAction::Paste);
         assert!(!grant.give_back);
-        assert_eq!(deliver_linux().plan.reason, Some(CopyReason::PriorPaste));
+        assert!(
+            matches!(deliver_linux("b"), Err(SessionError::Engine(error)) if error.code == ErrorCode::AlreadyDelivered)
+        );
     }
 }

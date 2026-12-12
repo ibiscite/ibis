@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Foundation
 import OSLog
 
@@ -106,10 +107,9 @@ final class WordPane: ObservableObject {
         process.standardOutput = answer
         process.standardError = FileHandle.nullDevice
         guard (try? process.run()) != nil else { return .refused }
+        let deadline = Self.stopAfterBudget(process, milliseconds: PickerDeliveryReceiptMethod.deadlineMs)
         try? request.fileHandleForWriting.write(contentsOf: input)
         try? request.fileHandleForWriting.close()
-        let deadline = DispatchWorkItem { if process.isRunning { process.terminate() } }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 60, execute: deadline)
         let output = answer.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         deadline.cancel()
@@ -117,7 +117,8 @@ final class WordPane: ObservableObject {
         let outcome = try? JSONSerialization.jsonObject(with: output) as? [String: Any]
         if outcome?["outcome"] as? String == "unconfirmed" { return .unconfirmed }
         if outcome?["outcome"] as? String == "automation" { return .denied }
-        guard process.terminationStatus == 0 else { return .refused }
+        if outcome?["outcome"] as? String == "refused" { return .refused }
+        guard process.terminationStatus == 0 else { return .unconfirmed }
         return outcome?["outcome"] as? String == "written" ? .written : .unconfirmed
     }
 
@@ -228,10 +229,11 @@ final class WordPane: ObservableObject {
 
     /// Called on the picker's ordered engine queue. The pane asks again just
     /// before its single Word write, after it has finished formatting.
-    nonisolated static func insert(_ citation: PickerWordCitation, inFront: () -> Bool) -> Insertion {
+    nonisolated static func insert(_ citation: PickerWordCitation, until deadline: ContinuousClock.Instant, inFront: () -> Bool) -> Insertion {
         guard let server = DispatchQueue.main.sync(execute: { shared.server }), server.peerIsOpen else {
             return .refused
         }
+        server.deadline = deadline
         return insert(citation, over: server, inFront: inFront) {
             // A broken stream cannot carry a later citation's reply.
             DispatchQueue.main.sync {
@@ -286,6 +288,14 @@ final class WordPane: ObservableObject {
         }
     }
 
+    private nonisolated static func stopAfterBudget(_ process: Process, milliseconds: Int) -> DispatchWorkItem {
+        let stop = DispatchWorkItem {
+            if process.isRunning { Darwin.kill(process.processIdentifier, SIGKILL) }
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(milliseconds), execute: stop)
+        return stop
+    }
+
     /// Runs the bundled command off the main thread and answers on it.
     private func run(_ arguments: [String], answer: @escaping @MainActor (Outcome) -> Void) {
         guard let binary else { return }
@@ -300,6 +310,13 @@ final class WordPane: ObservableObject {
             process.standardError = errors
             var result = Outcome(status: -1, output: Data(), errors: Data())
             if (try? process.run()) != nil {
+                let milliseconds = switch arguments[1] {
+                case "setup", "remove": SystemMaintenanceMethod.deadlineMs
+                case "status": SettingsReadMethod.deadlineMs
+                default: PickerDeliveryReceiptMethod.deadlineMs
+                }
+                let stop = Self.stopAfterBudget(process, milliseconds: milliseconds)
+                defer { stop.cancel() }
                 let written = output.fileHandleForReading.readDataToEndOfFile()
                 let said = errors.fileHandleForReading.readDataToEndOfFile()
                 process.waitUntilExit()

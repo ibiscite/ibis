@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { citations, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
+import { engineCall, TimedOut, citations, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
 import { editableWindow, spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
 import { citationValues, desktopCitation, pickerSession as engineSession } from "./session.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
@@ -76,18 +76,19 @@ const savedView = "ibis-word-view";
 const reconnected = "ibis-word-reconnected";
 const searchDelay = 150;
 
-async function rpc(method, params) {
+async function rpc(method, params, budget) {
   let failure = words.unavailable;
   let kind;
   try {
-    const response = await fetch("/rpc", {
+    const { response, answer } = await engineCall(method, params, (signal) => fetch("/rpc", {
+      signal,
       method: "POST",
       headers: { "content-type": "application/json", "x-ibis-server": server },
       body: JSON.stringify({ method, params }),
-    });
-    const answer = await response.json();
+    }), failure, budget);
     if (response.ok && answer.ok) return answer.data;
     kind = answer.error;
+    if (kind === "timed-out") throw new TimedOut(failure);
     // Ibis restarted, perhaps updated, since this pane loaded: load it again
     // from the new server rather than show its refusals.
     if (kind === "restarted") {
@@ -99,7 +100,8 @@ async function rpc(method, params) {
       location.reload();
     }
     if (kind === "library") failure = words.noLibrary;
-  } catch {
+  } catch (error) {
+    if (error instanceof TimedOut) throw error;
     // A stopped server can fail before it sends a response.
   }
   throw Object.assign(new Error(failure), { kind });

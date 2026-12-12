@@ -38,7 +38,7 @@ public sealed partial class PickerWindow
         string? report;
         try
         {
-            report = await done.Task.WaitAsync(TimeSpan.FromSeconds(10), closing.Token);
+            report = await done.Task.WaitAsync(TimeSpan.FromMilliseconds(EngineMethods.DiagnosticsReport.DeadlineMs), closing.Token);
         }
         catch (Exception error) when (error is TimeoutException or OperationCanceledException)
         {
@@ -120,7 +120,7 @@ public sealed partial class PickerWindow
         string? link;
         try
         {
-            link = await done.Task.WaitAsync(TimeSpan.FromSeconds(5), closing.Token);
+            link = await done.Task.WaitAsync(TimeSpan.FromMilliseconds(EngineMethods.AppFeedback.DeadlineMs), closing.Token);
         }
         catch (Exception error) when (error is TimeoutException or OperationCanceledException)
         {

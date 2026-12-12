@@ -1,12 +1,12 @@
 //! The shell's side of the picker connection: typed turns over the engine's
 //! shell methods, relayed to the warm engine by `ibis __picker_daemon`.
-use ibis_core::contract::ItemRef;
+use ibis_core::contract::{ErrorCode, ItemRef};
 use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
 use ibis_core::contract::home::{
     HomeJobRequest, HomeJobState, HomeLibraryOverview, HomeModel, HomeOverviewRequest, HomeReadRequest, HomeStartRequest, HomeWork,
 };
 use ibis_core::contract::picker::{
-    DeliveryId, DeliveryIntent, DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerAction, PickerActionId,
+    DeliveryAck, DeliveryId, DeliveryIntent, DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerAction, PickerActionId,
     PickerChangeFormatRequest, PickerDeliverRequest, PickerDeliveryReceiptRequest, PickerEditorWaitRequest,
     PickerEditorWaitResult, PickerFormatMenu, PickerFormatMenuRequest, PickerFormatPreviewRequest,
     PickerFormatPreviewResult, PickerFormsRequest, PickerIntent, PickerOpenRequest, PickerOpenResult, PickerPeek,
@@ -28,10 +28,12 @@ use ibis_engine::settings::detail::SettingsDetailResult;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
-use std::io::{self, BufReader};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::io;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+use std::process::{Child, Command, Stdio};
 
-pub struct Process(Child);
+pub struct Process(Arc<Mutex<Child>>);
 
 impl Process {
     pub fn start() -> io::Result<(Self, Stream)> {
@@ -42,12 +44,10 @@ impl Process {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        let mut child = Process(command.spawn()?);
-        let input = child.0.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
-        let output = BufReader::new(child.0.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?);
+        let child = Process(Arc::new(Mutex::new(command.spawn()?)));
         let mut stream = Stream {
-            input,
-            output,
+            pipe: protocol::PipeClient::new(child.0.clone())?,
+            grant_until: None,
             id: 0,
             editor: None,
             zotero: None,
@@ -68,18 +68,23 @@ impl Process {
     pub fn close(mut self) {
         self.stop();
         std::thread::spawn(move || {
-            let _ = self.0.wait();
+            let _ = self.child().wait();
         });
     }
 
     pub fn id(&self) -> u32 {
-        self.0.id()
+        self.child().id()
+    }
+
+    fn child(&self) -> std::sync::MutexGuard<'_, Child> {
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn stop(&mut self) {
         // Ibis handles SIGTERM by stopping and reaping its parser children.
-        if let Ok(None) = self.0.try_wait()
-            && let Some(pid) = rustix::process::Pid::from_raw(self.0.id() as i32)
+        let mut child = self.child();
+        if let Ok(None) = child.try_wait()
+            && let Some(pid) = rustix::process::Pid::from_raw(child.id() as i32)
         {
             let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
         }
@@ -89,7 +94,7 @@ impl Process {
 impl Drop for Process {
     fn drop(&mut self) {
         self.stop();
-        let _ = self.0.wait();
+        let _ = self.child().wait();
     }
 }
 
@@ -101,8 +106,8 @@ pub fn terminate(id: u32) {
 }
 
 pub struct Stream {
-    input: ChildStdin,
-    output: BufReader<ChildStdout>,
+    pipe: protocol::PipeClient,
+    grant_until: Option<Instant>,
     id: u64,
     editor: Option<u64>,
     zotero: Option<ZoteroPresence>,
@@ -170,7 +175,7 @@ pub enum Reply {
     /// The settings file is there for its editor, even when it cannot be read.
     SettingsFile(SettingsFile),
     State(Box<PickerState>),
-    Copy(ibis_core::contract::picker::PickerDeliverResult),
+    Copy(ibis_core::contract::picker::PickerDeliverResult, DeliveryId),
     Forms(ibis_core::contract::FormDetails),
     FormatMenu(u64, PickerFormatMenuRequest, PickerFormatMenu),
     FormatPreview(u64, PickerFormatPreviewRequest, PickerFormatPreviewResult),
@@ -359,13 +364,14 @@ impl Stream {
                 .map(Box::new)
                 .map(Reply::State),
             Turn::Copy(preview, delivery, intent) => {
+                let delivery = DeliveryId::try_from(delivery).map_err(|_| io::ErrorKind::InvalidData)?;
                 let grant = self.call::<shell_methods::Deliver>(&PickerDeliverRequest {
                     ticket: preview.ticket,
                     content_hash: preview.content_hash,
                     intent,
-                    delivery: DeliveryId::try_from(delivery).map_err(|_| io::ErrorKind::InvalidData)?,
+                    delivery: delivery.clone(),
                 })?;
-                Ok(Reply::Copy(grant))
+                Ok(Reply::Copy(grant, delivery))
             }
         }
     }
@@ -471,17 +477,23 @@ impl Stream {
     }
 
     fn call<M: ShellRow>(&mut self, params: &impl Serialize) -> io::Result<M::Result> {
+        let until = Instant::now() + M::METHOD.deadline().duration();
         self.id += 1;
         let request = json!({ "jsonrpc": "2.0", "id": self.id, "method": M::METHOD.as_str(), "params": params });
-        protocol::write_frame(&mut self.input, &request).map_err(io::Error::other)?;
-        self.read_reply()
+        let reply = self.exchange(request, until)?;
+        if M::METHOD.turn() == ibis_engine::Turn::Held {
+            self.grant_until = Some(until);
+        }
+        Ok(reply)
     }
 
-    fn read_reply<T: serde::de::DeserializeOwned>(&mut self) -> io::Result<T> {
-        let reply = protocol::read_response_frame(&mut self.output)
-            .map_err(io::Error::other)?
-            .ok_or(io::ErrorKind::UnexpectedEof)?;
-        decode(reply, self.id)
+    fn exchange<T: serde::de::DeserializeOwned>(&mut self, frame: Value, until: Instant) -> io::Result<T> {
+        let reply = self.pipe.turn(frame, true, until).map_err(transport_error)?;
+        let result = decode(reply, self.id);
+        if result.as_ref().is_err_and(|error| error.kind() != io::ErrorKind::InvalidInput) {
+            self.pipe.close();
+        }
+        result
     }
 
     pub fn wait_for_editor(&mut self, after: u64) -> io::Result<PickerEditorWaitResult> {
@@ -493,16 +505,38 @@ impl Stream {
         wrote: bool,
         receipt: Option<PickerDeliveryReceiptRequest>,
     ) -> io::Result<Option<DeliveryReceipt>> {
-        protocol::write_frame(&mut self.input, &json!(wrote)).map_err(io::Error::other)?;
+        let until = self.grant_until.take().ok_or(io::ErrorKind::InvalidData)?;
+        let ack = json!(if wrote { DeliveryAck::Written } else { DeliveryAck::Declined });
         if let Some(request) = receipt {
+            self.pipe.turn(ack, false, until).map_err(transport_error)?;
             return self.call::<shell_methods::DeliveryReceipt>(&request).map(Some);
         }
         self.editor = None;
-        if self.read_reply::<bool>()? {
+        if self.exchange::<bool>(ack, until)? {
             Ok(None)
         } else {
             Err(io::ErrorKind::InvalidData.into())
         }
+    }
+}
+
+/// A refusal retains every part of the engine error across the I/O boundary.
+#[derive(Debug)]
+pub struct Refusal(pub ShellError);
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0.text)
+    }
+}
+impl std::error::Error for Refusal {}
+
+fn transport_error(error: io::Error) -> io::Error {
+    if error.kind() == io::ErrorKind::TimedOut {
+        let reason = ibis_engine::picker::connection::refusal(catalogue::language(), ErrorCode::TimedOut.into());
+        io::Error::new(io::ErrorKind::TimedOut, Refusal(reason))
+    } else {
+        error
     }
 }
 
@@ -514,7 +548,12 @@ fn decode<T: serde::de::DeserializeOwned>(mut reply: Value, id: u64) -> io::Resu
     }
     if let Some(error) = reply.get_mut("error") {
         let refusal: ShellError = serde_json::from_value(error["data"].take()).map_err(io::Error::other)?;
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, refusal.text));
+        let kind = if refusal.code == ErrorCode::TimedOut {
+            io::ErrorKind::TimedOut
+        } else {
+            io::ErrorKind::InvalidInput
+        };
+        return Err(io::Error::new(kind, Refusal(refusal)));
     }
     serde_json::from_value(reply["result"].take()).map_err(io::Error::other)
 }
@@ -545,6 +584,30 @@ mod tests {
     use super::*;
     use ibis_core::contract::diagnostics::DiagnosticsReport;
     use ibis_core::contract::picker::{PickerDeliverResult, PickerLibraryCondition};
+
+    #[test]
+    fn refusal_keeps_the_code_and_words() {
+        let reply = json!({"jsonrpc":"2.0","id":7,"error":{"data":{"code":"already-delivered","text":"Check Word."}}});
+        let error = decode::<bool>(reply, 7).unwrap_err();
+        let refused = error.get_ref().unwrap().downcast_ref::<Refusal>().unwrap();
+        assert_eq!(refused.0.code, ibis_core::contract::ErrorCode::AlreadyDelivered);
+        assert_eq!(error.to_string(), "Check Word.");
+    }
+
+    #[test]
+    fn a_stopped_engine_times_out_and_cannot_answer_a_later_turn() {
+        let child = Command::new("sleep").arg("60").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let child = Arc::new(Mutex::new(child));
+        let mut pipe = protocol::PipeClient::new(child.clone()).unwrap();
+        let until = Instant::now() + std::time::Duration::from_millis(50);
+        let result = pipe.turn(json!({"data":"x".repeat(512 * 1024)}), true, until);
+        let error = transport_error(result.unwrap_err());
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        let refused = error.get_ref().unwrap().downcast_ref::<Refusal>().unwrap();
+        assert_eq!(refused.0.code, ErrorCode::TimedOut);
+        assert_eq!(pipe.turn(Value::Null, true, until).unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+        child.lock().unwrap().wait().unwrap();
+    }
 
     #[test]
     fn library_warning_stays_visible_with_a_copyable_match() {
@@ -625,12 +688,12 @@ mod tests {
             let path = file.unwrap().path();
             let name = path.file_stem().unwrap().to_string_lossy().into_owned();
             let transcript: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-            // Requests and replies in wire order; the shell's acknowledgement of a grant is a bare boolean.
+            // Requests and replies in wire order; the shell's acknowledgement of a grant is a DeliveryAck.
             let frames: Vec<&Value> = transcript["transcript"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .filter(|frame| !frame["shell"].is_boolean())
+                .filter(|frame| !frame["shell"].is_string())
                 .collect();
             for (index, pair) in frames.chunks(2).enumerate() {
                 let request = &pair[0]["shell"];
