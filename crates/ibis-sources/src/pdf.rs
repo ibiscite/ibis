@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 mod index;
 pub use index::{IndexProgress, PdfIndex};
 mod images;
+pub mod render;
 pub use images::{DEFAULT_PAGE_IMAGE_WIDTH, MAX_PAGE_IMAGE_BYTES, PAGE_IMAGE_WIDTHS, PageImage};
 // SAFETY: only the post-fork descriptor boundary needs unsafe calls.
 #[cfg(unix)]
@@ -321,11 +322,19 @@ impl PdfReader {
 
     /// Freeze the bounded PDF bytes for an explicitly requested local attachment.
     pub fn attachment_bytes(path: &Path, cancelled: Arc<dyn Fn() -> bool + Send + Sync>) -> Result<Vec<u8>, Refusal> {
+        Self::attachment_snapshot(path, cancelled).map(|(_, bytes)| bytes)
+    }
+
+    /// The stamp lets a preview bind the snapshot to the exact file it selected.
+    pub fn attachment_snapshot(
+        path: &Path,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<(PdfStamp, Vec<u8>), Refusal> {
         use crate::zotero_local::closed::{ClosedError, with_local_file};
         let stop = cancelled.clone();
         let started = Instant::now();
         with_local_file(path, cancelled, DEADLINE, move |mut file| {
-            whole(&mut file, &|| stop() || started.elapsed() >= DEADLINE).map(|(_, bytes)| bytes)
+            whole(&mut file, &|| stop() || started.elapsed() >= DEADLINE)
         })
         .map_err(|error| match error {
             ClosedError::NotFound => Refusal::Missing,

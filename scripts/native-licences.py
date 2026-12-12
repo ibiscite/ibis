@@ -16,6 +16,34 @@ def write(folder, components):
     )
 
 
+def pdfium(folder, source):
+    """Append after the platform inventory, including the standalone CLI case."""
+    version = dict(line.split("=", 1) for line in (source / "VERSION").read_text().splitlines())
+    build = json.loads(Path(__file__).with_name("pdfium.json").read_text())["build"]
+    if version["BUILD"] != build or not (source / "licenses/pdfium.txt").is_file():
+        raise ValueError("Expected the pinned PDFium distribution")
+    target = folder / "pdfium"
+    target.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source / "LICENSE", target / "LICENSE")
+    shutil.copytree(source / "licenses", target / "licenses", dirs_exist_ok=True)
+    # Settings reads up to eight files per component. Keep originals alongside
+    # a complete UTF-8 copy for its viewer.
+    with (target / "combined.txt").open("w", encoding="utf-8") as out:
+        for path in [source / "LICENSE", *sorted((source / "licenses").rglob("*"))]:
+            if path.is_file():
+                try:
+                    text = path.read_text(encoding="utf-8")
+                except UnicodeDecodeError:
+                    text = path.read_text(encoding="latin-1")
+                print(path.relative_to(source).as_posix(), text, sep="\n\n", file=out)
+    inventory = folder / "native-licences.json"
+    entries = json.loads(inventory.read_text(encoding="utf-8")) if inventory.exists() else []
+    return [entry for entry in entries if entry["id"] != "pdfium"] + [{
+        "id": "pdfium", "name": "PDFium", "version": build, "expression": "",
+        "files": ["pdfium/combined.txt"],
+    }]
+
+
 def gtk_runtime(folder):
     components = []
     for package, name in (("libgtk-4-1", "GTK"), ("libadwaita-1-0", "libadwaita")):
@@ -39,8 +67,13 @@ def main():
     sparkle = formats.add_parser("sparkle")
     sparkle.add_argument("folder", type=Path)
     sparkle.add_argument("version")
+    renderer = formats.add_parser("pdfium")
+    renderer.add_argument("folder", type=Path)
+    renderer.add_argument("source", type=Path)
     args = parser.parse_args()
-    if args.kind == "gtk":
+    if args.kind == "pdfium":
+        components = pdfium(args.folder, args.source)
+    elif args.kind == "gtk":
         components = gtk_runtime(args.folder)
     else:
         notice = "Sparkle-LICENSE"

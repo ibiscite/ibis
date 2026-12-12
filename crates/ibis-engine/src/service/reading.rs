@@ -76,6 +76,7 @@ impl Engine {
     }
 }
 
+mod preview;
 mod reader;
 pub use reader::{ReaderPage, ReaderPageRequest};
 mod quote;
@@ -477,16 +478,7 @@ impl Engine {
                 }
                 Some(TextState::Refused(refusal)) => ((*refusal).into(), None, None, false),
             };
-            let projected = ibis_core::citable::CitableFields::new(serde_json::Map::from_iter([(
-                "title".into(),
-                json!(attachment.title),
-            )]));
-            let title = projected
-                .plain()
-                .get("title")
-                .and_then(Value::as_str)
-                .map(|title| title.split_whitespace().collect::<Vec<_>>().join(" "))
-                .filter(|title| !title.is_empty());
+            let title = attachment_title(&attachment.title);
             attachments.push(AttachmentOutline {
                 id,
                 title,
@@ -767,23 +759,48 @@ impl Engine {
         found: &FoundAttachment,
         cancel: &Cancellation,
     ) -> Result<Option<std::path::PathBuf>, EngineError> {
-        if found.listed.link_only {
-            return Ok(None);
-        }
-        match &found.owner {
-            Owner::File(library) => {
-                file_attachment(library, &found.parent, &found.listed, self.outside_library(), cancel)
+        let files = self.attachment_resolver(&found.owner, &found.parent, Reach::Read, cancel)?;
+        files(&found.listed)
+    }
+
+    // Resolve one or more listed files against one read of the library. Keep
+    // refusals per attachment so an inaccessible sibling cannot hide a PDF.
+    fn attachment_resolver<'a>(
+        &self,
+        owner: &'a Owner,
+        parent: &'a SnapshotObject,
+        reach: Reach,
+        cancel: &Cancellation,
+    ) -> Result<impl Fn(&SourceAttachment) -> Result<Option<std::path::PathBuf>, EngineError> + 'a, EngineError> {
+        let outside = reach == Reach::Open || self.outside_library();
+        let mut locations = std::collections::HashMap::new();
+        if let Owner::File(library) = owner {
+            let parents = [(parent.object.id(), &parent.fingerprints.full)];
+            for (key, path) in ibis_sources::attachment_files(library, &parents, outside, &|| cancel.is_cancelled())
+                .map_err(attachment_error)?
+                .into_iter()
+                .flatten()
+            {
+                locations.insert(key, path.map_err(attachment_error));
             }
-            Owner::Zotero(reading, port) => reading
-                .file(
-                    &mut ibis_sources::zotero_source::LocalZotero::on_port(*port),
-                    found.parent.object.id(),
-                    &found.listed,
-                    self.outside_library(),
-                )
-                .map_err(sources::zotero_error),
-            Owner::Snapshot => Ok(None),
         }
+        Ok(move |listed: &SourceAttachment| {
+            if listed.link_only {
+                return Ok(None);
+            }
+            match owner {
+                Owner::File(_) => locations.get(&listed.key).cloned().unwrap_or(Ok(None)),
+                Owner::Zotero(reading, port) => reading
+                    .file(
+                        &mut ibis_sources::zotero_source::LocalZotero::on_port(*port),
+                        parent.object.id(),
+                        listed,
+                        outside,
+                    )
+                    .map_err(sources::zotero_error),
+                Owner::Snapshot => Ok(None),
+            }
+        })
     }
 
     /// Whether this engine can draw PDF pages as images.
@@ -999,6 +1016,17 @@ impl Engine {
     }
 }
 
+fn attachment_title(title: &str) -> Option<String> {
+    let projected =
+        ibis_core::citable::CitableFields::new(serde_json::Map::from_iter([("title".into(), json!(title))]));
+    projected
+        .plain()
+        .get("title")
+        .and_then(Value::as_str)
+        .map(|title| title.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|title| !title.is_empty())
+}
+
 fn file_attachment(
     library: &std::path::Path,
     parent: &SnapshotObject,
@@ -1014,11 +1042,15 @@ fn file_attachment(
         outside_library,
         &|| cancel.is_cancelled(),
     )
-    .map_err(|failure| match failure {
+    .map_err(attachment_error)
+}
+
+fn attachment_error(failure: ibis_sources::SourceError) -> EngineError {
+    match failure {
         // The reference changed since the library was read: the id is stale.
         ibis_sources::SourceError::Changing => error(ErrorCode::NotFound),
         failure => sources::source_error(failure),
-    })
+    }
 }
 
 /// The health of the one library an attachment came from.
