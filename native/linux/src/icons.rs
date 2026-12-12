@@ -286,6 +286,20 @@ pub fn command_icon(id: PickerActionId) -> &'static str {
     }
 }
 
+
+/// What a reference is, in Adwaita icons, matching the Mac's SF Symbols and Windows' Fluent glyphs.
+pub fn type_icon(kind: PickerRowKind, item_type: Option<&str>) -> &'static str {
+    match (kind, item_type) {
+        (PickerRowKind::Article | PickerRowKind::Thesis | PickerRowKind::Report, _) => "x-office-document-symbolic",
+        (PickerRowKind::Book | PickerRowKind::Chapter, _) => "accessories-dictionary-symbolic",
+        (PickerRowKind::Web, _) => "web-browser-symbolic",
+        (_, Some("motion_picture" | "broadcast")) => "video-x-generic-symbolic",
+        (_, Some("song")) => "audio-x-generic-symbolic",
+        (_, Some("software")) => "application-x-executable-symbolic",
+        _ => "text-x-generic-symbolic",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -313,18 +327,5 @@ mod tests {
             icon.file().unwrap().path().unwrap(),
             panel.0.join(format!("{SYMBOLIC_NAME}.svg"))
         );
-    }
-}
-
-/// What a reference is, in Adwaita icons, matching the Mac's SF Symbols and Windows' Fluent glyphs.
-pub fn type_icon(kind: PickerRowKind, item_type: Option<&str>) -> &'static str {
-    match (kind, item_type) {
-        (PickerRowKind::Article | PickerRowKind::Thesis | PickerRowKind::Report, _) => "x-office-document-symbolic",
-        (PickerRowKind::Book | PickerRowKind::Chapter, _) => "accessories-dictionary-symbolic",
-        (PickerRowKind::Web, _) => "web-browser-symbolic",
-        (_, Some("motion_picture" | "broadcast")) => "video-x-generic-symbolic",
-        (_, Some("song")) => "audio-x-generic-symbolic",
-        (_, Some("software")) => "application-x-executable-symbolic",
-        _ => "text-x-generic-symbolic",
     }
 }

@@ -261,6 +261,8 @@
                       HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
             <StackPanel x:Name="CitationDetailsContent" Spacing="4" />
         </ScrollViewer>
+        <!-- The format chooser, inline over the results and the citation: the list, then the preview page. -->
+        <Grid x:Name="FormatArea" Grid.Row="2" Grid.RowSpan="2" Padding="16,8,16,8" Visibility="Collapsed" />
         <Border x:Name="PreviewStrip" Grid.Row="3" Padding="12,4,12,8" Visibility="Collapsed">
             <Grid x:Name="PreviewLine" VerticalAlignment="Center">
                 <Button x:Name="CitationPreviewButton" Visibility="Collapsed" MinHeight="44" Padding="12,6,8,6"

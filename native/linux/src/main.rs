@@ -1282,6 +1282,7 @@ impl Picker {
             .build();
         result_stack.add_named(&scrolled, Some("results"));
         result_stack.add_named(&details_page, Some("details"));
+        result_stack.add_named(&format.page, Some("format"));
         content.append(&result_stack);
         content.append(&hint);
         status.set_hexpand(true);
@@ -1620,6 +1621,23 @@ impl Picker {
                 picker.queue_format_read(Input::FormatMenu);
             }
         });
+        // The chooser takes the picker's middle while open; the citation and results return after.
+        let picker = Rc::downgrade(self);
+        self.format.connect_toggled(move |open| {
+            let Some(picker) = picker.upgrade() else { return };
+            if open {
+                picker.close_details();
+                picker.close_peek();
+                picker.details_button.set_visible(false);
+                picker.result_stack.set_visible_child_name("format");
+            } else {
+                picker.result_stack.set_visible_child_name("results");
+                picker.details_button.set_visible(!picker.practice.get() && !picker.entries.borrow().is_empty());
+                if picker.search.is_mapped() {
+                    picker.search.grab_focus_without_selecting();
+                }
+            }
+        });
         let picker = Rc::downgrade(self);
         self.format.connect_why(move || {
             if let Some(picker) = picker.upgrade() {
@@ -1803,7 +1821,7 @@ impl Picker {
                 }
                 // The opened citation's list and editor take plain keys, as its popover did; Ctrl and
                 // Alt commands still run, as on the Mac.
-                if picker.details_open.borrow().is_some()
+                if (picker.details_open.borrow().is_some() || picker.format.is_open())
                     && !(modifiers & gtk::accelerator_get_default_mod_mask())
                         .intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK)
                 {
@@ -3135,17 +3153,8 @@ impl Picker {
                     picker.next();
                 }
                 Ok(Reply::FormatPreview(generation, request, result)) => {
-                    // The citation and its entry take two lines each, as on the Mac; the tooltip has the rest.
-                    let text = result.citation.map(|citation| {
-                        [Some(citation.text), result.entry.map(|entry| entry.text)]
-                            .into_iter()
-                            .flatten()
-                            .map(|text| text.split_whitespace().collect::<Vec<_>>().join(" "))
-                            .collect::<Vec<_>>()
-                            .join("\n")
-                    });
                     if picker.presentation.get() == presentation && picker.search_revision.get() == submitted_revision {
-                        picker.format.show_preview(generation, &request, text.as_deref());
+                        picker.format.show_preview(generation, &request, format::Sample::from_result(result));
                     }
                     picker.stream.set(Some(stream));
                     picker.next();
@@ -3370,7 +3379,7 @@ impl Picker {
         );
         self.screen_tool.replace(
             action(&state.screen, PickerActionId::SearchFromScreen)
-                .filter(|action| action.enabled && !self.practice.get())
+                .filter(|action| action.enabled)
                 .map(|action| action.label.clone()),
         );
         self.show_screen_tool();
@@ -3412,8 +3421,9 @@ impl Picker {
             self.review_addition(review);
         }
         // The palette takes the frame: no preview strip or action row beside it.
-        self.details_button
-            .set_visible(!self.practice.get() && !state.citation.is_empty() && state.palette.is_none());
+        self.details_button.set_visible(
+            !self.practice.get() && !state.citation.is_empty() && state.palette.is_none() && !self.format.is_open(),
+        );
         let added = state.citation.len();
         let tokens = std::mem::take(&mut state.screen.tokens);
         while let Some(token) = self.tokens.first_child() {
@@ -3890,7 +3900,7 @@ impl Picker {
             Page => self.pending.borrow_mut().push_front(Input::Command(Page)),
             Format | WhyFormat => {
                 if self.format.button.is_sensitive() {
-                    self.format.button.popup();
+                    self.format.popup();
                     if effect.action == WhyFormat {
                         self.pending.borrow_mut().push_front(Input::WhyFormat);
                     }
@@ -4118,7 +4128,12 @@ impl Picker {
                     self.citation_clicked();
                 }
             }
-            Format => self.format.button.popup(),
+            // The same key folds the chooser away again, as its button does.
+            Format => {
+                if !self.format.dismiss() {
+                    self.format.popup();
+                }
+            }
             WhyFormat => self.perform_palette_effect(PickerPaletteEffect { action: WhyFormat, uri: None, page: None }),
             Practice => self.enqueue(Input::StartPractice),
             ClearSearch => self.search.set_text(""),
@@ -5301,7 +5316,6 @@ mod tests {
         app.register(gio::Cancellable::NONE).unwrap();
         let window = Picker::new_window(&app, None);
         let picker = &window.picker;
-        picker.format.button.set_popover(Some(&gtk::Popover::new()));
         picker.format.button.set_sensitive(true);
         window.present(None);
         let focus = || gtk::prelude::GtkWindowExt::focus(&window.window).unwrap();
