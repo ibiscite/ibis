@@ -343,6 +343,28 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
 }
 
 #[test]
+fn a_typo_whose_words_name_the_same_reference_is_still_fixed() {
+    let mut fixture = Fixture::new();
+    fs::write(
+        &fixture.library,
+        "@book{okafor2019, author={Okafor, Nneka}, title={Tidal Gardens}, year={2019}}\n",
+    )
+    .unwrap();
+    let path = fixture.path("draft.md");
+    fs::write(&path, "See [@okafr2019].\n").unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path });
+    let [finding] = report.findings.as_slice() else {
+        panic!("{:?}", report.findings.iter().map(|f| &f.text).collect::<Vec<_>>());
+    };
+    // The key's words point to the very reference the typo is near.
+    assert!(finding.text.contains("Okafor (2019)"), "{}", finding.text);
+    let Some(HomeFix::Rename { label, to, .. }) = &finding.fix else {
+        panic!("No key change offered: {}", finding.text);
+    };
+    assert_eq!((label.as_str(), to.as_str()), ("Use okafor2019", "okafor2019"));
+}
+
+#[test]
 fn a_likely_typo_is_fixed_in_the_manuscript_with_one_undo() {
     let mut fixture = Fixture::new();
     let path = fixture.path("draft.md");
