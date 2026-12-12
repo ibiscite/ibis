@@ -277,3 +277,25 @@ fn repair_restores_the_plugin_and_uninstall_takes_it_out_after_a_plan() {
     // Ibis's own settings stay for a reinstall.
     assert!(settings.is_dir());
 }
+
+/// Obsidian from Flathub keeps its vault list in its own folder, which Ibis
+/// reads when the usual one has none.
+#[cfg(target_os = "linux")]
+#[test]
+fn obsidian_from_flathub_lists_its_vaults() {
+    let home = TestHome::new().unwrap_or_else(|e| panic!("{e}"));
+    let vault = home.path().join("Flathub Notes");
+    std::fs::create_dir_all(vault.join(".obsidian")).unwrap_or_else(|e| panic!("{e}"));
+    let profile = home.path().join(".var/app/md.obsidian.Obsidian/config/obsidian");
+    std::fs::create_dir_all(&profile).unwrap_or_else(|e| panic!("{e}"));
+    let list = serde_json::json!({"vaults": {"a": {"path": vault, "ts": 1}}});
+    std::fs::write(profile.join("obsidian.json"), list.to_string()).unwrap_or_else(|e| panic!("{e}"));
+    let out = home
+        .command(env!("CARGO_BIN_EXE_ibis"))
+        .args(["--json", "obsidian", "status"])
+        .output()
+        .unwrap_or_else(|e| panic!("cannot run ibis: {e}"));
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let answer: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or(serde_json::Value::Null);
+    assert_eq!(answer["vaults"][0]["path"], serde_json::json!(vault), "{answer}");
+}

@@ -2624,6 +2624,8 @@ bib-change-apply = { $count ->
 ## The Ibis plugin in each Obsidian vault, in Settings and Welcome.
 settings-obsidian = Obsidian
 settings-obsidian-footer = Ibis puts its plugin in the vaults you turn on and keeps it up to date.
+settings-obsidian-help = Turn on a vault to put the Ibis plugin in it and switch it on, then reopen the vault in Obsidian. Turning it off takes the plugin out and keeps its settings. Ibis looks only at the vaults Obsidian lists.
+settings-obsidian-words = obsidian vault plugin markdown notes community plugins
 settings-obsidian-vault-off = Not installed
 settings-obsidian-vault-on = Installed and on
 settings-obsidian-vault-outdated = Installed · An update is pending
@@ -2631,7 +2633,7 @@ settings-obsidian-vault-disabled = Installed · Turned off in Obsidian’s commu
 settings-obsidian-reopen = Reopen the vault in Obsidian. If Obsidian asks, turn on community plugins.
 settings-obsidian-failed = Ibis couldn’t change its plugin in this vault. Check that you can save files in the vault’s folder, then try again.
 settings-obsidian-update = Update
-settings-obsidian-none = Ibis found no vaults it can open. Open or create a vault in Obsidian, then turn on Ibis for it in Settings › Citing.
+settings-obsidian-none = Ibis found no vaults it can open. Open or create a vault in Obsidian, then come back here and turn on Ibis for it.
 settings-welcome-obsidian-more = More vaults are in Settings › Citing.
 ## Welcome: the menu bar and the Office step.
 picker-native-cite = Cite…

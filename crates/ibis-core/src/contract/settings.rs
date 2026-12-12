@@ -144,6 +144,7 @@ pub enum SettingsRowId {
     RemoveIbis,
     OpenPicker,
     WordPane,
+    ObsidianVaults,
     TryPractice,
     EditorEndpoint,
     ShowShortcutCard,

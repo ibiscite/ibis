@@ -208,6 +208,8 @@ pub enum Capability {
     SettingsFile,
     // The Ibis pane in desktop Word, which the app sets up and serves.
     WordPane,
+    // Obsidian's vaults, each with the Ibis plugin in or out. The Mac draws its own under Citing.
+    ObsidianVaults,
     // The picker opens in the centre or a chosen corner of the display.
     PickerPlacement,
 }
@@ -232,6 +234,8 @@ pub enum Native {
     UpdateChannel,
     // The Ibis pane in Word, as `ibis word status --json` reports it.
     WordPane,
+    // The Ibis plugin in each Obsidian vault, as `ibis obsidian status --json` lists them.
+    ObsidianVaults,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -320,6 +324,30 @@ const PASTE_ACCESS: &[StatusState] = &[
             id: Action::OpenCiting,
             label: "settings-permission-citing",
         }),
+    },
+];
+
+/// One vault's plugin, as `ibis obsidian status` reports it.
+const OBSIDIAN_VAULT: &[StatusState] = &[
+    StatusState {
+        id: "off",
+        text: "settings-obsidian-vault-off",
+        action: None,
+    },
+    StatusState {
+        id: "on",
+        text: "settings-obsidian-vault-on",
+        action: None,
+    },
+    StatusState {
+        id: "outdated",
+        text: "settings-obsidian-vault-outdated",
+        action: None,
+    },
+    StatusState {
+        id: "disabled",
+        text: "settings-obsidian-vault-disabled",
+        action: None,
     },
 ];
 
@@ -1264,6 +1292,7 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                         capability: Capability::WordPane,
                         ..link(R::ConnectionWord, PageId::Word, "settings-word-line")
                     },
+                    obsidian_row(),
                     link(
                         R::ConnectionLibreOffice,
                         PageId::LibreOffice,
@@ -2075,6 +2104,23 @@ fn word_pane_row() -> Row {
     .into()
 }
 
+/// The Ibis plugin in Obsidian's vaults: one line per vault, its state in
+/// these words, a switch that puts the plugin in or takes it out, and Update
+/// for an old copy. The shell runs `ibis obsidian`, so nobody needs a terminal.
+fn obsidian_row() -> Row {
+    Fact {
+        id: RowId::ObsidianVaults,
+        label: "settings-obsidian",
+        help_line: "settings-obsidian-footer",
+        help: "settings-obsidian-help",
+        search_words: &["settings-obsidian-words"],
+        control: Control::Status { states: OBSIDIAN_VAULT },
+        key: Native::ObsidianVaults,
+        capability: Capability::ObsidianVaults,
+    }
+    .into()
+}
+
 fn paste_row(platform: Platform) -> Row {
     let mut paste = row(Preference::Paste);
     paste.control = Control::Toggle {
@@ -2486,6 +2532,7 @@ impl Platform {
             Capability::SettingsFile => true,
             Capability::ScreenReading => matches!(self, Self::MacOS),
             Capability::WordPane => matches!(self, Self::MacOS | Self::Windows),
+            Capability::ObsidianVaults => matches!(self, Self::Windows | Self::Linux),
             Capability::PreviewPanel => matches!(self, Self::MacOS | Self::Windows),
             Capability::ShortcutCard | Capability::ColourMenuBar => matches!(self, Self::MacOS),
             Capability::ShortcutPortal => matches!(self, Self::Linux),
