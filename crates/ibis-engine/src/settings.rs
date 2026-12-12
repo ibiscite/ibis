@@ -82,6 +82,47 @@ pub enum LibrarySetting {
     /// `{"zotero": {"group": 42}}`, or several read together:
     /// `{"zotero": ["user", {"group": 42}]}`.
     Zotero(ZoteroLibraries),
+    /// zotero.org libraries read online with the person's API key and kept
+    /// on this computer: `{"zotero-web": [{"user": 475}, {"group": 42}]}`.
+    #[serde(rename = "zotero-web")]
+    ZoteroWeb(WebLibraries),
+}
+
+/// One or more zotero.org libraries, in the order chosen, each at most once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(try_from = "Vec<WebLibrary>", into = "Vec<WebLibrary>")]
+#[schemars(with = "WebLibraryList")]
+pub struct WebLibraries(Vec<WebLibrary>);
+
+pub use ibis_core::zotero::WebLibrary;
+
+#[derive(schemars::JsonSchema)]
+#[allow(dead_code)]
+struct WebLibraryList(#[schemars(length(min = 1, max = 32))] Vec<WebLibrary>);
+
+impl WebLibraries {
+    /// The libraries, or `None` when there are none, too many, or one repeats.
+    pub fn new(libraries: Vec<WebLibrary>) -> Option<Self> {
+        let repeats = libraries.iter().enumerate().any(|(i, l)| libraries[..i].contains(l));
+        (!libraries.is_empty() && libraries.len() <= 32 && !repeats).then_some(Self(libraries))
+    }
+
+    pub fn libraries(&self) -> &[WebLibrary] {
+        &self.0
+    }
+}
+
+impl TryFrom<Vec<WebLibrary>> for WebLibraries {
+    type Error = &'static str;
+    fn try_from(value: Vec<WebLibrary>) -> Result<Self, Self::Error> {
+        Self::new(value).ok_or("zotero.org libraries must be a list of 1 to 32 without repeats")
+    }
+}
+
+impl From<WebLibraries> for Vec<WebLibrary> {
+    fn from(value: WebLibraries) -> Self {
+        value.0
+    }
 }
 
 /// One or more Zotero libraries, in the order chosen, each at most once.

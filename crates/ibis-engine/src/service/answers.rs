@@ -21,6 +21,8 @@ pub(crate) type Answer<T> = Result<DispatchResult<T>, EngineError>;
 type Checked<T> = Answer<health::Checked<T>>;
 
 pub(crate) fn libraries(engine: &Engine, request: LibrariesRequest, cancel: &Cancellation) -> Checked<LibrariesResult> {
+    let mut web = None;
+    let mut key_saved = None;
     let (profiles, groups) = match request {
         LibrariesRequest::List {} => (None, None),
         LibrariesRequest::OpenZotero {
@@ -45,11 +47,34 @@ pub(crate) fn libraries(engine: &Engine, request: LibrariesRequest, cancel: &Can
             engine.reload_files(library.as_ref(), cancel)?;
             (None, None)
         }
+        LibrariesRequest::OpenZoteroWeb { libraries, reload } => {
+            engine.open_zotero_web(libraries.as_deref(), reload, cancel)?;
+            (None, None)
+        }
+        LibrariesRequest::ZoteroWebKey { key } => {
+            web = Some(engine.save_zotero_web_key(&key, cancel)?);
+            key_saved = Some(true);
+            (None, None)
+        }
+        LibrariesRequest::ZoteroWebAccount {} => {
+            key_saved = Some(engine.zotero_web_key_saved()?);
+            if key_saved == Some(true) {
+                web = Some(engine.zotero_web_account(cancel)?);
+            }
+            (None, None)
+        }
+        LibrariesRequest::ForgetZoteroWeb { libraries, key } => {
+            engine.forget_zotero_web(&libraries, key)?;
+            key_saved = Some(engine.zotero_web_key_saved()?);
+            (None, None)
+        }
     };
     let mut listed = engine.libraries_checked()?;
     listed.value.zotero_installed = profiles.is_some().then(ibis_sources::zotero_source::installed);
     listed.value.zotero_profiles = profiles;
     listed.value.zotero_groups = groups;
+    listed.value.zotero_web = web;
+    listed.value.zotero_web_key_saved = key_saved;
     cancel.check()?;
     checked(listed, ExitCode::Ok)
 }

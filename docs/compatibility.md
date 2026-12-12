@@ -392,8 +392,10 @@ citation logic of their own:
   to match; a note's `csl` and `lang` properties choose its style. If the selected
   reference changes while citing, Ibis asks you to search again and leaves the
   note alone. It runs on Obsidian's desktop apps only and is not yet in
-  Obsidian's community directory. `ibis obsidian setup --vault FOLDER` installs
-  the copy that comes with Ibis and turns it on, and `ibis obsidian update`
+  Obsidian's community directory. Settings › Connections › Obsidian (Settings ›
+  Citing on the Mac), or `ibis obsidian setup --vault FOLDER`, installs the copy
+  that comes with Ibis and turns it on; Obsidian from Flathub or the Snap Store
+  is found too, and `ibis obsidian update`
   keeps the copies in the vaults set up from Ibis current, looking inside no
   other vault. It leaves a newer copy, such as one Obsidian updated, as it is.
 

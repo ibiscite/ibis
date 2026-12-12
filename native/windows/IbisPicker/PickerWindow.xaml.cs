@@ -468,9 +468,7 @@ public sealed partial class PickerWindow : Window
     {
         string? shown = libraryEmpty?.Title;
         libraryEmpty = empty;
-        bool show = empty is not null;
-        EmptyLibrary.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        Results.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
+        ShowResultsArea();
         ShowBands();
         ShowStatusLine();
         if (empty is null)
@@ -705,6 +703,9 @@ public sealed partial class PickerWindow : Window
         // owed even after a new summon or search, and stays in reach for a little while.
         if (hidden && delivered is not null && !closing.IsCancellationRequested)
             KeepReceipt(delivered);
+        // The tray's recent citations follow the delivery, as on the Mac and GNOME.
+        if (delivered is not null && delivered.Effect is not DeliveryEffectWriteFailed && !closing.IsCancellationRequested)
+            ReadSettings(discover: false);
         if (!IsCurrent(source, input))
             return;
         if (delivered is null)
@@ -912,9 +913,22 @@ public sealed partial class PickerWindow : Window
     }
 
     /// <summary>The strip shows while it has a citation or a status, never over a library screen or the palette.</summary>
-    private void ShowPreviewStrip() => PreviewStrip.Visibility = !LibraryScreen && palette is null &&
-        (CitationPreviewButton.Visibility == Visibility.Visible || Status.Visibility == Visibility.Visible)
-        ? Visibility.Visible : Visibility.Collapsed;
+    private void ShowPreviewStrip()
+    {
+        if (LibraryScreen || palette is not null)
+            CloseDetails();
+        PreviewStrip.Visibility = !LibraryScreen && palette is null &&
+            (CitationPreviewButton.Visibility == Visibility.Visible || Status.Visibility == Visibility.Visible)
+            ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>The results, or the engine's empty state in their place; the open citation covers both.</summary>
+    private void ShowResultsArea()
+    {
+        bool empty = libraryEmpty is not null;
+        EmptyLibrary.Visibility = empty && !detailsOpen ? Visibility.Visible : Visibility.Collapsed;
+        Results.Visibility = !empty && !detailsOpen ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     private void InvalidatePreview()
     {

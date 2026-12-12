@@ -273,6 +273,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--width N` | Use N columns for human terminal output instead of the detected width |
 | `--contract VERSION` | The JSON contract version your client expects; one this Ibis does not speak is refused |
 | `--zotero` | Read the local Zotero personal library, open or closed |
+| `--zotero-web LIBRARY` | Read a zotero.org library, user/ID or group/ID, with the key `ibis zotero-web key` saved; repeat for several |
 | `--app-libraries` | Use the libraries chosen in the Ibis app. Search, show, cite, libraries and doctor use them when no library is named. |
 
 **`ibis libraries`**: List the libraries and their warnings
@@ -745,6 +746,14 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `ACTION` | check: read the libraries named here again and check what every source promises; keep: read each new PDF in the folders named with --file and keep what it says in the folder's ibis-references.bib |
 | `--expect FILE` | CSL-JSON records the library should hold exactly, without their ids, in any order |
 | `--changed-from REVISION` | A revision an earlier check printed: check that the library changed since |
+
+**`ibis zotero-web`**: Use zotero.org libraries without the Zotero app: save your API key, list, sync or forget them
+
+| Option | Does |
+| --- | --- |
+| `ACTION` | key: check the API key read from stdin with zotero.org and save it in this computer's password store; list: the libraries the key reads; sync: bring the kept copies of the libraries named up to date now; forget: remove the kept copies of the libraries named, and the key with --key |
+| `LIBRARY` | A zotero.org library, user/ID or group/ID, as list shows it |
+| `--key` | With forget: remove the saved API key too |
 
 **`ibis word`**: Cite in desktop Word with the Ibis pane
 

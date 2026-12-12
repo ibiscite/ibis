@@ -18,7 +18,13 @@ from gi.repository import GLib
 
 ROOT = Path(__file__).resolve().parents[2]
 # The picker's words, from the catalogue it reads, so wording changes cannot strand the check.
-CATALOGUE = dict(re.findall(r"^([a-z][a-z0-9-]*) = (.+)$", (ROOT / "locales/en-US.ftl").read_text(), re.M))
+_FTL = (ROOT / "locales/en-US.ftl").read_text()
+# Terms such as `-commands-name` are spelled out where messages use them.
+TERMS = dict(re.findall(r"^(-[a-z][a-z0-9-]*) = (.+)$", _FTL, re.M))
+CATALOGUE = {
+    key: re.sub(r"\{ (-[a-z0-9-]+) \}", lambda match: TERMS[match[1]], value)
+    for key, value in re.findall(r"^([a-z][a-z0-9-]*) = (.+)$", _FTL, re.M)
+}
 
 
 def plain(name):
@@ -522,6 +528,14 @@ def details_and_headings(frame, _citation, _reopen):
     preview = wait(lambda: next((node for node in walk(frame)
                                  if node.getRole() == pyatspi.ROLE_PUSH_BUTTON and "417" in plain(node.name)), None),
                    "the reordered preview was not shown")
+    # The shelf is a disclosure: with the references still open, one click folds them and the next reopens.
+    if preview.getState().contains(pyatspi.STATE_EXPANDED):
+        assert preview.queryAction().doAction(0)
+        # Folding moves the shelf back under the results, so it is found again.
+        preview = wait(lambda: next((node for node in walk(frame)
+                                     if node.getRole() == pyatspi.ROLE_PUSH_BUTTON and "417" in plain(node.name)
+                                     and not node.getState().contains(pyatspi.STATE_EXPANDED)), None),
+                       "clicking the open shelf did not fold it")
     assert preview.queryAction().doAction(0)
     click(frame, "Maps of islands that drift")
     click(frame, say("key-remove-from-citation"))

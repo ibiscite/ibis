@@ -36,6 +36,8 @@ pub enum Source {
     File(PathBuf),
     Zotero(ZoteroLibraries),
     Samples(PathBuf),
+    /// zotero.org libraries, read online with the saved key.
+    ZoteroWeb(crate::settings::WebLibraries),
 }
 
 impl From<PathBuf> for Source {
@@ -49,6 +51,7 @@ impl From<LibrarySetting> for Source {
         match setting {
             LibrarySetting::Bibtex(path) => Self::File(path),
             LibrarySetting::Zotero(library) => Self::Zotero(library),
+            LibrarySetting::ZoteroWeb(libraries) => Self::ZoteroWeb(libraries),
         }
     }
 }
@@ -58,6 +61,7 @@ impl Source {
         match self {
             Self::File(path) => Some(LibrarySetting::Bibtex(path.clone())),
             Self::Zotero(libraries) => Some(LibrarySetting::Zotero(libraries.clone())),
+            Self::ZoteroWeb(libraries) => Some(LibrarySetting::ZoteroWeb(libraries.clone())),
             Self::Samples(_) => None,
         }
     }
@@ -71,6 +75,11 @@ impl Source {
                 [ZoteroLibrary::User] => "Zotero library".to_string(),
                 [ZoteroLibrary::Group(id)] => format!("Zotero group {id}"),
                 several => format!("{} Zotero libraries", several.len()),
+            }),
+            Self::ZoteroWeb(libraries) => Some(match libraries.libraries() {
+                [crate::settings::WebLibrary::User(_)] => "zotero.org library".to_string(),
+                [crate::settings::WebLibrary::Group(id)] => format!("zotero.org group {id}"),
+                several => format!("{} zotero.org libraries", several.len()),
             }),
         }
     }
@@ -119,6 +128,13 @@ impl Current {
                     .dispatch(Method::Libraries, &request, cancel)
                     .map_err(LoadError::Zotero)?;
                 Ok(Self::new(engine, Source::Zotero(chosen), None))
+            }
+            Source::ZoteroWeb(chosen) => {
+                let request = json!({"action":"open-zotero-web","libraries":chosen.libraries()});
+                engine
+                    .dispatch(Method::Libraries, &request, cancel)
+                    .map_err(LoadError::ZoteroWeb)?;
+                Ok(Self::new(engine, Source::ZoteroWeb(chosen), None))
             }
         }
     }
@@ -545,7 +561,7 @@ impl State {
 /// a retained Zotero library is not checked then.
 fn zotero_to_check(state: &State) -> Option<Source> {
     match state.requested.as_ref().or(state.source())? {
-        source @ Source::Zotero(_) => Some(source.clone()),
+        source @ (Source::Zotero(_) | Source::ZoteroWeb(_)) => Some(source.clone()),
         Source::File(_) | Source::Samples(_) => None,
     }
 }
@@ -608,7 +624,7 @@ impl Shared {
         // A nonlocal dialog refusal says nothing about the installed source.
         let failed_read = state.error.is_some_and(|error| error != LoadError::NotLocal);
         let eligible = match current.source {
-            Source::Zotero(_) => true,
+            Source::Zotero(_) | Source::ZoteroWeb(_) => true,
             Source::File(_) => failed_read || needs_check(&current.engine),
             Source::Samples(_) => false,
         };
@@ -841,6 +857,15 @@ impl Shared {
                     .prepare_file_reload(&path, cancel)
                     .map_err(LoadError::file_refresh)?;
                 Loaded::Reload(current, Box::new(Prepared::File(prepared)))
+            }
+            // A sync publishes on the open engine itself.
+            (Source::ZoteroWeb(chosen), Some(current)) => {
+                let request = json!({"action":"open-zotero-web","libraries":chosen.libraries(),"reload":force});
+                current
+                    .engine
+                    .dispatch(Method::Libraries, &request, cancel)
+                    .map_err(LoadError::ZoteroWeb)?;
+                Loaded::Unchanged
             }
             (Source::Zotero(chosen), Some(current)) => {
                 let expected = Arc::clone(&current);
@@ -1086,8 +1111,14 @@ fn supervise<T: Send + 'static>(
     in_flight: &Pool,
     operation: impl FnOnce() -> Result<T, LoadError> + Send + 'static,
 ) -> Result<T, LoadError> {
-    let zotero = matches!(source, Source::Zotero(_));
-    supervise_with(cancel, deadline, in_flight, LoadError::unavailable(zotero), operation)
+    let unavailable = match source {
+        Source::ZoteroWeb(_) => LoadError::ZoteroWeb(EngineError::because(
+            ErrorCode::SourceUnavailable,
+            ibis_core::contract::ErrorReason::ZoteroWebUnfinished,
+        )),
+        source => LoadError::unavailable(matches!(source, Source::Zotero(_))),
+    };
+    supervise_with(cancel, deadline, in_flight, unavailable, operation)
 }
 
 fn supervise_with<T: Send + 'static>(

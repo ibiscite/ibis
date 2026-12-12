@@ -12,6 +12,7 @@ pub mod file_io;
 pub mod panic_guard;
 pub mod paths;
 pub mod proxy;
+pub mod secrets;
 pub mod sync;
 #[cfg(any(target_os = "macos", test))]
 pub mod toggle;

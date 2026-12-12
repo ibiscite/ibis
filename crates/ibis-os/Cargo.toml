@@ -18,6 +18,16 @@ rustix = { version = "1.1.6", features = ["fs"] }
 nix = { version = "0.32.0", default-features = false, features = ["user"] }
 # The proxy set in System Settings, for online actions.
 system-configuration = "0.7"
+# Keys the person gives Ibis, kept in the Keychain.
+security-framework = "3.7.0"
+
+[target.'cfg(windows)'.dependencies]
+# Keys the person gives Ibis, kept in Credential Manager.
+keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+# Keys the person gives Ibis, kept by the Secret Service (GNOME Keyring, KWallet).
+zbus = { version = "5.19.0", default-features = false, features = ["blocking-api", "async-io"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"

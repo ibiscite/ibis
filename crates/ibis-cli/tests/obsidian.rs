@@ -196,8 +196,9 @@ fn obsidian_setup_installs_updates_and_removes_the_plugin_in_a_vault() {
 
 /// Runs `ibis --json ARGS` in the test home and returns success and the reply's data.
 fn ibis(home: &TestHome, args: &[&str]) -> (bool, serde_json::Value) {
-    let out = home
-        .command(env!("CARGO_BIN_EXE_ibis"))
+    let mut command = home.command(env!("CARGO_BIN_EXE_ibis"));
+    crate::maintenance_home::isolate(&mut command, home.path());
+    let out = command
         .arg("--json")
         .args(args)
         .output()
@@ -224,8 +225,13 @@ fn repair_restores_the_plugin_and_uninstall_takes_it_out_after_a_plan() {
     std::fs::write(plugin.join("main.js"), "damaged").unwrap_or_else(|e| panic!("{e}"));
     let (ok, planned) = ibis(&home, &["repair", "--dry-run"]);
     assert!(ok, "{planned}");
-    assert_eq!(planned["steps"][0]["kind"], "obsidian");
-    assert_eq!(planned["steps"][0]["outcome"], "planned");
+    let steps = planned["steps"].as_array().unwrap_or_else(|| panic!("{planned}"));
+    assert!(steps.iter().all(|step| step["kind"] != "word"), "{planned}");
+    let plugin_step = steps
+        .iter()
+        .find(|step| step["kind"] == "obsidian")
+        .unwrap_or_else(|| panic!("{planned}"));
+    assert_eq!(plugin_step["outcome"], "planned");
     let (ok, repaired) = ibis(&home, &["repair", "--yes"]);
     assert!(ok, "{repaired}");
     assert_ne!(
@@ -276,4 +282,26 @@ fn repair_restores_the_plugin_and_uninstall_takes_it_out_after_a_plan() {
     assert!(!plugin.join("main.js").is_file());
     // Ibis's own settings stay for a reinstall.
     assert!(settings.is_dir());
+}
+
+/// Obsidian from Flathub keeps its vault list in its own folder, which Ibis
+/// reads when the usual one has none.
+#[cfg(target_os = "linux")]
+#[test]
+fn obsidian_from_flathub_lists_its_vaults() {
+    let home = TestHome::new().unwrap_or_else(|e| panic!("{e}"));
+    let vault = home.path().join("Flathub Notes");
+    std::fs::create_dir_all(vault.join(".obsidian")).unwrap_or_else(|e| panic!("{e}"));
+    let profile = home.path().join(".var/app/md.obsidian.Obsidian/config/obsidian");
+    std::fs::create_dir_all(&profile).unwrap_or_else(|e| panic!("{e}"));
+    let list = serde_json::json!({"vaults": {"a": {"path": vault, "ts": 1}}});
+    std::fs::write(profile.join("obsidian.json"), list.to_string()).unwrap_or_else(|e| panic!("{e}"));
+    let out = home
+        .command(env!("CARGO_BIN_EXE_ibis"))
+        .args(["--json", "obsidian", "status"])
+        .output()
+        .unwrap_or_else(|e| panic!("cannot run ibis: {e}"));
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let answer: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or(serde_json::Value::Null);
+    assert_eq!(answer["vaults"][0]["path"], serde_json::json!(vault), "{answer}");
 }

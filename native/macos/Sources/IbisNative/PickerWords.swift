@@ -80,6 +80,7 @@ enum PickerWord {
     case diagnosticsCopied
     case disconnected
     case dismissNotice
+    case done
     case dragFile
     case editCopy
     case editCut
@@ -1059,6 +1060,7 @@ enum PickerWords {
             .diagnosticsCopied: "نُسخت التشخيصات. لا تحوي عناوين ولا مفاتيح ولا مسارات ملفات.",
             .disconnected: "توقف محرك Ibis. حاول مجددًا.",
             .dismissNotice: "تجاهل الإشعار",
+            .done: "تم.",
             .dragFile: "Drag File",
             .editCopy: "نسخ",
             .editCut: "قص",
@@ -1656,7 +1658,7 @@ enum PickerWords {
             .settingsObsidian: "Obsidian",
             .settingsObsidianFailed: "تعذّر على Ibis تغيير مكوّنه الإضافي في هذه الخزنة. تأكّد من أنك تستطيع حفظ الملفات في مجلد الخزنة، ثم أعد المحاولة.",
             .settingsObsidianFooter: "يضع Ibis مكوّنه الإضافي في الخزائن التي تفعّلها ويبقيه محدّثًا.",
-            .settingsObsidianNone: "Ibis found no vaults it can open. Open or create a vault in Obsidian, then turn on Ibis for it in Settings › Citing.",
+            .settingsObsidianNone: "Ibis found no vaults it can open. Open or create a vault in Obsidian, then come back here and turn on Ibis for it.",
             .settingsObsidianReopen: "أعد فتح الخزنة في Obsidian. إن سأل Obsidian، فعّل المكونات الإضافية المجتمعية.",
             .settingsObsidianUpdate: "حدّث",
             .settingsObsidianVaultDisabled: "مثبّت · معطّل في المكونات الإضافية المجتمعية في Obsidian",
@@ -1974,6 +1976,7 @@ enum PickerWords {
             .diagnosticsCopied: "Diagnostics copied. They hold no titles, keys or file paths.",
             .disconnected: "The Ibis engine stopped. Try again.",
             .dismissNotice: "Dismiss Notice",
+            .done: "Done.",
             .dragFile: "Drag File",
             .editCopy: "Copy",
             .editCut: "Cut",
@@ -2571,7 +2574,7 @@ enum PickerWords {
             .settingsObsidian: "Obsidian",
             .settingsObsidianFailed: "Ibis couldn’t change its plugin in this vault. Check that you can save files in the vault’s folder, then try again.",
             .settingsObsidianFooter: "Ibis puts its plugin in the vaults you turn on and keeps it up to date.",
-            .settingsObsidianNone: "Ibis found no vaults it can open. Open or create a vault in Obsidian, then turn on Ibis for it in Settings › Citing.",
+            .settingsObsidianNone: "Ibis found no vaults it can open. Open or create a vault in Obsidian, then come back here and turn on Ibis for it.",
             .settingsObsidianReopen: "Reopen the vault in Obsidian. If Obsidian asks, turn on community plugins.",
             .settingsObsidianUpdate: "Update",
             .settingsObsidianVaultDisabled: "Installed · Turned off in Obsidian’s community plugins",
@@ -2889,6 +2892,7 @@ enum PickerWords {
             .diagnosticsCopied: "Se ha copiado el diagnóstico. No contiene títulos, claves ni rutas de archivos.",
             .disconnected: "El motor de Ibis se ha detenido. Inténtalo de nuevo.",
             .dismissNotice: "Descartar aviso",
+            .done: "Listo.",
             .dragFile: "Drag File",
             .editCopy: "Copiar",
             .editCut: "Cortar",
@@ -3486,7 +3490,7 @@ enum PickerWords {
             .settingsObsidian: "Obsidian",
             .settingsObsidianFailed: "Ibis no pudo hacer el cambio en su complemento de esta bóveda. Comprueba que pueda guardar archivos en la carpeta de la bóveda y vuelve a intentarlo.",
             .settingsObsidianFooter: "Ibis instala su complemento en las bóvedas en las que lo actives y lo mantiene actualizado.",
-            .settingsObsidianNone: "Ibis found no vaults it can open. Open or create a vault in Obsidian, then turn on Ibis for it in Settings › Citing.",
+            .settingsObsidianNone: "Ibis found no vaults it can open. Open or create a vault in Obsidian, then come back here and turn on Ibis for it.",
             .settingsObsidianReopen: "Vuelve a abrir la bóveda en Obsidian. Si Obsidian lo solicita, activa los complementos de la comunidad.",
             .settingsObsidianUpdate: "Actualizar",
             .settingsObsidianVaultDisabled: "Instalado · Desactivado en los complementos de la comunidad de Obsidian",
@@ -3804,6 +3808,7 @@ enum PickerWords {
             .diagnosticsCopied: "診断情報をコピーしました。タイトル、キー、ファイルパスは含まれていません。",
             .disconnected: "Ibisエンジンが停止しました。もう一度お試しください。",
             .dismissNotice: "通知を閉じる",
+            .done: "完了しました。",
             .dragFile: "Drag File",
             .editCopy: "コピー",
             .editCut: "カット",
@@ -4401,7 +4406,7 @@ enum PickerWords {
             .settingsObsidian: "Obsidian",
             .settingsObsidianFailed: "この保管庫のプラグインを変更できませんでした。保管庫のフォルダにファイルを保存できることを確認してから、もう一度お試しください。",
             .settingsObsidianFooter: "オンにした保管庫にIbisプラグインをインストールし、最新の状態に保ちます。",
-            .settingsObsidianNone: "Ibis found no vaults it can open. Open or create a vault in Obsidian, then turn on Ibis for it in Settings › Citing.",
+            .settingsObsidianNone: "Ibis found no vaults it can open. Open or create a vault in Obsidian, then come back here and turn on Ibis for it.",
             .settingsObsidianReopen: "Obsidianで保管庫を開き直してください。確認画面が表示されたら、コミュニティプラグインをオンにしてください。",
             .settingsObsidianUpdate: "アップデート",
             .settingsObsidianVaultDisabled: "インストール済み · Obsidianの「コミュニティプラグイン」でオフ",
@@ -4719,6 +4724,7 @@ enum PickerWords {
             .diagnosticsCopied: "已拷贝诊断信息。其中不含标题、键或文件路径。",
             .disconnected: "Ibis 引擎已停止。请重试。",
             .dismissNotice: "关闭通知",
+            .done: "完成。",
             .dragFile: "Drag File",
             .editCopy: "拷贝",
             .editCut: "剪切",
@@ -5316,7 +5322,7 @@ enum PickerWords {
             .settingsObsidian: "Obsidian",
             .settingsObsidianFailed: "Ibis 无法更改此仓库中的插件。请确认你可以在该仓库的文件夹中保存文件，然后重试。",
             .settingsObsidianFooter: "Ibis 会将其插件放入你打开的仓库中，并保持最新。",
-            .settingsObsidianNone: "Ibis found no vaults it can open. Open or create a vault in Obsidian, then turn on Ibis for it in Settings › Citing.",
+            .settingsObsidianNone: "Ibis found no vaults it can open. Open or create a vault in Obsidian, then come back here and turn on Ibis for it.",
             .settingsObsidianReopen: "请在 Obsidian 中重新打开仓库。如果 Obsidian 询问，请打开第三方插件。",
             .settingsObsidianUpdate: "更新",
             .settingsObsidianVaultDisabled: "已安装 · 已在 Obsidian 的第三方插件中关闭",

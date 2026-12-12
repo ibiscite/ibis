@@ -445,6 +445,27 @@ pub fn change_settings(
             expected_zotero = Some(current.clone());
             LibrarySetting::Zotero(choice)
         }
+        SettingsChangeRequest::SetZoteroWebLibrary { library, include } => {
+            let library: super::WebLibrary = library.parse().map_err(|_| ErrorCode::BadInput)?;
+            let loaded = owner.read();
+            let settings = loaded.cites().map_err(crate::settings::SettingsError::code)?;
+            let mut libraries = match &settings.portable.library {
+                Some(LibrarySetting::ZoteroWeb(current)) => current.libraries().to_vec(),
+                _ => Vec::new(),
+            };
+            if include {
+                if !libraries.contains(&library) {
+                    libraries.push(library);
+                }
+            } else {
+                libraries.retain(|chosen| chosen != &library);
+            }
+            LibrarySetting::ZoteroWeb(super::WebLibraries::new(libraries).ok_or(ErrorCode::BadInput)?)
+        }
+        // The password store is the engine's: the connection handles these.
+        SettingsChangeRequest::ForgetZoteroWebKey {} | SettingsChangeRequest::Enter { .. } => {
+            return Err(ErrorCode::BadInput.into());
+        }
         SettingsChangeRequest::SetKey { command, binding } => {
             if !crate::keys::rebindable(command, crate::SYSTEM) {
                 return Err(ErrorCode::BadInput.into());
@@ -1146,6 +1167,12 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
             .collect(),
         citation_locale: portable.citation_locale.clone(),
         zotero_profile: settings.device.zotero_profile.clone(),
+        zotero_web: match &portable.library {
+            Some(LibrarySetting::ZoteroWeb(libraries)) => {
+                libraries.libraries().iter().map(ToString::to_string).collect()
+            }
+            _ => Vec::new(),
+        },
         zotero_selection: match &portable.library {
             Some(LibrarySetting::Zotero(libraries)) => Some(SettingsZoteroSelection {
                 personal: libraries.libraries().contains(&ZoteroLibrary::User),
@@ -1590,6 +1617,11 @@ fn library_row(library: &LibrarySetting, opened: Option<&Opened>) -> SettingsLib
             )
         }
         LibrarySetting::Zotero(_) => (crate::catalogue::say(None, "picker-native-zotero", &[]), None, false),
+        LibrarySetting::ZoteroWeb(_) => (
+            crate::catalogue::say(None, "picker-native-zotero-web", &[]),
+            None,
+            false,
+        ),
     };
     let opened = opened.filter(|opened| opened.library() == library);
     let language = crate::catalogue::language();
@@ -2088,6 +2120,10 @@ mod tests {
                 file: file.to_string_lossy().into_owned(),
             },
             SettingsChangeRequest::ChooseZotero {},
+            SettingsChangeRequest::SetZoteroWebLibrary {
+                library: "user/475".into(),
+                include: true,
+            },
             #[cfg(target_os = "macos")]
             SettingsChangeRequest::RestoreNightly {},
         ] {
@@ -2140,7 +2176,12 @@ mod tests {
                 | SettingsChangeRequest::SetBackupFolder { .. }
                 | SettingsChangeRequest::ApplyFolderBackup {}
                 | SettingsChangeRequest::KeepMySettings {}
+                | SettingsChangeRequest::ForgetZoteroWebKey {}
+                | SettingsChangeRequest::Enter { .. }
                 | SettingsChangeRequest::UndoReset { .. } => None,
+                SettingsChangeRequest::SetZoteroWebLibrary { .. } => Some(LibrarySetting::ZoteroWeb(
+                    crate::settings::WebLibraries::new(vec![crate::settings::WebLibrary::User(475)]).unwrap(),
+                )),
                 SettingsChangeRequest::ChooseFile { .. } | SettingsChangeRequest::CreateFile { .. } => {
                     Some(LibrarySetting::Bibtex(file.clone()))
                 }

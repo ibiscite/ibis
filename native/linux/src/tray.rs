@@ -10,7 +10,7 @@ use zbus::{
 };
 
 use crate::icons;
-use ibis_engine::settings::declaration::{self, HelpCommand, Platform};
+use ibis_engine::settings::declaration::{self, HelpCommand, Platform, StatusCommand};
 
 /// The Help submenu's items take ids from here, after the top level's.
 const HELP_IDS: i32 = 1000;
@@ -28,6 +28,8 @@ pub enum Action {
     OpenLibrary,
     /// The Ibis window, for jobs that take minutes.
     IbisWindow,
+    /// Read words from the screen and search for them.
+    SearchFromScreen,
     Settings,
     /// An item of the Help submenu, declared once for every system, with its link.
     Help(HelpCommand, Option<&'static str>),
@@ -83,63 +85,95 @@ fn help_entries() -> Vec<Entry> {
 }
 
 impl State {
-    /// The menu in the Mac's order: open, the library, then Settings, Help and Quit.
+    /// The menu as the engine declares it for every system: each place in its
+    /// order, a separator before each group that shows anything.
     fn entries(&self) -> Vec<Entry> {
-        let word = crate::word;
-        let open = match &self.shortcut {
-            Some(shortcut) => crate::catalogue::text("app-tray-open-shortcut", None, &[("shortcut", shortcut)])
-                .unwrap_or_else(|| word("app-tray-open")),
-            None => word("app-tray-open"),
-        };
-        let mut entries = vec![
-            Entry::Run(Action::Open, open),
-            Entry::Run(Action::IbisWindow, word("home-open")),
-        ];
-        if let Some(label) = &self.ai_additions {
-            entries.push(Entry::Run(Action::ReviewAiAdditions, label.clone()));
-        }
-        if !self.recent.is_empty() {
-            entries.push(Entry::Separator);
-            entries.push(Entry::Note(word("picker-tray-recent-citations")));
-            for (index, (label, _)) in self.recent.iter().enumerate() {
-                let shown: String = label.chars().take(RECENT_WIDTH).collect();
-                let shown = if label.chars().count() > RECENT_WIDTH { format!("{shown}…") } else { shown };
-                entries.push(Entry::Run(Action::CopyRecent(index), shown));
+        let mut entries = Vec::new();
+        for item in declaration::status_menu(Platform::Linux) {
+            let place = self.place(item.command);
+            if place.is_empty() {
+                continue;
             }
-        }
-        entries.extend([Entry::Separator, Entry::Note(word("app-tray-library"))]);
-        match &self.library {
-            None => entries.push(Entry::Note(word("app-tray-no-library"))),
-            Some(Library::Ready { name, opens }) => {
-                entries.push(Entry::Note(name.clone()));
-                if *opens {
-                    entries.push(Entry::Run(Action::OpenLibrary, word("picker-native-open-library")));
-                }
+            if item.group_start && !entries.is_empty() && !matches!(entries.last(), Some(Entry::Separator)) {
+                entries.push(Entry::Separator);
             }
-            Some(Library::Problem { text, missing }) => {
-                entries.push(Entry::Note(text.clone()));
-                if let Some(name) = missing {
-                    let find = crate::catalogue::text("picker-native-find-library", None, &[("name", name)])
-                        .unwrap_or_else(|| word("picker-native-find-library"));
-                    entries.push(Entry::Run(Action::LocateLibrary, find));
-                }
-            }
+            entries.extend(place);
         }
-        entries.extend([
-            Entry::Run(Action::ChooseLibrary, word("app-tray-choose")),
-            Entry::Separator,
-            Entry::Run(Action::Settings, word("app-tray-settings")),
-        ]);
-        if let Some(paused) = self.paused {
-            let label = word(if paused { "settings-resume-ai" } else { "settings-pause-ai" });
-            entries.push(Entry::Run(Action::PauseAi(!paused), label));
-        }
-        entries.extend([
-            Entry::Submenu(word("app-tray-help"), help_entries()),
-            Entry::Separator,
-            Entry::Run(Action::Quit, word("picker-native-quit")),
-        ]);
         entries
+    }
+
+    /// What one declared place shows now; nothing when it has nothing to offer.
+    fn place(&self, command: StatusCommand) -> Vec<Entry> {
+        let word = crate::word;
+        match command {
+            StatusCommand::Open => {
+                let open = match &self.shortcut {
+                    Some(shortcut) => {
+                        crate::catalogue::text("app-tray-open-shortcut", None, &[("shortcut", shortcut)])
+                            .unwrap_or_else(|| word("app-tray-open"))
+                    }
+                    None => word("app-tray-open"),
+                };
+                vec![Entry::Run(Action::Open, open)]
+            }
+            StatusCommand::SearchFromScreen => {
+                vec![Entry::Run(Action::SearchFromScreen, word("picker-native-search-from-screen"))]
+            }
+            StatusCommand::IbisWindow => vec![Entry::Run(Action::IbisWindow, word("home-open"))],
+            StatusCommand::RecentCitations if !self.recent.is_empty() => {
+                let mut entries = vec![Entry::Note(word("picker-tray-recent-citations"))];
+                for (index, (label, _)) in self.recent.iter().enumerate() {
+                    let shown: String = label.chars().take(RECENT_WIDTH).collect();
+                    let shown = if label.chars().count() > RECENT_WIDTH { format!("{shown}…") } else { shown };
+                    entries.push(Entry::Run(Action::CopyRecent(index), shown));
+                }
+                entries
+            }
+            StatusCommand::Library => {
+                let mut entries = vec![Entry::Note(word("app-tray-library"))];
+                match &self.library {
+                    None => entries.push(Entry::Note(word("app-tray-no-library"))),
+                    Some(Library::Ready { name, opens }) => {
+                        entries.push(Entry::Note(name.clone()));
+                        if *opens {
+                            entries.push(Entry::Run(Action::OpenLibrary, word("picker-native-open-library")));
+                        }
+                    }
+                    Some(Library::Problem { text, missing }) => {
+                        entries.push(Entry::Note(text.clone()));
+                        if let Some(name) = missing {
+                            let find = crate::catalogue::text("picker-native-find-library", None, &[("name", name)])
+                                .unwrap_or_else(|| word("picker-native-find-library"));
+                            entries.push(Entry::Run(Action::LocateLibrary, find));
+                        }
+                    }
+                }
+                entries.push(Entry::Run(Action::ChooseLibrary, word("app-tray-choose")));
+                entries
+            }
+            StatusCommand::ReviewAiAdditions => self
+                .ai_additions
+                .iter()
+                .map(|label| Entry::Run(Action::ReviewAiAdditions, label.clone()))
+                .collect(),
+            StatusCommand::AiAccess => self
+                .paused
+                .iter()
+                .map(|&paused| {
+                    let label = word(if paused { "settings-resume-ai" } else { "settings-pause-ai" });
+                    Entry::Run(Action::PauseAi(!paused), label)
+                })
+                .collect(),
+            StatusCommand::Settings => vec![Entry::Run(Action::Settings, word("app-tray-settings"))],
+            StatusCommand::Help => vec![Entry::Submenu(word("app-tray-help"), help_entries())],
+            StatusCommand::Quit => vec![Entry::Run(Action::Quit, word("picker-native-quit"))],
+            // Nothing to show now, or not on GNOME yet (fixtures/parity-gaps.txt).
+            StatusCommand::RecentCitations
+            | StatusCommand::AddReference
+            | StatusCommand::UndoProjectAppend
+            | StatusCommand::PasteAccess
+            | StatusCommand::Update => Vec::new(),
+        }
     }
 }
 
@@ -545,18 +579,19 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(id, 0);
-            assert_eq!(children.len(), 11);
+            assert_eq!(children.len(), 13);
             item_proxy.call::<_, _, ()>("Activate", &(0i32, 0i32)).await.unwrap();
             assert!(matches!(actions.try_recv(), Ok(Action::Open)));
             // The library line only reads; each command runs its action.
             for (id, expected) in [
                 (1i32, Some(Action::Open)),
-                (2, Some(Action::IbisWindow)),
-                (5, None),
-                (6, Some(Action::ChooseLibrary)),
-                (8, Some(Action::Settings)),
-                (9, None),
-                (11, Some(Action::Quit)),
+                (2, Some(Action::SearchFromScreen)),
+                (3, Some(Action::IbisWindow)),
+                (6, None),
+                (7, Some(Action::ChooseLibrary)),
+                (9, Some(Action::Settings)),
+                (11, None),
+                (13, Some(Action::Quit)),
             ] {
                 menu_proxy
                     .call::<_, _, ()>("Event", &(id, "clicked", Value::new(0i32), 0u32))
@@ -566,7 +601,7 @@ mod tests {
             }
             // Help is one submenu, laid out as the engine declares it for every system.
             let (_, (_, _, help)): (u32, Layout) = menu_proxy
-                .call("GetLayout", &(9i32, -1i32, Vec::<String>::new()))
+                .call("GetLayout", &(11i32, -1i32, Vec::<String>::new()))
                 .await
                 .unwrap();
             assert_eq!(help.len(), help_entries().len());
@@ -586,24 +621,24 @@ mod tests {
                     String::try_from(value).unwrap()
                 }
             };
-            assert_eq!(label(5).await, crate::word("app-tray-no-library"));
+            assert_eq!(label(6).await, crate::word("app-tray-no-library"));
             set_shortcut(Some("Shift+Ctrl+Y"));
             set_library(Some(Library::Ready {
                 name: "Invented Library".into(),
                 opens: true,
             }));
             assert!(label(1).await.contains("Shift+Ctrl+Y"));
-            assert_eq!(label(5).await, "Invented Library");
-            assert_eq!(label(6).await, crate::word("picker-native-open-library"));
+            assert_eq!(label(6).await, "Invented Library");
+            assert_eq!(label(7).await, crate::word("picker-native-open-library"));
             // A moved library offers to find it, as the Mac's status menu does.
             set_library(Some(Library::Problem {
                 text: "invented.bib was moved".into(),
                 missing: Some("invented.bib".into()),
             }));
-            assert_eq!(label(5).await, "invented.bib was moved");
-            assert!(label(6).await.contains("invented.bib"));
+            assert_eq!(label(6).await, "invented.bib was moved");
+            assert!(label(7).await.contains("invented.bib"));
             menu_proxy
-                .call::<_, _, ()>("Event", &(6i32, "clicked", Value::new(0i32), 0u32))
+                .call::<_, _, ()>("Event", &(7i32, "clicked", Value::new(0i32), 0u32))
                 .await
                 .unwrap();
             assert_eq!(actions.try_recv().ok(), Some(Action::LocateLibrary));

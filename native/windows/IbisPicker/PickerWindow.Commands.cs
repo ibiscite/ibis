@@ -68,7 +68,8 @@ public sealed partial class PickerWindow
                 openFlyout = null;
             dispatcher.TryEnqueue(() =>
             {
-                if (!menuOpen && active && AppWindow.IsVisible && settingsWindow is null && Search.IsEnabled)
+                // Inside the open citation, a reference's menu hands focus back to its row.
+                if (!menuOpen && !detailsOpen && active && AppWindow.IsVisible && settingsWindow is null && Search.IsEnabled)
                     Search.Focus(FocusState.Programmatic);
                 HideIfInactive();
             });
@@ -175,16 +176,18 @@ public sealed partial class PickerWindow
                 or PickerActionId.AddLookupZotero or PickerActionId.UndoLookup or PickerActionId.CopyOnlineResult => !opening,
             PickerActionId.WordBibliography or PickerActionId.WordRefresh or PickerActionId.WordRestyle => !opening,
             PickerActionId.SortRelevance or PickerActionId.SortYear or PickerActionId.SortDateAdded => Search.IsEnabled && !opening,
-            PickerActionId.OpenIbisWindow => !Practicing,
+            PickerActionId.OpenIbisWindow or PickerActionId.CitedSinceOpening => !Practicing,
+            PickerActionId.KeyboardHelp => true,
+            PickerActionId.ReferenceList => Search.IsEnabled && !opening && !Practicing,
             PickerActionId.EnableOnlineLookup => !opening,
             // No runner on Windows yet (TODO.md, Windows app). Every command is named, so a new one
             // fails to build until Windows decides.
             PickerActionId.RespondToNotice or PickerActionId.QuickLookPdf or PickerActionId.RowMenu
                 or PickerActionId.Library or PickerActionId.ShareReferences or PickerActionId.VerifyCitations
                 or PickerActionId.OpenReference or PickerActionId.OpenAtPage or PickerActionId.RevealInZotero
-                or PickerActionId.KeyboardHelp or PickerActionId.LargerPicker or PickerActionId.ReferenceList
+                or PickerActionId.LargerPicker
                 or PickerActionId.AllowPaste or PickerActionId.AllowFileAccess or PickerActionId.CitationDetails
-                or PickerActionId.AddReference or PickerActionId.CitedSinceOpening
+                or PickerActionId.AddReference
                 or PickerActionId.ResetPosition => false,
         };
     }
@@ -261,10 +264,16 @@ public sealed partial class PickerWindow
                 SubmitAct(new PickerIntentToggle(item));
                 break;
             case PickerActionId.Page:
-                EditDetails();
+                // The same key folds the open citation away again.
+                if (!CloseDetails())
+                    EditDetails();
                 break;
             case PickerActionId.Peek:
                 TogglePeek();
+                break;
+            case PickerActionId.CitationDetails when CitationPreviewButton.Visibility == Visibility.Visible:
+                // Opens or folds the citation, as clicking its shelf does.
+                CitationPreviewClicked(CitationPreviewButton, new RoutedEventArgs());
                 break;
             case PickerActionId.KeepOrder when shownState is { } state:
                 SubmitAct(new PickerIntentKeepOrder(!state.KeepOrder));
@@ -320,6 +329,16 @@ public sealed partial class PickerWindow
                 break;
             case PickerActionId.OpenIbisWindow:
                 OpenIbisWindow();
+                break;
+            case PickerActionId.CitedSinceOpening:
+                OpenIbisWindow(citedSinceOpening: true);
+                break;
+            case PickerActionId.ReferenceList:
+                SubmitAct(new PickerIntentReferenceList());
+                break;
+            case PickerActionId.KeyboardHelp:
+                // Every key, where each can also be changed, as Help's Keyboard Shortcuts.
+                ShowSettingsPage(SettingsPageId.Shortcuts);
                 break;
             case PickerActionId.DismissNotice:
                 if (notice is { } dismissed)
@@ -411,6 +430,18 @@ public sealed partial class PickerWindow
             return false;
         if (pressed == "Escape" && CancelScreenReading())
             return true;
+        // The open citation's list and fields take plain keys; Control and Alt commands still run, as on the Mac.
+        if (detailsOpen)
+        {
+            if (pressed == "Escape")
+            {
+                if (!args.KeyStatus.WasKeyDown)
+                    CloseDetails();
+                return true;
+            }
+            if (!pressed.StartsWith("Control+", StringComparison.Ordinal) && !pressed.StartsWith("Alt+", StringComparison.Ordinal))
+                return false;
+        }
         if (pressed == "Escape" && peekItem is not null)
         {
             ClosePeek();
@@ -446,12 +477,6 @@ public sealed partial class PickerWindow
             // After the key is done: F10 would otherwise close the menu it opens.
             if (!args.KeyStatus.WasKeyDown)
                 dispatcher.TryEnqueue(() => ShowRowMenu(row));
-            return true;
-        }
-        if (string.Equals(pressed, "Control+Shift+L", StringComparison.OrdinalIgnoreCase))
-        {
-            if (!args.KeyStatus.WasKeyDown)
-                OpenIbisWindow();
             return true;
         }
         if (pressed is ['A', 'l', 't', '+', >= '1' and <= '9'] && inSearch)
@@ -640,13 +665,10 @@ public sealed partial class PickerWindow
                 actionsMenu.Items.Add(new MenuFlyoutSeparator());
             group = heading;
             actionsMenu.Items.Add(CommandItem(action));
-            // The window's own size sits with the text sizes and Settings.
+            // The window's own size sits with the text sizes and Settings; Open Ibis Window comes from the engine's list.
             if (action.Id == PickerActionId.Settings)
             {
                 actionsMenu.Items.Add(LargerPickerItem());
-                var window = MenuItem(SettingsDeclaration.Text("openIbisWindow"), OpenIbisWindow);
-                window.KeyboardAcceleratorTextOverride = "Ctrl+Shift+L";
-                actionsMenu.Items.Add(window);
             }
         }
         if (actionsMenu.Items.Count != 0)
