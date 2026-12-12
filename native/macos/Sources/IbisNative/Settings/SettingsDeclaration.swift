@@ -3316,6 +3316,7 @@ enum SettingsDeclaration {
         "ai-apps-description": .aiAppsDescription,
         "ai-apps-group": .aiAppsGroup,
         "ai-apps-words": .aiAppsWords,
+        "app-tray-help": .appTrayHelp,
         "app-tray-idea": .appTrayIdea,
         "app-tray-problem": .appTrayProblem,
         "app-tray-settings": .appTraySettings,
