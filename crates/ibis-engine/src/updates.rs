@@ -638,6 +638,10 @@ fn result(
         UpdatesState::Ready => "settings-updates-ready",
     };
     let text = problem.map_or_else(|| say(id, &value), |problem| problem.text());
+    let menu_label = version
+        .as_deref()
+        .filter(|_| matches!(state, UpdatesState::Available | UpdatesState::Ready))
+        .map(|version| say("app-tray-update-ready", version));
     UpdatesResult {
         available,
         state,
@@ -654,6 +658,7 @@ fn result(
         checks,
         channel,
         managed_by: None,
+        menu_label,
     }
 }
 
@@ -884,6 +889,14 @@ mod tests {
             state(&memory(Some(found.clone()), None), Some(found.build), false).0,
             UpdatesState::Checked
         );
+        // The tray offers the newer version only while one waits.
+        let offered =
+            |memory: &Memory| result(memory, Some(1), true, false, true, UpdateChannel::Stable, None).menu_label;
+        assert_eq!(
+            offered(&memory(Some(found.clone()), None)).as_deref(),
+            Some("Update to Ibis 0.4.1…")
+        );
+        assert_eq!(offered(&memory(None, None)), None);
         let folder = tempfile::tempdir().unwrap();
         remember(folder.path(), &memory(Some(found), None)).unwrap();
         assert_eq!(remembered(folder.path()).release.unwrap().version, "0.4.1");

@@ -5651,6 +5651,7 @@ struct UpdatesResult: Codable, Hashable, Sendable {
     let checks: Bool
     let file: String?
     let managedBy: String?
+    let menuLabel: String?
     let notes: String?
     let restart: Bool
     let state: UpdatesState
@@ -5664,6 +5665,7 @@ struct UpdatesResult: Codable, Hashable, Sendable {
         case checks = "checks"
         case file = "file"
         case managedBy = "managed_by"
+        case menuLabel = "menu_label"
         case notes = "notes"
         case restart = "restart"
         case state = "state"

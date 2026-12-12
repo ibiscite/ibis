@@ -3184,6 +3184,7 @@ internal static partial class SettingsDeclaration {
         new StatusItem(StatusCommand.RecentCitations, true),
         new StatusItem(StatusCommand.Library, true),
         new StatusItem(StatusCommand.Settings, true),
+        new StatusItem(StatusCommand.Update, false),
         new StatusItem(StatusCommand.Help, true),
         new StatusItem(StatusCommand.Quit, true)
     ];
