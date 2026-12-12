@@ -62,7 +62,7 @@ Unfinished or unchecked when work stopped. First things first.
 - [ ] Settings: hands-on check on Mac and Windows of the side-by-side choices, visual pickers and indented dependent rows (#2960).
 - [ ] Files: real-machine checks of Copy PDF Path, Save PDF As, Rename Attached Files and Get Free PDFs; file-action rules in docs/patterns.md.
 - [ ] Welcome (five pages): real Mac and Windows captures.
-- [ ] NixOS and Omarchy on a real machine or VM (the cloud has no GNOME Wayland or Hyprland session): on NixOS GNOME, the paste prompt, shortcut and tray; on Omarchy, `makepkg -si` from `native/linux/arch`, paste with wtype into Obsidian and LibreOffice, the Hyprland shortcut hint, the tray in the bar, and Start at Login. Publishing `ibis-git` to the AUR needs the maintainer's AUR account.
+- [ ] NixOS and Omarchy on a real machine or VM (the cloud has no GNOME Wayland or Hyprland session): on NixOS GNOME, the paste prompt, shortcut and tray; on Omarchy, `makepkg -si` from `native/linux/arch`, paste into Obsidian and LibreOffice, the Hyprland shortcut hint, the tray in the bar, and Start at Login. Publishing `ibis-git` to the AUR needs the maintainer's AUR account.
 
 ## 0. Tooling (make every change faster and safer)
 

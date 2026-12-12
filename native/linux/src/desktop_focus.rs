@@ -178,13 +178,12 @@ impl Focus {
                 Paste::Refused(CopyReason::TargetChanged)
             }
             Some(Target::Hyprland(address)) => {
-                if crate::hyprland::typist().is_none() {
-                    return Paste::Refused(CopyReason::PasteUnavailable);
-                }
-                // Hyprland gives focus back once the picker is gone.
+                // Hyprland gives focus back once the picker is gone. The keys then
+                // go to that window by address, so a later focus change cannot
+                // redirect them; if it never comes back, Ibis copies instead.
                 while still_hidden() && Instant::now() < until {
                     if crate::hyprland::active().is_some_and(|front| front.address == address) {
-                        let sent = gtk::gio::spawn_blocking(crate::hyprland::paste).await;
+                        let sent = gtk::gio::spawn_blocking(move || crate::hyprland::paste_into(&address)).await;
                         return if sent.unwrap_or(false) {
                             Paste::Sent
                         } else {
