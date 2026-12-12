@@ -110,23 +110,8 @@ enum PickerWord {
     case largerPicker
     case lastAiRequest
     case library
-    case libraryFileNotPdf
     case libraryMissing
-    case libraryNoLocalPdf
-    case libraryNoPhysicalPage
     case libraryPassageChanged
-    case libraryPdfCloudOnly
-    case libraryPdfDamaged
-    case libraryPdfLocked
-    case libraryPdfMissing
-    case libraryPdfNoText
-    case libraryPdfNotDownloaded
-    case libraryPdfNotIndexed
-    case libraryPdfNotLocal
-    case libraryPdfOutsideLibrary
-    case libraryPdfTextUnavailable
-    case libraryPdfTimedOut
-    case libraryPdfTooLarge
     case libraryReferenceChanged
     case light
     case locatorType
@@ -181,6 +166,7 @@ enum PickerWord {
     case readerPage
     case readerPageOf
     case readerPageThumbnails
+    case readerPageUnavailable
     case readerPages
     case readerPreviousMatch
     case readerPrinted
@@ -489,13 +475,10 @@ enum PickerWord {
     case lookTextSmaller
     case onboardingBack
     case onboardingNext
-    case onboardingPracticeButton
-    case onboardingPracticeHelp
-    case onboardingPracticeLabel
+    case onboardingPartPractice
+    case onboardingPartSetUp
+    case onboardingPartYours
     case onboardingProgress
-    case onboardingShowKeys
-    case onboardingShowKeysLabel
-    case onboardingShowKeysLine
     case onboardingTitle
     case onboardingTryShortcut
     case paletteActionsTitle
@@ -519,7 +502,6 @@ enum PickerWord {
     case pickerNativeDensity
     case pickerNativeEditPage
     case pickerNativeLocateFile
-    case pickerNativeLoginOfferTurnOn
     case pickerNativeNoticeDismiss
     case pickerNativeOpen
     case pickerNativeOpenSource
@@ -726,7 +708,6 @@ enum PickerWord {
     case settingsPauseAiLine
     case settingsPausePaste
     case settingsPermissionCiting
-    case settingsPermissionConnections
     case settingsPermissionEditorUnavailable
     case settingsPermissionOff
     case settingsPermissionOn
@@ -853,6 +834,12 @@ enum PickerWord {
     case settingsWelcomeCreate
     case settingsWelcomeCreateLine
     case settingsWelcomeDone
+    case settingsWelcomeFactAnywhere
+    case settingsWelcomeFactAnywhereLine
+    case settingsWelcomeFactLibrary
+    case settingsWelcomeFactLibraryLine
+    case settingsWelcomeFactLocal
+    case settingsWelcomeFactLocalLine
     case settingsWelcomeFile
     case settingsWelcomeFileLine
     case settingsWelcomeFilename
@@ -863,24 +850,24 @@ enum PickerWord {
     case settingsWelcomeIntroNote
     case settingsWelcomeLibraryFooter
     case settingsWelcomeLibraryLine
-    case settingsWelcomeLogin
-    case settingsWelcomeLoginLine
+    case settingsWelcomeMovesLine
+    case settingsWelcomeMovesTitle
     case settingsWelcomeObsidianMore
-    case settingsWelcomeOffice
     case settingsWelcomeOfficeButton
     case settingsWelcomeOfficeFooter
-    case settingsWelcomeOfficeLine
-    case settingsWelcomeOnlineLine
-    case settingsWelcomeOptional
     case settingsWelcomePasteSentence
-    case settingsWelcomePractice
     case settingsWelcomePracticePrompt
+    case settingsWelcomeReadyHelp
+    case settingsWelcomeReadyLine
+    case settingsWelcomeReadyTitle
     case settingsWelcomeRecommended
     case settingsWelcomeSampleLine
+    case settingsWelcomeSettingsLine
+    case settingsWelcomeSettingsTitle
     case settingsWelcomeSetup
     case settingsWelcomeShortcutCardDone
     case settingsWelcomeShortcutChange
-    case settingsWelcomeSkip
+    case settingsWelcomeSkipPractice
     case settingsWelcomeStart
     case settingsWelcomeTipAgain
     case settingsWelcomeTipAgainLine
@@ -892,14 +879,13 @@ enum PickerWord {
     case settingsWelcomeTipPeekLine
     case settingsWelcomeTipSeveral
     case settingsWelcomeTipSeveralLine
-    case settingsWelcomeTourLine
-    case settingsWelcomeTourTitle
     case settingsWelcomeTryAgain
-    case settingsWelcomeTryDone
-    case settingsWelcomeTryDoneOpen
     case settingsWelcomeTryLine
-    case settingsWelcomeTryPrompt
-    case settingsWelcomeTryPromptButton
+    case settingsWelcomeTryOpen
+    case settingsWelcomeTryStepButton
+    case settingsWelcomeTryStepOpen
+    case settingsWelcomeTryStepReturn
+    case settingsWelcomeTryStepType
     case settingsWelcomeTryTitle
     case settingsWelcomeWritingAnywhere
     case settingsWelcomeWritingAnywhereLine
@@ -912,6 +898,7 @@ enum PickerWord {
     case settingsWelcomeWritingWord
     case settingsWelcomeWritingWordLine
     case settingsWelcomeZoteroFound
+    case settingsWelcomeZoteroOpening
     case settingsWord
     case settingsWordExpired
     case settingsWordHelp
@@ -1117,23 +1104,8 @@ enum PickerWords {
             .largerPicker: "منتقٍ أكبر",
             .lastAiRequest: "آخر طلب للذكاء الاصطناعي \u{2068}{IBIS_VALUE}\u{2069}",
             .library: "المكتبة",
-            .libraryFileNotPdf: "الملف ليس PDF",
             .libraryMissing: "تعذّر العثور على المكتبة «\u{2068}{IBIS_VALUE}\u{2069}».",
-            .libraryNoLocalPdf: "لا ملف PDF محلي",
-            .libraryNoPhysicalPage: "تعذّر على Ibis تحديد موضع هذا المقطع في ملف PDF.",
             .libraryPassageChanged: "تغيّر ملف PDF هذا أو المقطع. ابحث مجددًا للعثور عليه.",
-            .libraryPdfCloudOnly: "ملف PDF محفوظ على الإنترنت فقط؛ نزّله إلى هذا الحاسوب",
-            .libraryPdfDamaged: "ملف PDF تالف",
-            .libraryPdfLocked: "ملف PDF يحتاج إلى كلمة مرور",
-            .libraryPdfMissing: "ملف PDF مفقود",
-            .libraryPdfNoText: "لا نص في ملف PDF هذا للبحث فيه؛ ربما هو مسح ضوئي يحتاج إلى التعرّف الضوئي على الحروف.",
-            .libraryPdfNotDownloaded: "لم ينزّل Zotero ملف PDF هذا؛ افتحه في Zotero مرة واحدة",
-            .libraryPdfNotIndexed: "لم يُفهرس نص PDF",
-            .libraryPdfNotLocal: "لا يمكن قراءة PDF كملف محلي",
-            .libraryPdfOutsideLibrary: "ملف PDF خارج مجلدات المكتبة",
-            .libraryPdfTextUnavailable: "نص PDF غير متاح",
-            .libraryPdfTimedOut: "انتهت مهلة قراءة نص PDF",
-            .libraryPdfTooLarge: "ملف PDF أكبر من أن يُبحث فيه",
             .libraryReferenceChanged: "تغيّر هذا المرجع. اعثر عليه في المنتقي وافتحه مجددًا.",
             .light: "فاتح",
             .locatorType: "نوع المحدِّد",
@@ -1188,6 +1160,7 @@ enum PickerWords {
             .readerPage: "صفحة",
             .readerPageOf: "صفحة PDF \u{2068}{IBIS_VALUE}\u{2069} من \u{2068}{IBIS_VALUE_2}\u{2069}",
             .readerPageThumbnails: "مصغّرات الصفحات",
+            .readerPageUnavailable: "صفحة PDF \u{2068}{IBIS_VALUE}\u{2069} غير متاحة.",
             .readerPages: "صفحات ملف PDF",
             .readerPreviousMatch: "التطابق السابق",
             .readerPrinted: "مطبوع",
@@ -1496,13 +1469,10 @@ enum PickerWords {
             .lookTextSmaller: "أصغر",
             .onboardingBack: "رجوع",
             .onboardingNext: "متابعة",
-            .onboardingPracticeButton: "جرّبه",
-            .onboardingPracticeHelp: "جرّب بحثًا واستشهادًا داخل Ibis.",
-            .onboardingPracticeLabel: "تمرّن بمراجع نموذجية",
+            .onboardingPartPractice: "Practice",
+            .onboardingPartSetUp: "Set up",
+            .onboardingPartYours: "Make it yours",
             .onboardingProgress: "الخطوة {IBIS_VALUE} من {IBIS_COUNT}",
-            .onboardingShowKeys: "اعرض المفاتيح",
-            .onboardingShowKeysLabel: "جرّب الاختصار",
-            .onboardingShowKeysLine: "تبقى البطاقة ظاهرة أثناء تنقّلك بين التطبيقات.",
             .onboardingTitle: "مرحبًا بك في Ibis",
             .onboardingTryShortcut: "اضغط {IBIS_VALUE} في أي تطبيق.",
             .paletteActionsTitle: "الأوامر",
@@ -1526,7 +1496,6 @@ enum PickerWords {
             .pickerNativeDensity: "كثافة الصفوف",
             .pickerNativeEditPage: "عدّل الصفحة أو المحدِّد",
             .pickerNativeLocateFile: "اعثر على الملف…",
-            .pickerNativeLoginOfferTurnOn: "فعّل",
             .pickerNativeNoticeDismiss: "تجاهل الإشعار",
             .pickerNativeOpen: "افتح Ibis",
             .pickerNativeOpenSource: "افتح المصدر",
@@ -1733,7 +1702,6 @@ enum PickerWords {
             .settingsPauseAiLine: "أوقف طلبات المساعدين في Ibis كله حتى تستأنف الوصول.",
             .settingsPausePaste: "أوقف اللصق مؤقتًا",
             .settingsPermissionCiting: "راجع اللصق",
-            .settingsPermissionConnections: "أدِر الاتصالات",
             .settingsPermissionEditorUnavailable: "مفعّل · المستمع غير متاح",
             .settingsPermissionOff: "معطّل",
             .settingsPermissionOn: "مسموح",
@@ -1860,6 +1828,12 @@ enum PickerWords {
             .settingsWelcomeCreate: "ابدأ من جديد…",
             .settingsWelcomeCreateLine: "أنشئ ملفًا جديدًا فارغًا وأضف الأوراق بالـ DOI أو العنوان",
             .settingsWelcomeDone: "تم",
+            .settingsWelcomeFactAnywhere: "One key, any app",
+            .settingsWelcomeFactAnywhereLine: "Word, LaTeX, Markdown, a browser or any text field.",
+            .settingsWelcomeFactLibrary: "Your library, as it is",
+            .settingsWelcomeFactLibraryLine: "Ibis cites from Zotero or a .bib file you already keep. It never moves or replaces them.",
+            .settingsWelcomeFactLocal: "Stays on your computer",
+            .settingsWelcomeFactLocalLine: "Your library never leaves it. Online lookups send only what you look up.",
             .settingsWelcomeFile: "افتح ملف مكتبة…",
             .settingsWelcomeFileLine: "ملف \u{200e}.bib أو RIS أو EndNote من مدير المراجع لديك",
             .settingsWelcomeFilename: "references.bib",
@@ -1870,43 +1844,42 @@ enum PickerWords {
             .settingsWelcomeIntroNote: "ليس Ibis مدير مراجع. إنه يستشهد من المدير الذي تستخدمه بالفعل.",
             .settingsWelcomeLibraryFooter: "يمكنك تغيير هذا لاحقًا في الإعدادات.",
             .settingsWelcomeLibraryLine: "اختر مكان مراجعك.",
-            .settingsWelcomeLogin: "افتح عند تسجيل الدخول",
-            .settingsWelcomeLoginLine: "ينتظر Ibis اختصارك في شريط القوائم، فيُفتح فورًا.",
+            .settingsWelcomeMovesLine: "Try them in the practice picker. Each one works the same in your own library.",
+            .settingsWelcomeMovesTitle: "A few more moves",
             .settingsWelcomeObsidianMore: "توجد خزائن أخرى في الإعدادات › الاستشهاد.",
-            .settingsWelcomeOffice: "وظيفة Office الإضافية",
             .settingsWelcomeOfficeButton: "أضف إلى Office",
             .settingsWelcomeOfficeFooter: "يطلب جهاز Mac كلمة مرورك مرة واحدة. ثم أعد فتح Word أو PowerPoint أو Excel واختر Ibis في علامة التبويب «الصفحة الرئيسية».",
-            .settingsWelcomeOfficeLine: "استشهد من Word وPowerPoint وExcel. يجب أن يكون Ibis قيد التشغيل.",
-            .settingsWelcomeOnlineLine: "When you add a reference or run a check, Ibis looks up its DOI, ID or title online. Only that identifier or title is sent.",
-            .settingsWelcomeOptional: "إعداد اختياري",
             .settingsWelcomePasteSentence: "كما أظهرت نظرية المعلومات",
-            .settingsWelcomePractice: "جرّب استشهادًا",
             .settingsWelcomePracticePrompt: "ابحث عن «shannon»",
+            .settingsWelcomeReadyHelp: "Welcome stays in Help if you want to see it again.",
+            .settingsWelcomeReadyLine: "Three keys are all you need to remember.",
+            .settingsWelcomeReadyTitle: "You’re ready",
             .settingsWelcomeRecommended: "موصى به",
             .settingsWelcomeSampleLine: "استكشف Ibis بأوراق شهيرة من شانون إلى داروين",
+            .settingsWelcomeSettingsLine: "One switch sets what most people want, and each setting says why it helps. Everything else waits in Settings.",
+            .settingsWelcomeSettingsTitle: "Your settings",
             .settingsWelcomeSetup: "اختر مكتبتك",
             .settingsWelcomeShortcutCardDone: "عُرضت بطاقة الاختصار",
             .settingsWelcomeShortcutChange: "غيّره هنا الآن، أو في الإعدادات في أي وقت.",
-            .settingsWelcomeSkip: "Skip",
+            .settingsWelcomeSkipPractice: "Skip Practice",
             .settingsWelcomeStart: "اختصارك",
             .settingsWelcomeTipAgain: "Cite again",
             .settingsWelcomeTipAgainLine: "Bring back your last citation to change it.",
             .settingsWelcomeTipCommands: "Commands",
             .settingsWelcomeTipCommandsLine: "Find anything else Ibis can do by name.",
-            .settingsWelcomeTipFormat: "Change the style",
-            .settingsWelcomeTipFormatLine: "APA, Chicago, LaTeX keys and many more.",
+            .settingsWelcomeTipFormat: "Change the format",
+            .settingsWelcomeTipFormatLine: "APA, Chicago, LaTeX keys and many more, with a live sample.",
             .settingsWelcomeTipPeek: "Peek",
             .settingsWelcomeTipPeekLine: "See the whole reference and open its PDF.",
             .settingsWelcomeTipSeveral: "Cite several",
-            .settingsWelcomeTipSeveralLine: "Add the highlighted paper and keep searching.",
-            .settingsWelcomeTourLine: "They work while Ibis is open.",
-            .settingsWelcomeTourTitle: "Keys worth knowing",
+            .settingsWelcomeTipSeveralLine: "Type, then Tab adds the highlighted paper. Keep typing for the next.",
             .settingsWelcomeTryAgain: "Try Again",
-            .settingsWelcomeTryDone: "That’s it. Press {IBIS_VALUE} in any app to cite from your own library.",
-            .settingsWelcomeTryDoneOpen: "That’s it. Open Ibis any time to cite from your own library.",
             .settingsWelcomeTryLine: "This one uses sample papers, so nothing of yours changes.",
-            .settingsWelcomeTryPrompt: "Press {IBIS_VALUE}, type “shannon”, then press Return.",
-            .settingsWelcomeTryPromptButton: "Click Open Ibis, type “shannon”, then press Return.",
+            .settingsWelcomeTryOpen: "Try It",
+            .settingsWelcomeTryStepButton: "Click Try It",
+            .settingsWelcomeTryStepOpen: "Press {IBIS_VALUE}",
+            .settingsWelcomeTryStepReturn: "Press Return to cite",
+            .settingsWelcomeTryStepType: "Type “shannon”",
             .settingsWelcomeTryTitle: "Try your first citation",
             .settingsWelcomeWritingAnywhere: "في أي مكان آخر",
             .settingsWelcomeWritingAnywhereLine: "يتكيّف Ibis مع كل تطبيق",
@@ -1919,6 +1892,7 @@ enum PickerWords {
             .settingsWelcomeWritingWord: "Word",
             .settingsWelcomeWritingWordLine: "مع وظيفة Ibis الإضافية",
             .settingsWelcomeZoteroFound: "موجود على هذا الـ Mac",
+            .settingsWelcomeZoteroOpening: "Opening your Zotero library…",
             .settingsWord: "لوحة Ibis في Word",
             .settingsWordExpired: "شهادة اللوحة توشك على الانتهاء · جدّدها وأكّد نافذة الأمان",
             .settingsWordHelp: "ينشئ Ibis شهادة لا يستخدمها إلا هذا الحاسوب، ويطلب منك الوثوق بها، ويضيف لوحة Ibis إلى Word. تُحفظ الاستشهادات بتنسيق Zotero نفسه، لذا يستطيع Zotero تحديثها أيضًا.",
@@ -2060,23 +2034,8 @@ enum PickerWords {
             .largerPicker: "Larger Picker",
             .lastAiRequest: "Last AI request \u{2068}{IBIS_VALUE}\u{2069}",
             .library: "Library",
-            .libraryFileNotPdf: "File isn’t a PDF",
             .libraryMissing: "Can’t find the library “\u{2068}{IBIS_VALUE}\u{2069}”.",
-            .libraryNoLocalPdf: "No local PDF file",
-            .libraryNoPhysicalPage: "Ibis couldn’t determine where this passage is in the PDF.",
             .libraryPassageChanged: "This PDF or passage has changed. Search again to find it.",
-            .libraryPdfCloudOnly: "PDF is kept online only; download it to this computer",
-            .libraryPdfDamaged: "PDF is damaged",
-            .libraryPdfLocked: "PDF needs a password",
-            .libraryPdfMissing: "PDF file missing",
-            .libraryPdfNoText: "This PDF has no text to search; it may be a scan that needs OCR.",
-            .libraryPdfNotDownloaded: "Zotero hasn’t downloaded this PDF; open it in Zotero once",
-            .libraryPdfNotIndexed: "PDF text hasn’t been indexed",
-            .libraryPdfNotLocal: "PDF can’t be read as a local file",
-            .libraryPdfOutsideLibrary: "PDF is outside the library’s folders",
-            .libraryPdfTextUnavailable: "PDF text unavailable",
-            .libraryPdfTimedOut: "Reading PDF text timed out",
-            .libraryPdfTooLarge: "PDF too large to search",
             .libraryReferenceChanged: "This reference has changed. Find it in the picker and open it again.",
             .light: "Light",
             .locatorType: "Locator type",
@@ -2131,6 +2090,7 @@ enum PickerWords {
             .readerPage: "Page",
             .readerPageOf: "PDF page \u{2068}{IBIS_VALUE}\u{2069} of \u{2068}{IBIS_VALUE_2}\u{2069}",
             .readerPageThumbnails: "Page thumbnails",
+            .readerPageUnavailable: "PDF page \u{2068}{IBIS_VALUE}\u{2069} is unavailable.",
             .readerPages: "Pages of the PDF",
             .readerPreviousMatch: "Previous Match",
             .readerPrinted: "Printed",
@@ -2439,13 +2399,10 @@ enum PickerWords {
             .lookTextSmaller: "Smaller",
             .onboardingBack: "Back",
             .onboardingNext: "Continue",
-            .onboardingPracticeButton: "Try It",
-            .onboardingPracticeHelp: "Try a search and citation inside Ibis.",
-            .onboardingPracticeLabel: "Practice with sample references",
+            .onboardingPartPractice: "Practice",
+            .onboardingPartSetUp: "Set up",
+            .onboardingPartYours: "Make it yours",
             .onboardingProgress: "Step {IBIS_VALUE} of {IBIS_COUNT}",
-            .onboardingShowKeys: "Show the Keys",
-            .onboardingShowKeysLabel: "Try the shortcut",
-            .onboardingShowKeysLine: "The card stays in view as you switch apps.",
             .onboardingTitle: "Welcome to Ibis",
             .onboardingTryShortcut: "Press {IBIS_VALUE} in any app.",
             .paletteActionsTitle: "Commands",
@@ -2469,7 +2426,6 @@ enum PickerWords {
             .pickerNativeDensity: "Row density",
             .pickerNativeEditPage: "Edit Page or Locator",
             .pickerNativeLocateFile: "Find File…",
-            .pickerNativeLoginOfferTurnOn: "Turn On",
             .pickerNativeNoticeDismiss: "Dismiss Notice",
             .pickerNativeOpen: "Open Ibis",
             .pickerNativeOpenSource: "Open Source",
@@ -2676,7 +2632,6 @@ enum PickerWords {
             .settingsPauseAiLine: "Stop assistant requests across Ibis until you resume access.",
             .settingsPausePaste: "Pause Pasting",
             .settingsPermissionCiting: "Review Pasting",
-            .settingsPermissionConnections: "Manage Connections",
             .settingsPermissionEditorUnavailable: "Enabled · listener unavailable",
             .settingsPermissionOff: "Off",
             .settingsPermissionOn: "Allowed",
@@ -2803,6 +2758,12 @@ enum PickerWords {
             .settingsWelcomeCreate: "Start Fresh…",
             .settingsWelcomeCreateLine: "Make a new, empty file and add papers by DOI or title",
             .settingsWelcomeDone: "Done",
+            .settingsWelcomeFactAnywhere: "One key, any app",
+            .settingsWelcomeFactAnywhereLine: "Word, LaTeX, Markdown, a browser or any text field.",
+            .settingsWelcomeFactLibrary: "Your library, as it is",
+            .settingsWelcomeFactLibraryLine: "Ibis cites from Zotero or a .bib file you already keep. It never moves or replaces them.",
+            .settingsWelcomeFactLocal: "Stays on your computer",
+            .settingsWelcomeFactLocalLine: "Your library never leaves it. Online lookups send only what you look up.",
             .settingsWelcomeFile: "Open a Library File…",
             .settingsWelcomeFileLine: "A .bib, RIS or EndNote file from your reference manager",
             .settingsWelcomeFilename: "references.bib",
@@ -2813,43 +2774,42 @@ enum PickerWords {
             .settingsWelcomeIntroNote: "Ibis isn’t a reference manager. It cites from the one you already use.",
             .settingsWelcomeLibraryFooter: "You can change this later in Settings.",
             .settingsWelcomeLibraryLine: "Pick where your references live.",
-            .settingsWelcomeLogin: "Open at Login",
-            .settingsWelcomeLoginLine: "Ibis waits in the menu bar for your shortcut, so it opens at once.",
+            .settingsWelcomeMovesLine: "Try them in the practice picker. Each one works the same in your own library.",
+            .settingsWelcomeMovesTitle: "A few more moves",
             .settingsWelcomeObsidianMore: "More vaults are in Settings › Citing.",
-            .settingsWelcomeOffice: "Office Add-in",
             .settingsWelcomeOfficeButton: "Add to Office",
             .settingsWelcomeOfficeFooter: "Your Mac asks for your password once. Then reopen Word, PowerPoint or Excel and choose Ibis on the Home tab.",
-            .settingsWelcomeOfficeLine: "Cite from Word, PowerPoint and Excel. Ibis needs to be running.",
-            .settingsWelcomeOnlineLine: "When you add a reference or run a check, Ibis looks up its DOI, ID or title online. Only that identifier or title is sent.",
-            .settingsWelcomeOptional: "Optional Setup",
             .settingsWelcomePasteSentence: "as information theory showed",
-            .settingsWelcomePractice: "Try a Citation",
             .settingsWelcomePracticePrompt: "Search for “shannon”",
+            .settingsWelcomeReadyHelp: "Welcome stays in Help if you want to see it again.",
+            .settingsWelcomeReadyLine: "Three keys are all you need to remember.",
+            .settingsWelcomeReadyTitle: "You’re ready",
             .settingsWelcomeRecommended: "Recommended",
             .settingsWelcomeSampleLine: "Explore Ibis with famous papers from Shannon to Darwin",
+            .settingsWelcomeSettingsLine: "One switch sets what most people want, and each setting says why it helps. Everything else waits in Settings.",
+            .settingsWelcomeSettingsTitle: "Your settings",
             .settingsWelcomeSetup: "Choose your library",
             .settingsWelcomeShortcutCardDone: "Shortcut card shown",
             .settingsWelcomeShortcutChange: "Change it here now, or in Settings at any time.",
-            .settingsWelcomeSkip: "Skip",
+            .settingsWelcomeSkipPractice: "Skip Practice",
             .settingsWelcomeStart: "Your shortcut",
             .settingsWelcomeTipAgain: "Cite again",
             .settingsWelcomeTipAgainLine: "Bring back your last citation to change it.",
             .settingsWelcomeTipCommands: "Commands",
             .settingsWelcomeTipCommandsLine: "Find anything else Ibis can do by name.",
-            .settingsWelcomeTipFormat: "Change the style",
-            .settingsWelcomeTipFormatLine: "APA, Chicago, LaTeX keys and many more.",
+            .settingsWelcomeTipFormat: "Change the format",
+            .settingsWelcomeTipFormatLine: "APA, Chicago, LaTeX keys and many more, with a live sample.",
             .settingsWelcomeTipPeek: "Peek",
             .settingsWelcomeTipPeekLine: "See the whole reference and open its PDF.",
             .settingsWelcomeTipSeveral: "Cite several",
-            .settingsWelcomeTipSeveralLine: "Add the highlighted paper and keep searching.",
-            .settingsWelcomeTourLine: "They work while Ibis is open.",
-            .settingsWelcomeTourTitle: "Keys worth knowing",
+            .settingsWelcomeTipSeveralLine: "Type, then Tab adds the highlighted paper. Keep typing for the next.",
             .settingsWelcomeTryAgain: "Try Again",
-            .settingsWelcomeTryDone: "That’s it. Press {IBIS_VALUE} in any app to cite from your own library.",
-            .settingsWelcomeTryDoneOpen: "That’s it. Open Ibis any time to cite from your own library.",
             .settingsWelcomeTryLine: "This one uses sample papers, so nothing of yours changes.",
-            .settingsWelcomeTryPrompt: "Press {IBIS_VALUE}, type “shannon”, then press Return.",
-            .settingsWelcomeTryPromptButton: "Click Open Ibis, type “shannon”, then press Return.",
+            .settingsWelcomeTryOpen: "Try It",
+            .settingsWelcomeTryStepButton: "Click Try It",
+            .settingsWelcomeTryStepOpen: "Press {IBIS_VALUE}",
+            .settingsWelcomeTryStepReturn: "Press Return to cite",
+            .settingsWelcomeTryStepType: "Type “shannon”",
             .settingsWelcomeTryTitle: "Try your first citation",
             .settingsWelcomeWritingAnywhere: "Anywhere else",
             .settingsWelcomeWritingAnywhereLine: "Ibis matches each app",
@@ -2862,6 +2822,7 @@ enum PickerWords {
             .settingsWelcomeWritingWord: "Word",
             .settingsWelcomeWritingWordLine: "With the Ibis add-in",
             .settingsWelcomeZoteroFound: "Found on this Mac",
+            .settingsWelcomeZoteroOpening: "Opening your Zotero library…",
             .settingsWord: "Ibis pane in Word",
             .settingsWordExpired: "The pane’s certificate is ending · Renew it and confirm the security prompt",
             .settingsWordHelp: "Ibis makes a certificate that only this computer uses, asks you to trust it, and adds the Ibis pane to Word. Citations are kept in Zotero’s own format, so Zotero can update them too.",
@@ -3003,23 +2964,8 @@ enum PickerWords {
             .largerPicker: "Selector más grande",
             .lastAiRequest: "Última solicitud de IA: \u{2068}{IBIS_VALUE}\u{2069}",
             .library: "Biblioteca",
-            .libraryFileNotPdf: "El archivo no es un PDF",
             .libraryMissing: "No se encuentra la biblioteca «\u{2068}{IBIS_VALUE}\u{2069}».",
-            .libraryNoLocalPdf: "Sin archivo PDF local",
-            .libraryNoPhysicalPage: "Ibis no pudo determinar dónde se encuentra este pasaje en el PDF.",
             .libraryPassageChanged: "El PDF o el fragmento han cambiado. Vuelve a buscar el fragmento.",
-            .libraryPdfCloudOnly: "El PDF solo está en la nube; descárgalo en este ordenador",
-            .libraryPdfDamaged: "El PDF está dañado",
-            .libraryPdfLocked: "El PDF necesita una contraseña",
-            .libraryPdfMissing: "Falta el archivo PDF",
-            .libraryPdfNoText: "Este PDF no tiene texto para buscar. Puede ser un escaneo que necesite OCR.",
-            .libraryPdfNotDownloaded: "Zotero no ha descargado este PDF; ábrelo una vez en Zotero",
-            .libraryPdfNotIndexed: "El texto del PDF no está indexado",
-            .libraryPdfNotLocal: "El PDF no se puede leer como un archivo local",
-            .libraryPdfOutsideLibrary: "El PDF está fuera de las carpetas de la biblioteca",
-            .libraryPdfTextUnavailable: "Texto del PDF no disponible",
-            .libraryPdfTimedOut: "Se agotó el tiempo de espera al leer el texto del PDF",
-            .libraryPdfTooLarge: "El PDF es demasiado grande para buscar en él",
             .libraryReferenceChanged: "Esta referencia ha cambiado. Búscala en el selector y vuelve a abrirla.",
             .light: "Claro",
             .locatorType: "Tipo de localizador",
@@ -3074,6 +3020,7 @@ enum PickerWords {
             .readerPage: "Página",
             .readerPageOf: "Página \u{2068}{IBIS_VALUE}\u{2069} de \u{2068}{IBIS_VALUE_2}\u{2069} del PDF",
             .readerPageThumbnails: "Miniaturas de página",
+            .readerPageUnavailable: "La página \u{2068}{IBIS_VALUE}\u{2069} del PDF no está disponible.",
             .readerPages: "Páginas del PDF",
             .readerPreviousMatch: "Coincidencia anterior",
             .readerPrinted: "Número impreso",
@@ -3382,13 +3329,10 @@ enum PickerWords {
             .lookTextSmaller: "Más pequeño",
             .onboardingBack: "Atrás",
             .onboardingNext: "Continuar",
-            .onboardingPracticeButton: "Pruébalo",
-            .onboardingPracticeHelp: "Prueba a buscar y citar en Ibis.",
-            .onboardingPracticeLabel: "Practica con referencias de muestra",
+            .onboardingPartPractice: "Practice",
+            .onboardingPartSetUp: "Set up",
+            .onboardingPartYours: "Make it yours",
             .onboardingProgress: "Paso {IBIS_VALUE} de {IBIS_COUNT}",
-            .onboardingShowKeys: "Mostrar las teclas",
-            .onboardingShowKeysLabel: "Prueba el atajo",
-            .onboardingShowKeysLine: "La tarjeta permanece a la vista mientras cambias de app.",
             .onboardingTitle: "Te damos la bienvenida a Ibis",
             .onboardingTryShortcut: "Pulsa {IBIS_VALUE} en cualquier app.",
             .paletteActionsTitle: "Comandos",
@@ -3412,7 +3356,6 @@ enum PickerWords {
             .pickerNativeDensity: "Densidad de las filas",
             .pickerNativeEditPage: "Editar página o localizador",
             .pickerNativeLocateFile: "Buscar archivo…",
-            .pickerNativeLoginOfferTurnOn: "Activar",
             .pickerNativeNoticeDismiss: "Descartar aviso",
             .pickerNativeOpen: "Abrir Ibis",
             .pickerNativeOpenSource: "Abrir la fuente",
@@ -3619,7 +3562,6 @@ enum PickerWords {
             .settingsPauseAiLine: "Detiene las solicitudes de asistentes hasta que vuelvas a permitir el acceso a Ibis.",
             .settingsPausePaste: "Pausar el pegado",
             .settingsPermissionCiting: "Revisar permisos para pegar",
-            .settingsPermissionConnections: "Administrar conexiones",
             .settingsPermissionEditorUnavailable: "Activado · No se pueden recibir solicitudes",
             .settingsPermissionOff: "Desactivado",
             .settingsPermissionOn: "Permitido",
@@ -3746,6 +3688,12 @@ enum PickerWords {
             .settingsWelcomeCreate: "Crear una biblioteca…",
             .settingsWelcomeCreateLine: "Crea un archivo vacío y añade artículos por DOI o título",
             .settingsWelcomeDone: "Listo",
+            .settingsWelcomeFactAnywhere: "One key, any app",
+            .settingsWelcomeFactAnywhereLine: "Word, LaTeX, Markdown, a browser or any text field.",
+            .settingsWelcomeFactLibrary: "Your library, as it is",
+            .settingsWelcomeFactLibraryLine: "Ibis cites from Zotero or a .bib file you already keep. It never moves or replaces them.",
+            .settingsWelcomeFactLocal: "Stays on your computer",
+            .settingsWelcomeFactLocalLine: "Your library never leaves it. Online lookups send only what you look up.",
             .settingsWelcomeFile: "Abrir un archivo de biblioteca…",
             .settingsWelcomeFileLine: "Un archivo .bib, RIS o EndNote de tu gestor de referencias",
             .settingsWelcomeFilename: "references.bib",
@@ -3756,43 +3704,42 @@ enum PickerWords {
             .settingsWelcomeIntroNote: "Ibis trabaja con tu gestor de referencias habitual y cita desde esa biblioteca.",
             .settingsWelcomeLibraryFooter: "Puedes cambiar tu elección más tarde en Ajustes.",
             .settingsWelcomeLibraryLine: "Elige dónde guardas tus referencias.",
-            .settingsWelcomeLogin: "Abrir al iniciar sesión",
-            .settingsWelcomeLoginLine: "Ibis permanece en la barra de menús para que puedas abrirlo de inmediato con tu atajo.",
+            .settingsWelcomeMovesLine: "Try them in the practice picker. Each one works the same in your own library.",
+            .settingsWelcomeMovesTitle: "A few more moves",
             .settingsWelcomeObsidianMore: "Encontrarás más bóvedas en Ajustes › Citas.",
-            .settingsWelcomeOffice: "Complemento de Office",
             .settingsWelcomeOfficeButton: "Añadir a Office",
             .settingsWelcomeOfficeFooter: "El Mac te pide la contraseña una vez. Después, vuelve a abrir Word, PowerPoint o Excel y elige Ibis en la pestaña Inicio.",
-            .settingsWelcomeOfficeLine: "Cita desde Word, PowerPoint y Excel. Ibis debe estar abierto.",
-            .settingsWelcomeOnlineLine: "When you add a reference or run a check, Ibis looks up its DOI, ID or title online. Only that identifier or title is sent.",
-            .settingsWelcomeOptional: "Configuración opcional",
             .settingsWelcomePasteSentence: "como lo demostró la teoría de la información",
-            .settingsWelcomePractice: "Prueba una cita",
             .settingsWelcomePracticePrompt: "Buscar “shannon”",
+            .settingsWelcomeReadyHelp: "Welcome stays in Help if you want to see it again.",
+            .settingsWelcomeReadyLine: "Three keys are all you need to remember.",
+            .settingsWelcomeReadyTitle: "You’re ready",
             .settingsWelcomeRecommended: "Recomendado",
             .settingsWelcomeSampleLine: "Explora Ibis con publicaciones conocidas, desde Shannon hasta Darwin",
+            .settingsWelcomeSettingsLine: "One switch sets what most people want, and each setting says why it helps. Everything else waits in Settings.",
+            .settingsWelcomeSettingsTitle: "Your settings",
             .settingsWelcomeSetup: "Elige tu biblioteca",
             .settingsWelcomeShortcutCardDone: "Tarjeta de atajo mostrada",
             .settingsWelcomeShortcutChange: "Cámbialo aquí ahora o en Ajustes en cualquier momento.",
-            .settingsWelcomeSkip: "Skip",
+            .settingsWelcomeSkipPractice: "Skip Practice",
             .settingsWelcomeStart: "Tu atajo",
             .settingsWelcomeTipAgain: "Cite again",
             .settingsWelcomeTipAgainLine: "Bring back your last citation to change it.",
             .settingsWelcomeTipCommands: "Commands",
             .settingsWelcomeTipCommandsLine: "Find anything else Ibis can do by name.",
-            .settingsWelcomeTipFormat: "Change the style",
-            .settingsWelcomeTipFormatLine: "APA, Chicago, LaTeX keys and many more.",
+            .settingsWelcomeTipFormat: "Change the format",
+            .settingsWelcomeTipFormatLine: "APA, Chicago, LaTeX keys and many more, with a live sample.",
             .settingsWelcomeTipPeek: "Peek",
             .settingsWelcomeTipPeekLine: "See the whole reference and open its PDF.",
             .settingsWelcomeTipSeveral: "Cite several",
-            .settingsWelcomeTipSeveralLine: "Add the highlighted paper and keep searching.",
-            .settingsWelcomeTourLine: "They work while Ibis is open.",
-            .settingsWelcomeTourTitle: "Keys worth knowing",
+            .settingsWelcomeTipSeveralLine: "Type, then Tab adds the highlighted paper. Keep typing for the next.",
             .settingsWelcomeTryAgain: "Try Again",
-            .settingsWelcomeTryDone: "That’s it. Press {IBIS_VALUE} in any app to cite from your own library.",
-            .settingsWelcomeTryDoneOpen: "That’s it. Open Ibis any time to cite from your own library.",
             .settingsWelcomeTryLine: "This one uses sample papers, so nothing of yours changes.",
-            .settingsWelcomeTryPrompt: "Press {IBIS_VALUE}, type “shannon”, then press Return.",
-            .settingsWelcomeTryPromptButton: "Click Open Ibis, type “shannon”, then press Return.",
+            .settingsWelcomeTryOpen: "Try It",
+            .settingsWelcomeTryStepButton: "Click Try It",
+            .settingsWelcomeTryStepOpen: "Press {IBIS_VALUE}",
+            .settingsWelcomeTryStepReturn: "Press Return to cite",
+            .settingsWelcomeTryStepType: "Type “shannon”",
             .settingsWelcomeTryTitle: "Try your first citation",
             .settingsWelcomeWritingAnywhere: "En cualquier otro sitio",
             .settingsWelcomeWritingAnywhereLine: "Ibis adapta el formato a cada app",
@@ -3805,6 +3752,7 @@ enum PickerWords {
             .settingsWelcomeWritingWord: "Word",
             .settingsWelcomeWritingWordLine: "Con el complemento de Ibis",
             .settingsWelcomeZoteroFound: "Encontrado en este Mac",
+            .settingsWelcomeZoteroOpening: "Opening your Zotero library…",
             .settingsWord: "Panel de Ibis en Word",
             .settingsWordExpired: "El certificado del panel está a punto de caducar · Renuévalo y confirma el aviso de seguridad",
             .settingsWordHelp: "Ibis crea un certificado exclusivo de este equipo, te pide que confíes en él y añade el panel de Ibis a Word. Las citas se guardan en el formato de Zotero para que Zotero también pueda actualizarlas.",
@@ -3946,23 +3894,8 @@ enum PickerWords {
             .largerPicker: "ピッカーを大きくする",
             .lastAiRequest: "最後のAIリクエスト：\u{2068}{IBIS_VALUE}\u{2069}",
             .library: "ライブラリ",
-            .libraryFileNotPdf: "PDFファイルではありません",
             .libraryMissing: "ライブラリ「\u{2068}{IBIS_VALUE}\u{2069}」が見つかりません。",
-            .libraryNoLocalPdf: "ローカルのPDFファイルなし",
-            .libraryNoPhysicalPage: "PDF内でこの一節の位置を特定できませんでした。",
             .libraryPassageChanged: "PDFまたは該当箇所が変更されました。検索し直してください。",
-            .libraryPdfCloudOnly: "PDFはオンラインにのみあります。このコンピュータにダウンロードしてください",
-            .libraryPdfDamaged: "PDFが破損しています",
-            .libraryPdfLocked: "PDFにはパスワードが必要です",
-            .libraryPdfMissing: "PDFファイルが見つかりません",
-            .libraryPdfNoText: "このPDFに検索できるテキストがありません。スキャン画像の場合はOCRが必要です。",
-            .libraryPdfNotDownloaded: "ZoteroはこのPDFをまだダウンロードしていません。Zoteroで一度開いてください",
-            .libraryPdfNotIndexed: "PDFテキストの索引が未作成",
-            .libraryPdfNotLocal: "PDFをローカルファイルとして読み込めません",
-            .libraryPdfOutsideLibrary: "PDFはライブラリのフォルダの外にあります",
-            .libraryPdfTextUnavailable: "PDFテキストを利用できません",
-            .libraryPdfTimedOut: "PDFのテキストの読み込みがタイムアウトしました。",
-            .libraryPdfTooLarge: "PDFが大きすぎて検索できません",
             .libraryReferenceChanged: "この参考文献が変更されました。ピッカーで探して、もう一度開いてください。",
             .light: "ライト",
             .locatorType: "引用箇所の種類",
@@ -4017,6 +3950,7 @@ enum PickerWords {
             .readerPage: "ページ",
             .readerPageOf: "PDF \u{2068}{IBIS_VALUE}\u{2069}／\u{2068}{IBIS_VALUE_2}\u{2069}ページ",
             .readerPageThumbnails: "ページのサムネール",
+            .readerPageUnavailable: "PDFの\u{2068}{IBIS_VALUE}\u{2069}ページ目を開けません。",
             .readerPages: "PDFのページ",
             .readerPreviousMatch: "前の一致箇所",
             .readerPrinted: "印刷ページ",
@@ -4325,13 +4259,10 @@ enum PickerWords {
             .lookTextSmaller: "小さく",
             .onboardingBack: "戻る",
             .onboardingNext: "続ける",
-            .onboardingPracticeButton: "試す",
-            .onboardingPracticeHelp: "Ibis内で検索と引用を試せます。",
-            .onboardingPracticeLabel: "サンプルの参考文献で練習",
+            .onboardingPartPractice: "Practice",
+            .onboardingPartSetUp: "Set up",
+            .onboardingPartYours: "Make it yours",
             .onboardingProgress: "ステップ {IBIS_VALUE}／{IBIS_COUNT}",
-            .onboardingShowKeys: "キーを表示",
-            .onboardingShowKeysLabel: "ショートカットを試す",
-            .onboardingShowKeysLine: "別のアプリに切り替えると、画面にカードが表示されます。",
             .onboardingTitle: "Ibisへようこそ",
             .onboardingTryShortcut: "任意のアプリで {IBIS_VALUE} を押してください。",
             .paletteActionsTitle: "コマンド",
@@ -4355,7 +4286,6 @@ enum PickerWords {
             .pickerNativeDensity: "行の間隔",
             .pickerNativeEditPage: "ページや引用箇所を編集",
             .pickerNativeLocateFile: "ファイルを探す…",
-            .pickerNativeLoginOfferTurnOn: "オンにする",
             .pickerNativeNoticeDismiss: "通知を閉じる",
             .pickerNativeOpen: "Ibisを開く",
             .pickerNativeOpenSource: "出典を開く",
@@ -4562,7 +4492,6 @@ enum PickerWords {
             .settingsPauseAiLine: "アクセスを再開するまで、IbisはすべてのAIアプリからのリクエストを受け付けません。",
             .settingsPausePaste: "ペーストを一時停止",
             .settingsPermissionCiting: "ペーストの許可を確認",
-            .settingsPermissionConnections: "接続の管理",
             .settingsPermissionEditorUnavailable: "有効 · リクエストを受信できません",
             .settingsPermissionOff: "オフ",
             .settingsPermissionOn: "許可済み",
@@ -4689,6 +4618,12 @@ enum PickerWords {
             .settingsWelcomeCreate: "新規作成…",
             .settingsWelcomeCreateLine: "空のファイルを作成し、DOIやタイトルから論文を追加",
             .settingsWelcomeDone: "完了",
+            .settingsWelcomeFactAnywhere: "One key, any app",
+            .settingsWelcomeFactAnywhereLine: "Word, LaTeX, Markdown, a browser or any text field.",
+            .settingsWelcomeFactLibrary: "Your library, as it is",
+            .settingsWelcomeFactLibraryLine: "Ibis cites from Zotero or a .bib file you already keep. It never moves or replaces them.",
+            .settingsWelcomeFactLocal: "Stays on your computer",
+            .settingsWelcomeFactLocalLine: "Your library never leaves it. Online lookups send only what you look up.",
             .settingsWelcomeFile: "ライブラリファイルを開く…",
             .settingsWelcomeFileLine: "文献管理ツールの .bib、RIS、EndNoteファイル",
             .settingsWelcomeFilename: "references.bib",
@@ -4699,43 +4634,42 @@ enum PickerWords {
             .settingsWelcomeIntroNote: "Ibisは、普段お使いの文献管理ツールのライブラリから引用します。",
             .settingsWelcomeLibraryFooter: "あとから「設定」で変更できます。",
             .settingsWelcomeLibraryLine: "参考文献の保存場所を選んでください。",
-            .settingsWelcomeLogin: "ログイン時に開く",
-            .settingsWelcomeLoginLine: "メニューバーでIbisが待機し、ショートカットですぐに開けます。",
+            .settingsWelcomeMovesLine: "Try them in the practice picker. Each one works the same in your own library.",
+            .settingsWelcomeMovesTitle: "A few more moves",
             .settingsWelcomeObsidianMore: "ほかの保管庫は「設定」＞「引用」にあります。",
-            .settingsWelcomeOffice: "Officeアドイン",
             .settingsWelcomeOfficeButton: "Officeに追加",
             .settingsWelcomeOfficeFooter: "Macのパスワードを1回入力します。その後、Word、PowerPoint、Excelのいずれかを開き直し、「ホーム」タブのIbisを選びます。",
-            .settingsWelcomeOfficeLine: "Word、PowerPoint、Excelで引用できます。Ibisを起動しておいてください。",
-            .settingsWelcomeOnlineLine: "When you add a reference or run a check, Ibis looks up its DOI, ID or title online. Only that identifier or title is sent.",
-            .settingsWelcomeOptional: "オプションの設定",
             .settingsWelcomePasteSentence: "情報理論が示したように",
-            .settingsWelcomePractice: "引用を試す",
             .settingsWelcomePracticePrompt: "「shannon」を検索",
+            .settingsWelcomeReadyHelp: "Welcome stays in Help if you want to see it again.",
+            .settingsWelcomeReadyLine: "Three keys are all you need to remember.",
+            .settingsWelcomeReadyTitle: "You’re ready",
             .settingsWelcomeRecommended: "推奨",
             .settingsWelcomeSampleLine: "Shannonから Darwinまで、著名な論文を使ってIbisを試す",
+            .settingsWelcomeSettingsLine: "One switch sets what most people want, and each setting says why it helps. Everything else waits in Settings.",
+            .settingsWelcomeSettingsTitle: "Your settings",
             .settingsWelcomeSetup: "ライブラリを選択",
             .settingsWelcomeShortcutCardDone: "ショートカットカードが表示されています",
             .settingsWelcomeShortcutChange: "ここで変更するか、あとで「設定」から変更できます。",
-            .settingsWelcomeSkip: "Skip",
+            .settingsWelcomeSkipPractice: "Skip Practice",
             .settingsWelcomeStart: "起動用のショートカット",
             .settingsWelcomeTipAgain: "Cite again",
             .settingsWelcomeTipAgainLine: "Bring back your last citation to change it.",
             .settingsWelcomeTipCommands: "Commands",
             .settingsWelcomeTipCommandsLine: "Find anything else Ibis can do by name.",
-            .settingsWelcomeTipFormat: "Change the style",
-            .settingsWelcomeTipFormatLine: "APA, Chicago, LaTeX keys and many more.",
+            .settingsWelcomeTipFormat: "Change the format",
+            .settingsWelcomeTipFormatLine: "APA, Chicago, LaTeX keys and many more, with a live sample.",
             .settingsWelcomeTipPeek: "Peek",
             .settingsWelcomeTipPeekLine: "See the whole reference and open its PDF.",
             .settingsWelcomeTipSeveral: "Cite several",
-            .settingsWelcomeTipSeveralLine: "Add the highlighted paper and keep searching.",
-            .settingsWelcomeTourLine: "They work while Ibis is open.",
-            .settingsWelcomeTourTitle: "Keys worth knowing",
+            .settingsWelcomeTipSeveralLine: "Type, then Tab adds the highlighted paper. Keep typing for the next.",
             .settingsWelcomeTryAgain: "Try Again",
-            .settingsWelcomeTryDone: "That’s it. Press {IBIS_VALUE} in any app to cite from your own library.",
-            .settingsWelcomeTryDoneOpen: "That’s it. Open Ibis any time to cite from your own library.",
             .settingsWelcomeTryLine: "This one uses sample papers, so nothing of yours changes.",
-            .settingsWelcomeTryPrompt: "Press {IBIS_VALUE}, type “shannon”, then press Return.",
-            .settingsWelcomeTryPromptButton: "Click Open Ibis, type “shannon”, then press Return.",
+            .settingsWelcomeTryOpen: "Try It",
+            .settingsWelcomeTryStepButton: "Click Try It",
+            .settingsWelcomeTryStepOpen: "Press {IBIS_VALUE}",
+            .settingsWelcomeTryStepReturn: "Press Return to cite",
+            .settingsWelcomeTryStepType: "Type “shannon”",
             .settingsWelcomeTryTitle: "Try your first citation",
             .settingsWelcomeWritingAnywhere: "その他のアプリ",
             .settingsWelcomeWritingAnywhereLine: "アプリに合わせてIbisが形式を選びます",
@@ -4748,6 +4682,7 @@ enum PickerWords {
             .settingsWelcomeWritingWord: "Word",
             .settingsWelcomeWritingWordLine: "Ibisアドインを使用",
             .settingsWelcomeZoteroFound: "このMacで検出",
+            .settingsWelcomeZoteroOpening: "Opening your Zotero library…",
             .settingsWord: "WordのIbis作業ウインドウ",
             .settingsWordExpired: "作業ウインドウの証明書がまもなく期限切れになります。更新して、セキュリティの確認画面で許可してください。",
             .settingsWordHelp: "Ibisはこのコンピュータ専用の証明書を作成し、信頼するか確認してから、WordにIbis作業ウインドウを追加します。引用はZoteroの形式で保存されるため、Zoteroでも更新できます。",
@@ -4889,23 +4824,8 @@ enum PickerWords {
             .largerPicker: "更大的选取器",
             .lastAiRequest: "上次 AI 请求 \u{2068}{IBIS_VALUE}\u{2069}",
             .library: "文献库",
-            .libraryFileNotPdf: "文件不是 PDF",
             .libraryMissing: "找不到资料库“\u{2068}{IBIS_VALUE}\u{2069}”。",
-            .libraryNoLocalPdf: "没有本地 PDF 文件",
-            .libraryNoPhysicalPage: "Ibis 无法确定此段落在 PDF 中的位置。",
             .libraryPassageChanged: "此 PDF 或段落已更改。请重新搜索以找到它。",
-            .libraryPdfCloudOnly: "PDF 仅保存在云端；请先下载到这台电脑",
-            .libraryPdfDamaged: "PDF 已损坏",
-            .libraryPdfLocked: "PDF 需要密码",
-            .libraryPdfMissing: "PDF 文件缺失",
-            .libraryPdfNoText: "此 PDF 没有可搜索的文本；它可能是需要 OCR 的扫描件。",
-            .libraryPdfNotDownloaded: "Zotero 尚未下载此 PDF；请在 Zotero 中打开一次",
-            .libraryPdfNotIndexed: "尚未为 PDF 文本建立索引",
-            .libraryPdfNotLocal: "无法将 PDF 作为本地文件读取",
-            .libraryPdfOutsideLibrary: "PDF 位于文库文件夹之外",
-            .libraryPdfTextUnavailable: "PDF 文本不可用",
-            .libraryPdfTimedOut: "读取 PDF 文本超时",
-            .libraryPdfTooLarge: "PDF 太大，无法搜索",
             .libraryReferenceChanged: "此参考文献已更改。请在选取器中找到它并重新打开。",
             .light: "浅色",
             .locatorType: "定位类型",
@@ -4960,6 +4880,7 @@ enum PickerWords {
             .readerPage: "页",
             .readerPageOf: "PDF 第 \u{2068}{IBIS_VALUE}\u{2069} 页，共 \u{2068}{IBIS_VALUE_2}\u{2069} 页",
             .readerPageThumbnails: "页面缩略图",
+            .readerPageUnavailable: "无法打开 PDF 第 \u{2068}{IBIS_VALUE}\u{2069} 页。",
             .readerPages: "PDF 的页面",
             .readerPreviousMatch: "上一个匹配项",
             .readerPrinted: "印刷页码",
@@ -5268,13 +5189,10 @@ enum PickerWords {
             .lookTextSmaller: "较小",
             .onboardingBack: "返回",
             .onboardingNext: "继续",
-            .onboardingPracticeButton: "试一试",
-            .onboardingPracticeHelp: "在 Ibis 中试一次搜索和引用。",
-            .onboardingPracticeLabel: "用示例参考文献练习",
+            .onboardingPartPractice: "Practice",
+            .onboardingPartSetUp: "Set up",
+            .onboardingPartYours: "Make it yours",
             .onboardingProgress: "第 {IBIS_VALUE} 步，共 {IBIS_COUNT} 步",
-            .onboardingShowKeys: "显示按键",
-            .onboardingShowKeysLabel: "试试快捷键",
-            .onboardingShowKeysLine: "切换应用时，这张卡片会一直显示。",
             .onboardingTitle: "欢迎使用 Ibis",
             .onboardingTryShortcut: "在任意应用中按 {IBIS_VALUE}。",
             .paletteActionsTitle: "命令",
@@ -5298,7 +5216,6 @@ enum PickerWords {
             .pickerNativeDensity: "行密度",
             .pickerNativeEditPage: "编辑页码或定位",
             .pickerNativeLocateFile: "查找文件…",
-            .pickerNativeLoginOfferTurnOn: "打开",
             .pickerNativeNoticeDismiss: "关闭通知",
             .pickerNativeOpen: "打开 Ibis",
             .pickerNativeOpenSource: "打开来源",
@@ -5505,7 +5422,6 @@ enum PickerWords {
             .settingsPauseAiLine: "在你恢复访问之前，停止 Ibis 中所有助手请求。",
             .settingsPausePaste: "暂停粘贴",
             .settingsPermissionCiting: "检查粘贴设置",
-            .settingsPermissionConnections: "管理连接",
             .settingsPermissionEditorUnavailable: "已启用 · 监听器不可用",
             .settingsPermissionOff: "关闭",
             .settingsPermissionOn: "已允许",
@@ -5632,6 +5548,12 @@ enum PickerWords {
             .settingsWelcomeCreate: "从头开始…",
             .settingsWelcomeCreateLine: "新建一个空文件，并按 DOI 或标题添加论文",
             .settingsWelcomeDone: "完成",
+            .settingsWelcomeFactAnywhere: "One key, any app",
+            .settingsWelcomeFactAnywhereLine: "Word, LaTeX, Markdown, a browser or any text field.",
+            .settingsWelcomeFactLibrary: "Your library, as it is",
+            .settingsWelcomeFactLibraryLine: "Ibis cites from Zotero or a .bib file you already keep. It never moves or replaces them.",
+            .settingsWelcomeFactLocal: "Stays on your computer",
+            .settingsWelcomeFactLocalLine: "Your library never leaves it. Online lookups send only what you look up.",
             .settingsWelcomeFile: "打开文献库文件…",
             .settingsWelcomeFileLine: "来自文献管理器的 .bib、RIS 或 EndNote 文件",
             .settingsWelcomeFilename: "references.bib",
@@ -5642,43 +5564,42 @@ enum PickerWords {
             .settingsWelcomeIntroNote: "Ibis 不是文献管理器。它从你已在使用的文献管理器中引用。",
             .settingsWelcomeLibraryFooter: "你之后可以在“设置”中更改。",
             .settingsWelcomeLibraryLine: "选择你的参考文献存放的位置。",
-            .settingsWelcomeLogin: "登录时打开",
-            .settingsWelcomeLoginLine: "Ibis 会在菜单栏中等待你的快捷键，因此能立即打开。",
+            .settingsWelcomeMovesLine: "Try them in the practice picker. Each one works the same in your own library.",
+            .settingsWelcomeMovesTitle: "A few more moves",
             .settingsWelcomeObsidianMore: "更多仓库在“设置”›“引用”中。",
-            .settingsWelcomeOffice: "Office 加载项",
             .settingsWelcomeOfficeButton: "添加到 Office",
             .settingsWelcomeOfficeFooter: "你的 Mac 会询问一次密码。然后重新打开 Word、PowerPoint 或 Excel，并在“开始”选项卡上选择 Ibis。",
-            .settingsWelcomeOfficeLine: "在 Word、PowerPoint 和 Excel 中引用。需要 Ibis 正在运行。",
-            .settingsWelcomeOnlineLine: "When you add a reference or run a check, Ibis looks up its DOI, ID or title online. Only that identifier or title is sent.",
-            .settingsWelcomeOptional: "可选设置",
             .settingsWelcomePasteSentence: "正如信息论所表明的",
-            .settingsWelcomePractice: "试一次引用",
             .settingsWelcomePracticePrompt: "搜索“shannon”",
+            .settingsWelcomeReadyHelp: "Welcome stays in Help if you want to see it again.",
+            .settingsWelcomeReadyLine: "Three keys are all you need to remember.",
+            .settingsWelcomeReadyTitle: "You’re ready",
             .settingsWelcomeRecommended: "推荐",
             .settingsWelcomeSampleLine: "用香农、达尔文等人的著名论文试用 Ibis",
+            .settingsWelcomeSettingsLine: "One switch sets what most people want, and each setting says why it helps. Everything else waits in Settings.",
+            .settingsWelcomeSettingsTitle: "Your settings",
             .settingsWelcomeSetup: "选择你的文献库",
             .settingsWelcomeShortcutCardDone: "已显示快捷键卡片",
             .settingsWelcomeShortcutChange: "现在就在这里更改，或随时在“设置”中更改。",
-            .settingsWelcomeSkip: "Skip",
+            .settingsWelcomeSkipPractice: "Skip Practice",
             .settingsWelcomeStart: "你的快捷键",
             .settingsWelcomeTipAgain: "Cite again",
             .settingsWelcomeTipAgainLine: "Bring back your last citation to change it.",
             .settingsWelcomeTipCommands: "Commands",
             .settingsWelcomeTipCommandsLine: "Find anything else Ibis can do by name.",
-            .settingsWelcomeTipFormat: "Change the style",
-            .settingsWelcomeTipFormatLine: "APA, Chicago, LaTeX keys and many more.",
+            .settingsWelcomeTipFormat: "Change the format",
+            .settingsWelcomeTipFormatLine: "APA, Chicago, LaTeX keys and many more, with a live sample.",
             .settingsWelcomeTipPeek: "Peek",
             .settingsWelcomeTipPeekLine: "See the whole reference and open its PDF.",
             .settingsWelcomeTipSeveral: "Cite several",
-            .settingsWelcomeTipSeveralLine: "Add the highlighted paper and keep searching.",
-            .settingsWelcomeTourLine: "They work while Ibis is open.",
-            .settingsWelcomeTourTitle: "Keys worth knowing",
+            .settingsWelcomeTipSeveralLine: "Type, then Tab adds the highlighted paper. Keep typing for the next.",
             .settingsWelcomeTryAgain: "Try Again",
-            .settingsWelcomeTryDone: "That’s it. Press {IBIS_VALUE} in any app to cite from your own library.",
-            .settingsWelcomeTryDoneOpen: "That’s it. Open Ibis any time to cite from your own library.",
             .settingsWelcomeTryLine: "This one uses sample papers, so nothing of yours changes.",
-            .settingsWelcomeTryPrompt: "Press {IBIS_VALUE}, type “shannon”, then press Return.",
-            .settingsWelcomeTryPromptButton: "Click Open Ibis, type “shannon”, then press Return.",
+            .settingsWelcomeTryOpen: "Try It",
+            .settingsWelcomeTryStepButton: "Click Try It",
+            .settingsWelcomeTryStepOpen: "Press {IBIS_VALUE}",
+            .settingsWelcomeTryStepReturn: "Press Return to cite",
+            .settingsWelcomeTryStepType: "Type “shannon”",
             .settingsWelcomeTryTitle: "Try your first citation",
             .settingsWelcomeWritingAnywhere: "其他任何地方",
             .settingsWelcomeWritingAnywhereLine: "Ibis 会适配每个应用",
@@ -5691,6 +5612,7 @@ enum PickerWords {
             .settingsWelcomeWritingWord: "Word",
             .settingsWelcomeWritingWordLine: "通过 Ibis 加载项",
             .settingsWelcomeZoteroFound: "在这台 Mac 上找到",
+            .settingsWelcomeZoteroOpening: "Opening your Zotero library…",
             .settingsWord: "Word 中的 Ibis 窗格",
             .settingsWordExpired: "窗格的证书即将到期 · 请续期并确认安全提示",
             .settingsWordHelp: "Ibis 会创建一个仅供这台电脑使用的证书，请你信任它，并将 Ibis 窗格添加到 Word。引用以 Zotero 自己的格式保存，因此 Zotero 也可以更新它们。",

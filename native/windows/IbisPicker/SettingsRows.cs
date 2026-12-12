@@ -66,6 +66,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     internal bool IsClosed => closed;
     internal string? LiveShortcut => opening.Label();
     internal bool HasLibrary => saved?.Libraries.Length > 0;
+    internal SettingsResult? Saved => saved;
     internal bool ZoteroFound => zotero is not null and not ZoteroPresence.Absent;
     internal string? LibraryPath => saved?.Libraries.FirstOrDefault()?.File;
     internal Action? OnSaved { get; set; }
@@ -252,7 +253,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                     // Only the Mac app is kept out of Word's folder.
                     SettingsAction.RevealWordAddIn => null,
                     // The engine declares no such action row for Windows.
-                    SettingsAction.ShowShortcutCard or SettingsAction.ChooseLibrary
+                    SettingsAction.ChooseLibrary
                         or SettingsAction.ChooseZoteroProfile or SettingsAction.ChooseDefaultFormat
                         or SettingsAction.ChooseDefaultKeyFormat or SettingsAction.EditAppFormats
                         or SettingsAction.ChooseCitationLocale or SettingsAction.ShowScreenAccess
@@ -264,9 +265,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                         or SettingsAction.ExportSettings or SettingsAction.CopyDiagnostics
                         or SettingsAction.CopyVersion or SettingsAction.ViewLicence
                         or SettingsAction.OpenSourceLicences or SettingsAction.OpenAboutLinks
-                        or SettingsAction.SetUpLogin or SettingsAction.AllowPaste or SettingsAction.CheckForUpdates
-                        or SettingsAction.InstallUpdate or SettingsAction.RestartToUpdate
-                        or SettingsAction.TryPractice => null,
+                        or SettingsAction.AllowPaste or SettingsAction.CheckForUpdates
+                        or SettingsAction.InstallUpdate or SettingsAction.RestartToUpdate => null,
                 };
                 if (run is null)
                     return;
@@ -844,6 +844,13 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             libraryChoices.ShowAt(action);
     }
 
+    /// <summary>Welcome's library choices, the same requests as the library menu.</summary>
+    internal void UseZotero() => SubmitLibrary(new SettingsChangeRequestChooseZotero());
+
+    internal void ChooseLibraryFile() => chooseFile(window, this, null);
+
+    internal void CreateLibrary(string file) => SubmitLibrary(new SettingsChangeRequestCreateFile(file));
+
     private void SubmitLibrary(SettingsChangeRequest request)
     {
         if (closed || choosing || !editable)
@@ -872,6 +879,12 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         });
     }
 
+    /// <summary>A library choice is on its way to the engine.</summary>
+    internal bool ChoosingLibrary => choosing;
+
+    /// <summary>The engine answered a library choice, saved or refused.</summary>
+    internal Action? OnLibraryChoiceFinished { get; set; }
+
     internal void FinishLibraryChoice(string? problem)
     {
         choosing = libraryRequestPending = false;
@@ -879,6 +892,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             return;
         ShowProblem(problem);
         UpdateLibrary();
+        OnLibraryChoiceFinished?.Invoke();
         window.DispatcherQueue.TryEnqueue(() =>
         {
             if (!closed && libraryAction is { IsLoaded: true, IsEnabled: true } action)

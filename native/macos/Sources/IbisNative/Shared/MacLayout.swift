@@ -19,11 +19,8 @@ enum MacLayout {
     static let popoverWidth = CGFloat(LayoutTokens.pickerFormatPopover)
     /// The bird above Welcome's title, a step larger than About's.
     static let welcomeMark = appIconWidth + 2 * spacing
-    /// Welcome's fixed size at 3:2: Settings' height less a form inset above
-    /// and below, so the densest step (the library) fills it with a form
-    /// inset of room and the lighter steps don't float.
-    static let welcomeSize = CGSize(width: welcomeHeight * 3 / 2, height: welcomeHeight)
-    private static let welcomeHeight = CGFloat(LayoutTokens.settingsHeight) - 2 * formInset
+    /// Welcome's fixed size, the same on every system: no page scrolls.
+    static let welcomeSize = CGSize(width: CGFloat(LayoutTokens.welcomeWidth), height: CGFloat(LayoutTokens.welcomeHeight))
     /// The illustration on Welcome's light steps, the intro and the last.
     static let welcomeHero = 2 * appIconWidth
     /// The bird's own colour, for Welcome's illustrations.
@@ -32,7 +29,7 @@ enum MacLayout {
     static let welcomeWash = Color.ibisInk.opacity(tintOpacity / 2)
     /// Sheets in the Ibis window: Review Changes, Share, Add Reference.
     static let sheetSize = CGSize(width: CGFloat(LayoutTokens.settingsWidth) - 2 * windowInset,
-                                  height: CGFloat(LayoutTokens.welcomeHeight))
+                                  height: CGFloat(LayoutTokens.sheetHeight))
     /// Behind a badge or a diff line: the system colour, faint enough for primary text.
     static let tintOpacity = 0.18
     /// A hovered row's fill, and a Settings row's brief flash when search reveals it.

@@ -771,7 +771,7 @@ impl PickerApplication {
             {
                 if let Some(welcome) = window.picker.welcome.get().filter(|welcome| welcome.is_visible()) {
                     if from_shortcut && welcome.waiting_for_shortcut() {
-                        // Welcome's Try it page: the real shortcut opens the practice picker over sample papers.
+                        // Welcome's practice pages: the real shortcut opens the practice picker over sample papers.
                         window.present(token);
                         window.picker.enqueue(Input::WelcomePractice);
                         return;
@@ -947,6 +947,7 @@ enum Input {
     SetPreference(Preference, PreferenceValue),
     SetEditorEndpoint(bool),
     ChooseWritingPlaces(Vec<ibis_core::contract::settings::WritingPlace>),
+    UseRecommended(bool),
     SetUnpaywallEmail(Option<String>),
     SetKey(PickerActionId, Option<String>),
     OpenSettingsFile,
@@ -957,6 +958,7 @@ enum Input {
     RecordUse(Option<PickerActionId>, bool),
     NoticeShown(u64, NoticePrompt),
     ChooseLibrary(String),
+    CreateLibrary(String),
     ChooseZotero,
     Discover,
     Command(PickerActionId),
@@ -2158,12 +2160,12 @@ impl Picker {
                 glib::clone!(
                     #[weak(rename_to = picker)]
                     self,
-                    move |key, value| picker.set_preference(key, value)
+                    move |on| picker.enqueue(Input::UseRecommended(on))
                 ),
                 glib::clone!(
                     #[weak(rename_to = picker)]
                     self,
-                    move |window| picker.allow_paste(window)
+                    move |key, value| picker.set_preference(key, value)
                 ),
             )
         });
@@ -2259,9 +2261,6 @@ impl Picker {
         if let Some(settings) = self.settings.get() {
             settings.paste_access(enabled, ready);
         }
-        if let Some(welcome) = self.welcome.get() {
-            welcome.paste_access(enabled, ready);
-        }
     }
 
     fn paste_ready(&self) -> bool {
@@ -2288,6 +2287,7 @@ impl Picker {
             self.choose_library.set_sensitive(false);
             self.enqueue(match choice {
                 settings::LibraryChoice::File(path) => Input::ChooseLibrary(path),
+                settings::LibraryChoice::Create(path) => Input::CreateLibrary(path),
                 settings::LibraryChoice::Zotero => Input::ChooseZotero,
             });
         }
@@ -2486,11 +2486,13 @@ impl Picker {
                     | Input::UseFormat(_)
                     | Input::ChangeFormat(_)
                     | Input::ChooseLibrary(_)
+                    | Input::CreateLibrary(_)
                     | Input::ChooseZotero
                     | Input::Discover
                     | Input::Edit(_)
                     | Input::SetPreference(..)
                     | Input::ChooseWritingPlaces(_)
+                    | Input::UseRecommended(_)
                     | Input::SetUnpaywallEmail(_)
                     | Input::SetKey(..)
                     | Input::OpenSettingsFile
@@ -2591,6 +2593,7 @@ impl Picker {
                 Input::SetPreference(key, value) => Turn::SetPreference(key, value),
                 Input::SetEditorEndpoint(on) => Turn::SetEditorEndpoint(on),
                 Input::ChooseWritingPlaces(places) => Turn::ChooseWritingPlaces(places),
+                Input::UseRecommended(on) => Turn::UseRecommended(on),
                 Input::SetUnpaywallEmail(email) => Turn::SetUnpaywallEmail(email),
                 Input::SetKey(command, binding) => Turn::SetKey(command, binding),
                 Input::OpenSettingsFile => Turn::OpenSettingsFile,
@@ -2602,6 +2605,7 @@ impl Picker {
                 Input::RecordUse(action, mouse) => Turn::InputUsed(action, mouse),
                 Input::NoticeShown(opening, prompt) => Turn::NoticeShown(opening, prompt),
                 Input::ChooseLibrary(path) => Turn::ChooseLibrary(path),
+                Input::CreateLibrary(path) => Turn::CreateLibrary(path),
                 Input::ChooseZotero => Turn::ChooseZotero,
                 Input::Discover => Turn::Discover,
                 Input::StartPractice | Input::WelcomePractice => {
@@ -2610,6 +2614,9 @@ impl Picker {
                         continue;
                     }
                     self.practice.set(true);
+                    if welcome && let Some(view) = self.welcome.get() {
+                        view.practice_opened();
+                    }
                     self.sample_button.set_visible(false);
                     self.applying_query.set(true);
                     self.search.set_text("");
@@ -2804,7 +2811,10 @@ impl Picker {
         let submitted_revision = self.search_revision.get();
         let summoning = matches!(turn, Turn::Open { summoned: true, .. });
         let waited = matches!(turn, Turn::WaitLibrary(_));
-        let choosing_library = matches!(turn, Turn::ChooseLibrary(_) | Turn::ChooseZotero);
+        let choosing_library = matches!(
+            turn,
+            Turn::ChooseLibrary(_) | Turn::CreateLibrary(_) | Turn::ChooseZotero
+        );
         let sets_query = matches!(turn, Turn::RunPalette(_) | Turn::Edit(_));
         let reading_settings = matches!(turn, Turn::ReadSettings | Turn::Discover);
         let reading_ai_additions = matches!(turn, Turn::ReadAiAdditions);
@@ -2823,6 +2833,7 @@ impl Picker {
             Turn::SetPreference(..)
                 | Turn::SetEditorEndpoint(_)
                 | Turn::ChooseWritingPlaces(_)
+                | Turn::UseRecommended(_)
                 | Turn::SetUnpaywallEmail(_)
                 | Turn::SetKey(..)
                 | Turn::OpenSettingsFile
@@ -3109,6 +3120,7 @@ impl Picker {
                                     | Input::SetPreference(..)
                                     | Input::SetEditorEndpoint(_)
                                     | Input::ChooseWritingPlaces(_)
+                                    | Input::UseRecommended(_)
                                     | Input::SetUnpaywallEmail(_)
                                     | Input::SetKey(..)
                                     | Input::OpenSettingsFile

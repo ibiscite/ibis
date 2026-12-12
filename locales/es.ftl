@@ -796,7 +796,6 @@ settings-about-build = Compilación { $build }
 settings-about-commit = Commit { $commit }
 settings-welcome-file = Abrir un archivo de biblioteca…
 settings-welcome-change = Cambiar…
-settings-welcome-optional = Configuración opcional
 settings-welcome-done = Listo
 settings-welcome-setup = Elige tu biblioteca
 settings-welcome-start = Tu atajo
@@ -1223,6 +1222,7 @@ reader-ask = ¿Qué número aparece impreso en la página { $index } del PDF?
 reader-use-nearby = Usar para páginas cercanas
 # The PDF reader beside the picker. $index and $count are numbers.
 reader-page-of = Página { $index } de { $count } del PDF
+reader-page-unavailable = La página { $index } del PDF no está disponible.
 reader-find = Buscar en el PDF
 reader-find-tip = Buscar en el PDF (⌘F)
 reader-quick-look = Vista rápida
@@ -1419,12 +1419,6 @@ onboarding-try-line =
     }
 onboarding-try-label = Busca en tu biblioteca
 onboarding-try-help = Abre el selector para que pruebes una búsqueda.
-onboarding-practice-label = Practica con referencias de muestra
-onboarding-practice-help = Prueba a buscar y citar en Ibis.
-onboarding-practice-button = Pruébalo
-onboarding-show-keys = Mostrar las teclas
-onboarding-show-keys-label = Prueba el atajo
-onboarding-show-keys-line = La tarjeta permanece a la vista mientras cambias de app.
 onboarding-card-title = Pulsa { $value } para abrir Ibis
 onboarding-card-line = Esta tarjeta se cierra cuando se abre Ibis.
 onboarding-card-taken = Otra app está usando { $value }.
@@ -2264,10 +2258,6 @@ settings-welcome-obsidian-more = Encontrarás más bóvedas en Ajustes › Citas
 ## Welcome: the menu bar and the Office step.
 picker-native-cite = Citar…
 picker-native-review-additions = Revisar…
-settings-welcome-login = Abrir al iniciar sesión
-settings-welcome-login-line = Ibis permanece en la barra de menús para que puedas abrirlo de inmediato con tu atajo.
-settings-welcome-office = Complemento de Office
-settings-welcome-office-line = Cita desde Word, PowerPoint y Excel. Ibis debe estar abierto.
 settings-welcome-office-button = Añadir a Office
 settings-welcome-recommended = Recomendado
 settings-welcome-get-started = Empezar
@@ -2724,23 +2714,8 @@ app-failure-connect-agent-app = { ai-apps-failed }
 app-failure-disconnect-agent-app = { ai-apps-failed }
 
 # Native macOS Library window.
-library-window-pdf-not-indexed = El texto del PDF no está indexado
-library-window-no-local-pdf = Sin archivo PDF local
-library-window-pdf-text-unavailable = Texto del PDF no disponible
-library-window-pdf-too-large = El PDF es demasiado grande para buscar en él
-library-window-pdf-missing = Falta el archivo PDF
-library-window-pdf-not-local = El PDF no se puede leer como un archivo local
-library-window-file-not-pdf = El archivo no es un PDF
-library-window-pdf-damaged = El PDF está dañado
-library-window-pdf-locked = El PDF necesita una contraseña
-library-window-pdf-cloud-only = El PDF solo está en la nube; descárgalo en este ordenador
-library-window-pdf-not-downloaded = Zotero no ha descargado este PDF; ábrelo una vez en Zotero
-library-window-pdf-no-text = Este PDF no tiene texto para buscar. Puede ser un escaneo que necesite OCR.
-library-window-pdf-timed-out = Se agotó el tiempo de espera al leer el texto del PDF
-library-window-pdf-outside-library = El PDF está fuera de las carpetas de la biblioteca
 library-window-passage-changed = El PDF o el fragmento han cambiado. Vuelve a buscar el fragmento.
 library-window-reference-changed = Esta referencia ha cambiado. Búscala en el selector y vuelve a abrirla.
-library-window-no-physical-page = Ibis no pudo determinar dónde se encuentra este pasaje en el PDF.
 
 # Native macOS picker and menu bar.
 picker-native-app = Ibis
@@ -3068,7 +3043,6 @@ settings-reset-page-confirm = ¿Restablecer los valores por omisión de esta pá
 settings-licence-no-text = No se proporcionó ningún texto de licencia con este paquete.
 settings-licence-see-notices = Consulta los avisos de licencia incluidos en el paquete.
 settings-welcome-create = Crear una biblioteca…
-settings-welcome-practice = Prueba una cita
 settings-welcome-practice-prompt = Buscar “shannon”
 settings-welcome-filename = references.bib
 settings-tool-installed = Se instaló la herramienta de línea de comandos.

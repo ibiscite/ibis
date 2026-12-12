@@ -91,11 +91,15 @@ fn screen_text_searches_like_typing_and_empty_text_preserves_the_search() {
         json!({"intent":"type", "query":"Imaginary lanterns"}),
     );
     act(&mut picker, &engine, json!({"intent":"clear-search"}));
+    // The menu bar can start a screen search with Commands still open.
+    let commands = picker.act(&engine, PickerIntent::OpenPalette).unwrap();
+    assert!(commands.palette.is_some());
     let snipped = act(
         &mut picker,
         &engine,
         json!({"intent":"screen-text", "lines":["Imaginary", "lanterns"]}),
     );
+    assert!(snipped.palette.is_none());
     assert_eq!(snipped.query, typed.query);
     assert_eq!(
         snipped.screen.sections[0].rows[0].id,

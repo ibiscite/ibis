@@ -58,7 +58,8 @@ internal static class ObsidianVaults
             FlowDirection = SettingsDeclaration.Flow,
             Title = label,
             Content = new StackPanel { Children = { help, list } },
-            CloseButtonText = Text("closeWindow"),
+            // A dialog closes with Done, as Windows Settings' own dialogs do.
+            CloseButtonText = Text(SettingsDeclaration.Onboarding.Done),
             DefaultButton = ContentDialogButton.Close,
         };
         var shown = new Shown(list, states.ToDictionary(state => state.Id, state => Text(state.Text)));
@@ -116,6 +117,9 @@ internal static class ObsidianVaults
                 string state = states.GetValueOrDefault(vault.State, "");
                 string description = notes.TryGetValue(vault.Path, out var note) ? $"{state}\n{note}" : state;
                 var card = new SettingsCard { Header = vault.Name, Description = description };
+                // A dialog is narrower than Settings: keep the switch beside the name, never under it.
+                card.Resources["SettingsCardWrapThreshold"] = 0d;
+                card.Resources["SettingsCardWrapNoIconThreshold"] = 0d;
                 ToolTipService.SetToolTip(card, vault.Path);
                 var toggle = new ToggleSwitch { IsOn = vault.Installed, OnContent = "", OffContent = "", MinWidth = 0 };
                 AutomationProperties.SetName(toggle, vault.Name);

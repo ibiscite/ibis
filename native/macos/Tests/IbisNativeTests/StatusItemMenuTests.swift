@@ -26,20 +26,24 @@ final class StatusItemMenuTests: XCTestCase {
     }
 
     @MainActor
-    func testTheMenuFollowsTheEngineOrder() {
+    func testTheMenuFollowsTheEngineOrder() throws {
         _ = NSApplication.shared
+        var selected: StatusItemMenu.Action?
         let presenter = StatusItemMenu(snapshot: {
             .init(shortcut: nil, shortcutIssue: nil, secureInput: false, library: .none,
                   pasteEnabled: true, pasteGranted: true)
-        }, perform: { _ in })
+        }, perform: { selected = $0 })
         presenter.menuWillOpen(presenter.menu)
         let items = presenter.menu.items
         let actions = items.compactMap { $0.representedObject as? StatusItemMenu.Action }
         // The places Windows and GNOME show too, in the order the engine declares for all three.
-        let order: [StatusItemMenu.Action] = [.open, .openHome, .addReference, .pausePaste(true), .settings, .quit]
+        let order: [StatusItemMenu.Action] = [.open, .searchFromScreen, .openHome, .addReference, .pausePaste(true), .settings, .quit]
         XCTAssertEqual(actions.filter(order.contains), order)
         XCTAssertFalse(items.first?.isSeparatorItem ?? true)
         XCTAssertFalse(zip(items, items.dropFirst()).contains { $0.isSeparatorItem && $1.isSeparatorItem })
+        let search = try XCTUnwrap(presenter.menu.item(withTitle: PickerWords.text(.searchFromScreen)))
+        presenter.menu.performActionForItem(at: presenter.menu.index(of: search))
+        XCTAssertEqual(selected, .searchFromScreen)
     }
 
     @MainActor

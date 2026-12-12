@@ -1,115 +1,17 @@
 import Foundation
 
-struct LibrarySource: Hashable, Sendable {
-    let item: ItemRef
-    let title: String
-    let citeFingerprint: String
-}
-
-struct LibraryAttachment: Hashable, Identifiable, Sendable {
-    let id: String
-    let title: String?
-    let text: LibraryAttachmentText
-    fileprivate let source: LibrarySource
-}
-
-enum LibraryAttachmentText: String, Hashable, Sendable {
-    case available
-    case notIndexed = "not-indexed"
-    case noFile = "no-file"
-    case notYet = "not-yet"
-    case tooLarge = "too-large"
-    case missing
-    case notLocal = "not-local"
-    case notPdf = "not-pdf"
-    case damaged
-    case locked
-    case cloudOnly = "cloud-only"
-    case notDownloaded = "not-downloaded"
-    case noText = "no-text"
-    case timedOut = "timed-out"
-    case outsideLibrary = "outside-library"
-    case unknown
-
-    var canSearch: Bool { self == .available }
-
-    var unavailableReason: String? {
-        let word: PickerWord
-        switch self {
-        case .available: return nil
-        case .notIndexed: word = .libraryPdfNotIndexed
-        case .noFile: word = .libraryNoLocalPdf
-        case .notYet, .unknown: word = .libraryPdfTextUnavailable
-        case .tooLarge: word = .libraryPdfTooLarge
-        case .missing: word = .libraryPdfMissing
-        case .notLocal: word = .libraryPdfNotLocal
-        case .notPdf: word = .libraryFileNotPdf
-        case .damaged: word = .libraryPdfDamaged
-        case .locked: word = .libraryPdfLocked
-        case .cloudOnly: word = .libraryPdfCloudOnly
-        case .notDownloaded: word = .libraryPdfNotDownloaded
-        case .noText: word = .libraryPdfNoText
-        case .timedOut: word = .libraryPdfTimedOut
-        case .outsideLibrary: word = .libraryPdfOutsideLibrary
-        }
-        return PickerWords.text(word)
-    }
-}
-
-struct LibraryPassage: Decodable, Equatable, Sendable {
-    let pdfPage: UInt32?
-    let citePage: String?
-    let text: String
-    let quote: String
-
-    enum CodingKeys: String, CodingKey {
-        case pdfPage = "pdf_page"
-        case citePage = "cite_page"
-        case text, quote
-    }
-}
-
-struct LibraryPassageSearch: Hashable, Sendable {
-    let attachment: LibraryAttachment
-    let query: String
-}
-
-struct LibraryMatch: Sendable {
-    let passage: LibraryPassage
-    fileprivate let search: LibraryPassageSearch
-}
-
-struct LibraryPassages: Sendable {
-    let matches: [LibraryMatch]
-    let complete: Bool
-}
-
-struct LibraryPagePreview: Decodable, Sendable {
-    let pdfPage: UInt32?
-    let citePage: String?
-    let text: String
-    let cut: Bool?
-
-    enum CodingKeys: String, CodingKey {
-        case pdfPage = "pdf_page"
-        case citePage = "cite_page"
-        case text, cut
-    }
-}
-
 struct LibraryQuote: Decodable, Sendable {
     let text: String?
     let notice: String
 }
 
 enum LibraryEvidenceError: LocalizedError {
-    case changed, referenceChanged, noPhysicalPage
+    case changed, referenceChanged
 
     var errorDescription: String? {
         switch self {
         case .changed: PickerWords.text(.libraryPassageChanged)
         case .referenceChanged: PickerWords.text(.libraryReferenceChanged)
-        case .noPhysicalPage: PickerWords.text(.libraryNoPhysicalPage)
         }
     }
 }
@@ -171,96 +73,6 @@ final class LibraryEngine: @unchecked Sendable {
         struct Results: Decodable, Sendable { let hits: [LibraryReferenceMatch] }
         let result: Results = try await call("search", Search(query: query, display: language))
         return result.hits
-    }
-
-    func attachments(of source: LibrarySource) async throws -> [LibraryAttachment] {
-        struct Outline: Encodable {
-            struct Selector: Encodable {
-                let by = "id"
-                let value: ItemRef
-            }
-            let item: Selector
-        }
-        struct OutlineResult: Decodable {
-            struct Attachment: Decodable {
-                let id: String
-                let title: String?
-                let mediaType: String?
-                let text: String
-
-                enum CodingKeys: String, CodingKey {
-                    case id, title, text
-                    case mediaType = "media_type"
-                }
-            }
-            let attachments: [Attachment]
-        }
-
-        let result: OutlineResult = try await call("attachments", Outline(item: .init(value: source.item)))
-        return result.attachments.compactMap { attachment in
-            let text = LibraryAttachmentText(rawValue: attachment.text) ?? .unknown
-            guard text.canSearch || attachment.mediaType?.caseInsensitiveCompare("application/pdf") == .orderedSame
-            else { return nil }
-            return LibraryAttachment(id: attachment.id, title: attachment.title, text: text, source: source)
-        }
-    }
-
-    func find(_ search: LibraryPassageSearch) async throws -> LibraryPassages {
-        struct Find: Encodable {
-            let attachment: String
-            let query: String
-        }
-        struct FindResult: Decodable {
-            let attachment: String
-            let passages: [LibraryPassage]
-            let complete: Bool
-        }
-
-        let id = search.attachment.id
-        do {
-            let result: FindResult = try await call("find", Find(attachment: id, query: search.query))
-            guard result.attachment == id else { throw LinkError.invalidFrame }
-            return LibraryPassages(matches: result.passages.map { LibraryMatch(passage: $0, search: search) },
-                                   complete: result.complete)
-        } catch let rejection as Rejected where rejection.attachmentChanged {
-            throw LibraryEvidenceError.changed
-        }
-    }
-
-    func preview(_ match: LibraryMatch) async throws -> LibraryPagePreview {
-        struct Read: Encodable {
-            let attachment: String
-            let firstPage: UInt32
-            let lastPage: UInt32
-
-            enum CodingKeys: String, CodingKey {
-                case attachment
-                case firstPage = "first_page"
-                case lastPage = "last_page"
-            }
-        }
-        struct ReadResult: Decodable {
-            let attachment: String
-            let pages: [LibraryPagePreview]
-        }
-
-        guard let page = match.passage.pdfPage, page > 0 else { throw LibraryEvidenceError.noPhysicalPage }
-        let id = match.search.attachment.id
-        do {
-            let result: ReadResult = try await call("read", Read(attachment: id, firstPage: page, lastPage: page))
-            guard result.attachment == id, let preview = result.pages.first, preview.pdfPage == page,
-                  preview.citePage == match.passage.citePage else { throw LibraryEvidenceError.changed }
-            return preview
-        } catch let rejection as Rejected where rejection.attachmentChanged {
-            throw LibraryEvidenceError.changed
-        }
-    }
-
-    func quote(_ match: LibraryMatch, page: String? = nil) async throws -> LibraryQuote {
-        guard let pdfPage = match.passage.pdfPage else { throw LibraryEvidenceError.noPhysicalPage }
-        let attachment = match.search.attachment
-        return try await quote(attachment: attachment.id, text: match.passage.quote, pdfPage: pdfPage,
-                               page: page, citeFingerprint: attachment.source.citeFingerprint)
     }
 
     /// Words that run on to the next PDF page name it, with its printed page when the reader knows one.
