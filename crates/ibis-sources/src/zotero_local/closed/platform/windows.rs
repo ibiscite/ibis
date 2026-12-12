@@ -1,14 +1,15 @@
 //! Win32 source-locality, process and free-space checks. Cache files use core's creator.
 use super::{ClosedError, Control, windows_drive_path};
-use ibis_os::checked_file::resident_windows_attributes;
+use ibis_os::checked_file::{resident_windows_attributes, windows_needs_download};
+use std::io;
 use std::mem::size_of;
 use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
 use std::path::Path;
 use std::ptr::null_mut;
 use windows_sys::Win32::Foundation::{CloseHandle, ERROR_NO_MORE_FILES, GetLastError, HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Storage::FileSystem::{
-    BY_HANDLE_FILE_INFORMATION, GetDiskFreeSpaceExW, GetDriveTypeW, GetFileAttributesW, GetFileInformationByHandle,
-    INVALID_FILE_ATTRIBUTES,
+    BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_NO_RECALL, GetDiskFreeSpaceExW,
+    GetDriveTypeW, GetFileAttributesW, GetFileInformationByHandle, GetFinalPathNameByHandleW, INVALID_FILE_ATTRIBUTES,
 };
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
@@ -47,10 +48,10 @@ pub(in crate::zotero_local::closed) fn file_identity(file: &std::fs::File) -> Op
     ))
 }
 
-fn wide(path: &Path) -> Result<Vec<u16>, ClosedError> {
+fn wide(path: &Path) -> io::Result<Vec<u16>> {
     let mut value: Vec<_> = path.as_os_str().encode_wide().collect();
     if value.is_empty() || value.len() >= PATH_CAPACITY || value.contains(&0) {
-        return Err(ClosedError::UnsafeSource);
+        return Err(io::ErrorKind::InvalidInput.into());
     }
     value.push(0);
     Ok(value)
@@ -58,19 +59,69 @@ fn wide(path: &Path) -> Result<Vec<u16>, ClosedError> {
 
 // Check the raw spelling too: Path::components silently removes interior '.'.
 pub(super) fn checked_path(path: &Path) -> Result<Vec<u16>, ClosedError> {
-    let value = wide(path)?;
+    let value = wide(path).map_err(|_| ClosedError::UnsafeSource)?;
     windows_drive_path(&value[..value.len() - 1]).ok_or(ClosedError::UnsafeSource)?;
     Ok(value)
 }
 
-fn attributes(path: &[u16], control: &Control) -> Result<u32, ClosedError> {
-    control.check()?;
+fn attributes(path: &[u16]) -> io::Result<u32> {
     // SAFETY: all callers provide a live, NUL-terminated UTF-16 path.
     let attributes = unsafe { GetFileAttributesW(path.as_ptr()) };
-    if attributes == INVALID_FILE_ATTRIBUTES || !resident_windows_attributes(attributes) {
-        return Err(ClosedError::UnsafeSource);
+    if attributes == INVALID_FILE_ATTRIBUTES {
+        return Err(io::Error::last_os_error());
     }
     Ok(attributes)
+}
+
+/// Read the directory entry's own attributes without a file handle.
+pub(crate) fn path_attributes(path: &Path) -> io::Result<u32> {
+    attributes(&wide(path)?)
+}
+
+/// Resolve a path for containment and for explicit open/reveal actions.
+/// The handle requests no data access and asks the provider to leave data remote.
+pub(crate) fn canonicalize_without_recall(path: &Path) -> io::Result<std::path::PathBuf> {
+    use std::ffi::OsString;
+    use std::os::windows::{ffi::OsStringExt, fs::OpenOptionsExt};
+    let handle = std::fs::OpenOptions::new()
+        .access_mode(0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_NO_RECALL)
+        .open(path)?;
+    let mut buffer = vec![0; 260];
+    loop {
+        // SAFETY: the handle is live and the buffer is writable for its stated length.
+        let len =
+            unsafe { GetFinalPathNameByHandleW(handle.as_raw_handle(), buffer.as_mut_ptr(), buffer.len() as u32, 0) }
+                as usize;
+        if len == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if len < buffer.len() {
+            return Ok(OsString::from_wide(&buffer[..len]).into());
+        }
+        if len > PATH_CAPACITY {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        buffer.resize(len + 1, 0);
+    }
+}
+
+pub(super) fn require_resident(attributes: u32) -> Result<(), ClosedError> {
+    if windows_needs_download(attributes) {
+        Err(ClosedError::CloudOnly)
+    } else if !resident_windows_attributes(attributes) {
+        Err(ClosedError::UnsafeSource)
+    } else {
+        Ok(())
+    }
+}
+
+pub(super) fn preflight(path: &Path) -> Result<Option<()>, ClosedError> {
+    match path_attributes(path) {
+        Ok(attributes) => require_resident(attributes).map(Some),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(ClosedError::Unreadable),
+    }
 }
 
 pub(super) fn local(path: &Path, control: &Control) -> Result<(), ClosedError> {
@@ -89,7 +140,11 @@ pub(super) fn local(path: &Path, control: &Control) -> Result<(), ClosedError> {
     if !matches!(kind, 2 | 3 | 5 | 6) {
         return Err(ClosedError::UnsafeSource);
     }
-    attributes(&current, control)?;
+    let check = |path: &[u16]| {
+        control.check()?;
+        require_resident(attributes(path).map_err(|_| ClosedError::UnsafeSource)?)
+    };
+    check(&current)?;
     for part in value[disk + 3..value.len() - 1]
         .split(|c| matches!(*c, 47 | 92))
         .filter(|p| !p.is_empty())
@@ -101,7 +156,7 @@ pub(super) fn local(path: &Path, control: &Control) -> Result<(), ClosedError> {
         current.extend_from_slice(part);
         current.push(0);
         // Reject an ancestor before attempting any probe beneath it.
-        attributes(&current, control)?;
+        check(&current)?;
     }
     control.check()
 }
@@ -163,7 +218,7 @@ pub(super) fn closed(control: &Control) -> Result<(), ClosedError> {
 
 pub(super) fn space(path: &Path, needed: u64, control: &Control) -> Result<(), ClosedError> {
     local(path, control)?;
-    let value = wide(path)?;
+    let value = wide(path).map_err(|_| ClosedError::UnsafeSource)?;
     let mut available = 0;
     control.check()?;
     // SAFETY: value is terminated; available is writable; unused outputs may be null.
@@ -185,7 +240,7 @@ fn open(path: &Path, access: u32, control: &Control) -> Result<Handle, ClosedErr
         CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE, FILE_SHARE_READ,
         FILE_SHARE_WRITE, OPEN_EXISTING,
     };
-    let value = wide(path)?;
+    let value = wide(path).map_err(|_| ClosedError::UnsafeSource)?;
     control.check()?;
     // SAFETY: value is terminated. No inherited handle/security descriptor;
     // open the reparse point itself, including directories, with full sharing.
@@ -224,6 +279,60 @@ mod tests {
         ] {
             assert!(!zotero_image(&name.encode_utf16().collect::<Vec<_>>()));
         }
+    }
+
+    #[test]
+    fn an_offline_attachment_is_reported_before_pdf_extraction() {
+        use crate::file::attachment_path;
+        use crate::pdf::{PdfReader, Refusal};
+        use ibis_core::contract::{Availability, LibraryObject};
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::sync::Arc;
+        use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_OFFLINE, SetFileAttributesW};
+
+        let directory = scratch();
+        let path = directory.path().join("invented.pdf");
+        std::fs::write(&path, b"%PDF-1.7\n").unwrap();
+        let name = wide(&path).unwrap();
+        // SAFETY: the path points to our own fixture and is NUL-terminated.
+        assert_ne!(unsafe { SetFileAttributesW(name.as_ptr(), FILE_ATTRIBUTE_OFFLINE) }, 0);
+        // A data open now fails with a sharing violation. A metadata probe can
+        // still identify the file as offline.
+        let _exclusive = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&path)
+            .unwrap();
+        assert!(std::fs::File::open(&path).is_err());
+        let bib = directory.path().join("invented.bib");
+        std::fs::write(&bib, "@misc{invented, title={Invented PDF}, file={invented.pdf}}").unwrap();
+        let library = crate::reload_file(&bib).unwrap();
+        assert!(library.snapshot.objects().iter().any(|entry| matches!(
+            &entry.object,
+            LibraryObject::Attachment(file) if file.availability == Availability::CloudPlaceholder
+        )));
+        let located = attachment_path(directory.path(), Path::new("invented.pdf"), false).unwrap();
+        assert_eq!(located.as_deref(), Some(path.as_path()));
+        let helper = directory.path().join("unused-extractor.exe");
+        let reader = PdfReader::new(helper.clone());
+        assert_eq!(reader.read(&path, false, Arc::new(|| false)), Err(Refusal::CloudOnly));
+        assert_eq!(reader.read(&path, true, Arc::new(|| false)), Err(Refusal::CloudOnly));
+        assert_eq!(
+            crate::document::read_attachment(&path, 1024, Arc::new(|| false)),
+            Err(Refusal::CloudOnly)
+        );
+        let cache = directory.path().join("cache");
+        std::fs::create_dir(&cache).unwrap();
+        let reader = reader.with_index(cache, Some(helper));
+        assert_eq!(reader.read(&path, false, Arc::new(|| false)), Err(Refusal::CloudOnly));
+        assert_eq!(
+            reader.page_image(&path, 1, 640, Arc::new(|| false)).err(),
+            Some(Refusal::CloudOnly)
+        );
+        assert_eq!(
+            path_attributes(&path).unwrap() & FILE_ATTRIBUTE_OFFLINE,
+            FILE_ATTRIBUTE_OFFLINE
+        );
     }
 
     #[test]

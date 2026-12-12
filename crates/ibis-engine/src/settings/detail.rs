@@ -1421,11 +1421,7 @@ fn backup_folder(saved: &SettingsResult) -> Page {
     let folder = saved.backup_folder.as_ref();
     let mut row = Row::new("backup-folder", say("settings-backup-folder"))
         .value(folder.map_or_else(|| say("settings-backup-folder-none"), |folder| folder.name.clone()))
-        .help(
-            folder
-                .and_then(|folder| folder.problem.clone())
-                .unwrap_or_else(|| say("settings-backup-folder-line")),
-        )
+        .help(say("settings-backup-folder-line"))
         .key("backup_folder")
         .button(
             if folder.is_some() {
@@ -1444,6 +1440,17 @@ fn backup_folder(saved: &SettingsResult) -> Page {
         );
     }
     let mut page = Page::new("settings-backup-folder", vec![row]);
+    // What keeps the copy from being read is a status of its own, above the
+    // folder, not the folder row's description.
+    if let Some(problem) = folder.and_then(|folder| folder.problem.clone()) {
+        page.groups.insert(
+            0,
+            Group {
+                title: None,
+                rows: vec![Row::new("backup-folder-problem", problem)],
+            },
+        );
+    }
     if let Some(offer) = folder.and_then(|folder| folder.offer.as_ref()) {
         let mut rows: Vec<_> = offer
             .changes

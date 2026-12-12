@@ -36,7 +36,7 @@ reason-missing-key = この参考文献には引用キーがありません。
 reason-missing-file = ライブラリファイルが移動されたか、名前が変更されたか、削除されました。
     .app = ライブラリファイルの現在の場所を指定してください。
 reason-file-read-timeout = ライブラリファイルの読み込みがタイムアウトしました。
-reason-online-only-file = ライブラリファイルはオンラインでのみ利用できます。
+reason-online-only-file = ファイルはオンラインでのみ利用できます。
     .app = このコンピュータにダウンロードしてから、もう一度お試しください。
 reason-file-changing = ライブラリファイルを保存中です。
     .app = 保存が終わってから、もう一度お試しください。
@@ -2571,7 +2571,11 @@ settings-backup-current-newer = { $reason } Ibisをアップデートしてか�
 settings-backup-current-repair = { $reason } Ibisを開いて設定を修復してください。
 settings-backup-exists = ファイルがすでに存在します。別の名前を指定するか、--force を追加して置き換えてください。
 settings-backup-not-saved = 指定の場所にバックアップを書き込めませんでした。
-settings-backup-not-downloaded = バックアップがこのコンピュータにまだダウンロードされていません。Finderまたはエクスプローラーで開いてダウンロードし、もう一度お試しください。
+settings-backup-not-downloaded = バックアップがこのコンピュータにまだダウンロードされていません。{ $platform ->
+        [macos] Finder
+        [windows] エクスプローラー
+       *[other] ファイル
+    }で開いてダウンロードし、もう一度お試しください。
 settings-backup-no-file = 指定したパスにバックアップファイルがありません。
 settings-backup-unreadable = バックアップファイルを読み込めませんでした。
 settings-backup-not-a-backup = そのファイルはIbis設定のバックアップではありません。
@@ -2849,6 +2853,7 @@ picker-native-read-more =
     }
 picker-native-engine-disconnected = Ibisエンジンが停止しました。もう一度お試しください。
 picker-native-engine-invalid = Ibisエンジンは無効な応答を送信しました。
+picker-native-editor-delivery-unconfirmed = Ibisはエディターに引用が届いたことを確認できませんでした。
 picker-native-engine-peer = このコンピュータのIbisエンジンを確認できませんでした。
 picker-native-engine-newer = 新しいバージョンのIbisが起動しています。このIbisを終了し、新しいバージョンを開いてください。
 picker-native-engine-launch = このコンピュータのIbisエンジンを起動できませんでした。
@@ -3413,3 +3418,24 @@ settings-zotero-web-unreachable = ライブラリを一覧表示できません�
 settings-zotero-web-sync = 前回の同期
 settings-zotero-web-sync-line = Ibisは数分ごとにzotero.orgの変更を確認し、変更分だけを取得します。文献の編集はZoteroかzotero.orgで行ってください。
 settings-zotero-web-sync-button = 今すぐ同期
+
+# The Ibis add-on in LibreOffice Writer.
+libreoffice-addon-add-citation = 引用を追加…
+libreoffice-addon-add-bibliography = 参考文献一覧を追加
+libreoffice-addon-refresh = 引用を更新
+libreoffice-addon-step-insert = 引用を追加
+libreoffice-addon-step-bibliography = 参考文献一覧を追加
+libreoffice-addon-step-refresh = 引用を更新
+libreoffice-addon-not-writer = Ibis の引用は Writer 文書に挿入できます。引用はクリップボードにあります。
+libreoffice-addon-no-ibis = Ibis がインストールされていないか、このアドオンから見つけられません。ibiscite.org から Ibis をインストールして、もう一度お試しください。
+libreoffice-addon-no-picker = Ibis の文献選択画面を開けませんでした。Ibis を開いてショートカットキーを押してください。
+libreoffice-addon-failed = Ibis は処理を完了できませんでした。変更はありません。
+libreoffice-addon-selection = 本文または脚注にカーソルを置いて、もう一度お試しください。
+libreoffice-addon-no-citation = Ibis の文献選択画面から引用が時間内に届きませんでした。もう一度選択してください。
+libreoffice-addon-no-style = この文書にはまだ Ibis の引用がないため、更新する項目がありません。
+libreoffice-addon-notes-change = このスタイルに変更すると、既存の引用の位置が本文と脚注の間で変わります。引用の位置が変わらないスタイルを選んでください。
+libreoffice-addon-citation-unavailable = 選択した文献が見つかりませんでした。ライブラリを確認して、もう一度選択してください。
+libreoffice-addon-document-changed = Ibis の処理中に文書が変更されました。内容を確認してから、もう一度お試しください。
+libreoffice-addon-open-document = 先に Writer 文書を開いてください。
+libreoffice-addon-change-failed = LibreOffice は変更を完了できませんでした。文書を確認してから、もう一度お試しください。
+libreoffice-addon-description = Ibis の文献選択画面から、Writer に編集可能な引用を挿入できます。Ibis メニューでは参考文献一覧を追加したり、引用を更新したりできます。引用は Zotero 形式で保存されるため、どちらのアプリでも同じ文書を利用できます。

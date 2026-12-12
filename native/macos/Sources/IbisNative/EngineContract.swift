@@ -4804,7 +4804,6 @@ enum SettingsPageId: String, Codable, Hashable, Sendable {
     case advanced = "advanced"
     case about = "about"
     case word = "word"
-    case libreOffice = "libre-office"
     case editors = "editors"
     case ai = "ai"
     case online = "online"

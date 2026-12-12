@@ -345,9 +345,10 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                                 $chosen = $true
                             }
                         } else {
-                            $references = Find-Id 'ReferencesButton'
-                            if ($references -and -not $references.Current.IsOffscreen) {
-                                $references.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                            # With several references, the citation card opens their list.
+                            $card = Find-Id 'CitationPreviewButton'
+                            if ($card -and -not $card.Current.IsOffscreen) {
+                                $card.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
                             }
                         }
                     }
@@ -436,7 +437,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         if ($ownsFocus) {
             $evidence.focus = 'other'
             $known = @('Search', 'ActionsButton', 'Results', 'FormatChooser',
-                'CitationPreviewButton', 'ReferencesButton', 'CopyCitation')
+                'CitationPreviewButton', 'CopyCitation')
             $ancestor = $focused
             $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
             for ($depth = 0; $ancestor -and $depth -lt 20; $depth++) {
@@ -475,8 +476,14 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
 
         $preview = Find-Id 'CitationPreviewButton'
         if ($preview -and -not $preview.Current.IsOffscreen) {
+            # The card's name ends with the count, such as ", 2 chosen", once it holds several references.
+            $name = $preview.Current.Name
+            if ($name -cmatch '(?s)^(.*), (\d+ chosen)$') {
+                $name = $Matches[1]
+                $evidence.references = $Matches[2]
+            }
             # Fluent wraps the citation variable in a bidirectional isolate.
-            $evidence.preview = $preview.Current.Name -creplace '^Citation: ', '' -creplace '(?s)^\u2068(.*)\u2069$', '$1'
+            $evidence.preview = $name -creplace '^Citation: ', '' -creplace '(?s)^\u2068(.*)\u2069$', '$1'
         }
         if ($null -ne $ReviewQuery) {
             $empty = Find-Id 'EmptyTitle'
@@ -488,8 +495,6 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         if ($readsAs -and -not $readsAs.Current.IsOffscreen) {
             $evidence.readsAs = $readsAs.Current.Name -creplace '[\u2066-\u2069]', ''
         }
-        $references = Find-Id 'ReferencesButton'
-        if ($references -and -not $references.Current.IsOffscreen) { $evidence.references = $references.Current.Name }
         $undo = Find-Named 'Undo' ([System.Windows.Automation.ControlType]::Button)
         $evidence.undo = [bool]($undo -and $undo.Current.IsEnabled -and -not $undo.Current.IsOffscreen)
         $resume = Find-Named 'Where you left off, just now'

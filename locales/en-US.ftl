@@ -62,7 +62,7 @@ reason-missing-file = The library file was moved, renamed or removed.
     .agent = Ask the user to locate the library file, then start a new session.
     .app = Locate the library file.
 reason-file-read-timeout = The library file didn’t finish reading in time.
-reason-online-only-file = The library file is online-only.
+reason-online-only-file = The file is kept online only.
     .cli = Download it to this computer, then try again.
     .agent = Ask the person to download the library file to this computer, then try again.
     .app = Download it to this computer, then try again.
@@ -977,6 +977,7 @@ settings-backup-folder = Backup folder
 settings-backup-folder-line = Keeps a copy of your settings in a folder you choose, such as one in iCloud Drive, Dropbox or OneDrive. Your other computers offer it to you; nothing changes until you say so.
 settings-backup-folder-short = Keep your settings in a synced folder your other computers can use.
 settings-backup-folder-none = Not set
+settings-backup-folder-waiting = Newer settings waiting
 settings-backup-folder-choose = Choose Folder…
 settings-backup-folder-change = Change Folder…
 settings-backup-folder-stop = Stop
@@ -991,6 +992,12 @@ settings-backup-change = { $from } → { $to }
 settings-backup-default = Default
 settings-backup-on = On
 settings-backup-off = Off
+# A setting the copy keeps for another system, such as that system's opening shortcut.
+settings-backup-on-system = { $setting } on { $system ->
+        [macos] the Mac
+        [windows] Windows
+       *[linux] Linux
+    }
 settings-backup-review = Use these settings here?
 settings-backup-review-line = You can undo right after. Keep Mine leaves this computer as it is.
 settings-backup-review-body = Open Settings to review them. Nothing changes until you choose.
@@ -3241,7 +3248,11 @@ settings-backup-current-newer = { $reason }; update Ibis before trying again.
 settings-backup-current-repair = { $reason }; Open Ibis to repair them.
 settings-backup-exists = that file exists already; choose another name, or add --force to replace it.
 settings-backup-not-saved = the backup couldn’t be written there.
-settings-backup-not-downloaded = the backup isn’t downloaded to this computer yet; open it in Finder or File Explorer so it downloads, then try again.
+settings-backup-not-downloaded = the backup isn’t downloaded to this computer yet; open it in { $platform ->
+        [macos] Finder
+        [windows] File Explorer
+       *[other] Files
+    } so it downloads, then try again.
 settings-backup-no-file = there is no backup file at that path.
 settings-backup-unreadable = the backup file couldn’t be read.
 settings-backup-not-a-backup = that file isn’t an Ibis settings backup.
@@ -3821,6 +3832,7 @@ picker-native-read-more =
     }
 picker-native-engine-disconnected = The Ibis engine stopped. Try again.
 picker-native-engine-invalid = The Ibis engine sent an invalid response.
+picker-native-editor-delivery-unconfirmed = Ibis couldn’t confirm that the editor received the citation.
 picker-native-engine-peer = Ibis couldn’t verify its local engine.
 picker-native-engine-newer = A newer Ibis is running. Quit this Ibis and open the newer one.
 picker-native-engine-launch = Ibis couldn’t start its local engine.
@@ -3904,7 +3916,36 @@ settings-connection-writing = Writing apps
 settings-connection-services = Assistants and online services
 settings-connection-open = Open Details
 settings-libreoffice = LibreOffice
-settings-libreoffice-line = Use the picker to copy or paste citations into LibreOffice.
+## The Ibis add-on inside LibreOffice Writer: its menu, Undo steps and messages.
+libreoffice-addon-add-citation = Add Citation…
+libreoffice-addon-add-bibliography = Add Bibliography
+libreoffice-addon-refresh = Refresh Citations
+libreoffice-addon-step-insert = Add Citation
+libreoffice-addon-step-bibliography = Add Bibliography
+libreoffice-addon-step-refresh = Refresh Citations
+libreoffice-addon-not-writer = Ibis citations go into Writer documents. The citation is on the clipboard.
+libreoffice-addon-no-ibis = Ibis isn’t installed, or this add-on can’t find it. Install Ibis from ibiscite.org, then try again.
+libreoffice-addon-no-picker = Ibis couldn’t open its picker. Open Ibis, then press its shortcut.
+libreoffice-addon-failed = Ibis couldn’t finish. Nothing was changed.
+libreoffice-addon-selection = Put the cursor in the main text or a footnote, then try again.
+libreoffice-addon-no-citation = The citation from the Ibis picker didn’t arrive in time. Choose it again.
+libreoffice-addon-no-style = This document has no Ibis citations yet, so there is nothing to update.
+libreoffice-addon-notes-change = This style would move existing citations between the main text and footnotes. Choose a style with the same citation placement.
+libreoffice-addon-citation-unavailable = Ibis couldn’t find the selected reference. Check your library and choose it again.
+libreoffice-addon-document-changed = The document changed while Ibis was working. Check it before trying again.
+libreoffice-addon-open-document = Open a Writer document first.
+libreoffice-addon-change-failed = LibreOffice didn’t finish the change. Check the document, then try again.
+libreoffice-addon-description = Live citations from Ibis in Writer. The Ibis picker inserts editable citations, and the Ibis menu adds a bibliography and refreshes citations. Ibis stores citations in Zotero’s format, so the same documents can be used with both.
+
+settings-libreoffice-line = Live citations in Writer, from the picker and an Ibis menu.
+settings-libreoffice-help = Add to LibreOffice opens the Ibis add-on in LibreOffice, which asks before installing it. Then restart LibreOffice. In Writer, the picker inserts citations you can update later, and the Ibis menu adds a bibliography and refreshes every citation. Citations are stored as Zotero stores them.
+settings-libreoffice-words = libreoffice writer odt add-on extension citations bibliography zotero
+settings-libreoffice-ready = Added. In Writer, open the picker or use the Ibis menu.
+settings-libreoffice-needed = Not added yet
+settings-libreoffice-outdated = An update for the add-on is ready
+settings-libreoffice-missing = LibreOffice isn’t installed on this computer.
+settings-libreoffice-add = Add to LibreOffice
+settings-libreoffice-update = Update Add-on
 settings-doi = DOI and PubMed lookup
 settings-doi-line = Looks up a DOI or PubMed identifier when you ask.
 settings-retractions = Crossref

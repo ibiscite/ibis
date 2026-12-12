@@ -67,13 +67,5 @@ native/macos/Sources/IbisNative/System/IbisShortcuts.swift: Search References
 native/macos/Sources/IbisNative/System/IntentEntities.swift: Bibliography Style
 native/macos/Sources/IbisNative/System/IntentEntities.swift: Citation Format
 native/macos/Sources/IbisPickerAction/OpenPickerIntent.swift: Open Ibis Picker
-native/windows/IbisPicker/PickerEngine.cs: Ibis engine could not be started.
-native/windows/IbisPicker/PickerEngine.cs: Ibis engine did not confirm editor delivery.
-native/windows/IbisPicker/PickerEngine.cs: Ibis engine did not return a picker result.
-native/windows/IbisPicker/PickerEngine.cs: Ibis engine returned a refusal without its error.
-native/windows/IbisPicker/PickerEngine.cs: Ibis engine returned a reply for a different turn.
-native/windows/IbisPicker/PickerEngine.cs: Ibis engine returned an empty picker result.
-native/windows/IbisPicker/PickerEngine.cs: Ibis engine returned an invalid error code.
-native/windows/IbisPicker/PickerEngine.cs: Ibis engine returned an invalid frame.
 native/windows/IbisPicker/PickerWindow.Peek.cs: Cascadia Mono, Consolas
 plugins/word/mac.mjs: Microsoft Word

@@ -189,7 +189,8 @@ pub(super) fn local_file(path: &Path, control: &Control) -> Result<Option<File>,
     {
         use std::os::windows::fs::OpenOptionsExt;
         use windows_sys::Win32::Storage::FileSystem::{
-            FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ, FILE_SHARE_WRITE,
+            FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_NO_RECALL, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ,
+            FILE_SHARE_WRITE,
         };
         let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
             return Err(ClosedError::UnsafeSource);
@@ -207,11 +208,13 @@ pub(super) fn local_file(path: &Path, control: &Control) -> Result<Option<File>,
             control.check()?;
             if matches!(component, Component::RootDir) {
                 windows::local(&current, control)?;
+            } else if windows::preflight(&current)?.is_none() {
+                return Ok(None);
             }
             let directory = match std::fs::OpenOptions::new()
                 .read(true)
                 .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
-                .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+                .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_OPEN_NO_RECALL)
                 .open(&current)
             {
                 Ok(directory) => directory,
@@ -233,6 +236,13 @@ pub(super) fn local_file(path: &Path, control: &Control) -> Result<Option<File>,
 /// A regular, resident local file opened without following a final link, or
 /// `None` when nothing is there.
 pub(super) fn open_regular(path: &Path) -> Result<Option<File>, ClosedError> {
+    #[cfg(target_os = "macos")]
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) if !resident(&metadata) => return Err(ClosedError::CloudOnly),
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(ClosedError::Unreadable),
+    }
     #[cfg(unix)]
     let file = {
         use nix::fcntl::{OFlag, open};
@@ -250,11 +260,18 @@ pub(super) fn open_regular(path: &Path) -> Result<Option<File>, ClosedError> {
     #[cfg(windows)]
     let file = {
         use std::os::windows::fs::OpenOptionsExt;
-        // FILE_SHARE_READ | WRITE | DELETE: never prevent a Zotero launch.
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_FLAG_OPEN_NO_RECALL, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE, FILE_SHARE_READ,
+            FILE_SHARE_WRITE,
+        };
+        if windows::preflight(path)?.is_none() {
+            return Ok(None);
+        }
+        // Leave a placeholder remote if it replaced the file after the probe.
         match std::fs::OpenOptions::new()
             .read(true)
-            .share_mode(7)
-            .custom_flags(0x0020_0000)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_OPEN_NO_RECALL)
             .open(path)
         {
             Ok(file) => file,
@@ -272,6 +289,12 @@ fn regular(file: File) -> Result<File, ClosedError> {
     if !m.is_file() || m.file_type().is_symlink() {
         return Err(ClosedError::UnsafeSource);
     }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        windows::require_resident(m.file_attributes())?;
+    }
+    #[cfg(not(windows))]
     if !resident(&m) {
         return Err(ClosedError::CloudOnly);
     }
@@ -596,7 +619,7 @@ mod path_tests {
 // confined here, with checked lengths, explicit ownership and fixed errors.
 #[cfg(windows)]
 #[allow(unsafe_code)]
-mod windows;
+pub(super) mod windows;
 
 #[cfg(test)]
 #[cfg(unix)]

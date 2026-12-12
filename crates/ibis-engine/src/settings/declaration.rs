@@ -66,11 +66,12 @@ pub struct Row {
 /// detail row without a button, it shows the row's state word from the
 /// settings result, dimmed, with a chevron. A press opens the row's target
 /// page where the shell has it, and its detail otherwise.
-pub const LINK_ROWS: [RowId; 4] = [
+pub const LINK_ROWS: [RowId; 5] = [
     RowId::AiPermission,
     RowId::OnlinePermission,
     RowId::EditorPermission,
     RowId::PauseAi,
+    RowId::BackupFolder,
 ];
 
 /// What a row draws. Each shell has one renderer per kind.
@@ -236,6 +237,8 @@ pub enum Native {
     WordPane,
     // The Ibis plugin in each Obsidian vault, as `ibis obsidian status --json` lists them.
     ObsidianVaults,
+    // The Ibis add-on in LibreOffice, as `ibis --json libreoffice status` reports its `state`.
+    LibreOffice,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -293,6 +296,9 @@ pub enum Action {
     SetUpWord,
     // Runs `ibis word remove --json`.
     RemoveWord,
+    // Runs `ibis libreoffice setup`, which hands the add-on to LibreOffice;
+    // LibreOffice asks the person before installing it.
+    AddToLibreOffice,
     // Mac: shows the new add-in file and Word's older copy that macOS kept
     // Ibis from replacing.
     RevealWordAddIn,
@@ -324,6 +330,36 @@ const PASTE_ACCESS: &[StatusState] = &[
             id: Action::OpenCiting,
             label: "settings-permission-citing",
         }),
+    },
+];
+
+/// The Ibis add-on in LibreOffice, as `ibis --json libreoffice status` names its state.
+const LIBREOFFICE: &[StatusState] = &[
+    StatusState {
+        id: "ready",
+        text: "settings-libreoffice-ready",
+        action: None,
+    },
+    StatusState {
+        id: "needed",
+        text: "settings-libreoffice-needed",
+        action: Some(StatusAction {
+            id: Action::AddToLibreOffice,
+            label: "settings-libreoffice-add",
+        }),
+    },
+    StatusState {
+        id: "outdated",
+        text: "settings-libreoffice-outdated",
+        action: Some(StatusAction {
+            id: Action::AddToLibreOffice,
+            label: "settings-libreoffice-update",
+        }),
+    },
+    StatusState {
+        id: "no-libreoffice",
+        text: "settings-libreoffice-missing",
+        action: None,
     },
 ];
 
@@ -1293,11 +1329,7 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                         ..link(R::ConnectionWord, PageId::Word, "settings-word-line")
                     },
                     obsidian_row(),
-                    link(
-                        R::ConnectionLibreOffice,
-                        PageId::LibreOffice,
-                        "settings-libreoffice-line",
-                    ),
+                    libreoffice_row(),
                     link(R::ConnectionEditors, PageId::Editors, "citations-editor-line"),
                 ],
             ),
@@ -1317,17 +1349,6 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
             }
             vec![group("word", None, rows)]
         }
-        PageId::LibreOffice => vec![group(
-            "libreoffice",
-            None,
-            vec![action(
-                R::ConnectionLibreOffice,
-                "settings-libreoffice",
-                "settings-libreoffice-line",
-                "settings-connection-open",
-                A::OpenCiting,
-            )],
-        )],
         PageId::Editors => vec![group("editor", None, vec![editor_row()])],
         PageId::Ai => vec![group("ai-apps", None, vec![ai_row()])],
         PageId::Online => vec![group(
@@ -1780,6 +1801,16 @@ fn link(id: RowId, target: PageId, line: &'static str) -> Row {
     }
 }
 
+/// The label of the row a saved key belongs to on this system, as Settings shows it.
+pub(super) fn key_label(key: &str) -> Option<&'static str> {
+    platform_pages(Platform::HERE)
+        .into_iter()
+        .flat_map(|page| page.groups)
+        .flat_map(|group| group.rows)
+        .find(|row| settings_key(row, Platform::HERE).as_deref() == Some(key))
+        .map(|row| row.label)
+}
+
 /// Keys reflect the settings file as written. Some rows are actions or facts
 /// owned by the OS, and have no key in that file.
 fn settings_key(row: &Row, platform: Platform) -> Option<Cow<'static, str>> {
@@ -2117,6 +2148,22 @@ fn obsidian_row() -> Row {
         control: Control::Status { states: OBSIDIAN_VAULT },
         key: Native::ObsidianVaults,
         capability: Capability::ObsidianVaults,
+    }
+    .into()
+}
+
+/// The Ibis add-on in LibreOffice: its state in these words, and the one
+/// action due. The shell runs `ibis libreoffice`, so nobody needs a terminal.
+fn libreoffice_row() -> Row {
+    Fact {
+        id: RowId::ConnectionLibreOffice,
+        label: "settings-libreoffice",
+        help_line: "settings-libreoffice-line",
+        help: "settings-libreoffice-help",
+        search_words: &["settings-libreoffice-words"],
+        control: Control::Status { states: LIBREOFFICE },
+        key: Native::LibreOffice,
+        capability: Capability::Always,
     }
     .into()
 }
@@ -2884,7 +2931,6 @@ fn page_title(page: PageId) -> &'static str {
         PageId::Picker => "picker-native-settings-picker",
         PageId::Connections => "settings-connections",
         PageId::Word => "settings-word-title",
-        PageId::LibreOffice => "settings-libreoffice",
         PageId::Editors => "settings-editor-title",
         PageId::Ai => "settings-ai-apps",
         PageId::Online => "settings-online",
@@ -2900,7 +2946,7 @@ fn page_title(page: PageId) -> &'static str {
 
 fn parent(page: PageId) -> Option<PageId> {
     match page {
-        PageId::Word | PageId::LibreOffice | PageId::Editors | PageId::Ai | PageId::Online => Some(PageId::Connections),
+        PageId::Word | PageId::Editors | PageId::Ai | PageId::Online => Some(PageId::Connections),
         PageId::Doi | PageId::Retractions | PageId::Links => Some(PageId::Online),
         _ => None,
     }
@@ -3037,6 +3083,7 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                             | RowId::CopyDiagnostics
                             | RowId::AboutDiagnostics
                             | RowId::PauseAi
+                            | RowId::BackupFolder
                             | RowId::ClearHistory
                             | RowId::ClearSearchHistory
                             | RowId::ResetPickerKeys,
@@ -3128,11 +3175,7 @@ fn mac_groups(page: PageId) -> Vec<Group> {
             }
             let writing = groups(Connections, MAC)
                 .into_iter()
-                .filter(|group| group.id == "writing")
-                .map(|mut group| {
-                    group.rows.retain(|row| row.id != R::ConnectionLibreOffice);
-                    group
-                });
+                .filter(|group| group.id == "writing");
             let at = visible
                 .iter()
                 .position(|group| group.id == "more")
@@ -3160,7 +3203,7 @@ fn mac_groups(page: PageId) -> Vec<Group> {
                     .retain(|row| !matches!(row.id, R::AboutUpdates | R::AboutDiagnostics));
             }
         }
-        Picker | Connections | Advanced | Permissions | Online | LibreOffice | Doi | Retractions | Links => {
+        Picker | Connections | Advanced | Permissions | Online | Doi | Retractions | Links => {
             return Vec::new();
         }
         _ => {}
@@ -3608,7 +3651,6 @@ mod tests {
                     PageId::Advanced
                         | PageId::Permissions
                         | PageId::Online
-                        | PageId::LibreOffice
                         | PageId::Doi
                         | PageId::Retractions
                         | PageId::Links

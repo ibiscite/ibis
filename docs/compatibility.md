@@ -262,7 +262,7 @@ format, so Zotero and Ibis can each refresh a document the other wrote.
 | Word, any library Ibis reads | Use the Windows picker's **Insert Editable Citation**, the Word pane, or `ibis word insert`. The Mac picker pastes fixed text. The Mac Demo opens its own editable Word document. [Details](../plugins/word/README.md) |
 | Zotero | The picker, or Zotero's own toolbar in Word or LibreOffice, in the same document. |
 | Zotero with Better BibTeX | The same. Better BibTeX supplies keys. |
-| LibreOffice | Zotero's toolbar today. |
+| LibreOffice, any library Ibis reads | **Settings › Connections › LibreOffice › Add to LibreOffice** hands LibreOffice the Ibis add-on, and LibreOffice asks before installing it. In Writer, the picker then inserts editable citations where you type, and the **Ibis** menu adds a bibliography or refreshes every citation. One Undo takes back each change. Flatpak and Snap LibreOffice are not covered yet. [Details](../plugins/libreoffice/README.md) |
 
 Word keeps an add-in it was not given from the Office Store for one session
 only: since Word's late-2026 updates, the Ibis buttons can be gone after Word

@@ -89,6 +89,7 @@ enum PickerWord {
     case editPaste
     case editRedo
     case editSelectAll
+    case editorDeliveryUnconfirmed
     case findLibrary
     case findSource
     case format
@@ -594,7 +595,6 @@ enum PickerWord {
     case settingsAppearanceWords
     case settingsBackup
     case settingsBackupFolder
-    case settingsBackupFolderButton
     case settingsBackupFolderLine
     case settingsBackupFolderShort
     case settingsBackupFolderWords
@@ -684,6 +684,16 @@ enum PickerWord {
     case settingsLibraryReload
     case settingsLibraryReloadLine
     case settingsLibrarySource
+    case settingsLibreoffice
+    case settingsLibreofficeAdd
+    case settingsLibreofficeHelp
+    case settingsLibreofficeLine
+    case settingsLibreofficeMissing
+    case settingsLibreofficeNeeded
+    case settingsLibreofficeOutdated
+    case settingsLibreofficeReady
+    case settingsLibreofficeUpdate
+    case settingsLibreofficeWords
     case settingsLicenceNoText
     case settingsLicencesEmpty
     case settingsLicencesSearch
@@ -1086,6 +1096,7 @@ enum PickerWords {
             .editPaste: "لصق",
             .editRedo: "إعادة",
             .editSelectAll: "تحديد الكل",
+            .editorDeliveryUnconfirmed: "تعذّر على Ibis التأكّد من وصول الاستشهاد إلى المحرّر.",
             .findLibrary: "اعثر على \u{2068}{IBIS_VALUE}\u{2069}…",
             .findSource: "ابحث…",
             .format: "التنسيق",
@@ -1591,7 +1602,6 @@ enum PickerWords {
             .settingsAppearanceWords: "الوضع الداكن الفاتح السمة النظام dark light theme system",
             .settingsBackup: "Backup and sync",
             .settingsBackupFolder: "Backup folder",
-            .settingsBackupFolderButton: "Set Up…",
             .settingsBackupFolderLine: "Keeps a copy of your settings in a folder you choose, such as one in iCloud Drive, Dropbox or OneDrive. Your other computers offer it to you; nothing changes until you say so.",
             .settingsBackupFolderShort: "Keep your settings in a synced folder your other computers can use.",
             .settingsBackupFolderWords: "sync cloud icloud dropbox onedrive another computer copy",
@@ -1681,6 +1691,16 @@ enum PickerWords {
             .settingsLibraryReload: "أعد تحميل المكتبة",
             .settingsLibraryReloadLine: "اقرأ أحدث المراجع من مكتبتك.",
             .settingsLibrarySource: "المصدر",
+            .settingsLibreoffice: "LibreOffice",
+            .settingsLibreofficeAdd: "Add to LibreOffice",
+            .settingsLibreofficeHelp: "Add to LibreOffice opens the Ibis add-on in LibreOffice, which asks before installing it. Then restart LibreOffice. In Writer, the picker inserts citations you can update later, and the Ibis menu adds a bibliography and refreshes every citation. Citations are stored as Zotero stores them.",
+            .settingsLibreofficeLine: "استخدم المنتقي لنسخ الاستشهادات أو لصقها في LibreOffice.",
+            .settingsLibreofficeMissing: "LibreOffice isn’t installed on this computer.",
+            .settingsLibreofficeNeeded: "Not added yet",
+            .settingsLibreofficeOutdated: "An update for the add-on is ready",
+            .settingsLibreofficeReady: "Added. In Writer, open the picker or use the Ibis menu.",
+            .settingsLibreofficeUpdate: "Update Add-on",
+            .settingsLibreofficeWords: "libreoffice writer odt add-on extension citations bibliography zotero",
             .settingsLicenceNoText: "لم يُرفق نص ترخيص مع هذه الحزمة.",
             .settingsLicencesEmpty: "لا تراخيص مطابقة.",
             .settingsLicencesSearch: "ابحث في التراخيص",
@@ -2019,6 +2039,7 @@ enum PickerWords {
             .editPaste: "Paste",
             .editRedo: "Redo",
             .editSelectAll: "Select All",
+            .editorDeliveryUnconfirmed: "Ibis couldn’t confirm that the editor received the citation.",
             .findLibrary: "Find \u{2068}{IBIS_VALUE}\u{2069}…",
             .findSource: "Find…",
             .format: "Format",
@@ -2524,7 +2545,6 @@ enum PickerWords {
             .settingsAppearanceWords: "dark mode light theme system",
             .settingsBackup: "Backup and sync",
             .settingsBackupFolder: "Backup folder",
-            .settingsBackupFolderButton: "Set Up…",
             .settingsBackupFolderLine: "Keeps a copy of your settings in a folder you choose, such as one in iCloud Drive, Dropbox or OneDrive. Your other computers offer it to you; nothing changes until you say so.",
             .settingsBackupFolderShort: "Keep your settings in a synced folder your other computers can use.",
             .settingsBackupFolderWords: "sync cloud icloud dropbox onedrive another computer copy",
@@ -2614,6 +2634,16 @@ enum PickerWords {
             .settingsLibraryReload: "Reload Library",
             .settingsLibraryReloadLine: "Read the latest references from your library.",
             .settingsLibrarySource: "Source",
+            .settingsLibreoffice: "LibreOffice",
+            .settingsLibreofficeAdd: "Add to LibreOffice",
+            .settingsLibreofficeHelp: "Add to LibreOffice opens the Ibis add-on in LibreOffice, which asks before installing it. Then restart LibreOffice. In Writer, the picker inserts citations you can update later, and the Ibis menu adds a bibliography and refreshes every citation. Citations are stored as Zotero stores them.",
+            .settingsLibreofficeLine: "Live citations in Writer, from the picker and an Ibis menu.",
+            .settingsLibreofficeMissing: "LibreOffice isn’t installed on this computer.",
+            .settingsLibreofficeNeeded: "Not added yet",
+            .settingsLibreofficeOutdated: "An update for the add-on is ready",
+            .settingsLibreofficeReady: "Added. In Writer, open the picker or use the Ibis menu.",
+            .settingsLibreofficeUpdate: "Update Add-on",
+            .settingsLibreofficeWords: "libreoffice writer odt add-on extension citations bibliography zotero",
             .settingsLicenceNoText: "No licence text was supplied with this package.",
             .settingsLicencesEmpty: "No matching licences.",
             .settingsLicencesSearch: "Search Licences",
@@ -2952,6 +2982,7 @@ enum PickerWords {
             .editPaste: "Pegar",
             .editRedo: "Rehacer",
             .editSelectAll: "Seleccionar todo",
+            .editorDeliveryUnconfirmed: "Ibis no pudo confirmar que el editor recibiera la cita.",
             .findLibrary: "Localizar \u{2068}{IBIS_VALUE}\u{2069}…",
             .findSource: "Localizar…",
             .format: "Formato",
@@ -3457,7 +3488,6 @@ enum PickerWords {
             .settingsAppearanceWords: "aspecto tema sistema claro oscuro modo",
             .settingsBackup: "Backup and sync",
             .settingsBackupFolder: "Backup folder",
-            .settingsBackupFolderButton: "Set Up…",
             .settingsBackupFolderLine: "Keeps a copy of your settings in a folder you choose, such as one in iCloud Drive, Dropbox or OneDrive. Your other computers offer it to you; nothing changes until you say so.",
             .settingsBackupFolderShort: "Keep your settings in a synced folder your other computers can use.",
             .settingsBackupFolderWords: "sync cloud icloud dropbox onedrive another computer copy",
@@ -3547,6 +3577,16 @@ enum PickerWords {
             .settingsLibraryReload: "Volver a cargar la biblioteca",
             .settingsLibraryReloadLine: "Lee las últimas referencias de tu biblioteca.",
             .settingsLibrarySource: "Fuente",
+            .settingsLibreoffice: "LibreOffice",
+            .settingsLibreofficeAdd: "Add to LibreOffice",
+            .settingsLibreofficeHelp: "Add to LibreOffice opens the Ibis add-on in LibreOffice, which asks before installing it. Then restart LibreOffice. In Writer, the picker inserts citations you can update later, and the Ibis menu adds a bibliography and refreshes every citation. Citations are stored as Zotero stores them.",
+            .settingsLibreofficeLine: "Usa el selector para copiar o pegar citas en LibreOffice.",
+            .settingsLibreofficeMissing: "LibreOffice isn’t installed on this computer.",
+            .settingsLibreofficeNeeded: "Not added yet",
+            .settingsLibreofficeOutdated: "An update for the add-on is ready",
+            .settingsLibreofficeReady: "Added. In Writer, open the picker or use the Ibis menu.",
+            .settingsLibreofficeUpdate: "Update Add-on",
+            .settingsLibreofficeWords: "libreoffice writer odt add-on extension citations bibliography zotero",
             .settingsLicenceNoText: "No se proporcionó ningún texto de licencia con este paquete.",
             .settingsLicencesEmpty: "No hay licencias coincidentes.",
             .settingsLicencesSearch: "Buscar licencias",
@@ -3885,6 +3925,7 @@ enum PickerWords {
             .editPaste: "ペースト",
             .editRedo: "やり直す",
             .editSelectAll: "すべてを選択",
+            .editorDeliveryUnconfirmed: "Ibisはエディターに引用が届いたことを確認できませんでした。",
             .findLibrary: "\u{2068}{IBIS_VALUE}\u{2069} を探す…",
             .findSource: "場所を探す…",
             .format: "形式",
@@ -4390,7 +4431,6 @@ enum PickerWords {
             .settingsAppearanceWords: "ダークモード ライト テーマ システム",
             .settingsBackup: "Backup and sync",
             .settingsBackupFolder: "Backup folder",
-            .settingsBackupFolderButton: "Set Up…",
             .settingsBackupFolderLine: "Keeps a copy of your settings in a folder you choose, such as one in iCloud Drive, Dropbox or OneDrive. Your other computers offer it to you; nothing changes until you say so.",
             .settingsBackupFolderShort: "Keep your settings in a synced folder your other computers can use.",
             .settingsBackupFolderWords: "sync cloud icloud dropbox onedrive another computer copy",
@@ -4480,6 +4520,16 @@ enum PickerWords {
             .settingsLibraryReload: "ライブラリを再読み込み",
             .settingsLibraryReloadLine: "ライブラリから最新の参考文献を読み込みます。",
             .settingsLibrarySource: "ソース",
+            .settingsLibreoffice: "LibreOffice",
+            .settingsLibreofficeAdd: "Add to LibreOffice",
+            .settingsLibreofficeHelp: "Add to LibreOffice opens the Ibis add-on in LibreOffice, which asks before installing it. Then restart LibreOffice. In Writer, the picker inserts citations you can update later, and the Ibis menu adds a bibliography and refreshes every citation. Citations are stored as Zotero stores them.",
+            .settingsLibreofficeLine: "ピッカーからLibreOfficeに引用をコピーまたはペーストできます。",
+            .settingsLibreofficeMissing: "LibreOffice isn’t installed on this computer.",
+            .settingsLibreofficeNeeded: "Not added yet",
+            .settingsLibreofficeOutdated: "An update for the add-on is ready",
+            .settingsLibreofficeReady: "Added. In Writer, open the picker or use the Ibis menu.",
+            .settingsLibreofficeUpdate: "Update Add-on",
+            .settingsLibreofficeWords: "libreoffice writer odt add-on extension citations bibliography zotero",
             .settingsLicenceNoText: "このパッケージにはライセンスの本文が付属していません。",
             .settingsLicencesEmpty: "一致するライセンスはありません。",
             .settingsLicencesSearch: "ライセンスを検索",
@@ -4818,6 +4868,7 @@ enum PickerWords {
             .editPaste: "粘贴",
             .editRedo: "重做",
             .editSelectAll: "全选",
+            .editorDeliveryUnconfirmed: "Ibis 无法确认编辑器是否已收到引文。",
             .findLibrary: "查找 \u{2068}{IBIS_VALUE}\u{2069}…",
             .findSource: "查找…",
             .format: "格式",
@@ -5323,7 +5374,6 @@ enum PickerWords {
             .settingsAppearanceWords: "深色模式 浅色 主题 系统 dark mode light theme system",
             .settingsBackup: "Backup and sync",
             .settingsBackupFolder: "Backup folder",
-            .settingsBackupFolderButton: "Set Up…",
             .settingsBackupFolderLine: "Keeps a copy of your settings in a folder you choose, such as one in iCloud Drive, Dropbox or OneDrive. Your other computers offer it to you; nothing changes until you say so.",
             .settingsBackupFolderShort: "Keep your settings in a synced folder your other computers can use.",
             .settingsBackupFolderWords: "sync cloud icloud dropbox onedrive another computer copy",
@@ -5413,6 +5463,16 @@ enum PickerWords {
             .settingsLibraryReload: "重新载入文献库",
             .settingsLibraryReloadLine: "从你的文献库读取最新的参考文献。",
             .settingsLibrarySource: "来源",
+            .settingsLibreoffice: "LibreOffice",
+            .settingsLibreofficeAdd: "Add to LibreOffice",
+            .settingsLibreofficeHelp: "Add to LibreOffice opens the Ibis add-on in LibreOffice, which asks before installing it. Then restart LibreOffice. In Writer, the picker inserts citations you can update later, and the Ibis menu adds a bibliography and refreshes every citation. Citations are stored as Zotero stores them.",
+            .settingsLibreofficeLine: "使用选取器将引用拷贝或粘贴到 LibreOffice。",
+            .settingsLibreofficeMissing: "LibreOffice isn’t installed on this computer.",
+            .settingsLibreofficeNeeded: "Not added yet",
+            .settingsLibreofficeOutdated: "An update for the add-on is ready",
+            .settingsLibreofficeReady: "Added. In Writer, open the picker or use the Ibis menu.",
+            .settingsLibreofficeUpdate: "Update Add-on",
+            .settingsLibreofficeWords: "libreoffice writer odt add-on extension citations bibliography zotero",
             .settingsLicenceNoText: "此软件包未附带许可证文本。",
             .settingsLicencesEmpty: "没有匹配的许可证。",
             .settingsLicencesSearch: "搜索许可证",

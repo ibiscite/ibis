@@ -43,7 +43,7 @@ reason-missing-key = Esta referencia no tiene clave de cita.
 reason-missing-file = El archivo de la biblioteca se movió, cambió de nombre o se eliminó.
     .app = Localiza el archivo de la biblioteca.
 reason-file-read-timeout = Se agotó el tiempo para leer el archivo de la biblioteca.
-reason-online-only-file = El archivo de la biblioteca solo está disponible en línea.
+reason-online-only-file = El archivo solo está disponible en línea.
     .app = Descárgalo en este equipo e inténtalo de nuevo.
 reason-file-changing = El archivo de la biblioteca aún se está guardando.
     .app = Vuelve a intentarlo cuando termine de guardarse el archivo.
@@ -2638,7 +2638,11 @@ settings-backup-current-newer = { $reason }. Actualiza Ibis antes de volver a in
 settings-backup-current-repair = { $reason }. Abre Ibis para repararlos.
 settings-backup-exists = ese archivo ya existe. Elige otro nombre o añade --force para reemplazarlo.
 settings-backup-not-saved = la copia de seguridad no se pudo escribir allí.
-settings-backup-not-downloaded = la copia de seguridad aún no se ha descargado en este equipo. Ábrela en el Finder o en el Explorador de archivos para descargarla y vuelve a intentarlo.
+settings-backup-not-downloaded = la copia de seguridad aún no se ha descargado en este equipo. Ábrela en { $platform ->
+        [macos] el Finder
+        [windows] el Explorador de archivos
+       *[other] Archivos
+    } para descargarla y vuelve a intentarlo.
 settings-backup-no-file = no hay ninguna copia de seguridad en esa ruta.
 settings-backup-unreadable = el archivo de copia de seguridad no se pudo leer.
 settings-backup-not-a-backup = ese archivo no es una copia de seguridad de los ajustes de Ibis.
@@ -2920,6 +2924,7 @@ picker-native-read-more =
     }
 picker-native-engine-disconnected = El motor de Ibis se ha detenido. Inténtalo de nuevo.
 picker-native-engine-invalid = El motor de Ibis ha enviado una respuesta no válida.
+picker-native-editor-delivery-unconfirmed = Ibis no pudo confirmar que el editor recibiera la cita.
 picker-native-engine-peer = Ibis no pudo verificar su motor local.
 picker-native-engine-newer = Hay una versión más reciente de Ibis en ejecución. Sal de esta versión y abre la más reciente.
 picker-native-engine-launch = Ibis no pudo arrancar su motor local.
@@ -3506,3 +3511,24 @@ settings-zotero-web-unreachable = No se pudieron listar tus bibliotecas
 settings-zotero-web-sync = Última sincronización
 settings-zotero-web-sync-line = Ibis pregunta a zotero.org por cambios cada pocos minutos y solo descarga lo que cambió. Edita tus referencias en Zotero o en zotero.org.
 settings-zotero-web-sync-button = Sincronizar ahora
+
+# The Ibis add-on in LibreOffice Writer.
+libreoffice-addon-add-citation = Añadir cita…
+libreoffice-addon-add-bibliography = Añadir bibliografía
+libreoffice-addon-refresh = Actualizar citas
+libreoffice-addon-step-insert = Añadir cita
+libreoffice-addon-step-bibliography = Añadir bibliografía
+libreoffice-addon-step-refresh = Actualizar citas
+libreoffice-addon-not-writer = Las citas de Ibis se insertan en documentos de Writer. La cita está en el portapapeles.
+libreoffice-addon-no-ibis = Ibis no está instalado o este complemento no lo encuentra. Instálalo desde ibiscite.org y vuelve a intentarlo.
+libreoffice-addon-no-picker = Ibis no pudo abrir el selector de referencias. Abre Ibis y usa su atajo de teclado.
+libreoffice-addon-failed = Ibis no pudo terminar. No se cambió nada.
+libreoffice-addon-selection = Coloca el cursor en el texto principal o en una nota al pie y vuelve a intentarlo.
+libreoffice-addon-no-citation = La cita del selector de Ibis no llegó a tiempo. Selecciónala de nuevo.
+libreoffice-addon-no-style = Este documento todavía no contiene citas de Ibis, así que no hay nada que actualizar.
+libreoffice-addon-notes-change = Este estilo movería las citas existentes entre el texto principal y las notas al pie. Elige un estilo que las mantenga en el mismo lugar.
+libreoffice-addon-citation-unavailable = Ibis no encontró la referencia seleccionada. Comprueba tu biblioteca y selecciónala de nuevo.
+libreoffice-addon-document-changed = El documento cambió mientras Ibis trabajaba. Revísalo antes de volver a intentarlo.
+libreoffice-addon-open-document = Abre primero un documento de Writer.
+libreoffice-addon-change-failed = LibreOffice no completó el cambio. Revisa el documento y vuelve a intentarlo.
+libreoffice-addon-description = Ibis permite insertar citas editables en Writer con el selector de referencias. Desde el menú Ibis se puede añadir una bibliografía y actualizar las citas. Ibis guarda las citas en el formato de Zotero, por lo que los mismos documentos se pueden usar con ambos programas.

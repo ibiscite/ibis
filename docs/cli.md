@@ -802,6 +802,12 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 
 **`ibis obsidian update`**: Bring the Ibis plugin up to date in the vaults set up from Ibis
 
+**`ibis libreoffice`**: Cite in LibreOffice Writer with the Ibis add-on
+
+**`ibis libreoffice status`**: Say whether LibreOffice and the Ibis add-on are installed
+
+**`ibis libreoffice setup`**: Open the Ibis add-on in LibreOffice, which asks before installing it
+
 **`ibis uninstall`**: Take out what Ibis added to Word, Obsidian and AI apps, and clear its caches, before removing the app
 
 | Option | Does |

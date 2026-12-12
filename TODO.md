@@ -106,6 +106,7 @@ Rethink order, each a small PR; delete what nothing uses as each lands.
 - [ ] Word add-in in real Word on Windows and Mac: note where they differ. Then the pane's remaining gaps: the row menu (copy, open PDF) and the pane's daemons sharing the desktop picker's draft file. The lookup review and notices landed in #2926. Real Word check also covers the Zotero highlight card (a passage highlighted in the last 10 minutes shows at the top of the pane).
 - [ ] Word parity, remaining: caret editing, bibliography editor, delayed updates, Keep or Restore for manual edits, refresh against current libraries, notes, LibreOffice round trips.
 - [ ] Obsidian, editors and RStudio insertion on Windows and Linux as on macOS.
+- [ ] LibreOffice add-on in real Writer on Mac and Windows: Add to LibreOffice in Settings, the picker inserting at the cursor, the Ibis menu, Undo. Cloud-tested on Linux only (`plugins/libreoffice/addon.test.mjs`). Flatpak and Snap LibreOffice are not covered.
 - [ ] MCP setup in real AI clients.
 
 ## 4. Apps

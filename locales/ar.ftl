@@ -29,7 +29,7 @@ reason-missing-key = لا مفتاح استشهاد لهذا المرجع.
 reason-missing-file = نُقل ملف المكتبة أو أُعيدت تسميته أو أُزيل.
     .app = حدّد موقع ملف المكتبة.
 reason-file-read-timeout = لم تكتمل قراءة ملف المكتبة في الوقت المحدد.
-reason-online-only-file = ملف المكتبة متاح عبر الإنترنت فقط.
+reason-online-only-file = الملف متاح عبر الإنترنت فقط.
     .app = نزّله إلى هذا الحاسوب، ثم حاول مجددًا.
 reason-file-changing = ما زال ملف المكتبة قيد الحفظ.
     .app = حاول مجددًا بعد حفظه.
@@ -910,6 +910,7 @@ picker-native-read-more =
     }
 picker-native-engine-disconnected = توقف محرك Ibis. حاول مجددًا.
 picker-native-engine-invalid = أرسل محرك Ibis استجابة غير صالحة.
+picker-native-editor-delivery-unconfirmed = تعذّر على Ibis التأكّد من وصول الاستشهاد إلى المحرّر.
 picker-native-engine-peer = تعذّر على Ibis التحقق من محركه المحلي.
 picker-native-engine-newer = نسخة أحدث من Ibis قيد التشغيل. أنهِ هذه النسخة وافتح الأحدث.
 picker-native-engine-launch = تعذّر على Ibis تشغيل محركه المحلي.
@@ -1569,7 +1570,11 @@ settings-backup-current-newer = { $reason }؛ حدّث Ibis قبل إعادة ا
 settings-backup-current-repair = { $reason }؛ افتح Ibis لإصلاحها.
 settings-backup-exists = هذا الملف موجود بالفعل؛ اختر اسمًا آخر، أو أضف ‎--force لاستبداله.
 settings-backup-not-saved = تعذّرت كتابة النسخة الاحتياطية هناك.
-settings-backup-not-downloaded = لم تُنزَّل النسخة الاحتياطية إلى هذا الحاسوب بعد؛ افتحها في Finder أو مستكشف الملفات لتُنزَّل، ثم حاول مجددًا.
+settings-backup-not-downloaded = لم تُنزَّل النسخة الاحتياطية إلى هذا الحاسوب بعد؛ افتحها في { $platform ->
+        [macos] Finder
+        [windows] مستكشف الملفات
+       *[other] الملفات
+    } لتُنزَّل، ثم حاول مجددًا.
 settings-backup-no-file = لا يوجد ملف نسخة احتياطية في ذلك المسار.
 settings-backup-unreadable = تعذّرت قراءة ملف النسخة الاحتياطية.
 settings-backup-not-a-backup = هذا الملف ليس نسخة احتياطية لإعدادات Ibis.
@@ -3541,3 +3546,24 @@ settings-zotero-web-unreachable = تعذّر عرض مكتباتك
 settings-zotero-web-sync = آخر مزامنة
 settings-zotero-web-sync-line = يسأل Ibis موقع zotero.org عن التغييرات كل بضع دقائق ويجلب ما تغيّر فقط. حرّر مراجعك في Zotero أو في zotero.org.
 settings-zotero-web-sync-button = مزامنة الآن
+
+# The Ibis add-on in LibreOffice Writer.
+libreoffice-addon-add-citation = إضافة استشهاد…
+libreoffice-addon-add-bibliography = إضافة قائمة المراجع
+libreoffice-addon-refresh = تحديث الاستشهادات
+libreoffice-addon-step-insert = إضافة استشهاد
+libreoffice-addon-step-bibliography = إضافة قائمة المراجع
+libreoffice-addon-step-refresh = تحديث الاستشهادات
+libreoffice-addon-not-writer = تُدرج استشهادات Ibis في مستندات Writer. الاستشهاد موجود في الحافظة.
+libreoffice-addon-no-ibis = لم يُثبَّت Ibis، أو تعذّر على هذه الإضافة العثور عليه. ثبّته من ibiscite.org ثم أعد المحاولة.
+libreoffice-addon-no-picker = تعذّر على Ibis فتح نافذة اختيار المراجع. افتح Ibis ثم اضغط اختصار لوحة المفاتيح.
+libreoffice-addon-failed = تعذّر على Ibis إكمال العملية. لم يتغيّر شيء.
+libreoffice-addon-selection = ضع المؤشر في النص الرئيسي أو في حاشية سفلية، ثم أعد المحاولة.
+libreoffice-addon-no-citation = لم يصل الاستشهاد من نافذة اختيار المراجع في Ibis في الوقت المحدد. اختره مرة أخرى.
+libreoffice-addon-no-style = لا يحتوي هذا المستند على استشهادات Ibis بعد، لذا لا شيء يمكن تحديثه.
+libreoffice-addon-notes-change = ينقل هذا النمط الاستشهادات الحالية بين النص الرئيسي والحواشي السفلية. اختر نمطًا يضع الاستشهادات في الموضع نفسه.
+libreoffice-addon-citation-unavailable = لم يعثر Ibis على المرجع المحدد. تحقّق من مكتبتك واختره مرة أخرى.
+libreoffice-addon-document-changed = تغيّر المستند أثناء عمل Ibis. تحقّق منه قبل إعادة المحاولة.
+libreoffice-addon-open-document = افتح مستندًا في Writer أولًا.
+libreoffice-addon-change-failed = لم يُكمل LibreOffice التغيير. تحقّق من المستند ثم أعد المحاولة.
+libreoffice-addon-description = يضيف Ibis استشهادات قابلة للتحرير إلى مستندات Writer. يمكنك إدراجها عبر نافذة اختيار المراجع وإضافة قائمة المراجع وتحديث الاستشهادات من قائمة Ibis. يخزّن Ibis الاستشهادات بتنسيق Zotero ليمكن استخدام المستندات نفسها مع البرنامجين.

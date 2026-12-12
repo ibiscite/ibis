@@ -207,6 +207,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                     focus = updates.Status(card, label, helpLine);
                 else if (row.Binding is SettingsBinding.Native { Key: SettingsNative.ObsidianVaults })
                     focus = ObsidianVaults.Card(card, window, label, helpLine, status.States);
+                else if (row.Binding is SettingsBinding.Native { Key: SettingsNative.LibreOffice })
+                    focus = LibreOfficeAddOn.Card(card, window, label, helpLine, status.States);
                 else if (row.Target is { } target)
                     focus = Link(card, target, null, null);
             },
@@ -244,9 +246,9 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                     SettingsAction.OpenIntegrations => Go(SettingsPageId.Ai),
                     // Only with a target, above.
                     SettingsAction.OpenPage => null,
-                    // Drawn by their own controls: the Word pane, the editor switch and the email field.
-                    SettingsAction.SetUpWord or SettingsAction.RemoveWord or SettingsAction.SetEditorEndpoint
-                        or SettingsAction.SetUnpaywallEmail => null,
+                    // Drawn by their own controls: the Word pane, LibreOffice, the editor switch and the email field.
+                    SettingsAction.SetUpWord or SettingsAction.RemoveWord or SettingsAction.AddToLibreOffice
+                        or SettingsAction.SetEditorEndpoint or SettingsAction.SetUnpaywallEmail => null,
                     // Only the Mac app is kept out of Word's folder.
                     SettingsAction.RevealWordAddIn => null,
                     // The engine declares no such action row for Windows.
@@ -375,7 +377,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
     /// <summary>Rows that sum up a page of their own; the engine gives each a state word.</summary>
     private static readonly HashSet<SettingsRowId> LinkRows =
-        [SettingsRowId.AiPermission, SettingsRowId.OnlinePermission, SettingsRowId.EditorPermission, SettingsRowId.PauseAi];
+        [SettingsRowId.AiPermission, SettingsRowId.OnlinePermission, SettingsRowId.EditorPermission, SettingsRowId.PauseAi,
+            SettingsRowId.BackupFolder];
 
     private readonly List<(SettingsRowId Row, TextBlock State)> rowStates = [];
 
@@ -1004,7 +1007,24 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         undoTimer.Interval = TimeSpan.FromSeconds(undo.Seconds);
         undoTimer.IsRepeating = false;
         undoTimer.Tick += (_, _) => ShowProblem(null);
+        if (!undoHeld)
+        {
+            // The receipt waits while the pointer or focus is on it, as docs/patterns.md asks on every system.
+            undoHeld = true;
+            status.PointerEntered += (_, _) => undoTimer?.Stop();
+            status.GotFocus += (_, _) => undoTimer?.Stop();
+            status.PointerExited += (_, _) => ResumeUndo();
+            status.LostFocus += (_, _) => ResumeUndo();
+        }
         undoTimer.Start();
+    }
+
+    private bool undoHeld;
+
+    private void ResumeUndo()
+    {
+        if (status.ActionButton is not null && status.IsOpen)
+            undoTimer?.Start();
     }
 
     internal void Close()

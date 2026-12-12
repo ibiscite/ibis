@@ -21,7 +21,7 @@ internal sealed record OnboardingStep(OnboardingStepId Id, string Line, string T
 internal enum OnboardingStepId { Hello, Library, Practice, Writing, Tour }
 internal sealed record OnboardingTip(PickerActionId Command, string? Keys, string Line, string Title);
 internal sealed record OnboardingWriting(string? Example, WritingPlace Id, string? Line, bool Office, string Title);
-internal enum SettingsAction { ShowShortcutCard, ChooseLibrary, ReloadLibrary, ChooseZoteroProfile, ChooseDefaultFormat, ChooseDefaultKeyFormat, EditAppFormats, ChooseCitationLocale, OpenIntegrations, OpenPage, ShowScreenAccess, OpenLanguageSettings, PauseAi, ClearHistory, ClearSearchHistory, InstallCli, ManagePinnedStyles, ManageCustomStyles, ManageProjects, OpenOnline, OpenCiting, OpenShortcuts, ResetPickerKeys, ImportSettings, ExportSettings, CopyDiagnostics, CopyVersion, ViewLicence, OpenSourceLicences, OpenAboutLinks, SetUpLogin, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate, OpenSettingsFile, ResetSettings, RepairIbis, RemoveIbis, OpenPicker, SetUpWord, RemoveWord, RevealWordAddIn, TryPractice, SetEditorEndpoint, SetUnpaywallEmail }
+internal enum SettingsAction { ShowShortcutCard, ChooseLibrary, ReloadLibrary, ChooseZoteroProfile, ChooseDefaultFormat, ChooseDefaultKeyFormat, EditAppFormats, ChooseCitationLocale, OpenIntegrations, OpenPage, ShowScreenAccess, OpenLanguageSettings, PauseAi, ClearHistory, ClearSearchHistory, InstallCli, ManagePinnedStyles, ManageCustomStyles, ManageProjects, OpenOnline, OpenCiting, OpenShortcuts, ResetPickerKeys, ImportSettings, ExportSettings, CopyDiagnostics, CopyVersion, ViewLicence, OpenSourceLicences, OpenAboutLinks, SetUpLogin, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate, OpenSettingsFile, ResetSettings, RepairIbis, RemoveIbis, OpenPicker, SetUpWord, RemoveWord, AddToLibreOffice, RevealWordAddIn, TryPractice, SetEditorEndpoint, SetUnpaywallEmail }
 internal abstract record SettingsBinding {
     internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey);
     internal sealed record Preference(SettingsPreference Key) : SettingsBinding {
@@ -79,7 +79,7 @@ internal abstract record SettingsControl {
     }
 }
 internal sealed record SettingsGroup(bool Collapsed, string? Footer, string Id, SettingsRow[] Rows, string? Title);
-internal enum SettingsNative { OpeningShortcut, PasteAccess, ShortcutPortal, ScreenReading, AiPermission, OnlinePermission, EditorPermission, LoginItem, Updates, AutomaticUpdates, UpdateChannel, WordPane, ObsidianVaults }
+internal enum SettingsNative { OpeningShortcut, PasteAccess, ShortcutPortal, ScreenReading, AiPermission, OnlinePermission, EditorPermission, LoginItem, Updates, AutomaticUpdates, UpdateChannel, WordPane, ObsidianVaults, LibreOffice }
 internal sealed record SettingsOption(string Id, string Label);
 internal sealed record SettingsRecommended(SettingsRow[] Extras, string ExtrasTitle, string Line, SettingsRow[] Rows, string Title);
 internal sealed record SettingsRow(SettingsBinding Binding, SettingsCapability Capability, SettingsControl Control, SettingsCondition? EnabledWhen, string Help, string HelpLine, SettingsRowId Id, string Label, string[] SearchWords, string? SettingsKey, SettingsPageId? Target);
@@ -940,17 +940,32 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.OpenPage),
+                            new SettingsBinding.Native(SettingsNative.LibreOffice),
                             SettingsCapability.Always,
-                            new SettingsControl.Action("settings-connection-open"),
+                            new SettingsControl.Status(
+                                [
+                                    new SettingsStatusState(null, "ready", "settings-libreoffice-ready"),
+                                    new SettingsStatusState(
+                                        new SettingsStatusAction(SettingsAction.AddToLibreOffice, "settings-libreoffice-add"),
+                                        "needed",
+                                        "settings-libreoffice-needed"
+                                    ),
+                                    new SettingsStatusState(
+                                        new SettingsStatusAction(SettingsAction.AddToLibreOffice, "settings-libreoffice-update"),
+                                        "outdated",
+                                        "settings-libreoffice-outdated"
+                                    ),
+                                    new SettingsStatusState(null, "no-libreoffice", "settings-libreoffice-missing")
+                                ]
+                            ),
                             null,
-                            "settings-libreoffice-line",
+                            "settings-libreoffice-help",
                             "settings-libreoffice-line",
                             SettingsRowId.ConnectionLibreOffice,
                             "settings-libreoffice",
-                            [],
+                            ["settings-libreoffice-words"],
                             null,
-                            SettingsPageId.LibreOffice
+                            null
                         ),
                         new SettingsRow(
                             new SettingsBinding.Action(SettingsAction.OpenPage),
@@ -1861,7 +1876,7 @@ internal static partial class SettingsDeclaration {
                         new SettingsRow(
                             new SettingsBinding.Action(SettingsAction.OpenPage),
                             SettingsCapability.Always,
-                            new SettingsControl.Detail("settings-backup-folder-button", new SettingsDetailTargetBackupFolder()),
+                            new SettingsControl.Detail(null, new SettingsDetailTargetBackupFolder()),
                             null,
                             "settings-backup-folder-line",
                             "settings-backup-folder-short",
@@ -2193,37 +2208,6 @@ internal static partial class SettingsDeclaration {
             "settings-reset-page",
             "World",
             "settings-word-title"
-        ),
-        new SettingsPage(
-            "settings-changed",
-            [
-                new SettingsGroup(
-                    false,
-                    null,
-                    "libreoffice",
-                    [
-                        new SettingsRow(
-                            new SettingsBinding.Action(SettingsAction.OpenCiting),
-                            SettingsCapability.Always,
-                            new SettingsControl.Action("settings-connection-open"),
-                            null,
-                            "settings-libreoffice-line",
-                            "settings-libreoffice-line",
-                            SettingsRowId.ConnectionLibreOffice,
-                            "settings-libreoffice",
-                            [],
-                            null,
-                            null
-                        )
-                    ],
-                    null
-                )
-            ],
-            SettingsPageId.LibreOffice,
-            SettingsPageId.Connections,
-            "settings-reset-page",
-            "World",
-            "settings-libreoffice"
         ),
         new SettingsPage(
             "settings-changed",
@@ -3461,7 +3445,6 @@ internal static partial class SettingsDeclaration {
             ["settings-appearance-words"] = "الوضع الداكن الفاتح السمة النظام dark light theme system",
             ["settings-backup"] = "Backup and sync",
             ["settings-backup-folder"] = "Backup folder",
-            ["settings-backup-folder-button"] = "Set Up…",
             ["settings-backup-folder-line"] = "Keeps a copy of your settings in a folder you choose, such as one in iCloud Drive, Dropbox or OneDrive. Your other computers offer it to you; nothing changes until you say so.",
             ["settings-backup-folder-short"] = "Keep your settings in a synced folder your other computers can use.",
             ["settings-backup-folder-words"] = "sync cloud icloud dropbox onedrive another computer copy",
@@ -3558,7 +3541,15 @@ internal static partial class SettingsDeclaration {
             ["settings-library-reload-line"] = "اقرأ أحدث المراجع من مكتبتك.",
             ["settings-library-source"] = "المصدر",
             ["settings-libreoffice"] = "LibreOffice",
+            ["settings-libreoffice-add"] = "Add to LibreOffice",
+            ["settings-libreoffice-help"] = "Add to LibreOffice opens the Ibis add-on in LibreOffice, which asks before installing it. Then restart LibreOffice. In Writer, the picker inserts citations you can update later, and the Ibis menu adds a bibliography and refreshes every citation. Citations are stored as Zotero stores them.",
             ["settings-libreoffice-line"] = "استخدم المنتقي لنسخ الاستشهادات أو لصقها في LibreOffice.",
+            ["settings-libreoffice-missing"] = "LibreOffice isn’t installed on this computer.",
+            ["settings-libreoffice-needed"] = "Not added yet",
+            ["settings-libreoffice-outdated"] = "An update for the add-on is ready",
+            ["settings-libreoffice-ready"] = "Added. In Writer, open the picker or use the Ibis menu.",
+            ["settings-libreoffice-update"] = "Update Add-on",
+            ["settings-libreoffice-words"] = "libreoffice writer odt add-on extension citations bibliography zotero",
             ["settings-licence-no-text"] = "لم يُرفق نص ترخيص مع هذه الحزمة.",
             ["settings-licences-empty"] = "لا تراخيص مطابقة.",
             ["settings-licences-search"] = "ابحث في التراخيص",
@@ -3832,6 +3823,9 @@ internal static partial class SettingsDeclaration {
             ["missingShortcut"] = "اختصار Ibis غير متاح.",
             ["tryAgain"] = "حاول مجددًا",
             ["disconnected"] = "توقف محرك Ibis. حاول مجددًا.",
+            ["invalidFrame"] = "أرسل محرك Ibis استجابة غير صالحة.",
+            ["noEngine"] = "تعذّر على Ibis تشغيل محركه المحلي.",
+            ["editorDeliveryUnconfirmed"] = "تعذّر على Ibis التأكّد من وصول الاستشهاد إلى المحرّر.",
             ["requestFailed"] = "تعذّر على Ibis إكمال هذا الطلب. حاول مجددًا.",
             ["done"] = "تم.",
             ["settingsSaveFailed"] = "تعذّر على Ibis حفظ هذا الخيار؛ تظهر القيمة المحفوظة.",
@@ -4198,7 +4192,6 @@ internal static partial class SettingsDeclaration {
             ["settings-appearance-words"] = "dark mode light theme system",
             ["settings-backup"] = "Backup and sync",
             ["settings-backup-folder"] = "Backup folder",
-            ["settings-backup-folder-button"] = "Set Up…",
             ["settings-backup-folder-line"] = "Keeps a copy of your settings in a folder you choose, such as one in iCloud Drive, Dropbox or OneDrive. Your other computers offer it to you; nothing changes until you say so.",
             ["settings-backup-folder-short"] = "Keep your settings in a synced folder your other computers can use.",
             ["settings-backup-folder-words"] = "sync cloud icloud dropbox onedrive another computer copy",
@@ -4295,7 +4288,15 @@ internal static partial class SettingsDeclaration {
             ["settings-library-reload-line"] = "Read the latest references from your library.",
             ["settings-library-source"] = "Source",
             ["settings-libreoffice"] = "LibreOffice",
-            ["settings-libreoffice-line"] = "Use the picker to copy or paste citations into LibreOffice.",
+            ["settings-libreoffice-add"] = "Add to LibreOffice",
+            ["settings-libreoffice-help"] = "Add to LibreOffice opens the Ibis add-on in LibreOffice, which asks before installing it. Then restart LibreOffice. In Writer, the picker inserts citations you can update later, and the Ibis menu adds a bibliography and refreshes every citation. Citations are stored as Zotero stores them.",
+            ["settings-libreoffice-line"] = "Live citations in Writer, from the picker and an Ibis menu.",
+            ["settings-libreoffice-missing"] = "LibreOffice isn’t installed on this computer.",
+            ["settings-libreoffice-needed"] = "Not added yet",
+            ["settings-libreoffice-outdated"] = "An update for the add-on is ready",
+            ["settings-libreoffice-ready"] = "Added. In Writer, open the picker or use the Ibis menu.",
+            ["settings-libreoffice-update"] = "Update Add-on",
+            ["settings-libreoffice-words"] = "libreoffice writer odt add-on extension citations bibliography zotero",
             ["settings-licence-no-text"] = "No licence text was supplied with this package.",
             ["settings-licences-empty"] = "No matching licences.",
             ["settings-licences-search"] = "Search Licences",
@@ -4569,6 +4570,9 @@ internal static partial class SettingsDeclaration {
             ["missingShortcut"] = "The Ibis shortcut is unavailable.",
             ["tryAgain"] = "Try Again",
             ["disconnected"] = "The Ibis engine stopped. Try again.",
+            ["invalidFrame"] = "The Ibis engine sent an invalid response.",
+            ["noEngine"] = "Ibis couldn’t start its local engine.",
+            ["editorDeliveryUnconfirmed"] = "Ibis couldn’t confirm that the editor received the citation.",
             ["requestFailed"] = "Ibis couldn’t finish this request. Try again.",
             ["done"] = "Done.",
             ["settingsSaveFailed"] = "Ibis couldn’t save this choice; the saved value is shown.",
@@ -4935,7 +4939,6 @@ internal static partial class SettingsDeclaration {
             ["settings-appearance-words"] = "aspecto tema sistema claro oscuro modo",
             ["settings-backup"] = "Backup and sync",
             ["settings-backup-folder"] = "Backup folder",
-            ["settings-backup-folder-button"] = "Set Up…",
             ["settings-backup-folder-line"] = "Keeps a copy of your settings in a folder you choose, such as one in iCloud Drive, Dropbox or OneDrive. Your other computers offer it to you; nothing changes until you say so.",
             ["settings-backup-folder-short"] = "Keep your settings in a synced folder your other computers can use.",
             ["settings-backup-folder-words"] = "sync cloud icloud dropbox onedrive another computer copy",
@@ -5032,7 +5035,15 @@ internal static partial class SettingsDeclaration {
             ["settings-library-reload-line"] = "Lee las últimas referencias de tu biblioteca.",
             ["settings-library-source"] = "Fuente",
             ["settings-libreoffice"] = "LibreOffice",
+            ["settings-libreoffice-add"] = "Add to LibreOffice",
+            ["settings-libreoffice-help"] = "Add to LibreOffice opens the Ibis add-on in LibreOffice, which asks before installing it. Then restart LibreOffice. In Writer, the picker inserts citations you can update later, and the Ibis menu adds a bibliography and refreshes every citation. Citations are stored as Zotero stores them.",
             ["settings-libreoffice-line"] = "Usa el selector para copiar o pegar citas en LibreOffice.",
+            ["settings-libreoffice-missing"] = "LibreOffice isn’t installed on this computer.",
+            ["settings-libreoffice-needed"] = "Not added yet",
+            ["settings-libreoffice-outdated"] = "An update for the add-on is ready",
+            ["settings-libreoffice-ready"] = "Added. In Writer, open the picker or use the Ibis menu.",
+            ["settings-libreoffice-update"] = "Update Add-on",
+            ["settings-libreoffice-words"] = "libreoffice writer odt add-on extension citations bibliography zotero",
             ["settings-licence-no-text"] = "No se proporcionó ningún texto de licencia con este paquete.",
             ["settings-licences-empty"] = "No hay licencias coincidentes.",
             ["settings-licences-search"] = "Buscar licencias",
@@ -5306,6 +5317,9 @@ internal static partial class SettingsDeclaration {
             ["missingShortcut"] = "El atajo de Ibis no está disponible.",
             ["tryAgain"] = "Volver a intentar",
             ["disconnected"] = "El motor de Ibis se ha detenido. Inténtalo de nuevo.",
+            ["invalidFrame"] = "El motor de Ibis ha enviado una respuesta no válida.",
+            ["noEngine"] = "Ibis no pudo arrancar su motor local.",
+            ["editorDeliveryUnconfirmed"] = "Ibis no pudo confirmar que el editor recibiera la cita.",
             ["requestFailed"] = "Ibis no pudo finalizar esta solicitud. Inténtalo de nuevo.",
             ["done"] = "Listo.",
             ["settingsSaveFailed"] = "Ibis no pudo guardar esta opción. Se muestra el valor guardado.",
@@ -5672,7 +5686,6 @@ internal static partial class SettingsDeclaration {
             ["settings-appearance-words"] = "ダークモード ライト テーマ システム",
             ["settings-backup"] = "Backup and sync",
             ["settings-backup-folder"] = "Backup folder",
-            ["settings-backup-folder-button"] = "Set Up…",
             ["settings-backup-folder-line"] = "Keeps a copy of your settings in a folder you choose, such as one in iCloud Drive, Dropbox or OneDrive. Your other computers offer it to you; nothing changes until you say so.",
             ["settings-backup-folder-short"] = "Keep your settings in a synced folder your other computers can use.",
             ["settings-backup-folder-words"] = "sync cloud icloud dropbox onedrive another computer copy",
@@ -5769,7 +5782,15 @@ internal static partial class SettingsDeclaration {
             ["settings-library-reload-line"] = "ライブラリから最新の参考文献を読み込みます。",
             ["settings-library-source"] = "ソース",
             ["settings-libreoffice"] = "LibreOffice",
+            ["settings-libreoffice-add"] = "Add to LibreOffice",
+            ["settings-libreoffice-help"] = "Add to LibreOffice opens the Ibis add-on in LibreOffice, which asks before installing it. Then restart LibreOffice. In Writer, the picker inserts citations you can update later, and the Ibis menu adds a bibliography and refreshes every citation. Citations are stored as Zotero stores them.",
             ["settings-libreoffice-line"] = "ピッカーからLibreOfficeに引用をコピーまたはペーストできます。",
+            ["settings-libreoffice-missing"] = "LibreOffice isn’t installed on this computer.",
+            ["settings-libreoffice-needed"] = "Not added yet",
+            ["settings-libreoffice-outdated"] = "An update for the add-on is ready",
+            ["settings-libreoffice-ready"] = "Added. In Writer, open the picker or use the Ibis menu.",
+            ["settings-libreoffice-update"] = "Update Add-on",
+            ["settings-libreoffice-words"] = "libreoffice writer odt add-on extension citations bibliography zotero",
             ["settings-licence-no-text"] = "このパッケージにはライセンスの本文が付属していません。",
             ["settings-licences-empty"] = "一致するライセンスはありません。",
             ["settings-licences-search"] = "ライセンスを検索",
@@ -6043,6 +6064,9 @@ internal static partial class SettingsDeclaration {
             ["missingShortcut"] = "Ibisのショートカットを利用できません。",
             ["tryAgain"] = "再試行",
             ["disconnected"] = "Ibisエンジンが停止しました。もう一度お試しください。",
+            ["invalidFrame"] = "Ibisエンジンは無効な応答を送信しました。",
+            ["noEngine"] = "このコンピュータのIbisエンジンを起動できませんでした。",
+            ["editorDeliveryUnconfirmed"] = "Ibisはエディターに引用が届いたことを確認できませんでした。",
             ["requestFailed"] = "リクエストを完了できませんでした。もう一度お試しください。",
             ["done"] = "完了しました。",
             ["settingsSaveFailed"] = "この設定を保存できませんでした。保存済みの値を表示しています。",
@@ -6409,7 +6433,6 @@ internal static partial class SettingsDeclaration {
             ["settings-appearance-words"] = "深色模式 浅色 主题 系统 dark mode light theme system",
             ["settings-backup"] = "Backup and sync",
             ["settings-backup-folder"] = "Backup folder",
-            ["settings-backup-folder-button"] = "Set Up…",
             ["settings-backup-folder-line"] = "Keeps a copy of your settings in a folder you choose, such as one in iCloud Drive, Dropbox or OneDrive. Your other computers offer it to you; nothing changes until you say so.",
             ["settings-backup-folder-short"] = "Keep your settings in a synced folder your other computers can use.",
             ["settings-backup-folder-words"] = "sync cloud icloud dropbox onedrive another computer copy",
@@ -6506,7 +6529,15 @@ internal static partial class SettingsDeclaration {
             ["settings-library-reload-line"] = "从你的文献库读取最新的参考文献。",
             ["settings-library-source"] = "来源",
             ["settings-libreoffice"] = "LibreOffice",
+            ["settings-libreoffice-add"] = "Add to LibreOffice",
+            ["settings-libreoffice-help"] = "Add to LibreOffice opens the Ibis add-on in LibreOffice, which asks before installing it. Then restart LibreOffice. In Writer, the picker inserts citations you can update later, and the Ibis menu adds a bibliography and refreshes every citation. Citations are stored as Zotero stores them.",
             ["settings-libreoffice-line"] = "使用选取器将引用拷贝或粘贴到 LibreOffice。",
+            ["settings-libreoffice-missing"] = "LibreOffice isn’t installed on this computer.",
+            ["settings-libreoffice-needed"] = "Not added yet",
+            ["settings-libreoffice-outdated"] = "An update for the add-on is ready",
+            ["settings-libreoffice-ready"] = "Added. In Writer, open the picker or use the Ibis menu.",
+            ["settings-libreoffice-update"] = "Update Add-on",
+            ["settings-libreoffice-words"] = "libreoffice writer odt add-on extension citations bibliography zotero",
             ["settings-licence-no-text"] = "此软件包未附带许可证文本。",
             ["settings-licences-empty"] = "没有匹配的许可证。",
             ["settings-licences-search"] = "搜索许可证",
@@ -6780,6 +6811,9 @@ internal static partial class SettingsDeclaration {
             ["missingShortcut"] = "Ibis 快捷键不可用。",
             ["tryAgain"] = "重试",
             ["disconnected"] = "Ibis 引擎已停止。请重试。",
+            ["invalidFrame"] = "Ibis 引擎发送了无效的响应。",
+            ["noEngine"] = "Ibis 无法启动其本地引擎。",
+            ["editorDeliveryUnconfirmed"] = "Ibis 无法确认编辑器是否已收到引文。",
             ["requestFailed"] = "Ibis 无法完成此请求。请重试。",
             ["done"] = "完成。",
             ["settingsSaveFailed"] = "Ibis 无法保存此选项；显示的是已保存的值。",

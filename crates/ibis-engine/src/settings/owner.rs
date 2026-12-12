@@ -140,11 +140,19 @@ pub struct Owner {
     reset: Mutex<Option<Reset>>,
 }
 
-pub(super) const RESET_UNDO_SECONDS: u32 = 8;
+/// How long an Undo receipt shows, as docs/patterns.md sets it for every
+/// system. Each app pauses it while the pointer or focus is on it.
+pub(super) const RESET_UNDO_SECONDS: u32 = 6;
+/// How long Undo still works: past the receipt, so one paused on hover or
+/// pressed late still undoes, while the settings are unchanged since.
+const UNDO_WORKS_SECONDS: u64 = 60;
 
 struct Reset {
     token: u64,
+    /// Until when Undo works.
     until: std::time::Instant,
+    /// Until when a read shows the receipt again.
+    shown_until: std::time::Instant,
     change: UndoableSettings,
 }
 
@@ -153,6 +161,9 @@ enum UndoableSettings {
     Import {
         before: Box<settings::Portable>,
         after: Box<settings::Portable>,
+        /// For a backup folder copy: the copy this computer had seen before
+        /// applying it, so Undo offers the copy again.
+        seen: Option<Option<super::backup::Origin>>,
     },
     Edit {
         before: Box<Settings>,
@@ -164,9 +175,11 @@ enum UndoableSettings {
 impl Reset {
     fn new(change: UndoableSettings) -> Self {
         static NEXT_TOKEN: AtomicU64 = AtomicU64::new(1);
+        let now = std::time::Instant::now();
         Self {
             token: NEXT_TOKEN.fetch_add(1, Ordering::Relaxed),
-            until: std::time::Instant::now() + Duration::from_secs(u64::from(RESET_UNDO_SECONDS)),
+            until: now + Duration::from_secs(UNDO_WORKS_SECONDS),
+            shown_until: now + Duration::from_secs(u64::from(RESET_UNDO_SECONDS)),
             change,
         }
     }
@@ -632,11 +645,14 @@ impl Owner {
                         }
                         prior.as_ref().clone().replace(saved);
                     }
-                    UndoableSettings::Import { before, after } => {
+                    UndoableSettings::Import { before, after, seen } => {
                         if &saved.portable != after.as_ref() {
                             return Err(SettingsError::Changed);
                         }
                         saved.portable = before.as_ref().clone();
+                        if let Some(seen) = seen {
+                            saved.device.backup_seen.clone_from(seen);
+                        }
                     }
                     UndoableSettings::Edit { before, after, .. } => {
                         if saved != after.as_ref() {
@@ -655,6 +671,20 @@ impl Owner {
     /// Restores exactly the previewed settings, preserving this device's state.
     /// Returns whether this restore wrote `settings.json.bak`.
     pub fn restore(&self, plan: &super::backup::Plan) -> Result<bool, super::backup::BackupError> {
+        self.restore_with(plan, None)
+    }
+
+    /// Restores a backup folder copy. Undo also forgets that it was seen, so
+    /// the copy is offered again.
+    pub(super) fn restore_offer(&self, plan: &super::backup::Plan) -> Result<bool, super::backup::BackupError> {
+        self.restore_with(plan, Some(plan.current.device.backup_seen.clone()))
+    }
+
+    fn restore_with(
+        &self,
+        plan: &super::backup::Plan,
+        seen: Option<Option<super::backup::Origin>>,
+    ) -> Result<bool, super::backup::BackupError> {
         self.in_turn(|path| {
             let backed_up = super::backup::restore(path.map_err(super::backup::BackupError::from)?, plan)?;
             let before = &plan.current.portable;
@@ -663,6 +693,7 @@ impl Owner {
                 *self.reset.recover_lock() = Some(Reset::new(UndoableSettings::Import {
                     before: Box::new(before.clone()),
                     after: Box::new(after.clone()),
+                    seen,
                 }));
             }
             Ok(backed_up)
@@ -682,7 +713,7 @@ impl Owner {
             UndoableSettings::Edit { after, message, .. } if settings == after.as_ref() => message,
             _ => return None,
         };
-        let left = pending.until.checked_duration_since(std::time::Instant::now())?;
+        let left = pending.shown_until.checked_duration_since(std::time::Instant::now())?;
         let seconds = u32::try_from(left.as_secs()).ok()? + u32::from(left.subsec_nanos() > 0);
         (seconds > 0).then_some((pending.token, seconds, message))
     }

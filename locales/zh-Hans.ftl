@@ -29,7 +29,7 @@ reason-missing-key = 此参考文献没有引用键。
 reason-missing-file = 文献库文件已被移动、重命名或删除。
     .app = 请找到文献库文件。
 reason-file-read-timeout = 文献库文件未能及时读取完毕。
-reason-online-only-file = 文献库文件仅存储在云端。
+reason-online-only-file = 文件仅存储在云端。
     .app = 请将其下载到这台电脑，然后重试。
 reason-file-changing = 文献库文件仍在保存中。
     .app = 保存完成后请重试。
@@ -786,6 +786,7 @@ picker-native-read-prefix = 前面是“{ $text }”
 picker-native-read-more = 然后还有 { $count } 条参考文献
 picker-native-engine-disconnected = Ibis 引擎已停止。请重试。
 picker-native-engine-invalid = Ibis 引擎发送了无效的响应。
+picker-native-editor-delivery-unconfirmed = Ibis 无法确认编辑器是否已收到引文。
 picker-native-engine-peer = Ibis 无法验证其本地引擎。
 picker-native-engine-newer = 有更新版本的 Ibis 正在运行。请退出此 Ibis 并打开较新的版本。
 picker-native-engine-launch = Ibis 无法启动其本地引擎。
@@ -1412,7 +1413,11 @@ settings-backup-current-newer = { $reason }；请先更新 Ibis 再重试。
 settings-backup-current-repair = { $reason }；请打开 Ibis 进行修复。
 settings-backup-exists = 该文件已存在；请选择其他名称，或添加 --force 以替换它。
 settings-backup-not-saved = 无法在该位置写入备份。
-settings-backup-not-downloaded = 备份尚未下载到这台电脑；请在访达或文件资源管理器中打开它以便下载，然后重试。
+settings-backup-not-downloaded = 备份尚未下载到这台电脑；请在{ $platform ->
+        [macos] 访达
+        [windows] 文件资源管理器
+       *[other] 文件
+    }中打开它以便下载，然后重试。
 settings-backup-no-file = 该路径下没有备份文件。
 settings-backup-unreadable = 无法读取备份文件。
 settings-backup-not-a-backup = 该文件不是 Ibis 设置备份。
@@ -3136,3 +3141,24 @@ settings-zotero-web-unreachable = 无法列出你的文献库
 settings-zotero-web-sync = 上次同步
 settings-zotero-web-sync-line = Ibis 每隔几分钟向 zotero.org 查询更改，只获取有变化的内容。请在 Zotero 或 zotero.org 上编辑文献。
 settings-zotero-web-sync-button = 立即同步
+
+# The Ibis add-on in LibreOffice Writer.
+libreoffice-addon-add-citation = 添加引文…
+libreoffice-addon-add-bibliography = 添加参考文献表
+libreoffice-addon-refresh = 刷新引文
+libreoffice-addon-step-insert = 添加引文
+libreoffice-addon-step-bibliography = 添加参考文献表
+libreoffice-addon-step-refresh = 刷新引文
+libreoffice-addon-not-writer = Ibis 引文可插入 Writer 文档。引文已复制到剪贴板。
+libreoffice-addon-no-ibis = 尚未安装 Ibis，或此扩展找不到 Ibis。请从 ibiscite.org 安装 Ibis 后重试。
+libreoffice-addon-no-picker = Ibis 无法打开文献选择器。请打开 Ibis，然后按下它的快捷键。
+libreoffice-addon-failed = Ibis 无法完成操作，未进行任何更改。
+libreoffice-addon-selection = 请将光标放在正文或脚注中，然后重试。
+libreoffice-addon-no-citation = 未及时收到 Ibis 选择器发送的引文。请重新选择。
+libreoffice-addon-no-style = 此文档还没有 Ibis 引文，因此无内容可更新。
+libreoffice-addon-notes-change = 此样式会将现有引文从正文移至脚注，或从脚注移至正文。请选择保持引文位置不变的样式。
+libreoffice-addon-citation-unavailable = Ibis 找不到所选文献。请检查文献库，然后重新选择。
+libreoffice-addon-document-changed = Ibis 处理期间文档发生了更改。请检查文档后再重试。
+libreoffice-addon-open-document = 请先打开一个 Writer 文档。
+libreoffice-addon-change-failed = LibreOffice 未完成更改。请检查文档后重试。
+libreoffice-addon-description = 使用 Ibis 文献选择器在 Writer 中插入可编辑的引文。通过 Ibis 菜单添加参考文献表或刷新引文。Ibis 以 Zotero 格式保存引文，因此同一文档可在两个应用中使用。

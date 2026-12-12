@@ -23,7 +23,7 @@ mod certificate;
 #[cfg(any(target_os = "macos", windows))]
 mod desktop;
 #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
-mod document;
+pub(crate) mod document;
 #[cfg(any(target_os = "macos", windows))]
 mod install;
 mod picker;
@@ -528,7 +528,7 @@ impl<'a> Libraries<'a> {
         }
     }
 
-    fn new(engine: &'a Engine, matches: &'a ArgMatches, defaults: Defaults) -> Self {
+    pub(crate) fn new(engine: &'a Engine, matches: &'a ArgMatches, defaults: Defaults) -> Self {
         Self {
             engine,
             matches: Some(matches),
@@ -603,7 +603,7 @@ impl<'a> Libraries<'a> {
         }
     }
 
-    fn call(&self, call: &Value) -> Result<Value, Refusal> {
+    pub(crate) fn call(&self, call: &Value) -> Result<Value, Refusal> {
         let mut open = self.lock();
         // The same call again once, on a fresh connection, when the warm engine
         // was replaced or stopped between requests.
@@ -857,7 +857,7 @@ fn send(output: &mut impl Write, status: &str, kind: &str, body: &[u8]) -> io::R
     output.write_all(body)
 }
 
-struct Refusal {
+pub(crate) struct Refusal {
     status: &'static str,
     kind: &'static str,
 }

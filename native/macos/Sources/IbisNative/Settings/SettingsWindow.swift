@@ -384,7 +384,7 @@ final class SettingsModel: ObservableObject {
             if defaultLogin { login.setEnabled(true) }
             if restoreUpdates { updates?.automatic = true }
             if resetUndo?.token == priorUndo {
-                showUndo(SettingsUndo(label: PickerWords.text(.undo), seconds: 8,
+                showUndo(SettingsUndo(label: PickerWords.text(.undo), seconds: 6,
                     text: SettingsDeclaration.text("settings-page-reset-done"), token: 0))
             }
             restoreNativeReset = { [weak self] in
@@ -563,10 +563,21 @@ final class SettingsModel: ObservableObject {
         applied(reply)
     }
 
+    /// Holds the Undo receipt while the pointer is on it; leaving starts its time again.
+    func holdUndo(_ held: Bool) {
+        guard let undo = resetUndo else { return }
+        undoExpiry?.cancel()
+        if !held { expireUndo(undo) }
+    }
+
     private func showUndo(_ undo: SettingsUndo) {
         resetUndo = undo
         restoreNativeReset = nil
         undoExpiry?.cancel()
+        expireUndo(undo)
+    }
+
+    private func expireUndo(_ undo: SettingsUndo) {
         undoExpiry = Task { [weak self] in
             try? await Task.sleep(for: .seconds(Int(undo.seconds)))
             guard !Task.isCancelled else { return }
