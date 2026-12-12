@@ -8,7 +8,7 @@ use ibis_core::contract::{
     CitationForm, CitationItem, CitationRequest, CitationResult, EngineError, ErrorCode, ErrorReason, ItemRef,
     LibraryObject, OutputSpec, Snapshot,
 };
-use ibis_core::destination::{self, AppId};
+use ibis_core::destination::AppId;
 use ibis_os::atomic_file::AtomicFile;
 use std::path::PathBuf;
 

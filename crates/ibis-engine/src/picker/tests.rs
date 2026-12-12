@@ -2584,3 +2584,12 @@ fn zoteros_retraction_mark_flags_a_row_offline_and_crossref_wins() {
     assert!(flag.line.starts_with("Crossref"));
     assert_eq!(page.as_deref(), Some("https://doi.org/10.5555/notice"));
 }
+
+#[test]
+fn a_term_that_also_names_the_type_is_explained_by_the_other_field() {
+    use ibis_core::search::MatchField::{Container, ItemType};
+    let english = Language::default();
+    let said = |matched: &[ibis_core::search::MatchField]| super::match_reasons(matched, false, false, english);
+    assert_eq!(said(&[ItemType, Container]), ["Matched in the journal or book"]);
+    assert_eq!(said(&[ItemType]), ["Matched in the reference type"]);
+}

@@ -894,7 +894,9 @@ fn match_reasons(
     } else if visible {
         None
     } else {
-        match matched.first() {
+        // The type is a weak reason ("journal" also names a journal article):
+        // any other field the term hit explains the row better.
+        match matched.iter().find(|field| **field != ItemType).or(matched.first()) {
             Some(Citekey) => Some("citekey"),
             Some(Year) => Some("year"),
             Some(Doi) => Some("doi"),
