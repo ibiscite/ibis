@@ -674,36 +674,25 @@ def first_run(binary, zotero=False):
                     return switch(label).getState().contains(pyatspi.STATE_CHECKED)
 
                 def flip(label, want):
-                    # GTK gives a switch row no accessible action: click its switch once the
-                    # page has finished sliding in, and again if a click lands mid-move.
+                    # GTK gives a switch row no accessible action, and window coordinates
+                    # differ by display, so reach it as a keyboard user would: Tab to it, Space.
                     window = output("xdotool", "search", "--onlyvisible", "--name",
                                     f"^{say('onboarding-title')}$").split()[0]
-                    for attempt in range(4):
-                        def settled():
-                            first = switch(label).queryComponent().getExtents(pyatspi.WINDOW_COORDS)
-                            time.sleep(0.3)
-                            box = switch(label).queryComponent().getExtents(pyatspi.WINDOW_COORDS)
-                            return box if (first.x, first.y) == (box.x, box.y) and box.width else None
-                        box = wait(settled, f"{say(label)} kept moving")
-                        output("xdotool", "windowactivate", "--sync", window)
-                        if attempt % 2 == 0:
-                            output("xdotool", "mousemove", "--window", window, str(box.x + box.width // 2),
-                                   str(box.y + box.height // 2), "click", "1")
-                        else:
-                            # Or by keyboard: focus the row and press Space.
-                            switch(label).queryComponent().grabFocus()
-                            key("space")
-                        try:
-                            return wait(lambda: on(label) == want, "", seconds=3)
-                        except AssertionError:
-                            print(f"debug: {label} still {on(label)} after attempt {attempt} at {box.x},{box.y} {box.width}x{box.height}", flush=True)
-                            continue
-                    raise AssertionError(f"{say(label)} did not turn {'on' if want else 'off'}")
+                    subprocess.run(["xdotool", "windowfocus", "--sync", window], check=False,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+                    for _ in range(60):
+                        if switch(label).getState().contains(pyatspi.STATE_FOCUSED):
+                            break
+                        key("Tab")
+                        time.sleep(0.05)
+                    else:
+                        raise AssertionError(f"Tab never reached {say(label)}")
+                    key("space")
+                    wait(lambda: on(label) == want, f"{say(label)} did not turn {'on' if want else 'off'}")
 
                 expected = environment.get("IBIS_TEST_PROFILE") != "1"
                 assert on("settings-online-actions") == expected, "online lookups did not start as set"
                 # The one switch clears the bundle and applies it again, and its rows follow.
-                print(f"debug: recommended starts {'on' if on('recommended-title') else 'off'}", flush=True)
                 if not on("recommended-title"):
                     flip("recommended-title", True)
                 flip("recommended-title", False)
