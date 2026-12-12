@@ -41,6 +41,35 @@ fn closed_reader_copies_and_reads_synthetic_database() {
     assert_eq!(read_fixture(source.path()).map(|s| s.schema_version), Ok(123));
 }
 
+/// Only this test can open the invented database. A real Zotero process on
+/// the machine has no bearing on it. Keep the deadline and cancellation checks.
+fn fixture_reader(cache: &Path) -> ClosedReader {
+    ClosedReader {
+        check_closed: Control::check,
+        ..ClosedReader::new(cache)
+    }
+}
+
+#[test]
+fn annotations_are_refused_if_zotero_starts_during_the_source_check() {
+    let source = fixture(10);
+    let cache = tempfile::tempdir().unwrap();
+    fixture_reader(cache.path()).read(source.path()).unwrap();
+    let mut checks = 0;
+    let result = private_copy::Store::query_annotations(
+        cache.path(),
+        source.path(),
+        &control(),
+        |_| {
+            checks += 1;
+            if checks == 1 { Ok(()) } else { Err(ClosedError::Running) }
+        },
+        |_| Ok(()),
+    );
+    assert_eq!(result, Err(ClosedError::Running));
+    assert_eq!(checks, 2);
+}
+
 #[test]
 fn newest_highlight_uses_the_closed_copy_and_stays_in_the_selected_libraries() {
     let source = fixture(10);
@@ -67,13 +96,9 @@ fn newest_highlight_uses_the_closed_copy_and_stays_in_the_selected_libraries() {
     ",
     );
     let cache = tempfile::tempdir().unwrap();
-    let control = control();
-    private_copy::Store::open(cache.path(), &control)
-        .unwrap()
-        .read_with(source.path(), &control, &mut || Ok(()), &mut || Ok(()))
-        .unwrap();
+    let reader = fixture_reader(cache.path());
+    reader.read(source.path()).unwrap();
     use ibis_core::zotero::Library;
-    let reader = ClosedReader::new(cache.path());
     let read = |libraries| {
         reader
             .newest_highlight(source.path(), libraries, Arc::new(|| false))
@@ -119,14 +144,10 @@ fn an_items_annotations_come_in_reading_order_from_its_own_library_only() {
     ",
     );
     let cache = tempfile::tempdir().unwrap();
-    let control = control();
-    private_copy::Store::open(cache.path(), &control)
-        .unwrap()
-        .read_with(source.path(), &control, &mut || Ok(()), &mut || Ok(()))
-        .unwrap();
+    let reader = fixture_reader(cache.path());
+    reader.read(source.path()).unwrap();
     use crate::zotero_local::AnnotationKind;
     use ibis_core::zotero::Library;
-    let reader = ClosedReader::new(cache.path());
     let found = reader
         .annotations(source.path(), Library::User, "SYNTH001", Arc::new(|| false))
         .unwrap();
@@ -375,18 +396,14 @@ fn stopped_cache_read(cancel: bool) {
     };
     let cancelled = Arc::new(AtomicBool::new(false));
     let token = cancelled.clone();
-    let control = Control::within(
-        Arc::new(move || token.load(Ordering::SeqCst)),
-        if cancel {
-            Duration::from_secs(5)
-        } else {
-            Duration::from_millis(50)
-        },
-    );
+    // Give the I/O worker time to start on a busy machine. The read itself
+    // cannot complete until the test releases it.
+    let budget = Duration::from_secs(if cancel { 5 } else { 1 });
     let (started, ready) = mpsc::channel();
     let (release, released) = mpsc::channel();
     let (finished, result) = mpsc::channel();
     let caller = std::thread::spawn(move || {
+        let control = Control::within(Arc::new(move || token.load(Ordering::SeqCst)), budget);
         // A read that stalls in the kernel until released.
         let answer = control.io(move |_| {
             started.send(()).unwrap();
@@ -400,7 +417,8 @@ fn stopped_cache_read(cancel: bool) {
         cancelled.store(true, Ordering::SeqCst);
     }
     // The caller must be released while the injected read is still stalled.
-    let answer = result.recv_timeout(Duration::from_millis(500));
+    let grace = Duration::from_millis(500);
+    let answer = result.recv_timeout(if cancel { grace } else { budget + grace });
     release.send(()).unwrap();
     caller.join().unwrap();
     assert_eq!(

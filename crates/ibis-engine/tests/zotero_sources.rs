@@ -1348,8 +1348,9 @@ fn choosing_another_library_or_closing_discards_a_read_still_loading() {
     shared.connect(|picker| {
         let opened = picker.opening(json!({"language": "en-US"}));
         assert!(opened.libraries[0].condition == PickerLibraryCondition::Loading);
-        // Another library opens at once while Zotero still stalls.
+        // The file must finish opening even while Zotero still stalls.
         let chosen = picker.opening(json!({"language": "en-US", "file": library}));
+        let chosen = picker.wait_until_read(chosen);
         assert!(chosen.libraries[0].condition == PickerLibraryCondition::Ready);
         shared.server.pause.store(false, Ordering::SeqCst);
         // Nothing waits any longer: the opening as it stands, never Zotero's.

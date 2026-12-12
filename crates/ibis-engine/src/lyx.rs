@@ -114,6 +114,7 @@ pub fn cite(keys: &[String], app: &str) -> bool {
 
 /// What LyX answered on its `.out` pipe: `Some(true)` for `INFO`,
 /// `Some(false)` for `ERROR`, for this command only.
+#[cfg(any(unix, test))]
 fn answered(reply: &str) -> Option<bool> {
     reply.lines().find_map(|line| {
         if line.starts_with("INFO:ibis:citation-insert") {
@@ -126,12 +127,10 @@ fn answered(reply: &str) -> Option<bool> {
     })
 }
 
-/// How long LyX gets to answer before the citation counts as sent.
-const ANSWER: std::time::Duration = std::time::Duration::from_millis(800);
-
 #[cfg(unix)]
 fn send(pipe: &Path, line: &str) -> bool {
     use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
+    const ANSWER: std::time::Duration = std::time::Duration::from_millis(800);
     let mut input = pipe.as_os_str().to_owned();
     input.push(".in");
     let input = PathBuf::from(input);

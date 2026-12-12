@@ -1201,9 +1201,19 @@ impl PrivateEngine {
     }
 
     fn call(&mut self, method: &str, params: Value) -> Value {
-        let response = self.reply(method, params);
+        let mut response = self.reply(method, params);
         assert!(response["result"].is_object(), "{response}");
-        response["result"].clone()
+        let mut result = response["result"].take();
+        // Like a shell, finish an asynchronous open before acting on its library.
+        // Tests of the initial reply itself use reply() directly.
+        if method == "picker/open" {
+            let started = std::time::Instant::now();
+            while result["libraries"][0]["condition"] == "loading" {
+                assert!(started.elapsed() < READINESS_TIMEOUT, "library still loading: {result}");
+                result = self.call("picker/wait-library", json!({"revision":result["state"]["revision"]}));
+            }
+        }
+        result
     }
 
     fn reply(&mut self, method: &str, params: Value) -> Value {
@@ -2508,7 +2518,7 @@ fn the_diagnostics_report_keeps_refusals_and_never_library_text() {
     let mut engine = PrivateEngine::start(&home);
     let chosen = engine.reply("settings/change", json!({"operation":"choose-file","file":library}));
     assert!(chosen.get("result").is_some(), "{chosen}");
-    engine.reply("picker/open", json!({"app":"com.example.writer","language":"en-US"}));
+    engine.call("picker/open", json!({"app":"com.example.writer","language":"en-US"}));
     let typed = engine.reply("picker/act", json!({"intent":"type","query":"lantern"}));
     let hash = typed["result"]["screen"]["preview"]["content_hash"].clone();
     assert!(hash.is_string(), "{typed}");
