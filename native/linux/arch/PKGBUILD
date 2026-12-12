@@ -13,7 +13,6 @@ optdepends=(
   'poppler: read scanned PDF pages'
   'tesseract: read scanned PDF pages and text on screen'
   'tesseract-data-eng: English for tesseract'
-  'wtype: paste into the app in front on Hyprland, as Omarchy does'
 )
 provides=(ibis)
 conflicts=(ibis)

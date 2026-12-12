@@ -27,10 +27,10 @@ never updates itself here, and Settings › Updates says so.
   the picker. Ibis shows the command to bind in its shortcut settings.
   On Omarchy, add the binding the way Omarchy's manual describes for your
   own key bindings.
-- **Paste.** Ibis pastes into the app that was in front with `wtype`, which
-  Omarchy installs. On plain Arch, install `wtype` and turn on Paste in
-  Settings. Without it, Ibis copies the citation and says so. Terminals
-  always get a copy.
+- **Paste.** Ibis asks Hyprland to press Ctrl+V in the window that was in
+  front, and in no other, so a citation never lands in a window that took
+  focus meanwhile. If that window is gone, Ibis copies the citation and
+  says so. Terminals always get a copy.
 - **The app in front.** Hyprland tells Ibis which window is in front. This
   is how Ibis picks the right format for Obsidian, LibreOffice or a LaTeX
   editor.
@@ -42,5 +42,4 @@ never updates itself here, and Settings › Updates says so.
 GNOME's overview search and the GNOME shortcut prompt do not exist on
 Hyprland. Everything else works as on GNOME.
 
-With Nix on any of these, see [Nix and NixOS](nix.md). The Nix package
-brings its own `wtype`.
+With Nix on any of these, see [Nix and NixOS](nix.md).

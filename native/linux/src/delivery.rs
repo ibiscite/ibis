@@ -48,7 +48,7 @@ impl Delivery {
     }
 
     pub fn available(&self, display: &gtk::gdk::Display) -> bool {
-        desktop_focus::is_x11(display) || self.keyboard.borrow().is_some() || crate::hyprland::can_paste()
+        desktop_focus::is_x11(display) || self.keyboard.borrow().is_some() || crate::hyprland::running()
     }
 
     /// A grant an earlier run saved, which the portal honours without asking.

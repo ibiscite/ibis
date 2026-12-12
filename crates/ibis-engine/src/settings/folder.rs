@@ -89,8 +89,15 @@ pub fn state(folder: &Path, current: &Settings) -> State {
     let seen = backup.origin.is_some() && backup.origin == current.device.backup_seen;
     let plan = backup::plan(current, &backup, |library| library.try_exists().unwrap_or(false));
     if mine || seen || plan.changes.is_empty() {
+        // Another computer's library is its own and never applies here, so
+        // it does not make the copy differ: applying that copy must not
+        // write it over under this computer's name, or Undo can't offer it again.
+        let mut ours = backup::kept(current);
+        if !mine {
+            ours.library.clone_from(&backup.settings.library);
+        }
         return State::Current {
-            same: backup.settings == backup::kept(current),
+            same: backup.settings == ours,
             origin: backup.origin,
         };
     }
@@ -209,6 +216,36 @@ mod tests {
             );
             assert!(plan.notes.is_empty(), "{:?}", plan.notes);
         }
+    }
+
+    #[test]
+    fn applying_a_copy_with_another_library_keeps_it_for_undo() {
+        use crate::settings::LibrarySetting;
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path();
+        let mut first = computer("aaaa", folder);
+        first.portable.text_size = Some(TextSize::Larger);
+        first.portable.library = Some(LibrarySetting::Bibtex("/Invented/first.bib".into()));
+        assert!(keep(&first, "0.0.0", 100).unwrap());
+        let mut second = computer("bbbb", folder);
+        second.portable.library = Some(LibrarySetting::Bibtex("/Invented/second.bib".into()));
+        let before = second.clone();
+        let State::Offer { backup, plan } = state(folder, &second) else {
+            panic!("the other computer was not offered the copy");
+        };
+        // Apply: the copy's settings with this computer's library, the copy marked seen.
+        let mut applied = plan.restored.clone();
+        applied.device.backup_seen = backup.origin.clone();
+        assert!(!keep(&applied, "0.0.0", 200).unwrap(), "applying wrote the copy over");
+        assert_eq!(
+            backup::read(&file(folder), false).unwrap().origin.unwrap().computer,
+            "aaaa"
+        );
+        // Undo puts the settings back, and the copy is offered again.
+        assert!(matches!(state(folder, &before), State::Offer { .. }));
+        // A real change after applying is written, as before.
+        applied.portable.show_tips = Some(false);
+        assert!(keep(&applied, "0.0.0", 300).unwrap());
     }
 
     #[test]
