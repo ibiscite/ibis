@@ -561,12 +561,10 @@ impl<'a> Connection<'a> {
             settings::LibrarySetting::Zotero(libraries) => {
                 let libraries = libraries.libraries().to_vec();
                 let cache = self.services.checks.zotero.clone();
-                Box::new(
-                    move |cancel| match cache.check(&engine, &libraries, FULL_CHECK_EVERY, cancel) {
-                        Ok(read) => read.map(|read| Found::Changes(read, Instant::now())),
-                        Err(_) => Some(Found::StartsOver),
-                    },
-                )
+                Box::new(move |cancel| match cache.check(&engine, &libraries, cancel) {
+                    Ok(read) => read.map(|read| Found::Changes(read, Instant::now())),
+                    Err(_) => Some(Found::StartsOver),
+                })
             }
             // A due sync publishes on this engine itself; nothing is left to apply.
             settings::LibrarySetting::ZoteroWeb(libraries) => {

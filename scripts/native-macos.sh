@@ -87,19 +87,20 @@ if [[ "$mode" == shots ]]; then
   if [[ -n "$before" ]]; then before=$(git rev-parse --verify --end-of-options "$before^{commit}"); fi
 fi
 export CARGO_TARGET_DIR="$root/target"
-# The app needs the macOS 26 SDK (Swift 6.2) or newer.
+# The app needs the macOS 27 SDK (Swift 6.4) or newer.
 # Hosted runners and older Macs may default to an older Xcode beside a newer one.
-if [[ -z "${DEVELOPER_DIR:-}" ]] && ! swift --version 2>/dev/null | grep -Eq 'Swift version (6\.[2-9]|[7-9])'; then
-  newest=$(ls -d /Applications/Xcode_26*.app /Applications/Xcode-26*.app 2>/dev/null | sort -V | tail -1 || true)
+if [[ -z "${DEVELOPER_DIR:-}" ]] && ! swift --version 2>/dev/null | grep -Eq 'Swift version (6\.[4-9]|[7-9])'; then
+  newest=$(ls -d /Applications/Xcode_27*.app /Applications/Xcode-27*.app 2>/dev/null | sort -V | tail -1 || true)
   if [[ -n "$newest" ]]; then
     export DEVELOPER_DIR="$newest/Contents/Developer"
   else
-    printf '%s\n' 'The native app needs Xcode 26 or its Command Line Tools (Swift 6.2).' >&2
+    printf '%s\n' 'The native app needs Xcode 27 or its Command Line Tools (Swift 6.4).' >&2
     exit 1
   fi
 fi
 # The oldest macOS the app runs on (decision 0074).
-deployment=26.0
+deployment=27.0
+export MACOSX_DEPLOYMENT_TARGET=$deployment
 # SwiftPM records the deployment target as the SDK version. Record the SDK the
 # app is really built with, so macOS applies that SDK's behaviour.
 sdk_version=$(xcrun --sdk macosx --show-sdk-version)
@@ -138,7 +139,6 @@ if [[ "$mode" == package || "$mode" == package-app ]]; then
   else
     export IBIS_VERSION="$version+${commit:0:7}"
   fi
-  export MACOSX_DEPLOYMENT_TARGET=$deployment
   rust_build=(--release --target "$target")
   rust_bin="$CARGO_TARGET_DIR/$target/release"
   bundle="$rust_bin/bundle"

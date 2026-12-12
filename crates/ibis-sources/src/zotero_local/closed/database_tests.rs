@@ -3,7 +3,7 @@ use crate::zotero_local::closed::tests::{edit, fixture, read_fixture};
 
 #[test]
 fn closed_reference_tags_and_collections_keep_library_and_parent() {
-    let source = fixture(10);
+    let source = fixture();
     edit(
         source.path(),
         "
@@ -32,7 +32,7 @@ fn closed_reference_tags_and_collections_keep_library_and_parent() {
 
 #[test]
 fn break_foundation_orphaned_library_is_not_silently_discarded() {
-    let dir = fixture(10);
+    let dir = fixture();
     edit(dir.path(), "UPDATE items SET libraryID=999 WHERE itemID=10;");
     let result = read_fixture(dir.path());
     assert!(
@@ -63,7 +63,7 @@ fn rejects_views_virtual_tables_generated_columns_and_duplicate_identity() {
         "UPDATE creators SET fieldMode=2;",
         "INSERT INTO itemCreators VALUES(10,1,1,0);",
     ] {
-        let dir = fixture(10);
+        let dir = fixture();
         edit(dir.path(), sql);
         assert!(read_fixture(dir.path()).is_err());
     }
@@ -72,7 +72,7 @@ fn rejects_views_virtual_tables_generated_columns_and_duplicate_identity() {
 #[test]
 fn oversized_fields_and_excessive_creators_leave_other_items_readable() {
     for problem in ["field", "creators", "field-count", "creator-name"] {
-        let dir = fixture(10);
+        let dir = fixture();
         edit(
             dir.path(),
             "INSERT INTO items VALUES(17,1,'NORMAL01',1,1,'2020-01-01 00:00:00','2020-01-01 00:00:00');
@@ -120,7 +120,7 @@ fn oversized_fields_and_excessive_creators_leave_other_items_readable() {
 
 #[test]
 fn journal_recovery_is_refused_without_interpreting_external_paths() {
-    let dir = fixture(10);
+    let dir = fixture();
     let outside = tempfile::tempdir().unwrap_or_else(|_| panic!("synthetic outside"));
     let sentinel = outside.path().join("sentinel");
     std::fs::write(&sentinel, b"synthetic sentinel").unwrap_or_else(|_| panic!("sentinel"));
@@ -134,7 +134,7 @@ fn journal_recovery_is_refused_without_interpreting_external_paths() {
 
 #[test]
 fn excessive_schema_objects_are_refused_before_they_are_materialized() {
-    let dir = fixture(10);
+    let dir = fixture();
     let mut sql = String::new();
     for i in 0..1100 {
         sql.push_str(&format!("CREATE TABLE synthetic_extra_{i}(x);"));
@@ -145,7 +145,7 @@ fn excessive_schema_objects_are_refused_before_they_are_materialized() {
 
 #[test]
 fn forged_wal_page_counts_are_refused_before_sqlite_allocates_a_bitmap() {
-    let dir = fixture(10);
+    let dir = fixture();
     let db = Connection::open(dir.path().join("zotero.sqlite")).unwrap_or_else(|_| panic!("synthetic WAL database"));
     db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE synthetic_new(x); INSERT INTO synthetic_new VALUES('invented');").unwrap_or_else(|_|panic!("synthetic WAL commit"));
     let main = std::fs::read(dir.path().join("zotero.sqlite")).unwrap_or_default();
@@ -201,7 +201,7 @@ fn numeric_fields_use_zoteros_javascript_number_strings() {
         ("1e21", "1e+21"),
         ("9007199254740993", "9007199254740992"),
     ] {
-        let dir = fixture(10);
+        let dir = fixture();
         edit(
             dir.path(),
             &format!("UPDATE itemDataValues SET value={sql} WHERE valueID=1;"),
@@ -220,7 +220,7 @@ fn numeric_fields_use_zoteros_javascript_number_strings() {
 
 #[test]
 fn fifty_thousand_realistic_articles_fit_the_closed_reader() {
-    let dir = fixture(10);
+    let dir = fixture();
     edit(
         dir.path(),
         r#"
@@ -263,12 +263,12 @@ fn fifty_thousand_realistic_articles_fit_the_closed_reader() {
 
 #[test]
 fn attachments_carry_zoteros_index_counts_and_never_fail_a_read() {
-    let dir = fixture(10);
+    let dir = fixture();
     edit(
         dir.path(),
-        "INSERT INTO itemAttachments VALUES(14,10,0,'application/pdf','storage:invented.pdf');
+        "INSERT INTO itemAttachments VALUES(14,10,0,'application/pdf','storage:invented.pdf',1780000000);
          INSERT INTO items VALUES(17,1,'LINK0001',1,4,'2020-01-01 00:00:00','2020-01-01 00:00:00');
-         INSERT INTO itemAttachments VALUES(17,10,3,NULL,NULL);
+         INSERT INTO itemAttachments VALUES(17,10,3,NULL,NULL,NULL);
          INSERT INTO fulltextItems(itemID,indexedPages,totalPages) VALUES(14,2,12);
          INSERT INTO itemDataValues VALUES(900,'Invented full text');
          INSERT INTO itemData VALUES(14,1,900);
@@ -310,24 +310,7 @@ fn attachments_carry_zoteros_index_counts_and_never_fail_a_read() {
         .find(|attachment| attachment.key == "LINK0001")
         .unwrap();
     assert!(link.link_only && link.indexed.is_none() && link.content_type.is_empty() && link.path.is_empty());
-    // Zotero before 9 has no reader time.
-    assert!(attachments.iter().all(|attachment| attachment.last_read.is_none()));
-
-    // Zotero 9 records when its reader last showed an attachment.
-    edit(
-        dir.path(),
-        "ALTER TABLE itemAttachments ADD COLUMN lastRead INT;
-         UPDATE itemAttachments SET lastRead=1780000000 WHERE itemID=14;",
-    );
-    let attachments = read_fixture(dir.path()).unwrap().attachments.unwrap();
-    let read = |key: &str| {
-        attachments
-            .iter()
-            .find(|attachment| attachment.key == key)
-            .unwrap()
-            .last_read
-    };
-    assert_eq!((read("FILE0001"), read("LINK0001")), (Some(1_780_000_000), None));
+    assert_eq!((pdf.last_read, link.last_read), (Some(1_780_000_000), None));
 
     // Zotero's retraction check keeps its marks in its own table.
     assert!(read_fixture(dir.path()).unwrap().retracted.is_empty());

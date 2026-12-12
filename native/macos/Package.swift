@@ -1,4 +1,4 @@
-// swift-tools-version: 6.2
+// swift-tools-version: 6.4
 import Foundation
 import PackageDescription
 
@@ -10,7 +10,7 @@ let rustLibrary = ProcessInfo.processInfo.environment["IBIS_NATIVE_RUST_ARCHIVE"
 
 let package = Package(
     name: "IbisNative",
-    platforms: [.macOS(.v26)],
+    platforms: [.macOS(.v27)],
     targets: [
         .systemLibrary(name: "CIbisNative"),
         .target(name: "IbisPickerAction"),

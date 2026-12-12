@@ -1,19 +1,12 @@
 use super::*;
 
-pub(super) fn fixture(version: u8) -> tempfile::TempDir {
+pub(super) fn fixture() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap_or_else(|_| panic!("synthetic database directory"));
     let db =
         rusqlite::Connection::open(dir.path().join("zotero.sqlite")).unwrap_or_else(|_| panic!("synthetic database"));
     db.execute_batch(include_str!("../../../fixtures/zotero/closed/schema.sql"))
         .unwrap_or_else(|_| panic!("synthetic schema"));
-    let sql = match version {
-        7 => include_str!("../../../fixtures/zotero/closed/zotero7.sql"),
-        8 => include_str!("../../../fixtures/zotero/closed/zotero8.sql"),
-        9 => include_str!("../../../fixtures/zotero/closed/zotero9.sql"),
-        10 => include_str!("../../../fixtures/zotero/closed/zotero10.sql"),
-        _ => panic!("synthetic version"),
-    };
-    db.execute_batch(sql)
+    db.execute_batch(include_str!("../../../fixtures/zotero/closed/zotero10.sql"))
         .unwrap_or_else(|_| panic!("synthetic version schema"));
     drop(db);
     dir
@@ -37,8 +30,9 @@ pub(super) fn read_fixture(dir: &Path) -> Result<ClosedSnapshot, ClosedError> {
 
 #[test]
 fn closed_reader_copies_and_reads_synthetic_database() {
-    let source = fixture(7);
-    assert_eq!(read_fixture(source.path()).map(|s| s.schema_version), Ok(123));
+    let source = fixture();
+    edit(source.path(), "UPDATE version SET version=129");
+    assert_eq!(read_fixture(source.path()).map(|s| s.schema_version), Ok(129));
 }
 
 /// Only this test can open the invented database. A real Zotero process on
@@ -52,7 +46,7 @@ fn fixture_reader(cache: &Path) -> ClosedReader {
 
 #[test]
 fn annotations_are_refused_if_zotero_starts_during_the_source_check() {
-    let source = fixture(10);
+    let source = fixture();
     let cache = tempfile::tempdir().unwrap();
     fixture_reader(cache.path()).read(source.path()).unwrap();
     let mut checks = 0;
@@ -72,14 +66,14 @@ fn annotations_are_refused_if_zotero_starts_during_the_source_check() {
 
 #[test]
 fn newest_highlight_uses_the_closed_copy_and_stays_in_the_selected_libraries() {
-    let source = fixture(10);
+    let source = fixture();
     edit(
         source.path(),
         "
         CREATE TABLE itemAnnotations(itemID INTEGER PRIMARY KEY,parentItemID INT,type INT,text TEXT,pageLabel TEXT);
-        INSERT INTO itemAttachments VALUES(14,10,0,'application/pdf','storage:invented.pdf');
-        INSERT INTO itemAttachments VALUES(21,11,0,'application/pdf','storage:group.pdf');
-        INSERT INTO itemAttachments VALUES(23,10,0,'application/pdf','storage:misfiled.pdf');
+        INSERT INTO itemAttachments VALUES(14,10,0,'application/pdf','storage:invented.pdf',NULL);
+        INSERT INTO itemAttachments VALUES(21,11,0,'application/pdf','storage:group.pdf',NULL);
+        INSERT INTO itemAttachments VALUES(23,10,0,'application/pdf','storage:misfiled.pdf',NULL);
         INSERT INTO items VALUES
           (19,1,'ANNO0002',1,5,'2020-01-01 00:00:00','2020-02-01 00:00:00'),
           (20,1,'ANNO0003',1,5,'2020-01-01 00:00:00','2020-03-01 00:00:00'),
@@ -117,15 +111,15 @@ fn newest_highlight_uses_the_closed_copy_and_stays_in_the_selected_libraries() {
 
 #[test]
 fn an_items_annotations_come_in_reading_order_from_its_own_library_only() {
-    let source = fixture(10);
+    let source = fixture();
     edit(
         source.path(),
         "
         CREATE TABLE itemAnnotations(itemID INTEGER PRIMARY KEY,parentItemID INT NOT NULL,type INTEGER NOT NULL,
           authorName TEXT,text TEXT,comment TEXT,color TEXT,pageLabel TEXT,sortIndex TEXT NOT NULL,
           position TEXT NOT NULL,isExternal INT NOT NULL);
-        INSERT INTO itemAttachments VALUES(14,10,0,'application/pdf','storage:invented.pdf');
-        INSERT INTO itemAttachments VALUES(21,11,0,'application/pdf','storage:group.pdf');
+        INSERT INTO itemAttachments VALUES(14,10,0,'application/pdf','storage:invented.pdf',NULL);
+        INSERT INTO itemAttachments VALUES(21,11,0,'application/pdf','storage:group.pdf',NULL);
         INSERT INTO items VALUES
           (19,1,'ANNO0002',1,5,'2020-01-01 00:00:00','2020-02-01 00:00:00'),
           (20,1,'ANNO0003',1,5,'2020-01-01 00:00:00','2020-03-01 00:00:00'),
@@ -184,54 +178,45 @@ fn an_items_annotations_come_in_reading_order_from_its_own_library_only() {
 }
 
 #[test]
-fn all_four_versions_return_neutral_fields_groups_and_ordered_creators() {
-    for version in 7..=10 {
-        let dir = fixture(version);
-        let original = std::fs::read(dir.path().join("zotero.sqlite")).unwrap_or_default();
-        let snapshot = read_fixture(dir.path()).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(
-            snapshot.schema_version,
-            match version {
-                7 | 8 => 123,
-                9 => 125,
-                _ => 131,
-            }
-        );
-        assert_eq!(snapshot.libraries.len(), 2);
-        let personal = &snapshot.libraries[0];
-        assert_eq!(personal.items.len(), 1);
-        let item = &personal.items[0];
-        assert_eq!(item.data.key, "SYNTH001");
-        assert_eq!(item.data.item_type, "book");
-        assert_eq!(item.data.fields.get("date").map(String::as_str), Some("Spring 2020"));
-        assert_eq!(
-            item.data.fields.get("accessDate").map(String::as_str),
-            Some("2020-02-03 04:05:06")
-        );
-        assert_eq!(
-            item.metadata.stored_fields.get("date").map(String::as_str),
-            Some("2020-00-00 Spring 2020")
-        );
-        assert_eq!(item.data.creators.len(), 2);
-        assert_eq!(item.data.creators[0].creator_type, "author");
-        assert_eq!(item.data.creators[0].last_name, "Example");
-        assert_eq!(item.data.creators[1].name, "Synthetic Institute");
-        assert_eq!(item.data.creators[1].field_mode, 1);
-        assert_eq!(snapshot.libraries[1].group_id, Some(4321));
-        assert_eq!(snapshot.libraries[1].name, "Invented Reading Group");
-        assert_eq!(snapshot.libraries[1].items.len(), 1);
-        assert_eq!(
-            std::fs::read(dir.path().join("zotero.sqlite")).unwrap_or_default(),
-            original
-        );
-        assert!(!dir.path().join("zotero.sqlite-shm").exists());
-    }
+fn zotero_10_returns_neutral_fields_groups_and_ordered_creators() {
+    let dir = fixture();
+    let original = std::fs::read(dir.path().join("zotero.sqlite")).unwrap_or_default();
+    let snapshot = read_fixture(dir.path()).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(snapshot.schema_version, 131);
+    assert_eq!(snapshot.libraries.len(), 2);
+    let personal = &snapshot.libraries[0];
+    assert_eq!(personal.items.len(), 1);
+    let item = &personal.items[0];
+    assert_eq!(item.data.key, "SYNTH001");
+    assert_eq!(item.data.item_type, "book");
+    assert_eq!(item.data.fields.get("date").map(String::as_str), Some("Spring 2020"));
+    assert_eq!(
+        item.data.fields.get("accessDate").map(String::as_str),
+        Some("2020-02-03 04:05:06")
+    );
+    assert_eq!(
+        item.metadata.stored_fields.get("date").map(String::as_str),
+        Some("2020-00-00 Spring 2020")
+    );
+    assert_eq!(item.data.creators.len(), 2);
+    assert_eq!(item.data.creators[0].creator_type, "author");
+    assert_eq!(item.data.creators[0].last_name, "Example");
+    assert_eq!(item.data.creators[1].name, "Synthetic Institute");
+    assert_eq!(item.data.creators[1].field_mode, 1);
+    assert_eq!(snapshot.libraries[1].group_id, Some(4321));
+    assert_eq!(snapshot.libraries[1].name, "Invented Reading Group");
+    assert_eq!(snapshot.libraries[1].items.len(), 1);
+    assert_eq!(
+        std::fs::read(dir.path().join("zotero.sqlite")).unwrap_or_default(),
+        original
+    );
+    assert!(!dir.path().join("zotero.sqlite-shm").exists());
 }
 
 #[test]
 fn rejects_old_damaged_and_missing_databases() {
-    let old = fixture(10);
-    edit(old.path(), "UPDATE version SET version=122");
+    let old = fixture();
+    edit(old.path(), "UPDATE version SET version=128");
     assert_eq!(read_fixture(old.path()).err(), Some(ClosedError::TooOld));
     let dir = tempfile::tempdir().unwrap_or_else(|_| panic!("synthetic dir"));
     assert_eq!(read_fixture(dir.path()).err(), Some(ClosedError::NotFound));
@@ -242,7 +227,7 @@ fn rejects_old_damaged_and_missing_databases() {
 
 #[test]
 fn cloud_synced_synthetic_directory_returns_a_fixed_warning() {
-    let source = fixture(10);
+    let source = fixture();
     let root = tempfile::tempdir().unwrap_or_else(|_| panic!("synthetic cloud root"));
     let data = root.path().join("Dropbox").join("Zotero");
     std::fs::create_dir_all(&data).unwrap_or_else(|_| panic!("synthetic cloud dir"));
@@ -256,7 +241,7 @@ fn cloud_synced_synthetic_directory_returns_a_fixed_warning() {
 
 #[test]
 fn newer_compatible_schema_reads_with_one_source_warning_and_leaves_source_untouched() {
-    let dir = fixture(10);
+    let dir = fixture();
     edit(dir.path(), "UPDATE version SET version=132");
     let before = std::fs::read(dir.path().join("zotero.sqlite")).unwrap_or_else(|_| panic!("synthetic source bytes"));
     let snapshot = read_fixture(dir.path()).unwrap_or_else(|e| panic!("{e}"));
@@ -297,7 +282,7 @@ fn newer_schema_refuses_missing_columns_and_changed_lookup_shapes() {
             ZoteroTable::Items,
         ),
     ] {
-        let dir = fixture(10);
+        let dir = fixture();
         edit(dir.path(), "UPDATE version SET version=132");
         edit(dir.path(), change);
         let error = read_fixture(dir.path())

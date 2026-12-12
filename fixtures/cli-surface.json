@@ -325,7 +325,7 @@
         "delimiter": null,
         "exclusive": false,
         "global": true,
-        "help": "Read the local Zotero personal library, open or closed",
+        "help": "Read the local Zotero 10 personal library, open or closed",
         "hidden": false,
         "ignoreCase": false,
         "index": null,

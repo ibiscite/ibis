@@ -353,10 +353,9 @@ impl ScreenInput<'_> {
                                 &[("name", &display_name(library))],
                             )
                         }),
-                    Some(
-                        self.library_problem_detail
-                            .map_or_else(|| w("picker-native-library-unreadable-hint"), str::to_owned),
-                    ),
+                    self.library_problem_detail
+                        .map(str::to_owned)
+                        .or_else(|| (!opens_zotero).then(|| w("picker-native-library-unreadable-hint"))),
                     Some(if opens_zotero {
                         OpenSource
                     } else if allows_files {

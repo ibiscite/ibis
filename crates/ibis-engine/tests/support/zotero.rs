@@ -185,13 +185,14 @@ impl Server {
                 // SYNTH234 has a file Zotero indexed in three pages and a link.
                 let children = request.contains("/items/SYNTH234/children?");
                 let fulltext = request.contains("/items/PDFA0001/fulltext");
+                let major = release.load(Ordering::Relaxed);
                 if request.contains("/items/PDFA0001/file/view/url ") {
                     let url = file_url.lock().unwrap();
                     let status = if url.is_some() { "200 OK" } else { "404 Not Found" };
                     let body = url.as_deref().unwrap_or_default();
                     let _ = write!(
                         stream,
-                        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\nZotero-API-Version: 3\r\n\r\n{body}",
+                        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\nZotero-API-Version: 3\r\nX-Zotero-Version: {major}.0.6\r\n\r\n{body}",
                         body.len()
                     );
                     continue;
@@ -273,7 +274,6 @@ impl Server {
                 };
                 let body = serde_json::to_vec(&body).unwrap();
                 let id = id.load(Ordering::Relaxed);
-                let major = release.load(Ordering::Relaxed);
                 let status = if off.load(Ordering::Relaxed) {
                     "403 Forbidden"
                 } else if missing || no_text {

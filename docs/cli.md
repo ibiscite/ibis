@@ -75,7 +75,7 @@ Bash, zsh, fish and PowerShell completions and an fzf recipe are in the
 | Option | Reads |
 | --- | --- |
 | `--file PATH` | A [supported file](compatibility.md#library-files); repeat for several. |
-| `--zotero` | Local Zotero personal library, open or closed. |
+| `--zotero` | Local Zotero 10 personal library, open or closed. |
 | `--zotero-group ID` | A group library; repeat for several. |
 | `--zotero-profile NAME` | A named closed profile when there are several. |
 | `--source NAME[=LIBRARY]` | A library read by a [source adapter](source-adapters.md), such as `endnote=Invented.enl`; repeat for several. |
@@ -178,9 +178,11 @@ PDFs, pass `--attachment` with the Zotero attachment key. Count pages from the
 start of the PDF when using `--page`.
 
 For a reference without a citation key, pass `--id` with its
-`item.object.data.id` from `ibis search --json`. Turn on **Allow other
-applications** in Zotero's Advanced settings to search a running Zotero.
-Better BibTeX is optional.
+`item.object.data.id` from `ibis search --json`.
+
+Local Zotero libraries require Zotero 10. After updating, open your library in
+Zotero once. To search while Zotero is running, turn on **Allow other
+applications** in Zotero’s Advanced settings. Better BibTeX is optional.
 
 At a terminal, search aligns the **key**, dim author/year and title. Titles
 end with `…` at the terminal width (80 columns if unavailable). Keys wider
@@ -272,7 +274,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--color WHEN` | Colour human output: auto, always or never; auto respects each terminal, NO_COLOR and TERM |
 | `--width N` | Use N columns for human terminal output instead of the detected width |
 | `--contract VERSION` | The JSON contract version your client expects; one this Ibis doesn’t speak is refused |
-| `--zotero` | Read the local Zotero personal library, open or closed |
+| `--zotero` | Read the local Zotero 10 personal library, open or closed |
 | `--zotero-web LIBRARY` | Read a zotero.org library, user/ID or group/ID, with the key `ibis zotero-web key` saved; repeat for several |
 | `--app-libraries` | Use the libraries chosen in the Ibis app. Search, show, cite, libraries and doctor use them when no library is named. |
 

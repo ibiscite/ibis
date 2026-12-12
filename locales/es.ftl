@@ -70,6 +70,7 @@ reason-online-bib = Ibis no pudo modificar ese archivo BibTeX. Elige un archivo 
 reason-settings-read-timeout = Se agotó el tiempo de espera al leer los ajustes de la biblioteca en Ibis.
 reason-no-library-chosen = Aún no has elegido una biblioteca en Ibis en este equipo.
     .app = Elige una biblioteca.
+reason-zotero-update-needed = Actualiza a Zotero 10 para usar tu biblioteca en Ibis.
 reason-zotero-sharing-off = Zotero está abierto pero no comparte tu biblioteca con otras apps.
 reason-zotero-profile-needed = Zotero está cerrado e Ibis necesita saber cuál de sus perfiles leer.
     .app = Abre Zotero o elige un perfil.
@@ -182,7 +183,6 @@ cause-tex-command = usa un comando TeX que Ibis no reconoce y conserva tal como 
 cause-unknown-field = el formato no admite uno de los campos y se ha omitido
     .field = el formato no admite { $field } y se ha omitido
 cause-value = un valor no se puede leer tal como está escrito
-cause-keys-not-moved = Better BibTeX aún no ha trasladado las claves de cita a Zotero. Abre Zotero una vez para completar el traslado
     .field = { $field } no se puede leer como está escrito
 
 ## The command line’s own sentences about a refusal.

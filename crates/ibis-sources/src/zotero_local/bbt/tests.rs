@@ -95,62 +95,18 @@ fn zotero_without_better_bibtex_is_unavailable_not_an_error() -> Result {
     ])?;
     let live = LiveBbt::on_port(port);
     assert_eq!(live.keys(None, &["ABCD2345"]), Err(BbtError::Unavailable));
-    assert_eq!(live.keys(None, &["ABCD2345"]), Err(BbtError::Unavailable));
+    assert_eq!(live.keys(None, &["ABCD2345"]), Err(BbtError::Malformed));
     assert_eq!(live.keys(None, &["ABCD2345"]), Err(BbtError::Malformed));
     assert_eq!(live.libraries(), Err(BbtError::Malformed));
     Ok(())
 }
 
 #[test]
-fn the_closed_store_is_read_from_its_citationkey_table() -> Result {
-    let store = rusqlite::Connection::open_in_memory()?;
-    store.execute_batch(
-        "CREATE TABLE citationkey (itemID INTEGER PRIMARY KEY, itemKey TEXT, libraryID INTEGER,
-                                   citationKey TEXT, pinned INTEGER);
-         INSERT INTO citationkey VALUES (1, 'ABCD2345', 1, 'Synthetic2026', 0),
-                                        (2, 'EFGH6789', 3, 'Group2026', 1),
-                                        (3, 'IJKL2345', 1, '', 0),
-                                        (4, 'MNPQ6789', 1, NULL, 0);",
-    )?;
-    assert_eq!(
-        read_store(&store)?,
-        vec![
-            StoredKey {
-                library_id: 1,
-                item_key: "ABCD2345".into(),
-                citation_key: "Synthetic2026".into()
-            },
-            StoredKey {
-                library_id: 3,
-                item_key: "EFGH6789".into(),
-                citation_key: "Group2026".into()
-            },
-        ]
-    );
-    Ok(())
-}
-
-#[test]
-fn an_older_or_damaged_store_is_refused() -> Result {
-    let older = rusqlite::Connection::open_in_memory()?;
-    older.execute_batch("CREATE TABLE \"better-bibtex\" (name TEXT, data TEXT);")?;
-    assert_eq!(read_store(&older), Err(BbtError::Unavailable));
-
-    let damaged = rusqlite::Connection::open_in_memory()?;
-    damaged.execute_batch(
-        "CREATE TABLE citationkey (itemKey TEXT, libraryID INTEGER, citationKey TEXT);
-         INSERT INTO citationkey VALUES ('not a key', 1, 'Synthetic2026');",
-    )?;
-    assert_eq!(read_store(&damaged), Err(BbtError::Malformed));
-    Ok(())
-}
-
-#[test]
-fn an_export_names_the_translator_and_library_and_takes_either_answer_shape() -> Result {
+fn an_export_names_the_translator_and_library() -> Result {
     let entry = "@book{Synthetic2026,\n  title = {Invented},\n}\n";
     let (port, seen) = zotero(vec![
         result(json!(entry)),
-        result(json!([200, "text/plain", entry])),
+        result(json!(entry)),
         (
             200,
             json!({"jsonrpc": "2.0", "id": 1, "error": {"code": -32603, "message": "unknown key"}}).to_string(),

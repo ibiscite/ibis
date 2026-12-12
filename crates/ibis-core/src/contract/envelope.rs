@@ -224,6 +224,8 @@ pub enum ErrorReason {
     NoLibraryChosen,
     /// Zotero is running but does not let other applications read it.
     ZoteroSharingOff,
+    /// The local Zotero installation predates Zotero 10.
+    ZoteroUpdateNeeded,
     /// Zotero is closed and which profile to read is not settled; name one.
     ZoteroProfileNeeded,
     /// A closed read is unsafe or impossible here; opening Zotero is the fix.
