@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import time
 from contextlib import ExitStack
 from pathlib import Path
 from queue import Empty, Queue
@@ -114,6 +115,21 @@ def picture(window, out, appearance, state, *, include_popover=False):
     options = ["-screen"] if include_popover else []
     check.output("import", "-window", window, *options, str(path))
     print(f"{appearance}/{state}.png")
+
+
+def capture_welcome(desktop, window, out, appearance):
+    """Welcome page by page: the first as `welcome`, then each as `welcome-N`."""
+    welcome = check.wait(lambda: check.named(desktop, check.say("onboarding-title"), pyatspi.ROLE_FRAME),
+                         "the Welcome window did not open")
+    page = 1
+    while True:
+        picture(window, out, appearance, "welcome" if page == 1 else f"welcome-{page}")
+        label = check.say("settings-welcome-get-started" if page == 1 else "onboarding-next")
+        if not check.named(welcome, label):
+            break
+        check.click(welcome, label)
+        page += 1
+        time.sleep(0.6)
 
 
 def open_format_popover(frame, query, citation):
@@ -586,6 +602,9 @@ def capture(binary, scenario, appearance, out):
                         else:
                             check_citation_history(settings, frame, window, out, appearance)
                         return
+                if scenario["id"] == "welcome":
+                    capture_welcome(desktop, window, out, appearance)
+                    return
                 picture(window, out, appearance, scenario["id"])
                 if scenario == HOME_CITED:
                     check_cited_actions(frame, binary, environment, library[0])

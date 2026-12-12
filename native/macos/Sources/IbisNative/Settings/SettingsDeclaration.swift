@@ -128,28 +128,34 @@ struct Onboarding: Hashable, Sendable {
     let create: String
     let demo: Demo
     let done: String
+    let facts: [OnboardingFact]
     let file: String
     let finish: String
     let helloFound: String
     let helloNote: String
     let home: String
     let job: String
+    let keep: [OnboardingTip]
     let library: SettingsRow
     let login: String
     let loginLine: String
+    let moves: [OnboardingTip]
     let office: String
     let officeButton: String
     let officeLine: String
     let open: String
     let optional: [OnboardingAction]
     let optionalTitle: String
+    let parts: [OnboardingPartWords]
     let practice: String
+    let readyHelp: String
     let sample: String
+    let settings: [SettingsRow]
     let shortcut: SettingsRow
     let skip: String
+    let skipPractice: String
     let steps: [OnboardingStep]
     let title: String
-    let tour: [OnboardingTip]
     let tryDone: String
     let tryDoneButton: String
     let tryDoneOpen: String
@@ -157,6 +163,8 @@ struct Onboarding: Hashable, Sendable {
     let tryPrompt: String
     let tryPromptButton: String
     let trySentence: String
+    let tryStepButton: String
+    let trySteps: [String]
     let writing: [OnboardingWriting]
     let writingFooter: String
     let zotero: String
@@ -166,17 +174,41 @@ struct OnboardingAction: Hashable, Sendable {
     let button: String
     let row: SettingsRow
 }
+struct OnboardingFact: Hashable, Sendable {
+    let id: OnboardingFactId
+    let line: String
+    let title: String
+}
+enum OnboardingFactId: String, Hashable, Sendable {
+    case library = "library"
+    case anywhere = "anywhere"
+    case local = "local"
+}
+enum OnboardingPart: String, Hashable, Sendable {
+    case setUp = "set-up"
+    case practice = "practice"
+    case yours = "yours"
+}
+struct OnboardingPartWords: Hashable, Sendable {
+    let id: OnboardingPart
+    let title: String
+}
 struct OnboardingStep: Hashable, Sendable {
     let id: OnboardingStepId
     let line: String
+    let part: OnboardingPart
+    let rows: Int
+    let skippable: Bool
     let title: String
 }
 enum OnboardingStepId: String, Hashable, Sendable {
     case hello = "hello"
     case library = "library"
     case practice = "practice"
+    case moves = "moves"
     case writing = "writing"
-    case tour = "tour"
+    case settings = "settings"
+    case ready = "ready"
 }
 struct OnboardingTip: Hashable, Sendable {
     let command: PickerActionId
@@ -2812,12 +2844,43 @@ enum SettingsDeclaration {
             wordUnavailable: "demo-word-unavailable"
         ),
         done: "settings-welcome-done",
+        facts: [
+            OnboardingFact(
+                id: .library,
+                line: "settings-welcome-fact-library-line",
+                title: "settings-welcome-fact-library"
+            ),
+            OnboardingFact(
+                id: .anywhere,
+                line: "settings-welcome-fact-anywhere-line",
+                title: "settings-welcome-fact-anywhere"
+            ),
+            OnboardingFact(
+                id: .local,
+                line: "settings-welcome-fact-local-line",
+                title: "settings-welcome-fact-local"
+            )
+        ],
         file: "settings-welcome-file",
         finish: "settings-welcome-finish",
         helloFound: "settings-welcome-hello-found",
         helloNote: "settings-welcome-intro-note",
         home: "settings-welcome-home-mac",
         job: "about-mission",
+        keep: [
+            OnboardingTip(
+                command: .actions,
+                keys: "⌘K",
+                line: "settings-welcome-tip-commands-line",
+                title: "settings-welcome-tip-commands"
+            ),
+            OnboardingTip(
+                command: .reopenLast,
+                keys: "⌘E",
+                line: "settings-welcome-tip-again-line",
+                title: "settings-welcome-tip-again"
+            )
+        ],
         library: SettingsRow(
             binding: .action(key: .chooseLibrary),
             capability: .always,
@@ -2837,6 +2900,32 @@ enum SettingsDeclaration {
         ),
         login: "settings-welcome-login",
         loginLine: "settings-welcome-login-line",
+        moves: [
+            OnboardingTip(
+                command: .toggle,
+                keys: "⇥",
+                line: "settings-welcome-tip-several-line",
+                title: "settings-welcome-tip-several"
+            ),
+            OnboardingTip(
+                command: .peek,
+                keys: "⌘Y",
+                line: "settings-welcome-tip-peek-line",
+                title: "settings-welcome-tip-peek"
+            ),
+            OnboardingTip(
+                command: .format,
+                keys: "⇧⌘F",
+                line: "settings-welcome-tip-format-line",
+                title: "settings-welcome-tip-format"
+            ),
+            OnboardingTip(
+                command: .actions,
+                keys: "⌘K",
+                line: "settings-welcome-tip-commands-line",
+                title: "settings-welcome-tip-commands"
+            )
+        ],
         office: "settings-welcome-office",
         officeButton: "settings-welcome-office-button",
         officeLine: "settings-welcome-office-line",
@@ -2987,8 +3076,81 @@ enum SettingsDeclaration {
             )
         ],
         optionalTitle: "settings-welcome-optional",
+        parts: [
+            OnboardingPartWords(id: .setUp, title: "onboarding-part-set-up"),
+            OnboardingPartWords(id: .practice, title: "onboarding-part-practice"),
+            OnboardingPartWords(id: .yours, title: "onboarding-part-yours")
+        ],
         practice: "settings-welcome-practice",
+        readyHelp: "settings-welcome-ready-help",
         sample: "setup-samples",
+        settings: [
+            SettingsRow(
+                binding: .preference(key: .onlineActions),
+                capability: .always,
+                control: .toggle(default: false),
+                enabledWhen: nil,
+                help: "settings-online-actions-help",
+                helpLine: "settings-online-actions-help",
+                id: .onlineActions,
+                label: "settings-online-actions",
+                searchWords: ["settings-online-actions-words"],
+                settingsKey: "online_actions",
+                target: nil
+            ),
+            SettingsRow(
+                binding: .preference(key: .paste),
+                capability: .nativePaste,
+                control: .toggle(default: true),
+                enabledWhen: nil,
+                help: "general-paste-description",
+                helpLine: "general-paste-description",
+                id: .paste,
+                label: "general-paste-label",
+                searchWords: ["settings-paste-words"],
+                settingsKey: "paste",
+                target: nil
+            ),
+            SettingsRow(
+                binding: .preference(key: .recentCitations),
+                capability: .always,
+                control: .toggle(default: true),
+                enabledWhen: nil,
+                help: "settings-recent-citations-line",
+                helpLine: "settings-recent-citations-line",
+                id: .recentCitations,
+                label: "settings-recent-citations",
+                searchWords: [],
+                settingsKey: "recent_citations",
+                target: nil
+            ),
+            SettingsRow(
+                binding: .preference(key: .showTips),
+                capability: .always,
+                control: .toggle(default: true),
+                enabledWhen: nil,
+                help: "general-show-tips-description",
+                helpLine: "general-show-tips-description",
+                id: .showTips,
+                label: "general-show-tips-label",
+                searchWords: ["settings-tips-words"],
+                settingsKey: "show_tips",
+                target: nil
+            ),
+            SettingsRow(
+                binding: .native(key: .loginItem),
+                capability: .loginItem,
+                control: .toggle(default: false),
+                enabledWhen: nil,
+                help: "general-login-description",
+                helpLine: "general-login-description",
+                id: .loginItem,
+                label: "general-login-label",
+                searchWords: ["settings-startup-words"],
+                settingsKey: nil,
+                target: nil
+            )
+        ],
         shortcut: SettingsRow(
             binding: .native(key: .openingShortcut),
             capability: .always,
@@ -3003,62 +3165,66 @@ enum SettingsDeclaration {
             target: nil
         ),
         skip: "settings-welcome-skip",
+        skipPractice: "settings-welcome-skip-practice",
         steps: [
-            OnboardingStep(id: .hello, line: "about-mission", title: "onboarding-title"),
+            OnboardingStep(
+                id: .hello,
+                line: "about-mission",
+                part: .setUp,
+                rows: 3,
+                skippable: false,
+                title: "onboarding-title"
+            ),
             OnboardingStep(
                 id: .library,
                 line: "settings-welcome-library-line",
+                part: .setUp,
+                rows: 5,
+                skippable: false,
                 title: "settings-welcome-setup"
             ),
             OnboardingStep(
                 id: .practice,
                 line: "settings-welcome-try-line",
+                part: .practice,
+                rows: 3,
+                skippable: true,
                 title: "settings-welcome-try-title"
+            ),
+            OnboardingStep(
+                id: .moves,
+                line: "settings-welcome-moves-line",
+                part: .practice,
+                rows: 4,
+                skippable: true,
+                title: "settings-welcome-moves-title"
             ),
             OnboardingStep(
                 id: .writing,
                 line: "settings-welcome-writing-line",
+                part: .yours,
+                rows: 5,
+                skippable: false,
                 title: "settings-welcome-writing-title"
             ),
             OnboardingStep(
-                id: .tour,
-                line: "settings-welcome-tour-line",
-                title: "settings-welcome-tour-title"
+                id: .settings,
+                line: "settings-welcome-settings-line",
+                part: .yours,
+                rows: 5,
+                skippable: false,
+                title: "settings-welcome-settings-title"
+            ),
+            OnboardingStep(
+                id: .ready,
+                line: "settings-welcome-ready-line",
+                part: .yours,
+                rows: 3,
+                skippable: false,
+                title: "settings-welcome-ready-title"
             )
         ],
         title: "onboarding-title",
-        tour: [
-            OnboardingTip(
-                command: .toggle,
-                keys: "⇧↩",
-                line: "settings-welcome-tip-several-line",
-                title: "settings-welcome-tip-several"
-            ),
-            OnboardingTip(
-                command: .peek,
-                keys: "⌘Y",
-                line: "settings-welcome-tip-peek-line",
-                title: "settings-welcome-tip-peek"
-            ),
-            OnboardingTip(
-                command: .format,
-                keys: "⇧⌘F",
-                line: "settings-welcome-tip-format-line",
-                title: "settings-welcome-tip-format"
-            ),
-            OnboardingTip(
-                command: .reopenLast,
-                keys: "⌘E",
-                line: "settings-welcome-tip-again-line",
-                title: "settings-welcome-tip-again"
-            ),
-            OnboardingTip(
-                command: .actions,
-                keys: "⌘K",
-                line: "settings-welcome-tip-commands-line",
-                title: "settings-welcome-tip-commands"
-            )
-        ],
         tryDone: "settings-welcome-try-done",
         tryDoneButton: "settings-welcome-try-again",
         tryDoneOpen: "settings-welcome-try-done-open",
@@ -3066,6 +3232,12 @@ enum SettingsDeclaration {
         tryPrompt: "settings-welcome-try-prompt",
         tryPromptButton: "settings-welcome-try-prompt-button",
         trySentence: "settings-welcome-paste-sentence",
+        tryStepButton: "settings-welcome-try-step-button",
+        trySteps: [
+            "settings-welcome-try-step-open",
+            "settings-welcome-try-step-type",
+            "settings-welcome-try-step-return"
+        ],
         writing: [
             OnboardingWriting(
                 example: "\\cite{key}",
@@ -3348,6 +3520,9 @@ enum SettingsDeclaration {
         "look-text-smaller": .lookTextSmaller,
         "onboarding-back": .onboardingBack,
         "onboarding-next": .onboardingNext,
+        "onboarding-part-practice": .onboardingPartPractice,
+        "onboarding-part-set-up": .onboardingPartSetUp,
+        "onboarding-part-yours": .onboardingPartYours,
         "onboarding-practice-button": .onboardingPracticeButton,
         "onboarding-practice-help": .onboardingPracticeHelp,
         "onboarding-practice-label": .onboardingPracticeLabel,
@@ -3687,6 +3862,12 @@ enum SettingsDeclaration {
         "settings-welcome-create": .settingsWelcomeCreate,
         "settings-welcome-create-line": .settingsWelcomeCreateLine,
         "settings-welcome-done": .settingsWelcomeDone,
+        "settings-welcome-fact-anywhere": .settingsWelcomeFactAnywhere,
+        "settings-welcome-fact-anywhere-line": .settingsWelcomeFactAnywhereLine,
+        "settings-welcome-fact-library": .settingsWelcomeFactLibrary,
+        "settings-welcome-fact-library-line": .settingsWelcomeFactLibraryLine,
+        "settings-welcome-fact-local": .settingsWelcomeFactLocal,
+        "settings-welcome-fact-local-line": .settingsWelcomeFactLocalLine,
         "settings-welcome-file": .settingsWelcomeFile,
         "settings-welcome-file-line": .settingsWelcomeFileLine,
         "settings-welcome-filename": .settingsWelcomeFilename,
@@ -3699,6 +3880,8 @@ enum SettingsDeclaration {
         "settings-welcome-library-line": .settingsWelcomeLibraryLine,
         "settings-welcome-login": .settingsWelcomeLogin,
         "settings-welcome-login-line": .settingsWelcomeLoginLine,
+        "settings-welcome-moves-line": .settingsWelcomeMovesLine,
+        "settings-welcome-moves-title": .settingsWelcomeMovesTitle,
         "settings-welcome-obsidian-more": .settingsWelcomeObsidianMore,
         "settings-welcome-office": .settingsWelcomeOffice,
         "settings-welcome-office-button": .settingsWelcomeOfficeButton,
@@ -3708,12 +3891,18 @@ enum SettingsDeclaration {
         "settings-welcome-paste-sentence": .settingsWelcomePasteSentence,
         "settings-welcome-practice": .settingsWelcomePractice,
         "settings-welcome-practice-prompt": .settingsWelcomePracticePrompt,
+        "settings-welcome-ready-help": .settingsWelcomeReadyHelp,
+        "settings-welcome-ready-line": .settingsWelcomeReadyLine,
+        "settings-welcome-ready-title": .settingsWelcomeReadyTitle,
         "settings-welcome-recommended": .settingsWelcomeRecommended,
         "settings-welcome-sample-line": .settingsWelcomeSampleLine,
+        "settings-welcome-settings-line": .settingsWelcomeSettingsLine,
+        "settings-welcome-settings-title": .settingsWelcomeSettingsTitle,
         "settings-welcome-setup": .settingsWelcomeSetup,
         "settings-welcome-shortcut-card-done": .settingsWelcomeShortcutCardDone,
         "settings-welcome-shortcut-change": .settingsWelcomeShortcutChange,
         "settings-welcome-skip": .settingsWelcomeSkip,
+        "settings-welcome-skip-practice": .settingsWelcomeSkipPractice,
         "settings-welcome-start": .settingsWelcomeStart,
         "settings-welcome-tip-again": .settingsWelcomeTipAgain,
         "settings-welcome-tip-again-line": .settingsWelcomeTipAgainLine,
@@ -3725,14 +3914,16 @@ enum SettingsDeclaration {
         "settings-welcome-tip-peek-line": .settingsWelcomeTipPeekLine,
         "settings-welcome-tip-several": .settingsWelcomeTipSeveral,
         "settings-welcome-tip-several-line": .settingsWelcomeTipSeveralLine,
-        "settings-welcome-tour-line": .settingsWelcomeTourLine,
-        "settings-welcome-tour-title": .settingsWelcomeTourTitle,
         "settings-welcome-try-again": .settingsWelcomeTryAgain,
         "settings-welcome-try-done": .settingsWelcomeTryDone,
         "settings-welcome-try-done-open": .settingsWelcomeTryDoneOpen,
         "settings-welcome-try-line": .settingsWelcomeTryLine,
         "settings-welcome-try-prompt": .settingsWelcomeTryPrompt,
         "settings-welcome-try-prompt-button": .settingsWelcomeTryPromptButton,
+        "settings-welcome-try-step-button": .settingsWelcomeTryStepButton,
+        "settings-welcome-try-step-open": .settingsWelcomeTryStepOpen,
+        "settings-welcome-try-step-return": .settingsWelcomeTryStepReturn,
+        "settings-welcome-try-step-type": .settingsWelcomeTryStepType,
         "settings-welcome-try-title": .settingsWelcomeTryTitle,
         "settings-welcome-writing-anywhere": .settingsWelcomeWritingAnywhere,
         "settings-welcome-writing-anywhere-line": .settingsWelcomeWritingAnywhereLine,

@@ -182,6 +182,10 @@ fn key_name(key: &str) -> Option<String> {
         .then(|| character.to_ascii_lowercase().to_string())
 }
 
+/// Tab in a typed search adds the highlighted reference to the citation and
+/// keeps searching, on every system; elsewhere it moves focus as usual.
+pub const ADD_KEY: &str = "Tab";
+
 /// What a shortcut row changes: the opening shortcut or one picker command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Target {

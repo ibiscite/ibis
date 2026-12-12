@@ -2262,9 +2262,27 @@ pub struct Onboarding {
     pub office_line: &'static str,
     pub office_button: &'static str,
     pub optional: Vec<OnboardingAction>,
-    /// Welcome's pages in order, the same on every system: hello, library,
-    /// try it, where you write, then the tour.
+    /// Welcome's pages in order, the same on every system, in three parts:
+    /// set up (hello, library), practice (first citation, more moves) and
+    /// make it yours (where you write, settings, ready).
     pub steps: Vec<OnboardingStep>,
+    /// The parts' names, in order, for the header that says where the person is.
+    pub parts: Vec<OnboardingPartWords>,
+    /// Hello's three facts: what Ibis is and is not.
+    pub facts: Vec<OnboardingFact>,
+    /// The first citation's steps, numbered; each ticks as it happens.
+    /// The first takes the opening shortcut as `{ $value }`.
+    pub try_steps: Vec<&'static str>,
+    /// The first step when no shortcut is set.
+    pub try_step_button: &'static str,
+    /// Skips both practice pages, to Where you write.
+    pub skip_practice: &'static str,
+    /// The settings page: the everyday switches, set to what suits most people.
+    pub settings: Vec<Row>,
+    /// Ready's keys to keep, after the opening shortcut.
+    pub keep: Vec<OnboardingTip>,
+    /// Under Ready's keys: Welcome stays in Help.
+    pub ready_help: &'static str,
     /// Under the bird on the first page when Zotero is found on this computer.
     pub hello_found: &'static str,
     /// Ibis is not a reference manager: it cites from the one already used.
@@ -2286,8 +2304,9 @@ pub struct Onboarding {
     /// sets the key format, and Word adds the Office row.
     pub writing_footer: &'static str,
     pub writing: Vec<OnboardingWriting>,
-    /// The tour: the keys a newcomer uses in the first week, each with its default key here.
-    pub tour: Vec<OnboardingTip>,
+    /// More moves: what to try in the practice picker after the first citation,
+    /// each with its key here.
+    pub moves: Vec<OnboardingTip>,
     /// Where Ibis waits on this system, under the tour.
     pub home: &'static str,
     pub finish: &'static str,
@@ -2295,22 +2314,63 @@ pub struct Onboarding {
     pub demo: crate::demo::Demo,
 }
 
-/// One Welcome page: its id, which each shell draws, and its words.
+/// One Welcome page: its id, which each shell draws, its part and its words.
+/// Every page fits its window without scrolling: `rows` is the most rows of
+/// controls its right column holds; anything past it waits in Settings.
 #[derive(Serialize, JsonSchema)]
 pub struct OnboardingStep {
     pub id: OnboardingStepId,
+    pub part: OnboardingPart,
     pub title: &'static str,
     pub line: &'static str,
+    /// Practice pages can be skipped; the rest have defaults, so Continue always works.
+    pub skippable: bool,
+    pub rows: u8,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum OnboardingStepId {
     Hello,
     Library,
     Practice,
+    Moves,
     Writing,
-    Tour,
+    Settings,
+    Ready,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum OnboardingPart {
+    SetUp,
+    Practice,
+    Yours,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct OnboardingPartWords {
+    pub id: OnboardingPart,
+    pub title: &'static str,
+}
+
+/// One of Hello's facts. Each shell draws the id with its own symbol.
+#[derive(Serialize, JsonSchema)]
+pub struct OnboardingFact {
+    pub id: OnboardingFactId,
+    pub title: &'static str,
+    pub line: &'static str,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum OnboardingFactId {
+    /// Cites from the library the person already keeps.
+    Library,
+    /// One key, in any app.
+    Anywhere,
+    /// The library stays on this computer.
+    Local,
 }
 
 /// One key on the tour. The command is platform-neutral: each shell draws it
@@ -2405,7 +2465,48 @@ fn onboarding(platform: Platform) -> Onboarding {
         skip: "settings-welcome-skip",
         writing_footer: "settings-welcome-writing-footer",
         writing: writing(),
-        tour: tour(platform),
+        parts: vec![
+            OnboardingPartWords {
+                id: OnboardingPart::SetUp,
+                title: "onboarding-part-set-up",
+            },
+            OnboardingPartWords {
+                id: OnboardingPart::Practice,
+                title: "onboarding-part-practice",
+            },
+            OnboardingPartWords {
+                id: OnboardingPart::Yours,
+                title: "onboarding-part-yours",
+            },
+        ],
+        facts: vec![
+            OnboardingFact {
+                id: OnboardingFactId::Library,
+                title: "settings-welcome-fact-library",
+                line: "settings-welcome-fact-library-line",
+            },
+            OnboardingFact {
+                id: OnboardingFactId::Anywhere,
+                title: "settings-welcome-fact-anywhere",
+                line: "settings-welcome-fact-anywhere-line",
+            },
+            OnboardingFact {
+                id: OnboardingFactId::Local,
+                title: "settings-welcome-fact-local",
+                line: "settings-welcome-fact-local-line",
+            },
+        ],
+        try_steps: vec![
+            "settings-welcome-try-step-open",
+            "settings-welcome-try-step-type",
+            "settings-welcome-try-step-return",
+        ],
+        try_step_button: "settings-welcome-try-step-button",
+        skip_practice: "settings-welcome-skip-practice",
+        settings: welcome_settings(platform),
+        moves: moves(platform),
+        keep: keep(platform),
+        ready_help: "settings-welcome-ready-help",
         home: match platform {
             Platform::MacOS => "settings-welcome-home-mac",
             Platform::Windows => "settings-welcome-home-windows",
@@ -2456,62 +2557,81 @@ fn writing() -> Vec<OnboardingWriting> {
     ]
 }
 
-/// The five pages, each with its title and one line.
+/// The seven pages, each with its part, title, one line and row budget.
 fn steps() -> Vec<OnboardingStep> {
+    use OnboardingPart::{SetUp, Yours};
     use OnboardingStepId::*;
-    let step = |id, title, line| OnboardingStep { id, title, line };
+    let practice = OnboardingPart::Practice;
+    let step = |id, part, title, line, skippable, rows| OnboardingStep {
+        id,
+        part,
+        title,
+        line,
+        skippable,
+        rows,
+    };
     vec![
-        step(Hello, "onboarding-title", "about-mission"),
-        step(Library, "settings-welcome-setup", "settings-welcome-library-line"),
-        step(Practice, "settings-welcome-try-title", "settings-welcome-try-line"),
-        step(
-            Writing,
-            "settings-welcome-writing-title",
-            "settings-welcome-writing-line",
-        ),
-        step(Tour, "settings-welcome-tour-title", "settings-welcome-tour-line"),
+        step(Hello, SetUp, "onboarding-title", "about-mission", false, 3),
+        step(Library, SetUp, "settings-welcome-setup", "settings-welcome-library-line", false, 5),
+        step(Practice, practice, "settings-welcome-try-title", "settings-welcome-try-line", true, 3),
+        step(Moves, practice, "settings-welcome-moves-title", "settings-welcome-moves-line", true, 4),
+        step(Writing, Yours, "settings-welcome-writing-title", "settings-welcome-writing-line", false, 5),
+        step(Settings, Yours, "settings-welcome-settings-title", "settings-welcome-settings-line", false, 5),
+        step(Ready, Yours, "settings-welcome-ready-title", "settings-welcome-ready-line", false, 3),
     ]
 }
 
-/// What a newcomer reaches for after the first citation, most used first.
-/// Everything else is one search away in Commands, which the tour names last.
-fn tour(platform: Platform) -> Vec<OnboardingTip> {
+/// The everyday switches, each at the value that suits most people; Settings has the rest.
+fn welcome_settings(platform: Platform) -> Vec<Row> {
+    [
+        row(Preference::OnlineActions),
+        paste_row(platform),
+        row(Preference::RecentCitations),
+        row(Preference::ShowTips),
+        login_row(),
+    ]
+    .into_iter()
+    .filter(|row| platform.supports(row.capability))
+    .collect()
+}
+
+/// One key as this system writes it, with its default key here.
+fn tip(platform: Platform, command: PickerActionId, title: &'static str, line: &'static str) -> OnboardingTip {
     let system = platform.system();
-    let tip = |command, title, line| OnboardingTip {
+    // Adding to a citation is Tab in a typed search on every system, whatever key Toggle has.
+    let keys: &[&str] = if command == PickerActionId::Toggle {
+        &[crate::keys::ADD_KEY]
+    } else {
+        crate::keys::defaults(command, system)
+    };
+    OnboardingTip {
         command,
         title,
         line,
-        keys: crate::keys::defaults(command, system)
+        keys: keys
             .first()
             .and_then(|key| crate::keys::Binding::parse(key))
             .map(|binding| binding.label(system)),
-    };
+    }
+}
+
+/// What to try after the first citation, in the order a newcomer needs them.
+fn moves(platform: Platform) -> Vec<OnboardingTip> {
+    use PickerActionId::*;
     vec![
-        tip(
-            PickerActionId::Toggle,
-            "settings-welcome-tip-several",
-            "settings-welcome-tip-several-line",
-        ),
-        tip(
-            PickerActionId::Peek,
-            "settings-welcome-tip-peek",
-            "settings-welcome-tip-peek-line",
-        ),
-        tip(
-            PickerActionId::Format,
-            "settings-welcome-tip-format",
-            "settings-welcome-tip-format-line",
-        ),
-        tip(
-            PickerActionId::ReopenLast,
-            "settings-welcome-tip-again",
-            "settings-welcome-tip-again-line",
-        ),
-        tip(
-            PickerActionId::Actions,
-            "settings-welcome-tip-commands",
-            "settings-welcome-tip-commands-line",
-        ),
+        tip(platform, Toggle, "settings-welcome-tip-several", "settings-welcome-tip-several-line"),
+        tip(platform, Peek, "settings-welcome-tip-peek", "settings-welcome-tip-peek-line"),
+        tip(platform, Format, "settings-welcome-tip-format", "settings-welcome-tip-format-line"),
+        tip(platform, Actions, "settings-welcome-tip-commands", "settings-welcome-tip-commands-line"),
+    ]
+}
+
+/// The keys worth keeping after Welcome closes, beside the opening shortcut.
+fn keep(platform: Platform) -> Vec<OnboardingTip> {
+    use PickerActionId::*;
+    vec![
+        tip(platform, Actions, "settings-welcome-tip-commands", "settings-welcome-tip-commands-line"),
+        tip(platform, ReopenLast, "settings-welcome-tip-again", "settings-welcome-tip-again-line"),
     ]
 }
 
@@ -3206,9 +3326,26 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
     ] {
         add(id)?;
     }
-    for tip in &onboarding.tour {
+    for tip in onboarding.moves.iter().chain(&onboarding.keep) {
         add(tip.title)?;
         add(tip.line)?;
+    }
+    for part in &onboarding.parts {
+        add(part.title)?;
+    }
+    for fact in &onboarding.facts {
+        add(fact.title)?;
+        add(fact.line)?;
+    }
+    for id in onboarding.try_steps.iter().copied().chain([
+        onboarding.try_step_button,
+        onboarding.skip_practice,
+        onboarding.ready_help,
+    ]) {
+        add(id)?;
+    }
+    for row in &onboarding.settings {
+        row_words(row).into_iter().try_for_each(&mut add)?;
     }
     for place in &onboarding.writing {
         add(place.title)?;
@@ -3512,6 +3649,36 @@ mod tests {
                 row_ids.contains(&RowId::ShortcutPortal),
                 matches!(platform, Platform::Linux)
             );
+        }
+    }
+
+    #[test]
+    fn welcome_is_seven_pages_in_three_parts_and_each_fits_its_budget() {
+        for platform in Platform::ALL {
+            let welcome = onboarding(platform);
+            let parts = welcome.steps.iter().map(|step| step.part).collect::<Vec<_>>();
+            let mut runs = parts.clone();
+            runs.dedup();
+            let named = welcome.parts.iter().map(|part| part.id).collect::<Vec<_>>();
+            assert_eq!(runs, named, "{platform:?}: each part's pages sit together, in the header's order");
+            for step in &welcome.steps {
+                // Only practice can be skipped; every other page has a default, so Continue works.
+                assert_eq!(step.skippable, step.part == OnboardingPart::Practice, "{platform:?}");
+                let rows = match step.id {
+                    OnboardingStepId::Hello => welcome.facts.len(),
+                    OnboardingStepId::Practice => welcome.try_steps.len(),
+                    OnboardingStepId::Moves => welcome.moves.len(),
+                    OnboardingStepId::Writing => welcome.writing.len(),
+                    OnboardingStepId::Settings => welcome.settings.len(),
+                    OnboardingStepId::Ready => welcome.keep.len() + 1,
+                    OnboardingStepId::Library => continue,
+                };
+                assert!(rows <= usize::from(step.rows), "{platform:?} {:?} overflows its page", step.id);
+            }
+            let add = welcome.moves.iter().find(|tip| tip.command == PickerActionId::Toggle).unwrap();
+            let tab = crate::keys::Binding::parse(crate::keys::ADD_KEY).unwrap().label(platform.system());
+            assert_eq!(add.keys.as_deref(), Some(tab.as_str()), "{platform:?}: Welcome teaches the add key");
+            assert!(welcome.settings.iter().all(|row| platform.supports(row.capability)));
         }
     }
 

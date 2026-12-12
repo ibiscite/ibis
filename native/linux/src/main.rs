@@ -714,7 +714,7 @@ impl PickerApplication {
             {
                 if let Some(welcome) = window.picker.welcome.get().filter(|welcome| welcome.is_visible()) {
                     if from_shortcut && welcome.waiting_for_shortcut() {
-                        // Welcome's Try it page: the real shortcut opens the practice picker over sample papers.
+                        // Welcome's practice pages: the real shortcut opens the practice picker over sample papers.
                         window.present(token);
                         window.picker.enqueue(Input::WelcomePractice);
                         return;
@@ -2038,11 +2038,6 @@ impl Picker {
                     self,
                     move |key, value| picker.set_preference(key, value)
                 ),
-                glib::clone!(
-                    #[weak(rename_to = picker)]
-                    self,
-                    move |window| picker.allow_paste(window)
-                ),
             )
         });
         view.present(shortcut, status);
@@ -2127,9 +2122,6 @@ impl Picker {
         let ready = self.delivery.ready(&self.search.display());
         if let Some(settings) = self.settings.get() {
             settings.paste_access(enabled, ready);
-        }
-        if let Some(welcome) = self.welcome.get() {
-            welcome.paste_access(enabled, ready);
         }
     }
 
@@ -2466,6 +2458,9 @@ impl Picker {
                         continue;
                     }
                     self.practice.set(true);
+                    if welcome && let Some(view) = self.welcome.get() {
+                        view.practice_opened();
+                    }
                     self.sample_button.set_visible(false);
                     self.applying_query.set(true);
                     self.search.set_text("");

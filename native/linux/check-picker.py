@@ -626,7 +626,7 @@ def first_run(binary, zotero=False):
                          "an unreadable invented Zotero source did not return to the chooser")
                     print("Welcome offered Use Zotero and recovered after the invented source was refused.")
                     return
-                # Welcome's pages: Get Started, past the library, to Try it, whose Open Ibis opens the practice picker.
+                # Welcome's pages: Get Started, past the library, to the first citation, whose Open Ibis opens the practice picker.
                 click(welcome, say("settings-welcome-get-started"))
                 wait(lambda: named(welcome, say("settings-welcome-setup")), "Welcome did not reach the library page")
                 click(welcome, say("onboarding-next"))
@@ -640,8 +640,10 @@ def first_run(binary, zotero=False):
                 type_text("shannon")
                 wait(lambda: named(frame, say("picker-native-practice-confirm")), "practice did not offer completion")
                 key("Return")
-                landed = (say("settings-welcome-try-done", value="KEY").split("KEY")[0], say("settings-welcome-try-done-open"))
-                wait(lambda: any(plain(node.name).startswith(landed) for node in walk(welcome)),
+                # Once it lands the steps are ticked, so practice no longer offers a skip.
+                skip = say("settings-welcome-skip-practice")
+                wait(lambda: not any(plain(node.name) == skip and node.getState().contains(pyatspi.STATE_SHOWING)
+                                     for node in walk(welcome)),
                      "the practice citation did not land in Welcome")
                 wait(lambda: any("Shannon" in plain(node.name) for node in walk(welcome)),
                      "Welcome did not show the practice citation")

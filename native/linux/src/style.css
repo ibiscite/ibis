@@ -53,3 +53,19 @@ row.ibis-receipt { background-color: color-mix(in srgb, var(--success-bg-color) 
 /* Text size, as Settings saves it: the Mac's 0.85 and 1.5 scales. */
 window.ibis-text-smaller { font-size: 85%; }
 window.ibis-text-larger { font-size: 150%; }
+
+/* Welcome: the header's page dots, the first citation's numbered steps, the practice page. */
+.ibis-dot { min-width: 6px; min-height: 6px; border-radius: 3px; background-color: alpha(currentColor, .25); }
+.ibis-dot.ibis-dot-done { background-color: alpha(@accent_bg_color, .55); }
+.ibis-dot.ibis-dot-current { min-width: 16px; background-color: @accent_bg_color; transition: min-width 200ms ease-out; }
+.ibis-step { min-width: 22px; min-height: 22px; border-radius: 11px; font-weight: bold; font-size: 0.85em;
+  background-color: alpha(currentColor, .1); transition: background-color 200ms ease-out; }
+.ibis-step.ibis-step-done { background-color: @success_bg_color; color: @success_fg_color;
+  animation: ibis-pop 300ms ease-out; }
+@keyframes ibis-pop { 0% { transform: scale(0.6); } 70% { transform: scale(1.15); } 100% { transform: scale(1); } }
+.ibis-practice-page { padding: 18px 20px; }
+.ibis-practice-page.ibis-landed { box-shadow: 0 0 0 2px alpha(@accent_bg_color, .5); transition: box-shadow 300ms ease-out; }
+.ibis-serif { font-family: serif; }
+.ibis-landed-citation { font-family: serif; color: @accent_color; animation: ibis-pop 300ms ease-out; }
+.ibis-caret { min-width: 2px; }
+.ibis-found { padding: 6px 12px; border-radius: 999px; background-color: alpha(@success_bg_color, .15); }
