@@ -281,20 +281,24 @@ end run
 on titleBibliography(d, heading)
   tell application "Microsoft Word"
     set here to paragraph 1 of text object of selection
-    if outline level of here is not outline level body text then return
-    if (content of text object of here) is not in {return, linefeed, ""} then
+    set hereText to content of text object of here
+    -- The caret on the list's own heading: the list goes in a new paragraph under it.
+    set titled to (outline level of here is not outline level body text) and (my bare(hereText) = heading)
+    if hereText is not in {return, linefeed, ""} then
       set selection start of selection to (end of content of text object of here) - 1
       set selection end of selection to selection start of selection
       type paragraph selection
+    end if
+    if titled then
+      set style of paragraph 1 of text object of selection to style normal
+      return
     end if
     set p to selection start of selection
     if p > 0 then
       set prior to paragraph 1 of (create range d start (p - 1) end (p - 1))
       if outline level of prior is not outline level body text then
         -- Only a heading with the list's own name counts; a last section's heading does not.
-        set priorText to content of text object of prior
-        if (length of priorText) > 1 and (priorText ends with return or priorText ends with linefeed) then set priorText to text 1 thru -2 of priorText
-        if priorText = heading then return
+        if my bare(content of text object of prior) = heading then return
       end if
       if (content of text object of prior) is not in {return, linefeed, ""} then type paragraph selection
     end if
@@ -305,7 +309,14 @@ on titleBibliography(d, heading)
     -- The list itself keeps the body's look, not the heading's.
     set style of paragraph 1 of text object of selection to style normal
   end tell
-end titleBibliography"#;
+end titleBibliography
+
+-- A paragraph's text without its closing paragraph mark.
+on bare(t)
+  if (length of t) > 1 and (t ends with return or t ends with linefeed) then return text 1 thru -2 of t
+  if t is in {return, linefeed} then return ""
+  return t
+end bare"#;
 
     // Only the placeholder, still empty, goes: a field or note that moved into
     // its place, or that someone wrote in meanwhile, stays.

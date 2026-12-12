@@ -2404,10 +2404,14 @@ fn tour(platform: Platform) -> Vec<OnboardingTip> {
         command,
         title,
         line,
-        keys: crate::keys::defaults(command, system)
-            .first()
-            .and_then(|key| crate::keys::Binding::parse(key))
-            .map(|binding| binding.label(system)),
+        // Adding while typing is taught by the key people reach for first.
+        keys: (if command == PickerActionId::Toggle {
+            Some(crate::keys::TYPED_ADD)
+        } else {
+            crate::keys::defaults(command, system).first().copied()
+        })
+        .and_then(crate::keys::Binding::parse)
+        .map(|binding| binding.label(system)),
     };
     vec![
         tip(

@@ -159,6 +159,10 @@ pub fn change_settings(
             set_preference(&mut Portable::default(), key, &value).ok_or(ErrorCode::BadInput)?;
             return change(owner, opened, |portable| {
                 let _ = set_preference(portable, key, &value);
+                // A choice someone made stays theirs if the default ever changes.
+                if key == Preference::OnlineActions {
+                    portable.online_actions = Some(portable.online_actions());
+                }
                 // Turning Online actions on brings the basic lookups with it the
                 // first time; the other services wait for their own switch.
                 if key == Preference::OnlineActions && portable.online_actions() && portable.online_services.is_empty()

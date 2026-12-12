@@ -298,6 +298,16 @@ public sealed partial class WelcomeWindow : Window
 
     private void GoBack(object sender, RoutedEventArgs args) => Show(index - 1);
 
+    /// A screen reader can pick a dot: an earlier page opens as Back would; a later
+    /// one waits for Continue, which saves each page's choices on the way.
+    private void PipsChanged(PipsPager sender, PipsPagerSelectedIndexChangedEventArgs args)
+    {
+        if (sender.SelectedPageIndex < index)
+            Show(sender.SelectedPageIndex);
+        else if (sender.SelectedPageIndex != index)
+            sender.SelectedPageIndex = index;
+    }
+
     private void GoNext(object sender, RoutedEventArgs args)
     {
         if (index == steps.Length - 1)

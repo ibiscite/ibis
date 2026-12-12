@@ -667,7 +667,16 @@ private struct WelcomePage<Illustration: View, Content: View>: View {
     @ViewBuilder let illustration: Illustration
     @ViewBuilder let content: Content
 
+    /// A page taller than the window, at a large text size, scrolls rather than clipping.
     var body: some View {
+        ViewThatFits(in: .vertical) {
+            page
+            ScrollView { page.padding(.vertical, MacLayout.spacing) }
+                .scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
+    private var page: some View {
         VStack(spacing: MacLayout.spacing) {
             Spacer(minLength: 0)
             illustration

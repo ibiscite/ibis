@@ -41,7 +41,7 @@
                 <Button x:Name="Back" Click="GoBack" MinWidth="72" HorizontalAlignment="Left" />
                 <PipsPager x:Name="Pips" Grid.Column="1" VerticalAlignment="Center" IsTabStop="False"
                            PreviousButtonVisibility="Collapsed" NextButtonVisibility="Collapsed"
-                           IsHitTestVisible="False" />
+                           IsHitTestVisible="False" SelectedIndexChanged="PipsChanged" />
                 <Button x:Name="Next" Grid.Column="2" Click="GoNext" MinWidth="96" HorizontalAlignment="Right"
                         Style="{StaticResource AccentButtonStyle}" />
             </Grid>

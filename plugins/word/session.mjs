@@ -5,7 +5,7 @@
  * theirs: the pane sends what the person does, one turn at a time and in
  * order, and draws the state each turn returns.
  */
-export function pickerSession(opening, call, unavailable) {
+export function pickerSession(opening, call, unavailable, { waitFor = 120_000, now = Date.now } = {}) {
   const session = crypto.randomUUID();
   let frames = 0;
   let opened = null;
@@ -19,10 +19,12 @@ export function pickerSession(opening, call, unavailable) {
     return reply.result;
   }
   // A large library's first read answers "loading": ask again until it is
-  // read or names its problem, as the desktop pickers do.
+  // read or names its problem, as the desktop pickers do. A read that stalls
+  // stops holding the pane's turns after `waitFor` ms; the pane shows it loading.
   async function open(params) {
     let opening = await send("picker/open", params);
-    while (opening?.libraries?.[0]?.condition === "loading") {
+    const until = now() + waitFor;
+    while (opening?.libraries?.[0]?.condition === "loading" && now() < until) {
       opening = await send("picker/wait-library", { revision: opening.state.revision });
     }
     return opening;

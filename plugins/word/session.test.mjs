@@ -28,3 +28,15 @@ test("a library that names its problem stops the wait", async () => {
   assert.deepEqual(state, { revision: 2 });
   assert.equal(replies.length, 0);
 });
+
+test("a read that stalls stops holding the pane's turns", async () => {
+  let clock = 0;
+  let revision = 0;
+  const call = async (_, { frame }) => {
+    clock += 50;
+    return { result: frame.method === "picker/act" ? { acted: true } : opening("loading", ++revision) };
+  };
+  const session = pickerSession(() => ({}), call, "unavailable", { waitFor: 200, now: () => clock });
+  assert.deepEqual(await session.open(), { revision: 5 });
+  assert.deepEqual(await session.act({ intent: "type", query: "vale" }), { acted: true });
+});

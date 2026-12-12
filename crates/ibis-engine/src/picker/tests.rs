@@ -2166,14 +2166,17 @@ fn power_search_agrees_with_the_picker_and_discovers_fields_and_actions() {
 }
 
 #[test]
-fn unbound_word_document_commands_are_hidden_on_mac() {
+fn word_document_commands_show_only_over_word_on_windows_and_mac() {
     let (_dir, engine) = two_books();
     let word_app = if crate::SYSTEM == ibis_core::destination::System::Windows {
         "WINWORD.EXE"
     } else {
         "com.microsoft.Word"
     };
-    for (app, shown) in [(word_app, cfg!(windows)), ("com.apple.TextEdit", false)] {
+    for (app, shown) in [
+        (word_app, cfg!(any(windows, target_os = "macos"))),
+        ("com.apple.TextEdit", false),
+    ] {
         let mut session = PickerSession::default();
         let opening = PickerOpening {
             target_app: Some(ibis_core::destination::AppId {

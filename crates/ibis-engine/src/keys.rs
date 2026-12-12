@@ -189,6 +189,10 @@ pub enum Target {
     Command(PickerActionId),
 }
 
+/// In a typed search, every system and the Word pane add the highlighted
+/// reference on Tab and clear the search; with nothing typed, Tab moves on.
+pub const TYPED_ADD: &str = "Tab";
+
 /// Each command's default keys on one system, primary first. A command
 /// with no keys there is reached from the Actions menu or a button.
 pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static str] {

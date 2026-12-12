@@ -3066,7 +3066,7 @@ enum SettingsDeclaration {
         tour: [
             OnboardingTip(
                 command: .toggle,
-                keys: "⇧↩",
+                keys: "⇥",
                 line: "settings-welcome-tip-several-line",
                 title: "settings-welcome-tip-several"
             ),
