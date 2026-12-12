@@ -627,11 +627,13 @@ def first_run(binary, zotero=False):
                 welcome = wait(lambda: named(desktop, say("onboarding-title"), pyatspi.ROLE_FRAME),
                                "the Welcome window did not open")
                 if zotero:
+                    # Choose Library opens the engine's sheet of ways; Use Zotero is one of them.
+                    click(welcome, say("picker-choose-library-menu"))
                     click(welcome, say("choice-use-zotero"))
-                    wait(lambda: (button := named(welcome, say("choice-use-zotero"))) and
+                    wait(lambda: (button := named(welcome, say("picker-choose-library-menu"))) and
                          button.getState().contains(pyatspi.STATE_SENSITIVE),
                          "an unreadable invented Zotero source did not return to the chooser")
-                    print("Welcome offered Use Zotero and recovered after the invented source was refused.")
+                    print("Welcome's Choose Library offered Use Zotero and recovered after the invented source was refused.")
                     return
                 # Welcome's pages: Get Started, past the library, to Try it, whose Open Ibis opens the practice picker.
                 click(welcome, say("settings-welcome-get-started"))
