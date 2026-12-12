@@ -3,7 +3,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Grid x:Name="Layout" Loaded="SizeOnOpen" PreviewKeyDown="WelcomeKeyDown"
-          TabFocusNavigation="Cycle" Background="{ThemeResource SettingsBackgroundBrush}">
+          TabFocusNavigation="Cycle" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
         <Grid.Resources>
             <!-- Cards keep their control beside the text, as in Settings, and sit a little tighter so a page never overflows. -->
             <x:Double x:Key="SettingsCardWrapThreshold">0</x:Double>
@@ -91,7 +91,6 @@
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <!-- Mica runs under the title bar, as in Windows 11 apps. -->
         <TitleBar x:Name="WindowTitleBar">
             <TitleBar.IconSource>
                 <ImageIconSource ImageSource="ms-appx:///Assets/Window.ico" />

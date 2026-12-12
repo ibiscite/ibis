@@ -4,8 +4,6 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics;
 using Windows.System;
 
@@ -47,7 +45,7 @@ public sealed partial class SettingsWindow : Window
             else
                 chooseFile(this, Rows, fix == PickerFix.LocateLibrary ? Rows.LibraryPath : null);
         };
-        Title = Text("settingsWindow");
+        WindowChrome.Extend(this, WindowTitleBar, Text("settingsWindow"), tall: true);
         SearchBox.PlaceholderText = SettingsDeclaration.Text("settingsSearch");
         AutomationProperties.SetName(SearchBox, SearchBox.PlaceholderText);
         AboutButton.Content = Text("about");
@@ -55,9 +53,6 @@ public sealed partial class SettingsWindow : Window
         // About and the version fit only an open sidebar; folded to icons, the sidebar leaves them out.
         Navigation.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, (_, _) =>
             PaneFooterContent.Visibility = Navigation.IsPaneOpen ? Visibility.Visible : Visibility.Collapsed);
-        SystemBackdrop = new MicaBackdrop();
-        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Window.ico"));
-        WindowChrome.Extend(this, WindowTitleBar, Title);
         Activated += (_, args) =>
         {
             if (args.WindowActivationState != WindowActivationState.Deactivated)
@@ -350,14 +345,14 @@ public sealed partial class SettingsWindow : Window
         // 840 by 540 on Windows, so the settings cards fit; resizable down to 560 by 400.
         var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
         AppWindow.ResizeClient(new SizeInt32(Math.Min((int)Math.Ceiling(LayoutTokens.SettingsWindowsWidth * scale), work.Width),
-            Math.Min((int)Math.Ceiling((LayoutTokens.SettingsHeight + WindowChrome.Height()) * scale), work.Height)));
+            Math.Min((int)Math.Ceiling((LayoutTokens.SettingsHeight + WindowTitleBar.ActualHeight) * scale), work.Height)));
         var size = AppWindow.Size;
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
             // The presenter's limits count the title bar and frame.
             var client = AppWindow.ClientSize;
             presenter.PreferredMinimumWidth = (int)Math.Ceiling(LayoutTokens.SettingsMinWidth * scale) + size.Width - client.Width;
-            presenter.PreferredMinimumHeight = (int)Math.Ceiling((LayoutTokens.SettingsMinHeight + WindowChrome.Height()) * scale) + size.Height - client.Height;
+            presenter.PreferredMinimumHeight = (int)Math.Ceiling((LayoutTokens.SettingsMinHeight + WindowTitleBar.ActualHeight) * scale) + size.Height - client.Height;
         }
         AppWindow.Move(new PointInt32(work.X + Math.Max(0, (work.Width - size.Width) / 2),
             work.Y + Math.Max(0, (work.Height - size.Height) / 2)));
