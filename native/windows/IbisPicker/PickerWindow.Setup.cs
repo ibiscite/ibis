@@ -173,6 +173,7 @@ public sealed partial class PickerWindow
         settingsPoll.Interval = TimeSpan.FromSeconds(2);
         settingsPoll.Tick += (_, _) =>
         {
+            IbisWindow.ReleaseCopiedPack();
             if (!running)
                 ReadSettings(discover: welcomeWindow is not null || settingsWindow is not null);
         };
@@ -182,6 +183,7 @@ public sealed partial class PickerWindow
     private void CloseSetupWindows()
     {
         settingsPoll?.Stop();
+        IbisWindow.ReleaseCopiedPack(exiting: true);
         welcomeWindow?.Close();
         settingsWindow?.Close();
         ibisWindow?.Close();
@@ -193,6 +195,8 @@ public sealed partial class PickerWindow
             Enqueue(async client =>
             {
                 await ReadSetupSettings(client, discover);
+                if (notificationArea is { } tray && !AppWindow.IsVisible && !closing.IsCancellationRequested)
+                    await RefreshTrayAsync(client, tray);
                 if (!closing.IsCancellationRequested && !opening && !choosingLibraryFile && AppWindow.IsVisible &&
                     settingsReadProblem is null && openedLibrary is { File: { } file } opened &&
                     savedSettings?.Libraries.FirstOrDefault() is { } saved && saved.File == file &&
@@ -341,6 +345,8 @@ public sealed partial class PickerWindow
                 ? SettingsDeclaration.Text("findLibrary").Replace("{IBIS_VALUE}", missing.Name) : null;
         if (notificationArea is { } tray)
         {
+            tray.PasteEnabled = savedSettings?.Preferences.Paste;
+            tray.AiPaused = savedSettings?.PauseAi == true;
             tray.CanOpenLibrary = engine is not null && savedSettings?.Libraries.FirstOrDefault() is { Missing: false };
             tray.RecentLabels = savedSettings?.RecentPickerCitations?.Select(citation => citation.Label).ToArray() ?? [];
         }
@@ -560,7 +566,7 @@ public sealed partial class PickerWindow
         {
             return refusal.Error.Text;
         }
-        if (request is SettingsChangeRequestSet or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetKey or
+        if (request is SettingsChangeRequestPauseAi or SettingsChangeRequestSet or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetKey or
             SettingsChangeRequestSetShortcut or SettingsChangeRequestSetAppDelivery or
             SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset or SettingsChangeRequestClearHistory || closing.IsCancellationRequested)
             return null;

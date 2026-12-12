@@ -39,6 +39,8 @@ public sealed partial class PickerWindow
     private (double Width, double Height) FrameSize(double text)
     {
         double grow = 160 * (text - 1);
+        if (pickerDialog is not null)
+            return (LayoutTokens.PickerLargeWidth, LayoutTokens.PickerLargeHeight + grow);
         double least = LayoutTokens.PickerEmptyHeight + grow;
         if (largerPicker || pickerSize == PickerSize.Large)
             return (LayoutTokens.PickerLargeWidth, Fitted(LayoutTokens.PickerLargeHeight + grow, least));

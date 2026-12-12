@@ -988,7 +988,7 @@ fn the_picker_palette_keeps_the_online_input_and_result_until_search_resumes() {
             },
         )
         .unwrap();
-    let command = if cfg!(any(target_os = "macos", target_os = "linux")) {
+    let command = if crate::keys::available(PickerActionId::AddReference, crate::SYSTEM) {
         PickerActionId::AddReference
     } else {
         PickerActionId::LookupOnline
@@ -998,7 +998,7 @@ fn the_picker_palette_keeps_the_online_input_and_result_until_search_resumes() {
     let mut state = picker.act(&engine, PickerIntent::RunPalette { item: None }).unwrap();
     assert_eq!(state.query, "10.5555/lanterns");
     assert!(state.palette.is_none());
-    if cfg!(any(target_os = "macos", target_os = "linux")) {
+    if command == PickerActionId::AddReference {
         assert_eq!(
             state.effect,
             Some(ibis_core::contract::picker::PickerEffect::Run { action: command })

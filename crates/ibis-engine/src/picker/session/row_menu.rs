@@ -172,7 +172,10 @@ impl PickerSession {
     }
 
     pub(super) fn quick_look_available(&mut self, engine: &Engine) -> bool {
-        if crate::SYSTEM != ibis_core::destination::System::Macos || self.practice || !self.opening.ready() {
+        if !crate::keys::available(PickerActionId::QuickLookPdf, crate::SYSTEM)
+            || self.practice
+            || !self.opening.ready()
+        {
             return false;
         }
         let (Some(item), Ok(snapshot)) = (&self.highlight, engine.snapshot()) else {
@@ -321,12 +324,12 @@ impl PickerSession {
                 .iter()
                 .any(|object| pdf_parent(&object.object) == Some(item));
         let page = self.row_page(item);
-        let mac = crate::SYSTEM == ibis_core::destination::System::Macos;
+        let quick_look = crate::keys::available(PickerActionId::QuickLookPdf, crate::SYSTEM);
         let offers = Offers {
             zotero,
             pdf,
             page,
-            quick_look: mac && self.highlight.as_ref() == Some(item),
+            quick_look: quick_look && self.highlight.as_ref() == Some(item),
             bibdesk: self.bibdesk_rows() && lookup.is_none(),
         };
         // The flag's page is offered on its card, not in the row's menu.

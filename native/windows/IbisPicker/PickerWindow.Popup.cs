@@ -359,6 +359,7 @@ public sealed partial class PickerWindow
         ClearCopyConfirmation();
         CancelResultAnnouncement();
         bool shown = AppWindow.IsVisible;
+        pickerDialog?.Hide();
         openFlyout?.Hide();
         ClosePeek();
         EndPractice();
@@ -424,6 +425,45 @@ public sealed partial class PickerWindow
         return DefSubclassProc(hwnd, message, key, data);
     }
 
+    private void RememberAppend(ProjectAppendUndo? append)
+    {
+        if (append is not null && notificationArea is { } tray)
+            tray.ProjectAppend = append;
+    }
+
+    private async Task RefreshTrayAsync(PickerEngine client, NotificationArea tray)
+    {
+        var token = closing.Token;
+        if (await client.SystemActionAsync(new SystemActionAiAdditions(), token) is SystemActionResultAiAdditions additions)
+        {
+            var state = additions.State;
+            tray.PendingAdditions = state.Count > 0 ? state.Label : state.Confirmation?.Title;
+        }
+        tray.AiStatus = await client.SystemActionAsync(new SystemActionAiStatus(), token) as SystemActionResultAiStatus;
+        tray.AiConnected = (await client.AiSettingsAsync(null, token)).Apps.Any(app => app.Connected);
+    }
+
+    private void RunTrayChange(Func<PickerEngine, Task<string?>> change)
+    {
+        if (!EnsureEngine())
+        {
+            notificationArea?.Notify(SettingsDeclaration.Text("noEngine"));
+            return;
+        }
+        Enqueue(async client =>
+        {
+            try
+            {
+                if (await change(client) is { } message)
+                    notificationArea?.Notify(message);
+            }
+            catch (PickerRequestException refusal)
+            {
+                notificationArea?.Notify(refusal.Error.Text);
+            }
+        });
+    }
+
     private void RunNotificationCommand(NotificationArea.Command command, nint previous)
     {
         if (closing.IsCancellationRequested)
@@ -456,8 +496,32 @@ public sealed partial class PickerWindow
                 break;
             case NotificationArea.Command.IbisWindow:
                 OpenIbisWindow();
-                if (ibisWindow is { } ibis)
-                    SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(ibis));
+                break;
+            case NotificationArea.Command.AddReference:
+                OpenAddReference();
+                break;
+            case NotificationArea.Command.ReviewAiAdditions:
+                OpenIbisWindow()?.ReviewAiAdditions();
+                break;
+            case NotificationArea.Command.UndoProjectAppend:
+                if (notificationArea?.ProjectAppend is { } append)
+                    RunTrayChange(async client =>
+                    {
+                        var result = await client.UndoProjectAppendAsync(append, closing.Token);
+                        if (result.Undone && notificationArea?.ProjectAppend?.Token == append.Token)
+                            notificationArea.ProjectAppend = null;
+                        return result.Message;
+                    });
+                break;
+            case NotificationArea.Command.PausePaste:
+            case NotificationArea.Command.ResumePaste:
+                RunTrayChange(client => ApplySettingsChange(client, new SettingsChangeRequestSet(SettingsPreference.Paste,
+                    new PreferenceValueBoolean(command == NotificationArea.Command.ResumePaste))));
+                break;
+            case NotificationArea.Command.PauseAi:
+            case NotificationArea.Command.ResumeAi:
+                RunTrayChange(client => ApplySettingsChange(client,
+                    new SettingsChangeRequestPauseAi(command == NotificationArea.Command.PauseAi)));
                 break;
             case NotificationArea.Command.Quit:
                 Close();

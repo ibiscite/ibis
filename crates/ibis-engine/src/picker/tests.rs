@@ -2544,6 +2544,44 @@ fn references_with_the_same_commands_share_one_menu() {
 }
 
 #[test]
+fn quick_look_offers_and_returns_the_highlighted_references_local_pdfs() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("invented.bib");
+    std::fs::write(dir.path().join("atlas.pdf"), b"%PDF-1.7\n").unwrap();
+    std::fs::write(&path, "@book{atlas,title={Invented atlas},file={atlas.pdf}}").unwrap();
+    let engine = Engine::new().unwrap();
+    engine.open_file_id(&path, &Cancellation::default()).unwrap();
+    let mut picker = session(&engine, "pandoc");
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"atlas"}));
+    let offered = matches!(crate::SYSTEM, System::Windows | System::Macos);
+    assert_eq!(
+        state
+            .screen
+            .actions
+            .iter()
+            .any(|action| action.id == PickerActionId::QuickLookPdf && action.enabled),
+        offered
+    );
+    assert_eq!(
+        state.screen.row_menus[0]
+            .commands
+            .iter()
+            .any(|command| command.id == PickerRowAction::QuickLookPdf),
+        offered
+    );
+    if offered {
+        let intent = PickerIntent::RowAction {
+            action: PickerRowAction::QuickLookPdf,
+            item: state.highlight.unwrap(),
+        };
+        let effect = picker.act(&engine, intent).unwrap().effect;
+        assert!(
+            matches!(effect, Some(PickerEffect::QuickLook { uris }) if uris.len() == 1 && uris[0].ends_with("/atlas.pdf"))
+        );
+    }
+}
+
+#[test]
 fn reference_actions_copy_each_export_format_and_open_the_doi() {
     let (_dir, engine) = library(vec![
         json!({"id":"vale", "citation-key":"vale2024", "title":"Imaginary lanterns",
@@ -2563,6 +2601,7 @@ fn reference_actions_copy_each_export_format_and_open_the_doi() {
     }
     // No PDF, no Zotero, and the library is not a .bib file BibDesk opens.
     for action in [
+        PickerRowAction::QuickLookPdf,
         PickerRowAction::OpenPdfInZotero,
         PickerRowAction::RevealPdf,
         PickerRowAction::ShowInBibdesk,

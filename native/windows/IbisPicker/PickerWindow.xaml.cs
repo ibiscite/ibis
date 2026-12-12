@@ -580,6 +580,9 @@ public sealed partial class PickerWindow : Window
                 if (!await LaunchAsync(open.Uri, open.Page))
                     SetStatus(SettingsDeclaration.Text("requestFailed"));
                 break;
+            case PickerEffectQuickLook preview:
+                await QuickLookPdfAsync(preview.Uris);
+                break;
             case PickerEffectReveal reveal:
                 if (!Reveal(reveal.Uri))
                     SetStatus(SettingsDeclaration.Text("requestFailed"));
@@ -680,13 +683,17 @@ public sealed partial class PickerWindow : Window
                 {
                     editorDelivering = true;
                     uint copied = editor.Copy ? NativePaste.Write(NativePaste.Begin(null), grant, paste: false) : 0u;
-                    return grant.Plan.Action == DeliveryAction.SendToEditor ? 1u : copied;
+                    uint accepted = grant.Plan.Action == DeliveryAction.SendToEditor ? 1u : copied;
+                    if (accepted != 0)
+                        RememberAppend(grant.ProjectAppend);
+                    return accepted;
                 }
                 // Word may take it as a live citation: the clipboard waits.
                 uint receipt = pasting && grant.Word is not null ? WordPane.Held : NativePaste.Write(request, grant, pasting);
                 if (receipt == 0)
                     return 0;
 
+                RememberAppend(grant.ProjectAppend);
                 // The acknowledgement resets the engine's search. Reset the field
                 // in this same UI turn so later keys belong to the new search.
                 input = BeginInput();

@@ -2359,19 +2359,18 @@ pub enum StatusCommand {
 /// one list rather than hidden in a shell.
 pub fn status_menu(platform: Platform) -> Vec<StatusItem> {
     use StatusCommand::*;
-    let mac = matches!(platform, Platform::MacOS);
     let linux = matches!(platform, Platform::Linux);
     let groups: [&[(StatusCommand, bool)]; 8] = [
         &[
             (Open, true),
             (SearchFromScreen, true),
             (IbisWindow, true),
-            (AddReference, mac || linux),
+            (AddReference, true),
         ],
         &[(RecentCitations, true)],
         &[(Library, true)],
-        &[(ReviewAiAdditions, mac || linux), (UndoProjectAppend, mac)],
-        &[(PasteAccess, mac), (AiAccess, mac || linux)],
+        &[(ReviewAiAdditions, true), (UndoProjectAppend, !linux)],
+        &[(PasteAccess, !linux), (AiAccess, true)],
         &[(Settings, true), (Update, true)],
         &[(Help, true)],
         &[(Quit, true)],
@@ -3377,6 +3376,7 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "settings-licence-no-text",
         "settings-copy-key",
         "settings-resume-ai",
+        "app-tray-help",
         "settings-pause-paste",
         "app-tray-help",
         "settings-resume-paste",
@@ -3916,6 +3916,8 @@ mod tests {
             IbisWindow,
             RecentCitations,
             Library,
+            ReviewAiAdditions,
+            AiAccess,
             Settings,
             Help,
             Quit,
