@@ -24,6 +24,7 @@ public sealed partial class PickerWindow
     private readonly ListView formatList = new() { SelectionMode = ListViewSelectionMode.Single, Padding = new Thickness(0) };
     // The live preview sits under a divider; its ink follows the picker's theme.
     private readonly Border formatPreviewBand = Themed.Divided();
+    private readonly DropDownButton formatProject = new() { Visibility = Visibility.Collapsed };
     private readonly StackPanel formatMore = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
     private const int FormatHeadingHeight = 28;
     private PickerFormatMenuRequest? formatMenuRequest;
@@ -44,7 +45,10 @@ public sealed partial class PickerWindow
         Grid.SetRow(formatList, 2);
         Grid.SetRow(formatMore, 3);
         Grid.SetColumn(formatPreviewBand, 1);
-        Grid.SetRowSpan(formatPreviewBand, 4);
+        Grid.SetRowSpan(formatPreviewBand, 3);
+        Grid.SetColumn(formatProject, 1);
+        Grid.SetRow(formatProject, 3);
+        content.Children.Add(formatProject);
         formatPreviewBand.VerticalAlignment = VerticalAlignment.Stretch;
         content.Children.Add(formatSearch);
         content.Children.Add(formatRemember);
@@ -140,6 +144,7 @@ public sealed partial class PickerWindow
         formatSearch.PlaceholderText = SettingsDeclaration.Text("searchFormats");
         AutomationProperties.SetName(formatSearch, formatSearch.PlaceholderText);
         formatMore.Children.Clear();
+        formatProject.Visibility = Visibility.Collapsed;
         if (shownState is not { FormatScope: { } scope } state)
             return;
 
@@ -219,6 +224,27 @@ public sealed partial class PickerWindow
 
     private void FillFormats(PickerFormatMenu menu, PickerState state)
     {
+        // A project selected for this writing app can append citations to its bibliography.
+        if (state.FormatScope is { } scope && menu.Projects.Length > 0)
+        {
+            var projects = new MenuFlyout();
+            TrackFlyout(projects);
+            void Select(string? project)
+            {
+                if (CloseFormats())
+                    ChangeSavedFormat(new PickerChangeFormatRequestSelectProject(scope, project));
+            }
+            projects.Items.Add(MenuItem(menu.NoProjectLabel, () => Select(null)));
+            foreach (string project in menu.Projects)
+                projects.Items.Add(MenuItem(project, () => Select(project)));
+            formatProject.Content = scope.Project ?? menu.ProjectLabel;
+            AutomationProperties.SetName(formatProject, menu.ProjectLabel);
+            formatProject.Flyout = projects;
+            formatProject.Visibility = Visibility.Visible;
+        }
+        else
+            formatProject.Visibility = Visibility.Collapsed;
+
         foreach (var group in menu.Groups)
         {
             formatList.Items.Add(FormatHeading(group.Label));

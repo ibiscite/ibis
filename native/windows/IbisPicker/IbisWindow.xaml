@@ -74,6 +74,7 @@
                 </Grid>
             </StackPanel>
             <StackPanel Grid.Row="1" Spacing="8">
+                <InfoBar x:Name="ShareReceipt" Severity="Success" AutomationProperties.LiveSetting="Polite" />
                 <InfoBar x:Name="ChangeReceipt" Severity="Success" AutomationProperties.LiveSetting="Polite">
                     <InfoBar.ActionButton>
                         <Button x:Name="UndoChange" Click="UndoChangeClicked" />

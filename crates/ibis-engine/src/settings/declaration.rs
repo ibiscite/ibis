@@ -2370,12 +2370,12 @@ pub fn status_menu(platform: Platform) -> Vec<StatusItem> {
             (Open, true),
             (SearchFromScreen, !mac),
             (IbisWindow, true),
-            (AddReference, mac),
+            (AddReference, !linux),
         ],
         &[(RecentCitations, true)],
         &[(Library, true)],
-        &[(ReviewAiAdditions, mac || linux), (UndoProjectAppend, mac)],
-        &[(PasteAccess, mac), (AiAccess, mac || linux)],
+        &[(ReviewAiAdditions, true), (UndoProjectAppend, !linux)],
+        &[(PasteAccess, !linux), (AiAccess, true)],
         &[(Settings, true), (Update, true)],
         &[(Help, true)],
         &[(Quit, true)],
@@ -3768,7 +3768,17 @@ mod tests {
             Help,
             Quit,
         ];
-        let everywhere = [Open, IbisWindow, RecentCitations, Library, Settings, Help, Quit];
+        let everywhere = [
+            Open,
+            IbisWindow,
+            RecentCitations,
+            Library,
+            ReviewAiAdditions,
+            AiAccess,
+            Settings,
+            Help,
+            Quit,
+        ];
         for platform in Platform::ALL {
             let items = status_menu(platform);
             let commands: Vec<_> = items.iter().map(|item| item.command).collect();

@@ -181,6 +181,15 @@ internal sealed class PickerEngine : IDisposable
     public Task<FeedbackLink> FeedbackAsync(FeedbackRequest request, CancellationToken cancellation) =>
         CallAsync(EngineMethods.AppFeedback, request, cancellation);
 
+    public Task<SystemActionResult> SystemActionAsync(SystemAction action, CancellationToken cancellation, string? file = null) =>
+        CallAsync(EngineMethods.SystemAction, new SystemActionRequest(action, interfaceLanguage, file), cancellation);
+
+    public Task<SystemReferenceChanged> ChangeReferenceAsync(SystemReferenceChange change, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.SystemReferenceChange, change, cancellation);
+
+    public Task<ProjectUndoResult> UndoProjectAppendAsync(ProjectAppendUndo append, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.PickerProjectUndo, new ProjectUndoRequest(interfaceLanguage, append.Project, append.Token), cancellation);
+
     public Task<HomeModel> ReadHomeAsync(CancellationToken cancellation) =>
         CallAsync(EngineMethods.HomeModel, new HomeReadRequest(interfaceLanguage), cancellation);
 
@@ -295,48 +304,50 @@ internal sealed class PickerEngine : IDisposable
     {
         using var response = JsonDocument.Parse(frame);
         var result = ReplyResult(response.RootElement, id);
-        bool usesOutcome = typeof(TReply) == typeof(BibResult) || typeof(TReply) == typeof(HomeJobState);
-        return (usesOutcome || typeof(TReply) == typeof(SettingsDetailResult)
-            ? ReadDiscriminated(result, method.Reply, usesOutcome)
-            : result.Deserialize(method.Reply))
+        string? tag = typeof(TReply) == typeof(BibResult) || typeof(TReply) == typeof(HomeJobState)
+            || typeof(TReply) == typeof(SystemActionResult) ? "outcome"
+            : typeof(TReply) == typeof(SettingsDetailResult) ? "kind"
+            : typeof(TReply) == typeof(PickerState) && result.TryGetProperty("effect", out _) ? "effect"
+            : null;
+        return (tag is null ? result.Deserialize(method.Reply) : ReadDiscriminated(result, method.Reply, tag))
             ?? throw InvalidResponse("empty-result");
     }
 
     // .NET 8 requires a polymorphic discriminator first. The engine orders JSON object
-    // keys alphabetically. Bibliography replies and the result inside a Home job use outcome.
+    // keys alphabetically, so a palette run can have action before effect.
     // Detail rows contain controls tagged with kind and nested Settings edits tagged with operation.
-    private static T? ReadDiscriminated<T>(JsonElement result, JsonTypeInfo<T> type, bool usesOutcome)
+    private static T? ReadDiscriminated<T>(JsonElement result, JsonTypeInfo<T> type, string tag)
     {
         var bytes = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(bytes))
-            WriteDiscriminated(writer, result, usesOutcome);
+            WriteDiscriminated(writer, result, tag);
         return JsonSerializer.Deserialize(bytes.WrittenSpan, type);
     }
 
-    private static void WriteDiscriminated(Utf8JsonWriter writer, JsonElement value, bool usesOutcome)
+    private static void WriteDiscriminated(Utf8JsonWriter writer, JsonElement value, string tag)
     {
         if (value.ValueKind == JsonValueKind.Array)
         {
             writer.WriteStartArray();
             foreach (var item in value.EnumerateArray())
-                WriteDiscriminated(writer, item, usesOutcome);
+                WriteDiscriminated(writer, item, tag);
             writer.WriteEndArray();
         }
         else if (value.ValueKind == JsonValueKind.Object)
         {
             writer.WriteStartObject();
-            string tag = usesOutcome ? "outcome" : value.TryGetProperty("kind", out _) ? "kind" : "operation";
-            if (value.TryGetProperty(tag, out var discriminator))
+            string first = tag == "kind" && !value.TryGetProperty("kind", out _) ? "operation" : tag;
+            if (value.TryGetProperty(first, out var discriminator))
             {
-                writer.WritePropertyName(tag);
-                discriminator.WriteTo(writer);
+                writer.WritePropertyName(first);
+                WriteDiscriminated(writer, discriminator, tag);
             }
             foreach (var property in value.EnumerateObject())
             {
-                if (property.NameEquals(tag))
+                if (property.NameEquals(first))
                     continue;
                 writer.WritePropertyName(property.Name);
-                WriteDiscriminated(writer, property.Value, usesOutcome);
+                WriteDiscriminated(writer, property.Value, tag);
             }
             writer.WriteEndObject();
         }

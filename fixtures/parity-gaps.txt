@@ -14,13 +14,3 @@ gnome picker reset-position
 gnome picker respond-to-notice
 gnome picker verify-citations
 mac menu search-from-screen
-windows menu add-reference
-windows menu ai-access
-windows menu paste-access
-windows menu review-ai-additions
-windows menu undo-project-append
-windows picker add-reference
-windows picker quick-look-pdf
-windows picker reset-position
-windows picker share-references
-windows picker verify-citations

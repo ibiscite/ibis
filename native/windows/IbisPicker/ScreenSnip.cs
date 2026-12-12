@@ -288,7 +288,7 @@ internal static class ScreenSnip
     }
 
     [DllImport("user32.dll", ExactSpelling = true)]
-    private static extern uint GetClipboardSequenceNumber();
+    internal static extern uint GetClipboardSequenceNumber();
 
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern nint GetClipboardOwner();

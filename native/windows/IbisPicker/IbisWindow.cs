@@ -18,6 +18,8 @@ public sealed partial class IbisWindow : Window
     private readonly CancellationTokenSource closing = new();
     private PickerEngine? engine;
     private HomeModel? model;
+    internal Action<ProjectAppendUndo?>? DidAppendProject { get; set; }
+    private Func<PickerEngine, HomeWords, Task>? pendingCommand;
     private bool showSinceOpening;
     private HomeDocument? document;
     private string? citedBibFile;
@@ -504,7 +506,14 @@ public sealed partial class IbisWindow : Window
         {
             busy = canCancel = cancelRequested = false;
             if (!closing.IsCancellationRequested)
+            {
                 RefreshControls();
+                if (model is not null && pendingCommand is { } command)
+                {
+                    pendingCommand = null;
+                    RunWhenReady(command);
+                }
+            }
         }
     }
 
@@ -532,6 +541,8 @@ public sealed partial class IbisWindow : Window
         canCancel = cancelRequested = false;
         if (job.Result is null)
             ShowProblem(job.Status);
+        if (job.Result is HomeResultReport { Report.ProjectAppend: { } append })
+            DidAppendProject?.Invoke(append);
         return job.Result;
     }
 

@@ -252,7 +252,6 @@ fn a_find_match_preserves_punctuation_and_case_and_rejoins_wrapped_words() {
     assert_eq!(passages[0].quote, "“surprisingly efficient”");
 }
 
-#[cfg(unix)]
 fn engine_with(source: &str) -> (Engine, tempfile::TempDir, std::path::PathBuf) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("invented.bib");

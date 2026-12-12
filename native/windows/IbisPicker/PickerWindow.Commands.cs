@@ -181,9 +181,11 @@ public sealed partial class PickerWindow
             // A row's own menu and buttons and a notice's fixes run where they show, not from here.
             PickerActionId.RowMenu or PickerActionId.Library or PickerActionId.OpenReference or PickerActionId.OpenAtPage
                 or PickerActionId.RevealInZotero or PickerActionId.AllowPaste or PickerActionId.AllowFileAccess => false,
-            // Not built on this system yet: fixtures/parity-gaps.txt lists each.
-            PickerActionId.QuickLookPdf or PickerActionId.ShareReferences or PickerActionId.VerifyCitations
-                or PickerActionId.AddReference or PickerActionId.ResetPosition => false,
+            PickerActionId.AddReference => !opening && !InputPending && palette is null,
+            PickerActionId.QuickLookPdf => !opening && !InputPending && shownState?.Highlight is not null,
+            PickerActionId.ShareReferences => !opening && !InputPending && shownState?.Citation.Length > 0,
+            PickerActionId.VerifyCitations => !opening,
+            PickerActionId.ResetPosition => true,
         };
     }
 
@@ -324,6 +326,29 @@ public sealed partial class PickerWindow
             case PickerActionId.SortDateAdded:
                 SubmitAct(new PickerIntentSort(PickerSort.DateAdded));
                 break;
+            case PickerActionId.AddReference:
+                if (string.IsNullOrWhiteSpace(Search.Text))
+                    OpenAddReference();
+                else
+                    SubmitAct(new PickerIntentLookupText(Search.Text));
+                break;
+            case PickerActionId.QuickLookPdf when shownState?.Highlight is { } pdf:
+                SubmitAct(new PickerIntentRowAction(PickerRowAction.QuickLookPdf, pdf));
+                break;
+            case PickerActionId.ResetPosition:
+                PlacePopup(Handle);
+                if (peekPopup.IsOpen)
+                {
+                    peekRequest = null;
+                    UpdatePeek();
+                }
+                break;
+            case PickerActionId.ShareReferences when shownState is { } selection:
+                OpenIbisWindow()?.ShareReferences(selection.Citation, openedLibrary?.File);
+                break;
+            case PickerActionId.VerifyCitations:
+                CheckClipboardCitations();
+                break;
             case PickerActionId.OpenIbisWindow:
                 OpenIbisWindow();
                 break;
@@ -370,7 +395,7 @@ public sealed partial class PickerWindow
     {
         // While an input method composes, its keys are its own: Enter picks a candidate, arrows move
         // through them, Escape cancels the composition. The picker acts on none of them.
-        if (composing || (int)args.Key == VkProcessKey)
+        if (pickerDialog is not null || composing || (int)args.Key == VkProcessKey)
             return;
         // Alt held alone shows the Alt+number on each visible row; any other key ends the wait. Alt repeats.
         if (args.Key != VirtualKey.Menu)
@@ -756,6 +781,10 @@ public sealed partial class PickerWindow
         PickerNoticeAction.Fix => CanFix(shown.Status?.Fix) && !opening,
         PickerNoticeAction.Undo => Search.IsEnabled,
         PickerNoticeAction.Respond => shown.Prompt is not null || shown.AssistantOutput is not null,
+        null when shown.Kind == PickerNoticeKind.Tip && shown.Command == PickerActionId.VerifyCitations =>
+            !opening && Action(PickerActionId.VerifyCitations) is { Enabled: true },
+        null when shown.Kind == PickerNoticeKind.OnlineResult && shown.Command is { } command =>
+            !opening && Action(command) is { Enabled: true },
         _ => false,
     };
 
@@ -763,6 +792,15 @@ public sealed partial class PickerWindow
     {
         switch (shown.Action)
         {
+            case null when shown.Kind == PickerNoticeKind.Tip && shown.Command == PickerActionId.VerifyCitations:
+                CheckClipboardCitations();
+                return;
+            case null when shown.Kind == PickerNoticeKind.OnlineResult && shown.Command is { } command:
+                if (command == PickerActionId.Settings)
+                    OpenSettings(noticeAction);
+                else
+                    SubmitAct(new PickerIntentOnline(command));
+                return;
             case PickerNoticeAction.Fix:
                 switch (shown.Status?.Fix)
                 {
