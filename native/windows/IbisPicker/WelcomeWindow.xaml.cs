@@ -89,7 +89,9 @@ public sealed partial class WelcomeWindow : Window
                 panel.Children.Add(Secondary(SettingsDeclaration.Text(Words.HelloNote)));
                 break;
             case OnboardingStepId.Library:
-                Rows.Add(Words.Library, panel);
+                panel.Spacing = 4;
+                Rows.AddWelcomeLibraries(panel);
+                panel.Children.Add(Secondary(SettingsDeclaration.Text("settings-welcome-library-footer")));
                 break;
             case OnboardingStepId.Practice:
                 prompt.Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"];
@@ -277,6 +279,7 @@ public sealed partial class WelcomeWindow : Window
         bool last = index == steps.Length - 1;
         var step = steps[index];
         Back.Visibility = index > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Next.IsEnabled = step != OnboardingStepId.Library || Rows.LibraryChosen;
         Next.Content = SettingsDeclaration.Text(
             last ? Words.Finish
             : step == OnboardingStepId.Hello ? "settings-welcome-get-started"

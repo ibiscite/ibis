@@ -39,9 +39,9 @@ def exercise(app, environment, module, driver, pictures):
             if driver.foreground() != window or driver.owner(window) != process.pid:
                 raise check.Refused("The format check lost the picker foreground")
 
-        def popover(query=None, choice=None, *, action="ReadFormatPreview"):
+        def popover(query=None, choice=None):
             require_foreground()
-            return read(window, action=action, reviewQuery=dict(query=query, choice=choice))
+            return read(window, action="ReadFormatPreview", reviewQuery=dict(query=query, choice=choice))
 
         def press(*keys):
             require_foreground()
@@ -61,7 +61,8 @@ def exercise(app, environment, module, driver, pictures):
         original = popover()["format"]
 
         def open_popover():
-            wait(process, lambda: popover(action="OpenFormatPreview").get("open"), "the format popover")
+            press(check.CTRL, check.SHIFT, 0x46)
+            wait(process, lambda: popover().get("open"), "the format chooser")
 
         def escape_keeps_format(expected_format=original, expected_citation=citation):
             press(check.ESCAPE)
@@ -203,7 +204,7 @@ def exercise(app, environment, module, driver, pictures):
         press(0x28)
         preview_choice(CHICAGO_EDITION, CHICAGO_EDITION_ID, f"{SENTENCE} {CHICAGO}.",
                        "References", query=SCENARIO["formatQuery"], shots=False)
-        press(check.ENTER)  # With Remember off, accepting the highlighted row uses the format once.
+        press(check.ENTER)  # Enter uses the highlighted format once.
 
         def applied_edition():
             state = popover()

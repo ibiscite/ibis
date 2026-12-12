@@ -14,9 +14,21 @@ public sealed partial class PickerWindow
     /// <summary>The citation is open: its shelf under the search, its references or editor below.</summary>
     private bool detailsOpen;
     private bool referencesShown;
+    private readonly MenuFlyout citationMenu = new();
 
     private void ConfigureCitation()
     {
+        DetailsAdd.Content = SettingsDeclaration.Text("detailsAdd");
+        DetailsAdd.Click += (_, _) =>
+        {
+            CloseDetails();
+            Search.Select(Search.Text.Length, 0);
+        };
+        DetailsCopy.Content = SettingsDeclaration.Text("editCopy");
+        DetailsCopy.Click += (_, _) => SubmitCopy(copyOnly: true);
+        AutomationProperties.SetName(CitationOptions, SettingsDeclaration.Text("settings-more"));
+        CitationOptions.Flyout = citationMenu;
+        TrackFlyout(citationMenu);
         Layout.ActualThemeChanged += (_, _) =>
         {
             if (shownState is { } state)
@@ -36,12 +48,11 @@ public sealed partial class PickerWindow
         if (state is not null)
             ShowDetailForms(state);
         // The open list follows the citation as it changes, such as after a move or removal.
-        if (detailsOpen && referencesShown && !menuOpen && state is not null)
+        if (detailsOpen && !menuOpen && state is not null)
         {
-            if (state.Citation.Length > 1)
-                CitationDetailsContent.Children[0] = ReferenceList(state);
-            else
-                CloseDetails();
+            ShowCitationMenu();
+            if (referencesShown)
+                ShowReferences(state);
         }
     }
 
@@ -55,6 +66,17 @@ public sealed partial class PickerWindow
             { PreviewPending: true, ShownPreview: { Text.Length: > 0 } shown } => (shown.Text, shown.Display, ""),
             _ => (null, null, ""),
         };
+        // A pending or refused preview must leave the chosen references reachable in their card.
+        if (text is null && state?.Screen.ChosenLabel is { } chosenText)
+        {
+            Preview.Text = chosenText;
+            CitationPreviewButton.Visibility = Visibility.Visible;
+            AutomationProperties.SetName(CitationPreviewButton, chosenText);
+            AutomationProperties.SetHelpText(CitationPreviewButton, "");
+            ToolTipService.SetToolTip(CitationPreviewButton, chosenText);
+            ShowStatusLine();
+            return;
+        }
         if (state is null || text is null || display is null)
         {
             CitationPreviewButton.Visibility = Visibility.Collapsed;
@@ -132,29 +154,28 @@ public sealed partial class PickerWindow
         // The shelf is a disclosure: a second click folds the citation away again.
         if (CloseDetails())
             return;
-        if (shownState?.Citation.Length > 1)
-            OpenReferences(CitationPreviewButton);
-        else
-            EditDetails();
+        if (!InputPending && !Practicing && shownState is { Citation.Length: > 0 } state)
+            ShowReferences(state);
     }
 
-    private void OpenReferences(FrameworkElement anchor)
+    private void ShowCitationMenu()
     {
-        if (InputPending || shownState is not { Citation: { Length: > 1 } } state)
+        citationMenu.Items.Clear();
+        foreach (var id in new[] { PickerActionId.KeepOrder, PickerActionId.Undo, PickerActionId.Redo })
+            if (CanRun(id) && Action(id) is { } action)
+                citationMenu.Items.Add(CommandItem(action));
+        CitationOptions.Visibility = citationMenu.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ShowReferences(PickerState state)
+    {
+        if (state.Citation.Length == 0)
+        {
+            CloseDetails();
             return;
-        OpenDetails(ReferenceList(state));
-        referencesShown = true;
-        if (CitationDetailsContent.Children[0] is StackPanel { Children: [Button first, ..] })
-            first.Focus(FocusState.Programmatic);
-    }
-
-    /// <summary>
-    /// The citation's references, one row each with its own menu (page, repeat, move, remove), then the
-    /// citation's order and undo commands, as GNOME lists them.
-    /// </summary>
-    private StackPanel ReferenceList(PickerState state)
-    {
+        }
         var entries = state.Citation;
+        int? focused = (Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Layout.XamlRoot) as Button)?.Tag as int?;
         var list = new StackPanel { Spacing = 2 };
         for (int index = 0; index < entries.Length; index++)
         {
@@ -179,47 +200,60 @@ public sealed partial class PickerWindow
             var line = new Grid { ColumnSpacing = 12 };
             line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
             line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             if (entry.Added)
                 line.Children.Add(new FontIcon { Glyph = "\uE73E", FontSize = 14 });
-            var name = new TextBlock { Text = title, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-            Grid.SetColumn(name, 1);
-            line.Children.Add(name);
-            var more = new FontIcon { Glyph = "\uE712", FontSize = 14, Foreground = ReadsAs.Foreground };
-            Grid.SetColumn(more, 2);
-            line.Children.Add(more);
+            var text = new StackPanel();
+            text.Children.Add(new TextBlock { Text = entry.Row.Title, TextTrimming = TextTrimming.CharacterEllipsis,
+                Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
+            var bylines = PickerResult.ReferenceBylines(entry.Row, entry.Note);
+            if (bylines.Length > 0)
+                text.Children.Add(new RowByline { Options = bylines, Foreground = ReadsAs.Foreground });
+            Grid.SetColumn(text, 1);
+            line.Children.Add(text);
             var row = new Button
             {
-                Content = line,
-                Flyout = menu,
+                Content = line, ContextFlyout = menu, Tag = index,
+                Style = (Style)Application.Current.Resources["SubtleButtonStyle"],
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Padding = new Thickness(12, 8, 12, 8),
-                Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
-                BorderThickness = new Thickness(0),
+                Padding = new Thickness(12, 4, 12, 4),
             };
+            row.Click += (_, _) => EditDetails(item, entry.Occurrence);
             AutomationProperties.SetName(row, title);
-            list.Children.Add(row);
-        }
-
-        var commands = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(12, 8, 0, 0) };
-        foreach (var id in new[] { PickerActionId.KeepOrder, PickerActionId.Undo, PickerActionId.Redo }.Where(CanRun))
-        {
-            if (Action(id) is not { } action)
-                continue;
-            ButtonBase button = id == PickerActionId.KeepOrder
-                ? new ToggleButton { Content = action.Label, IsChecked = state.KeepOrder }
-                : new Button { Content = action.Label };
-            button.Click += (_, _) =>
+            var host = new Grid();
+            host.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            host.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            host.Children.Add(row);
+            if (entry.Occurrence is { } added)
             {
-                if (CanRun(id))
-                    Run(id);
-            };
-            commands.Children.Add(button);
+                var remove = new Button
+                {
+                    Content = new FontIcon { Glyph = "\uE738", FontSize = 14 },
+                    Style = (Style)Application.Current.Resources["SubtleButtonStyle"],
+                    VerticalAlignment = VerticalAlignment.Center, Opacity = 0, Tag = index,
+                };
+                string label = SettingsDeclaration.Text("remove");
+                AutomationProperties.SetName(remove, $"{label} {title}");
+                ToolTipService.SetToolTip(remove, label);
+                remove.Click += (_, _) => SubmitAct(new PickerIntentRemove(item, Occurrence: added));
+                Grid.SetColumn(remove, 1);
+                host.Children.Add(remove);
+                bool hovered = false;
+                void UpdateRemove() => remove.Opacity = hovered || row.FocusState != FocusState.Unfocused ||
+                    remove.FocusState != FocusState.Unfocused ? 1 : 0;
+                host.PointerEntered += (_, _) => { hovered = true; UpdateRemove(); };
+                host.PointerExited += (_, _) => { hovered = false; UpdateRemove(); };
+                host.GotFocus += (_, _) => UpdateRemove();
+                host.LostFocus += (_, _) => UpdateRemove();
+            }
+            list.Children.Add(host);
         }
-        if (commands.Children.Count > 0)
-            list.Children.Add(commands);
-        return list;
+        if (!referencesShown)
+            focused = 0;
+        OpenDetails(list);
+        referencesShown = true;
+        if (focused is { } selected && list.Children[Math.Min(selected, entries.Length - 1)] is Grid { Children: [Button target, ..] })
+            target.Focus(FocusState.Programmatic);
     }
 
     private void OpenDetails(UIElement content)
@@ -231,6 +265,8 @@ public sealed partial class PickerWindow
         if (detailsOpen)
             return;
         detailsOpen = true;
+        ShowFooter();
+        ShowCitationMenu();
         Grid.SetRow(PreviewStrip, 1);
         SuggestionArea.Visibility = Visibility.Collapsed;
         CitationDetailsArea.Visibility = Visibility.Visible;
@@ -244,6 +280,8 @@ public sealed partial class PickerWindow
         if (!detailsOpen)
             return false;
         detailsOpen = false;
+        CitationOptions.Visibility = Visibility.Collapsed;
+        ShowFooter();
         referencesShown = false;
         editor = null;
         requestedForms = null;

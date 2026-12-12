@@ -310,12 +310,22 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
     both = "(Müller & Nuñez, 2019; Vale & Øster, 2024, p. 417)"
     year_only = "(Müller & Nuñez, 2019; 2024, p. 417)"
 
+    def choose_format(name):
+        send(lambda: press(CTRL, SHIFT, 0x46))
+
+        def selected():
+            state = snapshot(action="ReadFormatPreview", review_query={"query": name, "choice": name.lower()})
+            return state.get("searchFocused") and state.get("highlight") == name
+
+        wait(selected, f"{name} selected through the main search")
+        wait(lambda: snapshot(action="FormatOnce").get("chosen"), f"Use Once for {name}")
+
     def expect_first_in_apa(heading=None):
         wait(lambda: focused(snapshot(), "invented") and last.get("selected") == [TITLES[0]] and
              last.get("preview") not in (None, "", "unavailable"), "the first fixture result and its preview")
         if last.get("preview") != first:
             print(f"The picker showed preview {last['preview']!r}. Choosing APA in the Format menu", flush=True)
-            wait(lambda: foreground() and snapshot(action="ChooseApa").get("chosen"), "APA in the Format menu")
+            choose_format("APA")
         expect_selection(TITLES[0], first, heading=heading)
 
     try:
@@ -379,7 +389,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         print("UIA verified Settings showed the opening shortcut, Replace Library, and Show authors, "
               "wrapped Privacy and Permissions, and returned focus to the picker search", flush=True)
 
-        wait(lambda: snapshot(action="ChoosePandoc").get("chosen"), "Pandoc in the Format menu")
+        choose_format("Pandoc")
         wait(lambda: focused(snapshot(), "invented") and last.get("preview") == "[@muller2019]",
              "the Pandoc citation preview")
         send_checked(lambda: replace_query("harbour"), "invented")
@@ -388,7 +398,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         send_checked(lambda: press_then_type((SHIFT, ENTER), "lantern"), "harbour")
         wait(lambda: focused(snapshot(), "lantern") and last.get("preview") == "[@muller2019; @vale2024]",
              "the whole word 'lantern' and both references after typing immediately after Shift+Enter")
-        wait(lambda: snapshot(action="ChooseApa").get("chosen"), "returning to APA in the Format menu")
+        choose_format("APA")
         wait(lambda: focused(snapshot(), "lantern") and last.get("preview") == "(Müller & Nuñez, 2019; Vale & Øster, 2024)",
              "the APA preview of both references")
         send_checked(lambda: replace_query("vale 417"), "lantern")
@@ -431,10 +441,10 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         print("UIA verified full words typed immediately after Shift+Enter, Backspace removal, Ctrl+Z undo and Ctrl+Y redo", flush=True)
 
         wait(lambda: snapshot(action="EnableKeepOrder").get("chosen"), "Keep My Order in the references menu")
-        wait(lambda: focused(snapshot(), ""), "search focus after checking Keep My Order")
         wait(lambda: snapshot(action="ReadKeepOrder").get("chosen"), "Keep My Order checked after reopening its menu")
         send(lambda: press(ESCAPE))
-        wait(lambda: focused(snapshot(), ""), "search focus after closing the references menu")
+        wait(lambda: snapshot(action="DetailsAdd").get("chosen"), "Add Reference in the card footer")
+        wait(lambda: focused(snapshot(), "") and last.get("references") == 2, "Add Reference to return to search with both references")
         print("UIA verified that Keep My Order stayed checked when the reference menu reopened", flush=True)
 
         send_checked(lambda: press(ESCAPE), "")

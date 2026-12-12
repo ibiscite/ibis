@@ -353,9 +353,17 @@ public sealed partial class PickerWindow : Window
     private void QueryChanged(object sender, TextChangedEventArgs? args)
     {
         // Only committed text searches, so half-typed readings never flash results.
-        if (composing || !Search.IsEnabled || Search.Text == inputQuery)
+        if (composing || !Search.IsEnabled)
+            return;
+        if (formatOpen)
+        {
+            LoadFormats();
+            return;
+        }
+        if (Search.Text == inputQuery)
             return;
 
+        CloseDetails();
         inputQuery = Search.Text;
         selectKeptQuery = false;
         ShowSearchTools();
@@ -388,6 +396,8 @@ public sealed partial class PickerWindow : Window
     private void SetSearchText(string text)
     {
         inputQuery = text;
+        if (formatOpen)
+            return;
         if (Search.Text != text)
         {
             Search.Text = text;
@@ -430,16 +440,10 @@ public sealed partial class PickerWindow : Window
             SubmitAct(new PickerIntentHighlight(result.Row.Id));
     }
 
-    private void EmptyPrimaryClicked(object sender, RoutedEventArgs args)
+    private void EmptyActionClicked(object sender, RoutedEventArgs args)
     {
-        if (libraryEmpty?.Primary is { } primary && CanRun(primary.Id))
-            Run(primary.Id, EmptyPrimary);
-    }
-
-    private void EmptySecondaryClicked(object sender, RoutedEventArgs args)
-    {
-        if (libraryEmpty?.Secondary is { } secondary && CanRun(secondary.Id))
-            Run(secondary.Id, EmptySecondary);
+        if (sender is Button { Tag: PickerAction action } button && CanRun(action.Id))
+            Run(action.Id, button);
     }
 
     private void LocatePickerLibrary()
@@ -474,13 +478,19 @@ public sealed partial class PickerWindow : Window
         if (empty is null)
             return;
         EmptyTitle.Text = empty.Title;
-        EmptyTitle.Style = (Style)Application.Current.Resources[LibraryScreen ? "SubtitleTextBlockStyle" : "BodyStrongTextBlockStyle"];
+        EmptySymbol.Glyph = empty.Kind switch
+        {
+            PickerEmptyKind.NoMatches => "\uE721",
+            PickerEmptyKind.Missing or PickerEmptyKind.Unreadable => "\uE7BA",
+            PickerEmptyKind.NewLibrary or PickerEmptyKind.Loading or PickerEmptyKind.Choose => "\uE8F1",
+            PickerEmptyKind.PracticeOffer or PickerEmptyKind.PracticeSearch => "\uE7BE",
+        };
+        ToolTipService.SetToolTip(EmptyTitle, empty.Title);
+        ToolTipService.SetToolTip(EmptyDetail, empty.Detail);
         EmptyDetail.Text = empty.Detail ?? "";
         EmptyDetail.Visibility = empty.Detail is null ? Visibility.Collapsed : Visibility.Visible;
-        ShowEmptyAction(EmptyPrimary, empty.Primary);
-        // One accent at a time: under a search, the action row's primary is the accent.
-        EmptyPrimary.Style = (Style)Application.Current.Resources[LibraryScreen ? "AccentButtonStyle" : "DefaultButtonStyle"];
-        ShowEmptyAction(EmptySecondary, empty.Secondary);
+        ShowEmptyAction(EmptyPrimary, empty.Primary ?? empty.Secondary);
+        ShowEmptyAction(EmptySecondary, empty.Primary is null ? null : empty.Secondary);
         // A search's empty state is read out where it appears; a library screen's title goes to the status.
         if (!LibraryScreen && shown != empty.Title && AppWindow.IsVisible)
             FrameworkElementAutomationPeer.CreatePeerForElement(EmptyTitle)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
@@ -488,6 +498,7 @@ public sealed partial class PickerWindow : Window
 
     private static void ShowEmptyAction(Button button, PickerAction? action)
     {
+        button.Tag = action;
         button.Visibility = action is null ? Visibility.Collapsed : Visibility.Visible;
         if (action is null)
             return;
@@ -836,7 +847,7 @@ public sealed partial class PickerWindow : Window
 
     // WinUI can change Text before TextChanged records its input revision.
     private bool IsCurrent(long source, long input) => !closing.IsCancellationRequested &&
-        source == libraryRevision && input == inputRevision && Search.Text == inputQuery;
+        source == libraryRevision && input == inputRevision && (formatOpen || Search.Text == inputQuery);
 
     private void ApplyReply(PickerState state, long source, long input, PickerIntent? intent = null)
     {
@@ -875,7 +886,7 @@ public sealed partial class PickerWindow : Window
                 preview = state.Screen.Action(PickerActionId.Copy).Enabled ? state.Screen.Preview : null;
                 // With nothing to deliver there is no primary at all, never a disabled one. A citation
                 // still being formatted keeps the button, and Return waits for it.
-                CopyCitation.Visibility = preview is not null || PreviewPending ? Visibility.Visible : Visibility.Collapsed;
+                ShowFooter();
                 ShowPreviewStrip();
             }
             finally
@@ -918,8 +929,29 @@ public sealed partial class PickerWindow : Window
     private void ShowBands()
     {
         SearchArea.Visibility = LibraryScreen ? Visibility.Collapsed : Visibility.Visible;
-        CitationFooter.Visibility = Practicing || screen?.ShowActionRow == true ? Visibility.Visible : Visibility.Collapsed;
+        ShowFooter();
         ShowPreviewStrip();
+    }
+
+    private void ShowFooter()
+    {
+        static Visibility Show(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
+        bool references = !detailsOpen && !formatOpen;
+        CitationFooter.Visibility = Show(formatOpen || detailsOpen || Practicing || screen?.ShowActionRow == true);
+        FormatChooser.Visibility = Show(references && !Practicing);
+        ActionsButton.Visibility = Show(references);
+        DetailsAdd.Visibility = Show(detailsOpen);
+        DetailsCopy.Visibility = Show(detailsOpen && screen?.DeliveryPlan.Action != DeliveryAction.Copy);
+        DetailsCopy.IsEnabled = CanRun(PickerActionId.Copy);
+        FormatControls.Visibility = FormatOnce.Visibility = Show(formatOpen);
+        if (!formatOpen)
+            FormatRemember.Visibility = Visibility.Collapsed;
+        if (!Practicing)
+            CopyCitation.Visibility = Show(!formatOpen && (preview is not null || PreviewPending));
+        // Recovery owns the accent only when there is no delivery button.
+        if (libraryEmpty?.Primary is not null || libraryEmpty?.Secondary is not null)
+            EmptyPrimary.Style = (Style)Application.Current.Resources[
+                CopyCitation.Visibility == Visibility.Visible ? "DefaultButtonStyle" : "AccentButtonStyle"];
     }
 
     /// <summary>The strip shows while it has a citation or a status, never over a library screen or the palette.</summary>

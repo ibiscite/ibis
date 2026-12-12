@@ -65,7 +65,10 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     internal bool Recording => recordingOpening || recording is not null;
     internal bool IsClosed => closed;
     internal string? LiveShortcut => opening.Label();
-    internal bool HasLibrary => saved?.Libraries.Length > 0;
+    internal const string TypeSample = "Aa";
+    private Action? updateWelcome;
+    private bool sample;
+    internal bool LibraryChosen => editable && !choosing && (sample || saved?.Libraries.Length > 0);
     internal bool ZoteroFound => zotero is not null and not ZoteroPresence.Absent;
     internal string? LibraryPath => saved?.Libraries.FirstOrDefault()?.File;
     internal Action? OnSaved { get; set; }
@@ -316,7 +319,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             // "Aa" at the size the choice gives; the word under it names it.
             var sample = new TextBlock
             {
-                Text = "Aa",
+                Text = TypeSample,
                 FontSize = id switch { "smaller" => 13, "larger" => 19, _ => 16 },
                 Height = 26,
                 HorizontalAlignment = HorizontalAlignment.Center,
@@ -754,6 +757,88 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             Record(editable ? recording : null);
     }
 
+    /// <summary>Welcome presents the engine's choices directly. Sample only opts into the practice page.</summary>
+    internal void AddWelcomeLibraries(Panel parent)
+    {
+        var words = SettingsDeclaration.Onboarding;
+        var use = Choice(words.Zotero, "\uE8F1", words.HelloFound, () =>
+        {
+            if (saved?.Libraries.FirstOrDefault() is { File: null })
+            {
+                sample = false;
+                UpdateLibrary();
+            }
+            else
+                SubmitLibrary(new SettingsChangeRequestChooseZotero());
+        });
+        var recommended = new Border
+        {
+            CornerRadius = new CornerRadius(12), Padding = new Thickness(8, 2, 8, 2),
+            Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["ControlFillColorSecondaryBrush"],
+            Child = new TextBlock { Text = Text("settings-welcome-recommended"),
+                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] },
+        };
+        use.Content = recommended;
+        var file = Choice(words.File, "\uE8A5", "settings-welcome-file-line", () =>
+            chooseFile(window, this, saved?.Libraries.FirstOrDefault() is { Fix.Id: PickerFix.LocateLibrary } missing ? missing.File : null));
+        var create = Choice(words.Create, "\uE8A7", "settings-welcome-create-line", Create);
+        var samples = Choice(words.Sample, "\uE735", "settings-welcome-sample-line", () =>
+        {
+            sample = true;
+            UpdateLibrary();
+        });
+        var restore = Choice("usePreviousZotero", "\uE81C", null, () => SubmitLibrary(new SettingsChangeRequestRestoreNightly()));
+        var retry = Choice("tryAgain", "\uE72C", null, reloadLibrary);
+        parent.Children.Add(FoundPanel());
+
+        updateWelcome = () =>
+        {
+            var source = saved?.Libraries.FirstOrDefault();
+            bool zoteroSaved = source is { File: null };
+            bool fileChosen = !sample && source?.File is not null;
+            use.Visibility = zoteroSaved || ZoteroFound ? Visibility.Visible : Visibility.Collapsed;
+            recommended.Visibility = zoteroSaved ? Visibility.Collapsed : Visibility.Visible;
+            file.Description = fileChosen ? source!.Name : Text("settings-welcome-file-line");
+            restore.Visibility = previousZotero && source is null ? Visibility.Visible : Visibility.Collapsed;
+            retry.Visibility = !connected || source?.Fix?.Id == PickerFix.ReloadLibrary ? Visibility.Visible : Visibility.Collapsed;
+            retry.IsEnabled = !choosing;
+            foreach (var card in new[] { use, file, create, samples, restore })
+            {
+                card.IsEnabled = editable && !choosing;
+                bool selected = card == samples ? sample : card == file ? fileChosen : card == use && zoteroSaved && !sample;
+                card.ActionIcon = new FontIcon { Glyph = selected ? "\uE73E" : "\uE76C", FontSize = 14 };
+                AutomationProperties.SetItemStatus(card, selected ? Text("settings-welcome-done") : "");
+            }
+            OnSaved?.Invoke();
+        };
+
+        SettingsCard Choice(string title, string glyph, string? line, Action choose)
+        {
+            var card = new SettingsCard
+            {
+                Header = Text(title), Description = line is null ? null : Text(line),
+                HeaderIcon = new FontIcon { Glyph = glyph }, IsClickEnabled = true,
+            };
+            card.Click += (_, _) => choose();
+            parent.Children.Add(card);
+            return card;
+        }
+
+        void Create()
+        {
+            try
+            {
+                string name = Text("settings-welcome-filename");
+                if (LibraryFilePicker.SaveNew(window, "bib", Text(words.Create), name, Path.GetExtension(name)) is { } path)
+                    SubmitLibrary(new SettingsChangeRequestCreateFile(path));
+            }
+            catch (Exception error) when (error is System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
+            {
+                ShowProblem(Text("requestFailed"));
+            }
+        }
+    }
+
     private Button LibraryButton(SettingsCard card)
     {
         libraryCard = card;
@@ -891,6 +976,9 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         if (closed)
             return;
 
+        if (state?.Libraries.FirstOrDefault() is { } source &&
+            (source.File != LibraryPath || saved?.Libraries.Length == 0 || libraryRequestPending))
+            sample = false;
         saved = state;
         editable = canEdit && state is not null;
         connected = isConnected;
@@ -920,13 +1008,16 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         foreach (var button in fileActions)
             button.IsEnabled = connected;
         OfferRequestedChoice();
-        OnSaved?.Invoke();
     }
 
     private void UpdateLibrary()
     {
         if (libraryAction is not { } action || libraryCard is not { } card)
+        {
+            updateWelcome?.Invoke();
+            ShowFound();
             return;
+        }
 
         var source = saved?.Libraries.FirstOrDefault();
         card.Header = source?.Name ?? Text("noLibrarySelected");

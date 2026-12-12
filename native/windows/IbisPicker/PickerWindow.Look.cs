@@ -13,8 +13,6 @@ namespace IbisPicker;
 // 760 by 600.
 public sealed partial class PickerWindow
 {
-    // A group heading's caption grows with Windows' text size.
-    private const double HeadingLine = 16;
     private TextSize textSize = TextSize.Default;
     private Density density = Density.Compact;
     private PickerSize pickerSize = PickerSize.Standard;
@@ -37,8 +35,6 @@ public sealed partial class PickerWindow
     private double RowHeight(double text) => (density == Density.Compact ? LayoutTokens.PickerCompactRow : LayoutTokens.PickerRow)
         + LayoutTokens.PickerRowTarget * (text - 1);
 
-    private static double HeadingHeight(double text) => 12 + HeadingLine * text;
-
     /// <summary>The frame at text size 1. Windows' larger text adds room for the bands that hold text.</summary>
     private (double Width, double Height) FrameSize(double text)
     {
@@ -47,7 +43,7 @@ public sealed partial class PickerWindow
         if (largerPicker || pickerSize == PickerSize.Large)
             return (LayoutTokens.PickerLargeWidth, Fitted(LayoutTokens.PickerLargeHeight + grow, least));
         int width = pickerSize == PickerSize.Compact ? LayoutTokens.PickerCompactDesktopWidth : LayoutTokens.PickerDesktopWidth;
-        return (width, expanded ? Fitted(LayoutTokens.PickerResultsHeight + grow, least) : least);
+        return (width, expanded || formatOpen || detailsOpen ? Fitted(LayoutTokens.PickerResultsHeight + grow, least) : least);
     }
 
     /// <summary>The bands around the list plus the list's own rows, held between the empty height and the limit.</summary>
@@ -123,11 +119,6 @@ public sealed partial class PickerWindow
                 ShowDensity(container, args.Item);
                 TrackRowHover(container);
             }
-        };
-        Results.ChoosingGroupHeaderContainer += (_, args) =>
-        {
-            args.GroupHeaderContainer ??= new ListViewHeaderItem();
-            args.GroupHeaderContainer.Height = HeadingHeight(appearance.TextScaleFactor);
         };
     }
 

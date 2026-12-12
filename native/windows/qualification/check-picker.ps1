@@ -207,10 +207,9 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                       problem = [bool]($problem -and -not $problem.Current.IsOffscreen) }
         }
 
-        if ($Action -cin @('OpenFormatPreview', 'ReadFormatPreview') -and $root.Current.Name -ceq 'Ibis Picker') {
+        if ($Action -ceq 'ReadFormatPreview' -and $root.Current.Name -ceq 'Ibis Picker') {
             $format = Find-Id 'FormatChooser'
-            if ($Action -ceq 'OpenFormatPreview') { Expand-Control $format }
-            $filter = Find-PopupId 'FormatSearch'
+            $filter = if (Find-PopupId 'FormatOnce') { Find-Id 'Search' }
             if (-not $filter) { return @{ open = $false; format = $format.Current.Name } }
             $value = $filter.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
             if ($null -ne $ReviewQuery.query -and $value.Current.Value -cne $ReviewQuery.query) {
@@ -296,31 +295,14 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
 
         if ($Action) {
             $chosen = $false
-            $expanded = $false
             if ($root.Current.ProcessId -eq $Owner -and $root.Current.Name -ceq 'Ibis Picker' -and
                 -not $root.Current.IsOffscreen) {
                 switch ($Action) {
-                    { $_ -in 'ChooseApa', 'ChoosePandoc' } {
-                        $format = Find-Id 'FormatChooser'
-                        if ($format -and $format.Current.IsEnabled) {
-                            $menu = $format.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
-                            $expanded = $menu.Current.ExpandCollapseState -eq 'Expanded'
-                            if ($expanded) {
-                                $name = if ($Action -eq 'ChoosePandoc') { 'Pandoc' } else { 'APA' }
-                                $filter = Find-PopupId 'FormatSearch'
-                                if ($filter) {
-                                    $value = $filter.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-                                    if ($value.Current.Value -cne $name) {
-                                        $value.SetValue($name)
-                                    } else {
-                                        $choice = Find-PopupId "FormatChoice-$($name.ToLowerInvariant())"
-                                        if ($choice) {
-                                            $choice.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-                                            $chosen = $true
-                                        }
-                                    }
-                                }
-                            } else { $menu.Expand() }
+                    { $_ -in 'FormatOnce', 'DetailsAdd' } {
+                        $button = Find-PopupId $Action
+                        if ($button -and $button.Current.IsEnabled) {
+                            $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                            $chosen = $true
                         }
                     }
                     'ChooseYearOnly' {
@@ -345,8 +327,9 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                                 $chosen = $true
                             }
                         } else {
-                            # With several references, the citation card opens their list.
-                            $card = Find-Id 'CitationPreviewButton'
+                            # Open the card, then its own menu.
+                            $card = Find-PopupId 'CitationOptions'
+                            if (-not $card) { $card = Find-Id 'CitationPreviewButton' }
                             if ($card -and -not $card.Current.IsOffscreen) {
                                 $card.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
                             }
@@ -373,7 +356,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                     }
                 }
             }
-            return @{ chosen = $chosen; expanded = $expanded }
+            return @{ chosen = $chosen }
         }
 
         if ($SettingsPage) {
