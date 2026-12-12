@@ -120,6 +120,12 @@ With the test Zotero profile:
   before and after and Use the right key; the file changes only on that line,
   and Undo restores it byte for byte.
 - Export: BibTeX, biblatex, RIS and CSL-JSON open in their usual tools.
+- Cloud-only PDFs (device only; CI just fakes the offline flag): put an
+  invented PDF in OneDrive on Windows or iCloud Drive on the Mac, set it to
+  online only (Free up space or Remove Download), and attach it to a test
+  entry. Search, Peek, the PDF text index and citing must say the file is
+  online only, and the file must stay cloud-only afterwards (the cloud icon
+  in File Explorer or Finder is unchanged).
 
 ## 6. Settings
 

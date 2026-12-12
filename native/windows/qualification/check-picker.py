@@ -395,7 +395,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         wait(lambda: focused(snapshot(), "vale 417") and last.get("readsAs") == "Page 417" and
              last.get("preview") == both, "the second reference and its Page 417 shorthand")
         send_checked(lambda: press(SHIFT, ENTER), "vale 417")
-        wait(lambda: focused(snapshot(), "") and last.get("references") == "2 chosen" and
+        wait(lambda: focused(snapshot(), "") and last.get("references") == 2 and
              last.get("preview") == both, "the two confirmed references")
         print("UIA verified two added references and the Page 417 hint", flush=True)
 
@@ -414,7 +414,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         send_checked(lambda: press(ESCAPE), "harbour")
         wait(lambda: focused(snapshot(), ""), "search to clear before Undo")
         send_checked(lambda: press_then_type((CTRL, 0x5A), "muller"), "")
-        wait(lambda: focused(snapshot(), "muller") and last.get("references") == "2 chosen" and
+        wait(lambda: focused(snapshot(), "muller") and last.get("references") == 2 and
              last.get("preview") == year_only, "the whole word 'muller' after Ctrl+Z restored the reference, form and locator")
         send_checked(lambda: press(ESCAPE), "muller")
         wait(lambda: focused(snapshot(), ""), "search to clear after Undo")
@@ -426,7 +426,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         send_checked(lambda: press(ESCAPE), "harbour")
         wait(lambda: focused(snapshot(), ""), "search to clear after Redo")
         send_checked(lambda: press(CTRL, 0x5A), "")
-        wait(lambda: focused(snapshot(), "") and last.get("references") == "2 chosen" and
+        wait(lambda: focused(snapshot(), "") and last.get("references") == 2 and
              last.get("preview") == year_only, "Ctrl+Z to restore the reference, form and locator after Redo")
         print("UIA verified full words typed immediately after Shift+Enter, Backspace removal, Ctrl+Z undo and Ctrl+Y redo", flush=True)
 
@@ -443,7 +443,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         wait(lambda: window in driver.windows(), "the second launch to reopen the owned picker")
         if not foreground():
             bring_forward(window)
-        wait(lambda: focused(snapshot(), "") and last.get("references") == "2 chosen", "the resumed citation")
+        wait(lambda: focused(snapshot(), "") and last.get("references") == 2, "the resumed citation")
         if last.get("resumed"):
             print("UIA verified the resumed-session line", flush=True)
         wait(lambda: snapshot(action="StartOver").get("chosen"), "Start Over in Actions")

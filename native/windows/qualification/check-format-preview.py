@@ -230,7 +230,7 @@ def exercise(app, environment, module, driver, pictures):
         driver.text("lantern gardens")
         wait(process, lambda: read(window).get("preview") == PAIR, "the two-reference APA citation")
         press(check.SHIFT, check.ENTER)
-        wait(process, lambda: read(window).get("references") == "2 chosen", "both references to be chosen")
+        wait(process, lambda: read(window).get("references") == 2, "both references to be chosen")
 
         open_popover()
         preview = preview_choice("APA", "apa", f"{SENTENCE} {PAIR}.", "References", shots=False)
