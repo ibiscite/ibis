@@ -3368,6 +3368,7 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "settings-copy-key",
         "settings-resume-ai",
         "settings-pause-paste",
+        "app-tray-help",
         "settings-resume-paste",
         "settings-tool-installed",
         "settings-app-remembered-format",

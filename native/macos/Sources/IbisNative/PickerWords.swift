@@ -305,6 +305,7 @@ enum PickerWord {
     case aiAppsDescription
     case aiAppsGroup
     case aiAppsWords
+    case appTrayHelp
     case appTrayIdea
     case appTrayProblem
     case appTraySettings
@@ -1299,6 +1300,7 @@ enum PickerWords {
             .aiAppsDescription: "اربط Ibis بتطبيقات الذكاء الاصطناعي على هذا الحاسوب.",
             .aiAppsGroup: "التطبيقات على هذا الحاسوب",
             .aiAppsWords: "وكلاء ذكاء اصطناعي ربط فصل إزالة إعداد يدوي agents MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT AI apps connect disconnect remove manual setup",
+            .appTrayHelp: "المساعدة",
             .appTrayIdea: "اقترح فكرة…",
             .appTrayProblem: "أبلغ عن مشكلة…",
             .appTraySettings: "الإعدادات…",
@@ -2229,6 +2231,7 @@ enum PickerWords {
             .aiAppsDescription: "Connect Ibis to the AI apps on this computer.",
             .aiAppsGroup: "Apps on this computer",
             .aiAppsWords: "agents MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT AI apps connect disconnect remove manual setup",
+            .appTrayHelp: "Help",
             .appTrayIdea: "Suggest an Idea…",
             .appTrayProblem: "Report a Problem…",
             .appTraySettings: "Settings…",
@@ -3159,6 +3162,7 @@ enum PickerWords {
             .aiAppsDescription: "Conecta Ibis a las apps de IA de este equipo.",
             .aiAppsGroup: "Apps en este equipo",
             .aiAppsWords: "agentes MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT apps IA conectar desconectar quitar configuración manual",
+            .appTrayHelp: "Ayuda",
             .appTrayIdea: "Sugerir una idea…",
             .appTrayProblem: "Informar de un problema…",
             .appTraySettings: "Ajustes…",
@@ -4089,6 +4093,7 @@ enum PickerWords {
             .aiAppsDescription: "このコンピュータのAIアプリにIbisを接続します。",
             .aiAppsGroup: "このコンピュータ上のアプリ",
             .aiAppsWords: "エージェント MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT AIアプリ 接続 切断 削除 手動設定",
+            .appTrayHelp: "ヘルプ",
             .appTrayIdea: "アイデアを提案…",
             .appTrayProblem: "問題を報告…",
             .appTraySettings: "設定…",
@@ -5019,6 +5024,7 @@ enum PickerWords {
             .aiAppsDescription: "将 Ibis 连接到这台电脑上的 AI 应用。",
             .aiAppsGroup: "这台电脑上的应用",
             .aiAppsWords: "代理 连接 断开 移除 手动设置 agents MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT AI apps connect disconnect remove manual setup",
+            .appTrayHelp: "帮助",
             .appTrayIdea: "提出建议…",
             .appTrayProblem: "报告问题…",
             .appTraySettings: "设置…",
