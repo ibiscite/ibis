@@ -1271,7 +1271,7 @@ fn enter_delivers_only_a_decided_citation_or_the_row_on_screen() {
     act(&mut picker, &engine, json!({"intent":"type","query":">settings"}));
     let state = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
     assert!(!state.deliver, "Return runs the highlighted command instead");
-    assert!(state.palette.is_none() && state.palette_effect.is_some());
+    assert!(state.palette.is_none() && state.effect.is_some());
 }
 
 #[test]
@@ -2133,7 +2133,7 @@ fn power_search_agrees_with_the_picker_and_discovers_fields_and_actions() {
         json!({"intent":"run-palette","item":item("lantern2019")}),
     );
     assert_eq!(stale.query, ">open reference");
-    assert!(stale.palette_effect.is_none());
+    assert!(stale.effect.is_none());
     let state = act(&mut picker, &engine, json!({"intent":"run-palette"}));
     assert_eq!(state.query, "lantern2019");
     assert!(state.palette.is_none());
@@ -2141,9 +2141,13 @@ fn power_search_agrees_with_the_picker_and_discovers_fields_and_actions() {
         state.reads_as.as_deref().map(crate::catalogue::unmarked).as_deref(),
         Some("Open Reference…")
     );
-    let effect = state.palette_effect.unwrap();
-    assert_eq!(effect.action, PickerActionId::OpenReference);
-    assert_eq!(effect.uri.as_deref(), Some("https://example.net/invented"));
+    assert_eq!(
+        state.effect,
+        Some(PickerEffect::Open {
+            uri: "https://example.net/invented".into(),
+            page: None
+        })
+    );
     let state = act(&mut picker, &engine, json!({"intent":"type","query":">details"}));
     assert!(
         state.screen.sections[0]
@@ -2247,10 +2251,41 @@ fn bibliography_delivery_palette_requires_a_supported_shell_and_preview_entry() 
         assert_eq!(enabled(&palette), supported.then_some(has_entry));
         if supported && has_entry {
             let run = act(&mut picker, &engine, json!({"intent":"run-palette"}));
-            assert_eq!(run.palette_effect.unwrap().action, PickerActionId::DeliverBibliography);
+            assert_eq!(
+                run.effect,
+                Some(PickerEffect::Run {
+                    action: PickerActionId::DeliverBibliography
+                })
+            );
             assert!(run.screen.preview.unwrap().entry.is_some());
         }
     }
+}
+
+#[test]
+fn tab_adds_only_in_a_typed_search_with_a_highlight() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    let empty = act(&mut picker, &engine, json!({"intent":"type","query":""}));
+    assert!(empty.screen.typed_add.is_none(), "with nothing typed, Tab moves focus");
+    let typed = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    assert!(typed.highlight.is_some());
+    assert_eq!(
+        typed.screen.typed_add.map(|chord| chord.key).as_deref(),
+        Some(crate::keys::TYPED_ADD)
+    );
+    let palette = act(&mut picker, &engine, json!({"intent":"open-palette"}));
+    assert!(
+        palette.screen.typed_add.is_none(),
+        "the palette runs commands, it adds nothing"
+    );
+    act(&mut picker, &engine, json!({"intent":"close-palette"}));
+    let nothing = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"type","query":"zzzz no such book"}),
+    );
+    assert!(nothing.highlight.is_none() && nothing.screen.typed_add.is_none());
 }
 
 #[test]
@@ -2436,8 +2471,8 @@ fn reference_actions_copy_each_export_format_and_open_the_doi() {
             item: menu.items[0].clone(),
             action,
         };
-        match picker.act(&engine, intent).unwrap().row_effect {
-            Some(PickerRowEffect::Copy { text } | PickerRowEffect::Open { uri: text, .. }) => text,
+        match picker.act(&engine, intent).unwrap().effect {
+            Some(PickerEffect::Copy { text } | PickerEffect::Open { uri: text, .. }) => text,
             _ => panic!("no effect"),
         }
     };
@@ -2499,8 +2534,8 @@ fn flagged_rows_name_the_notice_before_a_dead_link_and_open_it() {
             item,
             action: PickerRowAction::OpenFlagged,
         };
-        match picker.act(&engine, intent).unwrap().row_effect {
-            Some(PickerRowEffect::Open { uri, .. }) => uri,
+        match picker.act(&engine, intent).unwrap().effect {
+            Some(PickerEffect::Open { uri, .. }) => uri,
             _ => panic!("no page opened"),
         }
     };

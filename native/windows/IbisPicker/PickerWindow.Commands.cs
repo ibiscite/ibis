@@ -459,10 +459,10 @@ public sealed partial class PickerWindow
             Search.Focus(FocusState.Programmatic);
             return true;
         }
-        // Tab in search adds what is typed and highlighted and clears the search, as on every system
-        // and in the Word pane. With nothing typed it moves to the next control.
-        if (pressed == "Tab" && inSearch && palette is null && !Practicing && Search.Text.Trim().Length > 0
-            && shownState?.Highlight is not null)
+        // The engine says when Tab adds (typed search, highlight, no palette or practice); the
+        // field's own text is checked live. Otherwise Tab moves to the next control.
+        if (inSearch && Search.Text.Trim().Length > 0 && shownState?.Screen.TypedAdd is { } typedAdd
+            && PickerKeys.Has([typedAdd], pressed))
         {
             if (!args.KeyStatus.WasKeyDown)
                 SubmitAct(new PickerIntentAdd(), clearSearch: true);
@@ -633,23 +633,22 @@ public sealed partial class PickerWindow
         var intent = new PickerIntentRunPalette();
         var state = await engine.ActAsync(intent, closing.Token);
         ApplyReply(state, source, input, intent);
-        if (!IsCurrent(source, input) || !AppWindow.IsVisible || state.PaletteEffect is not { } effect)
+        if (!IsCurrent(source, input) || !AppWindow.IsVisible || state.Effect is not { } effect)
             return;
 
-        if (effect.Uri is { } uri)
+        if (effect is not PickerEffectRun { Action: var action })
         {
-            if (!await LaunchAsync(uri, effect.Page))
-                SetStatus(SettingsDeclaration.Text("requestFailed"));
+            await PerformEffect(effect);
             return;
         }
 
-        if (effect.Action is PickerActionId.Copy or PickerActionId.Deliver)
-            await Copy(engine, source, input, effect.Action == PickerActionId.Copy, state.Highlight, shownPlan);
-        else if (effect.Action == PickerActionId.DeliverBibliography && CanRun(effect.Action) && preview is { } entryPreview)
-            await DeliverPreview(engine, source, input, entryPreview, shownPlan, effect.Action);
-        else if (CanRun(effect.Action))
+        if (action is PickerActionId.Copy or PickerActionId.Deliver)
+            await Copy(engine, source, input, action == PickerActionId.Copy, state.Highlight, shownPlan);
+        else if (action == PickerActionId.DeliverBibliography && CanRun(action) && preview is { } entryPreview)
+            await DeliverPreview(engine, source, input, entryPreview, shownPlan, action);
+        else if (CanRun(action))
             // As on the Mac, the palette runs native commands as their keys would.
-            Run(effect.Action, origin);
+            Run(action, origin);
     }
 
     /// <summary>Ctrl+K: every command that can run now, grouped, with its key.</summary>

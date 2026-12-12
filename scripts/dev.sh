@@ -6,18 +6,22 @@
 #   scripts/dev.sh shots [OUT_DIR] [STATE_ID...]
 #   scripts/dev.sh smoke    build, then open the picker, search and cite for real
 #   scripts/dev.sh verify [BASE] [--dry-run]   run the checks that cover what changed
+#   scripts/dev.sh compare [OUT] [SHOTS_ROOT]  each system's shots side by side in one page
 # Screens land in OUT_DIR/{light,dark}/ID.png with the same IDs on every
 # system (fixtures/review-scenarios.json), so they compare side by side.
 # On Linux with GTK older than 4.22, the app builds and runs its checks in a
 # GNOME 50 container (native/linux/Containerfile) under Docker.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-# The invented library is never looked up online; IBIS_ONLINE_DEFAULT=on to try lookups.
-export IBIS_ONLINE_DEFAULT="${IBIS_ONLINE_DEFAULT:-off}"
+# The invented library is never looked up online; IBIS_TEST_PROFILE=0 to try lookups.
+# Screenshots show the real defaults, still without reaching a server.
+if [[ ${1:-} == shots ]]; then export IBIS_TEST_PROFILE="${IBIS_TEST_PROFILE:-shots}"
+else export IBIS_TEST_PROFILE="${IBIS_TEST_PROFILE:-1}"; fi
 
 command=${1:-}
 shift || true
 if [[ $command == verify ]]; then exec "${PYTHON:-python3}" scripts/verify.py "$@"; fi
+if [[ $command == compare ]]; then exec "${PYTHON:-python3}" scripts/compare-shots.py "$@"; fi
 library=fixtures/website/sample.bib
 
 case "$(uname -s)" in
@@ -40,7 +44,7 @@ gnome() {
     docker build -q --network host --build-arg https_proxy="${HTTPS_PROXY:-}" -t ibis-gnome50 "$context"
     rm -rf "$context"
   fi
-  docker run --rm --init --network host -e HTTPS_PROXY -e https_proxy="${HTTPS_PROXY:-}" -e LC_ALL=C.UTF-8 -e IBIS_ONLINE_DEFAULT \
+  docker run --rm --init --network host -e HTTPS_PROXY -e https_proxy="${HTTPS_PROXY:-}" -e LC_ALL=C.UTF-8 -e IBIS_TEST_PROFILE \
     -e CARGO_TARGET_DIR=/work/target/gnome50 -e CARGO_PROFILE_DEV_DEBUG=0 \
     ${IBIS_BUNDLE_VERSION:+-e IBIS_BUNDLE_VERSION} \
     ${SSL_CERT_FILE:+-e CARGO_HTTP_CAINFO=/etc/ssl/certs/ca-certificates.crt} \

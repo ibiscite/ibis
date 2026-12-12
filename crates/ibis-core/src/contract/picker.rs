@@ -802,6 +802,12 @@ pub struct PickerScreen {
     pub no_match_actions: Vec<PickerAction>,
     pub notice: Option<PickerNotice>,
     pub enter_action: Option<PickerEnterAction>,
+    /// The key that adds the highlighted row and clears the search, present
+    /// only while it would: a typed search with a highlight, no palette and
+    /// no practice. A shell sends `add` on it while its own field still has
+    /// text; otherwise the key keeps its native meaning, such as moving focus.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub typed_add: Option<PickerKeyChord>,
     pub show_action_row: bool,
     pub expanded: bool,
     pub keys: Vec<PickerKey>,
@@ -895,15 +901,25 @@ pub enum PickerRowAction {
     OpenFlagged,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
+/// One act the shell performs once, after applying the reply that carries
+/// it: the only effect vocabulary, whether a row's menu, the command palette
+/// or Return asked for it. Each shell has one executor for it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "effect", rename_all = "kebab-case")]
-pub enum PickerRowEffect {
+pub enum PickerEffect {
+    /// Run this command as its key would, once the reply's query and
+    /// highlight are still the ones on screen.
+    Run {
+        action: PickerActionId,
+    },
     Copy {
         text: String,
     },
     Open {
         uri: String,
-        /// For a local PDF, the page to open it at, as in [`PickerPaletteEffect::page`].
+        /// For a local PDF, the page to open it at. The shell opens the file at
+        /// this page the way the system's PDF app takes one; a link carries its
+        /// own page and leaves this empty.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         page: Option<std::num::NonZeroU32>,
     },
@@ -1187,7 +1203,7 @@ pub enum PickerIntent {
         /// A Peek page delivers only while its reference carries this locator.
         page: Option<PickerEnterPage>,
         /// Return does what the footer offers: run the highlighted command or
-        /// fix the library (`palette_effect`) instead of delivering.
+        /// fix the library (a `run` effect) instead of delivering.
         run_action: bool,
     },
     /// Tab: what is typed and highlighted joins the citation, and the field clears.
@@ -1295,7 +1311,7 @@ pub enum PickerIntent {
         file: Option<String>,
     },
     /// Save a copy of the row's PDF at `destination`, a path the person
-    /// chose in a save dialog after [`PickerRowEffect::SaveCopy`].
+    /// chose in a save dialog after [`PickerEffect::SaveCopy`].
     SavePdfCopy {
         item: ItemRef,
         destination: String,
@@ -1344,9 +1360,8 @@ pub struct PickerState {
     pub query: String,
     pub screen: PickerScreen,
     pub palette: Option<PickerPalette>,
-    /// A native action to perform once, after applying this RunPalette reply.
-    pub palette_effect: Option<PickerPaletteEffect>,
-    pub row_effect: Option<PickerRowEffect>,
+    /// What the shell does once, after applying this reply.
+    pub effect: Option<PickerEffect>,
     pub resumed: Option<String>,
     pub count_label: Option<String>,
     /// How many references the citation holds, in words, once it holds more
@@ -1383,17 +1398,6 @@ pub struct PickerState {
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerPalette {
     pub action: Option<PickerActionId>,
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct PickerPaletteEffect {
-    pub action: PickerActionId,
-    pub uri: Option<String>,
-    /// For a local PDF, the page to open it at. The shell opens the file at
-    /// this page the way the system's PDF app takes one; a link carries its
-    /// own page and leaves this empty.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub page: Option<std::num::NonZeroU32>,
 }
 
 /// One piece of feedback, as it should appear in the picker's notice line.

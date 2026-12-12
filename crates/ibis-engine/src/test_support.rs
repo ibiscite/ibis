@@ -61,7 +61,7 @@ impl TestHome {
             .env("XDG_DATA_HOME", root.join("data"))
             .env("XDG_RUNTIME_DIR", runtime)
             // A test home never reaches a real server.
-            .env("IBIS_ONLINE_DEFAULT", "off");
+            .env("IBIS_TEST_PROFILE", "1");
         if cfg!(target_os = "macos") {
             command.env("TMPDIR", runtime);
         }

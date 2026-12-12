@@ -173,9 +173,9 @@ final class PickerAnnouncementTests: XCTestCase {
 
     private func state(highlight: PickerRow? = nil, entries: [PickerEntry] = [], notice: PickerNotice? = nil,
                        query: String = "", count: String? = nil, canUndo: Bool = false, revision: UInt64 = 1) -> PickerState {
-        PickerState(addedLabel: nil, canKeepOrder: false, canRedo: false, canUndo: canUndo, citation: entries, citationDecided: true, countLabel: count, deliver: false, format: nil,
+        PickerState(addedLabel: nil, canKeepOrder: false, canRedo: false, canUndo: canUndo, citation: entries, citationDecided: true, countLabel: count, deliver: false, effect: nil, format: nil,
                     formatHeld: false, formatScope: nil, forms: [], highlight: highlight?.id, keepOrder: false,
-                    palette: nil, paletteEffect: nil, query: query, readsAs: nil, resumed: nil, revision: revision, rowEffect: nil,
+                    palette: nil, query: query, readsAs: nil, resumed: nil, revision: revision,
                     screen: PickerScreen(actions: [], addition: nil, chosenLabel: nil, copyShortTitle: "",
                         deliveryPlan: DeliveryPlan(action: .copy, reason: nil, recovery: nil, shortTitle: "", targetLabel: nil, title: ""),
                         empty: nil, emptySearchHint: nil, enterAction: nil, expanded: true, filters: [],
@@ -183,7 +183,7 @@ final class PickerAnnouncementTests: XCTestCase {
                         keys: [], noMatchActions: [], notice: notice, preview: nil, previewPending: nil, referenceList: nil, rememberedFormatOwner: nil, repeatReference: nil,
                         rowMenus: [], scopeSuggestions: nil, searchPrompt: "",
                         sections: [PickerSection(kind: .best, rows: [lantern, bridge], title: nil)],
-                        showActionRow: true, shownPreview: nil, sort: .relevance, sortOptions: [], tokens: []), status: [],
+                        showActionRow: true, shownPreview: nil, sort: .relevance, sortOptions: [], tokens: [], typedAdd: nil), status: [],
                     suggestion: nil, suggestionPending: false)
     }
 

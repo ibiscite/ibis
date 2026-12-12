@@ -323,7 +323,7 @@ fn system_proxy() -> Option<Proxy> {
 }
 
 /// Tests never reach a real server, whatever a test's settings allow: unit
-/// tests, and any engine started with `IBIS_ONLINE_DEFAULT=off`, as every
+/// tests, and any engine started with `IBIS_TEST_PROFILE=1`, as every
 /// shell's test fixture does. Loopback servers stand in for real ones.
 pub(crate) fn offline_in_tests(url: &Url) -> Result<(), EngineError> {
     if !cfg!(test) && !crate::settings::test_profile() {

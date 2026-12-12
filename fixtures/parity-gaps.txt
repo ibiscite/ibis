@@ -4,7 +4,6 @@
 gnome menu add-reference
 gnome menu paste-access
 gnome menu undo-project-append
-gnome menu update
 gnome picker add-reference
 gnome picker cited-since-opening
 gnome picker dismiss-notice
@@ -20,7 +19,6 @@ windows menu ai-access
 windows menu paste-access
 windows menu review-ai-additions
 windows menu undo-project-append
-windows menu update
 windows picker add-reference
 windows picker quick-look-pdf
 windows picker reset-position

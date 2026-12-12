@@ -496,6 +496,7 @@ impl ScreenInput<'_> {
             no_match_actions: Vec::new(),
             notice: None,
             enter_action,
+            typed_add: None,
             show_action_row: ready && !self.palette,
             expanded: false,
             keys,
