@@ -190,7 +190,7 @@ pub fn action(screen: &PickerScreen, id: PickerActionId) -> Option<&PickerAction
 }
 pub type Preview = ibis_core::contract::picker::PickerPreviewResult;
 
-/// The date column; the engine leaves `date_text` out when the row hides its year.
+/// The byline date; the engine leaves `date_text` out when the row hides its year.
 pub fn row_date(row: &PickerRow) -> Option<&str> {
     date(row.date_text.as_deref())
 }

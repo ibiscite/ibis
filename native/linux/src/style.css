@@ -30,7 +30,14 @@
 .ibis-match-reason { font-style: italic; }
 .ibis-results-heading { margin: 6px 12px 4px 12px; }
 
-/* Alt+number over a row's year while Alt is held: a keycap on the window's own surface. */
+/* Inline picker notices use the same card surface as the citation. */
+.ibis-state-card { padding: 12px; }
+.ibis-format-mark { margin-left: 8px; font-weight: 600; }
+button.ibis-format-selected {
+  background-color: color-mix(in srgb, var(--accent-bg-color) 24%, transparent);
+}
+
+/* Alt+number uses a keycap on the window's own surface. */
 .ibis-keycap {
   padding: 1px 8px;
   border-radius: 6px;
@@ -43,9 +50,6 @@
 .ibis-menu-item { font-weight: normal; min-height: 32px; padding: 0 12px; }
 .ibis-menu-heading { margin: 10px 12px 4px 12px; }
 .ibis-menu-heading:first-child { margin-top: 2px; }
-checkbutton.ibis-menu-item { padding: 0 8px; border-radius: 6px; }
-checkbutton.ibis-menu-item:hover { background-color: alpha(currentColor, .07); }
-.ibis-submenu-title { font-weight: bold; }
 
 /* A change receipt in the Ibis window, tinted with the success colour. */
 row.ibis-receipt { background-color: color-mix(in srgb, var(--success-bg-color) 18%, var(--card-bg-color)); }
@@ -58,4 +62,3 @@ window.ibis-text-larger { font-size: 150%; }
 .ibis-sample-page { padding: 12px 14px; }
 .ibis-sample { font-family: serif; }
 .ibis-sample-heading { font-weight: bold; }
-button.ibis-open { background-color: alpha(currentColor, .1); }

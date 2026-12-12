@@ -3,60 +3,58 @@ use gtk::{gio, glib};
 
 use crate::engine::action;
 use ibis_core::contract::picker::{
-    PickerActionId, PickerChangeFormatRequest, PickerFormat, PickerFormatGroup, PickerFormatMenuRequest,
+    PickerActionId, PickerChangeFormatRequest, PickerFormatMenu, PickerFormatMenuRequest, PickerFormatOption,
     PickerFormatPreviewRequest, PickerFormatPreviewResult, PickerFormatScope, PickerState, PickerWhyFormat,
     PickerWhyFormatRequest,
 };
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
 use std::rc::Rc;
 
 /// What choosing in the format menu asks for.
+#[derive(Clone)]
 pub enum Choice {
     /// This citation only; `None` goes back to the usual format.
     Once(Option<String>),
     /// Remember or forget the format for the app the picker was summoned over.
-    Remember(PickerChangeFormatRequest),
+    Change(PickerChangeFormatRequest),
 }
 
-/// The format chooser (docs/patterns.md): searchable, suggested and recent
-/// formats first, one "Remember for this app" choice. It opens inline in the
-/// picker's middle, as on the Mac and Windows: the list on the leading side,
-/// this citation's preview page beside it; the format button folds it away.
-type Toggled = Box<dyn Fn(bool)>;
+/// A format search uses the header entry while keeping the reference query intact.
+type Toggled = Box<dyn Fn(bool, &str)>;
+type Select = Box<dyn Fn(Choice)>;
 
 pub struct Selector {
     pub button: gtk::Button,
     button_label: gtk::Label,
-    button_arrow: gtk::Image,
-    action: gio::SimpleAction,
-    /// The inline chooser: the menu, or Why This Format in its place.
     pub page: gtk::Stack,
+    pub footer: gtk::Box,
     menu: gtk::Box,
-    open: Cell<bool>,
     toggled: RefCell<Option<Toggled>>,
-    opened: RefCell<Option<Box<dyn Fn()>>>,
-    why: gtk::Button,
-    find: gtk::SearchEntry,
-    remember: gtk::CheckButton,
-    /// Set while the engine's state moves the Remember tick, so it sends nothing.
-    syncing: Cell<bool>,
+    read_menu: RefCell<Option<Box<dyn Fn()>>>,
+    select: RefCell<Option<Select>>,
+    explain: RefCell<Option<Box<dyn Fn()>>>,
+    why_label: RefCell<Option<String>>,
+    find: gtk::Entry,
+    reference_query: RefCell<Option<String>>,
+    options_button: gtk::MenuButton,
+    remember: gtk::Button,
+    use_once: gtk::Button,
     choices: gtk::Box,
     no_matches: gtk::Label,
-    /// Share formats from the opening catalogue stay ineligible for Remember.
-    once_only: RefCell<HashSet<String>>,
-    /// The preview page: the sentence with this citation, then the entry under its heading.
     preview: gtk::Label,
     preview_title: gtk::Label,
     entry_heading: gtk::Label,
     entry: gtk::Label,
     highlighted: RefCell<Option<String>>,
-    restore_focus: RefCell<Option<String>>,
+    remember_label: RefCell<Option<String>>,
+    options: RefCell<Vec<(gtk::Button, PickerFormatOption)>>,
     generation: Cell<u64>,
     menu_loaded: Cell<bool>,
     revision: Cell<u64>,
     scope: RefCell<Option<PickerFormatScope>>,
     format: RefCell<Option<String>>,
+    held: Cell<bool>,
+    remembered_owner: RefCell<Option<String>>,
 }
 
 /// What the preview page shows for the highlighted format.
@@ -81,30 +79,43 @@ impl Sample {
 }
 
 impl Selector {
-    pub fn new(_search: &gtk::Entry) -> Rc<Self> {
+    pub fn new(find: &gtk::Entry) -> Rc<Self> {
         let button_label = gtk::Label::new(Some(&crate::word("picker-native-format")));
-        let button_arrow = gtk::Image::from_icon_name("pan-up-symbolic");
         let face = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         face.append(&button_label);
-        face.append(&button_arrow);
+        face.append(&gtk::Image::from_icon_name("pan-up-symbolic"));
         let button = gtk::Button::builder().child(&face).sensitive(false).build();
-        let action = gio::SimpleAction::new_stateful("choice", Some(glib::VariantTy::STRING), &"".to_variant());
-        let actions = gio::SimpleActionGroup::new();
-        actions.add_action(&action);
-        let find = gtk::SearchEntry::builder()
-            .placeholder_text(crate::word("palette-search-formats"))
-            .hexpand(true)
+        let back = gtk::Button::with_label(&crate::word("picker-format-back-to-references"));
+        let options_button = gtk::MenuButton::builder()
+            .label(crate::word("picker-format-options"))
+            .sensitive(false)
             .build();
-        find.update_property(&[gtk::accessible::Property::Label(&crate::word("palette-search-formats"))]);
-        let why = gtk::Button::builder()
-            .icon_name("help-about-symbolic")
-            .valign(gtk::Align::Center)
-            .css_classes(["flat", "circular"])
+        let remember = gtk::Button::builder().visible(false).build();
+        let use_once = gtk::Button::builder()
+            .label(crate::word("picker-why-use-once"))
+            .sensitive(false)
+            .css_classes(["suggested-action"])
             .build();
-        let top = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        top.append(&find);
-        top.append(&why);
-        let remember = gtk::CheckButton::builder().visible(false).build();
+        let footer = gtk::Box::builder()
+            .spacing(8)
+            .margin_start(16)
+            .margin_end(16)
+            .css_classes(["ibis-action-row"])
+            .visible(false)
+            .build();
+        for control in [
+            back.upcast_ref::<gtk::Widget>(),
+            options_button.upcast_ref(),
+            remember.upcast_ref(),
+            use_once.upcast_ref(),
+        ] {
+            control.set_valign(gtk::Align::Center);
+        }
+        footer.append(&back);
+        footer.append(&options_button);
+        footer.append(&gtk::Box::builder().hexpand(true).build());
+        footer.append(&remember);
+        footer.append(&use_once);
         let choices = gtk::Box::new(gtk::Orientation::Vertical, 0);
         let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
         list.append(&choices);
@@ -120,14 +131,7 @@ impl Selector {
             .hscrollbar_policy(gtk::PolicyType::Never)
             .vexpand(true)
             .build();
-        let column = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(6)
-            .hexpand(true)
-            .build();
-        column.append(&top);
-        column.append(&remember);
-        column.append(&scrolled);
+        scrolled.set_hexpand(true);
         // The preview page: the highlighted format's name, then a page with the sentence that cites and
         // the entry under its heading, as the Mac and Windows draw it.
         let page_label = |classes: &[&str]| {
@@ -176,12 +180,9 @@ impl Selector {
             .margin_start(16)
             .margin_end(16)
             .build();
-        content.append(&column);
+        content.append(&scrolled);
         content.append(&gtk::Separator::new(gtk::Orientation::Vertical));
         content.append(&side);
-        content.insert_action_group("format", Some(&actions));
-        // Typing anywhere in the chooser searches it.
-        find.set_key_capture_widget(Some(&content));
         let page = gtk::Stack::builder()
             .transition_type(gtk::StackTransitionType::None)
             .vhomogeneous(false)
@@ -190,212 +191,217 @@ impl Selector {
         let selector = Rc::new(Self {
             button,
             button_label,
-            button_arrow,
-            action,
             page,
+            footer,
             menu: content,
-            open: Cell::new(false),
             toggled: RefCell::default(),
-            opened: RefCell::default(),
-            why,
-            find,
+            read_menu: RefCell::default(),
+            select: RefCell::default(),
+            explain: RefCell::default(),
+            why_label: RefCell::default(),
+            find: find.clone(),
+            reference_query: RefCell::default(),
+            options_button,
             remember,
-            syncing: Cell::default(),
+            use_once,
             choices,
             no_matches,
-            once_only: RefCell::default(),
             preview,
             preview_title,
             entry_heading,
             entry,
             highlighted: RefCell::default(),
-            restore_focus: RefCell::default(),
+            remember_label: RefCell::default(),
+            options: RefCell::default(),
             generation: Cell::default(),
             menu_loaded: Cell::default(),
             revision: Cell::default(),
             scope: RefCell::default(),
             format: RefCell::default(),
+            held: Cell::default(),
+            remembered_owner: RefCell::default(),
         });
         selector.button.connect_clicked(glib::clone!(
             #[weak]
             selector,
-            move |_| {
-                if !selector.dismiss() {
-                    selector.popup();
-                }
-            }
+            move |_| selector.popup()
         ));
-        // Invalidate on every edit, even while GtkSearchEntry debounces the next request.
-        selector.find.connect_changed(glib::clone!(
-            #[weak]
-            selector,
-            move |_| {
-                selector.restore_focus.take();
-                selector.clear_menu();
-            }
-        ));
-        selector.find.connect_stop_search(glib::clone!(
+        back.connect_clicked(glib::clone!(
             #[weak]
             selector,
             move |_| {
                 selector.dismiss();
             }
         ));
-        // Return picks the first format the search leaves; Down moves into the list.
-        selector.find.connect_activate(glib::clone!(
+        selector.remember.connect_clicked(glib::clone!(
             #[weak]
             selector,
-            move |_| {
-                if let Some(option) = selector.options().first() {
-                    option.activate_action("format.choice", option.action_target_value().as_ref()).ok();
-                }
-            }
+            move |_| selector.accept(true)
         ));
-        let keys = gtk::EventControllerKey::new();
-        keys.connect_key_pressed(glib::clone!(
+        selector.use_once.connect_clicked(glib::clone!(
             #[weak]
             selector,
-            #[upgrade_or]
-            glib::Propagation::Proceed,
-            move |_, key, _, _| {
-                if key == gtk::gdk::Key::Down
-                    && let Some(option) = selector.options().first()
-                {
-                    option.grab_focus();
-                    return glib::Propagation::Stop;
-                }
-                glib::Propagation::Proceed
-            }
+            move |_| selector.use_once()
         ));
-        selector.find.add_controller(keys);
         selector
     }
 
-    /// Main swaps the picker's middle when the chooser opens or closes.
-    pub fn connect_toggled(&self, toggled: impl Fn(bool) + 'static) {
+    pub fn focus_choice(&self, key: gtk::gdk::Key) -> bool {
+        if !self.showing_menu() {
+            return false;
+        }
+        let option = {
+            let choices = self.options.borrow();
+            let option = match key {
+                gtk::gdk::Key::Down => choices
+                    .iter()
+                    .find(|(_, option)| self.highlighted.borrow().as_deref() == Some(&option.id)),
+                gtk::gdk::Key::Up => choices.first(),
+                _ => return false,
+            };
+            option.map(|(button, _)| button.clone())
+        };
+        if let Some(button) = option {
+            button.grab_focus();
+        }
+        true
+    }
+
+    pub fn connect_toggled(&self, toggled: impl Fn(bool, &str) + 'static) {
         self.toggled.replace(Some(Box::new(toggled)));
     }
 
     pub fn is_open(&self) -> bool {
-        self.open.get()
+        self.reference_query.borrow().is_some()
     }
 
-    /// Opens the chooser on the current format, so the arrow keys start from it.
+    pub fn reference_query(&self) -> String {
+        self.reference_query
+            .borrow()
+            .clone()
+            .unwrap_or_else(|| self.find.text().to_string())
+    }
+
     pub fn popup(&self) {
-        if self.open.get() || !self.button.is_sensitive() {
+        if self.is_open() || !self.button.is_sensitive() {
             return;
         }
-        self.open.set(true);
+        self.reference_query.replace(Some(self.find.text().to_string()));
         self.page.set_visible_child_name("menu");
-        self.button_arrow.set_icon_name(Some("pan-down-symbolic"));
-        self.button.add_css_class("ibis-open");
         if let Some(toggled) = self.toggled.borrow().as_ref() {
-            toggled(true);
+            toggled(true, "");
         }
-        self.restore_focus.replace(self.format.borrow().clone());
-        self.find.grab_focus();
-        if let Some(opened) = self.opened.borrow().as_ref() {
-            opened();
+        self.read_menu();
+    }
+
+    pub fn connect_menu(&self, read: impl Fn() + 'static) {
+        self.read_menu.replace(Some(Box::new(read)));
+    }
+
+    fn read_menu(&self) {
+        if let Some(read) = self.read_menu.borrow().as_ref() {
+            read();
         }
     }
 
-    pub fn connect_menu(&self, read: impl Fn() + Clone + 'static) {
-        self.opened.replace(Some(Box::new(read.clone())));
-        self.find.connect_search_changed(move |_| read());
+    pub fn search_changed(&self) {
+        self.page.set_visible_child(&self.menu);
+        self.clear_menu();
+        self.read_menu();
     }
 
-    pub fn connect_select(self: &Rc<Self>, select: impl Fn(Choice) + 'static) {
-        let select = Rc::new(select);
-        let chooser = Rc::downgrade(self);
-        let chosen = Rc::clone(&select);
-        self.action.connect_activate(move |_, value| {
-            if let Some(id) = value.and_then(glib::Variant::str) {
-                if let Some(chooser) = chooser.upgrade() {
-                    chooser.dismiss();
-                }
-                chosen(Choice::Once(Some(id.to_owned())));
-            }
-        });
-        let selector = Rc::downgrade(self);
-        self.remember.connect_toggled(move |remember| {
-            let Some(selector) = selector.upgrade() else { return };
-            if selector.syncing.get() {
-                return;
-            }
-            let (Some(expected), Some(format)) = (selector.scope.borrow().clone(), selector.format.borrow().clone())
-            else {
+    pub fn connect_select(&self, select: impl Fn(Choice) + 'static) {
+        self.select.replace(Some(Box::new(select)));
+    }
+
+    pub fn use_once(&self) {
+        self.accept(false);
+    }
+
+    fn accept(&self, remember: bool) {
+        if !self.showing_menu()
+            || !(if remember {
+                self.remember.is_sensitive()
+            } else {
+                self.use_once.is_sensitive()
+            })
+        {
+            return;
+        }
+        let Some(id) = self.highlighted.borrow().clone() else {
+            return;
+        };
+        if remember {
+            let Some(expected) = self.scope.borrow().clone() else {
                 return;
             };
-            selector.dismiss();
-            select(Choice::Remember(if remember.is_active() {
-                PickerChangeFormatRequest::Remember { expected, format }
-            } else {
-                PickerChangeFormatRequest::Forget { expected }
-            }));
-        });
+            self.send(
+                Choice::Change(PickerChangeFormatRequest::Remember { expected, format: id }),
+                true,
+            );
+        } else {
+            self.send(Choice::Once(Some(id)), true);
+        }
     }
 
-    fn options(&self) -> Vec<gtk::Button> {
-        let mut options = Vec::new();
-        let mut child = self.choices.first_child();
-        while let Some(widget) = child {
-            if let Some(option) = widget.downcast_ref::<gtk::Button>() {
-                options.push(option.clone());
-            }
-            child = widget.next_sibling();
+    fn send(&self, choice: Choice, dismiss: bool) {
+        if dismiss {
+            self.dismiss();
         }
-        options
+        if let Some(send) = self.select.borrow().as_ref() {
+            send(choice);
+        }
     }
 
     fn clear_menu(&self) {
         self.generation.set(self.generation.get().wrapping_add(1));
         self.menu_loaded.set(false);
         self.highlighted.take();
+        self.remember_label.take();
+        self.options_button.set_sensitive(false);
+        self.remember.set_visible(false);
+        self.use_once.set_sensitive(false);
         self.no_matches.set_visible(false);
         self.reset_preview();
-        if self.showing_menu() && self.options().iter().any(|option| option.has_focus()) {
-            self.find.grab_focus();
+        if self.showing_menu() && self.options.borrow().iter().any(|(option, _)| option.has_focus()) {
+            self.find.grab_focus_without_selecting();
         }
+        self.options.borrow_mut().clear();
         while let Some(child) = self.choices.first_child() {
             self.choices.remove(&child);
         }
     }
 
-    /// Folds the chooser away. False when it was not open.
     pub fn dismiss(&self) -> bool {
-        if !self.open.replace(false) {
+        let Some(query) = self.reference_query.take() else {
             return false;
-        }
-        self.button_arrow.set_icon_name(Some("pan-up-symbolic"));
-        self.button.remove_css_class("ibis-open");
+        };
         if let Some(why) = self.page.child_by_name("why") {
             self.page.remove(&why);
         }
-        self.find.set_text("");
-        self.restore_focus.take();
         self.clear_menu();
         if let Some(toggled) = self.toggled.borrow().as_ref() {
-            toggled(false);
+            toggled(false, &query);
         }
         true
     }
 
     pub fn connect_why(&self, explain: impl Fn() + 'static) {
-        self.why.connect_clicked(move |_| explain());
+        self.explain.replace(Some(Box::new(explain)));
     }
 
     pub fn why_request(&self) -> Option<PickerWhyFormatRequest> {
-        (self.why.is_sensitive() && self.showing_menu()).then(|| PickerWhyFormatRequest {
+        (self.why_label.borrow().is_some() && self.showing_menu()).then(|| PickerWhyFormatRequest {
             revision: self.revision.get(),
         })
     }
 
     fn showing_menu(&self) -> bool {
-        self.open.get() && self.page.visible_child().as_ref() == Some(self.menu.upcast_ref::<gtk::Widget>())
+        self.is_open() && self.page.visible_child().as_ref() == Some(self.menu.upcast_ref::<gtk::Widget>())
     }
 
     pub fn show_why(
-        &self,
+        self: &Rc<Self>,
         request: PickerWhyFormatRequest,
         why: PickerWhyFormat,
         use_once: impl Fn(Option<String>) + Clone + 'static,
@@ -444,12 +450,12 @@ impl Selector {
             if let Some(once) = option.use_once {
                 let button = gtk::Button::with_label(&why.use_once_label);
                 button.connect_clicked(glib::clone!(
-                    #[weak(rename_to = format)]
-                    self.button,
+                    #[weak(rename_to = selector)]
+                    self,
                     #[strong]
                     use_once,
                     move |_| {
-                        format.emit_clicked();
+                        selector.dismiss();
                         use_once(once.id.clone());
                     }
                 ));
@@ -458,12 +464,12 @@ impl Selector {
             if let Some(request) = option.make_default {
                 let button = gtk::Button::with_label(&why.make_default_label);
                 button.connect_clicked(glib::clone!(
-                    #[weak(rename_to = format)]
-                    self.button,
+                    #[weak(rename_to = selector)]
+                    self,
                     #[strong]
                     make_default,
                     move |_| {
-                        format.emit_clicked();
+                        selector.dismiss();
                         make_default(request.clone());
                     }
                 ));
@@ -483,18 +489,16 @@ impl Selector {
         }
         self.page.add_named(&comparison, Some("why"));
         self.page.set_visible_child(&comparison);
+        self.use_once.set_sensitive(false);
+        self.remember.set_sensitive(false);
+        self.options_button.set_menu_model(Some(&Self::preview_menu()));
         comparison.grab_focus();
     }
 
-    pub fn load(&self, formats: &[PickerFormat]) {
-        self.dismiss();
-        self.once_only.replace(
-            formats
-                .iter()
-                .filter(|entry| entry.once_only)
-                .map(|entry| entry.id.clone())
-                .collect(),
-        );
+    fn preview_menu() -> gio::Menu {
+        let menu = gio::Menu::new();
+        menu.append(Some(&crate::word("picker-why-show-preview")), Some("format.preview"));
+        menu
     }
 
     pub fn menu_request(&self) -> Option<(u64, PickerFormatMenuRequest)> {
@@ -513,7 +517,7 @@ impl Selector {
         self: &Rc<Self>,
         generation: u64,
         request: &PickerFormatMenuRequest,
-        groups: Vec<PickerFormatGroup>,
+        menu: PickerFormatMenu,
         preview: impl Fn() + 'static,
     ) {
         if self.menu_request().is_none_or(|(current, active)| {
@@ -522,94 +526,250 @@ impl Selector {
             return;
         }
         self.menu_loaded.set(true);
-        let restore = self.restore_focus.take();
+        self.configure_options(&menu);
+        self.remember.set_visible(menu.remember_label.is_some());
+        if let Some(label) = &menu.remember_label {
+            self.remember.set_label(label);
+        }
+        self.remember_label.replace(menu.remember_label);
         let preview = Rc::new(preview);
-        let mut focus = None;
-        for group in groups {
+        let mut preferred = None;
+        let mut first = None;
+        for group in menu.groups {
             self.choices.append(&heading(&group.label));
             for entry in group.formats {
-                let option = self.option(&entry.id, &entry.name, &preview);
-                self.choices.append(&option);
-                if restore.as_ref() == Some(&entry.id) {
-                    focus = Some(option);
+                first.get_or_insert_with(|| entry.id.clone());
+                if request.query.is_empty() && self.format.borrow().as_deref() == Some(&entry.id) {
+                    preferred = Some(entry.id.clone());
                 }
+                let (line, option) = self.option(&entry, &preview);
+                self.choices.append(&line);
+                self.options.borrow_mut().push((option, entry));
             }
         }
-        self.no_matches.set_visible(self.choices.first_child().is_none());
+        let selected = preferred.or(first);
+        self.no_matches.set_visible(selected.is_none());
         self.reset_preview();
-        if let Some(option) = focus
-            && (self.find.has_focus() || self.find.focus_child().is_some())
-        {
-            option.grab_focus();
+        if let Some(id) = selected {
+            self.highlight(&id, &*preview);
         }
     }
 
-    fn option(self: &Rc<Self>, id: &str, name: &str, preview: &Rc<impl Fn() + 'static>) -> gtk::Button {
+    fn configure_options(self: &Rc<Self>, menu: &PickerFormatMenu) {
+        let model = gio::Menu::new();
+        let actions = gio::SimpleActionGroup::new();
+        let add = |section: &gio::Menu, label: &str, name: &str, choice: Choice, dismiss| {
+            let action = gio::SimpleAction::new(name, None);
+            action.connect_activate(glib::clone!(
+                #[weak(rename_to = selector)]
+                self,
+                move |_, _| selector.send(choice.clone(), dismiss)
+            ));
+            actions.add_action(&action);
+            section.append(Some(label), Some(&format!("format.{name}")));
+        };
+        if let Some(expected) = self.scope.borrow().as_ref().filter(|_| !menu.projects.is_empty()) {
+            let projects = gio::Menu::new();
+            for (index, (label, project)) in std::iter::once((menu.no_project_label.as_str(), None))
+                .chain(
+                    menu.projects
+                        .iter()
+                        .map(|project| (project.as_str(), Some(project.clone()))),
+                )
+                .enumerate()
+            {
+                add(
+                    &projects,
+                    label,
+                    &format!("project-{index}"),
+                    Choice::Change(PickerChangeFormatRequest::SelectProject {
+                        expected: expected.clone(),
+                        project,
+                    }),
+                    false,
+                );
+            }
+            model.append_submenu(Some(&menu.project_label), &projects);
+        }
+        if !menu.locales.is_empty() {
+            let locales = gio::Menu::new();
+            for (index, (label, locale)) in std::iter::once((menu.default_locale_label.as_str(), None))
+                .chain(
+                    menu.locales
+                        .iter()
+                        .map(|locale| (locale.label.as_str(), Some(locale.id.clone()))),
+                )
+                .enumerate()
+            {
+                add(
+                    &locales,
+                    label,
+                    &format!("locale-{index}"),
+                    Choice::Change(PickerChangeFormatRequest::CitationLocale { locale }),
+                    false,
+                );
+            }
+            model.append_submenu(Some(&menu.locale_label), &locales);
+        }
+        if self.held.get() {
+            add(
+                &model,
+                &crate::word("picker-pick-heading-default"),
+                "default",
+                Choice::Once(None),
+                true,
+            );
+        }
+        if let (Some(owner), Some(expected)) = (self.remembered_owner.borrow().as_deref(), self.scope.borrow().clone())
+        {
+            let label = crate::word_with("picker-native-forget-format", &[("app", owner)]);
+            add(
+                &model,
+                &label,
+                "forget",
+                Choice::Change(PickerChangeFormatRequest::Forget { expected }),
+                false,
+            );
+        }
+        if let Some(label) = self.why_label.borrow().as_deref() {
+            let explain = gio::SimpleAction::new("why", None);
+            explain.connect_activate(glib::clone!(
+                #[weak(rename_to = selector)]
+                self,
+                move |_, _| {
+                    if let Some(explain) = selector.explain.borrow().as_ref() {
+                        explain();
+                    }
+                }
+            ));
+            actions.add_action(&explain);
+            model.append(Some(label), Some("format.why"));
+        }
+        let restore = gio::SimpleAction::new("preview", None);
+        restore.connect_activate(glib::clone!(
+            #[weak(rename_to = selector)]
+            self,
+            #[strong]
+            model,
+            move |_, _| {
+                selector.page.set_visible_child(&selector.menu);
+                selector.options_button.set_menu_model(Some(&model));
+                selector.update_accept_buttons();
+                selector.find.grab_focus_without_selecting();
+            }
+        ));
+        actions.add_action(&restore);
+        self.options_button.insert_action_group("format", Some(&actions));
+        self.options_button.set_menu_model(Some(&model));
+        self.options_button.set_sensitive(model.n_items() > 0);
+    }
+
+    fn option(
+        self: &Rc<Self>,
+        entry: &PickerFormatOption,
+        preview: &Rc<impl Fn() + 'static>,
+    ) -> (gtk::Box, gtk::Button) {
+        let id = &entry.id;
+        let name = &entry.name;
         let label = gtk::Label::builder()
             .label(name)
             .xalign(0.0)
-            // One line per style, shortened in the middle so the edition and variant at the end stay
-            // readable; the tooltip and accessible name carry the whole name, as on the Mac.
             .hexpand(true)
             .single_line_mode(true)
             .ellipsize(gtk::pango::EllipsizeMode::Middle)
             .build();
-        // The format in use carries a checkmark at the row's end, as GNOME's own choice lists do.
         let current = self.format.borrow().as_deref() == Some(id);
         let check = gtk::Image::builder()
             .icon_name("object-select-symbolic")
             .opacity(if current { 1.0 } else { 0.0 })
+            .accessible_role(gtk::AccessibleRole::Presentation)
             .build();
-        check.set_accessible_role(gtk::AccessibleRole::Presentation);
-        let line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        line.append(&label);
-        line.append(&check);
+        let face = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        face.append(&check);
+        face.append(&label);
         let option = gtk::Button::builder()
-            .child(&line)
+            .child(&face)
             .tooltip_text(name)
+            .hexpand(true)
             .css_classes(["flat", "ibis-menu-item"])
-            .action_name("format.choice")
-            .action_target(&id.to_variant())
             .build();
         option.update_property(&[gtk::accessible::Property::Label(name)]);
-        if current {
-            option.update_state(&[gtk::accessible::State::Selected(Some(true))]);
-        }
-        self.track_choice(&option, id, preview);
-        option
-    }
+        let pin_label = crate::word(if entry.pinned {
+            "picker-format-unpin"
+        } else {
+            "picker-format-pin"
+        });
+        let pin = crate::row_action(
+            if entry.pinned {
+                "starred-symbolic"
+            } else {
+                "non-starred-symbolic"
+            },
+            &pin_label,
+        );
+        let choice = Choice::Change(PickerChangeFormatRequest::Pin {
+            format: id.clone(),
+            pinned: !entry.pinned,
+        });
+        pin.connect_clicked(glib::clone!(
+            #[weak(rename_to = selector)]
+            self,
+            move |_| selector.send(choice.clone(), false)
+        ));
+        let line = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        line.append(&option);
+        line.append(&pin);
 
-    fn track_choice(self: &Rc<Self>, option: &gtk::Button, id: &str, preview: &Rc<impl Fn() + 'static>) {
         let enter = {
             let (selector, id, preview) = (Rc::downgrade(self), id.to_owned(), Rc::clone(preview));
             move || {
-                let Some(selector) = selector.upgrade() else { return };
-                if selector.highlighted.borrow().as_deref() != Some(&id) {
-                    selector.highlighted.replace(Some(id.clone()));
-                    selector.reset_preview();
-                    preview();
-                }
-            }
-        };
-        let leave = {
-            let (selector, id) = (Rc::downgrade(self), id.to_owned());
-            move || {
-                let Some(selector) = selector.upgrade() else { return };
-                if selector.highlighted.borrow().as_deref() == Some(&id) {
-                    selector.highlighted.take();
-                    selector.reset_preview();
+                if let Some(selector) = selector.upgrade() {
+                    selector.highlight(&id, &*preview);
                 }
             }
         };
         let focus = gtk::EventControllerFocus::new();
-        let pointer = gtk::EventControllerMotion::new();
-        let (focus_enter, focus_leave) = (enter.clone(), leave.clone());
-        focus.connect_enter(move |_| focus_enter());
-        focus.connect_leave(move |_| focus_leave());
-        pointer.connect_enter(move |_, _, _| enter());
-        pointer.connect_leave(move |_| leave());
+        let focused = enter.clone();
+        focus.connect_enter(move |_| focused());
         option.add_controller(focus);
+        let pointer = gtk::EventControllerMotion::new();
+        let hovered = enter.clone();
+        pointer.connect_enter(move |_, _, _| hovered());
         option.add_controller(pointer);
+        option.connect_clicked(move |_| enter());
+        (line, option)
+    }
+
+    fn highlight(&self, id: &str, preview: &impl Fn()) {
+        if self.highlighted.borrow().as_deref() == Some(id) {
+            return;
+        }
+        self.highlighted.replace(Some(id.to_owned()));
+        for (button, entry) in self.options.borrow().iter() {
+            let selected = entry.id == id;
+            if selected {
+                button.add_css_class("ibis-format-selected");
+            } else {
+                button.remove_css_class("ibis-format-selected");
+            }
+            button.update_state(&[gtk::accessible::State::Selected(Some(selected))]);
+        }
+        self.reset_preview();
+        self.update_accept_buttons();
+        preview();
+    }
+
+    fn update_accept_buttons(&self) {
+        let selected = self.highlighted.borrow();
+        self.use_once.set_sensitive(selected.is_some());
+        self.remember.set_sensitive(
+            self.remember_label.borrow().is_some()
+                && self
+                    .options
+                    .borrow()
+                    .iter()
+                    .any(|(_, entry)| entry.can_remember && selected.as_deref() == Some(&entry.id)),
+        );
     }
 
     fn reset_preview(&self) {
@@ -647,18 +807,13 @@ impl Selector {
         }) {
             return;
         }
-        let name = self
-            .options()
-            .into_iter()
-            .find(|option| {
-                option
-                    .action_target_value()
-                    .and_then(|value| value.str().map(|id| id == request.id))
-                    == Some(true)
-            })
-            .and_then(|option| option.tooltip_text());
+        let options = self.options.borrow();
+        let name = options
+            .iter()
+            .find(|(_, entry)| entry.id == request.id)
+            .map(|(_, entry)| entry.name.as_str());
         self.preview_title
-            .set_text(name.as_deref().unwrap_or(&crate::word("picker-native-format-preview")));
+            .set_text(name.unwrap_or(&crate::word("picker-native-format-preview")));
         let Some(shown) = shown else {
             self.preview.set_tooltip_text(None);
             self.preview
@@ -700,44 +855,20 @@ impl Selector {
         let (screen, revision) = (&state.screen, state.revision);
         let changed = self.revision.replace(revision) != revision;
         if changed {
-            if self.open.get() && !self.showing_menu() {
+            if self.is_open() && !self.showing_menu() {
                 self.page.set_visible_child(&self.menu);
-            }
-            let focused = self.options().into_iter().find(|option| option.has_focus());
-            if let Some(option) = focused.and_then(|option| option.action_target_value()) {
-                self.restore_focus.replace(option.str().map(str::to_owned));
             }
             self.clear_menu();
         }
-        if let Some(why) = action(screen, PickerActionId::WhyFormat) {
-            self.why.set_tooltip_text(Some(&why.label));
-            self.why
-                .update_property(&[gtk::accessible::Property::Label(&why.label)]);
-            self.why.set_visible(why.enabled);
-            self.why.set_sensitive(why.enabled);
-        }
-        self.action.set_state(&state.format.clone().unwrap_or_default().to_variant());
+        self.why_label.replace(
+            action(screen, PickerActionId::WhyFormat)
+                .filter(|why| why.enabled)
+                .map(|why| why.label.clone()),
+        );
         self.scope.replace(state.format_scope.clone());
         self.format.replace(state.format.clone());
-        // One Remember choice for an app the picker can name, unless a project chose the format.
-        let owner = screen
-            .format_owner
-            .as_deref()
-            .filter(|_| state.format_scope.as_ref().is_some_and(|scope| scope.project.is_none()));
-        if let Some(owner) = owner {
-            self.remember
-                .set_label(Some(&crate::word_with("picker-native-remember-format", &[("app", owner)])));
-        }
-        let once_only = state
-            .format
-            .as_deref()
-            .is_none_or(|id| self.once_only.borrow().contains(id));
-        self.syncing.set(true);
-        self.remember
-            .set_active(screen.remembered_format_owner.is_some() && !state.format_held);
-        self.syncing.set(false);
-        self.remember.set_visible(owner.is_some());
-        self.remember.set_sensitive(!once_only || self.remember.is_active());
+        self.held.set(state.format_held);
+        self.remembered_owner.replace(screen.remembered_format_owner.clone());
         self.button_label.set_text(&screen.format_name);
         self.button
             .set_sensitive(action(screen, PickerActionId::Format).is_some_and(|action| action.enabled));
@@ -780,8 +911,8 @@ mod tests {
                 sample: None,
             })
         };
-        let groups = || {
-            vec![PickerFormatGroup {
+        let groups = || PickerFormatMenu {
+            groups: vec![ibis_core::contract::picker::PickerFormatGroup {
                 label: "Citation keys".to_owned(),
                 formats: vec![PickerFormatOption {
                     id: "pandoc".to_owned(),
@@ -789,7 +920,15 @@ mod tests {
                     pinned: false,
                     can_remember: false,
                 }],
-            }]
+            }],
+            remembered_format: None,
+            remember_label: None,
+            projects: Vec::new(),
+            project_label: String::new(),
+            no_project_label: String::new(),
+            locales: Vec::new(),
+            locale_label: String::new(),
+            default_locale_label: String::new(),
         };
         selector.button.set_sensitive(true);
         window.present();
@@ -797,11 +936,13 @@ mod tests {
         let (generation, request) = selector.menu_request().expect("an open menu");
         selector.revision.set(request.revision + 1);
         selector.show_menu(generation, &request, groups(), || {});
-        assert!(selector.options().is_empty(), "an old revision replaced the choices");
+        assert!(
+            selector.options.borrow().is_empty(),
+            "an old revision replaced the choices"
+        );
 
         let (generation, request) = selector.menu_request().unwrap();
         selector.show_menu(generation, &request, groups(), || {});
-        selector.options()[0].grab_focus();
         let (generation, preview) = selector.preview_request().expect("a focused format");
         assert_eq!(preview.id, "pandoc");
         selector.show_preview(generation, &preview, sample("[@invented]"));
@@ -814,26 +955,36 @@ mod tests {
         assert_eq!(selector.preview.text(), "[@invented]");
 
         selector.find.set_text("zzqxv");
-        assert!(selector.options().is_empty(), "choices remained active while searching");
+        selector.search_changed();
+        assert!(
+            selector.options.borrow().is_empty(),
+            "choices remained active while searching"
+        );
         selector.show_preview(generation, &preview, sample("late citation"));
         assert_eq!(selector.preview.text(), crate::word("picker-native-format-preview"));
         let (empty_generation, empty) = selector.menu_request().unwrap();
-        selector.show_menu(empty_generation, &empty, Vec::new(), || {});
+        let mut menu = groups();
+        menu.groups.clear();
+        selector.show_menu(empty_generation, &empty, menu, || {});
         assert!(selector.no_matches.is_visible());
         assert_eq!(selector.preview.text(), crate::word("picker-native-format-preview-unavailable"));
 
         selector.find.set_text("pandoc");
         selector.find.set_text("");
+        selector.search_changed();
         selector.show_menu(generation, &request, groups(), || {});
         assert!(
-            selector.options().is_empty(),
+            selector.options.borrow().is_empty(),
             "returning to a query accepted its earlier reply"
         );
         let (generation, request) = selector.menu_request().unwrap();
         assert!(!selector.no_matches.is_visible());
         assert!(selector.dismiss());
         selector.show_menu(generation, &request, groups(), || {});
-        assert!(selector.options().is_empty(), "the closed chooser accepted a reply");
+        assert!(
+            selector.options.borrow().is_empty(),
+            "the closed chooser accepted a reply"
+        );
         window.close();
     }
 }

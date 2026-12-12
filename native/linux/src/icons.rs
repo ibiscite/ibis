@@ -28,6 +28,11 @@ const SCALED: &[(&str, &str, f64)] = &[
     (".ibis-shelf", "min-height", 44.0),
     (".ibis-results > row", "min-height", 44.0),
     (".ibis-results.ibis-comfortable > row", "min-height", 52.0),
+    (
+        ".ibis-results.ibis-commands > row",
+        "min-height",
+        crate::layout_tokens::PICKER_PALETTE_ROW as f64,
+    ),
     (".ibis-row-title", "font-size", 14.0),
     (".ibis-row-byline", "font-size", 13.0),
 ];
