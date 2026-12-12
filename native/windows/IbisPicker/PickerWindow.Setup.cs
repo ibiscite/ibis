@@ -104,7 +104,7 @@ public sealed partial class PickerWindow
             return;
         }
 
-        var window = new WelcomeWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, OpeningHost, WelcomePractice);
+        var window = new WelcomeWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, OpeningHost, WelcomePractice, ShowZoteroWeb);
         welcomeWindow = window;
         ApplyAppearance(window);
         window.Closed += (_, _) => welcomeWindow = null;

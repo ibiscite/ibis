@@ -2152,12 +2152,26 @@ impl Picker {
     }
 
     fn choose_library_source(self: &Rc<Self>, choice: settings::LibraryChoice) {
+        if let settings::LibraryChoice::ZoteroWeb = choice {
+            // Settings holds the key and the libraries; nothing changes until the person turns one on.
+            if let Some(app) = gio::Application::default() {
+                app.activate_action("settings", None);
+            }
+            if let Some(view) = self.settings.get() {
+                view.open_detail(
+                    ibis_engine::settings::declaration::PageId::Libraries,
+                    ibis_core::contract::settings::SettingsDetailTarget::ZoteroWeb {},
+                );
+            }
+            return;
+        }
         if !self.closed.get() {
             self.leave_practice();
             self.choose_library.set_sensitive(false);
             self.enqueue(match choice {
                 settings::LibraryChoice::File(path) => Input::ChooseLibrary(path),
                 settings::LibraryChoice::Zotero => Input::ChooseZotero,
+                settings::LibraryChoice::ZoteroWeb => return,
             });
         }
     }

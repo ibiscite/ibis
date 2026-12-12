@@ -396,6 +396,20 @@ public sealed partial class SettingsWindow : Window
             Navigation.Loaded += (_, _) => DispatcherQueue.TryEnqueue(() => ShowPage(page));
     }
 
+    /// <summary>One page's detail, opened from outside Settings, with Back to the page.</summary>
+    internal void ShowDetailWhenReady(SettingsPageId page, SettingsDetailTarget target)
+    {
+        void Show()
+        {
+            ShowPage(page);
+            ShowDetail(target);
+        }
+        if (Navigation.IsLoaded)
+            Show();
+        else
+            Navigation.Loaded += (_, _) => DispatcherQueue.TryEnqueue(Show);
+    }
+
     internal void ShowVersion(SettingsResult state)
     {
         string? shown = string.IsNullOrWhiteSpace(state.Version) ? null : state.Version;

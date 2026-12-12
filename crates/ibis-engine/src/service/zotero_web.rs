@@ -40,6 +40,17 @@ pub struct ZoteroWebAccount {
     pub libraries: Vec<ZoteroWebChoice>,
 }
 
+/// Where the sync of the chosen zotero.org libraries stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WebSync {
+    Running,
+    Done {
+        /// When the least recent of them was last read; none until all were.
+        synced_at_ms: Option<u64>,
+        failure: Option<EngineError>,
+    },
+}
+
 /// One zotero.org library the key reads, with a name safe to show.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ZoteroWebChoice {
@@ -417,16 +428,56 @@ impl Engine {
 
     /// What the saved key reads.
     pub(crate) fn zotero_web_account(&self, cancel: &Cancellation) -> Result<ZoteroWebAccount, EngineError> {
-        let owner = self.resources.web.recover_lock();
-        let key = owner
-            .read_key()?
-            .ok_or_else(|| EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::ZoteroWebKeyNeeded))?;
-        account(&owner.http(), &key, cancel)
+        let (key, http) = self.glance(|owner, _| Ok::<_, EngineError>((owner.read_key()?, owner.http())))?;
+        let key =
+            key.ok_or_else(|| EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::ZoteroWebKeyNeeded))?;
+        account(&http, &key, cancel)
     }
 
     /// Whether a key is saved, without asking zotero.org.
     pub(crate) fn zotero_web_key_saved(&self) -> Result<bool, EngineError> {
-        Ok(self.resources.web.recover_lock().read_key()?.is_some())
+        self.glance(|owner, _| Ok(owner.read_key()?.is_some()))
+    }
+
+    /// Where the sync of `libraries` stands, without waiting for one that
+    /// is running: when every one was last read whole, and the latest
+    /// failure. Copies not open yet are read from this computer.
+    pub(crate) fn zotero_web_sync(&self, libraries: &[WebLibrary]) -> WebSync {
+        self.glance(|owner, busy| {
+            if busy {
+                return WebSync::Running;
+            }
+            let mut synced_at_ms: Option<u64> = None;
+            let mut failure = None;
+            for &library in libraries {
+                let at = match owner.copies.get(&library) {
+                    Some(copy) => copy.synced_at_ms(),
+                    None => owner.load(library).synced_at_ms(),
+                };
+                let Some(at) = at else {
+                    synced_at_ms = None;
+                    failure = failure.or_else(|| owner.failures.get(&library).copied());
+                    break;
+                };
+                synced_at_ms = Some(synced_at_ms.map_or(at, |oldest| oldest.min(at)));
+                failure = failure.or_else(|| owner.failures.get(&library).copied());
+            }
+            WebSync::Done { synced_at_ms, failure }
+        })
+    }
+
+    /// Look at the owner, or, while a sync holds it, at a fresh one that
+    /// reads the same password store; `look` learns which.
+    fn glance<T>(&self, look: impl FnOnce(&WebOwner, bool) -> T) -> T {
+        match self.resources.web.try_lock() {
+            Ok(owner) => look(&owner, false),
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => look(&poisoned.into_inner(), false),
+            // Tests keep their key and copies in the owner, so they wait for it.
+            #[cfg(test)]
+            Err(std::sync::TryLockError::WouldBlock) => look(&self.resources.web.recover_lock(), false),
+            #[cfg(not(test))]
+            Err(std::sync::TryLockError::WouldBlock) => look(&WebOwner::default(), true),
+        }
     }
 
     /// Remove the key from the password store, and the kept copies of
@@ -709,6 +760,11 @@ mod tests {
         let failure = engine.open_zotero_web(Some(&[USER]), false, &cancel).unwrap_err();
         assert_eq!(failure.reason, Some(ErrorReason::ZoteroWebKeyNeeded));
         assert!(fake.asked().is_empty());
+        assert!(matches!(
+            engine.zotero_web_sync(&[USER]),
+            WebSync::Done { synced_at_ms: None, failure: Some(failure) }
+                if failure.reason == Some(ErrorReason::ZoteroWebKeyNeeded)
+        ));
 
         let engine = fake.engine(place.path(), Some(KEY));
         engine.open_zotero_web(Some(&[USER]), false, &cancel).unwrap();
@@ -720,6 +776,17 @@ mod tests {
         );
         assert_eq!(fake.asked().len(), 3);
         assert!(place.path().join("cache/user-475.json").is_file());
+        let WebSync::Done {
+            synced_at_ms: Some(synced),
+            failure: None,
+        } = engine.zotero_web_sync(&[USER])
+        else {
+            panic!("a read library has a sync time")
+        };
+        assert_eq!(synced, info.updated_at_ms);
+        // A sync another process made shows too: the copy on this computer says when.
+        let other = fake.engine(place.path(), Some(KEY));
+        assert!(matches!(other.zotero_web_sync(&[USER]), WebSync::Done { synced_at_ms: Some(at), .. } if at == synced));
 
         // Soon after, nothing is asked; asked for, only "anything new?".
         engine.open_zotero_web(None, false, &cancel).unwrap();
@@ -745,6 +812,11 @@ mod tests {
         assert_eq!(titles(&refused).len(), 2);
         let info = web_info(&refused);
         assert_eq!(info.refresh_reason, Some(ErrorReason::ZoteroWebKeyRefused));
+        assert!(matches!(
+            refused.zotero_web_sync(&[USER]),
+            WebSync::Done { synced_at_ms: Some(_), failure: Some(failure) }
+                if failure.reason == Some(ErrorReason::ZoteroWebKeyRefused)
+        ));
         let said = crate::library::LoadError::ZoteroWeb(EngineError::because(
             ErrorCode::SourceUnavailable,
             ErrorReason::ZoteroWebKeyRefused,

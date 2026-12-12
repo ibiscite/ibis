@@ -4034,6 +4034,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     case setZoteroLibrary(group: UInt64?, include: Bool)
     case setZoteroWebLibrary(include: Bool, library: String)
     case forgetZoteroWebKey
+    case syncZoteroWeb
     case enter(purpose: SettingsEntryPurpose, text: String)
     case setZoteroBetterBibtex(enabled: Bool)
     case setOutsideFiles(enabled: Bool)
@@ -4124,6 +4125,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case "set-zotero-library": self = .setZoteroLibrary(group: try container.decodeIfPresent(UInt64.self, forKey: .group), include: try container.decode(Bool.self, forKey: .include))
         case "set-zotero-web-library": self = .setZoteroWebLibrary(include: try container.decode(Bool.self, forKey: .include), library: try container.decode(String.self, forKey: .library))
         case "forget-zotero-web-key": self = .forgetZoteroWebKey
+        case "sync-zotero-web": self = .syncZoteroWeb
         case "enter": self = .enter(purpose: try container.decode(SettingsEntryPurpose.self, forKey: .purpose), text: try container.decode(String.self, forKey: .text))
         case "set-zotero-better-bibtex": self = .setZoteroBetterBibtex(enabled: try container.decode(Bool.self, forKey: .enabled))
         case "set-outside-files": self = .setOutsideFiles(enabled: try container.decode(Bool.self, forKey: .enabled))
@@ -4273,6 +4275,8 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
             try container.encode(library, forKey: .library)
         case .forgetZoteroWebKey:
             try container.encode("forget-zotero-web-key", forKey: .operation)
+        case .syncZoteroWeb:
+            try container.encode("sync-zotero-web", forKey: .operation)
         case let .enter(purpose, text):
             try container.encode("enter", forKey: .operation)
             try container.encode(purpose, forKey: .purpose)
@@ -5169,6 +5173,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case keyWordBibliography = "key-word-bibliography"
     case keyWordRefresh = "key-word-refresh"
     case keyWordRestyle = "key-word-restyle"
+    case zoteroWeb = "zotero-web"
 }
 
 struct SettingsRowState: Codable, Hashable, Sendable {

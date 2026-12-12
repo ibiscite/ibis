@@ -45,6 +45,8 @@ pub struct Settings {
     states: Vec<(RowId, gtk::Label)>,
     /// The opening shortcut beside the desktop approval row.
     portal: Option<gtk::Label>,
+    /// Opens a page's detail from outside Settings.
+    detail: detail::Host,
 }
 
 /// Settings actions whose controls do not bind a portable preference.
@@ -64,6 +66,8 @@ pub enum SettingsAct {
 pub enum LibraryChoice {
     File(String),
     Zotero,
+    /// zotero.org without the Zotero app: its Settings page holds the key and libraries.
+    ZoteroWeb,
 }
 
 fn confirm_reset(window: &adw::Window, settings_act: Rc<dyn Fn(SettingsAct)>) {
@@ -586,7 +590,21 @@ impl Settings {
             updates,
             states,
             portal,
+            detail,
         }
+    }
+
+    /// Show `target` over `page`, as if opened from that page.
+    pub fn open_detail(&self, page: PageId, target: SettingsDetailTarget) {
+        if let Some(navigation) = self.detail.navigation.upgrade() {
+            while navigation.pop() {}
+        }
+        if let Some(pages) = self.detail.pages.upgrade()
+            && let Some(shown) = self.detail.declaration.pages.iter().find(|shown| shown.id == page)
+        {
+            pages.set_visible_child_name(shown.title);
+        }
+        self.detail.open(target);
     }
 
     /// Opens the settings file in the app this desktop edits it with; its note says why it does not read.

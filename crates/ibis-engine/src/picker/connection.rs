@@ -872,6 +872,31 @@ impl<'a> Connection<'a> {
                             self.opened().as_ref(),
                         );
                     }
+                    SettingsChangeRequest::SyncZoteroWeb {} => {
+                        let read = || {
+                            settings::native::read_settings(
+                                ibis_core::contract::settings::SettingsReadRequest::Read {},
+                                &self.owner(),
+                                self.opened().as_ref(),
+                            )
+                        };
+                        let chosen: Vec<crate::settings::WebLibrary> = read()?
+                            .zotero_web
+                            .iter()
+                            .filter_map(|library| library.parse().ok())
+                            .collect();
+                        if chosen.is_empty() {
+                            return Err(ErrorCode::BadInput.into());
+                        }
+                        // A failed sync keeps the copies; the page says why.
+                        match self
+                            .engine
+                            .open_zotero_web(Some(&chosen), true, &Cancellation::default())
+                        {
+                            Err(error) if error.code == ErrorCode::Cancelled => return Err(error),
+                            _ => return read(),
+                        }
+                    }
                     _ => {}
                 }
                 let editors = self.editors();

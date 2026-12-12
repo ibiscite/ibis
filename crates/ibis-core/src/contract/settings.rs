@@ -61,6 +61,8 @@ pub enum SettingsRowId {
     AboutDiagnostics,
     ReloadLibrary,
     LibraryDetails,
+    /// zotero.org libraries, read without the Zotero app.
+    ZoteroWeb,
     ImportPreflight,
     KeptBib,
     ZoteroProfile,
@@ -827,6 +829,9 @@ pub enum SettingsChangeRequest {
     },
     /// Remove the zotero.org key from this computer's password store.
     ForgetZoteroWebKey {},
+    /// Ask zotero.org for changes to the chosen libraries now, and answer
+    /// once it has replied.
+    SyncZoteroWeb {},
     /// Text typed in an entry, for what the entry is for.
     Enter {
         purpose: SettingsEntryPurpose,

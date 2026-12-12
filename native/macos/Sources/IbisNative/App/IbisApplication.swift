@@ -185,6 +185,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             engine: engine, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries,
             updates: updates.status ?? ReviewState.requested?.updateStatus,
             chooseLibrary: { [weak self] window, missing in self?.chooseLibraryFile(missing: missing, in: window) },
+            zoteroWeb: { [weak self] in self?.showZoteroWeb() },
             tryPractice: { [weak self] in
                 guard let self, !updates.restarting, !panel.pickerIsOpen else { return }
                 panel.summonPractice()
@@ -757,6 +758,13 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         settings.showWindow(nil)
     }
 
+    /// Settings at the zotero.org page: the key, its libraries and sync.
+    private func showZoteroWeb() {
+        guard !updates.restarting else { return }
+        activateAppWindow()
+        settings.show(.libraries, detail: .zoteroWeb)
+    }
+
     private func runStatusAction(_ action: StatusItemMenu.Action) {
         switch action {
         case .open: toggle()
@@ -896,7 +904,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 panel.choosingLibrary = false
                 return
             }
-            if let sources, sources.previousNightlyZotero != nil || sources.zoteroPresence != .absent {
+            // Without the Zotero app, zotero.org is still on offer beside a file.
+            if let sources {
                 offerLibrarySources(sources, in: window)
             } else {
                 chooseLibraryFile(missing: nil, in: window, extensions: sources?.libraryExtensions)
@@ -911,6 +920,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         let hint: PickerWord = switch (sources.previousNightlyZotero, sources.zoteroPresence) {
         case (.unreadable, _): .previousZoteroUnreadable
         case (_, nil): .zoteroPresenceUnknown
+        case (nil, .absent?): .zoteroWebHint
         default: .zoteroLibraryHint
         }
         alert.informativeText = PickerWords.text(hint)
@@ -923,6 +933,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             alert.addButton(withTitle: PickerWords.text(.useZotero))
             zoteroChoices.append(.zotero(restoreNightly: false))
         }
+        alert.addButton(withTitle: PickerWords.text(.useZoteroWeb))
         alert.addButton(withTitle: PickerWords.text(.chooseLibraryFile))
         alert.addButton(withTitle: PickerWords.text(.cancel)).keyEquivalent = "\u{1b}"
         let finished: (NSApplication.ModalResponse) -> Void = { [weak self] response in
@@ -931,6 +942,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             if zoteroChoices.indices.contains(index) {
                 self.useLibrary(zoteroChoices[index], fromSettings: window != nil)
             } else if index == zoteroChoices.count {
+                self.panel.choosingLibrary = false
+                self.showZoteroWeb()
+            } else if index == zoteroChoices.count + 1 {
                 self.chooseLibraryFile(missing: nil, in: window, extensions: sources.libraryExtensions)
             } else {
                 self.cancelLibraryChoice(in: window)

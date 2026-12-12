@@ -473,10 +473,6 @@ fn library(saved: &SettingsResult, better_bibtex: &BetterBibtex) -> Page {
             PickerFix::ChooseLibrary,
         ),
         library_button("reload", "picker-reload-library", PickerFix::ReloadLibrary),
-        Row::new("zotero-web", crate::catalogue::say(None, "settings-zotero-web", &[]))
-            .help(crate::catalogue::say(None, "settings-zotero-web-line", &[]))
-            .key("library.zotero-web")
-            .button("settings-choose", navigate(Target::ZoteroWeb {})),
         Row::new(
             "outside-files",
             crate::catalogue::say(None, "attachment-text-outside-label", &[]),
@@ -715,28 +711,23 @@ fn zotero_web(saved: &SettingsResult, engine: &crate::Engine) -> Page {
                 .collect(),
         });
         if !chosen.is_empty() {
-            let synced = engine
-                .libraries()
-                .ok()
-                .and_then(|listed| {
-                    listed
-                        .libraries
-                        .iter()
-                        .filter(|info| info.zotero_web.is_some())
-                        .map(|info| info.updated_at_ms)
-                        .min()
-                })
-                .map(|ms| ms / 1000);
             let mut sync = Row::new("sync", say("settings-zotero-web-sync"))
                 .help(say("settings-zotero-web-sync-line"))
-                .button(
-                    "settings-zotero-web-sync-button",
-                    Effect::Library {
-                        fix: PickerFix::ReloadLibrary,
-                        file: None,
-                    },
-                );
-            sync.timestamp = synced;
+                .button("settings-zotero-web-sync-button", change(Change::SyncZoteroWeb {}));
+            match engine.zotero_web_sync(chosen) {
+                crate::service::zotero_web::WebSync::Running => {
+                    sync = sync.value(say("settings-zotero-web-syncing"));
+                    sync.controls.clear();
+                }
+                crate::service::zotero_web::WebSync::Done { synced_at_ms, failure } => {
+                    sync.timestamp = synced_at_ms.map(|ms| ms / 1000);
+                    if let Some(failure) = failure {
+                        sync = sync.value(say(crate::library::LoadError::ZoteroWeb(failure).message_id()));
+                    } else if synced_at_ms.is_none() {
+                        sync = sync.value(say("settings-zotero-web-never"));
+                    }
+                }
+            }
             groups.push(Group {
                 title: None,
                 rows: vec![sync],

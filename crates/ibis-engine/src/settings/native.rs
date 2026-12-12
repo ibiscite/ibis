@@ -463,7 +463,9 @@ pub fn change_settings(
             LibrarySetting::ZoteroWeb(super::WebLibraries::new(libraries).ok_or(ErrorCode::BadInput)?)
         }
         // The password store is the engine's: the connection handles these.
-        SettingsChangeRequest::ForgetZoteroWebKey {} | SettingsChangeRequest::Enter { .. } => {
+        SettingsChangeRequest::ForgetZoteroWebKey {}
+        | SettingsChangeRequest::SyncZoteroWeb {}
+        | SettingsChangeRequest::Enter { .. } => {
             return Err(ErrorCode::BadInput.into());
         }
         SettingsChangeRequest::SetKey { command, binding } => {
@@ -2177,6 +2179,7 @@ mod tests {
                 | SettingsChangeRequest::ApplyFolderBackup {}
                 | SettingsChangeRequest::KeepMySettings {}
                 | SettingsChangeRequest::ForgetZoteroWebKey {}
+                | SettingsChangeRequest::SyncZoteroWeb {}
                 | SettingsChangeRequest::Enter { .. }
                 | SettingsChangeRequest::UndoReset { .. } => None,
                 SettingsChangeRequest::SetZoteroWebLibrary { .. } => Some(LibrarySetting::ZoteroWeb(

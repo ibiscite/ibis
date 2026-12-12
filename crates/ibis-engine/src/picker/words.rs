@@ -131,6 +131,8 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("dismissNotice", "picker-native-notice-dismiss"),
         ("chooseTitle", "picker-native-choose-title"),
         ("useZotero", "choice-use-zotero"),
+        ("useZoteroWeb", "choice-use-zotero-web"),
+        ("zoteroWebHint", "settings-zotero-web-row-line"),
         ("zoteroLibraryHint", "choice-zotero-help"),
         ("zoteroPresenceUnknown", "app-failure-find-zotero"),
         ("usePreviousZotero", "picker-native-use-previous-zotero"),
