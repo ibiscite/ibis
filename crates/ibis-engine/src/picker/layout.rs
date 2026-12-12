@@ -37,6 +37,11 @@ layout! {
     SETTINGS_SIDEBAR = 200,
     SETTINGS_MAC_SIDEBAR = 240,
     SETTINGS_SIDEBAR_BREAKPOINT = 680,
-    WELCOME_WIDTH = 520,
-    WELCOME_HEIGHT = 440,
+    // Welcome fits a 1280 by 720 screen at any scale (Windows at 150% on
+    // 1080p too): the page and its navigation, under the system title bar.
+    WELCOME_WIDTH = 760,
+    WELCOME_HEIGHT = 520,
+    // Welcome's left column, which teaches; the right column takes the rest.
+    WELCOME_COLUMN = 300,
+    SHEET_HEIGHT = 440,
 }

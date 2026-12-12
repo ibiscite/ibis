@@ -143,9 +143,7 @@ pub enum SettingsRowId {
     OpenPicker,
     WordPane,
     ObsidianVaults,
-    TryPractice,
     EditorEndpoint,
-    ShowShortcutCard,
     // One row per picker command a person may give a key.
     KeyPage,
     KeyPeek,
