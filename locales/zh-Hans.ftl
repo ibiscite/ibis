@@ -684,7 +684,6 @@ picker-spotlight-named-library = 在聚焦中显示 { $name }
 picker-spotlight-explanation = 聚焦可以在这台 Mac 上于 Ibis 之外找到这些标题。
 picker-larger-picker = 更大的选取器
 picker-sort = 结果排序
-picker-sort-command = 按{ $order }排序
 picker-sort-relevance = 相关性
 picker-sort-year = 年份
 picker-sort-date-added = 添加日期

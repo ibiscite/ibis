@@ -1145,7 +1145,19 @@ pub(crate) fn search(
         (
             vec![PickerSection {
                 kind,
-                title: None,
+                // A sorted list says how it is sorted, rather than "Best matches".
+                title: (kind != PickerSectionKind::Pasted && sort != PickerSort::Relevance).then(|| {
+                    let order = catalogue::say(
+                        language,
+                        match sort {
+                            PickerSort::Relevance => "picker-sort-relevance",
+                            PickerSort::Year => "picker-sort-year",
+                            PickerSort::DateAdded => "picker-sort-date-added",
+                        },
+                        &[],
+                    );
+                    catalogue::say(language, "picker-sorted-by", &[("order", &order)])
+                }),
                 rows,
             }],
             Some(total),

@@ -58,7 +58,6 @@ impl ScreenInput<'_> {
             };
             crate::catalogue::say(lang, "picker-open-named-source", &[("name", &name)])
         });
-        let sort = |id| crate::catalogue::say(lang, "picker-sort-command", &[("order", &w(crate::keys::label_id(id)))]);
         let ready = self
             .library
             .is_some_and(|library| library.condition == PickerLibraryCondition::Ready);
@@ -198,9 +197,9 @@ impl ScreenInput<'_> {
             (CitedSinceOpening, w(crate::keys::label_id(CitedSinceOpening)), "palette-library", !self.practice, LibraryRequired, true),
             (KeepOpen, w(crate::keys::label_id(KeepOpen)), "palette-ibis", !self.practice, LibraryRequired, false),
             (ResetPosition, w(crate::keys::label_id(ResetPosition)), "palette-ibis", true, LibraryRequired, true),
-            (SortRelevance, sort(SortRelevance), "palette-library", ready, LibraryRequired, true),
-            (SortYear, sort(SortYear), "palette-library", ready, LibraryRequired, true),
-            (SortDateAdded, sort(SortDateAdded), "palette-library", ready, LibraryRequired, true),
+            (SortRelevance, w(crate::keys::label_id(SortRelevance)), "palette-library", ready, LibraryRequired, true),
+            (SortYear, w(crate::keys::label_id(SortYear)), "palette-library", ready, LibraryRequired, true),
+            (SortDateAdded, w(crate::keys::label_id(SortDateAdded)), "palette-library", ready, LibraryRequired, true),
             (KeyboardHelp, w(crate::keys::label_id(KeyboardHelp)), "palette-ibis", true, LibraryRequired, false),
             (LargerPicker, w(crate::keys::label_id(LargerPicker)), "palette-ibis", true, LibraryRequired, true),
             (Copy, copy, "", self.can_deliver, NoCitation, false),

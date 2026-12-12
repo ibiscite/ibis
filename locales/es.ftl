@@ -2807,7 +2807,6 @@ picker-spotlight-named-library = Mostrar { $name } en Spotlight
 picker-spotlight-explanation = Spotlight puede encontrar estos títulos en este Mac fuera de Ibis.
 picker-larger-picker = Selector más grande
 picker-sort = Ordenar resultados
-picker-sort-command = Ordenar por { $order }
 picker-sort-relevance = Relevancia
 picker-sort-year = Año
 picker-sort-date-added = Fecha de incorporación

@@ -793,7 +793,6 @@ picker-spotlight-named-library = اعرض { $name } في Spotlight
 picker-spotlight-explanation = يمكن لـ Spotlight العثور على هذه العناوين خارج Ibis على هذا الـ Mac.
 picker-larger-picker = منتقٍ أكبر
 picker-sort = رتّب النتائج
-picker-sort-command = رتّب حسب { $order }
 picker-sort-relevance = الصلة
 picker-sort-year = السنة
 picker-sort-date-added = تاريخ الإضافة
