@@ -5115,6 +5115,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case removeIbis = "remove-ibis"
     case openPicker = "open-picker"
     case wordPane = "word-pane"
+    case obsidianVaults = "obsidian-vaults"
     case tryPractice = "try-practice"
     case editorEndpoint = "editor-endpoint"
     case showShortcutCard = "show-shortcut-card"

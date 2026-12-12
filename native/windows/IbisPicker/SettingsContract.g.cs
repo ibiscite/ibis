@@ -40,7 +40,7 @@ internal abstract record SettingsBinding {
         internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey) => onPickerKey(this);
     }
 }
-internal enum SettingsCapability { Always, NativePaste, PastePermission, ClipboardRestore, LoginItem, PickerAppearance, PreviewPanel, ColourMenuBar, ShortcutCard, ShortcutPortal, ScreenReading, Updates, SettingsFile, WordPane, PickerPlacement }
+internal enum SettingsCapability { Always, NativePaste, PastePermission, ClipboardRestore, LoginItem, PickerAppearance, PreviewPanel, ColourMenuBar, ShortcutCard, ShortcutPortal, ScreenReading, Updates, SettingsFile, WordPane, ObsidianVaults, PickerPlacement }
 internal enum SettingsChoiceStyle { Menu, Segmented, Swatches, Thumbnails, Samples }
 internal abstract record SettingsCondition {
     internal abstract void Match(System.Action<On> onOn);
@@ -79,7 +79,7 @@ internal abstract record SettingsControl {
     }
 }
 internal sealed record SettingsGroup(bool Collapsed, string? Footer, string Id, SettingsRow[] Rows, string? Title);
-internal enum SettingsNative { OpeningShortcut, PasteAccess, ShortcutPortal, ScreenReading, AiPermission, OnlinePermission, EditorPermission, LoginItem, Updates, AutomaticUpdates, UpdateChannel, WordPane }
+internal enum SettingsNative { OpeningShortcut, PasteAccess, ShortcutPortal, ScreenReading, AiPermission, OnlinePermission, EditorPermission, LoginItem, Updates, AutomaticUpdates, UpdateChannel, WordPane, ObsidianVaults }
 internal sealed record SettingsOption(string Id, string Label);
 internal sealed record SettingsRow(SettingsBinding Binding, SettingsCapability Capability, SettingsControl Control, SettingsCondition? EnabledWhen, string Help, string HelpLine, SettingsRowId Id, string Label, string[] SearchWords, string? SettingsKey, SettingsPageId? Target);
 internal sealed record SettingsStatusAction(SettingsAction Id, string Label);
@@ -917,6 +917,26 @@ internal static partial class SettingsDeclaration {
                             [],
                             null,
                             SettingsPageId.Word
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Native(SettingsNative.ObsidianVaults),
+                            SettingsCapability.ObsidianVaults,
+                            new SettingsControl.Status(
+                                [
+                                    new SettingsStatusState(null, "off", "settings-obsidian-vault-off"),
+                                    new SettingsStatusState(null, "on", "settings-obsidian-vault-on"),
+                                    new SettingsStatusState(null, "outdated", "settings-obsidian-vault-outdated"),
+                                    new SettingsStatusState(null, "disabled", "settings-obsidian-vault-disabled")
+                                ]
+                            ),
+                            null,
+                            "settings-obsidian-help",
+                            "settings-obsidian-footer",
+                            SettingsRowId.ObsidianVaults,
+                            "settings-obsidian",
+                            ["settings-obsidian-words"],
+                            null,
+                            null
                         ),
                         new SettingsRow(
                             new SettingsBinding.Action(SettingsAction.OpenPage),
@@ -3366,13 +3386,15 @@ internal static partial class SettingsDeclaration {
             ["settings-obsidian"] = "Obsidian",
             ["settings-obsidian-failed"] = "تعذّر على Ibis تغيير مكوّنه الإضافي في هذه الخزنة. تأكّد من أنك تستطيع حفظ الملفات في مجلد الخزنة، ثم أعد المحاولة.",
             ["settings-obsidian-footer"] = "يضع Ibis مكوّنه الإضافي في الخزائن التي تفعّلها ويبقيه محدّثًا.",
-            ["settings-obsidian-none"] = "Ibis found no vaults it can open. Open or create a vault in Obsidian, then turn on Ibis for it in Settings › Citing.",
+            ["settings-obsidian-help"] = "Turn on a vault to put the Ibis plugin in it and switch it on, then reopen the vault in Obsidian. Turning it off takes the plugin out and keeps its settings. Ibis looks only at the vaults Obsidian lists.",
+            ["settings-obsidian-none"] = "Ibis found no vaults it can open. Open or create a vault in Obsidian, then come back here and turn on Ibis for it.",
             ["settings-obsidian-reopen"] = "أعد فتح الخزنة في Obsidian. إن سأل Obsidian، فعّل المكونات الإضافية المجتمعية.",
             ["settings-obsidian-update"] = "حدّث",
             ["settings-obsidian-vault-disabled"] = "مثبّت · معطّل في المكونات الإضافية المجتمعية في Obsidian",
             ["settings-obsidian-vault-off"] = "غير مثبّت",
             ["settings-obsidian-vault-on"] = "مثبّت ومفعّل",
             ["settings-obsidian-vault-outdated"] = "مثبّت · يوجد تحديث معلّق",
+            ["settings-obsidian-words"] = "obsidian vault plugin markdown notes community plugins",
             ["settings-online"] = "عبر الإنترنت",
             ["settings-online-actions"] = "الإجراءات عبر الإنترنت",
             ["settings-online-actions-help"] = "يرسل معرّفًا أو رابطًا أو عبارة بحث حين تطلب.",
@@ -4085,13 +4107,15 @@ internal static partial class SettingsDeclaration {
             ["settings-obsidian"] = "Obsidian",
             ["settings-obsidian-failed"] = "Ibis couldn’t change its plugin in this vault. Check that you can save files in the vault’s folder, then try again.",
             ["settings-obsidian-footer"] = "Ibis puts its plugin in the vaults you turn on and keeps it up to date.",
-            ["settings-obsidian-none"] = "Ibis found no vaults it can open. Open or create a vault in Obsidian, then turn on Ibis for it in Settings › Citing.",
+            ["settings-obsidian-help"] = "Turn on a vault to put the Ibis plugin in it and switch it on, then reopen the vault in Obsidian. Turning it off takes the plugin out and keeps its settings. Ibis looks only at the vaults Obsidian lists.",
+            ["settings-obsidian-none"] = "Ibis found no vaults it can open. Open or create a vault in Obsidian, then come back here and turn on Ibis for it.",
             ["settings-obsidian-reopen"] = "Reopen the vault in Obsidian. If Obsidian asks, turn on community plugins.",
             ["settings-obsidian-update"] = "Update",
             ["settings-obsidian-vault-disabled"] = "Installed · Turned off in Obsidian’s community plugins",
             ["settings-obsidian-vault-off"] = "Not installed",
             ["settings-obsidian-vault-on"] = "Installed and on",
             ["settings-obsidian-vault-outdated"] = "Installed · An update is pending",
+            ["settings-obsidian-words"] = "obsidian vault plugin markdown notes community plugins",
             ["settings-online"] = "Online",
             ["settings-online-actions"] = "Online actions",
             ["settings-online-actions-help"] = "Send an identifier, link, or search phrase when you ask.",
@@ -4804,13 +4828,15 @@ internal static partial class SettingsDeclaration {
             ["settings-obsidian"] = "Obsidian",
             ["settings-obsidian-failed"] = "Ibis no pudo hacer el cambio en su complemento de esta bóveda. Comprueba que pueda guardar archivos en la carpeta de la bóveda y vuelve a intentarlo.",
             ["settings-obsidian-footer"] = "Ibis instala su complemento en las bóvedas en las que lo actives y lo mantiene actualizado.",
-            ["settings-obsidian-none"] = "Ibis found no vaults it can open. Open or create a vault in Obsidian, then turn on Ibis for it in Settings › Citing.",
+            ["settings-obsidian-help"] = "Turn on a vault to put the Ibis plugin in it and switch it on, then reopen the vault in Obsidian. Turning it off takes the plugin out and keeps its settings. Ibis looks only at the vaults Obsidian lists.",
+            ["settings-obsidian-none"] = "Ibis found no vaults it can open. Open or create a vault in Obsidian, then come back here and turn on Ibis for it.",
             ["settings-obsidian-reopen"] = "Vuelve a abrir la bóveda en Obsidian. Si Obsidian lo solicita, activa los complementos de la comunidad.",
             ["settings-obsidian-update"] = "Actualizar",
             ["settings-obsidian-vault-disabled"] = "Instalado · Desactivado en los complementos de la comunidad de Obsidian",
             ["settings-obsidian-vault-off"] = "Sin instalar",
             ["settings-obsidian-vault-on"] = "Instalado y activado",
             ["settings-obsidian-vault-outdated"] = "Instalado · Hay una actualización pendiente",
+            ["settings-obsidian-words"] = "obsidian vault plugin markdown notes community plugins",
             ["settings-online"] = "En línea",
             ["settings-online-actions"] = "Acciones en línea",
             ["settings-online-actions-help"] = "Envía un identificador, un enlace o un texto de búsqueda cuando se lo pides.",
@@ -5523,13 +5549,15 @@ internal static partial class SettingsDeclaration {
             ["settings-obsidian"] = "Obsidian",
             ["settings-obsidian-failed"] = "この保管庫のプラグインを変更できませんでした。保管庫のフォルダにファイルを保存できることを確認してから、もう一度お試しください。",
             ["settings-obsidian-footer"] = "オンにした保管庫にIbisプラグインをインストールし、最新の状態に保ちます。",
-            ["settings-obsidian-none"] = "Ibis found no vaults it can open. Open or create a vault in Obsidian, then turn on Ibis for it in Settings › Citing.",
+            ["settings-obsidian-help"] = "Turn on a vault to put the Ibis plugin in it and switch it on, then reopen the vault in Obsidian. Turning it off takes the plugin out and keeps its settings. Ibis looks only at the vaults Obsidian lists.",
+            ["settings-obsidian-none"] = "Ibis found no vaults it can open. Open or create a vault in Obsidian, then come back here and turn on Ibis for it.",
             ["settings-obsidian-reopen"] = "Obsidianで保管庫を開き直してください。確認画面が表示されたら、コミュニティプラグインをオンにしてください。",
             ["settings-obsidian-update"] = "アップデート",
             ["settings-obsidian-vault-disabled"] = "インストール済み · Obsidianの「コミュニティプラグイン」でオフ",
             ["settings-obsidian-vault-off"] = "未インストール",
             ["settings-obsidian-vault-on"] = "インストール済み · オン",
             ["settings-obsidian-vault-outdated"] = "インストール済み · アップデート待ち",
+            ["settings-obsidian-words"] = "obsidian vault plugin markdown notes community plugins",
             ["settings-online"] = "オンライン",
             ["settings-online-actions"] = "オンライン操作",
             ["settings-online-actions-help"] = "オンライン操作を実行すると、識別子、リンク、または検索語を送信します。",
@@ -6242,13 +6270,15 @@ internal static partial class SettingsDeclaration {
             ["settings-obsidian"] = "Obsidian",
             ["settings-obsidian-failed"] = "Ibis 无法更改此仓库中的插件。请确认你可以在该仓库的文件夹中保存文件，然后重试。",
             ["settings-obsidian-footer"] = "Ibis 会将其插件放入你打开的仓库中，并保持最新。",
-            ["settings-obsidian-none"] = "Ibis found no vaults it can open. Open or create a vault in Obsidian, then turn on Ibis for it in Settings › Citing.",
+            ["settings-obsidian-help"] = "Turn on a vault to put the Ibis plugin in it and switch it on, then reopen the vault in Obsidian. Turning it off takes the plugin out and keeps its settings. Ibis looks only at the vaults Obsidian lists.",
+            ["settings-obsidian-none"] = "Ibis found no vaults it can open. Open or create a vault in Obsidian, then come back here and turn on Ibis for it.",
             ["settings-obsidian-reopen"] = "请在 Obsidian 中重新打开仓库。如果 Obsidian 询问，请打开第三方插件。",
             ["settings-obsidian-update"] = "更新",
             ["settings-obsidian-vault-disabled"] = "已安装 · 已在 Obsidian 的第三方插件中关闭",
             ["settings-obsidian-vault-off"] = "未安装",
             ["settings-obsidian-vault-on"] = "已安装并打开",
             ["settings-obsidian-vault-outdated"] = "已安装 · 有待更新",
+            ["settings-obsidian-words"] = "obsidian vault plugin markdown notes community plugins",
             ["settings-online"] = "在线",
             ["settings-online-actions"] = "在线操作",
             ["settings-online-actions-help"] = "在你请求时发送标识符、链接或搜索短语。",

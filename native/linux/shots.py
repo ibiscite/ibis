@@ -36,6 +36,7 @@ SETTINGS_SHORTCUTS = {"id": "settings-shortcuts", "library": "ready"}
 SETTINGS_BACKUP = {"id": "settings-backup-folder", "library": "ready"}
 SETTINGS_UPDATES = {"id": "settings-updates", "library": "ready"}
 SETTINGS_PICKER = {"id": "settings-picker", "library": "ready"}
+SETTINGS_OBSIDIAN = {"id": "settings-obsidian", "library": "ready"}
 CITED_TITLE = "Lantern gardens and the rhythm of imaginary cities"
 # One journal spelled two ways and a capital a style would lowercase: Tidy File changes two entries.
 UNTIDY = """@article{vale2024paper,
@@ -381,6 +382,60 @@ def check_updates(settings, window, out, appearance):
     picture(window, out, appearance, SETTINGS_UPDATES["id"])
 
 
+def seed_obsidian(profile):
+    """Two invented vaults in Obsidian's list, neither set up yet."""
+    vaults = {}
+    for number, name in enumerate(["Field Notes", "Thesis"], start=1):
+        folder = Path(profile) / "Vaults" / name
+        (folder / ".obsidian").mkdir(parents=True)
+        vaults[f"v{number}"] = {"path": str(folder), "ts": number}
+    (Path(profile) / "obsidian").mkdir()
+    (Path(profile) / "obsidian" / "obsidian.json").write_text(json.dumps({"vaults": vaults}))
+    return Path(profile) / "Vaults" / "Thesis"
+
+
+def press_row(settings, window, name):
+    """Clicks the middle of a showing list row: GTK gives its rows no accessible action."""
+    row = check.wait(lambda: next((node for node in check.walk(settings)
+                                   if check.plain(node.name) == name and node.getRole() == pyatspi.ROLE_LIST_ITEM
+                                   and node.getState().contains(pyatspi.STATE_SHOWING)), None), f"{name} was absent")
+    box = row.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+    check.output("xdotool", "windowactivate", "--sync", window)
+    check.output("xdotool", "mousemove", "--window", window, str(box.x + box.width // 2),
+                 str(box.y + box.height // 2), "click", "1")
+    settle()
+
+
+def check_obsidian(settings, window, out, appearance, vault):
+    """Turning a vault on puts the plugin in it and says to reopen it; off takes it out again."""
+    open_settings_page(settings, check.say("settings-connections"))
+    press_row(settings, window, check.say("settings-obsidian"))
+    states = {state: check.say(f"settings-obsidian-vault-{state}") for state in ("off", "on")}
+
+    def subtitle(name):
+        """The row's subtitle: its labels other than the vault's name."""
+        row = next((node for node in check.walk(settings) if check.plain(node.name) == name
+                    and node.getRole() == pyatspi.ROLE_LIST_ITEM and node.getState().contains(pyatspi.STATE_SHOWING)), None)
+        return "" if row is None else "\n".join(
+            check.plain(node.name) for node in check.walk(row)
+            if node.getRole() == pyatspi.ROLE_LABEL and check.plain(node.name) not in ("", name))
+    check.wait(lambda: subtitle("Thesis").startswith(states["off"]), "the vaults were not listed")
+    settle()
+    picture(window, out, appearance, SETTINGS_OBSIDIAN["id"])
+    press_row(settings, window, "Thesis")
+    check.wait(lambda: subtitle("Thesis").startswith(states["on"]), "turning Thesis on did not install the plugin")
+    plugin = vault / ".obsidian" / "plugins" / "ibis"
+    assert (plugin / "main.js").is_file(), "the plugin files were not written"
+    assert "ibis" in json.loads((vault / ".obsidian" / "community-plugins.json").read_text())
+    assert check.say("settings-obsidian-reopen") in subtitle("Thesis"), "no reopen note after setup"
+    settle()
+    picture(window, out, appearance, SETTINGS_OBSIDIAN["id"] + "-on")
+    press_row(settings, window, "Thesis")
+    check.wait(lambda: subtitle("Thesis").startswith(states["off"]), "turning Thesis off did not remove the plugin")
+    assert not (plugin / "main.js").exists(), "the plugin stayed after turning it off"
+    print("Obsidian listed both vaults, set up Thesis, then took the plugin out again.")
+
+
 def check_citation_history(settings, cited, window, out, appearance):
     open_settings_page(settings, check.say("settings-permissions"))
 
@@ -496,6 +551,8 @@ def capture(binary, scenario, appearance, out):
             seed_cited(binary.with_name("ibis"), environment, library[0])
         if scenario == SETTINGS_BACKUP:
             seed_backup_folder(binary.with_name("ibis"), environment, profile)
+        if scenario == SETTINGS_OBSIDIAN:
+            vault = seed_obsidian(profile)
         with subprocess.Popen([binary, *library], env=environment) as app:
             try:
                 window = check.wait(lambda: check.output("xdotool", "search", "--onlyvisible", "--pid", str(app.pid)),
@@ -572,7 +629,7 @@ def capture(binary, scenario, appearance, out):
                         "xdotool", "search", "--onlyvisible", "--pid", str(app.pid), "--name", f"^{title}$").split()
                         if found != picker], "Settings did not open")[-1]
                     if scenario in (SETTINGS_CITATION_HISTORY, SETTINGS_SHORTCUTS, SETTINGS_BACKUP, SETTINGS_UPDATES,
-                                    SETTINGS_PICKER):
+                                    SETTINGS_PICKER, SETTINGS_OBSIDIAN):
                         settings = check.wait(lambda: check.named(desktop, title, pyatspi.ROLE_FRAME),
                                               "Settings was absent from AT-SPI")
                         if scenario == SETTINGS_SHORTCUTS:
@@ -583,6 +640,8 @@ def capture(binary, scenario, appearance, out):
                             check_updates(settings, window, out, appearance)
                         elif scenario == SETTINGS_PICKER:
                             check_picker_page(settings, window, out, appearance)
+                        elif scenario == SETTINGS_OBSIDIAN:
+                            check_obsidian(settings, window, out, appearance, vault)
                         else:
                             check_citation_history(settings, frame, window, out, appearance)
                         return
@@ -608,7 +667,7 @@ if __name__ == "__main__":
     scenarios = [scenario for scenario in REVIEW["scenarios"] if scenario["id"] not in MAC_ONLY]
     if args.only:
         scenarios.extend([HOME, HOME_CITED, HOME_TIDY, SETTINGS_CITATION_HISTORY, SETTINGS_SHORTCUTS, SETTINGS_BACKUP,
-                          SETTINGS_UPDATES, SETTINGS_PICKER])
+                          SETTINGS_UPDATES, SETTINGS_PICKER, SETTINGS_OBSIDIAN])
         unknown = set(args.only) - {scenario["id"] for scenario in scenarios}
         if unknown:
             parser.error("unknown GTK review states: " + ", ".join(sorted(unknown)))
