@@ -17,6 +17,7 @@ namespace IbisPicker;
 public sealed partial class WelcomeWindow : Window
 {
     private static readonly Onboarding Words = SettingsDeclaration.Onboarding;
+    private readonly ToggleSwitch login = new() { IsOn = true, OnContent = "", OffContent = "" };
     private readonly Action tryPractice;
     private readonly Action zoteroWeb;
     private readonly Action<WritingPlace[]> choosePlaces;
@@ -139,6 +140,16 @@ public sealed partial class WelcomeWindow : Window
                 panel.Children.Add(Tour());
                 foreach (var item in Words.Optional.Where(item => item.Action == SettingsAction.AllowPaste))
                     Rows.Add(item.Row, panel);
+                // Open at Login is on, as recommended, and takes effect when Welcome finishes.
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(login, SettingsDeclaration.Text(Words.Login));
+                panel.Children.Add(new CommunityToolkit.WinUI.Controls.SettingsCard
+                {
+                    Header = SettingsDeclaration.Text(Words.Login),
+                    Description = SettingsDeclaration.Text(Words.LoginLine),
+                    Content = login,
+                });
+                // Basic lookups are on from the first run; the line says what they send.
+                Rows.Add(Words.Online, panel);
                 panel.Children.Add(Secondary(SettingsDeclaration.Text(Words.Home)));
                 break;
         }
@@ -307,10 +318,22 @@ public sealed partial class WelcomeWindow : Window
 
     private void GoBack(object sender, RoutedEventArgs args) => Show(index - 1);
 
+    /// A screen reader can pick a dot: an earlier page opens as Back would; a later
+    /// one waits for Continue, which saves each page's choices on the way.
+    private void PipsChanged(PipsPager sender, PipsPagerSelectedIndexChangedEventArgs args)
+    {
+        if (sender.SelectedPageIndex < index)
+            Show(sender.SelectedPageIndex);
+        else if (sender.SelectedPageIndex != index)
+            sender.SelectedPageIndex = index;
+    }
+
     private void GoNext(object sender, RoutedEventArgs args)
     {
         if (index == steps.Length - 1)
         {
+            if (login.IsOn)
+                _ = WindowsLoginItem.SetAsync(true);
             Close();
             return;
         }

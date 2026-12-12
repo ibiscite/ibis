@@ -2208,6 +2208,71 @@ pub fn help(platform: Platform) -> Vec<HelpItem> {
     items
 }
 
+/// The settings most people want, offered as one choice: `rows` are on in
+/// the bundle and `extras` are off, each with its reason as the help line.
+/// `settings/change` `use-recommended` applies the bundle or clears it, and
+/// the settings result's `recommended` names its state. A row bound to a
+/// native setting (Open at Login) is the shell's to change with it.
+#[derive(Serialize, JsonSchema)]
+#[schemars(rename = "SettingsRecommended")]
+pub struct Recommended {
+    pub title: &'static str,
+    pub line: &'static str,
+    pub rows: Vec<Row>,
+    /// Under "Not needed for most people".
+    pub extras_title: &'static str,
+    pub extras: Vec<Row>,
+}
+
+/// The bundle's engine-held switches: on in the bundle, off when it is cleared.
+pub const RECOMMENDED_ON: [Preference; 3] = [
+    Preference::OnlineActions,
+    Preference::RecentCitations,
+    Preference::LearnSearch,
+];
+
+/// The extras' switches, off in the bundle.
+pub const RECOMMENDED_OFF: [Preference; 4] = [
+    Preference::RowDoi,
+    Preference::RowTags,
+    Preference::RememberSearch,
+    Preference::PreviewPanel,
+];
+
+fn recommended(platform: Platform) -> Recommended {
+    let why = |preference, help_line| Row {
+        help_line,
+        ..row(preference)
+    };
+    let mut rows = vec![
+        why(Preference::OnlineActions, "recommended-why-online"),
+        why(Preference::RecentCitations, "recommended-why-recent"),
+        why(Preference::LearnSearch, "recommended-why-learn"),
+    ];
+    if platform.supports(Capability::LoginItem) {
+        rows.push(Row {
+            help_line: "recommended-why-login",
+            ..login_row()
+        });
+    }
+    Recommended {
+        title: "recommended-title",
+        line: "recommended-line",
+        rows,
+        extras_title: "recommended-extras",
+        extras: vec![
+            Row {
+                help_line: "recommended-why-services",
+                ..online_services_row()
+            },
+            why(Preference::RowDoi, "recommended-why-rows"),
+            why(Preference::RowTags, "recommended-why-rows"),
+            why(Preference::RememberSearch, "recommended-why-remember"),
+            why(Preference::PreviewPanel, "recommended-why-preview"),
+        ],
+    }
+}
+
 /// One place in the menu bar or tray menu. Every system lists them in this
 /// order, with a separator before each group; a place with nothing to show at
 /// the moment (no recent citations, no AI additions) is left out, and so is a
@@ -2319,6 +2384,11 @@ pub struct Onboarding {
     pub office_line: &'static str,
     pub office_button: &'static str,
     pub optional: Vec<OnboardingAction>,
+    /// On the last page: basic online lookups, on from the first run, with
+    /// what they send.
+    pub online: Row,
+    /// The recommended settings, offered in Welcome as one choice.
+    pub recommended: Recommended,
     /// Welcome's pages in order, the same on every system: hello, library,
     /// try it, where you write, then the tour.
     pub steps: Vec<OnboardingStep>,
@@ -2451,6 +2521,11 @@ fn onboarding(platform: Platform) -> Onboarding {
         .into_iter()
         .filter(|item| platform.supports(item.row.capability))
         .collect(),
+        online: Row {
+            help_line: "settings-welcome-online-line",
+            ..row(Preference::OnlineActions)
+        },
+        recommended: recommended(platform),
         steps: steps(),
         hello_found: "settings-welcome-hello-found",
         hello_note: "settings-welcome-intro-note",
@@ -2540,10 +2615,14 @@ fn tour(platform: Platform) -> Vec<OnboardingTip> {
         command,
         title,
         line,
-        keys: crate::keys::defaults(command, system)
-            .first()
-            .and_then(|key| crate::keys::Binding::parse(key))
-            .map(|binding| binding.label(system)),
+        // Adding while typing is taught by the key people reach for first.
+        keys: (if command == PickerActionId::Toggle {
+            Some(crate::keys::TYPED_ADD)
+        } else {
+            crate::keys::defaults(command, system).first().copied()
+        })
+        .and_then(crate::keys::Binding::parse)
+        .map(|binding| binding.label(system)),
     };
     vec![
         tip(
@@ -3166,6 +3245,8 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "settings-install-cli-failed",
         "settings-reset-page-confirm",
         "settings-cancel",
+        "picker-word-done",
+        "picker-word-not-done",
         "settings-permission-screen-open",
         "settings-library-path",
         "settings-library-details",
@@ -3239,7 +3320,14 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
     ] {
         add(id)?;
     }
-    for row in [&onboarding.library, &onboarding.shortcut] {
+    for row in [&onboarding.library, &onboarding.shortcut, &onboarding.online] {
+        row_words(row).into_iter().try_for_each(&mut add)?;
+    }
+    let recommended = &onboarding.recommended;
+    for id in [recommended.title, recommended.line, recommended.extras_title] {
+        add(id)?;
+    }
+    for row in recommended.rows.iter().chain(&recommended.extras) {
         row_words(row).into_iter().try_for_each(&mut add)?;
     }
     for item in &onboarding.optional {

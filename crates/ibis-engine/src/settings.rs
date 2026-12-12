@@ -362,7 +362,7 @@ const MACOS_MONOCHROME_MENU_BAR_DEFAULT: bool = true;
 
 pub const DEFAULTS: Defaults = Defaults {
     paste: true,
-    online_actions: false,
+    online_actions: true,
     menu_bar: true,
     monochrome_menu_bar: cfg!(target_os = "macos") && MACOS_MONOCHROME_MENU_BAR_DEFAULT,
     recent_citations: true,
@@ -756,9 +756,45 @@ impl Settings {
     }
 }
 
+/// `IBIS_ONLINE_DEFAULT=off` starts Online actions off until a person turns
+/// them on: for test homes and continuous integration.
+/// Whether this engine runs for a test: `IBIS_ONLINE_DEFAULT=off`, which every
+/// shell's test fixture and the CI set. It starts offline and never reaches an
+/// outside host, even after a test turns lookups on.
+pub(crate) fn test_profile() -> bool {
+    std::env::var_os("IBIS_ONLINE_DEFAULT").is_some_and(|value| value == "off")
+}
+
+fn online_default() -> bool {
+    // Unit tests check the real default; their HTTP client refuses every outside host.
+    if cfg!(test) {
+        return DEFAULTS.online_actions;
+    }
+    !test_profile() && DEFAULTS.online_actions
+}
+
 impl Portable {
     pub fn online_actions(&self) -> bool {
-        self.online_actions.unwrap_or(DEFAULTS.online_actions)
+        self.online_actions.unwrap_or_else(online_default)
+    }
+
+    /// The online services switched on. Until Online actions is first set,
+    /// the basic lookups are on, as Online actions is.
+    pub fn online_services(&self) -> std::collections::BTreeSet<ibis_core::contract::settings::OnlineService> {
+        if self.online_actions.is_none() && self.online_services.is_empty() {
+            ibis_core::contract::settings::OnlineService::LOOKUP
+                .into_iter()
+                .collect()
+        } else {
+            self.online_services.clone()
+        }
+    }
+
+    /// Writes down the online defaults in force, so a change to one service
+    /// keeps the others as they were.
+    pub fn settle_online(&mut self) {
+        self.online_services = self.online_services();
+        self.online_actions = Some(self.online_actions());
     }
 
     /// Whether `service` may be reached: Online actions and its own switch are
@@ -766,7 +802,7 @@ impl Portable {
     pub fn online_service(&self, service: ibis_core::contract::settings::OnlineService) -> bool {
         use ibis_core::contract::settings::OnlineService;
         self.online_actions()
-            && self.online_services.contains(&service)
+            && self.online_services().contains(&service)
             && (service != OnlineService::Unpaywall || self.unpaywall_email.is_some())
     }
 

@@ -189,6 +189,10 @@ pub enum Target {
     Command(PickerActionId),
 }
 
+/// In a typed search, every system and the Word pane add the highlighted
+/// reference on Tab and clear the search; with nothing typed, Tab moves on.
+pub const TYPED_ADD: &str = "Tab";
+
 /// Each command's default keys on one system, primary first. A command
 /// with no keys there is reached from the Actions menu or a button.
 pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static str] {
@@ -350,11 +354,11 @@ pub const fn available(command: PickerActionId, system: System) -> bool {
     let linux = matches!(system, System::Linux);
     match command {
         // Not built on Windows or GNOME yet: fixtures/parity-gaps.txt lists each.
-        VerifyCitations | CitationDetails | AddReference | QuickLookPdf | ResetPosition | LargerPicker => mac,
-        CitedSinceOpening => mac || windows,
+        VerifyCitations | AddReference | QuickLookPdf | ResetPosition => mac,
+        CitedSinceOpening | LargerPicker => mac || windows,
         ShareReferences => mac || linux,
         KeepOpen | RespondToNotice | DismissNotice => mac || windows,
-        WordBibliography | WordRefresh | WordRestyle => windows,
+        WordBibliography | WordRefresh | WordRestyle => windows || mac,
         // The highlighted row's own commands and a notice's buttons act on
         // what is in front of the person, so they keep their buttons only.
         Library | AllowPaste | AllowFileAccess | EnableOnlineLookup | AddLookupBibtex | AddLookupZotero
@@ -857,7 +861,8 @@ mod tests {
         }
         // A key is offered only where the picker can run the command.
         assert!(rebindable(CitedSinceOpening, System::Macos) && !rebindable(CitedSinceOpening, System::Linux));
-        assert!(rebindable(WordRefresh, System::Windows) && !rebindable(WordRefresh, System::Macos));
+        assert!(rebindable(WordRefresh, System::Windows) && rebindable(WordRefresh, System::Macos));
+        assert!(!rebindable(WordRefresh, System::Linux));
         let cited = BTreeMap::from([(CitedSinceOpening, "Control+Shift+w".to_owned())]);
         assert!(picker_keys(System::Linux, None, &cited)[&CitedSinceOpening].is_empty());
     }

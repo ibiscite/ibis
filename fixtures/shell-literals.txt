@@ -23,6 +23,7 @@ native/macos/Sources/IbisNative/App/ReviewState.swift: Reading Log
 native/macos/Sources/IbisNative/App/ReviewState.swift: Reduce Transparency is off
 native/macos/Sources/IbisNative/App/ReviewState.swift: Settings to load
 native/macos/Sources/IbisNative/App/ReviewState.swift: Thesis Drafts
+native/macos/Sources/IbisNative/App/WordPane.swift: For Word
 native/macos/Sources/IbisNative/Demo/DemoExternal.swift: Microsoft Word
 native/macos/Sources/IbisNative/Demo/DemoSession.swift: Demo Library Copy.json
 native/macos/Sources/IbisNative/Demo/DemoSession.swift: Sample References.json

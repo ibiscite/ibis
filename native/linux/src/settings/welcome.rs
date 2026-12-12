@@ -13,6 +13,7 @@ pub struct Welcome {
     shortcut: adw::ActionRow,
     paste: Option<Rc<PreferenceRow>>,
     paste_access: Option<PasteAccess>,
+    online: Option<Rc<PreferenceRow>>,
     pages: Rc<Pages>,
 }
 
@@ -186,8 +187,15 @@ impl Welcome {
         online.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
         online.connect_activated(move |_| select(LibraryChoice::ZoteroWeb));
         let shortcut = action_row(&onboarding.shortcut, words);
+        // Open at Login is on, as recommended, and takes effect when Welcome finishes.
+        let login = adw::SwitchRow::builder()
+            .title(text(onboarding.login))
+            .subtitle(text(onboarding.login_line))
+            .active(true)
+            .build();
         let mut paste = None;
         let mut paste_access = None;
+        let mut online = None;
         let try_practice: Rc<dyn Fn()> = Rc::new(try_practice);
         let select_preference: Rc<dyn Fn(Preference, PreferenceValue)> = Rc::new(select_preference);
         let allow_paste: Rc<dyn Fn(&gtk::Window)> = Rc::new(allow_paste);
@@ -292,6 +300,12 @@ impl Welcome {
                             paste_access = Some(access);
                         }
                     }
+                    group.add(&login);
+                    // Basic lookups are on from the first run; this says what they send.
+                    online = PreferenceRow::new(&onboarding.online, words, select_preference.clone());
+                    if let Some(online) = &online {
+                        group.add(&online.row);
+                    }
                     content.append(&group);
                     symbol("input-keyboard-symbolic")
                 }
@@ -311,9 +325,14 @@ impl Welcome {
             window,
             #[strong]
             choose_places,
+            #[weak]
+            login,
             move |_| {
                 let index = pages.index();
                 if index + 1 >= pages.ids.len() {
+                    if login.is_active() {
+                        start_at_login(&window, login.subtitle().map(String::from).unwrap_or_default());
+                    }
                     window.close();
                     return;
                 }
@@ -353,6 +372,7 @@ impl Welcome {
             shortcut,
             paste,
             paste_access,
+            online,
             pages,
         }
     }
@@ -409,6 +429,9 @@ impl Welcome {
         self.pages.update();
         if let Some(paste) = &self.paste {
             paste.confirm(&state.preferences.value(Preference::Paste));
+        }
+        if let Some(online) = &self.online {
+            online.confirm(&state.preferences.value(Preference::OnlineActions));
         }
     }
 
@@ -549,4 +572,18 @@ fn tour(
         grid.attach(&about, 1, row, 1, 1);
     }
     grid
+}
+
+/// Asks the Background portal to start Ibis at login, as Settings' switch does.
+fn start_at_login(window: &adw::Window, reason: String) {
+    let surface = window.surface();
+    glib::spawn_future_local(async move {
+        let parent = match surface {
+            Some(surface) => crate::shortcut::Parent::export(surface).await,
+            None => None,
+        };
+        let parent = parent.as_ref().map_or_else(String::new, crate::shortcut::Parent::identifier);
+        // A refusal leaves the Settings switch off, where it can be tried again.
+        let _ = crate::portal::request_login(&parent, true, &reason).await;
+    });
 }

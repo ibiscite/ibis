@@ -559,6 +559,22 @@ enum PickerWord {
     case pickerUndo
     case pickerUseZotero
     case pickerWhyFormat
+    case pickerWordBibliography
+    case pickerWordDone
+    case pickerWordNotDone
+    case pickerWordRefresh
+    case pickerWordRestyle
+    case recommendedExtras
+    case recommendedLine
+    case recommendedTitle
+    case recommendedWhyLearn
+    case recommendedWhyLogin
+    case recommendedWhyOnline
+    case recommendedWhyPreview
+    case recommendedWhyRecent
+    case recommendedWhyRemember
+    case recommendedWhyRows
+    case recommendedWhyServices
     case settingsAboutAppName
     case settingsAboutCreator
     case settingsAboutLicence
@@ -846,6 +862,7 @@ enum PickerWord {
     case settingsWelcomeOfficeButton
     case settingsWelcomeOfficeFooter
     case settingsWelcomeOfficeLine
+    case settingsWelcomeOnlineLine
     case settingsWelcomeOptional
     case settingsWelcomePasteSentence
     case settingsWelcomePractice
@@ -1544,6 +1561,22 @@ enum PickerWords {
             .pickerUndo: "تراجع",
             .pickerUseZotero: "استخدم Zotero",
             .pickerWhyFormat: "لماذا هذا التنسيق؟",
+            .pickerWordBibliography: "أدرج قائمة المراجع",
+            .pickerWordDone: "Done in Word.",
+            .pickerWordNotDone: "Word did not do it.",
+            .pickerWordRefresh: "حدّث الاستشهادات",
+            .pickerWordRestyle: "غيّر نمط المستند",
+            .recommendedExtras: "Not needed for most people",
+            .recommendedLine: "What most people want. Change any of them now or later in Settings.",
+            .recommendedTitle: "Recommended settings",
+            .recommendedWhyLearn: "Learns from your searches to rank results. Nothing is sent.",
+            .recommendedWhyLogin: "Your shortcut works as soon as you sign in.",
+            .recommendedWhyOnline: "Looks up only the identifier or title you add, and checks a new DOI for retractions.",
+            .recommendedWhyPreview: "A wider picker that shows each reference beside the list.",
+            .recommendedWhyRecent: "Puts what you cite often first. Kept on this computer.",
+            .recommendedWhyRemember: "Opens with your last search instead of an empty box.",
+            .recommendedWhyRows: "Shows more on each result, so rows get busier.",
+            .recommendedWhyServices: "Unpaywall needs your email, link checks contact every linked site, and Wayback publishes the link.",
             .settingsAboutAppName: "Ibis",
             .settingsAboutCreator: "أنشأه Diyanko Bhowmik",
             .settingsAboutLicence: "ترخيص Ibis",
@@ -1831,6 +1864,7 @@ enum PickerWords {
             .settingsWelcomeOfficeButton: "أضف إلى Office",
             .settingsWelcomeOfficeFooter: "يطلب جهاز Mac كلمة مرورك مرة واحدة. ثم أعد فتح Word أو PowerPoint أو Excel واختر Ibis في علامة التبويب «الصفحة الرئيسية».",
             .settingsWelcomeOfficeLine: "استشهد من Word وPowerPoint وExcel. يجب أن يكون Ibis قيد التشغيل.",
+            .settingsWelcomeOnlineLine: "When you add a reference or run a check, Ibis looks up its DOI, ID or title online. Only that identifier or title is sent.",
             .settingsWelcomeOptional: "إعداد اختياري",
             .settingsWelcomePasteSentence: "كما أظهرت نظرية المعلومات",
             .settingsWelcomePractice: "جرّب استشهادًا",
@@ -1881,7 +1915,7 @@ enum PickerWords {
             .settingsWordOutdated: "في Word لوحة Ibis أقدم",
             .settingsWordPortBusy: "برنامج آخر يستخدم المنفذ 37477 الذي تحتاجه لوحة Ibis · أنهِه، ثم حاول مجددًا",
             .settingsWordReady: "جاهزة · في Word، انقر Ibis في علامة التبويب «الصفحة الرئيسية»",
-            .settingsWordRefreshBlocked: "Word needs the add-in refreshed · macOS kept Ibis from replacing Word’s older copy. Allow Ibis in System Settings › Privacy & Security › App Management, or copy the new file over the old one. Then restart Word.",
+            .settingsWordRefreshBlocked: "Word needs the add-in refreshed · macOS keeps Ibis out of Word’s folder. Show Files opens both folders: drag the new ibis-word.xml onto the old one, choose Replace, then restart Word.",
             .settingsWordRemove: "أزل",
             .settingsWordRemoving: "تجري الإزالة · أكّد نافذة الأمان، وقد تكون خلف هذه النافذة",
             .settingsWordRenew: "جدّد…",
@@ -2465,6 +2499,22 @@ enum PickerWords {
             .pickerUndo: "Undo",
             .pickerUseZotero: "Use Zotero",
             .pickerWhyFormat: "Why This Format?",
+            .pickerWordBibliography: "Insert Bibliography",
+            .pickerWordDone: "Done in Word.",
+            .pickerWordNotDone: "Word did not do it.",
+            .pickerWordRefresh: "Update Citations",
+            .pickerWordRestyle: "Restyle Document",
+            .recommendedExtras: "Not needed for most people",
+            .recommendedLine: "What most people want. Change any of them now or later in Settings.",
+            .recommendedTitle: "Recommended settings",
+            .recommendedWhyLearn: "Learns from your searches to rank results. Nothing is sent.",
+            .recommendedWhyLogin: "Your shortcut works as soon as you sign in.",
+            .recommendedWhyOnline: "Looks up only the identifier or title you add, and checks a new DOI for retractions.",
+            .recommendedWhyPreview: "A wider picker that shows each reference beside the list.",
+            .recommendedWhyRecent: "Puts what you cite often first. Kept on this computer.",
+            .recommendedWhyRemember: "Opens with your last search instead of an empty box.",
+            .recommendedWhyRows: "Shows more on each result, so rows get busier.",
+            .recommendedWhyServices: "Unpaywall needs your email, link checks contact every linked site, and Wayback publishes the link.",
             .settingsAboutAppName: "Ibis",
             .settingsAboutCreator: "Created by Diyanko Bhowmik",
             .settingsAboutLicence: "Ibis licence",
@@ -2752,6 +2802,7 @@ enum PickerWords {
             .settingsWelcomeOfficeButton: "Add to Office",
             .settingsWelcomeOfficeFooter: "Your Mac asks for your password once. Then reopen Word, PowerPoint or Excel and choose Ibis on the Home tab.",
             .settingsWelcomeOfficeLine: "Cite from Word, PowerPoint and Excel. Ibis needs to be running.",
+            .settingsWelcomeOnlineLine: "When you add a reference or run a check, Ibis looks up its DOI, ID or title online. Only that identifier or title is sent.",
             .settingsWelcomeOptional: "Optional Setup",
             .settingsWelcomePasteSentence: "as information theory showed",
             .settingsWelcomePractice: "Try a Citation",
@@ -2801,8 +2852,8 @@ enum PickerWords {
             .settingsWordNeeded: "Not set up",
             .settingsWordOutdated: "Word has an older Ibis pane",
             .settingsWordPortBusy: "Another program is using port 37477, which the Ibis pane needs · Quit it, then try again",
-            .settingsWordReady: "Ready · In Word, click Ibis on the Home tab. If it isn’t there, open it once from Add-ins › Developer Add-ins.",
-            .settingsWordRefreshBlocked: "Word needs the add-in refreshed · macOS kept Ibis from replacing Word’s older copy. Allow Ibis in System Settings › Privacy & Security › App Management, or copy the new file over the old one. Then restart Word.",
+            .settingsWordReady: "Ready · In Word, click Ibis on the Home tab. If Word starts without it, open Ibis once from Add-ins › Developer Add-ins.",
+            .settingsWordRefreshBlocked: "Word needs the add-in refreshed · macOS keeps Ibis out of Word’s folder. Show Files opens both folders: drag the new ibis-word.xml onto the old one, choose Replace, then restart Word.",
             .settingsWordRemove: "Remove",
             .settingsWordRemoving: "Removing · Confirm the security prompt, which may be behind this window",
             .settingsWordRenew: "Renew…",
@@ -3386,6 +3437,22 @@ enum PickerWords {
             .pickerUndo: "Deshacer",
             .pickerUseZotero: "Usar Zotero",
             .pickerWhyFormat: "¿Por qué este formato?",
+            .pickerWordBibliography: "Insertar bibliografía",
+            .pickerWordDone: "Done in Word.",
+            .pickerWordNotDone: "Word did not do it.",
+            .pickerWordRefresh: "Actualizar citas",
+            .pickerWordRestyle: "Cambiar el estilo del documento",
+            .recommendedExtras: "Not needed for most people",
+            .recommendedLine: "What most people want. Change any of them now or later in Settings.",
+            .recommendedTitle: "Recommended settings",
+            .recommendedWhyLearn: "Learns from your searches to rank results. Nothing is sent.",
+            .recommendedWhyLogin: "Your shortcut works as soon as you sign in.",
+            .recommendedWhyOnline: "Looks up only the identifier or title you add, and checks a new DOI for retractions.",
+            .recommendedWhyPreview: "A wider picker that shows each reference beside the list.",
+            .recommendedWhyRecent: "Puts what you cite often first. Kept on this computer.",
+            .recommendedWhyRemember: "Opens with your last search instead of an empty box.",
+            .recommendedWhyRows: "Shows more on each result, so rows get busier.",
+            .recommendedWhyServices: "Unpaywall needs your email, link checks contact every linked site, and Wayback publishes the link.",
             .settingsAboutAppName: "Ibis",
             .settingsAboutCreator: "Creado por Diyanko Bhowmik",
             .settingsAboutLicence: "Licencia de Ibis",
@@ -3673,6 +3740,7 @@ enum PickerWords {
             .settingsWelcomeOfficeButton: "Añadir a Office",
             .settingsWelcomeOfficeFooter: "El Mac te pide la contraseña una vez. Después, vuelve a abrir Word, PowerPoint o Excel y elige Ibis en la pestaña Inicio.",
             .settingsWelcomeOfficeLine: "Cita desde Word, PowerPoint y Excel. Ibis debe estar abierto.",
+            .settingsWelcomeOnlineLine: "When you add a reference or run a check, Ibis looks up its DOI, ID or title online. Only that identifier or title is sent.",
             .settingsWelcomeOptional: "Configuración opcional",
             .settingsWelcomePasteSentence: "como lo demostró la teoría de la información",
             .settingsWelcomePractice: "Prueba una cita",
@@ -3723,7 +3791,7 @@ enum PickerWords {
             .settingsWordOutdated: "Word tiene una versión anterior del panel de Ibis",
             .settingsWordPortBusy: "Otro programa está usando el puerto 37477, que necesita el panel de Ibis. Ciérralo e inténtalo de nuevo.",
             .settingsWordReady: "Listo · En Word, haz clic en Ibis en la pestaña Inicio",
-            .settingsWordRefreshBlocked: "Word needs the add-in refreshed · macOS kept Ibis from replacing Word’s older copy. Allow Ibis in System Settings › Privacy & Security › App Management, or copy the new file over the old one. Then restart Word.",
+            .settingsWordRefreshBlocked: "Word needs the add-in refreshed · macOS keeps Ibis out of Word’s folder. Show Files opens both folders: drag the new ibis-word.xml onto the old one, choose Replace, then restart Word.",
             .settingsWordRemove: "Quitar",
             .settingsWordRemoving: "Eliminando · Confirma el aviso de seguridad, que podría estar detrás de esta ventana",
             .settingsWordRenew: "Renovar…",
@@ -4307,6 +4375,22 @@ enum PickerWords {
             .pickerUndo: "取り消す",
             .pickerUseZotero: "Zoteroを使用",
             .pickerWhyFormat: "この形式が選ばれた理由",
+            .pickerWordBibliography: "文献リストを挿入",
+            .pickerWordDone: "Done in Word.",
+            .pickerWordNotDone: "Word did not do it.",
+            .pickerWordRefresh: "引用を更新",
+            .pickerWordRestyle: "書類の引用スタイルを変更",
+            .recommendedExtras: "Not needed for most people",
+            .recommendedLine: "What most people want. Change any of them now or later in Settings.",
+            .recommendedTitle: "Recommended settings",
+            .recommendedWhyLearn: "Learns from your searches to rank results. Nothing is sent.",
+            .recommendedWhyLogin: "Your shortcut works as soon as you sign in.",
+            .recommendedWhyOnline: "Looks up only the identifier or title you add, and checks a new DOI for retractions.",
+            .recommendedWhyPreview: "A wider picker that shows each reference beside the list.",
+            .recommendedWhyRecent: "Puts what you cite often first. Kept on this computer.",
+            .recommendedWhyRemember: "Opens with your last search instead of an empty box.",
+            .recommendedWhyRows: "Shows more on each result, so rows get busier.",
+            .recommendedWhyServices: "Unpaywall needs your email, link checks contact every linked site, and Wayback publishes the link.",
             .settingsAboutAppName: "Ibis",
             .settingsAboutCreator: "開発者：Diyanko Bhowmik",
             .settingsAboutLicence: "Ibisライセンス",
@@ -4594,6 +4678,7 @@ enum PickerWords {
             .settingsWelcomeOfficeButton: "Officeに追加",
             .settingsWelcomeOfficeFooter: "Macのパスワードを1回入力します。その後、Word、PowerPoint、Excelのいずれかを開き直し、「ホーム」タブのIbisを選びます。",
             .settingsWelcomeOfficeLine: "Word、PowerPoint、Excelで引用できます。Ibisを起動しておいてください。",
+            .settingsWelcomeOnlineLine: "When you add a reference or run a check, Ibis looks up its DOI, ID or title online. Only that identifier or title is sent.",
             .settingsWelcomeOptional: "オプションの設定",
             .settingsWelcomePasteSentence: "情報理論が示したように",
             .settingsWelcomePractice: "引用を試す",
@@ -4644,7 +4729,7 @@ enum PickerWords {
             .settingsWordOutdated: "Wordに古いIbis作業ウインドウがあります",
             .settingsWordPortBusy: "Ibis作業ウインドウに必要なポート 37477を別のプログラムが使っています。終了してから、もう一度お試しください。",
             .settingsWordReady: "準備完了 · Wordの「ホーム」タブでIbisをクリック",
-            .settingsWordRefreshBlocked: "Word needs the add-in refreshed · macOS kept Ibis from replacing Word’s older copy. Allow Ibis in System Settings › Privacy & Security › App Management, or copy the new file over the old one. Then restart Word.",
+            .settingsWordRefreshBlocked: "Word needs the add-in refreshed · macOS keeps Ibis out of Word’s folder. Show Files opens both folders: drag the new ibis-word.xml onto the old one, choose Replace, then restart Word.",
             .settingsWordRemove: "削除",
             .settingsWordRemoving: "削除中 · セキュリティの確認画面で許可してください。このウインドウの背後に表示されている場合があります。",
             .settingsWordRenew: "更新…",
@@ -5228,6 +5313,22 @@ enum PickerWords {
             .pickerUndo: "撤销",
             .pickerUseZotero: "使用 Zotero",
             .pickerWhyFormat: "为什么是这种格式？",
+            .pickerWordBibliography: "插入参考文献表",
+            .pickerWordDone: "Done in Word.",
+            .pickerWordNotDone: "Word did not do it.",
+            .pickerWordRefresh: "更新引用",
+            .pickerWordRestyle: "更改文稿样式",
+            .recommendedExtras: "Not needed for most people",
+            .recommendedLine: "What most people want. Change any of them now or later in Settings.",
+            .recommendedTitle: "Recommended settings",
+            .recommendedWhyLearn: "Learns from your searches to rank results. Nothing is sent.",
+            .recommendedWhyLogin: "Your shortcut works as soon as you sign in.",
+            .recommendedWhyOnline: "Looks up only the identifier or title you add, and checks a new DOI for retractions.",
+            .recommendedWhyPreview: "A wider picker that shows each reference beside the list.",
+            .recommendedWhyRecent: "Puts what you cite often first. Kept on this computer.",
+            .recommendedWhyRemember: "Opens with your last search instead of an empty box.",
+            .recommendedWhyRows: "Shows more on each result, so rows get busier.",
+            .recommendedWhyServices: "Unpaywall needs your email, link checks contact every linked site, and Wayback publishes the link.",
             .settingsAboutAppName: "Ibis",
             .settingsAboutCreator: "由 Diyanko Bhowmik 创建",
             .settingsAboutLicence: "Ibis 许可证",
@@ -5515,6 +5616,7 @@ enum PickerWords {
             .settingsWelcomeOfficeButton: "添加到 Office",
             .settingsWelcomeOfficeFooter: "你的 Mac 会询问一次密码。然后重新打开 Word、PowerPoint 或 Excel，并在“开始”选项卡上选择 Ibis。",
             .settingsWelcomeOfficeLine: "在 Word、PowerPoint 和 Excel 中引用。需要 Ibis 正在运行。",
+            .settingsWelcomeOnlineLine: "When you add a reference or run a check, Ibis looks up its DOI, ID or title online. Only that identifier or title is sent.",
             .settingsWelcomeOptional: "可选设置",
             .settingsWelcomePasteSentence: "正如信息论所表明的",
             .settingsWelcomePractice: "试一次引用",
@@ -5565,7 +5667,7 @@ enum PickerWords {
             .settingsWordOutdated: "Word 中的 Ibis 窗格版本较旧",
             .settingsWordPortBusy: "端口 37477 已被占用，Ibis 窗格需要它 · 请退出占用该端口的程序后重试",
             .settingsWordReady: "就绪 · 在 Word 中，点按“开始”选项卡上的 Ibis",
-            .settingsWordRefreshBlocked: "Word needs the add-in refreshed · macOS kept Ibis from replacing Word’s older copy. Allow Ibis in System Settings › Privacy & Security › App Management, or copy the new file over the old one. Then restart Word.",
+            .settingsWordRefreshBlocked: "Word needs the add-in refreshed · macOS keeps Ibis out of Word’s folder. Show Files opens both folders: drag the new ibis-word.xml onto the old one, choose Replace, then restart Word.",
             .settingsWordRemove: "移除",
             .settingsWordRemoving: "正在移除 · 请确认安全提示，它可能在此窗口后面",
             .settingsWordRenew: "续期…",

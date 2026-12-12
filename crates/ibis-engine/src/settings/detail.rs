@@ -310,6 +310,9 @@ pub(crate) fn read(
 
 /// One switch per online service, each with a line on what it sends.
 fn online_services(saved: &SettingsResult) -> Page {
+    // Each service waits on Online actions: while it is off, the switches are
+    // dimmed, as every row that depends on another switch is.
+    let master = saved.preferences.online_actions;
     let rows = ibis_core::contract::settings::OnlineService::ALL
         .into_iter()
         .map(|service| {
@@ -318,7 +321,10 @@ fn online_services(saved: &SettingsResult) -> Page {
             let mut row = Row::new(service.id(), crate::catalogue::say(None, &id, &[]))
                 .help(crate::catalogue::say(None, &format!("{id}-line"), &[]))
                 .key("online_services")
-                .toggle(on, Some(change(Change::SetOnlineService { service, on: !on })));
+                .toggle(
+                    on,
+                    master.then(|| change(Change::SetOnlineService { service, on: !on })),
+                );
             if service == ibis_core::contract::settings::OnlineService::Unpaywall && saved.unpaywall_email.is_none() {
                 row.value = Some(crate::catalogue::say(None, "settings-online-service-needs-email", &[]));
             }
@@ -1691,5 +1697,42 @@ mod better_bibtex_tests {
             ..found
         };
         assert!(kept(&recursive, &other));
+    }
+}
+
+#[cfg(test)]
+mod online_services_tests {
+    use crate::settings::Owner;
+    use crate::settings::native::change_settings;
+    use ibis_core::contract::settings::{
+        Preference, PreferenceValue, SettingsChangeRequest, SettingsDetailControl as Control,
+    };
+
+    #[test]
+    fn service_switches_are_dimmed_while_online_actions_is_off() {
+        let directory = tempfile::tempdir().unwrap();
+        let owner = Owner::open(directory.path().join("settings.json"));
+        let set = |on| {
+            change_settings(
+                SettingsChangeRequest::Set {
+                    key: Preference::OnlineActions,
+                    value: PreferenceValue::Switch(on),
+                },
+                &owner,
+                None,
+                |_| Ok(0),
+            )
+            .unwrap()
+        };
+        let usable = |on| {
+            super::online_services(&set(on))
+                .groups
+                .iter()
+                .flat_map(|group| &group.rows)
+                .flat_map(|row| &row.controls)
+                .all(|control| matches!(control, Control::Toggle { action: Some(_), .. }))
+        };
+        assert!(!usable(false));
+        assert!(usable(true));
     }
 }

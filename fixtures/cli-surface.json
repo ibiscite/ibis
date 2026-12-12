@@ -18008,7 +18008,7 @@
             "delimiter": null,
             "exclusive": false,
             "global": false,
-            "help": "Citations or a reference list. Omit to read stdin.",
+            "help": "Citations or a reference list, or a text file that holds one. Omit to read stdin.",
             "hidden": false,
             "ignoreCase": false,
             "index": 1,

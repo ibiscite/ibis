@@ -3096,6 +3096,7 @@ struct PickerPalette: Codable, Hashable, Sendable {
 
 struct PickerPaletteEffect: Codable, Hashable, Sendable {
     let action: PickerActionId
+    let page: UInt64?
     let uri: String?
 }
 
@@ -3361,7 +3362,7 @@ struct PickerRowCommand: Codable, Hashable, Sendable {
 
 enum PickerRowEffect: Codable, Hashable, Sendable {
     case copy(text: String)
-    case open(uri: String)
+    case open(page: UInt64?, uri: String)
     case quickLook(uris: [String])
     case reveal(uri: String)
     case saveCopy(item: ItemRef, name: String)
@@ -3369,6 +3370,7 @@ enum PickerRowEffect: Codable, Hashable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case effect = "effect"
         case text = "text"
+        case page = "page"
         case uri = "uri"
         case uris = "uris"
         case item = "item"
@@ -3379,7 +3381,7 @@ enum PickerRowEffect: Codable, Hashable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .effect) {
         case "copy": self = .copy(text: try container.decode(String.self, forKey: .text))
-        case "open": self = .open(uri: try container.decode(String.self, forKey: .uri))
+        case "open": self = .open(page: try container.decodeIfPresent(UInt64.self, forKey: .page), uri: try container.decode(String.self, forKey: .uri))
         case "quick-look": self = .quickLook(uris: try container.decode([String].self, forKey: .uris))
         case "reveal": self = .reveal(uri: try container.decode(String.self, forKey: .uri))
         case "save-copy": self = .saveCopy(item: try container.decode(ItemRef.self, forKey: .item), name: try container.decode(String.self, forKey: .name))
@@ -3393,8 +3395,9 @@ enum PickerRowEffect: Codable, Hashable, Sendable {
         case let .copy(text):
             try container.encode("copy", forKey: .effect)
             try container.encode(text, forKey: .text)
-        case let .open(uri):
+        case let .open(page, uri):
             try container.encode("open", forKey: .effect)
+            try container.encodeIfPresent(page, forKey: .page)
             try container.encode(uri, forKey: .uri)
         case let .quickLook(uris):
             try container.encode("quick-look", forKey: .effect)
@@ -3772,6 +3775,12 @@ struct ProjectUndoResult: Codable, Hashable, Sendable {
     let undone: Bool
 }
 
+enum RecommendedState: String, Codable, Hashable, Sendable {
+    case on = "on"
+    case customised = "customised"
+    case off = "off"
+}
+
 typealias RecordId = String
 
 struct RenamedFile: Codable, Hashable, Sendable {
@@ -4027,6 +4036,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     case setDefaultFormat(format: String?)
     case setDefaultKeyFormat(format: String?)
     case chooseWritingPlaces(places: [WritingPlace])
+    case useRecommended(on: Bool)
     case setCitationLocale(locale: String?)
     case setAppFormat(app: AppId, format: String?)
     case forgetApp(app: AppId)
@@ -4118,6 +4128,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case "set-default-format": self = .setDefaultFormat(format: try container.decodeIfPresent(String.self, forKey: .format))
         case "set-default-key-format": self = .setDefaultKeyFormat(format: try container.decodeIfPresent(String.self, forKey: .format))
         case "choose-writing-places": self = .chooseWritingPlaces(places: try container.decode([WritingPlace].self, forKey: .places))
+        case "use-recommended": self = .useRecommended(on: try container.decode(Bool.self, forKey: .on))
         case "set-citation-locale": self = .setCitationLocale(locale: try container.decodeIfPresent(String.self, forKey: .locale))
         case "set-app-format": self = .setAppFormat(app: try container.decode(AppId.self, forKey: .app), format: try container.decodeIfPresent(String.self, forKey: .format))
         case "forget-app": self = .forgetApp(app: try container.decode(AppId.self, forKey: .app))
@@ -4252,6 +4263,9 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case let .chooseWritingPlaces(places):
             try container.encode("choose-writing-places", forKey: .operation)
             try container.encode(places, forKey: .places)
+        case let .useRecommended(on):
+            try container.encode("use-recommended", forKey: .operation)
+            try container.encode(on, forKey: .on)
         case let .setCitationLocale(locale):
             try container.encode("set-citation-locale", forKey: .operation)
             try container.encodeIfPresent(locale, forKey: .locale)
@@ -4942,6 +4956,11 @@ enum SettingsReadRequest: Encodable, Hashable, Sendable {
     }
 }
 
+struct SettingsRecommendedState: Codable, Hashable, Sendable {
+    let state: RecommendedState
+    let text: String
+}
+
 struct SettingsResult: Codable, Hashable, Sendable {
     let aboutLinks: [AboutLink]
     let appDeliveries: [AppDelivery]
@@ -4972,6 +4991,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let previousNightlyZotero: PreviousNightlyZotero?
     let projects: [SettingsProject]?
     let recentPickerCitations: [PickerRecentCitation]?
+    let recommended: SettingsRecommendedState
     let resetUndo: SettingsUndo?
     let rowStates: [SettingsRowState]?
     let shortcut: String?
@@ -5014,6 +5034,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case previousNightlyZotero = "previous_nightly_zotero"
         case projects = "projects"
         case recentPickerCitations = "recent_picker_citations"
+        case recommended = "recommended"
         case resetUndo = "reset_undo"
         case rowStates = "row_states"
         case shortcut = "shortcut"
@@ -5634,6 +5655,7 @@ struct UpdatesResult: Codable, Hashable, Sendable {
     let checkedAt: UInt64?
     let checks: Bool
     let file: String?
+    let managedBy: String?
     let notes: String?
     let restart: Bool
     let state: UpdatesState
@@ -5646,6 +5668,7 @@ struct UpdatesResult: Codable, Hashable, Sendable {
         case checkedAt = "checked_at"
         case checks = "checks"
         case file = "file"
+        case managedBy = "managed_by"
         case notes = "notes"
         case restart = "restart"
         case state = "state"

@@ -229,7 +229,7 @@ def main():
     print(f"Windows {system.major}.{system.minor} build {system.build}, {platform.machine()}", flush=True)
     for theme in ("light", "dark") if args.shots else (None,):
         with tempfile.TemporaryDirectory(prefix="ibis-winui-cited-") as profile:
-            environment = dict(os.environ, IBIS_CONFIG_DIR=profile)
+            environment = dict(os.environ, IBIS_CONFIG_DIR=profile, IBIS_ONLINE_DEFAULT=os.environ.get("IBIS_ONLINE_DEFAULT", "off"))
             environment.pop("IBIS_PSEUDO_LANGUAGE", None)
             settings = [("interface_language", "en-US"), ("recent_citations", "true"), ("output", "chicago-author-date")]
             if theme:

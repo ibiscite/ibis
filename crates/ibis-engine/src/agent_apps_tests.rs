@@ -811,3 +811,26 @@ fn a_connection_into_another_app_copy_is_repaired_to_this_one() {
         AgentAppState::Connected
     );
 }
+
+/// Nix runs Ibis from a store path that a later update removes, so AI apps
+/// get the profile link that follows updates, even when PATH lacks it.
+#[cfg(unix)]
+#[test]
+fn a_nix_install_connects_through_its_profile_not_the_store() {
+    assert!(!durable(Path::new("/nix/store/abc-ibis-0.4.0/libexec/ibis/ibis")));
+    let mut home = AgentHome::new().unwrap();
+    let store = home.root.join("store-ibis");
+    fs::write(&store, "").unwrap();
+    let profile = home.root.join("profile-bin");
+    fs::create_dir(&profile).unwrap();
+    std::os::unix::fs::symlink(&store, profile.join(COMMAND)).unwrap();
+    assert_eq!(
+        home.installed_command(store.clone()),
+        IbisCommand::Installed(store.clone())
+    );
+    home.program_dirs.push(profile.clone());
+    assert_eq!(
+        home.installed_command(store),
+        IbisCommand::Installed(profile.join(COMMAND))
+    );
+}
