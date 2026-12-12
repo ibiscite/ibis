@@ -37,20 +37,16 @@ fn pdf_reader() -> Option<ibis_sources::pdf::PdfReader> {
         "IbisOCR"
     });
     let tools = cfg!(any(target_os = "macos", windows))
-        || (cfg!(target_os = "linux") && ["pdftoppm", "tesseract"].iter().all(|tool| linux_tool(tool)));
+        || (cfg!(target_os = "linux")
+            && ["pdftoppm", "tesseract"]
+                .iter()
+                .all(|tool| ibis_os::tools::find(tool).is_some()));
     let ocr = (tools && helper.is_file()).then_some(helper);
     let reader = reader.with_index(root.join("pdf-text-index"), ocr);
     Some(match ibis_sources::identity::cache_dir() {
         Some(cache) => reader.with_page_images(cache.join("pdf-page-images")),
         None => reader,
     })
-}
-
-/// Whether the Linux page helper can find `name`, in the system folders it looks in.
-fn linux_tool(name: &str) -> bool {
-    ["/usr/bin", "/usr/local/bin", "/bin"]
-        .iter()
-        .any(|folder| Path::new(folder).join(name).is_file())
 }
 
 fn engine_with_pdf(pdf: Option<ibis_sources::pdf::PdfReader>) -> Result<Engine, EngineError> {
@@ -576,7 +572,9 @@ impl<'a> Backend<'a> {
             Self::Remote(remote) => {
                 let mut params = params.clone();
                 absolute_params(method, &mut params)?;
-                if method == Method::Libraries && params["action"] == "open-zotero" {
+                if method == Method::Libraries
+                    && (params["action"] == "open-zotero" || params["action"] == "open-zotero-web")
+                {
                     return locked(remote)
                         .setup(Intent::Method { method, params }, true)
                         .map(MethodReply::into_result);

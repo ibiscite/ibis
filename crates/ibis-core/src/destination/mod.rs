@@ -174,6 +174,9 @@ pub enum CopyReason {
     CitationNotSelected,
     /// A durable claim could already have sent paste for this Return.
     PriorPaste,
+    /// The citation went into the app another way, such as LyX's server
+    /// pipe, which makes a real citation; it is on the clipboard too.
+    SentToApp,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -201,9 +204,106 @@ pub fn takes_word_fields(app: &AppId) -> bool {
     )
 }
 
+/// LyX, which takes citations through its server pipe.
+pub fn is_lyx(app: &AppId) -> bool {
+    matches!(
+        (app.system, app.normalized().as_str()),
+        (System::Macos, "org.lyx.lyx") | (System::Windows, "lyx.exe") | (System::Linux, "lyx" | "org.lyx.lyx")
+    )
+}
+
+/// Why an app known to be unsafe to paste into only gets a copy: a
+/// terminal, remote screen, virtual machine or app whose Ctrl+V does not
+/// paste. Used where the desktop, not Ibis, otherwise decides pasting.
+pub fn paste_hazard(app: &AppId) -> Option<CopyReason> {
+    match lookup(app)?.safety {
+        PasteSafety::Terminal => Some(CopyReason::Terminal),
+        PasteSafety::RemoteDesktop => Some(CopyReason::RemoteDesktop),
+        PasteSafety::VirtualMachine => Some(CopyReason::VirtualMachine),
+        PasteSafety::NonstandardShortcut => Some(CopyReason::NonstandardShortcut),
+        PasteSafety::Normal => None,
+    }
+}
+
 /// A browser, whose front tab's site may choose the format.
 pub fn is_browser(app: &AppId) -> bool {
     lookup(app).is_some_and(|entry| entry.browser)
+}
+
+/// The app ID of a Linux process that is not a Flatpak, from its program's
+/// file name and its arguments (`/proc/PID/exe` and `cmdline`), or nothing
+/// when the program names no app.
+///
+/// Nix runs most programs through wrappers, so the program is often
+/// `.thunderbird-wrapped`; the name inside is the app's. An Electron app
+/// Nix builds runs as `electron` with the app's own folder as an argument,
+/// such as `/nix/store/…-obsidian-1.9/share/obsidian/app.asar`.
+pub fn linux_program(program: &str, arguments: &[String]) -> Option<String> {
+    let mut name = program.trim_end_matches(" (deleted)");
+    while let Some(inner) = name.strip_prefix('.').and_then(|inner| inner.strip_suffix("-wrapped")) {
+        name = inner;
+    }
+    if name.starts_with("electron") {
+        return arguments.iter().skip(1).find_map(|argument| electron_app(argument));
+    }
+    (!name.is_empty() && !names_no_app(name)).then(|| name.to_owned())
+}
+
+/// The app an Electron argument's folder names: the folder after `share`
+/// in a package (`share/obsidian/app.asar`, `share/logseq/resources/app`),
+/// or the one holding `resources` in a vendor's own folder.
+fn electron_app(argument: &str) -> Option<String> {
+    if !argument.starts_with('/') || !(argument.ends_with(".asar") || argument.ends_with("/resources/app")) {
+        return None;
+    }
+    let parts: Vec<&str> = argument.split('/').filter(|part| !part.is_empty()).collect();
+    let after_share = parts.windows(2).find(|pair| pair[0] == "share").map(|pair| pair[1]);
+    let before_resources = parts.windows(2).find(|pair| pair[1] == "resources").map(|pair| pair[0]);
+    after_share
+        .or(before_resources)
+        .filter(|name| !name.ends_with(".asar") && !names_no_app(name))
+        .map(str::to_ascii_lowercase)
+}
+
+/// Programs that name no app: an interpreter, a sandbox or bus proxy, a
+/// compatibility layer, or the desktop itself (a shell or window manager
+/// holding focus).
+fn names_no_app(program: &str) -> bool {
+    const HOSTS: &[&str] = &[
+        "bash",
+        "bwrap",
+        "dash",
+        "dotnet",
+        "gjs",
+        "gjs-console",
+        "java",
+        "mono",
+        "node",
+        "perl",
+        "ruby",
+        "sh",
+        "wine",
+        "wine64",
+        "wine-preloader",
+        "wine64-preloader",
+        "xdg-dbus-proxy",
+        "zsh",
+        "gnome-shell",
+        "kwin_wayland",
+        "kwin_x11",
+        "marco",
+        "metacity",
+        "muffin",
+        "mutter",
+        "openbox",
+        "plasmashell",
+        "xfdesktop",
+        "xfwm4",
+    ];
+    HOSTS.contains(&program)
+        || ["python", "electron", "qemu"]
+            .iter()
+            .any(|host| program.starts_with(host))
 }
 
 /// Zotero's default action finds a reference. An explicit citation copy must
@@ -234,14 +334,11 @@ pub fn decide(target: &Target, permission: PastePermission) -> Decision {
     } else if target.app.as_ref().is_some_and(finds_in_app) {
         CopyReason::CopyOnly
     } else {
-        match target.app.as_ref().and_then(lookup).map(|app| app.safety) {
-            Some(PasteSafety::Terminal) => CopyReason::Terminal,
-            Some(PasteSafety::RemoteDesktop) => CopyReason::RemoteDesktop,
-            Some(PasteSafety::VirtualMachine) => CopyReason::VirtualMachine,
-            Some(PasteSafety::NonstandardShortcut) => CopyReason::NonstandardShortcut,
-            _ if permission.app == Some(AppPaste::CopyOnly) => CopyReason::CopyOnly,
-            _ if !permission.granted => CopyReason::NoPermission,
-            _ => return Decision::Paste,
+        match target.app.as_ref().and_then(paste_hazard) {
+            Some(reason) => reason,
+            None if permission.app == Some(AppPaste::CopyOnly) => CopyReason::CopyOnly,
+            None if !permission.granted => CopyReason::NoPermission,
+            None => return Decision::Paste,
         }
     };
     Decision::Copy(reason)

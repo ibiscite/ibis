@@ -5,6 +5,7 @@
     { "id": "empty", "library": "ready", "query": "" },
     { "id": "results", "library": "ready", "query": "invented" },
     { "id": "chosen", "library": "ready", "add": ["shore", "tide", "lantern"], "query": "" },
+    { "id": "citation-details", "library": "ready", "add": ["shore", "tide", "lantern"], "query": "", "openCitation": true },
     { "id": "format-popover", "library": "ready", "query": "shore", "formatQuery": "chicago" },
     { "id": "palette", "library": "ready", "query": "shore", "actionQuery": "" },
     { "id": "missing-library", "library": "missing" },

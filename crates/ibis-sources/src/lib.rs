@@ -273,6 +273,16 @@ impl SourceCapability {
         Self::AttachmentText,
     ];
 
+    /// A zotero.org library: Zotero's keys, without attachments, which
+    /// zotero.org keeps online.
+    pub const ZOTERO_WEB: &'static [Self] = &[
+        Self::BibliographicRecords,
+        Self::NativeCitationKeys,
+        Self::ExtraCitationKeys,
+        Self::KeyAliases,
+        Self::KeyConflicts,
+    ];
+
     fn zotero(attachment_text: bool) -> &'static [Self] {
         if attachment_text {
             Self::ZOTERO
@@ -365,3 +375,4 @@ impl ParsedLibrary {
 }
 
 pub mod zotero_source;
+pub mod zotero_web;

@@ -431,3 +431,81 @@ fn the_tex_and_r_writing_apps_get_keys() {
         assert_eq!(decide(&target(app), ON), Decision::Paste);
     }
 }
+
+#[test]
+fn linux_writing_apps_get_their_format_however_they_were_installed() {
+    let linux = |id: &str| AppId {
+        system: System::Linux,
+        id: id.into(),
+    };
+    for (app, output) in [
+        (linux("md.obsidian.Obsidian"), Some(OutputClass::Key("pandoc"))),
+        (linux("obsidian"), Some(OutputClass::Key("pandoc"))),
+        (linux("org.texstudio.TeXstudio"), Some(OutputClass::Key("autocite"))),
+        (linux("com.logseq.Logseq"), Some(OutputClass::Key("wiki-link"))),
+        (linux("Typora"), Some(OutputClass::Key("pandoc"))),
+        (linux("org.libreoffice.LibreOffice"), Some(OutputClass::Formatted)),
+    ] {
+        assert_eq!(lookup(&app).and_then(|entry| entry.output), output, "{}", app.id);
+    }
+    assert!(is_browser(&linux("org.mozilla.firefox")));
+    assert!(is_lyx(&linux("org.lyx.LyX")) && is_lyx(&linux("lyx")));
+    assert!(lookup(&linux("org.example.InventedEditor")).is_none());
+}
+
+#[test]
+fn linux_programs_name_their_app_however_nix_wraps_them() {
+    let none: [String; 0] = [];
+    for (program, app) in [
+        ("thunderbird", Some("thunderbird")),
+        (".thunderbird-wrapped", Some("thunderbird")),
+        ("..kgx-wrapped-wrapped", Some("kgx")),
+        (".soffice.bin-wrapped", Some("soffice.bin")),
+        ("zotero-bin (deleted)", Some("zotero-bin")),
+        (".gnome-shell-wrapped", None),
+        ("python3.13", None),
+        ("bwrap", None),
+        (".-wrapped", None),
+    ] {
+        assert_eq!(linux_program(program, &none).as_deref(), app, "{program}");
+    }
+    // The terminal stays a terminal once its Nix wrapper is taken off.
+    let kgx = AppId {
+        system: System::Linux,
+        id: linux_program(".kgx-wrapped", &none).unwrap(),
+    };
+    assert_eq!(paste_hazard(&kgx), Some(CopyReason::Terminal));
+}
+
+#[test]
+fn electron_apps_are_named_by_their_own_folder() {
+    let run = |arguments: &[&str]| {
+        let arguments: Vec<String> = arguments.iter().map(|argument| (*argument).to_owned()).collect();
+        linux_program("electron", &arguments)
+    };
+    let electron = "/nix/store/abc-electron-39/libexec/electron/electron";
+    assert_eq!(
+        run(&[
+            electron,
+            "/nix/store/abc-obsidian-1.9.14/share/obsidian/app.asar",
+            "--ozone-platform=wayland"
+        ])
+        .as_deref(),
+        Some("obsidian")
+    );
+    assert_eq!(
+        run(&[electron, "/nix/store/abc-logseq-0.10/share/logseq/resources/app"]).as_deref(),
+        Some("logseq")
+    );
+    assert_eq!(
+        run(&[electron, "/opt/Typora/resources/app.asar"]).as_deref(),
+        Some("typora")
+    );
+    assert_eq!(run(&[electron, "--no-sandbox", "relative/app.asar"]), None);
+    assert_eq!(run(&[electron]), None);
+    assert_eq!(
+        run(&["/nix/store/abc-obsidian/share/obsidian/app.asar"]),
+        None,
+        "the program itself is skipped"
+    );
+}

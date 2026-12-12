@@ -1072,8 +1072,15 @@ impl PickerSession {
             &Cancellation::default(),
         )?;
         let snapshot = engine.snapshot()?;
-        self.online
-            .supply_row(&self.query, &mut found, self.language, self.choices.details, &snapshot);
+        let library = self.opening.library.as_ref().map(|library| library.name.as_str());
+        self.online.supply_row(
+            &self.query,
+            &mut found,
+            self.language,
+            self.choices.details,
+            &snapshot,
+            library,
+        );
         self.found = Some(found);
         if !self
             .highlight
@@ -1946,11 +1953,13 @@ impl PickerSession {
                 .zip(&actions)
                 .filter(|(_, action)| action.enabled)
                 .map(|(row, action)| {
+                    let (uri, page) = links.for_action(action.id);
                     (
                         row.id.clone(),
                         PickerPaletteEffect {
                             action: action.id,
-                            uri: links.for_action(action.id),
+                            uri,
+                            page,
                         },
                     )
                 })

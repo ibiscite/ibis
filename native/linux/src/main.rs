@@ -219,6 +219,12 @@ impl PickerApplication {
                     }
                     tray::Action::Help(command, link) => state.run_help(&app, command, link),
                     tray::Action::IbisWindow => app.activate_action("ibis-window", None),
+                    tray::Action::SearchFromScreen => {
+                        state.show(&app, None, None, false);
+                        if let Some(window) = state.window.borrow().as_ref() {
+                            window.picker.run_command(PickerActionId::SearchFromScreen);
+                        }
+                    }
                     tray::Action::ReviewAiAdditions => {
                         state.show_ibis_window(&app, Vec::new(), Some(HomeSection::AddedByAi));
                     }
@@ -636,7 +642,9 @@ impl PickerApplication {
                     .map(|entry| entry.row.id.clone())
                     .collect();
                 let shared = picker.share.take();
-                (draft, picker.file.borrow().clone(), if references.is_empty() { shared } else { references })
+                // The library open now, chosen in Settings or Welcome; else the file Ibis was opened with.
+                let file = (picker.library_file.borrow().clone()).or_else(|| picker.file.borrow().clone());
+                (draft, file, if references.is_empty() { shared } else { references })
             }
             None => (Vec::new(), None, references),
         };
@@ -933,7 +941,18 @@ struct Picker {
     reference_count: gtk::Label,
     tokens: gtk::Box,
     details_button: gtk::Button,
-    details_popup: RefCell<Option<gtk::Popover>>,
+    /// The shelf's disclosure: down at rest, up while its references show.
+    shelf_chevron: gtk::Image,
+    /// Results, or the citation's references opened in their place.
+    result_stack: gtk::Stack,
+    /// The opened citation: the shelf on top, its references or editor below, as on the Mac.
+    details_page: gtk::Box,
+    /// Where the shelf rests while closed: after the notice line.
+    shelf_home: gtk::Box,
+    shelf_after: gtk::Widget,
+    details_open: RefCell<Option<gtk::Widget>>,
+    /// The open citation lists its references, so the list follows each change.
+    references_shown: Cell<bool>,
     /// Peek: the reference it shows and its popover beside that row.
     peek: RefCell<Option<(ItemRef, gtk::Popover)>>,
     /// The state revision Peek last asked the engine about.
@@ -1049,6 +1068,10 @@ struct Picker {
     /// The next opening is the first on a new engine connection.
     new_connection: Cell<bool>,
     presentation: Cell<u64>,
+    /// Settings > Picker > Show item type: a reference row leads with what it is, as on the Mac and Windows.
+    show_item_type: Cell<bool>,
+    /// The value the shown rows were built with, so a change rebuilds them.
+    shown_item_type: Cell<bool>,
 }
 
 impl Picker {
@@ -1064,6 +1087,8 @@ impl Picker {
         // The flat bird at the start of Search, as on the Mac and Windows.
         search.set_icon_from_icon_name(gtk::EntryIconPosition::Primary, Some(icons::SYMBOLIC_NAME));
         search.add_css_class("ibis-search");
+        // The query is the picker's headline, as on the Mac and Windows: large text with no field box.
+        search.add_css_class("flat");
         let results = gtk::ListBox::builder()
             .activate_on_single_click(false)
             .focusable(false)
@@ -1091,10 +1116,11 @@ impl Picker {
             .xalign(0.0)
             .hexpand(true)
             .build();
+        // How many references the citation holds, a round badge beside the chevron, as on the Mac.
         let reference_count = gtk::Label::builder()
-            .xalign(0.0)
+            .valign(gtk::Align::Center)
             .visible(false)
-            .css_classes(["caption", "dim-label"])
+            .css_classes(["caption", "ibis-count"])
             .build();
         // The references in the citation, as tokens above it once there is more than the highlight.
         let tokens = gtk::Box::new(gtk::Orientation::Horizontal, 5);
@@ -1105,17 +1131,38 @@ impl Picker {
             .visible(false)
             .build();
         let citation = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        citation.set_hexpand(true);
+        citation.set_valign(gtk::Align::Center);
         citation.append(&token_line);
         citation.append(&preview);
-        citation.append(&reference_count);
-        // The citation Return delivers, in a full-width strip above the action row.
+        // The shelf: the Ibis quote marks, the citation, the count and a chevron, on a libadwaita card that
+        // takes clicks, so it reads as something that opens, as the Mac's glass shelf does.
+        let quote = gtk::Image::builder()
+            .icon_name("ibis-quote-symbolic")
+            .pixel_size(20)
+            .valign(gtk::Align::Center)
+            .css_classes(["ibis-quote"])
+            .build();
+        quote.set_accessible_role(gtk::AccessibleRole::Presentation);
+        let chevron = gtk::Image::builder()
+            .icon_name("pan-down-symbolic")
+            .valign(gtk::Align::Center)
+            .css_classes(["dim-label"])
+            .build();
+        chevron.set_accessible_role(gtk::AccessibleRole::Presentation);
+        let shelf = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        shelf.append(&quote);
+        shelf.append(&citation);
+        shelf.append(&reference_count);
+        shelf.append(&chevron);
         let details_button = gtk::Button::builder()
-            .child(&citation)
+            .child(&shelf)
             .hexpand(true)
             .visible(false)
-            .css_classes(["flat", "ibis-preview-strip"])
+            .css_classes(["card", "ibis-shelf"])
             .build();
         details_button.set_tooltip_text(Some(&word("picker-citation-details")));
+        details_button.update_state(&[gtk::accessible::State::Expanded(Some(false))]);
         let status = gtk::Label::builder().wrap(true).xalign(0.0).build();
         // With no rows, the list's own space says why and offers the one fix, so nothing below it moves.
         let empty_title = gtk::Label::builder()
@@ -1221,7 +1268,21 @@ impl Picker {
         let suggestion = suggestion::SuggestionRow::new();
         content.append(&suggestion.row);
         content.append(&divider(suggestion.row.upcast_ref()));
-        content.append(&scrolled);
+        // Opening the citation shows its references where the results were, under the shelf, so the
+        // list opens downward from the citation on every system.
+        let details_page = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(8)
+            .margin_top(8)
+            .build();
+        let result_stack = gtk::Stack::builder()
+            .vexpand(true)
+            .vhomogeneous(false)
+            .transition_type(gtk::StackTransitionType::None)
+            .build();
+        result_stack.add_named(&scrolled, Some("results"));
+        result_stack.add_named(&details_page, Some("details"));
+        content.append(&result_stack);
         content.append(&hint);
         status.set_hexpand(true);
         let notice_fix = gtk::Button::builder().valign(gtk::Align::Center).visible(false).build();
@@ -1246,7 +1307,6 @@ impl Picker {
         notice_line.append(&notice_fix);
         notice_line.append(&notice_dismiss);
         content.append(&notice_line);
-        content.append(&divider(details_button.upcast_ref()));
         content.append(&details_button);
         content.append(&divider(delivery.upcast_ref()));
         content.append(&delivery);
@@ -1322,7 +1382,13 @@ impl Picker {
             notice_dismiss,
             notice: RefCell::default(),
             details_button,
-            details_popup: RefCell::default(),
+            shelf_chevron: chevron,
+            result_stack,
+            details_page,
+            shelf_home: content.clone(),
+            shelf_after: notice_line.clone().upcast(),
+            details_open: RefCell::default(),
+            references_shown: Cell::new(false),
             peek: RefCell::default(),
             peek_revision: Cell::new(None),
             peek_section: RefCell::default(),
@@ -1405,6 +1471,8 @@ impl Picker {
             double_click_sends: Cell::new(true),
             new_connection: Cell::new(false),
             presentation: Cell::new(0),
+            show_item_type: Cell::new(true),
+            shown_item_type: Cell::new(true),
         });
         picker.bind();
         PickerWindow { window, picker }
@@ -1733,6 +1801,14 @@ impl Picker {
                 if picker.row_menu_open.get() {
                     return glib::Propagation::Proceed;
                 }
+                // The opened citation's list and editor take plain keys, as its popover did; Ctrl and
+                // Alt commands still run, as on the Mac.
+                if picker.details_open.borrow().is_some()
+                    && !(modifiers & gtk::accelerator_get_default_mod_mask())
+                        .intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK)
+                {
+                    return glib::Propagation::Proceed;
+                }
                 if held_submit.get() == Some(code) {
                     return glib::Propagation::Stop;
                 }
@@ -2002,6 +2078,7 @@ impl Picker {
         let saved = &state.preferences;
         self.apply_picker_preferences(saved.picker_size, saved.search_icon, saved.double_click_sends);
         self.apply_look(saved.appearance, saved.accent, saved.density, saved.text_size);
+        self.show_item_type.set(saved.show_item_type);
         if let Some(view) = self.settings.get() {
             view.saved(state);
         }
@@ -2435,6 +2512,7 @@ impl Picker {
                     PickerActionId::Redo => Turn::Edit(PickerIntent::Redo),
                     PickerActionId::StartOver if self.start_over.is_enabled() => Turn::Edit(PickerIntent::StartOver),
                     PickerActionId::ReopenLast => Turn::Edit(PickerIntent::ReopenLast),
+                    PickerActionId::ReferenceList => Turn::Edit(PickerIntent::ReferenceList),
                     PickerActionId::SortRelevance => Turn::Edit(PickerIntent::Sort {
                         sort: ibis_core::contract::picker::PickerSort::Relevance,
                     }),
@@ -2828,6 +2906,7 @@ impl Picker {
                     picker.delivery.enabled.set(opened.paste_enabled);
                     picker.apply_picker_preferences(opened.picker_size, opened.search_icon, opened.double_click_sends);
                     picker.apply_look(opened.appearance, opened.accent, opened.density, opened.text_size);
+                    picker.show_item_type.set(opened.show_item_type);
                     let loading = opened
                         .libraries
                         .first()
@@ -3362,15 +3441,19 @@ impl Picker {
             line.set_visible(!tokens.is_empty());
         }
         self.preview.set_lines(if tokens.is_empty() { 2 } else { 1 });
-        self.reference_count.set_visible(added > 1 && tokens.is_empty());
+        self.reference_count.set_visible(added > 1);
         if added > 1 {
-            self.reference_count.set_text(
-                &catalogue::text("picker-native-reference-count", None, &[("count", &added.to_string())])
-                    .unwrap_or_default(),
+            self.reference_count.set_text(&added.to_string());
+            self.reference_count.set_tooltip_text(
+                catalogue::text("picker-native-reference-count", None, &[("count", &added.to_string())]).as_deref(),
             );
         }
         self.repeat_reference.replace(state.screen.repeat_reference.take());
+        let changed = *self.entries.borrow() != state.citation;
         self.entries.replace(state.citation);
+        if changed && self.references_shown.get() {
+            self.show_references();
+        }
         self.offered_forms.replace(state.forms);
         let palette = state.palette.is_some();
         self.palette.replace(state.palette);
@@ -3405,9 +3488,13 @@ impl Picker {
             .filter(|entry| entry.added)
             .map(|entry| (entry.row.id.clone(), entry.note.clone()))
             .collect();
-        let results_changed =
-            *self.rows.borrow() != rows || *self.section_heads.borrow() != heads || *self.marked.borrow() != marked;
+        let show_type = self.show_item_type.get();
+        let results_changed = *self.rows.borrow() != rows
+            || *self.section_heads.borrow() != heads
+            || *self.marked.borrow() != marked
+            || self.shown_item_type.get() != show_type;
         if results_changed {
+            self.shown_item_type.set(show_type);
             while let Some(row) = self.results.row_at_index(0) {
                 self.results.remove(&row);
             }
@@ -3419,6 +3506,7 @@ impl Picker {
                     palette,
                     mark.is_some(),
                     mark.and_then(|(_, note)| note.as_deref()),
+                    show_type,
                 ));
             }
             self.rows.replace(rows);
@@ -3733,9 +3821,7 @@ impl Picker {
                 self.search.clipboard().set_text(&text);
                 true
             }
-            PickerRowEffect::Open { uri } => {
-                gio::AppInfo::launch_default_for_uri(&uri, None::<&gio::AppLaunchContext>).is_ok()
-            }
+            PickerRowEffect::Open { uri, page } => open_link(&uri, page),
             // The file manager selects the file, through the portal when sandboxed.
             PickerRowEffect::Reveal { uri } => {
                 let status = self.status.clone();
@@ -3777,7 +3863,7 @@ impl Picker {
     fn perform_palette_effect(self: &Rc<Self>, effect: PickerPaletteEffect) {
         use PickerActionId::*;
         if let Some(uri) = effect.uri {
-            if gio::AppInfo::launch_default_for_uri(&uri, None::<&gio::AppLaunchContext>).is_err() {
+            if !open_link(&uri, effect.page) {
                 self.set_status(&word("picker-native-request-failed"));
             }
             return;
@@ -4016,7 +4102,8 @@ impl Picker {
         match command {
             LookupOnline | RetractionCheck | FindFreeCopy | DeadLinkCheck | ArchiveLink | SaveArchiveLink
             | AddLookupBibtex | AddLookupZotero | UndoLookup | CopyOnlineResult => self.enqueue(Input::Online(command)),
-            Page | Toggle | Undo | Redo | KeepOrder | StartOver | ReopenLast | SortRelevance | SortYear | SortDateAdded => {
+            Page | Toggle | Undo | Redo | KeepOrder | StartOver | ReopenLast | SortRelevance | SortYear | SortDateAdded
+            | ReferenceList => {
                 self.enqueue(Input::Command(command))
             }
             DeliverBibliography => {
@@ -4025,8 +4112,14 @@ impl Picker {
                 }
             }
             Peek => self.toggle_peek(),
+            // Opens or folds the citation, as clicking its shelf does.
+            CitationDetails => {
+                if self.details_button.is_visible() {
+                    self.citation_clicked();
+                }
+            }
             Format => self.format.button.popup(),
-            WhyFormat => self.perform_palette_effect(PickerPaletteEffect { action: WhyFormat, uri: None }),
+            WhyFormat => self.perform_palette_effect(PickerPaletteEffect { action: WhyFormat, uri: None, page: None }),
             Practice => self.enqueue(Input::StartPractice),
             ClearSearch => self.search.set_text(""),
             ChooseLibrary => self.open_chooser(false),
@@ -4052,6 +4145,9 @@ impl Picker {
             OpenIbisWindow => {
                 let _ = self.search.activate_action("app.ibis-window", None);
             }
+            KeyboardHelp => {
+                let _ = self.search.activate_action("app.shortcuts", None);
+            }
             ShareReferences => {
                 self.share.replace(
                     self.entries
@@ -4065,12 +4161,15 @@ impl Picker {
                 );
                 let _ = self.search.activate_action("app.ibis-window", None);
             }
-            // Run before this by Return, the palette and notices, or not on GNOME yet (TODO.md, Linux
-            // app). Every command is named, so a new one fails to build until GNOME decides.
-            RespondToNotice | DismissNotice | QuickLookPdf | Library | VerifyCitations | OpenReference | OpenAtPage
-            | RevealInZotero | Settings | Actions | KeyboardHelp | LargerPicker | Copy | Deliver | ReferenceList
-            | FocusFooter | AllowPaste | AllowFileAccess | WordBibliography | WordRefresh | WordRestyle
-            | CitationDetails | AddReference | CitedSinceOpening | KeepOpen | ResetPosition => {}
+            // Run before this by Return, the palette, a row and notices. Every command is named, so a
+            // new one fails to build until GNOME decides.
+            Library | OpenReference | OpenAtPage | RevealInZotero | Settings | Actions | Copy | Deliver | FocusFooter
+            | AllowPaste | AllowFileAccess => {}
+            // Word has no Linux version.
+            WordBibliography | WordRefresh | WordRestyle => {}
+            // Not built on this system yet: fixtures/parity-gaps.txt lists each.
+            RespondToNotice | DismissNotice | QuickLookPdf | VerifyCitations | LargerPicker
+            | AddReference | CitedSinceOpening | KeepOpen | ResetPosition => {}
         }
     }
 
@@ -4444,43 +4543,67 @@ impl Picker {
     }
 
     fn citation_clicked(self: &Rc<Self>) {
-        let entries = self.entries.borrow();
-        if entries.len() == 1 && !entries[0].added {
-            self.enqueue(Input::EditReference(entries[0].row.id.clone(), entries[0].occurrence));
-        } else if !entries.is_empty() {
-            let list = details::menu(
-                &entries,
-                self.ordering.get(),
-                self.repeat_reference.borrow().as_deref(),
-                glib::clone!(
-                    #[weak(rename_to = picker)]
-                    self,
-                    move |item, occurrence| {
-                        picker.close_details();
-                        picker.enqueue(Input::EditReference(item, occurrence));
-                    }
-                ),
-                glib::clone!(
-                    #[weak(rename_to = picker)]
-                    self,
-                    move |intent| {
-                        picker.close_details();
-                        picker.enqueue(Input::Edit(intent));
-                    }
-                ),
-            );
-            self.open_details(&list);
+        // The shelf is a disclosure: a second click folds the references away again.
+        if self.close_details() {
+            return;
+        }
+        let single = {
+            let entries = self.entries.borrow();
+            (entries.len() == 1 && !entries[0].added).then(|| (entries[0].row.id.clone(), entries[0].occurrence))
+        };
+        if let Some((item, occurrence)) = single {
+            self.enqueue(Input::EditReference(item, occurrence));
+        } else {
+            self.show_references();
         }
     }
 
+    /// The citation's references under the raised shelf. Already open, the list is rebuilt in place, so a
+    /// move or removal shows at once and the shelf stays where it is.
+    fn show_references(self: &Rc<Self>) {
+        let entries = self.entries.borrow();
+        if entries.is_empty() {
+            drop(entries);
+            self.close_details();
+            return;
+        }
+        let list = details::menu(
+            &entries,
+            self.ordering.get(),
+            self.repeat_reference.borrow().as_deref(),
+            glib::clone!(
+                #[weak(rename_to = picker)]
+                self,
+                move |item, occurrence| picker.enqueue(Input::EditReference(item, occurrence))
+            ),
+            glib::clone!(
+                #[weak(rename_to = picker)]
+                self,
+                move |intent| picker.enqueue(Input::Edit(intent))
+            ),
+        );
+        drop(entries);
+        let open = self.details_open.borrow().clone().and_downcast::<gtk::ScrolledWindow>();
+        match open {
+            Some(scroller) if self.references_shown.get() => scroller.set_child(Some(&list)),
+            _ => self.open_details(&list),
+        }
+        self.references_shown.set(true);
+    }
+
     fn close_details(&self) -> bool {
-        let Some(popup) = self.details_popup.take() else {
+        let Some(child) = self.details_open.take() else {
             return false;
         };
-        popup.popdown();
-        if popup.parent().is_some() {
-            popup.unparent();
-        }
+        self.references_shown.set(false);
+        self.details_page.remove(&child);
+        self.details_page.remove(&self.details_button);
+        self.shelf_home
+            .insert_child_after(&self.details_button, Some(&self.shelf_after));
+        self.result_stack.set_visible_child_name("results");
+        self.shelf_chevron.set_icon_name(Some("pan-down-symbolic"));
+        self.details_button
+            .update_state(&[gtk::accessible::State::Expanded(Some(false))]);
         if !self.closed.get() && self.search.is_mapped() {
             self.search.grab_focus_without_selecting();
         }
@@ -4489,31 +4612,27 @@ impl Picker {
 
     fn open_details(self: &Rc<Self>, child: &impl IsA<gtk::Widget>) {
         self.close_details();
+        self.references_shown.set(false);
         if !self.details_button.is_mapped() {
             return;
         }
-        let popup = gtk::Popover::builder()
+        let scroller = gtk::ScrolledWindow::builder()
             .child(child)
-            .position(gtk::PositionType::Top)
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .propagate_natural_height(true)
+            .vexpand(true)
+            .margin_start(16)
+            .margin_end(16)
             .build();
-        popup.set_parent(&self.details_button);
-        popup.connect_closed(glib::clone!(
-            #[weak(rename_to = picker)]
-            self,
-            move |popup| {
-                if picker.details_popup.borrow().as_ref() == Some(popup) {
-                    picker.details_popup.take();
-                    if picker.search.is_mapped() {
-                        picker.search.grab_focus_without_selecting();
-                    }
-                }
-                if popup.parent().is_some() {
-                    popup.unparent();
-                }
-            }
-        ));
-        self.details_popup.replace(Some(popup.clone()));
-        popup.popup();
+        self.shelf_home.remove(&self.details_button);
+        self.details_page.append(&self.details_button);
+        self.details_page.append(&scroller);
+        self.result_stack.set_visible_child_name("details");
+        self.shelf_chevron.set_icon_name(Some("pan-up-symbolic"));
+        // Screen readers hear the shelf as a disclosure, open or closed.
+        self.details_button
+            .update_state(&[gtk::accessible::State::Expanded(Some(true))]);
+        self.details_open.replace(Some(scroller.upcast()));
     }
 
     fn open_editor(self: &Rc<Self>, index: usize, examples: Option<&ibis_core::contract::FormDetails>) {
@@ -4669,7 +4788,7 @@ fn section_header(kind: PickerSectionKind, title: Option<&str>, palette: bool) -
         .build()
 }
 
-fn make_row(row: &Row, palette: bool, added: bool, note: Option<&str>) -> gtk::ListBoxRow {
+fn make_row(row: &Row, palette: bool, added: bool, note: Option<&str>, show_type: bool) -> gtk::ListBoxRow {
     let byline = row.bylines.first().map_or("", String::as_str);
     // A palette row's byline is its command's key in the engine's words.
     let byline = match Binding::parse(byline).filter(|_| palette) {
@@ -4769,10 +4888,16 @@ fn make_row(row: &Row, palette: bool, added: bool, note: Option<&str>) -> gtk::L
         .margin_start(12)
         .margin_end(12)
         .build();
-    // A command shows what it does at a glance, as GNOME menus and Builder's palette do.
-    if let Some(command) = row.command.filter(|_| palette) {
+    // A command shows what it does at a glance, as GNOME menus and Builder's palette do; a reference shows
+    // what it is (article, book, web page), as on the Mac and Windows, unless Settings turns that off.
+    let icon = match row.command.filter(|_| palette) {
+        Some(command) => Some(icons::command_icon(command)),
+        None if !palette && show_type => Some(icons::type_icon(row.kind, row.item_type.as_deref())),
+        None => None,
+    };
+    if let Some(name) = icon {
         let icon = gtk::Image::builder()
-            .icon_name(icons::command_icon(command))
+            .icon_name(name)
             .accessible_role(gtk::AccessibleRole::Presentation)
             .css_classes(["dim-label"])
             .build();
@@ -5295,7 +5420,7 @@ mod tests {
     fn row_ellipsizes_a_long_literal_date_but_keeps_the_full_label_and_tooltip() {
         let literal_date = "The first week of spring in the year the imaginary city opened its lantern gardens";
         let reference = invented_row(literal_date);
-        let row = make_row(&reference, false, false, None);
+        let row = make_row(&reference, false, false, None, true);
         let date = row
             .child()
             .unwrap()
@@ -5331,7 +5456,7 @@ mod tests {
             ("Choose a library first.", "Choose a library first."),
         ] {
             command.bylines = vec![binding.into()];
-            let row = make_row(&command, true, false, None);
+            let row = make_row(&command, true, false, None, false);
             let byline = row
                 .child()
                 .unwrap()
@@ -5371,4 +5496,30 @@ mod language_tests {
         assert_eq!(pick(&[("LANGUAGE", ":"), ("LANG", "zh_CN.UTF-8")]), Language::ChineseSimplified);
         assert_eq!(pick(&[("LC_ALL", "zh_CN.UTF-8"), ("LANG", "en_US.UTF-8")]), Language::ChineseSimplified);
     }
+}
+
+/// Opens a link, or a local PDF at `page` when the desktop's PDF app takes a
+/// page on its command line (Papers, Evince and their forks, Okular); any
+/// other app opens the file at its start.
+fn open_link(uri: &str, page: Option<std::num::NonZeroU32>) -> bool {
+    use gio::prelude::*;
+    let launch = || gio::AppInfo::launch_default_for_uri(uri, None::<&gio::AppLaunchContext>).is_ok();
+    let Some(page) = page.filter(|_| uri.starts_with("file:")) else {
+        return launch();
+    };
+    let Some(app) = gio::AppInfo::default_for_type("application/pdf", false) else {
+        return launch();
+    };
+    let Some(program) = app.executable() else {
+        return launch();
+    };
+    let flag = match program.file_name().and_then(|name| name.to_str()) {
+        Some("papers" | "evince" | "atril" | "xreader") => format!("--page-index={page}"),
+        Some("okular") => format!("--page={page}"),
+        _ => return launch(),
+    };
+    let command = format!("{} {flag}", glib::shell_quote(&program).to_string_lossy());
+    gio::AppInfo::create_from_commandline(command, None, gio::AppInfoCreateFlags::NONE)
+        .and_then(|opener| opener.launch_uris(&[uri], None::<&gio::AppLaunchContext>))
+        .map_or_else(|_| launch(), |()| true)
 }

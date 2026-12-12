@@ -18,7 +18,13 @@ from gi.repository import GLib
 
 ROOT = Path(__file__).resolve().parents[2]
 # The picker's words, from the catalogue it reads, so wording changes cannot strand the check.
-CATALOGUE = dict(re.findall(r"^([a-z][a-z0-9-]*) = (.+)$", (ROOT / "locales/en-US.ftl").read_text(), re.M))
+_FTL = (ROOT / "locales/en-US.ftl").read_text()
+# Terms such as `-commands-name` are spelled out where messages use them.
+TERMS = dict(re.findall(r"^(-[a-z][a-z0-9-]*) = (.+)$", _FTL, re.M))
+CATALOGUE = {
+    key: re.sub(r"\{ (-[a-z0-9-]+) \}", lambda match: TERMS[match[1]], value)
+    for key, value in re.findall(r"^([a-z][a-z0-9-]*) = (.+)$", _FTL, re.M)
+}
 
 
 def plain(name):
@@ -152,6 +158,8 @@ def isolated_environment(profile):
         GSK_RENDERER="cairo",
         LANGUAGE="en",
         PATH="/usr/bin:/bin",
+        # Checks never look anything up online unless asked to.
+        IBIS_ONLINE_DEFAULT=os.environ.get("IBIS_ONLINE_DEFAULT", "off"),
     )
 
 
@@ -522,6 +530,14 @@ def details_and_headings(frame, _citation, _reopen):
     preview = wait(lambda: next((node for node in walk(frame)
                                  if node.getRole() == pyatspi.ROLE_PUSH_BUTTON and "417" in plain(node.name)), None),
                    "the reordered preview was not shown")
+    # The shelf is a disclosure: with the references still open, one click folds them and the next reopens.
+    if preview.getState().contains(pyatspi.STATE_EXPANDED):
+        assert preview.queryAction().doAction(0)
+        # Folding moves the shelf back under the results, so it is found again.
+        preview = wait(lambda: next((node for node in walk(frame)
+                                     if node.getRole() == pyatspi.ROLE_PUSH_BUTTON and "417" in plain(node.name)
+                                     and not node.getState().contains(pyatspi.STATE_EXPANDED)), None),
+                       "clicking the open shelf did not fold it")
     assert preview.queryAction().doAction(0)
     click(frame, "Maps of islands that drift")
     click(frame, say("key-remove-from-citation"))
@@ -633,6 +649,18 @@ def first_run(binary, zotero=False):
                      "Welcome did not show the practice citation")
                 assert clipboard() == before, "practice changed the clipboard"
                 print("Welcome's Try it opened the practice picker and the citation landed in Welcome without changing the clipboard.")
+                # The last page offers basic online lookups, on from the first run, with what they send.
+                click(welcome, say("onboarding-next"))
+                wait(lambda: named(welcome, say("settings-welcome-writing-title")), "Welcome did not reach Where you write")
+                click(welcome, say("onboarding-next"))
+                wait(lambda: named(welcome, say("settings-welcome-online-line")), "Welcome's last page did not explain online lookups")
+                switch = wait(lambda: next((node for node in walk(welcome)
+                                            if node.getRoleName() in ("switch", "toggle button")
+                                            and plain(node.name) == say("settings-online-actions")), None),
+                              "Welcome's online lookups had no switch")
+                expected = environment.get("IBIS_ONLINE_DEFAULT") != "off"
+                assert switch.getState().contains(pyatspi.STATE_CHECKED) == expected, "online lookups did not start as set"
+                print("Welcome's last page shows online lookups, on, with what they send.")
             finally:
                 if daemon := daemon_pid(environment["XDG_RUNTIME_DIR"]):
                     os.kill(daemon, signal.SIGTERM)

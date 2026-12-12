@@ -70,7 +70,7 @@ pub(super) fn run(
         // Stable within this report; no private location is needed to identify a check.
         source["index"] = json!(index + 1);
     }
-    let data = json!({
+    let mut data = json!({
         "contract_version": Version,
         "cli_version": ibis_core::VERSION,
         "stdout_tty": mode.stdout_terminal(),
@@ -84,6 +84,10 @@ pub(super) fn run(
         "sources":sources,
         "source_adapters":checks.adapters,
     });
+    if let Some(manager) = ibis_core::PACKAGER {
+        // Nix or another package manager installed this copy and updates it.
+        data["packager"] = json!(manager);
+    }
     let text = report_text(&data, unix_ms());
     Ok(DispatchResult {
         data,
@@ -206,6 +210,12 @@ fn report_text(data: &Value, now_ms: u64) -> String {
         ],
     )
     .unwrap_or_default();
+    if let Some(manager) = data["packager"].as_str()
+        && let Some(line) = ibis_engine::catalogue::text("settings-updates-managed", None, &[("value", manager)])
+    {
+        text.push('\n');
+        text.push_str(&line);
+    }
     text.push_str("\n\n");
     let mut checks = vec![("Settings".to_owned(), &data["config"])];
     // Selected libraries can be healthy while the requested app settings fail.

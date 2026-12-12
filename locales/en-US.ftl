@@ -6,6 +6,8 @@
 # (design principle 12), and typographic apostrophes.
 
 -library-formats = BibTeX, BibLaTeX, CSL-JSON, RIS, CSV or EndNote XML
+# The list of every command (Cmd+K or Ctrl+K, and >): one name wherever it is mentioned.
+-commands-name = Commands
 
 ## Engine errors: what went wrong, by code.
 
@@ -79,6 +81,7 @@ reason-not-ibis = The program given as the Ibis app is not Ibis.
 reason-no-answer = The Ibis app started but did not answer.
     .cli = Open Ibis once by hand, then try again.
 reason-online-actions-off = Online actions are off. Turn on Online actions in Settings → Permissions.
+    .cli = Or run: ibis settings set online_actions true
 reason-online-service-off = The online service this needs is off. Turn it on in Settings → Online actions → Online services.
 reason-unpaywall-email-missing = Unpaywall needs your email address. Add it in Settings → Online actions → Online services.
     .cli = Set it with: ibis settings set unpaywall_email you@example.org
@@ -170,6 +173,10 @@ reason-source-library-not-found = None of the reference manager’s open librari
 reason-source-permission = The operating system did not let Ibis ask the reference manager for its library.
     .cli = On macOS, allow it in System Settings, Privacy & Security, Automation, then try again.
     .agent = Ask the person to allow Ibis to control the reference manager in their system’s privacy settings.
+reason-zotero-web-key-needed = Add your zotero.org API key in Settings › Libraries.
+reason-zotero-web-key-refused = zotero.org did not accept your API key. It may be mistyped, deleted, or no longer allowed to read this library. Add a new key in Settings › Libraries.
+reason-zotero-web-key-store = Ibis could not get your zotero.org key from this computer's password store. Unlock it, or add the key again in Settings › Libraries.
+reason-zotero-web-unfinished = zotero.org is still sending your library. Ibis carries on where it stopped next time.
 reason-source-failed = The source adapter did not read the library: it could not, it stopped, it took too long, or it answered in a way Ibis does not accept.
     .cli = Try again; ibis sources check shows what the adapter answers.
     .agent = Ask the person to run ibis sources check for this source.
@@ -578,6 +585,14 @@ app-library-zotero-work-limit = reading Zotero exceeded its work limit
 app-library-zotero-newer = this Zotero database is newer than Ibis can read
 app-library-zotero-group-not-found = a chosen Zotero group library was not found; check that you are still a member
 app-library-zotero-try-again = Zotero could not be read just now; try again
+app-library-zotero-web-key-needed = Add your zotero.org API key in Settings › Libraries
+app-library-zotero-web-key-refused = zotero.org did not accept your API key; it may be mistyped, deleted, or no longer allowed to read this library
+app-library-zotero-web-key-store = Ibis could not get your zotero.org key from this computer's password store; unlock it or add the key again
+app-library-zotero-web-unfinished = zotero.org is still sending your library; Ibis carries on where it stopped
+app-library-zotero-web-offline = zotero.org could not be reached; check your connection
+app-library-zotero-web-busy = zotero.org asked Ibis to wait before syncing again
+app-library-zotero-web-not-found = zotero.org has no such library, or your key cannot see it
+app-library-zotero-web-try-again = zotero.org could not be read just now; try again
 app-library-not-local = the chosen file is not on this computer
 app-library-stopped = loading the library stopped unexpectedly
 # $error is one of the sentences above.
@@ -685,7 +700,7 @@ settings-word = Ibis pane in Word
 settings-word-line = Optional: a panel beside your document that lists its citations.
 settings-word-help = Ibis makes a certificate that only this computer uses, asks you to trust it, and adds the Ibis pane to Word. Citations are kept in Zotero’s own format, so Zotero can update them too.
 settings-word-words = word microsoft office add-in addin pane plugin bibliography fields zotero docx
-settings-word-ready = Ready · In Word, click Ibis on the Home tab. If it isn’t there, open it once from Add-ins › Developer Add-ins.
+settings-word-ready = Ready · In Word, click Ibis on the Home tab. If Word starts without it, open Ibis once from Add-ins › Developer Add-ins.
 settings-word-needed = Not set up
 settings-word-working = Setting up · Confirm the security prompt, which may be behind this window
 settings-word-removing = Removing · Confirm the security prompt, which may be behind this window
@@ -700,7 +715,7 @@ settings-word-expired = The pane’s certificate is ending · Renew it and confi
 settings-word-renew = Renew…
 settings-word-outdated = Word has an older Ibis pane
 settings-word-update = Update
-settings-word-refresh-blocked = Word needs the add-in refreshed · macOS kept Ibis from replacing Word’s older copy. Allow Ibis in System Settings › Privacy & Security › App Management, or copy the new file over the old one. Then restart Word.
+settings-word-refresh-blocked = Word needs the add-in refreshed · macOS keeps Ibis out of Word’s folder. Show Files opens both folders: drag the new ibis-word.xml onto the old one, choose Replace, then restart Word.
 settings-word-show-files = Show Files
 settings-updates = Updates
 settings-updates-words = update upgrade version new release nightly
@@ -715,6 +730,8 @@ settings-updates-available = Ibis { $value } is available
 # $value is the new version, such as 0.5.
 settings-updates-downloading = Downloading Ibis { $value }…
 settings-updates-failed = Couldn’t check. Ibis tries again later.
+# $value is the package manager that installed Ibis, such as Nix.
+settings-updates-managed = { $value } keeps Ibis up to date. Update Ibis the way you update your other { $value } packages.
 # $value is the new version, such as 0.5.
 settings-updates-ready =
     { $platform ->
@@ -908,7 +925,7 @@ settings-keys-library = Library
 settings-keys-view = View
 settings-keys-help = Help and commands
 settings-keys-word = Word
-settings-keys-more-footer = Commands without a key are always in Actions. Give one a key if you use it often.
+settings-keys-more-footer = Commands without a key are always in { -commands-name }. Give one a key if you use it often.
 settings-reset-picker-keys = Reset all picker keys
 settings-reset-picker-keys-line = Restore the default keys for all picker commands on this computer.
 settings-reset-keys-button = Reset Picker Keys
@@ -933,6 +950,18 @@ settings-permission-off = Off
 settings-state-on = On
 settings-state-off = Off
 settings-state-paused = Paused
+settings-state-customised = Customised
+recommended-title = Recommended settings
+recommended-line = What most people want. Change any of them now or later in Settings.
+recommended-extras = Not needed for most people
+recommended-why-online = Looks up only the identifier or title you add, and checks a new DOI for retractions.
+recommended-why-recent = Puts what you cite often first. Kept on this computer.
+recommended-why-learn = Learns from your searches to rank results. Nothing is sent.
+recommended-why-login = Your shortcut works as soon as you sign in.
+recommended-why-services = Unpaywall needs your email, link checks contact every linked site, and Wayback publishes the link.
+recommended-why-rows = Shows more on each result, so rows get busier.
+recommended-why-remember = Opens with your last search instead of an empty box.
+recommended-why-preview = A wider picker that shows each reference beside the list.
 settings-reset-page = Reset This Page
 settings-reset-page-line = Restore the defaults for the settings on this page.
 settings-page-reset-done = Page reset.
@@ -1868,7 +1897,7 @@ picker-apply = Apply
 picker-shorthand-hint = “{ $word } 417” for a page, “see { $word }” for “see”.
 picker-tip-page = Next time, press { $key } to edit the page.
 picker-tip-add = Next time, press { $key } to add a reference.
-picker-tip-actions = Next time, press { $key } to open Actions.
+picker-tip-actions = Next time, press { $key } to open { -commands-name }.
 picker-tip-commands = Type > to find a command.
 picker-tip-card-title = Did you know?
 picker-tip-card-commands = Type > in the search to run any command.
@@ -1877,7 +1906,7 @@ picker-tip-card-details = Click the citation to add a page or words around it.
 picker-tip-card-lookup = Paste a DOI or a link to add a reference you don’t have.
 picker-tip-card-drag = Drag the beak beside the citation into your document.
 picker-tip-card-bibliography = Copy Bibliography in Commands copies the reference list.
-picker-tip-card-verify = Verify Citations checks copied citations against your library.
+picker-tip-card-verify = { verify-command } checks copied citations against your library.
 picker-tip-card-fields = Type a:Vale or y:2021 to search one author or one year.
 picker-kept-words = Kept as words. For a page, add a comma: “room, 22”.
 picker-practice-offer = Try a paste here first: press Enter.
@@ -2310,6 +2339,7 @@ picker-paste-refusal =
         [selection-not-shown] Ibis replaces only text it showed you.
         [citation-not-selected] Ibis replaces a citation only when it is selected.
         [prior-paste] { picker-delivery-prior-paste }
+        [sent-to-app] { picker-delivery-sent-to-app }
        *[paste-unavailable] Ibis couldn’t confirm where the text would go.
     }
 picker-delivery-copied =
@@ -2324,6 +2354,7 @@ picker-delivery-copied =
            *[no] Copied. The app runs as administrator. Press { $key } to paste.
         }
         [prior-paste] Copied. { picker-paste-refusal } { picker-delivery-check }
+        [sent-to-app] { picker-delivery-sent-to-app }
        *[refused] Copied. { picker-paste-refusal } Press { $key } to paste.
     }
 picker-delivery-paste-sent =
@@ -2334,6 +2365,11 @@ picker-delivery-paste-sent =
 picker-delivery-paste-sent-generic = Paste sent.
 picker-delivery-clipboard-changed = The clipboard changed. Copy the citation again.
 picker-delivery-prior-paste = A paste may already have been sent.
+picker-delivery-sent-to-app =
+    { $named ->
+        [yes] Cited in { $app }.
+       *[no] Cited in the app.
+    }
 picker-delivery-check =
     { $named ->
         [yes] Check { $app } and press { $key } there only if the citation is missing.
@@ -2457,7 +2493,7 @@ import-preflight-entry = Unnamed entry
 import-preflight-duplicate = This citation key or record identity is repeated
 import-preflight-placeholder = This citation key is a placeholder
 import-preflight-too-large = This entry is too large to read
-home-share-references = Share these references
+home-share-references = Share These References
 home-document = This Document
 home-cited = Cited
 home-share = Share
@@ -2580,6 +2616,7 @@ home-check-everything = Cites the whole bibliography
 home-check-quote-page = Quotation without a page number
 home-check-review = Check the citation for { $key }
 home-check-doi = Invalid DOI for { $key }
+home-check-trial = Trial number { $number } may be missing a digit: this registry’s numbers have { $digits }
 home-check-doi-not-found = Crossref has no record of { $doi }
 home-check-doi-unavailable = Couldn’t check { $doi } with Crossref
 home-check-doi-update = Crossref lists an update for { $doi }: { $update }
@@ -2616,6 +2653,8 @@ bib-change-apply = { $count ->
 ## The Ibis plugin in each Obsidian vault, in Settings and Welcome.
 settings-obsidian = Obsidian
 settings-obsidian-footer = Ibis puts its plugin in the vaults you turn on and keeps it up to date.
+settings-obsidian-help = Turn on a vault to put the Ibis plugin in it and switch it on, then reopen the vault in Obsidian. Turning it off takes the plugin out and keeps its settings. Ibis looks only at the vaults Obsidian lists.
+settings-obsidian-words = obsidian vault plugin markdown notes community plugins
 settings-obsidian-vault-off = Not installed
 settings-obsidian-vault-on = Installed and on
 settings-obsidian-vault-outdated = Installed · An update is pending
@@ -2623,12 +2662,13 @@ settings-obsidian-vault-disabled = Installed · Turned off in Obsidian’s commu
 settings-obsidian-reopen = Reopen the vault in Obsidian. If Obsidian asks, turn on community plugins.
 settings-obsidian-failed = Ibis couldn’t change its plugin in this vault. Check that you can save files in the vault’s folder, then try again.
 settings-obsidian-update = Update
-settings-obsidian-none = Ibis found no vaults it can open. Open or create a vault in Obsidian, then turn on Ibis for it in Settings › Citing.
+settings-obsidian-none = Ibis found no vaults it can open. Open or create a vault in Obsidian, then come back here and turn on Ibis for it.
 settings-welcome-obsidian-more = More vaults are in Settings › Citing.
 ## Welcome: the menu bar and the Office step.
 picker-native-cite = Cite…
 picker-native-review-additions = Review…
 settings-welcome-login = Open at Login
+settings-welcome-online-line = When you add a reference or run a check, Ibis looks up its DOI, ID or title online. Only that identifier or title is sent.
 settings-welcome-login-line = Ibis waits in the menu bar for your shortcut, so it opens at once.
 settings-welcome-office = Office Add-in
 settings-welcome-office-line = Cite from Word, PowerPoint and Excel. Ibis needs to be running.
@@ -2756,7 +2796,7 @@ palette-reference = This reference
 palette-library = This library
 palette-ibis = Ibis
 palette-word = This Word document
-picker-online-lookup = Look up online
+picker-online-lookup = Look Up Online
 picker-online-enable-lookup = Turn On and Look Up
 picker-online-lookup-named = Look Up “{ $query }” Online
 picker-online-lookup-title = Look Up Online
@@ -2792,6 +2832,9 @@ picker-online-attachment = PDF
 picker-online-confirm-save = Save Reference
 picker-online-cancel-save = Cancel
 picker-online-cite-existing = Cite Existing
+picker-online-held = Already in { $library }
+picker-online-held-unnamed = Already in your library
+picker-online-not-held = Not in your libraries yet
 picker-online-saved-bibtex = Reference saved to BibTeX.
 picker-online-saved-zotero = Reference saved to Zotero.
 picker-online-saved-pdf = Reference and PDF saved to Zotero.
@@ -2801,8 +2844,10 @@ palette-peek = Peek at Reference
 picker-word-bibliography = Insert Bibliography
 picker-word-refresh = Update Citations
 picker-word-restyle = Restyle Document
+picker-word-done = Done in Word.
+picker-word-not-done = Word did not do it.
 picker-word-restyle-named = Restyle Document as { $format }
-palette-actions-title = Commands
+palette-actions-title = { -commands-name }
 palette-search-actions = Search commands
 picker-add-reference = Add Reference…
 picker-cited-since-opening = Cited Since Opening
@@ -3145,6 +3190,8 @@ cli-key-option-repeated = --{ $flag } is given twice for '{ $key }'.
 cli-locator-unreadable = --locator '{ $locator }' is not a locator Ibis reads; write it like "p. 12", "ch. 3" or "12-14".
 cli-method-unknown = there is no method '{ $method }'; choose one of: { $names }
 cli-style-unknown = there is no style '{ $style }'; list the styles with: ibis styles
+cli-verify-not-text = '{ $path }' is not a text file; to check a Word or OpenDocument manuscript, use: ibis check { $path }
+cli-style-unknown-close = there is no style '{ $style }'; did you mean { $choices }? See more with: ibis styles { $style }
 cli-locale-unknown = there is no locale '{ $locale }'; list them with: ibis styles --locales
 cli-params-help = --params must be the JSON parameters of { $method }; see: ibis schema { $method }
 cli-source-findings = note: a library has warnings or could not refresh; see: ibis libraries{ $libraries }{ $json }
@@ -3681,6 +3728,29 @@ picker-native-no-search = The search is already clear.
 picker-native-citation-unavailable = Ibis couldn’t prepare this citation. Check the selected references and format.
 picker-native-find-library = Find { $name }…
 picker-native-zotero = Zotero
+picker-native-zotero-web = zotero.org
+settings-zotero-web-my-library = My Library
+settings-zotero-web = zotero.org
+settings-zotero-web-line = Use your zotero.org libraries without the Zotero app. Ibis reads them with your key and keeps a copy on this computer for offline use. Read-only.
+settings-zotero-web-key = API key
+settings-zotero-web-key-line = Ibis keeps the key in this computer's password store, never in its settings file. A read-only key is enough.
+settings-zotero-web-key-saved = Saved on this computer
+settings-zotero-web-key-none = Not added
+settings-zotero-web-key-locked = The password store is locked
+settings-zotero-web-key-placeholder = Paste your key
+settings-zotero-web-key-add = Add key
+settings-zotero-web-key-replace = Replace key
+settings-zotero-web-get-key = Make a key at zotero.org
+settings-zotero-web-get-key-button = Open zotero.org
+settings-zotero-web-forget = Remove key
+settings-zotero-web-forget-line = Removes the key from this computer. Your libraries on zotero.org stay as they are.
+settings-zotero-web-forget-button = Remove
+settings-zotero-web-libraries = Libraries
+settings-zotero-web-libraries-line = Turn on the libraries to search and cite. The first one replaces the library you use now, with Undo.
+settings-zotero-web-unreachable = Could not list your libraries
+settings-zotero-web-sync = Last sync
+settings-zotero-web-sync-line = Ibis asks zotero.org for changes every few minutes and fetches only what changed. Edit your references in Zotero or on zotero.org.
+settings-zotero-web-sync-button = Sync now
 picker-native-untitled = Untitled
 picker-native-cited = In citation
 picker-native-journal-article = Journal article
@@ -3778,7 +3848,7 @@ picker-native-reference-bibtex-detail =
     }
 picker-native-format-preview = Preview
 picker-native-format-preview-unavailable = No preview available
-picker-why-format = Why this format?
+picker-why-format = Why This Format?
 picker-why-documents = documents
 picker-why-keys = citation keys
 picker-why-this-app = this app

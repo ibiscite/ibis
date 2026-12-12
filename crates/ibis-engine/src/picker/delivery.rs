@@ -8,7 +8,9 @@ use ibis_core::contract::picker::{
     PickerDeliverResult, PickerDeliveryReceiptRequest, PickerEditorDelivery, PickerFix,
 };
 use ibis_core::contract::{ClipboardContent, ErrorCode, ItemRef, Language};
-use ibis_core::destination::{AppId, AppPaste, CopyReason, Decision, PastePermission, System, Target, decide, lookup};
+use ibis_core::destination::{
+    AppId, AppPaste, CopyReason, Decision, PastePermission, System, Target, decide, lookup, paste_hazard,
+};
 use std::io;
 use std::path::Path;
 
@@ -78,9 +80,13 @@ fn policy(
         return Err(CopyReason::UnsupportedSystem);
     }
     if system == System::Linux {
-        // On the GTK relay the desktop proves focus and permission. Its paste
-        // choice is desktop-wide; an app ID it names chooses only the format.
-        return Ok(());
+        // On the GTK relay the desktop proves focus and permission, and its
+        // paste choice is desktop-wide. A terminal or remote screen in front
+        // still only gets a copy: Ctrl+V would run as typed input there.
+        return match app.filter(|app| app.system == System::Linux).and_then(paste_hazard) {
+            Some(reason) => Err(reason),
+            None => Ok(()),
+        };
     }
     let Some(app) = app.filter(|app| app.system == system && app.system != System::Web) else {
         return Err(CopyReason::NoTarget);
@@ -177,6 +183,20 @@ pub(super) fn label_word_field(plan: &mut DeliveryPlan, language: Language) {
     let title = crate::catalogue::say(language, "picker-word-insert-editable", &[]);
     plan.title = title.clone();
     plan.short_title = title;
+}
+
+/// Each item's citation key, in citation order; `None` when one has none.
+fn citation_keys(engine: &Engine, items: &[ItemRef]) -> Option<Vec<String>> {
+    let snapshot = engine.snapshot().ok()?;
+    items
+        .iter()
+        .map(|item| match &snapshot.get(item)?.object {
+            ibis_core::contract::LibraryObject::Record(record) => {
+                record.citation_key().ok().flatten().map(str::to_owned)
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 pub(super) fn can_write_word(app: &AppId, bound_word_document: bool) -> bool {
@@ -397,6 +417,25 @@ pub(super) fn deliver(
                 context.shares_references,
             )
         };
+        // LyX makes a real citation from its server pipe; when that is on,
+        // the keys go there and the text is only copied.
+        if plan.action == DeliveryAction::Paste
+            && bibliography.is_none()
+            && let Some((app, _)) = context
+                .destination
+                .filter(|(app, _)| ibis_core::destination::is_lyx(app))
+            && let Some(keys) = citation_keys(engine, &items)
+            && crate::lyx::cite(&keys, &app.id)
+        {
+            plan = self::plan(
+                context.language,
+                context.system,
+                context.target_label.map(str::to_owned),
+                Some(CopyReason::SentToApp),
+                true,
+                false,
+            );
+        }
         let give_back = plan.action == DeliveryAction::Paste
             && context.system == System::Macos
             && saved.is_some_and(|settings| settings.portable.give_back_clipboard());
@@ -494,6 +533,9 @@ mod tests {
             (System::Windows, "winword.exe", true),
             (System::Windows, "cmd.exe", false),
             (System::Linux, "org.example.InventedEditor", true),
+            // Ctrl+V in a Linux terminal runs as typed input: copy only.
+            (System::Linux, "ptyxis", false),
+            (System::Linux, "gnome-terminal-server", false),
             (System::Web, "docs.google.com", false),
         ] {
             let (dir, engine) = tests::two_books();

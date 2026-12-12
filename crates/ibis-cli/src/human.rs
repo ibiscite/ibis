@@ -1413,6 +1413,7 @@ fn test_library(id: &str, objects: usize) -> LibraryInfo {
         updated_at_ms: 0,
         watch_warning: None,
         zotero: None,
+        zotero_web: None,
         duplicate_keys: Default::default(),
         damaged_keys: Default::default(),
         cut_short: false,
@@ -1427,6 +1428,8 @@ fn test_libraries(libraries: Vec<LibraryInfo>) -> Response {
             zotero_profiles: None,
             zotero_groups: None,
             zotero_installed: None,
+            zotero_web: None,
+            zotero_web_key_saved: None,
         },
         source_health: SourceHealth::of(std::iter::empty()),
     }))

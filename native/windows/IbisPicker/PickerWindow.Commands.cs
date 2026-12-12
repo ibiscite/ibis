@@ -68,7 +68,8 @@ public sealed partial class PickerWindow
                 openFlyout = null;
             dispatcher.TryEnqueue(() =>
             {
-                if (!menuOpen && active && AppWindow.IsVisible && settingsWindow is null && Search.IsEnabled)
+                // Inside the open citation, a reference's menu hands focus back to its row.
+                if (!menuOpen && !detailsOpen && active && AppWindow.IsVisible && settingsWindow is null && Search.IsEnabled)
                     Search.Focus(FocusState.Programmatic);
                 HideIfInactive();
             });
@@ -175,17 +176,20 @@ public sealed partial class PickerWindow
                 or PickerActionId.AddLookupZotero or PickerActionId.UndoLookup or PickerActionId.CopyOnlineResult => !opening,
             PickerActionId.WordBibliography or PickerActionId.WordRefresh or PickerActionId.WordRestyle => !opening,
             PickerActionId.SortRelevance or PickerActionId.SortYear or PickerActionId.SortDateAdded => Search.IsEnabled && !opening,
-            PickerActionId.OpenIbisWindow => !Practicing,
+            PickerActionId.OpenIbisWindow or PickerActionId.CitedSinceOpening => !Practicing,
+            PickerActionId.KeyboardHelp => true,
+            PickerActionId.ReferenceList => Search.IsEnabled && !opening && !Practicing,
             PickerActionId.EnableOnlineLookup => !opening,
-            // No runner on Windows yet (TODO.md, Windows app). Every command is named, so a new one
-            // fails to build until Windows decides.
-            PickerActionId.RespondToNotice or PickerActionId.QuickLookPdf or PickerActionId.RowMenu
-                or PickerActionId.Library or PickerActionId.ShareReferences or PickerActionId.VerifyCitations
-                or PickerActionId.OpenReference or PickerActionId.OpenAtPage or PickerActionId.RevealInZotero
-                or PickerActionId.KeyboardHelp or PickerActionId.LargerPicker or PickerActionId.ReferenceList
-                or PickerActionId.AllowPaste or PickerActionId.AllowFileAccess or PickerActionId.CitationDetails
-                or PickerActionId.AddReference or PickerActionId.CitedSinceOpening
-                or PickerActionId.ResetPosition => false,
+            PickerActionId.LargerPicker => true,
+            PickerActionId.CitationDetails => CitationPreviewButton.Visibility == Visibility.Visible,
+            // Only through the notice that offers it, above.
+            PickerActionId.RespondToNotice => false,
+            // A row's own menu and buttons and a notice's fixes run where they show, not from here.
+            PickerActionId.RowMenu or PickerActionId.Library or PickerActionId.OpenReference or PickerActionId.OpenAtPage
+                or PickerActionId.RevealInZotero or PickerActionId.AllowPaste or PickerActionId.AllowFileAccess => false,
+            // Not built on this system yet: fixtures/parity-gaps.txt lists each.
+            PickerActionId.QuickLookPdf or PickerActionId.ShareReferences or PickerActionId.VerifyCitations
+                or PickerActionId.AddReference or PickerActionId.ResetPosition => false,
         };
     }
 
@@ -261,10 +265,16 @@ public sealed partial class PickerWindow
                 SubmitAct(new PickerIntentToggle(item));
                 break;
             case PickerActionId.Page:
-                EditDetails();
+                // The same key folds the open citation away again.
+                if (!CloseDetails())
+                    EditDetails();
                 break;
             case PickerActionId.Peek:
                 TogglePeek();
+                break;
+            case PickerActionId.CitationDetails when CitationPreviewButton.Visibility == Visibility.Visible:
+                // Opens or folds the citation, as clicking its shelf does.
+                CitationPreviewClicked(CitationPreviewButton, new RoutedEventArgs());
                 break;
             case PickerActionId.KeepOrder when shownState is { } state:
                 SubmitAct(new PickerIntentKeepOrder(!state.KeepOrder));
@@ -320,6 +330,19 @@ public sealed partial class PickerWindow
                 break;
             case PickerActionId.OpenIbisWindow:
                 OpenIbisWindow();
+                break;
+            case PickerActionId.CitedSinceOpening:
+                OpenIbisWindow(citedSinceOpening: true);
+                break;
+            case PickerActionId.ReferenceList:
+                SubmitAct(new PickerIntentReferenceList());
+                break;
+            case PickerActionId.LargerPicker:
+                ToggleLargerPicker();
+                break;
+            case PickerActionId.KeyboardHelp:
+                // Every key, where each can also be changed, as Help's Keyboard Shortcuts.
+                ShowSettingsPage(SettingsPageId.Shortcuts);
                 break;
             case PickerActionId.DismissNotice:
                 if (notice is { } dismissed)
@@ -411,6 +434,18 @@ public sealed partial class PickerWindow
             return false;
         if (pressed == "Escape" && CancelScreenReading())
             return true;
+        // The open citation's list and fields take plain keys; Control and Alt commands still run, as on the Mac.
+        if (detailsOpen)
+        {
+            if (pressed == "Escape")
+            {
+                if (!args.KeyStatus.WasKeyDown)
+                    CloseDetails();
+                return true;
+            }
+            if (!pressed.StartsWith("Control+", StringComparison.Ordinal) && !pressed.StartsWith("Alt+", StringComparison.Ordinal))
+                return false;
+        }
         if (pressed == "Escape" && peekItem is not null)
         {
             ClosePeek();
@@ -446,12 +481,6 @@ public sealed partial class PickerWindow
             // After the key is done: F10 would otherwise close the menu it opens.
             if (!args.KeyStatus.WasKeyDown)
                 dispatcher.TryEnqueue(() => ShowRowMenu(row));
-            return true;
-        }
-        if (string.Equals(pressed, "Control+Shift+L", StringComparison.OrdinalIgnoreCase))
-        {
-            if (!args.KeyStatus.WasKeyDown)
-                OpenIbisWindow();
             return true;
         }
         if (pressed is ['A', 'l', 't', '+', >= '1' and <= '9'] && inSearch)
@@ -543,7 +572,7 @@ public sealed partial class PickerWindow
     }
 
     /// <summary>Shift+Tab from the search goes to the footer, as on the Mac: the references, then the citation, then the delivery.</summary>
-    private Control? FooterTarget() => new Control[] { ReferencesButton, CitationPreviewButton, CopyCitation }
+    private Control? FooterTarget() => new Control[] { CitationPreviewButton, CopyCitation }
         .FirstOrDefault(control => control.Visibility == Visibility.Visible && control.IsEnabled);
 
     private bool ZoteroLibrary => openedLibrary?.Kind == LibraryKind.Zotero ||
@@ -613,7 +642,7 @@ public sealed partial class PickerWindow
 
         if (effect.Uri is { } uri)
         {
-            if (!await LaunchAsync(uri))
+            if (!await LaunchAsync(uri, effect.Page))
                 SetStatus(SettingsDeclaration.Text("requestFailed"));
             return;
         }
@@ -640,14 +669,6 @@ public sealed partial class PickerWindow
                 actionsMenu.Items.Add(new MenuFlyoutSeparator());
             group = heading;
             actionsMenu.Items.Add(CommandItem(action));
-            // The window's own size sits with the text sizes and Settings.
-            if (action.Id == PickerActionId.Settings)
-            {
-                actionsMenu.Items.Add(LargerPickerItem());
-                var window = MenuItem(SettingsDeclaration.Text("openIbisWindow"), OpenIbisWindow);
-                window.KeyboardAcceleratorTextOverride = "Ctrl+Shift+L";
-                actionsMenu.Items.Add(window);
-            }
         }
         if (actionsMenu.Items.Count != 0)
             actionsMenu.ShowAt(ActionsButton);
@@ -659,6 +680,7 @@ public sealed partial class PickerWindow
         {
             PickerActionId.KeepOrder => new ToggleMenuFlyoutItem { IsChecked = shownState?.KeepOrder == true },
             PickerActionId.KeepOpen => new ToggleMenuFlyoutItem { IsChecked = keepOpen },
+            PickerActionId.LargerPicker => new ToggleMenuFlyoutItem { IsChecked = largerPicker },
             _ => new MenuFlyoutItem(),
         };
         item.Text = action.Label;
@@ -668,13 +690,6 @@ public sealed partial class PickerWindow
             if (CanRun(action.Id))
                 Run(action.Id);
         });
-        return item;
-    }
-
-    private ToggleMenuFlyoutItem LargerPickerItem()
-    {
-        var item = new ToggleMenuFlyoutItem { Text = SettingsDeclaration.Text("largerPicker"), IsChecked = largerPicker };
-        RunAfterMenu(item, ToggleLargerPicker);
         return item;
     }
 
@@ -739,7 +754,7 @@ public sealed partial class PickerWindow
 
     /// <summary>The notice's own button runs what the engine offers with it.</summary>
     private static bool CanFix(PickerFix? fix) => fix is PickerFix.ChooseLibrary or PickerFix.LocateLibrary
-        or PickerFix.ReloadLibrary or PickerFix.ClearSearch or PickerFix.ChooseFormat or PickerFix.EditLocator or PickerFix.EditCitation;
+        or PickerFix.ReloadLibrary or PickerFix.ClearSearch or PickerFix.ChooseFormat or PickerFix.EditLocator or PickerFix.EditCitation or PickerFix.OpenZotero;
 
     private bool CanActOnNotice(PickerNotice shown) => shown.Action switch
     {
@@ -775,6 +790,9 @@ public sealed partial class PickerWindow
                     case PickerFix.EditLocator:
                     case PickerFix.EditCitation:
                         EditDetails(shown.Status?.Item, shown.Status?.Occurrence);
+                        return;
+                    case PickerFix.OpenZotero:
+                        OpenSource();
                         return;
                 }
                 break;
@@ -841,13 +859,16 @@ public sealed partial class PickerWindow
     }
 
     /// Opens what the engine named. Windows launches no `file:` link, so a
-    /// local file opens in its own app (a `#page=` fragment cannot reach it);
-    /// anything else opens as a link.
-    private static async Task<bool> LaunchAsync(string uri)
+    /// local file opens in its own app; when the engine gives a page and that
+    /// app takes one on its command line, the file opens at that page.
+    /// Anything else opens as a link.
+    private static async Task<bool> LaunchAsync(string uri, ulong? page = null)
     {
         var target = new Uri(uri);
         if (!target.IsFile)
             return await Launcher.LaunchUriAsync(target);
+        if (page is > 1 && PdfPageOpener.Open(target, page.Value))
+            return true;
         try
         {
             return await Launcher.LaunchFileAsync(await Windows.Storage.StorageFile.GetFileFromPathAsync(target.LocalPath));

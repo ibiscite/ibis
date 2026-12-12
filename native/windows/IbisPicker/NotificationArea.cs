@@ -11,6 +11,8 @@ internal sealed class NotificationArea : IDisposable
         Open = 1, ChooseLibrary, Settings, Quit, LocateLibrary, ScreenSearch, OpenLibrary, IbisWindow,
         /// <summary>The Help submenu's items count from here, in the order of <see cref="SettingsDeclaration.Help"/>.</summary>
         Help = 100,
+        /// <summary>The recent citations count from here, newest first, as <see cref="RecentLabels"/> lists them.</summary>
+        Recent = 200,
     }
 
     private const uint Callback = 0x8001;
@@ -29,6 +31,8 @@ internal sealed class NotificationArea : IDisposable
     internal bool IsRegistered { get; private set; }
     internal string? FindLibraryLabel { get; set; }
     internal bool CanOpenLibrary { get; set; }
+    /// <summary>The last citations, newest first, each copied again with one click.</summary>
+    internal IReadOnlyList<string> RecentLabels { get; set; } = [];
 
     internal NotificationArea(nint window, Func<string?> openingLabel, Action<Command, nint> invoke)
     {
@@ -109,6 +113,18 @@ internal sealed class NotificationArea : IDisposable
         return true;
     }
 
+    /// <summary>Whether a declared place has anything to show now, so its group gets a separator.</summary>
+    private bool Shows(StatusCommand command) => command switch
+    {
+        StatusCommand.RecentCitations => RecentLabels.Count > 0,
+        StatusCommand.AddReference or StatusCommand.ReviewAiAdditions or StatusCommand.UndoProjectAppend
+            or StatusCommand.PasteAccess or StatusCommand.AiAccess or StatusCommand.Update => false,
+        StatusCommand.Open or StatusCommand.SearchFromScreen or StatusCommand.IbisWindow or StatusCommand.Library
+            or StatusCommand.Settings or StatusCommand.Help or StatusCommand.Quit => true,
+    };
+
+    private static string Shorten(string label) => label.Length > 48 ? label[..48] + "…" : label;
+
     private void ShowMenu(int x, int y)
     {
         nint menu = CreatePopupMenu();
@@ -118,32 +134,76 @@ internal sealed class NotificationArea : IDisposable
         nint previous = GetForegroundWindow();
         try
         {
-            if (FindLibraryLabel is { } find)
-                AppendMenu(menu, 0, (nuint)Command.LocateLibrary, find.Replace("&", "&&"));
-            string open = SettingsDeclaration.Text("open");
-            AppendMenu(menu, 0, (nuint)Command.Open, openingLabel() is { } shortcut ? open + "\t" + shortcut : open);
-            AppendMenu(menu, 0, (nuint)Command.ScreenSearch, SettingsDeclaration.Text("searchFromScreen"));
-            AppendMenu(menu, 0, (nuint)Command.IbisWindow, SettingsDeclaration.Text("openIbisWindow"));
-            AppendMenu(menu, 0x0800, 0, null); // MF_SEPARATOR
-            // The library, as the Mac's menu gives it: open it where it lives, or choose another.
-            if (CanOpenLibrary)
-                AppendMenu(menu, 0, (nuint)Command.OpenLibrary, SettingsDeclaration.Text("openLibrary"));
-            if (FindLibraryLabel is null)
-                AppendMenu(menu, 0, (nuint)Command.ChooseLibrary, SettingsDeclaration.Text("choose"));
-            AppendMenu(menu, 0, (nuint)Command.Settings, SettingsDeclaration.Text("settings"));
-            AppendMenu(menu, 0x0800, 0, null);
-            // Help, as the engine declares it for every system.
-            nint help = CreatePopupMenu();
-            for (int index = 0; index < SettingsDeclaration.Help.Length; index++)
+            // The menu as the engine declares it for every system: each place in its order, with a
+            // separator before each group that shows anything.
+            bool any = false, separated = false;
+            void Item(Command id, string label)
             {
-                HelpItem item = SettingsDeclaration.Help[index];
-                if (item.GroupStart && index > 0)
-                    AppendMenu(help, 0x0800, 0, null);
-                AppendMenu(help, 0, (nuint)Command.Help + (nuint)index, SettingsDeclaration.Text(item.Label).Replace("&", "&&"));
+                AppendMenu(menu, 0, (nuint)id, label.Replace("&", "&&"));
+                any = true;
+                separated = false;
             }
-            AppendMenu(menu, 0x0010, (nuint)help, SettingsDeclaration.Text("app-tray-help")); // MF_POPUP
-            AppendMenu(menu, 0x0800, 0, null);
-            AppendMenu(menu, 0, (nuint)Command.Quit, SettingsDeclaration.Text("quit"));
+            foreach (StatusItem item in SettingsDeclaration.StatusMenu)
+            {
+                if (item.GroupStart && any && !separated && Shows(item.Command))
+                {
+                    AppendMenu(menu, 0x0800, 0, null); // MF_SEPARATOR
+                    separated = true;
+                }
+                switch (item.Command)
+                {
+                    case StatusCommand.Open:
+                        string open = SettingsDeclaration.Text("open");
+                        Item(Command.Open, openingLabel() is { } shortcut ? open + "\t" + shortcut : open);
+                        break;
+                    case StatusCommand.SearchFromScreen:
+                        Item(Command.ScreenSearch, SettingsDeclaration.Text("searchFromScreen"));
+                        break;
+                    case StatusCommand.IbisWindow:
+                        Item(Command.IbisWindow, SettingsDeclaration.Text("openIbisWindow"));
+                        break;
+                    case StatusCommand.RecentCitations:
+                        for (int index = 0; index < RecentLabels.Count; index++)
+                            Item(Command.Recent + (uint)index, Shorten(RecentLabels[index]));
+                        break;
+                    case StatusCommand.Library:
+                        // Find the moved file, or open the library where it lives, or choose another.
+                        if (FindLibraryLabel is { } find)
+                            Item(Command.LocateLibrary, find);
+                        if (CanOpenLibrary)
+                            Item(Command.OpenLibrary, SettingsDeclaration.Text("openLibrary"));
+                        if (FindLibraryLabel is null)
+                            Item(Command.ChooseLibrary, SettingsDeclaration.Text("choose"));
+                        break;
+                    case StatusCommand.Settings:
+                        Item(Command.Settings, SettingsDeclaration.Text("settings"));
+                        break;
+                    case StatusCommand.Help:
+                        nint help = CreatePopupMenu();
+                        for (int index = 0; index < SettingsDeclaration.Help.Length; index++)
+                        {
+                            HelpItem entry = SettingsDeclaration.Help[index];
+                            if (entry.GroupStart && index > 0)
+                                AppendMenu(help, 0x0800, 0, null);
+                            AppendMenu(help, 0, (nuint)Command.Help + (nuint)index, SettingsDeclaration.Text(entry.Label).Replace("&", "&&"));
+                        }
+                        AppendMenu(menu, 0x0010, (nuint)help, SettingsDeclaration.Text("app-tray-help")); // MF_POPUP
+                        any = true;
+                        separated = false;
+                        break;
+                    case StatusCommand.Quit:
+                        Item(Command.Quit, SettingsDeclaration.Text("quit"));
+                        break;
+                    // Not on Windows yet: fixtures/parity-gaps.txt lists each.
+                    case StatusCommand.AddReference:
+                    case StatusCommand.ReviewAiAdditions:
+                    case StatusCommand.UndoProjectAppend:
+                    case StatusCommand.PasteAccess:
+                    case StatusCommand.AiAccess:
+                    case StatusCommand.Update:
+                        break;
+                }
+            }
             SetForegroundWindow(window);
             // Return the selected command and accept right-click selection.
             command = TrackPopupMenuEx(menu, 0x0102, x, y, window, 0);

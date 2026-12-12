@@ -10,7 +10,7 @@ using Windows.Foundation;
 
 namespace IbisPicker;
 
-public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null, string? note = null) : INotifyPropertyChanged
+public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null, string? note = null, bool showType = false) : INotifyPropertyChanged
 {
     public PickerRow Row { get; } = row;
 
@@ -20,7 +20,9 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
         command.Keys.FirstOrDefault() is { } primary && PickerKeys.Written(primary) == byline ? PickerKeys.Shown(primary) : null;
     public string Byline => key is null ? Row.Byline ?? "" : "";
     /// <summary>A command's glyph, so what it does reads at a glance, as in Windows 11's own command lists.</summary>
-    public string Glyph { get; } = row.Command is { } command && commands is not null ? CommandGlyphs.For(command) : "";
+    // A reference row leads with what it is (article, book, web page), as the Mac does, unless Settings turns it off.
+    public string Glyph { get; } = row.Command is { } command && commands is not null ? CommandGlyphs.For(command)
+        : commands is null && showType ? CommandGlyphs.ForType(row.Kind, row.ItemType) : "";
     public Visibility GlyphVisibility => Glyph.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     public string Trailing => key ?? Row.DateText ?? "";
 
@@ -41,6 +43,9 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
     /// <summary>Add or Remove shows on the active row, and on a row under the pointer or with focus.</summary>
     public double ToggleOpacity => Toggles && (hovered || ActiveVisibility == Visibility.Visible) ? 1 : 0;
     public string ToggleLabel => SettingsDeclaration.Text(AddedVisibility == Visibility.Visible ? "remove" : "add");
+    /// <summary>The Peek button's name and key, as the Mac's eye button says it; set from the engine's Peek action.</summary>
+    internal static string PeekWord { get; set; } = "";
+    public string PeekLabel => PeekWord;
     public string ToggleGlyph => AddedVisibility == Visibility.Visible ? "" : "";
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -195,8 +200,8 @@ public sealed partial class RowByline : Panel
 }
 
 public sealed class PickerResultGroup(PickerSection section, PickerAction[]? commands = null,
-    IReadOnlyDictionary<ItemRef, string>? notes = null)
-    : List<PickerResult>(section.Rows.Select(row => new PickerResult(row, commands, notes?.GetValueOrDefault(row.Id))))
+    IReadOnlyDictionary<ItemRef, string>? notes = null, bool showType = false)
+    : List<PickerResult>(section.Rows.Select(row => new PickerResult(row, commands, notes?.GetValueOrDefault(row.Id), showType)))
 {
     private PickerSectionKind Kind { get; } = section.Kind;
     private string? Title { get; } = section.Title;
@@ -225,6 +230,9 @@ public sealed partial class PickerWindow
     private readonly CollectionViewSource resultsView = new() { IsSourceGrouped = true };
     private PickerResultGroup[] resultGroups = [];
     private bool showingCommands;
+    // Settings > Picker > Show item type; the rows are rebuilt when it changes.
+    private bool showItemType = true;
+    private bool shownItemType = true;
     // The Zotero highlight card shows until the person types, as on the Mac.
     private bool highlightCardHidden;
     private PickerPresentation? lastPresentation;
@@ -234,14 +242,18 @@ public sealed partial class PickerWindow
     {
         // Keep the native containers, focus and scroll position while the engine moves the highlight.
         var commands = state.Palette is null ? null : state.Screen.Actions;
+        if (state.Screen.Actions.FirstOrDefault(action => action.Id == PickerActionId.Peek) is { } peek)
+            PickerResult.PeekWord = peek.Keys.FirstOrDefault() is { } key ? $"{peek.Label} ({PickerKeys.Shown(key)})" : peek.Label;
         var notes = state.Citation.Where(entry => entry.Note is not null)
             .GroupBy(entry => entry.Row.Id).ToDictionary(group => group.Key, group => group.First().Note!);
         bool changed = resultGroups.Length != state.Screen.Sections.Length || showingCommands != (commands is not null) ||
+            shownItemType != showItemType ||
             resultGroups.Where((group, index) => !group.Matches(state.Screen.Sections[index], notes)).Any();
         if (changed)
         {
             showingCommands = commands is not null;
-            resultGroups = state.Screen.Sections.Select(section => new PickerResultGroup(section, commands, notes)).ToArray();
+            shownItemType = showItemType;
+            resultGroups = state.Screen.Sections.Select(section => new PickerResultGroup(section, commands, notes, showItemType)).ToArray();
             resultsView.Source = resultGroups;
             Results.ItemsSource = resultsView.View;
         }
@@ -353,6 +365,21 @@ public sealed partial class PickerWindow
             int index = numbered.IndexOf(result);
             result.ShowNumber(index < 0 ? null : $"Alt+{index + 1}");
         }
+    }
+
+    /// <summary>A row's Peek button: the row becomes the highlight and Peek opens beside the picker, as the Mac's eye does.</summary>
+    private void RowPeekClicked(object sender, RoutedEventArgs args)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not PickerResult { Toggles: true } result || !Search.IsEnabled)
+            return;
+        if (shownState?.Highlight == result.Row.Id)
+            TogglePeek();
+        else
+        {
+            peekOverride = true;
+            SubmitAct(new PickerIntentHighlight(result.Row.Id));
+        }
+        Search.Focus(FocusState.Programmatic);
     }
 
     /// <summary>A row's Add or Remove target, at the trailing edge, for the mouse; search keeps the keyboard.</summary>

@@ -557,6 +557,14 @@ impl<'a> Connection<'a> {
                     }
                 })
             }
+            // A due sync publishes on this engine itself; nothing is left to apply.
+            settings::LibrarySetting::ZoteroWeb(libraries) => {
+                let libraries = libraries.libraries().to_vec();
+                Box::new(move |cancel| {
+                    let _ = engine.open_zotero_web(Some(&libraries), false, cancel);
+                    None
+                })
+            }
             settings::LibrarySetting::Bibtex(path) => {
                 let unwatched = engine.libraries().is_ok_and(|info| {
                     info.libraries
@@ -842,8 +850,31 @@ impl<'a> Connection<'a> {
                 Ok(saved)
             }),
             ShellMethod::SettingsChange => answer::<shell_methods::SettingsChange>(params, |request| {
+                use ibis_core::contract::settings::{SettingsChangeRequest, SettingsEntryPurpose};
+                // The zotero.org key goes to the password store, never the settings file.
+                match &request {
+                    SettingsChangeRequest::Enter {
+                        purpose: SettingsEntryPurpose::ZoteroWebKey,
+                        text,
+                    } => {
+                        self.engine.save_zotero_web_key(text, &Cancellation::default())?;
+                        return settings::native::read_settings(
+                            ibis_core::contract::settings::SettingsReadRequest::Read {},
+                            &self.owner(),
+                            self.opened().as_ref(),
+                        );
+                    }
+                    SettingsChangeRequest::ForgetZoteroWebKey {} => {
+                        self.engine.forget_zotero_web(&[], true)?;
+                        return settings::native::read_settings(
+                            ibis_core::contract::settings::SettingsReadRequest::Read {},
+                            &self.owner(),
+                            self.opened().as_ref(),
+                        );
+                    }
+                    _ => {}
+                }
                 let editors = self.editors();
-                use ibis_core::contract::settings::SettingsChangeRequest;
                 if editors.is_none() && matches!(request, SettingsChangeRequest::SetEditorEndpoint { on: true }) {
                     return Err(ErrorCode::SourceUnavailable.into());
                 }

@@ -82,6 +82,47 @@ pub enum LibrarySetting {
     /// `{"zotero": {"group": 42}}`, or several read together:
     /// `{"zotero": ["user", {"group": 42}]}`.
     Zotero(ZoteroLibraries),
+    /// zotero.org libraries read online with the person's API key and kept
+    /// on this computer: `{"zotero-web": [{"user": 475}, {"group": 42}]}`.
+    #[serde(rename = "zotero-web")]
+    ZoteroWeb(WebLibraries),
+}
+
+/// One or more zotero.org libraries, in the order chosen, each at most once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(try_from = "Vec<WebLibrary>", into = "Vec<WebLibrary>")]
+#[schemars(with = "WebLibraryList")]
+pub struct WebLibraries(Vec<WebLibrary>);
+
+pub use ibis_core::zotero::WebLibrary;
+
+#[derive(schemars::JsonSchema)]
+#[allow(dead_code)]
+struct WebLibraryList(#[schemars(length(min = 1, max = 32))] Vec<WebLibrary>);
+
+impl WebLibraries {
+    /// The libraries, or `None` when there are none, too many, or one repeats.
+    pub fn new(libraries: Vec<WebLibrary>) -> Option<Self> {
+        let repeats = libraries.iter().enumerate().any(|(i, l)| libraries[..i].contains(l));
+        (!libraries.is_empty() && libraries.len() <= 32 && !repeats).then_some(Self(libraries))
+    }
+
+    pub fn libraries(&self) -> &[WebLibrary] {
+        &self.0
+    }
+}
+
+impl TryFrom<Vec<WebLibrary>> for WebLibraries {
+    type Error = &'static str;
+    fn try_from(value: Vec<WebLibrary>) -> Result<Self, Self::Error> {
+        Self::new(value).ok_or("zotero.org libraries must be a list of 1 to 32 without repeats")
+    }
+}
+
+impl From<WebLibraries> for Vec<WebLibrary> {
+    fn from(value: WebLibraries) -> Self {
+        value.0
+    }
 }
 
 /// One or more Zotero libraries, in the order chosen, each at most once.
@@ -321,7 +362,7 @@ const MACOS_MONOCHROME_MENU_BAR_DEFAULT: bool = true;
 
 pub const DEFAULTS: Defaults = Defaults {
     paste: true,
-    online_actions: false,
+    online_actions: true,
     menu_bar: true,
     monochrome_menu_bar: cfg!(target_os = "macos") && MACOS_MONOCHROME_MENU_BAR_DEFAULT,
     recent_citations: true,
@@ -349,9 +390,8 @@ pub const fn paste_default(linux: bool) -> bool {
     DEFAULTS.paste && !linux
 }
 
-pub const fn show_item_type_default(macos: bool) -> bool {
-    macos
-}
+/// Every shell draws the item-type mark now, so it is on everywhere.
+pub const SHOW_ITEM_TYPE_DEFAULT: bool = true;
 
 /// A choice as the file stores it: nothing when it is the default.
 pub fn unless_default<T: PartialEq>(value: T, default: T) -> Option<T> {
@@ -385,7 +425,7 @@ macro_rules! resolved {
             pub fn bibliography_format(&self) -> BibliographyFormat { self.bibliography_format.unwrap_or_default() }
             pub fn double_click_sends(&self) -> bool { self.double_click_sends.unwrap_or(DEFAULTS.double_click_sends) }
             pub fn commands_in_search(&self) -> bool { self.commands_in_search.unwrap_or(DEFAULTS.commands_in_search) }
-            pub fn show_item_type(&self) -> bool { self.show_item_type.unwrap_or(show_item_type_default(cfg!(target_os = "macos"))) }
+            pub fn show_item_type(&self) -> bool { self.show_item_type.unwrap_or(SHOW_ITEM_TYPE_DEFAULT) }
             pub fn remember_search(&self) -> bool { self.remember_search.unwrap_or(DEFAULTS.remember_search) }
             pub fn picker_size(&self) -> PickerSize { self.picker_size.unwrap_or_default() }
             pub fn search_icon(&self) -> SearchIcon { self.search_icon.unwrap_or_default() }
@@ -716,9 +756,45 @@ impl Settings {
     }
 }
 
+/// `IBIS_ONLINE_DEFAULT=off` starts Online actions off until a person turns
+/// them on: for test homes and continuous integration.
+/// Whether this engine runs for a test: `IBIS_ONLINE_DEFAULT=off`, which every
+/// shell's test fixture and the CI set. It starts offline and never reaches an
+/// outside host, even after a test turns lookups on.
+pub(crate) fn test_profile() -> bool {
+    std::env::var_os("IBIS_ONLINE_DEFAULT").is_some_and(|value| value == "off")
+}
+
+fn online_default() -> bool {
+    // Unit tests check the real default; their HTTP client refuses every outside host.
+    if cfg!(test) {
+        return DEFAULTS.online_actions;
+    }
+    !test_profile() && DEFAULTS.online_actions
+}
+
 impl Portable {
     pub fn online_actions(&self) -> bool {
-        self.online_actions.unwrap_or(DEFAULTS.online_actions)
+        self.online_actions.unwrap_or_else(online_default)
+    }
+
+    /// The online services switched on. Until Online actions is first set,
+    /// the basic lookups are on, as Online actions is.
+    pub fn online_services(&self) -> std::collections::BTreeSet<ibis_core::contract::settings::OnlineService> {
+        if self.online_actions.is_none() && self.online_services.is_empty() {
+            ibis_core::contract::settings::OnlineService::LOOKUP
+                .into_iter()
+                .collect()
+        } else {
+            self.online_services.clone()
+        }
+    }
+
+    /// Writes down the online defaults in force, so a change to one service
+    /// keeps the others as they were.
+    pub fn settle_online(&mut self) {
+        self.online_services = self.online_services();
+        self.online_actions = Some(self.online_actions());
     }
 
     /// Whether `service` may be reached: Online actions and its own switch are
@@ -726,7 +802,7 @@ impl Portable {
     pub fn online_service(&self, service: ibis_core::contract::settings::OnlineService) -> bool {
         use ibis_core::contract::settings::OnlineService;
         self.online_actions()
-            && self.online_services.contains(&service)
+            && self.online_services().contains(&service)
             && (service != OnlineService::Unpaywall || self.unpaywall_email.is_some())
     }
 

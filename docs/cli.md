@@ -61,9 +61,8 @@ archive for Apple silicon or Intel from a [release](https://github.com/ibiscite/
 [0.3.13 release](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) has the Windows and Linux archives. Unpack it onto PATH. From a checkout:
 `cargo run -p ibis -- --help`.
 
-With Nix on Linux or macOS (x86_64 and aarch64),
-`nix profile add github:ibiscite/ibis` installs the CLI and shell completions.
-See Nix installation for version pins and declarative configuration.
+With Nix, `nix profile add github:ibiscite/ibis#ibis` installs the CLI and
+shell completions on Linux and Apple silicon Macs. See [Nix and NixOS](nix.md).
 
 The standalone macOS CLI is unsigned; the bundled command follows the app's
 signing. If a trusted standalone download is quarantined,
@@ -274,6 +273,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--width N` | Use N columns for human terminal output instead of the detected width |
 | `--contract VERSION` | The JSON contract version your client expects; one this Ibis does not speak is refused |
 | `--zotero` | Read the local Zotero personal library, open or closed |
+| `--zotero-web LIBRARY` | Read a zotero.org library, user/ID or group/ID, with the key `ibis zotero-web key` saved; repeat for several |
 | `--app-libraries` | Use the libraries chosen in the Ibis app. Search, show, cite, libraries and doctor use them when no library is named. |
 
 **`ibis libraries`**: List the libraries and their warnings
@@ -336,7 +336,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 
 | Option | Does |
 | --- | --- |
-| `REFERENCE` | An identifier, software (pypi:NAME, cran:NAME, npm:NAME, github:OWNER/REPO, a Zenodo record or a CITATION.cff path), public URL, legal citation, pasted reference, title or search phrase |
+| `REFERENCE` | An identifier, software (pypi:NAME, cran:NAME, npm:NAME, github:OWNER/REPO, a Zenodo record or a CITATION.cff path), public URL, legal citation, BibTeX, RIS or CSL JSON, a reference copied from a reference list, title or search phrase |
 | `--pdf FILE` | Read the reference from this local PDF |
 | `--style STYLE` | CSL style ID, default APA |
 
@@ -468,7 +468,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 
 | Option | Does |
 | --- | --- |
-| `TEXT` | Citations or a reference list. Omit to read stdin. |
+| `TEXT` | Citations or a reference list, or a text file that holds one. Omit to read stdin. |
 | `--online` | Resolve DOIs and check retractions when Online actions is enabled; with no library chosen, check online only |
 | `--search` | With --online: also search Crossref, then OpenAlex, by title |
 
@@ -746,6 +746,14 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `ACTION` | check: read the libraries named here again and check what every source promises; keep: read each new PDF in the folders named with --file and keep what it says in the folder's ibis-references.bib |
 | `--expect FILE` | CSL-JSON records the library should hold exactly, without their ids, in any order |
 | `--changed-from REVISION` | A revision an earlier check printed: check that the library changed since |
+
+**`ibis zotero-web`**: Use zotero.org libraries without the Zotero app: save your API key, list, sync or forget them
+
+| Option | Does |
+| --- | --- |
+| `ACTION` | key: check the API key read from stdin with zotero.org and save it in this computer's password store; list: the libraries the key reads; sync: bring the kept copies of the libraries named up to date now; forget: remove the kept copies of the libraries named, and the key with --key |
+| `LIBRARY` | A zotero.org library, user/ID or group/ID, as list shows it |
+| `--key` | With forget: remove the saved API key too |
 
 **`ibis word`**: Cite in desktop Word with the Ibis pane
 

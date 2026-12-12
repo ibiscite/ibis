@@ -84,6 +84,14 @@ const BUILD_MARK: [u8; BUILD_LEN] = {
     mark
 };
 
+/// The package manager that installs and updates this copy, such as Nix,
+/// from `IBIS_PACKAGER` at build time. Ibis then never offers to update
+/// itself and says who does.
+pub const PACKAGER: Option<&str> = match option_env!("IBIS_PACKAGER") {
+    Some(name) if !name.is_empty() => Some(name),
+    _ => None,
+};
+
 /// The release build number, the time a release run started (such as
 /// 20261211120000), from `IBIS_BUNDLE_VERSION`. It rises across Stable and
 /// Nightly, so an updater compares it; a local build has none and is never

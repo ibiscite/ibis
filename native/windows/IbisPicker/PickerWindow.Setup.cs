@@ -300,6 +300,7 @@ public sealed partial class PickerWindow
         SetAppearance(state.Preferences.Appearance);
         SetAccent(state.Preferences.Accent);
         ApplyLook(state.Preferences.TextSize, state.Preferences.Density, state.Preferences.PickerSize);
+        showItemType = state.Preferences.ShowItemType;
         if (previewPanel != state.Preferences.PreviewPanel)
         {
             previewPanel = state.Preferences.PreviewPanel;
@@ -334,7 +335,10 @@ public sealed partial class PickerWindow
             area.FindLibraryLabel = engine is not null && MissingLibrary is { } missing
                 ? SettingsDeclaration.Text("findLibrary").Replace("{IBIS_VALUE}", missing.Name) : null;
         if (notificationArea is { } tray)
+        {
             tray.CanOpenLibrary = engine is not null && savedSettings?.Libraries.FirstOrDefault() is { Missing: false };
+            tray.RecentLabels = savedSettings?.RecentPickerCitations?.Select(citation => citation.Label).ToArray() ?? [];
+        }
         settingsWindow?.Rows.Show(savedSettings, canEdit, engine is not null, discovered);
         welcomeWindow?.Rows.Show(savedSettings, canEdit, engine is not null, discovered);
         if (savedSettings is { } state)

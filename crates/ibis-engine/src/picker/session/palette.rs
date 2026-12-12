@@ -85,7 +85,7 @@ impl PickerSession {
 #[derive(Default)]
 pub(crate) struct Links {
     pub open: Option<String>,
-    pub page: Option<String>,
+    pub page: Option<(String, Option<NonZeroU32>)>,
     pub zotero: Option<String>,
 }
 
@@ -129,7 +129,7 @@ impl Links {
                 .map(str::to_owned)
                 .or_else(|| fields.doi().map(|doi| doi.as_str().to_owned()))
         };
-        let open = pdf(None).or_else(web).or_else(|| zotero.clone());
+        let open = pdf(None).map(|(uri, _)| uri).or_else(web).or_else(|| zotero.clone());
         Self {
             open,
             page: page.and_then(|page| pdf(Some(page))),
@@ -137,25 +137,29 @@ impl Links {
         }
     }
 
-    pub fn for_action(&self, action: PickerActionId) -> Option<String> {
+    /// The link an action opens, and for a local PDF the page to open it at.
+    pub fn for_action(&self, action: PickerActionId) -> (Option<String>, Option<NonZeroU32>) {
         match action {
-            PickerActionId::OpenReference => self.open.clone(),
-            PickerActionId::OpenAtPage => self.page.clone(),
-            PickerActionId::RevealInZotero => self.zotero.clone(),
-            _ => None,
+            PickerActionId::OpenReference => (self.open.clone(), None),
+            PickerActionId::OpenAtPage => self.page.clone().map_or((None, None), |(uri, page)| (Some(uri), page)),
+            PickerActionId::RevealInZotero => (self.zotero.clone(), None),
+            _ => (None, None),
         }
     }
 }
 
+/// Where a reference's PDF opens: a Zotero link carries its page itself; a
+/// local file's page goes beside it, for the shell to open the way the
+/// system's PDF app takes one (a `#page=` fragment reaches no desktop app).
 pub(super) fn pdf_link(
     engine: &Engine,
     item: &ItemRef,
     zotero: bool,
     page: Option<NonZeroU32>,
     cancel: &Cancellation,
-) -> Result<String, EngineError> {
+) -> Result<(String, Option<NonZeroU32>), EngineError> {
     if zotero {
-        return Ok(engine
+        let uri = engine
             .zotero_link_choosing(
                 &ZoteroLinkRequest {
                     item: ItemSelector::Id(item.clone()),
@@ -165,13 +169,11 @@ pub(super) fn pdf_link(
                 cancel,
             )?
             .value
-            .uri);
+            .uri;
+        return Ok((uri, None));
     }
-    let mut uri = engine.reference_pdf(item, cancel)?.ok_or(ErrorCode::NotFound)?;
-    if let Some(page) = page {
-        uri.push_str(&format!("#page={page}"));
-    }
-    Ok(uri)
+    let uri = engine.reference_pdf(item, cancel)?.ok_or(ErrorCode::NotFound)?;
+    Ok((uri, page))
 }
 
 pub(super) fn page_input(input: &str) -> (&str, Option<NonZeroU32>) {

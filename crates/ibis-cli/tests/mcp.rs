@@ -764,6 +764,7 @@ fn prompts_offer_cite_and_check_with_completed_arguments() {
 fn online_tools_follow_the_engine_switch_and_mcp_cannot_call_user_write_actions() {
     let (dir, engine) = engine();
     let path = dir.path().join("settings.json");
+    std::fs::write(&path, r#"{"online_actions":false}"#).unwrap();
     let engine = engine.with_online_settings(path.clone());
     let list = || {
         handle(&engine, &modern(8, "tools/list", json!({}))).unwrap()["result"]["tools"]

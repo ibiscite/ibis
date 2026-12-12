@@ -168,7 +168,8 @@ pub(super) fn status(library: &State) -> LibraryStatus {
         .requested
         .as_ref()
         .is_none_or(|requested| source == Some(requested));
-    let zotero = matches!(source, Some(Source::Zotero(_)));
+    // Both kinds of Zotero keep their references through any failure.
+    let zotero = matches!(source, Some(Source::Zotero(_) | Source::ZoteroWeb(_)));
     let kept_references = library.error.is_some_and(|error| error.retains(references > 0, zotero));
     let mut result = LibraryStatus {
         revision: snapshot.map_or_else(String::new, |snapshot| snapshot.fingerprints().full.as_str().to_owned()),
@@ -258,7 +259,7 @@ pub(super) fn status(library: &State) -> LibraryStatus {
     for info in sources {
         if crate::health::classify(info).1 == "refresh-failed" {
             result.stale = true;
-            if info.kind == LibraryKind::Zotero {
+            if matches!(info.kind, LibraryKind::Zotero | LibraryKind::ZoteroWeb) {
                 zotero_read_at = Some(zotero_read_at.map_or(info.updated_at_ms, |last| last.min(info.updated_at_ms)));
             }
             if result.error.is_none() {
@@ -294,6 +295,17 @@ fn refresh_failure(kind: LibraryKind, code: Option<ErrorCode>, reason: Option<Er
         (LibraryKind::Zotero, Some(code), Some(reason @ ErrorReason::ZoteroSharingOff)) => {
             LoadError::Zotero(EngineError::because(code, reason)).with_snapshot_context(true, true)
         }
+        (LibraryKind::ZoteroWeb, Some(code), reason) => {
+            let error = EngineError {
+                code,
+                reason,
+                detail: None,
+                strict_cause: None,
+                citation_error: None,
+                refusal: None,
+            };
+            LoadError::ZoteroWeb(error).with_snapshot_context(true, true)
+        }
         _ => crate::catalogue::say(None, "app-library-not-refreshed", &[]),
     }
 }
@@ -310,6 +322,7 @@ fn refresh_error(kind: LibraryKind, code: Option<ErrorCode>, reason: Option<Erro
     Some(match kind {
         LibraryKind::File | LibraryKind::Folder | LibraryKind::Endnote => LoadError::file_refresh(error),
         LibraryKind::Zotero => LoadError::Zotero(error),
+        LibraryKind::ZoteroWeb => LoadError::ZoteroWeb(error),
         // The app opens no source adapter yet.
         LibraryKind::Snapshot | LibraryKind::Adapter => return None,
     })

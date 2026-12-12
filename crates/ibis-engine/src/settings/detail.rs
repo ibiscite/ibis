@@ -69,6 +69,7 @@ pub(crate) fn read(
     let mut page = match request.target {
         Target::Library {} => library(&saved, &ibis_sources::zotero_source::better_bibtex()),
         Target::ZoteroGroups {} => zotero_groups(&saved, engine)?,
+        Target::ZoteroWeb {} => zotero_web(&saved, engine),
         Target::ZoteroProfile {} => choices(
             "settings-zotero-profile",
             "zotero_profile",
@@ -309,6 +310,9 @@ pub(crate) fn read(
 
 /// One switch per online service, each with a line on what it sends.
 fn online_services(saved: &SettingsResult) -> Page {
+    // Each service waits on Online actions: while it is off, the switches are
+    // dimmed, as every row that depends on another switch is.
+    let master = saved.preferences.online_actions;
     let rows = ibis_core::contract::settings::OnlineService::ALL
         .into_iter()
         .map(|service| {
@@ -317,7 +321,10 @@ fn online_services(saved: &SettingsResult) -> Page {
             let mut row = Row::new(service.id(), crate::catalogue::say(None, &id, &[]))
                 .help(crate::catalogue::say(None, &format!("{id}-line"), &[]))
                 .key("online_services")
-                .toggle(on, Some(change(Change::SetOnlineService { service, on: !on })));
+                .toggle(
+                    on,
+                    master.then(|| change(Change::SetOnlineService { service, on: !on })),
+                );
             if service == ibis_core::contract::settings::OnlineService::Unpaywall && saved.unpaywall_email.is_none() {
                 row.value = Some(crate::catalogue::say(None, "settings-online-service-needs-email", &[]));
             }
@@ -478,6 +485,10 @@ fn library(saved: &SettingsResult, better_bibtex: &BetterBibtex) -> Page {
                     value: PreferenceValue::Switch(!saved.preferences.search_library),
                 })),
             ),
+        Row::new("zotero-web", crate::catalogue::say(None, "settings-zotero-web", &[]))
+            .help(crate::catalogue::say(None, "settings-zotero-web-line", &[]))
+            .key("library.zotero-web")
+            .button("settings-choose", navigate(Target::ZoteroWeb {})),
         Row::new(
             "outside-files",
             crate::catalogue::say(None, "attachment-text-outside-label", &[]),
@@ -624,6 +635,129 @@ fn zotero_groups(saved: &SettingsResult, engine: &crate::Engine) -> Result<Page,
         )),
     }
     Ok(Page::new("settings-zotero-groups", rows).search("settings-list-search"))
+}
+
+/// zotero.org libraries, for people who use Zotero without its app: the key,
+/// the libraries it reads as switches, and the last sync. Read-only.
+fn zotero_web(saved: &SettingsResult, engine: &crate::Engine) -> Page {
+    let say = |id: &str| crate::catalogue::say(None, id, &[]);
+    let saved_key = engine.zotero_web_key_saved();
+    let mut key = Row::new("key", say("settings-zotero-web-key"))
+        .help(say("settings-zotero-web-key-line"))
+        .value(say(match saved_key {
+            Ok(true) => "settings-zotero-web-key-saved",
+            Ok(false) => "settings-zotero-web-key-none",
+            Err(_) => "settings-zotero-web-key-locked",
+        }));
+    key.controls.push(Control::Entry {
+        placeholder: say("settings-zotero-web-key-placeholder"),
+        label: say(if saved_key == Ok(true) {
+            "settings-zotero-web-key-replace"
+        } else {
+            "settings-zotero-web-key-add"
+        }),
+        secret: true,
+        purpose: SettingsEntryPurpose::ZoteroWebKey,
+    });
+    let mut rows = vec![
+        key,
+        Row::new("get-key", say("settings-zotero-web-get-key")).button(
+            "settings-zotero-web-get-key-button",
+            Effect::OpenLink {
+                url: "https://www.zotero.org/settings/keys/new".to_owned(),
+            },
+        ),
+    ];
+    let mut groups = Vec::new();
+    if saved_key == Ok(true) {
+        rows.push(
+            Row::new("forget-key", say("settings-zotero-web-forget"))
+                .help(say("settings-zotero-web-forget-line"))
+                .button(
+                    "settings-zotero-web-forget-button",
+                    change(Change::ForgetZoteroWebKey {}),
+                ),
+        );
+        let chosen: Vec<crate::settings::WebLibrary> = saved
+            .zotero_web
+            .iter()
+            .filter_map(|library| library.parse().ok())
+            .collect();
+        let chosen = &chosen;
+        let only = chosen.len() == 1;
+        let switch = |library: crate::settings::WebLibrary, name: String| {
+            let on = chosen.contains(&library);
+            Row::new(&library.to_string(), name).key("library.zotero-web").toggle(
+                on,
+                (!on || !only).then(|| {
+                    change(Change::SetZoteroWebLibrary {
+                        library: library.to_string(),
+                        include: !on,
+                    })
+                }),
+            )
+        };
+        let mut libraries = Vec::new();
+        match engine.zotero_web_account(&crate::Cancellation::default()) {
+            Ok(account) => {
+                libraries.extend(
+                    account
+                        .libraries
+                        .iter()
+                        .map(|choice| switch(choice.library, choice.name.clone())),
+                );
+                for library in chosen {
+                    if !account.libraries.iter().any(|choice| choice.library == *library) {
+                        libraries.push(switch(*library, library.to_string()));
+                    }
+                }
+            }
+            Err(error) => {
+                libraries.push(
+                    Row::new("unavailable", say("settings-zotero-web-unreachable"))
+                        .help(crate::library::LoadError::ZoteroWeb(error).to_string()),
+                );
+                libraries.extend(chosen.iter().map(|library| switch(*library, library.to_string())));
+            }
+        }
+        groups.push(Group {
+            title: Some(say("settings-zotero-web-libraries")),
+            rows: std::iter::once(Row::new("libraries-line", say("settings-zotero-web-libraries-line")))
+                .chain(libraries)
+                .collect(),
+        });
+        if !chosen.is_empty() {
+            let synced = engine
+                .libraries()
+                .ok()
+                .and_then(|listed| {
+                    listed
+                        .libraries
+                        .iter()
+                        .filter(|info| info.zotero_web.is_some())
+                        .map(|info| info.updated_at_ms)
+                        .min()
+                })
+                .map(|ms| ms / 1000);
+            let mut sync = Row::new("sync", say("settings-zotero-web-sync"))
+                .help(say("settings-zotero-web-sync-line"))
+                .button(
+                    "settings-zotero-web-sync-button",
+                    Effect::Library {
+                        fix: PickerFix::ReloadLibrary,
+                        file: None,
+                    },
+                );
+            sync.timestamp = synced;
+            groups.push(Group {
+                title: None,
+                rows: vec![sync],
+            });
+        }
+    }
+    let mut page = Page::new("settings-zotero-web", rows);
+    page.groups.extend(groups);
+    page
 }
 
 fn library_button(id: &str, label: &str, fix: PickerFix) -> Row {
@@ -1579,5 +1713,42 @@ mod better_bibtex_tests {
             ..found
         };
         assert!(kept(&recursive, &other));
+    }
+}
+
+#[cfg(test)]
+mod online_services_tests {
+    use crate::settings::Owner;
+    use crate::settings::native::change_settings;
+    use ibis_core::contract::settings::{
+        Preference, PreferenceValue, SettingsChangeRequest, SettingsDetailControl as Control,
+    };
+
+    #[test]
+    fn service_switches_are_dimmed_while_online_actions_is_off() {
+        let directory = tempfile::tempdir().unwrap();
+        let owner = Owner::open(directory.path().join("settings.json"));
+        let set = |on| {
+            change_settings(
+                SettingsChangeRequest::Set {
+                    key: Preference::OnlineActions,
+                    value: PreferenceValue::Switch(on),
+                },
+                &owner,
+                None,
+                |_| Ok(0),
+            )
+            .unwrap()
+        };
+        let usable = |on| {
+            super::online_services(&set(on))
+                .groups
+                .iter()
+                .flat_map(|group| &group.rows)
+                .flat_map(|row| &row.controls)
+                .all(|control| matches!(control, Control::Toggle { action: Some(_), .. }))
+        };
+        assert!(!usable(false));
+        assert!(usable(true));
     }
 }
