@@ -1953,11 +1953,13 @@ impl PickerSession {
                 .zip(&actions)
                 .filter(|(_, action)| action.enabled)
                 .map(|(row, action)| {
+                    let (uri, page) = links.for_action(action.id);
                     (
                         row.id.clone(),
                         PickerPaletteEffect {
                             action: action.id,
-                            uri: links.for_action(action.id),
+                            uri,
+                            page,
                         },
                     )
                 })

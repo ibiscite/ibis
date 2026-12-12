@@ -264,6 +264,15 @@ format, so Zotero and Ibis can each refresh a document the other wrote.
 | Zotero with Better BibTeX | The same. Better BibTeX supplies keys. |
 | LibreOffice | Zotero's toolbar today. |
 
+Word keeps an add-in it was not given from the Office Store for one session
+only: since Word's late-2026 updates, the Ibis buttons can be gone after Word
+restarts ([office-js #6973](https://github.com/OfficeDev/office-js/issues/6973)).
+Open Ibis once from **Add-ins > Developer Add-ins** after Word starts; the
+buttons then stay until Word quits. On a Mac, macOS can also keep Ibis from
+updating Word's copy of the add-in: Settings > Word then says so, and **Show
+Files** opens both folders so you can drag the new `ibis-word.xml` onto the old
+one in Finder.
+
 ## A .bib Zotero keeps current
 
 For LaTeX, Pandoc or Overleaf, a Zotero user can have the Better BibTeX

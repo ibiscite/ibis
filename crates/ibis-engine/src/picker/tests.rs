@@ -1791,7 +1791,10 @@ fn standing_copy_policy_stays_quiet() {
 
 #[test]
 fn preview_warns_in_words_without_blocking_a_citation() {
-    let (_dir, engine) = two_books();
+    let (_dir, engine) = library(vec![
+        json!({"id":"vale", "citation-key":"vale2024", "title":"Imaginary Lanterns",
+        "type":"article-journal", "author":[{"family":"Vale","given":"Mira"}], "issued":{"date-parts":[[2024]]}}),
+    ]);
     let mut picker = session(&engine, "reading-list");
     let state = act(&mut picker, &engine, json!({"intent":"type","query":"lantern"}));
     let preview = state.screen.preview.unwrap();
@@ -2163,14 +2166,17 @@ fn power_search_agrees_with_the_picker_and_discovers_fields_and_actions() {
 }
 
 #[test]
-fn unbound_word_document_commands_are_hidden_on_mac() {
+fn word_document_commands_show_only_over_word_on_windows_and_mac() {
     let (_dir, engine) = two_books();
     let word_app = if crate::SYSTEM == ibis_core::destination::System::Windows {
         "WINWORD.EXE"
     } else {
         "com.microsoft.Word"
     };
-    for (app, shown) in [(word_app, cfg!(windows)), ("com.apple.TextEdit", false)] {
+    for (app, shown) in [
+        (word_app, cfg!(any(windows, target_os = "macos"))),
+        ("com.apple.TextEdit", false),
+    ] {
         let mut session = PickerSession::default();
         let opening = PickerOpening {
             target_app: Some(ibis_core::destination::AppId {
@@ -2418,7 +2424,7 @@ fn reference_actions_copy_each_export_format_and_open_the_doi() {
             action,
         };
         match picker.act(&engine, intent).unwrap().row_effect {
-            Some(PickerRowEffect::Copy { text } | PickerRowEffect::Open { uri: text }) => text,
+            Some(PickerRowEffect::Copy { text } | PickerRowEffect::Open { uri: text, .. }) => text,
             _ => panic!("no effect"),
         }
     };
@@ -2481,7 +2487,7 @@ fn flagged_rows_name_the_notice_before_a_dead_link_and_open_it() {
             action: PickerRowAction::OpenFlagged,
         };
         match picker.act(&engine, intent).unwrap().row_effect {
-            Some(PickerRowEffect::Open { uri }) => uri,
+            Some(PickerRowEffect::Open { uri, .. }) => uri,
             _ => panic!("no page opened"),
         }
     };

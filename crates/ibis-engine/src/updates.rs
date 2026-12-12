@@ -458,6 +458,7 @@ fn get(url: &str, limit_time: Duration) -> Result<ureq::http::Response<ureq::Bod
         if url.scheme() != "https" || !url.host_str().is_some_and(|host| HOSTS.contains(&host)) {
             return Err(Problem::Invalid("the address is not on GitHub"));
         }
+        crate::online::http::offline_in_tests(&url).map_err(|_| Problem::Unreachable)?;
         let response = agent
             .get(url.as_str())
             .config()

@@ -16,9 +16,6 @@ gnome picker reset-position
 gnome picker respond-to-notice
 gnome picker verify-citations
 mac menu search-from-screen
-mac picker word-bibliography
-mac picker word-refresh
-mac picker word-restyle
 windows menu add-reference
 windows menu ai-access
 windows menu paste-access

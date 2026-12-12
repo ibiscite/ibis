@@ -245,9 +245,19 @@ fn install_add_in(manifest: &Path) -> Result<(), Failure> {
     // already made, so the person can place it by hand.
     let trouble = |error: std::io::Error| {
         if error.kind() == std::io::ErrorKind::PermissionDenied {
+            // macOS lets Finder do what it refuses Ibis: a copy already named for Word, to drag in.
+            let ready = manifest.with_file_name("For Word").join("ibis-word.xml");
+            let named = fs::create_dir_all(ready.parent().unwrap_or(manifest))
+                .and_then(|()| fs::copy(manifest, &ready))
+                .is_ok();
+            let (file, rename) = if named {
+                (ready.as_path(), "")
+            } else {
+                (manifest, ", rename it ibis-word.xml")
+            };
             unavailable(&format!(
-                "macOS kept Ibis out of Word's add-ins folder. Allow Ibis in System Settings > Privacy & Security > App Management, or in Finder copy {} into {}. Then restart Word.",
-                manifest.display(),
+                "macOS keeps Ibis out of Word's add-ins folder. In Finder, drag {} into {}{rename} and choose Replace, then restart Word.",
+                file.display(),
                 folder.display()
             ))
         } else {

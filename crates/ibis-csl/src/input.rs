@@ -484,7 +484,10 @@ fn prepare_with(
         };
         if style.sentence_titles
             && bibliography
-            && record.get("title").is_some()
+            && record
+                .get("title")
+                .and_then(Value::as_str)
+                .is_some_and(looks_title_cased)
             && record.get("language").and_then(Value::as_str).is_none_or(|language| {
                 language
                     .split('-')
@@ -732,6 +735,22 @@ fn name(name: &Value) -> String {
         .join(" ")
 }
 
+/// A title looks title-cased when most of its longer words after the first
+/// start with a capital. Sentence-case titles and proper nouns stay quiet.
+fn looks_title_cased(title: &str) -> bool {
+    let words: Vec<&str> = title
+        .split(|ch: char| ch.is_whitespace() || ch == '-' || ch == '/')
+        .skip(1)
+        .map(|word| word.trim_matches(|ch: char| !ch.is_alphabetic()))
+        .filter(|word| word.chars().count() >= 4)
+        .collect();
+    let capitals = words
+        .iter()
+        .filter(|word| word.chars().next().is_some_and(char::is_uppercase))
+        .count();
+    !words.is_empty() && capitals * 2 > words.len()
+}
+
 fn text(value: Option<&Value>) -> String {
     let value = match value {
         Some(Value::String(text)) => text.clone(),
@@ -956,6 +975,26 @@ mod tests {
                 "container-title": "Invented container"
             })
         );
+    }
+
+    #[test]
+    fn only_a_title_cased_title_draws_the_sentence_case_note() {
+        for title in [
+            "Deep Learning for Vision",
+            "Attention Is All You Need",
+            "The Wider World: New Essays",
+        ] {
+            assert!(looks_title_cased(title), "{title}");
+        }
+        for title in [
+            "Deep learning for vision",
+            "Imaginary lanterns",
+            "A history of the Rhine valley",
+            "Cats",
+            "On DNA",
+        ] {
+            assert!(!looks_title_cased(title), "{title}");
+        }
     }
 }
 

@@ -638,7 +638,7 @@ public sealed partial class PickerWindow
 
         if (effect.Uri is { } uri)
         {
-            if (!await LaunchAsync(uri))
+            if (!await LaunchAsync(uri, effect.Page))
                 SetStatus(SettingsDeclaration.Text("requestFailed"));
             return;
         }
@@ -863,13 +863,16 @@ public sealed partial class PickerWindow
     }
 
     /// Opens what the engine named. Windows launches no `file:` link, so a
-    /// local file opens in its own app (a `#page=` fragment cannot reach it);
-    /// anything else opens as a link.
-    private static async Task<bool> LaunchAsync(string uri)
+    /// local file opens in its own app; when the engine gives a page and that
+    /// app takes one on its command line, the file opens at that page.
+    /// Anything else opens as a link.
+    private static async Task<bool> LaunchAsync(string uri, ulong? page = null)
     {
         var target = new Uri(uri);
         if (!target.IsFile)
             return await Launcher.LaunchUriAsync(target);
+        if (page is > 1 && PdfPageOpener.Open(target, page.Value))
+            return true;
         try
         {
             return await Launcher.LaunchFileAsync(await Windows.Storage.StorageFile.GetFileFromPathAsync(target.LocalPath));
