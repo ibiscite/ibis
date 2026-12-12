@@ -2738,7 +2738,6 @@ picker-spotlight-named-library = Spotlightに { $name } を表示
 picker-spotlight-explanation = このMacのSpotlightで、Ibisを開かなくてもこれらのタイトルを検索できます。
 picker-larger-picker = ピッカーを大きくする
 picker-sort = 検索結果を並べ替え
-picker-sort-command = { $order } で並べ替え
 picker-sort-relevance = 関連度
 picker-sort-year = 年
 picker-sort-date-added = 追加日

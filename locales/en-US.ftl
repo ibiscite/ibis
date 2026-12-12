@@ -177,6 +177,7 @@ reason-zotero-web-key-needed = Add your zotero.org API key in Settings › Libra
 reason-zotero-web-key-refused = zotero.org didn’t accept your API key. It may be mistyped, deleted, or no longer allowed to read this library. Add a new key in Settings › Libraries.
 reason-zotero-web-key-store = Ibis couldn’t get your zotero.org key from this computer's password store. Unlock it, or add the key again in Settings › Libraries.
 reason-zotero-web-unfinished = zotero.org is still sending your library. Ibis carries on where it stopped next time.
+reason-settings-invalid = Ibis couldn’t read its settings file. Open Settings to see what’s wrong or reset them. Your library is unchanged.
 reason-source-failed = The source adapter didn’t read the library: it couldn’t, it stopped, it took too long, or it answered in a way Ibis doesn’t accept.
     .cli = Try again; ibis sources check shows what the adapter answers.
     .agent = Ask the person to run ibis sources check for this source.
@@ -3672,7 +3673,12 @@ picker-spotlight-named-library = Show { $name } in Spotlight
 picker-spotlight-explanation = Spotlight can find these titles outside Ibis on this Mac.
 picker-larger-picker = Larger Picker
 picker-sort = Sort Results
-picker-sort-command = Sort by { $order }
+# Each sort as a command, in Commands, menus and Settings > Shortcuts alike.
+picker-sort-by-relevance = Sort by Relevance
+picker-sort-by-year = Sort by Year
+picker-sort-by-date-added = Sort by Date Added
+# The heading over a result list sorted another way than by relevance.
+picker-sorted-by = Sorted by { $order }
 picker-sort-relevance = Relevance
 picker-sort-year = Year
 picker-sort-date-added = Date Added
