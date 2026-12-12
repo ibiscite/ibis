@@ -18,7 +18,13 @@ from gi.repository import GLib
 
 ROOT = Path(__file__).resolve().parents[2]
 # The picker's words, from the catalogue it reads, so wording changes cannot strand the check.
-CATALOGUE = dict(re.findall(r"^([a-z][a-z0-9-]*) = (.+)$", (ROOT / "locales/en-US.ftl").read_text(), re.M))
+_FTL = (ROOT / "locales/en-US.ftl").read_text()
+# Terms such as `-commands-name` are spelled out where messages use them.
+TERMS = dict(re.findall(r"^(-[a-z][a-z0-9-]*) = (.+)$", _FTL, re.M))
+CATALOGUE = {
+    key: re.sub(r"\{ (-[a-z0-9-]+) \}", lambda match: TERMS[match[1]], value)
+    for key, value in re.findall(r"^([a-z][a-z0-9-]*) = (.+)$", _FTL, re.M)
+}
 
 
 def plain(name):

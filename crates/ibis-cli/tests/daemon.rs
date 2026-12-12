@@ -1,6 +1,7 @@
 //! The on-demand engine is a separate process and shares its method contract with stdio.
 #![cfg(test)]
 
+mod maintenance_home;
 mod private_home;
 mod readiness;
 mod shell_replies;
@@ -1179,6 +1180,12 @@ impl PrivateEngine {
         Self::spawn(home.command().arg(mode))
     }
 
+    fn start_for_maintenance(home: &Home) -> Self {
+        let mut command = home.command();
+        maintenance_home::isolate(&mut command, home.0.path());
+        Self::spawn(command.arg("__picker_stdio"))
+    }
+
     fn spawn(command: &mut Command) -> Self {
         let mut child = spawn_copy(command.stdin(Stdio::piped()).stdout(Stdio::piped()));
         let input = child.stdin.take().unwrap();
@@ -1789,7 +1796,7 @@ fn shell_replies_are_captured_for_the_shells() {
     let home = Home::new();
     let library = home.0.path().join("invented.bib");
     std::fs::write(&library, format!("{LANTERN}{BRIDGE}")).unwrap();
-    let mut private = PrivateEngine::start(&home);
+    let mut private = PrivateEngine::start_for_maintenance(&home);
     let engine = &mut private;
     let mut transcripts: Vec<(&str, Vec<Value>)> = Vec::new();
     let reply = |frames: &[Value]| frames[1]["engine"].clone();
@@ -4108,7 +4115,7 @@ fn each_connection_speaks_the_language_its_shell_names() {
 #[test]
 fn settings_repair_shows_the_plan_and_carries_out_only_that_plan() {
     let home = Home::new();
-    let mut engine = PrivateEngine::start(&home);
+    let mut engine = PrivateEngine::start_for_maintenance(&home);
     let plan = engine.call("system/maintenance", json!({"action":"repair","apply":null}));
     assert_eq!(plan["applied"], false, "{plan}");
     // A fresh home has nothing to repair: the dialog says so with one button.

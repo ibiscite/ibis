@@ -196,8 +196,9 @@ fn obsidian_setup_installs_updates_and_removes_the_plugin_in_a_vault() {
 
 /// Runs `ibis --json ARGS` in the test home and returns success and the reply's data.
 fn ibis(home: &TestHome, args: &[&str]) -> (bool, serde_json::Value) {
-    let out = home
-        .command(env!("CARGO_BIN_EXE_ibis"))
+    let mut command = home.command(env!("CARGO_BIN_EXE_ibis"));
+    crate::maintenance_home::isolate(&mut command, home.path());
+    let out = command
         .arg("--json")
         .args(args)
         .output()
@@ -224,8 +225,13 @@ fn repair_restores_the_plugin_and_uninstall_takes_it_out_after_a_plan() {
     std::fs::write(plugin.join("main.js"), "damaged").unwrap_or_else(|e| panic!("{e}"));
     let (ok, planned) = ibis(&home, &["repair", "--dry-run"]);
     assert!(ok, "{planned}");
-    assert_eq!(planned["steps"][0]["kind"], "obsidian");
-    assert_eq!(planned["steps"][0]["outcome"], "planned");
+    let steps = planned["steps"].as_array().unwrap_or_else(|| panic!("{planned}"));
+    assert!(steps.iter().all(|step| step["kind"] != "word"), "{planned}");
+    let plugin_step = steps
+        .iter()
+        .find(|step| step["kind"] == "obsidian")
+        .unwrap_or_else(|| panic!("{planned}"));
+    assert_eq!(plugin_step["outcome"], "planned");
     let (ok, repaired) = ibis(&home, &["repair", "--yes"]);
     assert!(ok, "{repaired}");
     assert_ne!(

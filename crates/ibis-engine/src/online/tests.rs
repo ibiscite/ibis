@@ -1654,7 +1654,24 @@ fn a_pasted_reference_becomes_the_one_work_it_names_or_nothing() {
     let missing = lookup("Moss, T. (2024). An invented lamp that never was.").unwrap_err();
     assert_eq!(missing.reason, Some(ErrorReason::OnlineNotFound));
 
-    // A plain title is still a search.
+    // A plain title is still a search, and so is one that only has a year.
     let found = lookup("Invented open lanterns").unwrap().data;
     assert_eq!(found["record"]["title"], "Invented open lanterns");
+    let found = lookup("Python (2024). Pattern matching").unwrap().data;
+    assert_eq!(found["record"]["title"], "Invented open lanterns");
+
+    // Several references are never folded into the first one.
+    let list = "1. Fen, R. (2025). The invented lantern trial. doi:10.5555/lanterns\n\
+                2. Fen, R. (2025). Invented beacon study. doi:10.5555/beacon";
+    assert_eq!(lookup(list).unwrap_err().reason, Some(ErrorReason::OnlineInput));
+
+    // With Crossref off, OpenAlex's own record of the one matching work serves.
+    std::fs::write(
+        folder.path().join("settings.json"),
+        r#"{"online_actions":true,"online_services":["openalex"]}"#,
+    )
+    .unwrap();
+    let found = lookup("Vale, B. (2026). Invented open lanterns.").unwrap().data;
+    assert_eq!(found["record"]["title"], "Invented open lanterns");
+    assert_eq!(found["record"]["DOI"], "10.5555/open-lanterns");
 }
