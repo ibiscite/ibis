@@ -127,6 +127,7 @@ def recover(binary, app, window, frame, environment, citation, reopen):
     type_text("Synthetic signals")
     wait(lambda: selected(frame, "Synthetic signals") and named(frame, expected),
          "the picker did not show its first preview")
+    # Leaving the picker hides it, as clicking another app does on every system; the draft waits.
     output("xdotool", "windowminimize", "--sync", window)
     runtime = environment["XDG_RUNTIME_DIR"]
     daemon = wait(lambda: daemon_pid(runtime), "the picker did not start a warm daemon")
@@ -139,7 +140,10 @@ def recover(binary, app, window, frame, environment, citation, reopen):
     wait(lambda: len(children := engine_child(app)) == 2 and set(children) - old_relays,
          "the picker's old relay did not exit and restart")
     output("xdotool", "windowactivate", "--sync", window)
-    wait(lambda: (entry := named(frame, say("picker-search-label")))
+    # Shown again, the window has a new accessible frame.
+    desktop = pyatspi.Registry.getDesktop(0)
+    wait(lambda: (frame := named(desktop, "Ibis", pyatspi.ROLE_FRAME))
+         and (entry := named(frame, say("picker-search-label")))
          and entry.getState().contains(pyatspi.STATE_FOCUSED)
          and named(frame, expected), "the reopened picker did not restore Search and its preview")
     subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"before recovery copy",
@@ -774,6 +778,12 @@ def editor():
     return app.run([])
 
 
+def after_editor(writer, command, environment):
+    wait(lambda: output("xdotool", "search", "--onlyvisible", "--pid", str(writer.pid), "--name", "^Invented editor$"),
+         "the editor did not open")
+    return subprocess.Popen(command, env=environment)
+
+
 def x11_paste(binary):
     with tempfile.TemporaryDirectory(prefix="ibis-gtk-paste-") as profile:
         environment = isolated_environment(profile)
@@ -785,7 +795,8 @@ def x11_paste(binary):
         # Open Settings against a disposable engine profile to opt in.
         with (
             subprocess.Popen([sys.executable, __file__, "--editor"], env=environment) as writer,
-            subprocess.Popen([binary, library], env=environment) as app,
+            # The editor opens first: a window that takes focus after the picker shows is a click away.
+            after_editor(writer, [binary, library], environment) as app,
         ):
             try:
                 desktop = pyatspi.Registry.getDesktop(0)

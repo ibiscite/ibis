@@ -241,6 +241,7 @@ impl PickerApplication {
                     }
                     tray::Action::Help(command, link) => state.run_help(&app, command, link),
                     tray::Action::IbisWindow => app.activate_action("ibis-window", None),
+                    tray::Action::AddReference => app.activate_action("add-reference", None),
                     tray::Action::SearchFromScreen => {
                         state.show(&app, None, None, false);
                         if let Some(window) = state.window.borrow().as_ref() {
@@ -468,6 +469,34 @@ impl PickerApplication {
             move |_, _| state.show_ibis_window(&app, Vec::new(), None)
         ));
         app.add_action(&window);
+        // Cited Since Opening and Add Reference: the picker steps aside for the Ibis window, as on the Mac and Windows.
+        for (name, add) in [("cited-since-opening", false), ("add-reference", true)] {
+            let action = gio::SimpleAction::new(name, None);
+            action.connect_activate(glib::clone!(
+                #[weak]
+                app,
+                #[weak(rename_to = state)]
+                self,
+                move |_, _| {
+                    // Cloned first: hiding runs GTK handlers that may borrow the picker slot again.
+                    let shown = state.window.borrow().clone();
+                    if let Some(shown) = shown
+                        && shown.window.is_visible()
+                    {
+                        shown.picker.step_aside(&shown.window);
+                    }
+                    state.show_ibis_window(&app, Vec::new(), Some(if add { HomeSection::ThisDocument } else { HomeSection::Cited }));
+                    if let Some(window) = state.ibis_window.borrow().as_ref() {
+                        if add {
+                            window.open_add_reference();
+                        } else {
+                            window.show_cited_since_opening();
+                        }
+                    }
+                }
+            ));
+            app.add_action(&action);
+        }
         // A delivered citation joins Cited.
         let cited = gio::SimpleAction::new("cited-changed", None);
         cited.connect_activate(glib::clone!(
@@ -771,18 +800,31 @@ impl PickerApplication {
                 window.window.connect_close_request(move |window| {
                     if let Some(state) = state.upgrade() {
                         if state.hold.borrow().is_some() {
-                            picker.editor.set(None);
-                            picker.hide();
-                            window.set_visible(false);
-                            if !picker.practice.get() {
-                                picker.enqueue(Input::Edit(PickerIntent::Dismiss));
-                            }
+                            picker.step_aside(window);
                             return glib::Propagation::Stop;
                         }
                         state.window.take();
                     }
                     picker.close();
                     glib::Propagation::Proceed
+                });
+                // Clicking another app hides the picker, as on the Mac and Windows. GTK settles
+                // the newly active window after this notification, so the check waits a turn.
+                let click_away = Rc::downgrade(&window.picker);
+                window.window.connect_is_active_notify(move |shown| {
+                    if shown.is_active() || !shown.is_visible() {
+                        return;
+                    }
+                    let (shown, picker) = (shown.clone(), click_away.clone());
+                    glib::idle_add_local_once(move || {
+                        if let Some(picker) = picker.upgrade()
+                            && shown.is_visible()
+                            && !shown.is_active()
+                            && !picker.stays_on_click_away()
+                        {
+                            picker.step_aside(&shown);
+                        }
+                    });
                 });
                 self.window.replace(Some(window.clone()));
                 window.picker.editor.set(editor);
@@ -958,6 +1000,12 @@ struct Picker {
     /// Small tools beside an empty Search.
     search_tools: [(PickerActionId, gtk::Button); 2],
     reading_screen: Cell<bool>,
+    /// Keep Window Open: clicking another app leaves the picker showing, until it hides.
+    keep_open: Cell<bool>,
+    /// Larger Picker: the Large preset for this showing, whatever Settings says.
+    larger: Cell<bool>,
+    /// A dialog of another process (the file chooser portal) is open over the picker.
+    outside: Cell<u32>,
     /// The one suggestion row above the results.
     suggestion: suggestion::SuggestionRow,
     results: gtk::ListBox,
@@ -1035,6 +1083,8 @@ struct Picker {
     /// The notice's one fix and its Dismiss, as on the Mac.
     notice_fix: gtk::Button,
     notice_dismiss: gtk::Button,
+    /// Shown while Keep Window Open is on, as the Mac's pin; pressing it lets the picker hide again.
+    pin: gtk::ToggleButton,
     notice: RefCell<Option<PickerNotice>>,
     empty_title: gtk::Label,
     empty_detail: gtk::Label,
@@ -1427,6 +1477,17 @@ impl Picker {
         });
         header.set_title_widget(Some(&search_line));
         header.set_decoration_layout(Some(":close"));
+        let keep_open = word(ibis_engine::keys::label_id(PickerActionId::KeepOpen));
+        let pin = gtk::ToggleButton::builder()
+            .icon_name("view-pin-symbolic")
+            .tooltip_text(&keep_open)
+            .valign(gtk::Align::Center)
+            .css_classes(["flat"])
+            .active(true)
+            .visible(false)
+            .build();
+        pin.update_property(&[gtk::accessible::Property::Label(&keep_open)]);
+        header.pack_end(&pin);
         let toolbar = adw::ToolbarView::new();
         toolbar.add_top_bar(&header);
         // The header's bottom line is the first of the band dividers.
@@ -1453,6 +1514,9 @@ impl Picker {
         let picker = Rc::new(Self {
             search_tools,
             reading_screen: Cell::new(false),
+            keep_open: Cell::new(false),
+            larger: Cell::new(false),
+            outside: Cell::new(0),
             search,
             search_icon: Cell::new(SearchIcon::Bird),
             format_mark,
@@ -1463,6 +1527,7 @@ impl Picker {
             reference_count,
             notice_fix,
             notice_dismiss,
+            pin,
             notice: RefCell::default(),
             details_button,
             shelf_chevron: chevron,
@@ -1783,6 +1848,18 @@ impl Picker {
             #[weak(rename_to = picker)]
             self,
             move |_| picker.dismiss_notice()
+        ));
+        // Pressing the pin turns Keep Window Open off again.
+        self.pin.connect_toggled(glib::clone!(
+            #[weak(rename_to = picker)]
+            self,
+            move |pin| {
+                if !pin.is_active() {
+                    picker.set_keep_open(false);
+                    pin.set_active(true);
+                    picker.search.grab_focus_without_selecting();
+                }
+            }
         ));
         self.suggestion.cite.connect_clicked(glib::clone!(
             #[weak(rename_to = picker)]
@@ -2377,7 +2454,20 @@ impl Picker {
         }
     }
 
+    /// Hides the picker without closing it: the draft waits to resume, as after a copy.
+    fn step_aside(self: &Rc<Self>, window: &impl IsA<gtk::Widget>) {
+        self.editor.set(None);
+        self.hide();
+        window.set_visible(false);
+        if !self.practice.get() {
+            self.enqueue(Input::Edit(PickerIntent::Dismiss));
+        }
+    }
+
     fn hide(&self) {
+        self.set_keep_open(false);
+        // Larger Picker lasts only while the picker is open, as on the Mac.
+        self.larger.set(false);
         self.format.dismiss();
         self.close_details();
         self.close_peek();
@@ -4175,7 +4265,11 @@ impl Picker {
                 let dialog = gtk::FileDialog::builder().initial_name(name).build();
                 let window = self.search.root().and_downcast::<gtk::Window>();
                 let picker = Rc::downgrade(self);
+                self.outside.set(self.outside.get() + 1);
                 dialog.save(window.as_ref(), gio::Cancellable::NONE, move |chosen| {
+                    if let Some(picker) = picker.upgrade() {
+                        picker.outside.set(picker.outside.get().saturating_sub(1));
+                    }
                     let destination =
                         chosen.ok().and_then(|file| file.path()).and_then(|path| path.into_os_string().into_string().ok());
                     if let (Some(picker), Some(destination)) = (picker.upgrade(), destination) {
@@ -4311,10 +4405,32 @@ impl Picker {
             self.enqueue(Input::EditReference(item, status.occurrence));
             return;
         }
-        if let Some(command) = notice.command {
-            self.run_command(command);
+        match notice.command {
+            // Answered above; running it again would answer twice.
+            Some(PickerActionId::RespondToNotice) | None => {}
+            // Settings is the app's, not the picker's.
+            Some(PickerActionId::Settings) => self.run_effect_command(PickerActionId::Settings),
+            Some(command) => self.run_command(command),
         }
         self.search.grab_focus_without_selecting();
+    }
+
+    /// Keep Window Open: clicking another app leaves the picker showing, with the pin in its header.
+    fn set_keep_open(&self, keep: bool) {
+        self.keep_open.set(keep);
+        self.pin.set_visible(keep);
+    }
+
+    /// Clicking another app hides the picker, as on the Mac and Windows, unless it is kept open,
+    /// a chooser of another process sits over it, or another Ibis window took the focus.
+    fn stays_on_click_away(&self) -> bool {
+        self.keep_open.get()
+            || self.outside.get() > 0
+            || self.reading_screen.get()
+            || self.reviewing_addition.get()
+            || gio::Application::default()
+                .and_downcast::<gtk::Application>()
+                .is_some_and(|app| app.windows().iter().any(|window| window.is_active()))
     }
 
     fn dismiss_notice(self: &Rc<Self>) {
@@ -4351,7 +4467,11 @@ impl Picker {
         let save = gtk::FileDialog::builder().modal(true).title(label.unwrap_or_default())
             .initial_name("references.zip").build();
         let picker = Rc::downgrade(self);
+        self.outside.set(self.outside.get() + 1);
         save.save(Some(&window), gio::Cancellable::NONE, move |response| {
+            if let Some(picker) = picker.upgrade() {
+                picker.outside.set(picker.outside.get().saturating_sub(1));
+            }
             if let Some(picker) = picker.upgrade()
                 && let Some(file) = response.ok().and_then(|file| file.path())
                     .and_then(|path| path.into_os_string().into_string().ok())
@@ -4436,15 +4556,39 @@ impl Picker {
                 );
                 let _ = self.search.activate_action("app.ibis-window", None);
             }
+            DismissNotice => self.dismiss_notice(),
+            // The notice's own answer, such as Restart to Update, only while that notice shows.
+            RespondToNotice => {
+                if self.notice.borrow().as_ref().is_some_and(|notice| notice.command == Some(RespondToNotice)) {
+                    self.answer_notice();
+                }
+            }
+            KeepOpen => self.set_keep_open(!self.keep_open.get()),
+            // The Large preset until the picker is closed or this runs again; Settings keeps its own.
+            LargerPicker => {
+                self.larger.set(!self.larger.get());
+                self.fit_frame();
+            }
+            CitedSinceOpening => {
+                let _ = self.search.activate_action("app.cited-since-opening", None);
+            }
+            // With nothing typed, the Ibis window's Paste to Add; otherwise the typed text is looked up.
+            AddReference => {
+                let text = self.search.text().trim().to_owned();
+                if text.is_empty() {
+                    let _ = self.search.activate_action("app.add-reference", None);
+                } else {
+                    self.enqueue(Input::Edit(PickerIntent::LookupText { text }));
+                }
+            }
             // Run before this by Return, the palette, a row and notices. Every command is named, so a
             // new one fails to build until GNOME decides.
             Library | OpenReference | OpenAtPage | RevealInZotero | Settings | Actions | Copy | Deliver | FocusFooter
             | AllowPaste | AllowFileAccess => {}
-            // Word has no Linux version.
-            WordBibliography | WordRefresh | WordRestyle => {}
+            // Word has no Linux version. GTK 4 can't place a window, so there is no position to reset.
+            WordBibliography | WordRefresh | WordRestyle | ResetPosition => {}
             // Not built on this system yet: fixtures/parity-gaps.txt lists each.
-            RespondToNotice | DismissNotice | QuickLookPdf | VerifyCitations | LargerPicker
-            | AddReference | CitedSinceOpening | KeepOpen | ResetPosition => {}
+            QuickLookPdf | VerifyCitations => {}
         }
     }
 
@@ -4518,6 +4662,7 @@ impl Picker {
             .flatten()
             .and_then(|file| std::path::Path::new(&file).parent().map(gio::File::for_path))
             .filter(|folder| folder.query_exists(gio::Cancellable::NONE));
+        self.outside.set(self.outside.get() + 1);
         settings::choose_file(
             &window,
             &self.library_extensions.borrow(),
@@ -4525,12 +4670,15 @@ impl Picker {
             glib::clone!(
                 #[weak(rename_to = picker)]
                 self,
-                move |choice| match choice {
-                    settings::FileChoice::Selected(path) => picker.choose_source(path),
-                    settings::FileChoice::Unavailable =>
-                        picker.show_library_problem(&word("picker-native-request-failed")),
-                    settings::FileChoice::Dismissed => {
-                        picker.choose_library.grab_focus();
+                move |choice| {
+                    picker.outside.set(picker.outside.get().saturating_sub(1));
+                    match choice {
+                        settings::FileChoice::Selected(path) => picker.choose_source(path),
+                        settings::FileChoice::Unavailable =>
+                            picker.show_library_problem(&word("picker-native-request-failed")),
+                        settings::FileChoice::Dismissed => {
+                            picker.choose_library.grab_focus();
+                        }
                     }
                 }
             ),
@@ -4571,7 +4719,7 @@ impl Picker {
             TextSize::Default => 1.0,
             TextSize::Larger => 1.5,
         };
-        let preset = self.picker_size.get();
+        let preset = if self.larger.get() { PickerSize::Large } else { self.picker_size.get() };
         let width = match preset {
             PickerSize::Compact => layout::PICKER_COMPACT_DESKTOP_WIDTH,
             PickerSize::Standard => layout::PICKER_DESKTOP_WIDTH,
@@ -5381,7 +5529,9 @@ fn runs_from_notice(command: PickerActionId) -> bool {
     use PickerActionId::*;
     matches!(
         command,
-        ChooseLibrary | LocateLibrary | OpenSource | Reload | ClearSearch | Format | Page | Undo
+        ChooseLibrary | LocateLibrary | OpenSource | Reload | ClearSearch | Format | Page | Undo | StartOver
+            | Settings | RespondToNotice | LookupOnline | EnableOnlineLookup | RetractionCheck | FindFreeCopy
+            | DeadLinkCheck | ArchiveLink | SaveArchiveLink | AddLookupBibtex | AddLookupZotero | UndoLookup
     )
 }
 
