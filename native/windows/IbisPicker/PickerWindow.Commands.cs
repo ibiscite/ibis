@@ -178,6 +178,7 @@ public sealed partial class PickerWindow
             PickerActionId.SortRelevance or PickerActionId.SortYear or PickerActionId.SortDateAdded => Search.IsEnabled && !opening,
             PickerActionId.OpenIbisWindow or PickerActionId.CitedSinceOpening => !Practicing,
             PickerActionId.KeyboardHelp => true,
+            PickerActionId.CitationDetails => CitationPreviewButton.Visibility == Visibility.Visible,
             PickerActionId.ReferenceList => Search.IsEnabled && !opening && !Practicing,
             PickerActionId.EnableOnlineLookup => !opening,
             // No runner on Windows yet (TODO.md, Windows app). Every command is named, so a new one
@@ -186,7 +187,7 @@ public sealed partial class PickerWindow
                 or PickerActionId.Library or PickerActionId.ShareReferences or PickerActionId.VerifyCitations
                 or PickerActionId.OpenReference or PickerActionId.OpenAtPage or PickerActionId.RevealInZotero
                 or PickerActionId.LargerPicker
-                or PickerActionId.AllowPaste or PickerActionId.AllowFileAccess or PickerActionId.CitationDetails
+                or PickerActionId.AllowPaste or PickerActionId.AllowFileAccess
                 or PickerActionId.AddReference
                 or PickerActionId.ResetPosition => false,
         };

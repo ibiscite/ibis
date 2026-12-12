@@ -350,7 +350,7 @@ pub const fn available(command: PickerActionId, system: System) -> bool {
     let linux = matches!(system, System::Linux);
     match command {
         // Not built on Windows or GNOME yet: fixtures/parity-gaps.txt lists each.
-        VerifyCitations | CitationDetails | AddReference | QuickLookPdf | ResetPosition | LargerPicker => mac,
+        VerifyCitations | AddReference | QuickLookPdf | ResetPosition | LargerPicker => mac,
         CitedSinceOpening => mac || windows,
         ShareReferences => mac || linux,
         KeepOpen | RespondToNotice | DismissNotice => mac || windows,
