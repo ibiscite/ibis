@@ -12,27 +12,33 @@ use crate::word::{
 };
 use crate::{Defaults, Failure};
 use clap::{ArgMatches, Command};
-use ibis_core::contract::{EngineError, ErrorCode, ExitCode};
-use ibis_engine::{Engine, FieldCite, FieldsApp, FieldsResult, libreoffice, request::ItemSelector};
+use ibis_core::contract::{EngineError, ErrorCode, ExitCode, Language};
+use ibis_engine::{Engine, FieldCite, FieldsApp, FieldsResult, catalogue, libreoffice, request::ItemSelector};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
 
 pub(super) fn command() -> Command {
+    let help = |key| writer_word(key, &[]);
     Command::new("libreoffice")
-        .about("Cite in LibreOffice Writer with the Ibis add-on")
+        .about(help("help"))
         .subcommand_required(true)
-        .subcommand(Command::new("status").about("Say whether LibreOffice and the Ibis add-on are installed"))
-        .subcommand(Command::new("setup").about("Open the Ibis add-on in LibreOffice, which asks before installing it"))
+        .subcommand(Command::new("status").about(help("status-help")))
+        .subcommand(Command::new("setup").about(help("setup-help")))
         .subcommand(
             Command::new("edit")
-                .about("Change the front Writer document; the Ibis add-on runs this")
+                .about(help("edit-help"))
                 .hide(true)
                 .subcommand_required(true)
-                .subcommand(Command::new("insert").about("The citation the picker sent, at the cursor"))
-                .subcommand(Command::new("bibliography").about("A bibliography at the cursor"))
-                .subcommand(Command::new("refresh").about("Every citation and bibliography brought up to date")),
+                .subcommand(Command::new("insert").about(help("insert-help")))
+                .subcommand(Command::new("bibliography").about(help("bibliography-help")))
+                .subcommand(Command::new("refresh").about(help("refresh-help"))),
         )
+}
+
+fn writer_word(key: &str, args: &[(&str, &str)]) -> String {
+    let id = format!("cli-libreoffice-{key}");
+    catalogue::text_in(Language::English, &id, None, args).unwrap_or(id)
 }
 
 /// What `status` reports.
@@ -79,19 +85,16 @@ pub(super) fn run(
         }
         Some(("setup", _)) => {
             let program = libreoffice::program()
-                .ok_or_else(|| Failure::new(ErrorCode::NotFound, "LibreOffice is not installed here."))?;
+                .ok_or_else(|| Failure::new(ErrorCode::NotFound, writer_word("no-libreoffice", &[])))?;
             let folder = ibis_engine::identity::config_dir()
-                .ok_or_else(|| Failure::new(ErrorCode::Internal, "Ibis has no settings folder."))?
+                .ok_or_else(|| Failure::new(ErrorCode::Internal, writer_word("no-settings", &[])))?
                 .join(ibis_engine::settings::PROFILE);
             std::fs::create_dir_all(&folder).map_err(failed)?;
             // LibreOffice names its script URLs after the file, so it keeps this name.
             let file = folder.join(libreoffice::FILE);
             std::fs::write(&file, libreoffice::extension()).map_err(failed)?;
             if !libreoffice::run(&program, &[&file.to_string_lossy()]) {
-                return Err(Failure::new(
-                    ErrorCode::Internal,
-                    "LibreOffice did not open the Ibis add-on.",
-                ));
+                return Err(Failure::new(ErrorCode::Internal, writer_word("open-failed", &[])));
             }
             report(&status(), json, output)?;
             Ok(ExitCode::Ok)
@@ -119,12 +122,7 @@ fn report(status: &Status, json: bool, output: &mut impl Write) -> Result<(), Fa
     let line = if json {
         serde_json::to_string(status).unwrap_or_default()
     } else {
-        match status.state {
-            "no-libreoffice" => "LibreOffice is not installed here.".to_owned(),
-            "needed" => "The Ibis add-on is not in LibreOffice yet. Run `ibis libreoffice setup`.".to_owned(),
-            "outdated" => "An older Ibis add-on is in LibreOffice. Run `ibis libreoffice setup`.".to_owned(),
-            _ => format!("The Ibis add-on {} is in LibreOffice.", status.version),
-        }
+        writer_word(status.state, &[("version", status.version)])
     };
     writeln!(output, "{line}").map_err(|_| Failure::from(EngineError::new(ErrorCode::Internal)))
 }

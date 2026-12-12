@@ -4501,3 +4501,17 @@ cli-writer-program-required = LibreOffice with bundled Python is required. Set L
 cli-writer-read-only = Writer opened the document read-only. Close it in other apps and check permissions.
 cli-writer-start-failed = The private LibreOffice instance didn’t start.
 cli-writer-wrong-document = The file isn’t a Writer text document.
+
+cli-libreoffice-help = Cite in LibreOffice Writer with the Ibis add-on
+cli-libreoffice-status-help = Say whether LibreOffice and the Ibis add-on are installed
+cli-libreoffice-setup-help = Open the Ibis add-on in LibreOffice, which asks before installing it
+cli-libreoffice-edit-help = Change the front Writer document; the Ibis add-on runs this
+cli-libreoffice-insert-help = The citation the picker sent, at the cursor
+cli-libreoffice-bibliography-help = A bibliography at the cursor
+cli-libreoffice-refresh-help = Every citation and bibliography brought up to date
+cli-libreoffice-no-libreoffice = LibreOffice is not installed here.
+cli-libreoffice-no-settings = Ibis has no settings folder.
+cli-libreoffice-open-failed = LibreOffice did not open the Ibis add-on.
+cli-libreoffice-needed = The Ibis add-on is not in LibreOffice yet. Run `ibis libreoffice setup`.
+cli-libreoffice-outdated = An older Ibis add-on is in LibreOffice. Run `ibis libreoffice setup`.
+cli-libreoffice-ready = The Ibis add-on { $version } is in LibreOffice.
