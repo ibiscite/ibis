@@ -291,6 +291,15 @@ def open_settings_page(settings, name):
     assert page is not None and sidebar.querySelection().selectChild(page), f"could not select {name}"
 
 
+def reveal_row(settings, label):
+    """Find a row by searching Settings for it, as a person would on a long page; Return opens its page and fold."""
+    check.type_text(label)
+    check.output("xdotool", "key", "--clearmodifiers", "Return")
+    check.wait(lambda: any(check.plain(node.name) == label and node.getState().contains(pyatspi.STATE_SHOWING)
+                           for node in check.walk(settings)), f"searching Settings did not show {label}")
+    settle()
+
+
 def check_shortcuts(settings, window, out, appearance):
     """Every command can take a key: ones without a key wait under More options."""
     open_settings_page(settings, check.say("settings-shortcuts"))
@@ -327,9 +336,10 @@ def seed_backup_folder(ibis, environment, profile):
 
 def check_backup_folder(settings, window, out, appearance):
     """The other computer's settings wait for review and nothing changes on its own."""
-    open_settings_page(settings, check.say("settings-general"))
-    # The row sits in General's backup group, below the fold: press its button through AT-SPI.
-    press_button(settings, check.say("settings-backup-folder-button"))
+    # The row sits in General's backup group, below the fold: search brings it into view.
+    reveal_row(settings, check.say("settings-backup-folder"))
+    # With newer settings waiting, the row says so and opens its page.
+    press_row(settings, window, check.say("settings-backup-folder"))
     apply = check.say("settings-backup-apply")
     check.wait(lambda: check.named(settings, apply), "the other computer's settings were not offered")
     assert check.named(settings, check.say("settings-backup-keep-mine")), "Keep Mine was absent"
@@ -389,7 +399,7 @@ def check_picker_page(settings, window, out, appearance):
 
 def check_updates(settings, window, out, appearance):
     """A release build checks on request and says what it found; nothing installs."""
-    open_settings_page(settings, check.say("settings-general"))
+    reveal_row(settings, check.say("settings-updates-check"))
     press_button(settings, check.say("settings-updates-check-now"))
     done = [check.say("settings-updates-failed")]
     check.wait(lambda: any(check.named(settings, text) for text in done)
@@ -425,7 +435,7 @@ def press_row(settings, window, name):
 
 def check_obsidian(settings, window, out, appearance, vault):
     """Turning a vault on puts the plugin in it and says to reopen it; off takes it out again."""
-    open_settings_page(settings, check.say("settings-citing"))
+    reveal_row(settings, check.say("settings-obsidian"))
     press_row(settings, window, check.say("settings-obsidian"))
     states = {state: check.say(f"settings-obsidian-vault-{state}") for state in ("off", "on")}
 
