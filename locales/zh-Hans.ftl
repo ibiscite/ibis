@@ -3141,3 +3141,24 @@ settings-zotero-web-unreachable = 无法列出你的文献库
 settings-zotero-web-sync = 上次同步
 settings-zotero-web-sync-line = Ibis 每隔几分钟向 zotero.org 查询更改，只获取有变化的内容。请在 Zotero 或 zotero.org 上编辑文献。
 settings-zotero-web-sync-button = 立即同步
+
+# The Ibis add-on in LibreOffice Writer.
+libreoffice-addon-add-citation = 添加引文…
+libreoffice-addon-add-bibliography = 添加参考文献表
+libreoffice-addon-refresh = 刷新引文
+libreoffice-addon-step-insert = 添加引文
+libreoffice-addon-step-bibliography = 添加参考文献表
+libreoffice-addon-step-refresh = 刷新引文
+libreoffice-addon-not-writer = Ibis 引文可插入 Writer 文档。引文已复制到剪贴板。
+libreoffice-addon-no-ibis = 尚未安装 Ibis，或此扩展找不到 Ibis。请从 ibiscite.org 安装 Ibis 后重试。
+libreoffice-addon-no-picker = Ibis 无法打开文献选择器。请打开 Ibis，然后按下它的快捷键。
+libreoffice-addon-failed = Ibis 无法完成操作，未进行任何更改。
+libreoffice-addon-selection = 请将光标放在正文或脚注中，然后重试。
+libreoffice-addon-no-citation = 未及时收到 Ibis 选择器发送的引文。请重新选择。
+libreoffice-addon-no-style = 此文档还没有 Ibis 引文，因此无内容可更新。
+libreoffice-addon-notes-change = 此样式会将现有引文从正文移至脚注，或从脚注移至正文。请选择保持引文位置不变的样式。
+libreoffice-addon-citation-unavailable = Ibis 找不到所选文献。请检查文献库，然后重新选择。
+libreoffice-addon-document-changed = Ibis 处理期间文档发生了更改。请检查文档后再重试。
+libreoffice-addon-open-document = 请先打开一个 Writer 文档。
+libreoffice-addon-change-failed = LibreOffice 未完成更改。请检查文档后重试。
+libreoffice-addon-description = 使用 Ibis 文献选择器在 Writer 中插入可编辑的引文。通过 Ibis 菜单添加参考文献表或刷新引文。Ibis 以 Zotero 格式保存引文，因此同一文档可在两个应用中使用。

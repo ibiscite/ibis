@@ -3928,6 +3928,14 @@ libreoffice-addon-no-ibis = Ibis isn’t installed, or this add-on can’t find 
 libreoffice-addon-no-picker = Ibis couldn’t open its picker. Open Ibis, then press its shortcut.
 libreoffice-addon-failed = Ibis couldn’t finish. Nothing was changed.
 libreoffice-addon-selection = Put the cursor in the main text or a footnote, then try again.
+libreoffice-addon-no-citation = The citation from the Ibis picker didn’t arrive in time. Choose it again.
+libreoffice-addon-no-style = This document has no Ibis citations yet, so there is nothing to update.
+libreoffice-addon-notes-change = This style would move existing citations between the main text and footnotes. Choose a style with the same citation placement.
+libreoffice-addon-citation-unavailable = Ibis couldn’t find the selected reference. Check your library and choose it again.
+libreoffice-addon-document-changed = The document changed while Ibis was working. Check it before trying again.
+libreoffice-addon-open-document = Open a Writer document first.
+libreoffice-addon-change-failed = LibreOffice didn’t finish the change. Check the document, then try again.
+libreoffice-addon-description = Live citations from Ibis in Writer. The Ibis picker inserts editable citations, and the Ibis menu adds a bibliography and refreshes citations. Ibis stores citations in Zotero’s format, so the same documents can be used with both.
 
 settings-libreoffice-line = Live citations in Writer, from the picker and an Ibis menu.
 settings-libreoffice-help = Add to LibreOffice opens the Ibis add-on in LibreOffice, which asks before installing it. Then restart LibreOffice. In Writer, the picker inserts citations you can update later, and the Ibis menu adds a bibliography and refreshes every citation. Citations are stored as Zotero stores them.
@@ -4478,3 +4486,32 @@ home-library-checked-days = { $count ->
     [one] Checked yesterday
    *[other] Checked { $count } days ago
 }
+
+## The private LibreOffice Writer runner. Its command-line diagnostics stay in English.
+cli-writer-automation-failed = Writer couldn’t finish this action.
+cli-writer-closed-uncleanly = Writer automation couldn’t close cleanly.
+cli-writer-document-required = Name an existing .odt with --document.
+cli-writer-field-changed = A Writer field changed before it could be saved.
+cli-writer-invalid-paragraph = --at requires a positive paragraph number with insert or bibliography.
+cli-writer-invalid-reply = Writer automation sent an invalid reply.
+cli-writer-no-paragraph = No body paragraph at the requested position.
+cli-writer-no-reply = Writer automation ended without a reply.
+cli-writer-open-failed = Writer couldn’t open the document.
+cli-writer-program-required = LibreOffice with bundled Python is required. Set LIBREOFFICE_PROGRAM to its program folder.
+cli-writer-read-only = Writer opened the document read-only. Close it in other apps and check permissions.
+cli-writer-start-failed = The private LibreOffice instance didn’t start.
+cli-writer-wrong-document = The file isn’t a Writer text document.
+
+cli-libreoffice-help = Cite in LibreOffice Writer with the Ibis add-on
+cli-libreoffice-status-help = Say whether LibreOffice and the Ibis add-on are installed
+cli-libreoffice-setup-help = Open the Ibis add-on in LibreOffice, which asks before installing it
+cli-libreoffice-edit-help = Change the front Writer document; the Ibis add-on runs this
+cli-libreoffice-insert-help = The citation the picker sent, at the cursor
+cli-libreoffice-bibliography-help = A bibliography at the cursor
+cli-libreoffice-refresh-help = Every citation and bibliography brought up to date
+cli-libreoffice-no-libreoffice = LibreOffice isn’t installed here.
+cli-libreoffice-no-settings = Ibis has no settings folder.
+cli-libreoffice-open-failed = LibreOffice didn’t open the Ibis add-on.
+cli-libreoffice-needed = The Ibis add-on isn’t in LibreOffice yet. Run `ibis libreoffice setup`.
+cli-libreoffice-outdated = An older Ibis add-on is in LibreOffice. Run `ibis libreoffice setup`.
+cli-libreoffice-ready = The Ibis add-on { $version } is in LibreOffice.

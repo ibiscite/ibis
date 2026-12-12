@@ -3511,3 +3511,24 @@ settings-zotero-web-unreachable = No se pudieron listar tus bibliotecas
 settings-zotero-web-sync = Última sincronización
 settings-zotero-web-sync-line = Ibis pregunta a zotero.org por cambios cada pocos minutos y solo descarga lo que cambió. Edita tus referencias en Zotero o en zotero.org.
 settings-zotero-web-sync-button = Sincronizar ahora
+
+# The Ibis add-on in LibreOffice Writer.
+libreoffice-addon-add-citation = Añadir cita…
+libreoffice-addon-add-bibliography = Añadir bibliografía
+libreoffice-addon-refresh = Actualizar citas
+libreoffice-addon-step-insert = Añadir cita
+libreoffice-addon-step-bibliography = Añadir bibliografía
+libreoffice-addon-step-refresh = Actualizar citas
+libreoffice-addon-not-writer = Las citas de Ibis se insertan en documentos de Writer. La cita está en el portapapeles.
+libreoffice-addon-no-ibis = Ibis no está instalado o este complemento no lo encuentra. Instálalo desde ibiscite.org y vuelve a intentarlo.
+libreoffice-addon-no-picker = Ibis no pudo abrir el selector de referencias. Abre Ibis y usa su atajo de teclado.
+libreoffice-addon-failed = Ibis no pudo terminar. No se cambió nada.
+libreoffice-addon-selection = Coloca el cursor en el texto principal o en una nota al pie y vuelve a intentarlo.
+libreoffice-addon-no-citation = La cita del selector de Ibis no llegó a tiempo. Selecciónala de nuevo.
+libreoffice-addon-no-style = Este documento todavía no contiene citas de Ibis, así que no hay nada que actualizar.
+libreoffice-addon-notes-change = Este estilo movería las citas existentes entre el texto principal y las notas al pie. Elige un estilo que las mantenga en el mismo lugar.
+libreoffice-addon-citation-unavailable = Ibis no encontró la referencia seleccionada. Comprueba tu biblioteca y selecciónala de nuevo.
+libreoffice-addon-document-changed = El documento cambió mientras Ibis trabajaba. Revísalo antes de volver a intentarlo.
+libreoffice-addon-open-document = Abre primero un documento de Writer.
+libreoffice-addon-change-failed = LibreOffice no completó el cambio. Revisa el documento y vuelve a intentarlo.
+libreoffice-addon-description = Ibis permite insertar citas editables en Writer con el selector de referencias. Desde el menú Ibis se puede añadir una bibliografía y actualizar las citas. Ibis guarda las citas en el formato de Zotero, por lo que los mismos documentos se pueden usar con ambos programas.

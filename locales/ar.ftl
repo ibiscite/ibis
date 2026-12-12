@@ -3546,3 +3546,24 @@ settings-zotero-web-unreachable = تعذّر عرض مكتباتك
 settings-zotero-web-sync = آخر مزامنة
 settings-zotero-web-sync-line = يسأل Ibis موقع zotero.org عن التغييرات كل بضع دقائق ويجلب ما تغيّر فقط. حرّر مراجعك في Zotero أو في zotero.org.
 settings-zotero-web-sync-button = مزامنة الآن
+
+# The Ibis add-on in LibreOffice Writer.
+libreoffice-addon-add-citation = إضافة استشهاد…
+libreoffice-addon-add-bibliography = إضافة قائمة المراجع
+libreoffice-addon-refresh = تحديث الاستشهادات
+libreoffice-addon-step-insert = إضافة استشهاد
+libreoffice-addon-step-bibliography = إضافة قائمة المراجع
+libreoffice-addon-step-refresh = تحديث الاستشهادات
+libreoffice-addon-not-writer = تُدرج استشهادات Ibis في مستندات Writer. الاستشهاد موجود في الحافظة.
+libreoffice-addon-no-ibis = لم يُثبَّت Ibis، أو تعذّر على هذه الإضافة العثور عليه. ثبّته من ibiscite.org ثم أعد المحاولة.
+libreoffice-addon-no-picker = تعذّر على Ibis فتح نافذة اختيار المراجع. افتح Ibis ثم اضغط اختصار لوحة المفاتيح.
+libreoffice-addon-failed = تعذّر على Ibis إكمال العملية. لم يتغيّر شيء.
+libreoffice-addon-selection = ضع المؤشر في النص الرئيسي أو في حاشية سفلية، ثم أعد المحاولة.
+libreoffice-addon-no-citation = لم يصل الاستشهاد من نافذة اختيار المراجع في Ibis في الوقت المحدد. اختره مرة أخرى.
+libreoffice-addon-no-style = لا يحتوي هذا المستند على استشهادات Ibis بعد، لذا لا شيء يمكن تحديثه.
+libreoffice-addon-notes-change = ينقل هذا النمط الاستشهادات الحالية بين النص الرئيسي والحواشي السفلية. اختر نمطًا يضع الاستشهادات في الموضع نفسه.
+libreoffice-addon-citation-unavailable = لم يعثر Ibis على المرجع المحدد. تحقّق من مكتبتك واختره مرة أخرى.
+libreoffice-addon-document-changed = تغيّر المستند أثناء عمل Ibis. تحقّق منه قبل إعادة المحاولة.
+libreoffice-addon-open-document = افتح مستندًا في Writer أولًا.
+libreoffice-addon-change-failed = لم يُكمل LibreOffice التغيير. تحقّق من المستند ثم أعد المحاولة.
+libreoffice-addon-description = يضيف Ibis استشهادات قابلة للتحرير إلى مستندات Writer. يمكنك إدراجها عبر نافذة اختيار المراجع وإضافة قائمة المراجع وتحديث الاستشهادات من قائمة Ibis. يخزّن Ibis الاستشهادات بتنسيق Zotero ليمكن استخدام المستندات نفسها مع البرنامجين.

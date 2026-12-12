@@ -82,6 +82,23 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
         directory.join("settings-declarations.json"),
         serde_json::to_vec(&settings)?,
     )?;
+    let writer_errors: BTreeMap<_, _> = ibis_engine::catalogue::parity::variables(ibis_engine::catalogue::SOURCE)
+        .into_iter()
+        .filter_map(|(id, variables)| {
+            let code = id.strip_prefix("cli-writer-")?;
+            assert!(
+                variables.is_empty(),
+                "{id} needs values that the Writer runner cannot supply"
+            );
+            let text = ibis_engine::catalogue::text_in(Language::English, &id, None, &[])
+                .unwrap_or_else(|| panic!("missing Writer diagnostic {id}"));
+            Some((code.to_owned(), text))
+        })
+        .collect();
+    fs::write(
+        directory.join("writer-errors.json"),
+        serde_json::to_vec(&writer_errors)?,
+    )?;
     Ok(())
 }
 
