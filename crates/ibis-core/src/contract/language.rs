@@ -20,6 +20,20 @@ pub enum Review {
     Reviewed,
 }
 
+// One list feeds both the wire language and the Settings preference.
+macro_rules! interface_languages {
+    ($declare:ident) => {
+        $declare! {
+            English => "en-US", "English", LeftToRight, Reviewed;
+            Arabic => "ar", "العربية", RightToLeft, Machine;
+            ChineseSimplified => "zh-Hans", "简体中文", LeftToRight, Machine;
+            Spanish => "es", "Español", LeftToRight, Machine;
+            Japanese => "ja", "日本語", LeftToRight, Machine;
+        }
+    };
+}
+pub(super) use interface_languages;
+
 macro_rules! languages {
     ($($variant:ident => $tag:literal, $name:literal, $direction:ident, $review:ident;)+) => {
         /// A language the interface is written in. The interface language
@@ -36,6 +50,13 @@ macro_rules! languages {
             /// Its BCP 47 tag, as the catalogue file and the app's `lang` use it.
             pub const fn tag(self) -> &'static str {
                 match self { $(Self::$variant => $tag,)+ }
+            }
+
+            /// Its Fluent catalogue, embedded in the build.
+            pub const fn catalogue_source(self) -> &'static str {
+                match self {
+                    $(Self::$variant => include_str!(concat!("../../../../locales/", $tag, ".ftl")),)+
+                }
             }
 
             /// Its name in its own language, as Settings lists it.
@@ -55,15 +76,8 @@ macro_rules! languages {
 }
 
 // The first entry is the source every other catalogue follows, and the
-// default. Add a language here and its `locales/<tag>.ftl`; everything else
-// follows from this list.
-languages! {
-    English => "en-US", "English", LeftToRight, Reviewed;
-    Arabic => "ar", "العربية", RightToLeft, Machine;
-    ChineseSimplified => "zh-Hans", "简体中文", LeftToRight, Machine;
-    Spanish => "es", "Español", LeftToRight, Machine;
-    Japanese => "ja", "日本語", LeftToRight, Machine;
-}
+// default. The wire tags also name the Fluent files in locales/.
+interface_languages!(languages);
 
 impl Language {
     /// The language Ibis speaks for these preferred tags, best first: the

@@ -8,6 +8,7 @@ export const OUTPUTS = Object.freeze({
   engineSwift: "native/macos/Sources/IbisNative/EngineContract.swift",
   pickerWords: "native/macos/Sources/IbisNative/PickerWords.swift",
   macSystemWords: "native/macos/SystemWords.json",
+  macInfo: "native/macos/Info.plist",
   macSettings: "native/macos/Sources/IbisNative/Settings/SettingsDeclaration.swift",
   windowsContract: "native/windows/IbisPicker/EngineContract.g.cs",
   windowsSettings: "native/windows/IbisPicker/SettingsContract.g.cs",
