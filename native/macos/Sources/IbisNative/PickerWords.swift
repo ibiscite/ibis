@@ -902,6 +902,7 @@ enum PickerWord {
     case settingsWelcomeWritingWord
     case settingsWelcomeWritingWordLine
     case settingsWelcomeZoteroFound
+    case settingsWelcomeZoteroOpening
     case settingsWord
     case settingsWordExpired
     case settingsWordHelp
@@ -1899,6 +1900,7 @@ enum PickerWords {
             .settingsWelcomeWritingWord: "Word",
             .settingsWelcomeWritingWordLine: "مع وظيفة Ibis الإضافية",
             .settingsWelcomeZoteroFound: "موجود على هذا الـ Mac",
+            .settingsWelcomeZoteroOpening: "Opening your Zotero library…",
             .settingsWord: "لوحة Ibis في Word",
             .settingsWordExpired: "شهادة اللوحة توشك على الانتهاء · جدّدها وأكّد نافذة الأمان",
             .settingsWordHelp: "ينشئ Ibis شهادة لا يستخدمها إلا هذا الحاسوب، ويطلب منك الوثوق بها، ويضيف لوحة Ibis إلى Word. تُحفظ الاستشهادات بتنسيق Zotero نفسه، لذا يستطيع Zotero تحديثها أيضًا.",
@@ -2832,6 +2834,7 @@ enum PickerWords {
             .settingsWelcomeWritingWord: "Word",
             .settingsWelcomeWritingWordLine: "With the Ibis add-in",
             .settingsWelcomeZoteroFound: "Found on this Mac",
+            .settingsWelcomeZoteroOpening: "Opening your Zotero library…",
             .settingsWord: "Ibis pane in Word",
             .settingsWordExpired: "The pane’s certificate is ending · Renew it and confirm the security prompt",
             .settingsWordHelp: "Ibis makes a certificate that only this computer uses, asks you to trust it, and adds the Ibis pane to Word. Citations are kept in Zotero’s own format, so Zotero can update them too.",
@@ -3765,6 +3768,7 @@ enum PickerWords {
             .settingsWelcomeWritingWord: "Word",
             .settingsWelcomeWritingWordLine: "Con el complemento de Ibis",
             .settingsWelcomeZoteroFound: "Encontrado en este Mac",
+            .settingsWelcomeZoteroOpening: "Opening your Zotero library…",
             .settingsWord: "Panel de Ibis en Word",
             .settingsWordExpired: "El certificado del panel está a punto de caducar · Renuévalo y confirma el aviso de seguridad",
             .settingsWordHelp: "Ibis crea un certificado exclusivo de este equipo, te pide que confíes en él y añade el panel de Ibis a Word. Las citas se guardan en el formato de Zotero para que Zotero también pueda actualizarlas.",
@@ -4698,6 +4702,7 @@ enum PickerWords {
             .settingsWelcomeWritingWord: "Word",
             .settingsWelcomeWritingWordLine: "Ibisアドインを使用",
             .settingsWelcomeZoteroFound: "このMacで検出",
+            .settingsWelcomeZoteroOpening: "Opening your Zotero library…",
             .settingsWord: "WordのIbis作業ウインドウ",
             .settingsWordExpired: "作業ウインドウの証明書がまもなく期限切れになります。更新して、セキュリティの確認画面で許可してください。",
             .settingsWordHelp: "Ibisはこのコンピュータ専用の証明書を作成し、信頼するか確認してから、WordにIbis作業ウインドウを追加します。引用はZoteroの形式で保存されるため、Zoteroでも更新できます。",
@@ -5631,6 +5636,7 @@ enum PickerWords {
             .settingsWelcomeWritingWord: "Word",
             .settingsWelcomeWritingWordLine: "通过 Ibis 加载项",
             .settingsWelcomeZoteroFound: "在这台 Mac 上找到",
+            .settingsWelcomeZoteroOpening: "Opening your Zotero library…",
             .settingsWord: "Word 中的 Ibis 窗格",
             .settingsWordExpired: "窗格的证书即将到期 · 请续期并确认安全提示",
             .settingsWordHelp: "Ibis 会创建一个仅供这台电脑使用的证书，请你信任它，并将 Ibis 窗格添加到 Word。引用以 Zotero 自己的格式保存，因此 Zotero 也可以更新它们。",

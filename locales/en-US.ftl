@@ -2668,6 +2668,7 @@ settings-welcome-recommended = Recommended
 settings-welcome-get-started = Get Started
 settings-welcome-zotero-found = Found on this Mac
 settings-welcome-zotero-found-here = Found on this computer
+settings-welcome-zotero-opening = Opening your Zotero library…
 # Under a library file another reference manager has open; $app is its name, such as JabRef.
 settings-found-in = Open in { $app }
 # The button that makes a found library Ibis's library.

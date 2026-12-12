@@ -933,6 +933,10 @@ pub struct LibraryChoices {
     sample: (adw::ActionRow, gtk::Image),
     sampling: Rc<Cell<bool>>,
     file_line: String,
+    /// Use Zotero's found line, its opening line and the spinner shown while it opens.
+    zotero_lines: (String, String),
+    opening: gtk::Spinner,
+    recommended: gtk::Label,
 }
 
 /// What the library choices show: Zotero found or saved, and the saved file's name.
@@ -947,12 +951,23 @@ impl LibraryChoices {
     fn show(&self, state: &ChoiceState) {
         let sampling = self.sampling.get();
         self.zotero.0.set_visible(state.zotero_saved || state.zotero_found);
+        self.zotero.0.set_subtitle(&self.zotero_lines.0);
+        self.opening.set_visible(false);
+        self.recommended.set_visible(!state.zotero_saved);
         self.zotero.1.set_visible(state.zotero_saved && !sampling);
         self.file.1.set_visible(state.file.is_some() && !sampling);
         self.file
             .0
             .set_subtitle(state.file.as_deref().filter(|_| !sampling).unwrap_or(&self.file_line));
         self.sample.1.set_visible(sampling);
+    }
+
+    /// Opening Zotero can take a few seconds: the row says so until the engine answers.
+    fn opening_zotero(&self) {
+        self.zotero.0.set_subtitle(&self.zotero_lines.1);
+        self.recommended.set_visible(false);
+        self.zotero.1.set_visible(false);
+        self.opening.set_visible(true);
     }
 }
 
@@ -1099,6 +1114,8 @@ impl LibraryRow {
             .css_classes(["caption", "ibis-recommended"])
             .build();
         zotero.0.add_suffix(&recommended);
+        let opening = gtk::Spinner::builder().spinning(true).visible(false).build();
+        zotero.0.add_suffix(&opening);
         let file = choice(
             onboarding.file,
             "settings-welcome-file-line",
@@ -1145,6 +1162,9 @@ impl LibraryRow {
             sample,
             sampling: Rc::new(Cell::new(false)),
             file_line: text("settings-welcome-file-line"),
+            zotero_lines: (text(onboarding.zotero_found), text(onboarding.zotero_opening)),
+            opening,
+            recommended,
         });
         let select = Rc::clone(&self.select);
         let picked = Rc::downgrade(&choices);
@@ -1156,6 +1176,7 @@ impl LibraryRow {
             move |_| {
                 if let Some(choices) = picked.upgrade() {
                     choices.sampling.set(false);
+                    choices.opening_zotero();
                 }
                 select(LibraryChoice::Zotero);
             }
@@ -1332,6 +1353,9 @@ impl LibraryRow {
         self.problem.set_visible(true);
         self.choose.set_sensitive(true);
         self.zotero.set_sensitive(true);
+        if let Some(choices) = self.choices.borrow().as_ref() {
+            choices.show(&self.shown.borrow());
+        }
         self.choose.grab_focus();
     }
 

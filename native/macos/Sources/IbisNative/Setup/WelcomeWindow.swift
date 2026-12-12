@@ -164,6 +164,8 @@ private final class WelcomeHostWindow: NSWindow {
 @MainActor
 private final class WelcomeSetup: ObservableObject {
     @Published var sample = false
+    /// Use Zotero was pressed; while the engine opens the library its row says so.
+    @Published var openingZotero = false
     @Published var step = OnboardingStepId.hello
     /// Where the person writes, in the order chosen.
     @Published var places: [WritingPlace] = []
@@ -203,6 +205,9 @@ private struct WelcomeView: View {
 
     private var declaration: Onboarding { SettingsDeclaration.onboarding }
     private var text: (String) -> String { SettingsDeclaration.text }
+    /// The engine is still opening Zotero after Use Zotero was pressed.
+    private var openingZotero: Bool { setup.openingZotero && model.busy }
+
     private var mayContinue: Bool { (setup.sample || libraries.saved != nil) && !model.busy && !libraries.isReplacing }
 
     /// The engine's pages, in its order.
@@ -222,7 +227,8 @@ private struct WelcomeView: View {
     /// bird's colour: the left one teaches (illustration, title, one line and
     /// what to know), the right one sets something up or lets the person try
     /// it. The parts' names sit above, Back and Continue below. Pages trade
-    /// places with a short blur; the window never resizes and nothing scrolls.
+    /// places with a short blur; nothing scrolls, and the window grows taller
+    /// only when larger text needs it.
     var body: some View {
         VStack(spacing: 0) {
             parts
@@ -231,7 +237,10 @@ private struct WelcomeView: View {
                 .transition(reduceMotion ? AnyTransition.opacity : AnyTransition(BlurReplaceTransition(configuration: .downUp)))
             navigation
         }
-        .frame(width: MacLayout.welcomeSize.width, height: MacLayout.welcomeSize.height)
+        // The engine's size; larger text grows it taller rather than clip a page.
+        .frame(width: MacLayout.welcomeSize.width)
+        .frame(minHeight: MacLayout.welcomeSize.height)
+        .fixedSize(horizontal: false, vertical: true)
         .background(alignment: .top) {
             LinearGradient(colors: [MacLayout.welcomeWash, .clear], startPoint: .top, endPoint: .center)
                 .ignoresSafeArea()
@@ -239,6 +248,7 @@ private struct WelcomeView: View {
         .dynamicTypeSize((model.saved?.preferences.textSize ?? .default).dynamicTypeSize)
         .onPreferenceChange(AnchorFrames.self) { setup.reviewAnchors = $0 }
         .onPreferenceChange(WelcomeChecks.self) { setup.checks = $0 }
+        .onChange(of: model.busy) { _, busy in if !busy { setup.openingZotero = false } }
     }
 
     private func go(to step: OnboardingStepId) {
@@ -519,10 +529,14 @@ private struct WelcomeView: View {
                 choice(declaration.zotero, icon: Self.zoteroIcon.map { AnyView(Image(nsImage: $0).resizable().scaledToFit()) }
                            ?? AnyView(Image(systemName: "books.vertical").imageScale(.large)),
                        appIcon: Self.zoteroIcon != nil, selected: savedZotero && !setup.sample,
-                       subtitle: text(declaration.zoteroFound),
-                       detail: savedZotero ? nil : text("settings-welcome-recommended")) {
+                       subtitle: text(openingZotero ? declaration.zoteroOpening : declaration.zoteroFound),
+                       detail: savedZotero || openingZotero ? nil : text("settings-welcome-recommended"),
+                       busy: openingZotero) {
                     if savedZotero { setup.sample = false }
-                    else { model.apply(.chooseZotero) { setup.sample = false } }
+                    else {
+                        setup.openingZotero = true
+                        model.apply(.chooseZotero) { setup.sample = false }
+                    }
                 }
             }
             let file = !setup.sample && libraries.saved?.file != nil ? libraries.saved : nil
@@ -670,7 +684,7 @@ private struct WelcomeView: View {
     /// A chevron says a choice opens something; a multiple choice shows only its check.
     private func choice(_ title: String, icon: some View, appIcon: Bool = false, selected: Bool = false,
                         subtitle: String? = nil, detail: String? = nil, value: String? = nil, mark: Bool = true,
-                        action: @escaping () -> Void) -> some View {
+                        busy: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             LabeledContent {
                 if let detail { Pill(text: detail, tint: MacLayout.welcomeInk) }
@@ -679,8 +693,9 @@ private struct WelcomeView: View {
                 ZStack {
                     Image(systemName: "checkmark").hidden()
                     Image(systemName: "chevron.forward").hidden()
+                    if busy { ProgressView().controlSize(.small) }
                     Image(systemName: selected ? "checkmark" : "chevron.forward")
-                        .opacity(selected || mark ? 1 : 0)
+                        .opacity(!busy && (selected || mark) ? 1 : 0)
                         .foregroundStyle(selected ? Color.accentColor : .secondary)
                         .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                         .animation(reduceMotion ? nil : .default, value: selected)

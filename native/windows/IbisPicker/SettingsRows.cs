@@ -876,6 +876,12 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         });
     }
 
+    /// <summary>A library choice is on its way to the engine.</summary>
+    internal bool ChoosingLibrary => choosing;
+
+    /// <summary>The engine answered a library choice, saved or refused.</summary>
+    internal Action? OnLibraryChoiceFinished { get; set; }
+
     internal void FinishLibraryChoice(string? problem)
     {
         choosing = libraryRequestPending = false;
@@ -883,6 +889,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             return;
         ShowProblem(problem);
         UpdateLibrary();
+        OnLibraryChoiceFinished?.Invoke();
         window.DispatcherQueue.TryEnqueue(() =>
         {
             if (!closed && libraryAction is { IsLoaded: true, IsEnabled: true } action)

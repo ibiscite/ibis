@@ -156,6 +156,7 @@ struct Onboarding: Hashable, Sendable {
     let writingFooter: String
     let zotero: String
     let zoteroFound: String
+    let zoteroOpening: String
 }
 struct OnboardingFact: Hashable, Sendable {
     let id: OnboardingFactId
@@ -3209,7 +3210,8 @@ enum SettingsDeclaration {
         ],
         writingFooter: "settings-welcome-writing-footer",
         zotero: "picker-use-zotero",
-        zoteroFound: "settings-welcome-zotero-found"
+        zoteroFound: "settings-welcome-zotero-found",
+        zoteroOpening: "settings-welcome-zotero-opening"
     )
 
     static let help: [HelpItem] = [
@@ -3867,6 +3869,7 @@ enum SettingsDeclaration {
         "settings-welcome-writing-word": .settingsWelcomeWritingWord,
         "settings-welcome-writing-word-line": .settingsWelcomeWritingWordLine,
         "settings-welcome-zotero-found": .settingsWelcomeZoteroFound,
+        "settings-welcome-zotero-opening": .settingsWelcomeZoteroOpening,
         "settings-word": .settingsWord,
         "settings-word-expired": .settingsWordExpired,
         "settings-word-help": .settingsWordHelp,

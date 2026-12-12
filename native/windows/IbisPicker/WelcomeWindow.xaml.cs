@@ -46,7 +46,9 @@ public sealed partial class WelcomeWindow : Window
     private bool confirming;
     private CommunityToolkit.WinUI.Controls.SettingsCard? zoteroChoice, fileChoice;
     private FontIcon? zoteroCheck, fileCheck, sampleCheck;
-    private bool sampling;
+    private Border? zoteroPill;
+    private ProgressRing? zoteroOpening;
+    private bool sampling, openingZotero;
 
     internal WelcomeWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, string?> chooseFile,
         Action reloadLibrary, OpeningShortcutHost opening, Action tryPractice)
@@ -273,14 +275,21 @@ public sealed partial class WelcomeWindow : Window
         zoteroChoice = Choice(Words.Zotero, Words.ZoteroFound, "\uE8F1", out zoteroCheck, () =>
         {
             sampling = false;
+            // Opening Zotero can take a few seconds: the card says so until the engine answers.
+            openingZotero = true;
             Rows.UseZotero();
+            ShowLibraryChoices();
         }, false);
-        var pill = new Border
+        zoteroPill = new Border
         {
             Style = S("WelcomePill"),
             Child = new TextBlock { Text = SettingsDeclaration.Text("settings-welcome-recommended"), Style = S("WelcomePillText") },
         };
-        ((StackPanel)zoteroChoice.Content).Children.Insert(0, pill);
+        zoteroOpening = new ProgressRing { IsActive = true, Width = 16, Height = 16, Visibility = Visibility.Collapsed };
+        var marks = (StackPanel)zoteroChoice.Content;
+        marks.Children.Insert(0, zoteroPill);
+        marks.Children.Add(zoteroOpening);
+        Rows.OnLibraryChoiceFinished += ShowLibraryChoices;
         fileChoice = Choice(Words.File, "settings-welcome-file-line", "\uE8E5", out fileCheck, () =>
         {
             sampling = false;
@@ -313,8 +322,12 @@ public sealed partial class WelcomeWindow : Window
             return;
         var saved = Rows.Saved?.Libraries.FirstOrDefault();
         bool zoteroSaved = saved is not null && saved.File is null;
+        openingZotero &= Rows.ChoosingLibrary;
         zoteroChoice.Visibility = zoteroSaved || Rows.ZoteroFound ? Visibility.Visible : Visibility.Collapsed;
-        zoteroCheck!.Visibility = zoteroSaved && !sampling ? Visibility.Visible : Visibility.Collapsed;
+        zoteroChoice.Description = SettingsDeclaration.Text(openingZotero ? Words.ZoteroOpening : Words.ZoteroFound);
+        zoteroOpening!.Visibility = openingZotero ? Visibility.Visible : Visibility.Collapsed;
+        zoteroPill!.Visibility = zoteroSaved || openingZotero ? Visibility.Collapsed : Visibility.Visible;
+        zoteroCheck!.Visibility = zoteroSaved && !sampling && !openingZotero ? Visibility.Visible : Visibility.Collapsed;
         bool fileSaved = saved?.File is not null && !sampling;
         fileCheck!.Visibility = fileSaved ? Visibility.Visible : Visibility.Collapsed;
         fileChoice.Description = fileSaved ? saved!.Name : SettingsDeclaration.Text("settings-welcome-file-line");
@@ -454,6 +467,7 @@ public sealed partial class WelcomeWindow : Window
         Teach.Content = pages[step.Id].Teach;
         StepRows.Content = pages[step.Id].Rows;
         Update();
+        FitPage();
     }
 
     /// <summary>The parts, the footer and the first citation's ticks, from where the person is.</summary>
@@ -498,14 +512,27 @@ public sealed partial class WelcomeWindow : Window
         tryButton.Content = SettingsDeclaration.Text(landed is null ? Words.TryOpen : Words.TryDoneButton);
     }
 
-    /// <summary>The engine's fixed size, under the title bar, centred in the work area.</summary>
+    /// <summary>The engine's size, under the title bar, centred in the work area.</summary>
     private void SizeOnOpen(object sender, RoutedEventArgs args)
     {
         Layout.Loaded -= SizeOnOpen;
-        double scale = Layout.XamlRoot.RasterizationScale;
-        AppWindow.ResizeClient(new SizeInt32((int)Math.Ceiling(LayoutTokens.WelcomeWidth * scale),
-            (int)Math.Ceiling((LayoutTokens.WelcomeHeight + WindowChrome.Height(tall: false)) * scale)));
+        FitPage(center: true);
+    }
+
+    /// <summary>Larger text grows the window taller rather than clip a page; it never
+    /// shrinks back, so pages keep their place, and it stays inside the work area.</summary>
+    private void FitPage(bool center = false)
+    {
+        if (Layout.XamlRoot is not { } root)
+            return;
+        double scale = root.RasterizationScale;
+        Layout.Measure(new global::Windows.Foundation.Size(LayoutTokens.WelcomeWidth, double.PositiveInfinity));
+        double height = Math.Max(LayoutTokens.WelcomeHeight + WindowChrome.Height(tall: false), Layout.DesiredSize.Height);
         var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+        int client = Math.Min((int)Math.Ceiling(height * scale), work.Height);
+        if (!center && client <= AppWindow.ClientSize.Height)
+            return;
+        AppWindow.ResizeClient(new SizeInt32((int)Math.Ceiling(LayoutTokens.WelcomeWidth * scale), client));
         var size = AppWindow.Size;
         AppWindow.Move(new PointInt32(work.X + Math.Max(0, (work.Width - size.Width) / 2),
             work.Y + Math.Max(0, (work.Height - size.Height) / 2)));
