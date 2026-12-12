@@ -509,6 +509,7 @@ const WITH_TWO: [(&str, &str, &str, &str); 2] = [
 fn with_args() -> Vec<(&'static str, &'static str, &'static str, &'static str)> {
     vec![
         ("citedHere", "picker-recent-heading", "state", "cited"),
+        ("readerPageUnavailable", "reader-page-unavailable", "index", VALUE),
         ("removeFilter", "picker-remove-filter", "filter", VALUE),
         ("checkDocument", "picker-native-check-document", "name", VALUE),
         (

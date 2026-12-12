@@ -1209,6 +1209,7 @@ reader-ask = PDFの{ $index }ページ目に印刷されているページ番号
 reader-use-nearby = 前後のページにも適用
 # The PDF reader beside the picker. $index and $count are numbers.
 reader-page-of = PDF { $index }／{ $count }ページ
+reader-page-unavailable = PDFの{ $index }ページ目を開けません。
 reader-find = PDF内を検索
 reader-find-tip = PDF内を検索（⌘F）
 reader-quick-look = クイックルック

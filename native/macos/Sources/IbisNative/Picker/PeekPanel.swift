@@ -118,7 +118,7 @@ final class PeekPanel: NSPanel, NSWindowDelegate {
                 reader?.close()
                 reader = PeekPDFReader(row: row, source: pdf, store: store)
             }
-            if let reader, let page = store.takePeekPage(for: pdf.uri) { reader.openPage(page) }
+            store.navigatePeek(in: reader)
             if let reader, reader.history != (rendered?.history ?? []) { reader.history = rendered?.history ?? [] }
         } else if rendered != nil, reader != nil {
             if isKeyWindow { returnToSearch?() }

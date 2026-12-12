@@ -1222,6 +1222,7 @@ reader-ask = ¿Qué número aparece impreso en la página { $index } del PDF?
 reader-use-nearby = Usar para páginas cercanas
 # The PDF reader beside the picker. $index and $count are numbers.
 reader-page-of = Página { $index } de { $count } del PDF
+reader-page-unavailable = La página { $index } del PDF no está disponible.
 reader-find = Buscar en el PDF
 reader-find-tip = Buscar en el PDF (⌘F)
 reader-quick-look = Vista rápida

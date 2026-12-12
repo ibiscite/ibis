@@ -160,17 +160,6 @@ extension PickerStore {
         return true
     }
 
-    /// A local PDF with a page opens in Ibis's own reader, which knows the PDF's printed
-    /// page labels; Preview and most PDF apps take no page from another app. The reader
-    /// offers Open in the person's PDF app. Anything else opens in its own app.
-    private func openLink(_ uri: String, page: UInt64?, item: ItemRef?) -> Bool {
-        guard let url = URL(string: uri) else { return false }
-        if let page, url.isFileURL {
-            return openPeek(uri: uri, page: page, item: item) || NSWorkspace.shared.open(url)
-        }
-        return NSWorkspace.shared.open(url)
-    }
-
     /// The one executor for what an engine reply asks: run a command as its key would,
     /// copy, open a link or file at its page, Quick Look, reveal, or save a copy.
     func performEffect(_ effect: PickerEffect, item: ItemRef? = nil) {
@@ -179,10 +168,15 @@ extension PickerStore {
             run(action)
             return
         }
+        // Peek reports the outcome once the requested PDF is ready.
+        if case let .open(page?, uri) = effect, let url = URL(string: uri), url.isFileURL {
+            openPeek(url, page: page, item: item)
+            return
+        }
         let succeeded = switch effect {
         case .run: true
         case .copy(let text): copyText(text)
-        case .open(let page, let uri): openLink(uri, page: page, item: item)
+        case .open(_, let uri): URL(string: uri).map(openExternal) ?? false
         case .quickLook(let uris): panel?.showQuickLook(uris) ?? false
         case .reveal(let uri):
             URL(string: uri).map { file in

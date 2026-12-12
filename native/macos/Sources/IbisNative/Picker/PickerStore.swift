@@ -48,6 +48,7 @@ final class PickerStore: ObservableObject {
         case libraryChoice(LibrarySources)
         case copy(String)
         case action
+        case pageUnavailable(UInt64)
         case screenRecording(offersCopiedScreenshot: Bool)
         /// Settings opened for Screen Recording; macOS may need Ibis restarted.
         case screenRecordingRestart
@@ -58,6 +59,7 @@ final class PickerStore: ObservableObject {
             case .libraryChoice(let libraries): libraries.replacementProblem
             case let .copy(text): text
             case .action: PickerWords.text(.requestFailed)
+            case .pageUnavailable(let page): PickerWords.text(.readerPageUnavailable, String(page))
             case .screenRecording: PickerWords.text(.screenRecordingRequired)
             case .screenRecordingRestart: PickerWords.text(.screenRecordingRestart)
             }
@@ -67,6 +69,8 @@ final class PickerStore: ObservableObject {
     @Published private var failure: Failure?
     @Published private var copiedScreenshot = false
     @Published private var readingScreen = false
+    var canCaptureScreen = { ScreenSnip.canCapture }
+    var captureScreen: (ScreenSnip) async throws -> CGImage? = { try await $0.capture() }
     private var screenSnip: ScreenSnip?
     private var screenSearch: Task<Void, Never>?
     private var screenTextFromClipboard = false
@@ -90,7 +94,8 @@ final class PickerStore: ObservableObject {
     @Published private(set) var peek: ItemRef?
     @Published private(set) var renderedPeek: PickerPeek?
     private var previewPanel = false
-    @Published private var peekDestination: (uri: String, page: UInt64)?
+    var openExternal: (URL) -> Bool = { NSWorkspace.shared.open($0) }
+    @Published private var peekDestination: (url: URL, page: UInt64)?
     private var peekOverride: Bool?
     private var peekRequest: PickerPeekRequest?
     private var peekTask: Task<Void, Never>?
@@ -262,7 +267,7 @@ final class PickerStore: ObservableObject {
     }
     var peekRow: PickerRow? {
         guard let peek else { return nil }
-        return rows.first { $0.id == peek } ?? (state?.palette != nil ? entry(peek)?.row : nil)
+        return rows.first { $0.id == peek } ?? entry(peek)?.row
     }
     var highlightCard: PickerSuggestion? { highlightHidden || isOpening ? nil : state?.suggestion }
     var waitsForHighlight: Bool { !highlightHidden && !isOpening && state?.suggestionPending == true }
@@ -1038,7 +1043,7 @@ final class PickerStore: ObservableObject {
 
     func searchFromScreen() {
         guard !isSearchingScreen, panel?.pickerIsOpen == true else { return }
-        if ScreenSnip.canCapture {
+        if canCaptureScreen() {
             startScreenSearch(copied: false)
         } else {
             showScreenRecordingChoices()
@@ -1066,7 +1071,7 @@ final class PickerStore: ObservableObject {
             for _ in 0..<120 {
                 try? await Task.sleep(for: .seconds(1))
                 guard let self, case .screenRecordingRestart? = self.failure else { return }
-                if ScreenSnip.canCapture {
+                if canCaptureScreen() {
                     self.failure = nil
                     return
                 }
@@ -1103,7 +1108,7 @@ final class PickerStore: ObservableObject {
                                 panel.focusSearch()
                             }
                         }
-                        image = try await snip.capture()
+                        image = try await captureScreen(snip)
                         try Task.checkCancellation()
                         readingScreen = image != nil
                     }
@@ -1125,7 +1130,7 @@ final class PickerStore: ObservableObject {
             } catch {
                 // Screen Recording taken away during a capture asks for it again.
                 if Task.isCancelled { return }
-                if snip != nil, !ScreenSnip.canCapture { showScreenRecordingChoices() } else { failure = .operation(error) }
+                if snip != nil, !canCaptureScreen() { showScreenRecordingChoices() } else { failure = .operation(error) }
             }
         }
     }
@@ -1212,7 +1217,7 @@ final class PickerStore: ObservableObject {
                         if let plan = screen?.referenceList?.plan {
                             referenceListDelivery = (optionHeld, plan)
                         }
-                        peek = nil
+                        setPeek(nil)
                         closeEditing(refocus: false)
                     case .presentation, .noticeContext, .noticeFeedback, .inputUsed, .preview: break
                     default: referenceListDelivery = nil
@@ -2013,24 +2018,42 @@ final class PickerStore: ObservableObject {
 
     /// The engine resolved the printed page to a file page. Keep it until the
     /// matching reader is ready, even when Peek is still loading the PDF.
-    func openPeek(uri: String, page: UInt64, item: ItemRef?) -> Bool {
+    func openPeek(_ url: URL, page: UInt64, item: ItemRef?) {
         if let item { highlight(item) }
         peekOverride = true
         refreshPeek()
-        guard peek != nil else { return false }
-        peekDestination = (uri, page)
-        return true
+        peekDestination = (url, page)
+        if peekRow == nil || (renderedPeek != nil && renderedPeek?.pdf?.uri != url.absoluteString) {
+            finishPeek(.external)
+        }
     }
 
-    func takePeekPage(for uri: String) -> UInt64? {
-        guard let destination = peekDestination, destination.uri == uri else { return nil }
-        peekDestination = nil
-        return destination.page
+    func navigatePeek(in reader: PeekPDFReader?) {
+        guard let destination = peekDestination else { return }
+        guard let reader, reader.source.uri == destination.url.absoluteString else { finishPeek(.external); return }
+        finishPeek(reader.openPage(destination.page) ? .opened : .unavailable)
+    }
+
+    private enum PeekOutcome { case opened, unavailable, external, cancelled }
+
+    private func finishPeek(_ outcome: PeekOutcome) {
+        guard let destination = peekDestination.take() else { return }
+        switch outcome {
+        case .opened:
+            if case .pageUnavailable = failure { failure = nil }
+        case .unavailable: failure = .pageUnavailable(destination.page)
+        case .external:
+            // The attachment the person can open may be outside Ibis's reading folders.
+            peekOverride = false
+            setPeek(nil)
+            if !openExternal(destination.url) { reportFailedAction() }
+        case .cancelled: break
+        }
     }
 
     private func setPeek(_ item: ItemRef?) {
         if peek != item {
-            peekDestination = nil
+            finishPeek(.cancelled)
             peek = item
             renderedPeek = nil
             peekTask?.cancel()
@@ -2052,8 +2075,16 @@ final class PickerStore: ObservableObject {
         peekRequest = request
         peekTask = Task { [weak self, engine] in
             let preview = try? await engine.renderedPeek(request)
-            guard !Task.isCancelled, let self, settled, peekRequest == request,
-                  state?.revision == request.revision else { return }
+            guard !Task.isCancelled, let self, peekRequest == request else { return }
+            guard settled, state?.revision == request.revision else {
+                peekRequest = nil
+                return
+            }
+            if let destination = peekDestination, preview?.pdf?.uri != destination.url.absoluteString {
+                finishPeek(.external)
+                return
+            }
+            if preview == nil { peekRequest = nil }
             renderedPeek = preview
         }
     }

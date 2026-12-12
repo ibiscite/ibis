@@ -2590,6 +2590,7 @@ reader-ask = ما الرقم المطبوع على صفحة PDF { $index }؟
 reader-use-nearby = استخدمه للصفحات المجاورة
 # The PDF reader beside the picker. $index and $count are numbers.
 reader-page-of = صفحة PDF { $index } من { $count }
+reader-page-unavailable = صفحة PDF { $index } غير متاحة.
 reader-find = ابحث في PDF
 reader-find-tip = ابحث في PDF (⌘F)
 reader-quick-look = نظرة سريعة

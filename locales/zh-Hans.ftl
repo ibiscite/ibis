@@ -2272,6 +2272,7 @@ reader-unknown = PDF 第 { $index } 页，共 { $count } 页 · 无印刷页码
 reader-ask = PDF 第 { $index } 页上印的页码是多少？
 reader-use-nearby = 用于附近页面
 reader-page-of = PDF 第 { $index } 页，共 { $count } 页
+reader-page-unavailable = 无法打开 PDF 第 { $index } 页。
 reader-find = 在 PDF 中查找
 reader-find-tip = 在 PDF 中查找（⌘F）
 reader-quick-look = 快速查看

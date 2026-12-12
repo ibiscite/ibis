@@ -10,6 +10,72 @@ import XCTest
 /// across a page break and opens Zotero's own PDFs there. Invented data only.
 final class PeekPDFPlaceTests: XCTestCase {
     @MainActor
+    private func openAtPage(_ number: Int, in picker: PickerStore) async throws {
+        XCTAssertTrue(picker.run(.actions))
+        try await eventually { picker.settled && picker.inPalette }
+        picker.type("Open at Page \(number)")
+        try await eventually { picker.settled && picker.state?.palette?.action == .openAtPage }
+        picker.deliver(runAction: true)
+        try await eventually { picker.settled && !picker.inPalette }
+    }
+
+    @MainActor
+    func testOpenAtPageFromCommandsAfterTabUsesTheChosenReference() async throws {
+        let fixture = try Fixture()
+        let picker = try await peekedPicker(fixture, query: "Lanterns")
+        let item = try XCTUnwrap(picker.highlight)
+        picker.togglePeek()
+        picker.add(clearing: true)
+        try await eventually { picker.settled && picker.isAdded(item) && picker.query.isEmpty }
+        XCTAssertFalse(picker.rows.contains { $0.id == item })
+        try await openAtPage(2, in: picker)
+        XCTAssertEqual(picker.peekRow?.id, item)
+        try await eventually { picker.renderedPeek?.pdf != nil }
+        let reader = try XCTUnwrap(PeekPDFReader(row: XCTUnwrap(picker.peekRow), source: XCTUnwrap(picker.renderedPeek?.pdf),
+                                                 store: picker))
+        picker.navigatePeek(in: reader)
+        XCTAssertEqual(reader.pageIndex, 1)
+        XCTAssertNil(picker.details(for: item).locator)
+    }
+
+    @MainActor
+    func testOpenAtPageOpensTheRequestedPDFExternallyWhenPeekReadsAnother() async throws {
+        let fixture = try Fixture()
+        let outside = fixture.root.appendingPathComponent("outside.pdf")
+        try inventedPDF(pages: ["First", "Second"]).write(to: outside)
+        let picker = try await peekedPicker(fixture, query: "Lanterns", firstPDF: outside)
+        XCTAssertTrue(picker.renderedPeek?.pdf?.uri.hasSuffix("/atlas.pdf") == true)
+        picker.togglePeek()
+        var opened: [URL] = []
+        picker.openExternal = { opened.append($0); return true }
+        try await openAtPage(2, in: picker)
+        try await eventually { !opened.isEmpty || picker.renderedPeek != nil }
+        XCTAssertEqual(opened, [outside.resolvingSymlinksInPath()])
+        XCTAssertNil(picker.renderedPeek)
+        XCTAssertNil(picker.peek)
+    }
+
+    @MainActor
+    func testOpenAtPageReportsUnavailablePageAndSuppressesOpeningFind() async throws {
+        let fixture = try Fixture()
+        let picker = try await peekedPicker(fixture, query: "Lanterns")
+        picker.togglePeek()
+        try await openAtPage(42, in: picker)
+        try await eventually { picker.renderedPeek?.pdf != nil }
+        let reader = try XCTUnwrap(PeekPDFReader(row: XCTUnwrap(picker.peekRow), source: XCTUnwrap(picker.renderedPeek?.pdf),
+                                                 store: picker))
+        XCTAssertEqual(reader.openingQuery, "Lanterns")
+        picker.navigatePeek(in: reader)
+        XCTAssertEqual(picker.clientProblem, PickerWords.text(.readerPageUnavailable, "42"))
+        XCTAssertTrue(reader.openingQuery.isEmpty)
+        try await openAtPage(2, in: picker)
+        try await eventually { picker.renderedPeek?.pdf != nil }
+        picker.navigatePeek(in: reader)
+        XCTAssertEqual(reader.pageIndex, 1)
+        XCTAssertNil(picker.clientProblem)
+    }
+
+    @MainActor
     func testOpenAtPageOverridesSavedAndLivePositionsOnlyOnce() async throws {
         for labeled in [false, true] {
             let fixture = try Fixture()
@@ -326,22 +392,27 @@ final class PeekPDFPlaceTests: XCTestCase {
     }
 
     @MainActor
-    private func peekedPicker(_ fixture: Fixture, query: String, wide: Bool = false, labeled: Bool = false) async throws -> PickerStore {
+    private func peekedPicker(_ fixture: Fixture, query: String, wide: Bool = false, labeled: Bool = false,
+                              firstPDF: URL? = nil) async throws -> PickerStore {
+        let folder = fixture.root.appendingPathComponent("Library")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try inventedPDF(wide: wide, labeled: labeled, pages: [
             "Invented preface on lanterns.",
             "Invented chapter opening.",
             "Invented page about lanterns at dusk.",
             "Invented closing remarks.",
-        ]).write(to: fixture.root.appendingPathComponent("atlas.pdf"))
-        let library = fixture.root.appendingPathComponent("Atlas.bib")
+        ]).write(to: folder.appendingPathComponent("atlas.pdf"))
+        let library = folder.appendingPathComponent("Atlas.bib")
+        let first = firstPDF.map { ":\($0.path):PDF;" } ?? ""
         try """
         @book{atlas2026,
           title={An Invented Atlas of Lanterns}, author={Lee, Ada}, year={2026},
-          file={Invented atlas:atlas.pdf:application/pdf}
+          file={\(first)Invented atlas:atlas.pdf:application/pdf}
         }
         """.write(to: library, atomically: true, encoding: .utf8)
         try fixture.identifyDaemon()
         let picker = PickerStore(engine: fixture.client(), file: library, writeCitation: { _ in 0 })
+        picker.openExternal = { _ in XCTFail("Unexpected external open"); return false }
         picker.present(app: nil)
         try await eventually { picker.libraryReady }
         picker.type(query)

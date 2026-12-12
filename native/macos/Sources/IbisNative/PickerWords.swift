@@ -166,6 +166,7 @@ enum PickerWord {
     case readerPage
     case readerPageOf
     case readerPageThumbnails
+    case readerPageUnavailable
     case readerPages
     case readerPreviousMatch
     case readerPrinted
@@ -1159,6 +1160,7 @@ enum PickerWords {
             .readerPage: "صفحة",
             .readerPageOf: "صفحة PDF \u{2068}{IBIS_VALUE}\u{2069} من \u{2068}{IBIS_VALUE_2}\u{2069}",
             .readerPageThumbnails: "مصغّرات الصفحات",
+            .readerPageUnavailable: "صفحة PDF \u{2068}{IBIS_VALUE}\u{2069} غير متاحة.",
             .readerPages: "صفحات ملف PDF",
             .readerPreviousMatch: "التطابق السابق",
             .readerPrinted: "مطبوع",
@@ -2088,6 +2090,7 @@ enum PickerWords {
             .readerPage: "Page",
             .readerPageOf: "PDF page \u{2068}{IBIS_VALUE}\u{2069} of \u{2068}{IBIS_VALUE_2}\u{2069}",
             .readerPageThumbnails: "Page thumbnails",
+            .readerPageUnavailable: "PDF page \u{2068}{IBIS_VALUE}\u{2069} is unavailable.",
             .readerPages: "Pages of the PDF",
             .readerPreviousMatch: "Previous Match",
             .readerPrinted: "Printed",
@@ -3017,6 +3020,7 @@ enum PickerWords {
             .readerPage: "Página",
             .readerPageOf: "Página \u{2068}{IBIS_VALUE}\u{2069} de \u{2068}{IBIS_VALUE_2}\u{2069} del PDF",
             .readerPageThumbnails: "Miniaturas de página",
+            .readerPageUnavailable: "La página \u{2068}{IBIS_VALUE}\u{2069} del PDF no está disponible.",
             .readerPages: "Páginas del PDF",
             .readerPreviousMatch: "Coincidencia anterior",
             .readerPrinted: "Número impreso",
@@ -3946,6 +3950,7 @@ enum PickerWords {
             .readerPage: "ページ",
             .readerPageOf: "PDF \u{2068}{IBIS_VALUE}\u{2069}／\u{2068}{IBIS_VALUE_2}\u{2069}ページ",
             .readerPageThumbnails: "ページのサムネール",
+            .readerPageUnavailable: "PDFの\u{2068}{IBIS_VALUE}\u{2069}ページ目を開けません。",
             .readerPages: "PDFのページ",
             .readerPreviousMatch: "前の一致箇所",
             .readerPrinted: "印刷ページ",
@@ -4875,6 +4880,7 @@ enum PickerWords {
             .readerPage: "页",
             .readerPageOf: "PDF 第 \u{2068}{IBIS_VALUE}\u{2069} 页，共 \u{2068}{IBIS_VALUE_2}\u{2069} 页",
             .readerPageThumbnails: "页面缩略图",
+            .readerPageUnavailable: "无法打开 PDF 第 \u{2068}{IBIS_VALUE}\u{2069} 页。",
             .readerPages: "PDF 的页面",
             .readerPreviousMatch: "上一个匹配项",
             .readerPrinted: "印刷页码",
