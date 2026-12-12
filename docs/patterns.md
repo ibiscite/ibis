@@ -47,6 +47,11 @@ Spotlight, Raycast, PowerToys Command Palette and GNOME Search agree on these.
   focus or click; controls that appear on hover fade in a reserved space.
 - The panel keeps a fixed size; only the list scrolls. A band that appears
   (a notice, the preview) never squeezes the list below three rows.
+- The citation being built rests as a card above the footer. Clicking it (or
+  Citation Details) opens it downward: the card rises under Search and its
+  references or the page editor take the results' place; a second click,
+  Escape or the same key folds it back. The card is a disclosure (chevron
+  down at rest, up while open; screen readers hear expanded or collapsed).
 
 ### Messages
 
