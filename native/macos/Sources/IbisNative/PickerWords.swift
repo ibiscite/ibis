@@ -110,23 +110,8 @@ enum PickerWord {
     case largerPicker
     case lastAiRequest
     case library
-    case libraryFileNotPdf
     case libraryMissing
-    case libraryNoLocalPdf
-    case libraryNoPhysicalPage
     case libraryPassageChanged
-    case libraryPdfCloudOnly
-    case libraryPdfDamaged
-    case libraryPdfLocked
-    case libraryPdfMissing
-    case libraryPdfNoText
-    case libraryPdfNotDownloaded
-    case libraryPdfNotIndexed
-    case libraryPdfNotLocal
-    case libraryPdfOutsideLibrary
-    case libraryPdfTextUnavailable
-    case libraryPdfTimedOut
-    case libraryPdfTooLarge
     case libraryReferenceChanged
     case light
     case locatorType
@@ -181,6 +166,7 @@ enum PickerWord {
     case readerPage
     case readerPageOf
     case readerPageThumbnails
+    case readerPageUnavailable
     case readerPages
     case readerPreviousMatch
     case readerPrinted
@@ -1118,23 +1104,8 @@ enum PickerWords {
             .largerPicker: "منتقٍ أكبر",
             .lastAiRequest: "آخر طلب للذكاء الاصطناعي \u{2068}{IBIS_VALUE}\u{2069}",
             .library: "المكتبة",
-            .libraryFileNotPdf: "الملف ليس PDF",
             .libraryMissing: "تعذّر العثور على المكتبة «\u{2068}{IBIS_VALUE}\u{2069}».",
-            .libraryNoLocalPdf: "لا ملف PDF محلي",
-            .libraryNoPhysicalPage: "تعذّر على Ibis تحديد موضع هذا المقطع في ملف PDF.",
             .libraryPassageChanged: "تغيّر ملف PDF هذا أو المقطع. ابحث مجددًا للعثور عليه.",
-            .libraryPdfCloudOnly: "ملف PDF محفوظ على الإنترنت فقط؛ نزّله إلى هذا الحاسوب",
-            .libraryPdfDamaged: "ملف PDF تالف",
-            .libraryPdfLocked: "ملف PDF يحتاج إلى كلمة مرور",
-            .libraryPdfMissing: "ملف PDF مفقود",
-            .libraryPdfNoText: "لا نص في ملف PDF هذا للبحث فيه؛ ربما هو مسح ضوئي يحتاج إلى التعرّف الضوئي على الحروف.",
-            .libraryPdfNotDownloaded: "لم ينزّل Zotero ملف PDF هذا؛ افتحه في Zotero مرة واحدة",
-            .libraryPdfNotIndexed: "لم يُفهرس نص PDF",
-            .libraryPdfNotLocal: "لا يمكن قراءة PDF كملف محلي",
-            .libraryPdfOutsideLibrary: "ملف PDF خارج مجلدات المكتبة",
-            .libraryPdfTextUnavailable: "نص PDF غير متاح",
-            .libraryPdfTimedOut: "انتهت مهلة قراءة نص PDF",
-            .libraryPdfTooLarge: "ملف PDF أكبر من أن يُبحث فيه",
             .libraryReferenceChanged: "تغيّر هذا المرجع. اعثر عليه في المنتقي وافتحه مجددًا.",
             .light: "فاتح",
             .locatorType: "نوع المحدِّد",
@@ -1189,6 +1160,7 @@ enum PickerWords {
             .readerPage: "صفحة",
             .readerPageOf: "صفحة PDF \u{2068}{IBIS_VALUE}\u{2069} من \u{2068}{IBIS_VALUE_2}\u{2069}",
             .readerPageThumbnails: "مصغّرات الصفحات",
+            .readerPageUnavailable: "صفحة PDF \u{2068}{IBIS_VALUE}\u{2069} غير متاحة.",
             .readerPages: "صفحات ملف PDF",
             .readerPreviousMatch: "التطابق السابق",
             .readerPrinted: "مطبوع",
@@ -2062,23 +2034,8 @@ enum PickerWords {
             .largerPicker: "Larger Picker",
             .lastAiRequest: "Last AI request \u{2068}{IBIS_VALUE}\u{2069}",
             .library: "Library",
-            .libraryFileNotPdf: "File isn’t a PDF",
             .libraryMissing: "Can’t find the library “\u{2068}{IBIS_VALUE}\u{2069}”.",
-            .libraryNoLocalPdf: "No local PDF file",
-            .libraryNoPhysicalPage: "Ibis couldn’t determine where this passage is in the PDF.",
             .libraryPassageChanged: "This PDF or passage has changed. Search again to find it.",
-            .libraryPdfCloudOnly: "PDF is kept online only; download it to this computer",
-            .libraryPdfDamaged: "PDF is damaged",
-            .libraryPdfLocked: "PDF needs a password",
-            .libraryPdfMissing: "PDF file missing",
-            .libraryPdfNoText: "This PDF has no text to search; it may be a scan that needs OCR.",
-            .libraryPdfNotDownloaded: "Zotero hasn’t downloaded this PDF; open it in Zotero once",
-            .libraryPdfNotIndexed: "PDF text hasn’t been indexed",
-            .libraryPdfNotLocal: "PDF can’t be read as a local file",
-            .libraryPdfOutsideLibrary: "PDF is outside the library’s folders",
-            .libraryPdfTextUnavailable: "PDF text unavailable",
-            .libraryPdfTimedOut: "Reading PDF text timed out",
-            .libraryPdfTooLarge: "PDF too large to search",
             .libraryReferenceChanged: "This reference has changed. Find it in the picker and open it again.",
             .light: "Light",
             .locatorType: "Locator type",
@@ -2133,6 +2090,7 @@ enum PickerWords {
             .readerPage: "Page",
             .readerPageOf: "PDF page \u{2068}{IBIS_VALUE}\u{2069} of \u{2068}{IBIS_VALUE_2}\u{2069}",
             .readerPageThumbnails: "Page thumbnails",
+            .readerPageUnavailable: "PDF page \u{2068}{IBIS_VALUE}\u{2069} is unavailable.",
             .readerPages: "Pages of the PDF",
             .readerPreviousMatch: "Previous Match",
             .readerPrinted: "Printed",
@@ -3006,23 +2964,8 @@ enum PickerWords {
             .largerPicker: "Selector más grande",
             .lastAiRequest: "Última solicitud de IA: \u{2068}{IBIS_VALUE}\u{2069}",
             .library: "Biblioteca",
-            .libraryFileNotPdf: "El archivo no es un PDF",
             .libraryMissing: "No se encuentra la biblioteca «\u{2068}{IBIS_VALUE}\u{2069}».",
-            .libraryNoLocalPdf: "Sin archivo PDF local",
-            .libraryNoPhysicalPage: "Ibis no pudo determinar dónde se encuentra este pasaje en el PDF.",
             .libraryPassageChanged: "El PDF o el fragmento han cambiado. Vuelve a buscar el fragmento.",
-            .libraryPdfCloudOnly: "El PDF solo está en la nube; descárgalo en este ordenador",
-            .libraryPdfDamaged: "El PDF está dañado",
-            .libraryPdfLocked: "El PDF necesita una contraseña",
-            .libraryPdfMissing: "Falta el archivo PDF",
-            .libraryPdfNoText: "Este PDF no tiene texto para buscar. Puede ser un escaneo que necesite OCR.",
-            .libraryPdfNotDownloaded: "Zotero no ha descargado este PDF; ábrelo una vez en Zotero",
-            .libraryPdfNotIndexed: "El texto del PDF no está indexado",
-            .libraryPdfNotLocal: "El PDF no se puede leer como un archivo local",
-            .libraryPdfOutsideLibrary: "El PDF está fuera de las carpetas de la biblioteca",
-            .libraryPdfTextUnavailable: "Texto del PDF no disponible",
-            .libraryPdfTimedOut: "Se agotó el tiempo de espera al leer el texto del PDF",
-            .libraryPdfTooLarge: "El PDF es demasiado grande para buscar en él",
             .libraryReferenceChanged: "Esta referencia ha cambiado. Búscala en el selector y vuelve a abrirla.",
             .light: "Claro",
             .locatorType: "Tipo de localizador",
@@ -3077,6 +3020,7 @@ enum PickerWords {
             .readerPage: "Página",
             .readerPageOf: "Página \u{2068}{IBIS_VALUE}\u{2069} de \u{2068}{IBIS_VALUE_2}\u{2069} del PDF",
             .readerPageThumbnails: "Miniaturas de página",
+            .readerPageUnavailable: "La página \u{2068}{IBIS_VALUE}\u{2069} del PDF no está disponible.",
             .readerPages: "Páginas del PDF",
             .readerPreviousMatch: "Coincidencia anterior",
             .readerPrinted: "Número impreso",
@@ -3950,23 +3894,8 @@ enum PickerWords {
             .largerPicker: "ピッカーを大きくする",
             .lastAiRequest: "最後のAIリクエスト：\u{2068}{IBIS_VALUE}\u{2069}",
             .library: "ライブラリ",
-            .libraryFileNotPdf: "PDFファイルではありません",
             .libraryMissing: "ライブラリ「\u{2068}{IBIS_VALUE}\u{2069}」が見つかりません。",
-            .libraryNoLocalPdf: "ローカルのPDFファイルなし",
-            .libraryNoPhysicalPage: "PDF内でこの一節の位置を特定できませんでした。",
             .libraryPassageChanged: "PDFまたは該当箇所が変更されました。検索し直してください。",
-            .libraryPdfCloudOnly: "PDFはオンラインにのみあります。このコンピュータにダウンロードしてください",
-            .libraryPdfDamaged: "PDFが破損しています",
-            .libraryPdfLocked: "PDFにはパスワードが必要です",
-            .libraryPdfMissing: "PDFファイルが見つかりません",
-            .libraryPdfNoText: "このPDFに検索できるテキストがありません。スキャン画像の場合はOCRが必要です。",
-            .libraryPdfNotDownloaded: "ZoteroはこのPDFをまだダウンロードしていません。Zoteroで一度開いてください",
-            .libraryPdfNotIndexed: "PDFテキストの索引が未作成",
-            .libraryPdfNotLocal: "PDFをローカルファイルとして読み込めません",
-            .libraryPdfOutsideLibrary: "PDFはライブラリのフォルダの外にあります",
-            .libraryPdfTextUnavailable: "PDFテキストを利用できません",
-            .libraryPdfTimedOut: "PDFのテキストの読み込みがタイムアウトしました。",
-            .libraryPdfTooLarge: "PDFが大きすぎて検索できません",
             .libraryReferenceChanged: "この参考文献が変更されました。ピッカーで探して、もう一度開いてください。",
             .light: "ライト",
             .locatorType: "引用箇所の種類",
@@ -4021,6 +3950,7 @@ enum PickerWords {
             .readerPage: "ページ",
             .readerPageOf: "PDF \u{2068}{IBIS_VALUE}\u{2069}／\u{2068}{IBIS_VALUE_2}\u{2069}ページ",
             .readerPageThumbnails: "ページのサムネール",
+            .readerPageUnavailable: "PDFの\u{2068}{IBIS_VALUE}\u{2069}ページ目を開けません。",
             .readerPages: "PDFのページ",
             .readerPreviousMatch: "前の一致箇所",
             .readerPrinted: "印刷ページ",
@@ -4894,23 +4824,8 @@ enum PickerWords {
             .largerPicker: "更大的选取器",
             .lastAiRequest: "上次 AI 请求 \u{2068}{IBIS_VALUE}\u{2069}",
             .library: "文献库",
-            .libraryFileNotPdf: "文件不是 PDF",
             .libraryMissing: "找不到资料库“\u{2068}{IBIS_VALUE}\u{2069}”。",
-            .libraryNoLocalPdf: "没有本地 PDF 文件",
-            .libraryNoPhysicalPage: "Ibis 无法确定此段落在 PDF 中的位置。",
             .libraryPassageChanged: "此 PDF 或段落已更改。请重新搜索以找到它。",
-            .libraryPdfCloudOnly: "PDF 仅保存在云端；请先下载到这台电脑",
-            .libraryPdfDamaged: "PDF 已损坏",
-            .libraryPdfLocked: "PDF 需要密码",
-            .libraryPdfMissing: "PDF 文件缺失",
-            .libraryPdfNoText: "此 PDF 没有可搜索的文本；它可能是需要 OCR 的扫描件。",
-            .libraryPdfNotDownloaded: "Zotero 尚未下载此 PDF；请在 Zotero 中打开一次",
-            .libraryPdfNotIndexed: "尚未为 PDF 文本建立索引",
-            .libraryPdfNotLocal: "无法将 PDF 作为本地文件读取",
-            .libraryPdfOutsideLibrary: "PDF 位于文库文件夹之外",
-            .libraryPdfTextUnavailable: "PDF 文本不可用",
-            .libraryPdfTimedOut: "读取 PDF 文本超时",
-            .libraryPdfTooLarge: "PDF 太大，无法搜索",
             .libraryReferenceChanged: "此参考文献已更改。请在选取器中找到它并重新打开。",
             .light: "浅色",
             .locatorType: "定位类型",
@@ -4965,6 +4880,7 @@ enum PickerWords {
             .readerPage: "页",
             .readerPageOf: "PDF 第 \u{2068}{IBIS_VALUE}\u{2069} 页，共 \u{2068}{IBIS_VALUE_2}\u{2069} 页",
             .readerPageThumbnails: "页面缩略图",
+            .readerPageUnavailable: "无法打开 PDF 第 \u{2068}{IBIS_VALUE}\u{2069} 页。",
             .readerPages: "PDF 的页面",
             .readerPreviousMatch: "上一个匹配项",
             .readerPrinted: "印刷页码",

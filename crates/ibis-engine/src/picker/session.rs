@@ -687,6 +687,8 @@ impl PickerSession {
             return Err(EngineError::because(ErrorCode::NotFound, ErrorReason::NoLibraryChosen));
         }
         if let Some(query) = super::screen_text::query(lines) {
+            // A screen search replaces the reference query even when Commands owns the field.
+            self.palette_from_key = false;
             return Ok(Some(PickerIntent::Type { query }));
         }
         self.screen_problem = Some(problem_status(

@@ -2518,23 +2518,8 @@ library-more-not-listed =
        *[other] { $count } أخرى غير مدرجة.
     }
 # Native macOS Library window.
-library-window-pdf-not-indexed = لم يُفهرس نص PDF
-library-window-no-local-pdf = لا ملف PDF محلي
-library-window-pdf-text-unavailable = نص PDF غير متاح
-library-window-pdf-too-large = ملف PDF أكبر من أن يُبحث فيه
-library-window-pdf-missing = ملف PDF مفقود
-library-window-pdf-not-local = لا يمكن قراءة PDF كملف محلي
-library-window-file-not-pdf = الملف ليس PDF
-library-window-pdf-damaged = ملف PDF تالف
-library-window-pdf-locked = ملف PDF يحتاج إلى كلمة مرور
-library-window-pdf-cloud-only = ملف PDF محفوظ على الإنترنت فقط؛ نزّله إلى هذا الحاسوب
-library-window-pdf-not-downloaded = لم ينزّل Zotero ملف PDF هذا؛ افتحه في Zotero مرة واحدة
-library-window-pdf-no-text = لا نص في ملف PDF هذا للبحث فيه؛ ربما هو مسح ضوئي يحتاج إلى التعرّف الضوئي على الحروف.
-library-window-pdf-timed-out = انتهت مهلة قراءة نص PDF
-library-window-pdf-outside-library = ملف PDF خارج مجلدات المكتبة
 library-window-passage-changed = تغيّر ملف PDF هذا أو المقطع. ابحث مجددًا للعثور عليه.
 library-window-reference-changed = تغيّر هذا المرجع. اعثر عليه في المنتقي وافتحه مجددًا.
-library-window-no-physical-page = تعذّر على Ibis تحديد موضع هذا المقطع في ملف PDF.
 locator-act = فصل مسرحي
 locator-appendix = ملحق
 locator-article-locator = مادة
@@ -2605,6 +2590,7 @@ reader-ask = ما الرقم المطبوع على صفحة PDF { $index }؟
 reader-use-nearby = استخدمه للصفحات المجاورة
 # The PDF reader beside the picker. $index and $count are numbers.
 reader-page-of = صفحة PDF { $index } من { $count }
+reader-page-unavailable = صفحة PDF { $index } غير متاحة.
 reader-find = ابحث في PDF
 reader-find-tip = ابحث في PDF (⌘F)
 reader-quick-look = نظرة سريعة

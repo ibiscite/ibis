@@ -761,6 +761,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private func runStatusAction(_ action: StatusItemMenu.Action) {
         switch action {
         case .open: toggle()
+        case .searchFromScreen:
+            guard !updates.restarting, store.canBeginLookup else { return }
+            panel.searchFromScreen()
         case .addReference: addReference()
         case .openHome: showHome()
         case .verifyCitations: checkClipboardCitations()
