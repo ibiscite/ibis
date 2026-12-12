@@ -678,7 +678,7 @@ def first_run(binary, zotero=False):
                     # page has finished sliding in, and again if a click lands mid-move.
                     window = output("xdotool", "search", "--onlyvisible", "--name",
                                     f"^{say('onboarding-title')}$").split()[0]
-                    for _ in range(3):
+                    for attempt in range(4):
                         def settled():
                             first = switch(label).queryComponent().getExtents(pyatspi.WINDOW_COORDS)
                             time.sleep(0.3)
@@ -686,21 +686,29 @@ def first_run(binary, zotero=False):
                             return box if (first.x, first.y) == (box.x, box.y) and box.width else None
                         box = wait(settled, f"{say(label)} kept moving")
                         output("xdotool", "windowactivate", "--sync", window)
-                        output("xdotool", "mousemove", "--window", window, str(box.x + box.width // 2),
-                               str(box.y + box.height // 2), "click", "1")
+                        if attempt % 2 == 0:
+                            output("xdotool", "mousemove", "--window", window, str(box.x + box.width // 2),
+                                   str(box.y + box.height // 2), "click", "1")
+                        else:
+                            # Or by keyboard: focus the row and press Space.
+                            switch(label).queryComponent().grabFocus()
+                            key("space")
                         try:
                             return wait(lambda: on(label) == want, "", seconds=3)
                         except AssertionError:
+                            print(f"debug: {label} still {on(label)} after attempt {attempt} at {box.x},{box.y} {box.width}x{box.height}", flush=True)
                             continue
                     raise AssertionError(f"{say(label)} did not turn {'on' if want else 'off'}")
 
                 expected = environment.get("IBIS_TEST_PROFILE") != "1"
                 assert on("settings-online-actions") == expected, "online lookups did not start as set"
                 # The one switch clears the bundle and applies it again, and its rows follow.
-                if on("recommended-title"):
-                    flip("recommended-title", False)
-                    wait(lambda: not on("settings-online-actions") and not on("recommended-title"),
-                         "clearing the recommended settings left online lookups on")
+                print(f"debug: recommended starts {'on' if on('recommended-title') else 'off'}", flush=True)
+                if not on("recommended-title"):
+                    flip("recommended-title", True)
+                flip("recommended-title", False)
+                wait(lambda: not on("settings-online-actions") and not on("recommended-title"),
+                     "clearing the recommended settings left online lookups on")
                 flip("recommended-title", True)
                 wait(lambda: on("settings-online-actions") and on("recommended-title"),
                      "the recommended settings did not turn online lookups on")
