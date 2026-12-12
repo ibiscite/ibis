@@ -146,6 +146,14 @@ function luminance(color) {
   return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
 }
 
+/** Whether a key event is this engine chord, with exactly its modifiers. */
+function pressed(event, chord) {
+  if (!chord || event.key !== chord.key) return false;
+  const held = new Set(chord.modifiers);
+  return event.ctrlKey === held.has("control") && event.altKey === held.has("alt")
+    && event.shiftKey === held.has("shift") && event.metaKey === held.has("command");
+}
+
 export function mountPane(page, office, word, host, platform) {
   const get = (id) => page.getElementById(id);
   const controls = get("controls");
@@ -599,8 +607,9 @@ export function mountPane(page, office, word, host, platform) {
         if (add && (event.metaKey || event.ctrlKey)) add();
         else if (choose) highlighted() && choose(highlighted());
         else enter?.();
-      } else if (event.key === "Tab" && add && !event.shiftKey && input.value?.trim() && state?.highlight) {
-        // Tab adds what is typed and highlighted, as in the desktop pickers.
+      } else if (add && input.value?.trim() && pressed(event, state?.screen?.typed_add)) {
+        // The engine says when Tab adds (typed search, highlight, no palette), as in the desktop
+        // pickers; the field's own text is checked live. Otherwise Tab moves focus.
         event.preventDefault();
         add();
       } else if (step && shownRows.length) {

@@ -802,6 +802,12 @@ pub struct PickerScreen {
     pub no_match_actions: Vec<PickerAction>,
     pub notice: Option<PickerNotice>,
     pub enter_action: Option<PickerEnterAction>,
+    /// The key that adds the highlighted row and clears the search, present
+    /// only while it would: a typed search with a highlight, no palette and
+    /// no practice. A shell sends `add` on it while its own field still has
+    /// text; otherwise the key keeps its native meaning, such as moving focus.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub typed_add: Option<PickerKeyChord>,
     pub show_action_row: bool,
     pub expanded: bool,
     pub keys: Vec<PickerKey>,

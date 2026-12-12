@@ -3478,6 +3478,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
     let sort: PickerSort
     let sortOptions: [PickerSortOption]
     let tokens: [PickerCitationToken]
+    let typedAdd: PickerKeyChord?
 
     enum CodingKeys: String, CodingKey {
         case actions = "actions"
@@ -3511,6 +3512,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
         case sort = "sort"
         case sortOptions = "sort_options"
         case tokens = "tokens"
+        case typedAdd = "typed_add"
     }
 }
 

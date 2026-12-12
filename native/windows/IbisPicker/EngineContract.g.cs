@@ -3789,7 +3789,8 @@ public sealed partial record PickerScreen(
     [property: JsonPropertyName("repeat_reference")] string? RepeatReference = null,
     [property: JsonPropertyName("scope_suggestions")] PickerScopeSuggestion[]? ScopeSuggestions = null,
     [property: JsonPropertyName("search_prompt")] string? SearchPrompt = null,
-    [property: JsonPropertyName("shown_preview")] PickerShownPreview? ShownPreview = null);
+    [property: JsonPropertyName("shown_preview")] PickerShownPreview? ShownPreview = null,
+    [property: JsonPropertyName("typed_add")] PickerKeyChord? TypedAdd = null);
 
 public sealed partial record PickerSection(
     [property: JsonPropertyName("kind"), JsonRequired] PickerSectionKind Kind,

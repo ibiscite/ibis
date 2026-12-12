@@ -463,10 +463,10 @@ public sealed partial class PickerWindow
             Search.Focus(FocusState.Programmatic);
             return true;
         }
-        // Tab in search adds what is typed and highlighted and clears the search, as on every system
-        // and in the Word pane. With nothing typed it moves to the next control.
-        if (pressed == "Tab" && inSearch && palette is null && !Practicing && Search.Text.Trim().Length > 0
-            && shownState?.Highlight is not null)
+        // The engine says when Tab adds (typed search, highlight, no palette or practice); the
+        // field's own text is checked live. Otherwise Tab moves to the next control.
+        if (inSearch && Search.Text.Trim().Length > 0 && shownState?.Screen.TypedAdd is { } typedAdd
+            && PickerKeys.Has([typedAdd], pressed))
         {
             if (!args.KeyStatus.WasKeyDown)
                 SubmitAct(new PickerIntentAdd(), clearSearch: true);

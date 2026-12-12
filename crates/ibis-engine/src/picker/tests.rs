@@ -2263,6 +2263,32 @@ fn bibliography_delivery_palette_requires_a_supported_shell_and_preview_entry() 
 }
 
 #[test]
+fn tab_adds_only_in_a_typed_search_with_a_highlight() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    let empty = act(&mut picker, &engine, json!({"intent":"type","query":""}));
+    assert!(empty.screen.typed_add.is_none(), "with nothing typed, Tab moves focus");
+    let typed = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    assert!(typed.highlight.is_some());
+    assert_eq!(
+        typed.screen.typed_add.map(|chord| chord.key).as_deref(),
+        Some(crate::keys::TYPED_ADD)
+    );
+    let palette = act(&mut picker, &engine, json!({"intent":"open-palette"}));
+    assert!(
+        palette.screen.typed_add.is_none(),
+        "the palette runs commands, it adds nothing"
+    );
+    act(&mut picker, &engine, json!({"intent":"close-palette"}));
+    let nothing = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"type","query":"zzzz no such book"}),
+    );
+    assert!(nothing.highlight.is_none() && nothing.screen.typed_add.is_none());
+}
+
+#[test]
 fn palette_opens_from_the_key_and_the_optional_prefix() {
     let (_dir, engine) = two_books();
     let mut first = session(&engine, "apa");

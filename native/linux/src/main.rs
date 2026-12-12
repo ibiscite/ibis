@@ -996,6 +996,8 @@ struct Picker {
     delivery: delivery::Delivery,
     delivery_shown: Cell<Option<(DeliveryAction, Option<CopyReason>)>>,
     copy_keys: RefCell<Vec<Binding>>,
+    /// The engine's Tab-to-add key, present only while it adds.
+    typed_add_keys: RefCell<Vec<Binding>>,
     status: gtk::Label,
     /// The notice's one fix and its Dismiss, as on the Mac.
     notice_fix: gtk::Button,
@@ -1420,6 +1422,7 @@ impl Picker {
             delivery: delivery::Delivery::default(),
             delivery_shown: Cell::default(),
             copy_keys: RefCell::default(),
+            typed_add_keys: RefCell::default(),
             status,
             empty_title,
             empty_detail,
@@ -1827,14 +1830,10 @@ impl Picker {
                     picker.enqueue(Input::Edit(PickerIntent::Add));
                     return glib::Propagation::Stop;
                 }
-                // Tab in search adds what is typed and highlighted, as on every system and in the Word
-                // pane. With nothing typed it moves to the next control.
-                if !picker.practice.get()
-                    && modifiers.is_empty()
-                    && key == gdk::Key::Tab
-                    && picker.palette.borrow().is_none()
-                    && !picker.search.text().trim().is_empty()
-                    && picker.highlighted.borrow().is_some()
+                // The engine says when Tab adds (typed search, highlight, no palette or practice);
+                // the field's own text is checked live. Otherwise Tab moves to the next control.
+                if !picker.search.text().trim().is_empty()
+                    && keys::matches(&picker.typed_add_keys.borrow(), key, modifiers)
                 {
                     held_submit.set(Some(code));
                     picker.enqueue(Input::Edit(PickerIntent::Add));
@@ -3366,6 +3365,8 @@ impl Picker {
                 .map(Binding::from)
                 .collect(),
         );
+        self.typed_add_keys
+            .replace(state.screen.typed_add.iter().map(Binding::from).collect());
         self.screen_tool.replace(
             action(&state.screen, PickerActionId::SearchFromScreen)
                 .filter(|action| action.enabled && !self.practice.get())
