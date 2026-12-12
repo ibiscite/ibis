@@ -52,6 +52,11 @@ Spotlight, Raycast, PowerToys Command Palette and GNOME Search agree on these.
   references or the page editor take the results' place; a second click,
   Escape or the same key folds it back. The card is a disclosure (chevron
   down at rest, up while open; screen readers hear expanded or collapsed).
+- The format button in the footer opens the format chooser in the panel
+  itself, over the results: a search, the formats grouped by kind with a check
+  on the current one, and beside them a live sample (an invented sentence with
+  the citation, and its reference-list entry) for the highlighted format.
+  Escape, the button again or a choice closes it and returns to Search.
 
 ### Messages
 
