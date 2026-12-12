@@ -5,6 +5,7 @@ mod details;
 mod engine;
 mod fitted;
 mod format;
+mod google_docs;
 mod hyprland;
 mod ibis_window;
 mod icons;
@@ -201,6 +202,7 @@ impl PickerApplication {
             state.read_ai_additions();
             glib::ControlFlow::Continue
         });
+        google_docs::start();
         self.wait_for_editors(app);
         settings::updates::watch(app);
         let state = Rc::downgrade(self);

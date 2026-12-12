@@ -124,6 +124,7 @@ pub enum SettingsRowId {
     InstallCli,
     ConnectionWord,
     ConnectionLibreOffice,
+    ConnectionGoogleDocs,
     ConnectionEditors,
     ConnectionAi,
     ConnectionOnline,

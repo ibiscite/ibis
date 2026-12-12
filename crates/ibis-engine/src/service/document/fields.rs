@@ -49,6 +49,8 @@ pub enum FieldsApp {
     Word,
     /// Reference marks (LibreOffice).
     Libreoffice,
+    /// Named ranges with codes in document properties (Google Docs).
+    GoogleDocs,
 }
 
 /// A document's citation and bibliography fields, in document order.
@@ -266,6 +268,10 @@ fn refresh(
         Err(failure) => return Err(formatter_error(failure)),
     };
     let notes = ibis_csl::Formatter::style_writes_notes(&prefs.style).map_err(formatter_error)?;
+
+    if notes && request.app == FieldsApp::GoogleDocs {
+        return Ok(Err(FieldsRefusal::StyleCannotWrite));
+    }
 
     let mut ids = HashSet::new();
     let mut citation_ids = HashSet::new();
@@ -819,6 +825,7 @@ fn citation_code(app: FieldsApp, json: &Map<String, Value>, suffix: &str) -> Res
     let json = serde_json::to_string(json).map_err(|_| error(ErrorCode::Internal))?;
     Ok(match app {
         FieldsApp::Word => format!(" ADDIN {CITATION}{json} "),
+        FieldsApp::GoogleDocs => format!("{CITATION}{json}"),
         FieldsApp::Libreoffice => format!("{CITATION}{json} {suffix}"),
     })
 }
@@ -830,6 +837,7 @@ fn bibliography_code(app: FieldsApp, json: &Value, suffix: &str) -> Result<Strin
     }
     Ok(match app {
         FieldsApp::Word => format!(" ADDIN {BIBLIOGRAPHY}{json}{BIBLIOGRAPHY_END} "),
+        FieldsApp::GoogleDocs => format!("{BIBLIOGRAPHY}{json}{BIBLIOGRAPHY_END}"),
         FieldsApp::Libreoffice => format!("{BIBLIOGRAPHY}{json}{BIBLIOGRAPHY_END} {suffix}"),
     })
 }
@@ -837,7 +845,7 @@ fn bibliography_code(app: FieldsApp, json: &Value, suffix: &str) -> Result<Strin
 /// A new LibreOffice mark's unique ending; Word fields have none.
 fn random_suffix(app: FieldsApp) -> String {
     match app {
-        FieldsApp::Word => String::new(),
+        FieldsApp::Word | FieldsApp::GoogleDocs => String::new(),
         FieldsApp::Libreoffice => format!("RND{}", random_id(10)),
     }
 }
@@ -955,6 +963,7 @@ impl Prefs {
         let field_type = match app {
             FieldsApp::Word => "Field",
             FieldsApp::Libreoffice => "ReferenceMark",
+            FieldsApp::GoogleDocs => "NamedRange",
         };
         let xml = format!(
             concat!(

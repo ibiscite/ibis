@@ -661,3 +661,47 @@ fn a_record_the_style_leaves_out_of_its_bibliography_is_still_cited() {
         bibliography.text
     );
 }
+
+#[test]
+fn google_docs_named_ranges_refresh_without_word_or_reference_mark_wrappers() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let mut request = FieldsRequest {
+        app: FieldsApp::GoogleDocs,
+        prefs: None,
+        style: Some("apa".into()),
+        fields: vec![
+            field("one", 0, Some(FieldSet::Citation(vec![cite("vale2024", Some("7"))]))),
+            field("bibl", 0, Some(FieldSet::Bibliography)),
+        ],
+    };
+    let first = answer(&engine, &request);
+    assert!(first.prefs.contains(r#"name="fieldType" value="NamedRange""#));
+    assert_eq!(first.edits.len(), 2);
+    let code = first.edits[0].code.strip_prefix(CITATION).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(code).unwrap()["citationItems"][0]["locator"],
+        "7"
+    );
+    assert!(first.edits[1].code.starts_with(BIBLIOGRAPHY));
+    assert!(first.edits[1].code.ends_with(BIBLIOGRAPHY_END));
+    apply(&mut request, &first);
+    assert!(answer(&engine, &request).edits.is_empty());
+    request.style = Some("chicago-author-date".into());
+    let restyled = answer(&engine, &request);
+    assert!(restyled.prefs.contains("chicago-author-date"));
+    assert_eq!(restyled.edits[0].id, "one");
+    apply(&mut request, &restyled);
+    assert!(answer(&engine, &request).edits.is_empty());
+}
+
+#[test]
+fn google_docs_refuses_note_styles_before_insertion() {
+    let (engine, _folder) = open(None);
+    let request = FieldsRequest {
+        app: FieldsApp::GoogleDocs,
+        prefs: None,
+        style: Some("chicago-notes-bibliography".into()),
+        fields: vec![],
+    };
+    assert_eq!(refused(&engine, &request), FieldsRefusal::StyleCannotWrite);
+}

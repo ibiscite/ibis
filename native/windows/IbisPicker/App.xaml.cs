@@ -124,6 +124,7 @@ public partial class App : Application
         UseAccent(Accent.System);
         WordPane.StartServer();
         var window = new PickerWindow();
+        _ = GoogleDocs.ServeAsync();
         var dispatcher = window.DispatcherQueue;
         var listener = ThreadPool.RegisterWaitForSingleObject(summon,
             (_, _) => dispatcher.TryEnqueue(() => window.Summon()), null, Timeout.Infinite, executeOnlyOnce: false);

@@ -30429,6 +30429,11 @@
                 "const": "libreoffice",
                 "description": "Reference marks (LibreOffice).",
                 "type": "string"
+              },
+              {
+                "const": "google-docs",
+                "description": "Named ranges with codes in document properties (Google Docs).",
+                "type": "string"
               }
             ]
           },

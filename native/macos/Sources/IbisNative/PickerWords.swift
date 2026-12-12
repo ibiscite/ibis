@@ -635,6 +635,9 @@ enum PickerWord {
     case settingsFormatDefault
     case settingsFoundTitle
     case settingsGeneral
+    case settingsGoogleDocs
+    case settingsGoogleDocsAdd
+    case settingsGoogleDocsLine
     case settingsImport
     case settingsImportButton
     case settingsImportConfirm
@@ -1640,6 +1643,9 @@ enum PickerWords {
             .settingsFormatDefault: "التنسيق المقترح",
             .settingsFoundTitle: "Found on This Computer",
             .settingsGeneral: "عام",
+            .settingsGoogleDocs: "Google Docs",
+            .settingsGoogleDocsAdd: "Add to Google Docs",
+            .settingsGoogleDocsLine: "Insert and update citations from the Ibis sidebar in Google Docs.",
             .settingsImport: "استورد الإعدادات",
             .settingsImportButton: "استورد…",
             .settingsImportConfirm: "أتستورد الإعدادات؟",
@@ -2581,6 +2587,9 @@ enum PickerWords {
             .settingsFormatDefault: "Suggested format",
             .settingsFoundTitle: "Found on This Computer",
             .settingsGeneral: "General",
+            .settingsGoogleDocs: "Google Docs",
+            .settingsGoogleDocsAdd: "Add to Google Docs",
+            .settingsGoogleDocsLine: "Insert and update citations from the Ibis sidebar in Google Docs.",
             .settingsImport: "Import settings",
             .settingsImportButton: "Import…",
             .settingsImportConfirm: "Import Settings?",
@@ -3522,6 +3531,9 @@ enum PickerWords {
             .settingsFormatDefault: "Formato sugerido",
             .settingsFoundTitle: "Found on This Computer",
             .settingsGeneral: "General",
+            .settingsGoogleDocs: "Google Docs",
+            .settingsGoogleDocsAdd: "Add to Google Docs",
+            .settingsGoogleDocsLine: "Insert and update citations from the Ibis sidebar in Google Docs.",
             .settingsImport: "Importar ajustes",
             .settingsImportButton: "Importar…",
             .settingsImportConfirm: "¿Importar los ajustes?",
@@ -4463,6 +4475,9 @@ enum PickerWords {
             .settingsFormatDefault: "おすすめの形式",
             .settingsFoundTitle: "Found on This Computer",
             .settingsGeneral: "一般",
+            .settingsGoogleDocs: "Google Docs",
+            .settingsGoogleDocsAdd: "Add to Google Docs",
+            .settingsGoogleDocsLine: "Insert and update citations from the Ibis sidebar in Google Docs.",
             .settingsImport: "設定を読み込む",
             .settingsImportButton: "読み込む…",
             .settingsImportConfirm: "設定を読み込みますか？",
@@ -5404,6 +5419,9 @@ enum PickerWords {
             .settingsFormatDefault: "建议格式",
             .settingsFoundTitle: "Found on This Computer",
             .settingsGeneral: "通用",
+            .settingsGoogleDocs: "Google Docs",
+            .settingsGoogleDocsAdd: "Add to Google Docs",
+            .settingsGoogleDocsLine: "Insert and update citations from the Ibis sidebar in Google Docs.",
             .settingsImport: "导入设置",
             .settingsImportButton: "导入…",
             .settingsImportConfirm: "要导入设置吗？",

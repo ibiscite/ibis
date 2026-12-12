@@ -165,6 +165,9 @@ pub enum Binding {
     Action {
         key: Action,
     },
+    OpenLink {
+        url: &'static str,
+    },
     AiApps,
     /// One picker command's key; `settings/change` `set-key` saves it.
     PickerKey {
@@ -1334,6 +1337,18 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                     },
                     obsidian_row(),
                     libreoffice_row(),
+                    Row {
+                        binding: Binding::OpenLink {
+                            url: "https://github.com/ibiscite/ibis/tree/main/plugins/google-docs#install",
+                        },
+                        ..action(
+                            R::ConnectionGoogleDocs,
+                            "settings-google-docs",
+                            "settings-google-docs-line",
+                            "settings-google-docs-add",
+                            A::OpenPage,
+                        )
+                    },
                     link(R::ConnectionEditors, PageId::Editors, "citations-editor-line"),
                 ],
             ),
@@ -3576,6 +3591,21 @@ mod tests {
     }
 
     #[test]
+    fn google_docs_has_one_install_link_in_writing_on_every_system() {
+        for platform in Platform::ALL {
+            let declaration = compile(platform, Language::English).unwrap();
+            let mut found = rows(&declaration).filter(|row| row.id == RowId::ConnectionGoogleDocs);
+            let row = found.next().unwrap();
+            assert!(found.next().is_none());
+            assert_eq!(declaration.words[row.label], "Google Docs");
+            assert!(
+                matches!(row.control, Control::Action { button } if declaration.words[button] == "Add to Google Docs")
+            );
+            assert!(matches!(row.binding, Binding::OpenLink { url } if url.starts_with("https://")));
+        }
+    }
+
+    #[test]
     fn paste_rows_follow_what_each_system_can_do() {
         let paste = [
             Capability::NativePaste,
@@ -3672,9 +3702,11 @@ mod tests {
                 .flat_map(|group| group.rows)
                 .filter_map(|row| match row.binding {
                     Binding::Preference { key } => Some(serde_json::to_value(key).unwrap()),
-                    Binding::Native { .. } | Binding::Action { .. } | Binding::PickerKey { .. } | Binding::AiApps => {
-                        None
-                    }
+                    Binding::Native { .. }
+                    | Binding::OpenLink { .. }
+                    | Binding::Action { .. }
+                    | Binding::PickerKey { .. }
+                    | Binding::AiApps => None,
                 })
                 .collect();
             declared.sort_by(|a, b| a.as_str().cmp(&b.as_str()));

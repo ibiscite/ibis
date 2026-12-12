@@ -24,6 +24,7 @@ mod certificate;
 mod desktop;
 #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 pub(crate) mod document;
+pub(crate) mod gdocs;
 #[cfg(any(target_os = "macos", windows))]
 mod install;
 mod picker;
@@ -872,10 +873,8 @@ const BAD: &str = "400 Bad Request";
 const FORBIDDEN: &str = "403 Forbidden";
 type Response = (&'static str, std::borrow::Cow<'static, [u8]>);
 
-fn response(reader: &mut impl io::BufRead, port: u16, libraries: &Libraries<'_>) -> Result<Option<Response>, Refusal> {
+fn read_head(reader: &mut impl io::BufRead) -> Result<Option<Vec<u8>>, Refusal> {
     let mut head = Vec::new();
-    let mut slots = [httparse::EMPTY_HEADER; 64];
-    let mut request = httparse::Request::new(&mut slots);
     let mut limited = reader.take(HEADER_LIMIT as u64);
     while !head.ends_with(b"\r\n\r\n") {
         let read = limited
@@ -889,17 +888,68 @@ fn response(reader: &mut impl io::BufRead, port: u16, libraries: &Libraries<'_>)
             };
         }
     }
+    Ok(Some(head))
+}
+
+fn only<'a>(request: &httparse::Request<'_, 'a>, name: &str) -> Option<&'a [u8]> {
+    let mut values = request
+        .headers
+        .iter()
+        .filter(|header| header.name.eq_ignore_ascii_case(name));
+    let value = values.next()?.value;
+    values.next().is_none().then_some(value)
+}
+
+fn json_body(reader: &mut impl io::BufRead, request: &httparse::Request<'_, '_>) -> Result<Value, Refusal> {
+    if !only(request, "content-type").is_some_and(|kind| kind.eq_ignore_ascii_case(b"application/json")) {
+        return Err(refuse("415 Unsupported Media Type", "content-type"));
+    }
+    if request
+        .headers
+        .iter()
+        .any(|header| header.name.eq_ignore_ascii_case("transfer-encoding"))
+    {
+        return Err(refuse(BAD, "framing"));
+    }
+    let length = only(request, "content-length")
+        .filter(|value| !value.is_empty() && value.iter().all(u8::is_ascii_digit))
+        .ok_or_else(|| refuse(BAD, "framing"))?;
+    let length = std::str::from_utf8(length)
+        .ok()
+        .and_then(|len| len.parse::<usize>().ok())
+        .filter(|&len| len <= protocol::MAX_REQUEST_BYTES)
+        .ok_or_else(|| refuse("413 Content Too Large", "size"))?;
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body).map_err(|_| refuse(BAD, "transport"))?;
+    protocol::parse_json(&body).map_err(|_| refuse(BAD, "json"))
+}
+
+fn pane_call(libraries: &Libraries<'_>, call: &Value) -> Result<Value, Refusal> {
+    let data = match call.get("method").and_then(Value::as_str) {
+        // What the pane reads: never a method that writes files or settings.
+        Some(name) if ibis_engine::Method::parse(name).is_ok_and(ibis_engine::Method::word_pane) => {
+            libraries.call(call)?
+        }
+        // The pane's picker session: the same turns as the desktop pickers.
+        Some("picker") => libraries
+            .shells
+            .call(&call["params"])
+            .ok_or_else(|| refuse("503 Service Unavailable", "picker"))?,
+        _ => return Err(refuse(FORBIDDEN, "rpc-method")),
+    };
+    Ok(data)
+}
+
+fn response(reader: &mut impl io::BufRead, port: u16, libraries: &Libraries<'_>) -> Result<Option<Response>, Refusal> {
+    let Some(head) = read_head(reader)? else {
+        return Ok(None);
+    };
+    let mut slots = [httparse::EMPTY_HEADER; 64];
+    let mut request = httparse::Request::new(&mut slots);
     if !request.parse(&head).is_ok_and(|result| result.is_complete()) {
         return Err(refuse(BAD, "headers"));
     }
-    let only = |name: &str| {
-        let mut values = request
-            .headers
-            .iter()
-            .filter(|header| header.name.eq_ignore_ascii_case(name));
-        let value = values.next()?.value;
-        values.next().is_none().then_some(value)
-    };
+    let only = |name: &str| only(&request, name);
     let localhost = format!("localhost:{port}");
     let loopback = format!("127.0.0.1:{port}");
     if !only("host").is_some_and(|host| host == localhost.as_bytes() || host == loopback.as_bytes()) {
@@ -930,39 +980,8 @@ fn response(reader: &mut impl io::BufRead, port: u16, libraries: &Libraries<'_>)
     if only("x-ibis-server").is_some_and(|served| served != server_id().as_bytes()) {
         return Err(refuse("409 Conflict", "restarted"));
     }
-    if !only("content-type").is_some_and(|kind| kind.eq_ignore_ascii_case(b"application/json")) {
-        return Err(refuse("415 Unsupported Media Type", "content-type"));
-    }
-    if request
-        .headers
-        .iter()
-        .any(|header| header.name.eq_ignore_ascii_case("transfer-encoding"))
-    {
-        return Err(refuse(BAD, "framing"));
-    }
-    let length = only("content-length")
-        .filter(|value| !value.is_empty() && value.iter().all(u8::is_ascii_digit))
-        .ok_or_else(|| refuse(BAD, "framing"))?;
-    let length = std::str::from_utf8(length)
-        .ok()
-        .and_then(|len| len.parse::<usize>().ok())
-        .filter(|&len| len <= protocol::MAX_REQUEST_BYTES)
-        .ok_or_else(|| refuse("413 Content Too Large", "size"))?;
-    let mut body = vec![0; length];
-    reader.read_exact(&mut body).map_err(|_| refuse(BAD, "transport"))?;
-    let call = protocol::parse_json(&body).map_err(|_| refuse(BAD, "json"))?;
-    let data = match call.get("method").and_then(Value::as_str) {
-        // What the pane reads: never a method that writes files or settings.
-        Some(name) if ibis_engine::Method::parse(name).is_ok_and(ibis_engine::Method::word_pane) => {
-            libraries.call(&call)?
-        }
-        // The pane's picker session: the same turns as the desktop pickers.
-        Some("picker") => libraries
-            .shells
-            .call(&call["params"])
-            .ok_or_else(|| refuse("503 Service Unavailable", "picker"))?,
-        _ => return Err(refuse(FORBIDDEN, "rpc-method")),
-    };
+    let call = json_body(reader, &request)?;
+    let data = pane_call(libraries, &call)?;
     let encoded = serde_json::to_vec(&json!({"ok":true,"data":data}))
         .map_err(|_| refuse("500 Internal Server Error", "reply"))?;
     Ok(Some(("application/json", encoded.into())))

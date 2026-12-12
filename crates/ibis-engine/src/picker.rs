@@ -34,7 +34,9 @@ pub(crate) use format_scope::{is_picker_format, set_format_pin};
 pub use pdf_places::PdfPlaces;
 pub use practice::PickerPractice;
 pub use session::{NoticeMemory, PickerSession};
-pub use words::{PluginWord, WordPaneWords, obsidian_words, shell_words, system_words, word_pane_words};
+pub use words::{
+    PluginWord, WordPaneWords, google_docs_words, obsidian_words, shell_words, system_words, word_pane_words,
+};
 
 fn native_destination(id: &str) -> AppId {
     AppId {

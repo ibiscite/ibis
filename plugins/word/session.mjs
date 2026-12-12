@@ -102,3 +102,11 @@ export function pickerSession(opening, call, unavailable) {
     }),
   };
 }
+
+/** Whether a key event is this engine chord, with exactly its modifiers. */
+export function matchesChord(event, chord) {
+  if (!chord || event.key !== chord.key) return false;
+  const held = new Set(chord.modifiers);
+  return event.ctrlKey === held.has("control") && event.altKey === held.has("alt")
+    && event.shiftKey === held.has("shift") && event.metaKey === held.has("command");
+}

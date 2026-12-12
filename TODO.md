@@ -45,7 +45,7 @@ After the Nightly, the rest of the layers plan, each a small PR on all three sys
 
 The maintainer has brought forward the headless PDF preview engine. The reader UI still waits for the Nightly finish list.
 
-Deferred work (languages, signing, website, Google Docs, NixOS and other desktops, change stream instead of polls, publishing extras) waits in [docs/later.md](docs/later.md), one self-contained brief each. Not before the finish list is done.
+Deferred work (languages, signing, website, NixOS and other desktops, change stream instead of polls, publishing extras) waits in [docs/later.md](docs/later.md), one self-contained brief each. Not before the finish list is done.
 
 ## Pending at the wrap-up (2026-12-11)
 
@@ -106,6 +106,7 @@ Rethink order, each a small PR; delete what nothing uses as each lands.
 - [ ] Zotero and Better BibTeX: test with real-shaped libraries (a test profile, never the maintainer's own data) and edge cases: Zotero closed, BBT missing, group libraries, large libraries, changed keys.
 - [x] Word add-in: the Cite tab and Swap are a picker shell. The engine's picker session draws the rows, preview, keys and locators; a grant's `word` citation goes into the document through `client.mjs` fields.
 - [ ] Word add-in in real Word on Windows and Mac: note where they differ. Then the pane's remaining gaps: the row menu (copy, open PDF) and the pane's daemons sharing the desktop picker's draft file. The lookup review and notices landed in #2926. Real Word check also covers the Zotero highlight card (a passage highlighted in the last 10 minutes shows at the top of the pane).
+- [ ] Google Docs [sidebar](plugins/google-docs/README.md): run the Chrome connectivity spike on Mac, Windows and Ubuntu with an invented document and a throwaway account. Check pairing, page edits, bibliography, refresh, restyle, Undo, reload and copy. Note styles need Advanced Docs footnotes.
 - [ ] Word parity, remaining: caret editing, bibliography editor, delayed updates, Keep or Restore for manual edits, refresh against current libraries, notes, LibreOffice round trips.
 - [ ] Obsidian, editors and RStudio insertion on Windows and Linux as on macOS.
 - [ ] LibreOffice add-on in real Writer on Mac and Windows: Add to LibreOffice in Settings, the picker inserting at the cursor, the Ibis menu, Undo. Cloud-tested on Linux only (`plugins/libreoffice/addon.test.mjs`). Flatpak and Snap LibreOffice are not covered.

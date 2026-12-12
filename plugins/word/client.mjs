@@ -189,7 +189,7 @@ export async function documentStyle(doc) {
  */
 export async function survey(doc) {
   const { fields, others } = await doc.read();
-  const bibliography = fields.find(({ code }) => code.trimStart().startsWith("ADDIN ZOTERO_BIBL"));
+  const bibliography = fields.find(({ code }) => code.trimStart().replace(/^ADDIN /, "").startsWith("ZOTERO_BIBL"));
   return { citations: listCitations(fields), bibliography: bibliography?.id ?? null, others: others ?? {} };
 }
 
@@ -212,7 +212,7 @@ export function workKey({ reference, uri, csl }) {
 }
 
 function listCitations(fields) {
-  return fields.filter(({ code }) => code.trimStart().startsWith("ADDIN ZOTERO_ITEM CSL_CITATION "))
+  return fields.filter(({ code }) => code.trimStart().replace(/^ADDIN /, "").startsWith("ZOTERO_ITEM CSL_CITATION "))
     .map((field) => {
       const data = citationData(field);
       const items = (Array.isArray(data?.citationItems) ? data.citationItems : []).map((item) => ({

@@ -46,16 +46,6 @@ A temporary French registration exercised the same path. The Linux Settings decl
 
 **Done when** the maintainer approves it and it is published.
 
-## 4. Google Docs
-
-**Goal.** Live citations in Google Docs, like the Word pane: a Docs add-on that talks to the local engine. It needs the same placement plan as Word; see the layers plan, move 2.
-
-**Where things are.** There is nothing yet. Start from the Word pane in `plugins/word` (`taskpane.mjs`, `session.mjs`). Keep the logic in the engine; the add-on only renders and runs steps.
-
-**Test.** Use a throwaway Google account with an invented document: insert, refresh, add a bibliography, and Undo. Check from Chrome on all three systems.
-
-**Done when** inserting and refreshing match the Word pane's behaviour tests.
-
 ## 5. PDF reader
 
 **Goal.** A fuller reader than Peek: highlights, notes and cite-from-selection, opening at printed page labels.
