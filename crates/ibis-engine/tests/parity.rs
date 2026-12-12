@@ -94,22 +94,32 @@ fn shell_sources() -> Vec<std::path::PathBuf> {
             let path = entry.path();
             if path.is_dir() {
                 walk(&path, out);
-            } else if path
-                .extension()
-                .is_some_and(|ext| ext == "swift" || ext == "cs" || ext == "rs")
-            {
+            } else if path.extension().is_some_and(|ext| {
+                ["swift", "cs", "rs", "xaml", "mjs", "js", "html", "py"].contains(&&*ext.to_string_lossy())
+            }) {
                 out.push(path);
             }
         }
     }
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut files = Vec::new();
-    for dir in ["native/macos/Sources", "native/windows/IbisPicker", "native/linux/src"] {
+    // Every app and plugin a person reads: the three apps, the Word pane, the
+    // Obsidian plugin and the LibreOffice macro.
+    for dir in [
+        "native/macos/Sources",
+        "native/windows/IbisPicker",
+        "native/linux/src",
+        "plugins/word",
+        "plugins/obsidian",
+        "plugins/libreoffice",
+    ] {
         walk(&root.join(dir), &mut files);
     }
     files.retain(|path| {
         let name = path.file_name().unwrap().to_string_lossy();
-        !(name.ends_with(".g.cs")
+        let generated_or_test = name.contains(".test.") || path.components().any(|part| part.as_os_str() == "vendor");
+        !(generated_or_test
+            || name.ends_with(".g.cs")
             || [
                 "EngineContract.swift",
                 "PickerWords.swift",
