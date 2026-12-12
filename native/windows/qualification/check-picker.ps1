@@ -65,8 +65,16 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                 if (-not $target) {
                     $target = Find-PopupItem $ReviewQuery.focus ([System.Windows.Automation.ControlType]::Button)
                 }
+                if (-not $target) {
+                    # A control below the fold is offscreen until focus scrolls it into view.
+                    $target = Find-Named $ReviewQuery.focus ([System.Windows.Automation.ControlType]::Button)
+                }
                 if ($target -and $target.Current.IsEnabled -and $target.Current.IsKeyboardFocusable) {
                     $target.SetFocus()
+                    $scroll = $null
+                    if ($target.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern, [ref]$scroll)) {
+                        $scroll.ScrollIntoView()
+                    }
                     $controls.focused = $target.Current.HasKeyboardFocus
                 }
             }
@@ -422,7 +430,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                     'General' { 'Interface language' }
                     'Shortcuts' { 'Open Ibis' }
                     'Libraries' { 'Replace Library' + [char]0x2026 }
-                    'Picker' { 'Show authors' }
+                    'Picker' { 'Row density' }
                 }
                 $control = Find-Named $label
                 $found = $control -and -not $control.Current.IsOffscreen

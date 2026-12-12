@@ -249,7 +249,7 @@ def capture(executable, scenario, theme, output, module, driver, document):
                     press(check.CTRL, 0x49)
                     visible("Rendered in APA", "Bibliography")
                 elif identifier == "missing-library":
-                    visible(text="Moved library.csljson")
+                    visible("Find File…", text="Moved library")
                 elif identifier.startswith("settings-"):
                     press(check.CTRL, 0xBC)  # Ctrl+comma
                     window = show_window(driver, process, "Ibis Settings")
@@ -260,8 +260,10 @@ def capture(executable, scenario, theme, output, module, driver, document):
                         visible("Why This Format?")
                     elif identifier == "settings-backup-folder":
                         settings_search("Backup folder")
-                        focus_and_press("Set Up…")
-                        visible("Apply · Use these settings here?", "Keep Mine · Use these settings here?")
+                        # Advanced shows the folder and the waiting copy; focusing Apply scrolls the offer into view.
+                        wait(process, lambda: send(lambda: controls(focus="Apply · Use these settings here?").get("focused")),
+                             "focus on Apply")
+                        visible("Apply · Use these settings here?")
                     elif identifier == "settings-obsidian":
                         settings_search("Obsidian")
                         wait(process, lambda: read(window, action="SettingsSearch").get("focus") == "Obsidian",
@@ -273,7 +275,9 @@ def capture(executable, scenario, theme, output, module, driver, document):
                         visible("Clear · Clear citation history")
                     elif identifier == "settings-updates":
                         settings_search("Check for updates")
-                        focus_and_press("Check for updates")
+                        # The search result lands on General with Updates still folded under More options.
+                        focus_and_press("More options")
+                        focus_and_press("Check Now")
                         visible("Couldn’t check. Ibis tries again later.")
                 elif identifier.startswith("home"):
                     press(check.CTRL, check.SHIFT, 0x4C)
