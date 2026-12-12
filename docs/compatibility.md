@@ -64,7 +64,7 @@ December 2026 local Nightly qualification used the shipped sample.
 ## Installation blocks
 
 Use packages from the [official releases](https://github.com/ibiscite/ibis/releases).
-The Nix flake provides the command line on Linux and macOS.
+On NixOS and other Linux with Nix, the flake builds the app and the command; see [Nix and NixOS](nix.md).
 
 Operating-system signing and updater signatures are separate; see
 [code signing](code-signing.md).

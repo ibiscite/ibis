@@ -1030,6 +1030,11 @@ pub struct UpdatesResult {
     pub restart: bool,
     pub checks: bool,
     pub channel: UpdateChannel,
+    /// The package manager that updates this copy, such as Nix. `available`
+    /// is then false and `text` says to update Ibis with it: the shell shows
+    /// the line without a button.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub managed_by: Option<String>,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]

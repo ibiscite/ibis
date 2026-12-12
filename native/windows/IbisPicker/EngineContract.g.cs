@@ -5603,6 +5603,7 @@ public sealed partial record UpdatesResult(
     [property: JsonPropertyName("text"), JsonRequired] string Text,
     [property: JsonPropertyName("checked_at")] ulong? CheckedAt = null,
     [property: JsonPropertyName("file")] string? File = null,
+    [property: JsonPropertyName("managed_by")] string? ManagedBy = null,
     [property: JsonPropertyName("notes")] string? Notes = null,
     [property: JsonPropertyName("version")] string? Version = null);
 

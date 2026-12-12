@@ -717,6 +717,8 @@ settings-updates-available = Ibis { $value } is available
 # $value is the new version, such as 0.5.
 settings-updates-downloading = Downloading Ibis { $value }…
 settings-updates-failed = Couldn’t check. Ibis tries again later.
+# $value is the package manager that installed Ibis, such as Nix.
+settings-updates-managed = { $value } keeps Ibis up to date. Update Ibis the way you update your other { $value } packages.
 # $value is the new version, such as 0.5.
 settings-updates-ready =
     { $platform ->

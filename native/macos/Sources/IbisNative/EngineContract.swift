@@ -5584,6 +5584,7 @@ struct UpdatesResult: Codable, Hashable, Sendable {
     let checkedAt: UInt64?
     let checks: Bool
     let file: String?
+    let managedBy: String?
     let notes: String?
     let restart: Bool
     let state: UpdatesState
@@ -5596,6 +5597,7 @@ struct UpdatesResult: Codable, Hashable, Sendable {
         case checkedAt = "checked_at"
         case checks = "checks"
         case file = "file"
+        case managedBy = "managed_by"
         case notes = "notes"
         case restart = "restart"
         case state = "state"
