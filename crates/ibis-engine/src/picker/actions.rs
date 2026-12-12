@@ -204,7 +204,7 @@ impl ScreenInput<'_> {
             (KeyboardHelp, w(crate::keys::label_id(KeyboardHelp)), "palette-ibis", true, LibraryRequired, false),
             (LargerPicker, w(crate::keys::label_id(LargerPicker)), "palette-ibis", true, LibraryRequired, true),
             (Copy, copy, "", self.can_deliver, NoCitation, false),
-            (DeliverBibliography, w(crate::keys::label_id(DeliverBibliography)), "palette-citation", self.can_copy_entry, NoCitation, !cfg!(any(windows, target_os = "linux"))),
+            (DeliverBibliography, w(crate::keys::label_id(DeliverBibliography)), "palette-citation", self.can_copy_entry && !self.practice, NoCitation, !cfg!(any(windows, target_os = "linux"))),
             (Deliver, if self.palette { w(crate::keys::label_id(Deliver)) } else { bar_title.clone() }, "", self.can_deliver, NoCitation, false),
             (Practice, w("setup-samples"), "", can_practice, LibraryRequired, true),
             (WordBibliography, w("picker-word-bibliography"), "palette-word", in_word && ready, LibraryRequired, false),

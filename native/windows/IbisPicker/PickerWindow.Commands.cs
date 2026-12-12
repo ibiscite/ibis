@@ -137,7 +137,10 @@ public sealed partial class PickerWindow
 
     private PickerAction? Action(PickerActionId id) => screen?.Actions.FirstOrDefault(action => action.Id == id);
 
-    /// <summary>The engine allows the command now and this picker has a place for it.</summary>
+    /// <summary>The engine allows the command now and this picker has a place for it. What a command
+    /// needs (a highlight, a draft, something to undo, no practice) is the engine's to say, in
+    /// <see cref="PickerAction.Enabled"/>; the arms below only wait for what this window is still
+    /// doing itself (opening, typing not yet sent) or need a control that is showing, as on the Mac.</summary>
     private bool CanRun(PickerActionId id)
     {
         if (Action(id) is not { Enabled: true } || closing.IsCancellationRequested)
@@ -146,28 +149,25 @@ public sealed partial class PickerWindow
             return CanActOnNotice(shown);
         return id switch
         {
-            PickerActionId.Settings or PickerActionId.Actions or PickerActionId.KeepOpen => true,
+            PickerActionId.Settings or PickerActionId.Actions or PickerActionId.KeepOpen or PickerActionId.KeyboardHelp
+                or PickerActionId.LargerPicker or PickerActionId.OpenIbisWindow or PickerActionId.CitedSinceOpening => true,
             PickerActionId.LargerText or PickerActionId.SmallerText or PickerActionId.ResetTextSize => engine is not null,
             PickerActionId.OpenSource => !opening && (openedLibrary?.File is not null || ZoteroLibrary),
             PickerActionId.FocusFooter => Search.FocusState != FocusState.Unfocused &&
                 CitationFooter.Visibility == Visibility.Visible && FooterTarget() is not null,
-            PickerActionId.Practice => !opening && !Practicing,
-            PickerActionId.ChooseLibrary or PickerActionId.Reload => !opening,
-            PickerActionId.LocateLibrary => !opening && openedLibrary?.File is not null,
+            PickerActionId.Practice or PickerActionId.ChooseLibrary or PickerActionId.Reload or PickerActionId.LocateLibrary
+                or PickerActionId.EnableOnlineLookup => !opening,
             PickerActionId.Deliver or PickerActionId.Copy => Search.IsEnabled && (preview is not null || PreviewPending),
-            PickerActionId.DeliverBibliography => Search.IsEnabled && !Practicing && !InputPending && preview?.Entry is not null,
+            PickerActionId.DeliverBibliography => Search.IsEnabled && !InputPending && preview?.Entry is not null,
             PickerActionId.Format => FormatChooser.IsEnabled,
             PickerActionId.WhyFormat => FormatChooser.IsEnabled && !InputPending,
-            PickerActionId.Toggle => Search.IsEnabled && shownState?.Highlight is not null,
-            PickerActionId.Page => Search.IsEnabled && !InputPending && shownState?.Citation.Length > 0,
+            PickerActionId.Page or PickerActionId.KeepOrder => Search.IsEnabled && !InputPending,
             PickerActionId.Peek => Search.IsEnabled && (palette is null ? shownState?.Highlight is not null : shownState?.Citation.Length > 0),
-            PickerActionId.KeepOrder => Search.IsEnabled && !InputPending && shownState?.CanKeepOrder == true,
             PickerActionId.ClearSearch => Search.IsEnabled && Search.Text.Length != 0,
-            PickerActionId.Undo => Search.IsEnabled && shownState?.CanUndo == true,
-            PickerActionId.Redo => Search.IsEnabled && shownState?.CanRedo == true,
-            PickerActionId.StartOver => Search.IsEnabled,
-            PickerActionId.ReopenLast => Search.IsEnabled && !Practicing,
-            PickerActionId.SearchFromScreen => Search.IsEnabled && !opening,
+            PickerActionId.Toggle or PickerActionId.Undo or PickerActionId.Redo or PickerActionId.StartOver
+                or PickerActionId.ReopenLast => Search.IsEnabled,
+            PickerActionId.SearchFromScreen or PickerActionId.ReferenceList or PickerActionId.SortRelevance
+                or PickerActionId.SortYear or PickerActionId.SortDateAdded => Search.IsEnabled && !opening,
             PickerActionId.DismissNotice => notice?.Prompt is not null || notice?.AssistantOutput is not null
                 || notice?.Kind == PickerNoticeKind.OnlineResult,
             PickerActionId.LookupOnline or PickerActionId.RetractionCheck or PickerActionId.FindFreeCopy
@@ -175,12 +175,6 @@ public sealed partial class PickerWindow
                 or PickerActionId.ArchiveLink or PickerActionId.SaveArchiveLink or PickerActionId.AddLookupBibtex
                 or PickerActionId.AddLookupZotero or PickerActionId.UndoLookup or PickerActionId.CopyOnlineResult => !opening,
             PickerActionId.WordBibliography or PickerActionId.WordRefresh or PickerActionId.WordRestyle => !opening,
-            PickerActionId.SortRelevance or PickerActionId.SortYear or PickerActionId.SortDateAdded => Search.IsEnabled && !opening,
-            PickerActionId.OpenIbisWindow or PickerActionId.CitedSinceOpening => !Practicing,
-            PickerActionId.KeyboardHelp => true,
-            PickerActionId.ReferenceList => Search.IsEnabled && !opening && !Practicing,
-            PickerActionId.EnableOnlineLookup => !opening,
-            PickerActionId.LargerPicker => true,
             PickerActionId.CitationDetails => CitationPreviewButton.Visibility == Visibility.Visible,
             // Only through the notice that offers it, above.
             PickerActionId.RespondToNotice => false,
@@ -256,7 +250,9 @@ public sealed partial class PickerWindow
                 }
                 break;
             case PickerActionId.Format:
-                FormatChooser.Flyout.ShowAt(FormatChooser);
+                // The same key closes the chooser again, as its button does.
+                if (!CloseFormats())
+                    OpenFormats();
                 break;
             case PickerActionId.WhyFormat:
                 ExplainFormat();
@@ -434,12 +430,12 @@ public sealed partial class PickerWindow
             return false;
         if (pressed == "Escape" && CancelScreenReading())
             return true;
-        // The open citation's list and fields take plain keys; Control and Alt commands still run, as on the Mac.
-        if (detailsOpen)
+        // The open citation and the format chooser take plain keys; Control and Alt commands still run, as on the Mac.
+        if (detailsOpen || formatOpen)
         {
             if (pressed == "Escape")
             {
-                if (!args.KeyStatus.WasKeyDown)
+                if (!args.KeyStatus.WasKeyDown && !CloseFormats())
                     CloseDetails();
                 return true;
             }
@@ -758,7 +754,7 @@ public sealed partial class PickerWindow
     private bool CanActOnNotice(PickerNotice shown) => shown.Action switch
     {
         PickerNoticeAction.Fix => CanFix(shown.Status?.Fix) && !opening,
-        PickerNoticeAction.Undo => Search.IsEnabled && shownState?.CanUndo == true,
+        PickerNoticeAction.Undo => Search.IsEnabled,
         PickerNoticeAction.Respond => shown.Prompt is not null || shown.AssistantOutput is not null,
         _ => false,
     };
@@ -783,8 +779,7 @@ public sealed partial class PickerWindow
                         ClearSearch();
                         return;
                     case PickerFix.ChooseFormat:
-                        if (FormatChooser.IsEnabled)
-                            FormatChooser.Flyout.ShowAt(FormatChooser);
+                        OpenFormats();
                         return;
                     case PickerFix.EditLocator:
                     case PickerFix.EditCitation:

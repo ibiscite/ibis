@@ -22,6 +22,13 @@ pub enum Destination {
         #[serde(default)]
         library: Option<LibraryId>,
     },
+    /// A library Ibis has open, by its ID: a `.bib` file or Zotero. Omitted,
+    /// the one open library that takes additions, as the picker adds, such as
+    /// the file Welcome made; refused when there are several.
+    Library {
+        #[serde(default)]
+        library: Option<LibraryId>,
+    },
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
@@ -147,6 +154,16 @@ fn add_reference(engine: &Engine, request: AddRequest, cancel: &Cancellation) ->
             let (path, _) = bibliography(&path)?;
             let file = write::bib::target(&path).map_err(EngineError::from)?;
             (write::Destination::Bibtex { file, project: None }, None)
+        }
+        Destination::Library { library } => {
+            let target = engine
+                .add_destination(&settings, library.as_ref())
+                .map_err(EngineError::from)?;
+            let pdf = match target {
+                write::Destination::Zotero { .. } => request.pdf.map(|path| attachment(&path, cancel)).transpose()?,
+                write::Destination::Bibtex { .. } => None,
+            };
+            (target, pdf)
         }
     };
     let title = pdf.as_ref().map(|pdf| pdf.title.clone());
