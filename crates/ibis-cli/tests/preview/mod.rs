@@ -1,6 +1,7 @@
 mod binding;
 mod fixtures;
 mod render;
+mod session;
 
 use fixtures::*;
 use ibis_sources::pdf::{

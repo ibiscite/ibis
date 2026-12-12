@@ -54,6 +54,10 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   On macOS and Windows, `page-image` draws one PDF page as a PNG on this computer and
   keeps up to 256 such images in the `pdf-page-images` folder of Ibis's cache
   directory.
+  The PDF preview engine keeps up to 256 MiB of page tiles in a private
+  `preview-tiles` cache, or in a private temporary folder if there is no cache
+  location. It removes tiles when the last view and image reader release them.
+  After a crash, the next preview session clears abandoned tiles in the cache.
   CLI and MCP attachment text tools use files inside the `.bib` library’s
   folder or Zotero’s storage folder by default. The device-only
   `attachment_text_outside_library` setting allows outside files when enabled.

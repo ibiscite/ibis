@@ -1,0 +1,222 @@
+use super::*;
+use std::time::{Duration, Instant};
+
+fn target(attachment: Option<Fingerprint>) -> PreviewTarget {
+    PreviewTarget::Item {
+        item: ItemSelector::Key("two".into()),
+        attachment,
+    }
+}
+
+#[test]
+fn resolves_the_exact_attachment_without_extraction_and_refuses_replacements() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("two.bib");
+    std::fs::write(
+        &path,
+        "@book{two,title={Two},file={:main.pdf:PDF;:other.pdf:PDF;:missing.pdf:PDF}}",
+    )
+    .unwrap();
+    let a = b"%PDF-1.7\nfirst";
+    let b = b"%PDF-1.7\nother";
+    std::fs::write(root.path().join("main.pdf"), a).unwrap();
+    std::fs::write(root.path().join("other.pdf"), b).unwrap();
+    let engine = Engine::new().unwrap().without_file_watches();
+    let cancel = Cancellation::default();
+    engine.open_file_id(&path, &cancel).unwrap();
+    let (info, bytes) = engine.preview_snapshot(target(None), &cancel).unwrap();
+    assert_eq!(info.attachments.len(), 3);
+    assert_eq!(info.title.as_deref(), Some("Two"));
+    assert_eq!(bytes, a);
+    assert_eq!(info.selected.as_ref(), Some(&info.attachments[0].id));
+    let other = info.attachments[1].id.clone();
+    let read_other = || engine.preview_snapshot(target(Some(other.clone())), &cancel);
+    let (previous, bytes) = read_other().unwrap();
+    assert_eq!(bytes, b);
+    assert_eq!(
+        engine
+            .preview_snapshot(target(Some(Fingerprint::of_bytes(b"unknown"))), &cancel)
+            .unwrap_err(),
+        PreviewError::Stale
+    );
+    assert_eq!(info.attachments[2].availability, TextAvailability::Missing);
+    assert_eq!(
+        engine
+            .preview_snapshot(target(Some(info.attachments[2].id.clone())), &cancel)
+            .unwrap_err(),
+        PreviewError::File(TextAvailability::Missing)
+    );
+    std::fs::write(root.path().join("other.pdf"), b"%PDF-new").unwrap();
+    let (new, bytes) = read_other().unwrap();
+    assert_eq!(new.identity, previous.identity);
+    assert_eq!(new.selected, Some(other.clone()));
+    assert_ne!(Fingerprint::of_bytes(&bytes), Fingerprint::of_bytes(b));
+    std::fs::write(&path, "@book{two,title={Changed},file={:main.pdf:PDF}}").unwrap();
+    assert!(read_other().is_err());
+    std::fs::write(
+        &path,
+        "@book{two,title={Two},file={:other.pdf:PDF;:main.pdf:PDF;:missing.pdf:PDF}}",
+    )
+    .unwrap();
+    engine.open_file_id(&path, &cancel).unwrap();
+    assert_eq!(read_other().unwrap_err(), PreviewError::Stale);
+    let (reordered, bytes) = engine.preview_snapshot(target(None), &cancel).unwrap();
+    assert_eq!(reordered.identity, previous.identity);
+    assert_eq!(bytes, b"%PDF-new");
+}
+
+#[cfg(unix)]
+#[test]
+fn library_reach_and_standalone_local_file_checks_are_preserved() {
+    let folder = tempfile::tempdir().unwrap();
+    let library = folder.path().join("library");
+    std::fs::create_dir(&library).unwrap();
+    let external = folder.path().join("external.pdf");
+    std::fs::write(&external, b"%PDF-invented").unwrap();
+    let path = library.join("library.bib");
+    std::fs::write(
+        &path,
+        format!("@book{{two,title={{Two}},file={{:{}:PDF}}}}", external.display()),
+    )
+    .unwrap();
+    let engine = Engine::new().unwrap();
+    let cancel = Cancellation::default();
+    engine.open_file_id(&path, &cancel).unwrap();
+    assert_eq!(
+        engine.preview_snapshot(target(None), &cancel).unwrap_err(),
+        PreviewError::File(TextAvailability::OutsideLibrary)
+    );
+    let link = library.join("link.pdf");
+    std::os::unix::fs::symlink(&external, &link).unwrap();
+    assert!(engine.preview_snapshot(PreviewTarget::File(link), &cancel).is_err());
+    let standalone = Engine::new().unwrap();
+    let (source, _) = standalone
+        .preview_snapshot(PreviewTarget::File(external), &cancel)
+        .unwrap();
+    assert!(source.reference.is_none());
+    assert!(
+        engine
+            .with_attachment_text_outside_library(true)
+            .preview_snapshot(target(None), &cancel)
+            .is_ok()
+    );
+}
+
+#[test]
+fn stale_jobs_cannot_install_after_switch_cancel_close_or_disconnect() {
+    let root = tempfile::tempdir().unwrap();
+    let pool = PreviewPool::new(root.path().join("no-renderer")).unwrap();
+    let engine = Engine::new().unwrap();
+    let mut first = pool.session(&engine);
+    let mut second = pool.session(&engine);
+    let one = first.view().unwrap();
+    let two = second.view().unwrap();
+    assert_ne!(one, two);
+    let work = || PreviewWork::Open(PreviewTarget::File(root.path().join("missing.pdf")));
+    let old = first.start(one, 1, work()).unwrap();
+    assert_eq!(second.poll(old).err(), Some(PreviewError::Stale));
+    let new = first.start(one, 2, work()).unwrap();
+    assert_eq!(first.start(one, 1, work()), Err(PreviewError::Stale));
+    assert_eq!(first.poll(old).err(), Some(PreviewError::Stale));
+    assert!(first.cancel(new));
+    assert_eq!(first.poll(new).err(), Some(PreviewError::Stale));
+    let pending = first.start(one, 3, work()).unwrap();
+    assert!(first.close(one));
+    assert_eq!(first.poll(pending).err(), Some(PreviewError::Stale));
+    drop(first);
+    let job = second.start(two, 1, work()).unwrap();
+    let started = Instant::now();
+    loop {
+        if let Some(reply) = second.poll(job).unwrap() {
+            assert_eq!(reply.job, job);
+            assert_eq!(reply.result.err(), Some(PreviewError::File(TextAvailability::Missing)));
+            break;
+        }
+        assert!(started.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn eviction_counts_bytes_and_a_lease_survives_retirement() {
+    let mut cache = cache::Cache::new(24).unwrap();
+    let revision = Fingerprint::of_bytes(b"invented");
+    let clip = PixelRect {
+        x: 0,
+        y: 0,
+        width: 1,
+        height: 2,
+    };
+    let key = |page| cache::Key {
+        revision: revision.clone(),
+        renderer: "invented",
+        tile: Tile {
+            page,
+            scale: 1000,
+            clip: Some(clip),
+        },
+        rotation: 0,
+    };
+    let lease = cache.put(key(1), clip, &[1; 8]).unwrap();
+    let directory = lease.path().parent().unwrap().to_owned();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(directory.metadata().unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(lease.path().metadata().unwrap().permissions().mode() & 0o077, 0);
+    }
+    let second = cache.put(key(2), clip, &[2; 8]).unwrap().path().to_owned();
+    let third = cache.put(key(3), clip, &[3; 8]).unwrap().path().to_owned();
+    drop(cache.get(&key(2)).unwrap());
+    drop(cache.put(key(4), clip, &[4; 8]).unwrap());
+    assert!(!third.exists() && second.exists());
+    cache.release(&revision);
+    assert_eq!(std::fs::read(lease.path()).unwrap(), [1; 8]);
+    assert!(!second.exists());
+    let big = PixelRect { width: 3, ..clip };
+    assert_eq!(cache.put(key(5), big, &[5; 24]).err(), Some(RenderError::Busy.into()));
+    drop(lease);
+    let final_lease = cache.put(key(5), big, &[5; 24]).unwrap();
+    drop(cache);
+    assert!(final_lease.path().exists());
+    drop(final_lease);
+    assert!(!directory.exists());
+}
+
+#[test]
+fn recovery_removes_abandoned_tiles_but_preserves_live_decoders() {
+    let root = tempfile::tempdir().unwrap();
+    let new_cache = || cache::Cache::new_in(16, Some(root.path())).unwrap();
+    let abandoned = root.path().join("ibis-tiles-abandoned");
+    std::fs::create_dir(&abandoned).unwrap();
+    std::fs::write(abandoned.join("owner"), []).unwrap();
+    std::fs::write(abandoned.join("stale.bgra"), [1; 8]).unwrap();
+    let unrelated = root.path().join("ibis-tiles-other");
+    std::fs::create_dir(&unrelated).unwrap();
+    let mut first = new_cache();
+    assert!(!abandoned.exists());
+    let clip = PixelRect {
+        x: 0,
+        y: 0,
+        width: 1,
+        height: 2,
+    };
+    let key = cache::Key {
+        revision: Fingerprint::of_bytes(b"page"),
+        renderer: "invented",
+        tile: Tile {
+            page: 1,
+            scale: 1000,
+            clip: Some(clip),
+        },
+        rotation: 0,
+    };
+    let lease = first.put(key, clip, &[3; 8]).unwrap();
+    let file = lease.path().to_owned();
+    drop(first);
+    let _second = new_cache();
+    assert_eq!(std::fs::read(&file).unwrap(), [3; 8]);
+    assert!(unrelated.exists());
+    drop(lease);
+    assert!(!file.exists());
+}
