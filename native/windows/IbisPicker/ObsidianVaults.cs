@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Text.Json;
 using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Xaml;
@@ -36,13 +36,16 @@ internal static class ObsidianVaults
     }
 
     /// <summary>Settings' Obsidian card: it opens the vaults, read only when the person looks.</summary>
-    internal static SettingsCard Card(SettingsCard card, Window window, string label, string helpLine,
+    internal static Button Card(SettingsCard card, Window window, string label, string helpLine,
         SettingsStatusState[] states)
     {
-        card.IsClickEnabled = true;
-        AutomationProperties.SetName(card, label);
-        card.Click += (_, _) => Open(window, label, helpLine, states);
-        return card;
+        // A card with no control is left out of the page, so the vaults open from a button,
+        // as Microsoft Word's details do on the same page.
+        var open = new Button { Content = Text("settings-connection-open") };
+        AutomationProperties.SetName(open, Text("settings-connection-open"));
+        open.Click += (_, _) => Open(window, label, helpLine, states);
+        card.Content = open;
+        return open;
     }
 
     private static async void Open(Window window, string label, string helpLine, SettingsStatusState[] states)

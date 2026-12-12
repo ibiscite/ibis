@@ -266,12 +266,15 @@ def capture(executable, scenario, theme, output, module, driver, document):
                         visible("Apply · Use these settings here?")
                     elif identifier == "settings-obsidian":
                         settings_search("Obsidian")
-                        wait(process, lambda: read(window, action="SettingsSearch").get("focus") == "Obsidian",
-                             "focus on Obsidian")
+                        wait(process, lambda: read(window, action="SettingsSearch").get("focus") == "Open Details",
+                             "focus on Obsidian's Open Details")
                         press(check.ENTER)
                         visible("Thesis", "Field Notes")
                     elif identifier == "settings-citation-history":
                         settings_search("Clear citation history")
+                        # Focus scrolls the row on Privacy and Permissions into view.
+                        wait(process, lambda: send(lambda: controls(focus="Clear · Clear citation history").get("focused")),
+                             "focus on Clear citation history")
                         visible("Clear · Clear citation history")
                     elif identifier == "settings-updates":
                         settings_search("Check for updates")
