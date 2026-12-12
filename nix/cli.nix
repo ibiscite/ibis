@@ -11,7 +11,14 @@
   # system's own folders, as it does on other distributions.
   withOcr ? stdenv.hostPlatform.isLinux,
   # Tesseract data for English and the languages Ibis speaks.
-  ocrLanguages ? [ "eng" "osd" "ara" "spa" "jpn" "chi_sim" ],
+  ocrLanguages ? [
+    "eng"
+    "osd"
+    "ara"
+    "spa"
+    "jpn"
+    "chi_sim"
+  ],
 }:
 let
   # The programs Ibis runs, found by their store paths: Poppler and
@@ -33,7 +40,10 @@ rustPlatform.buildRustPackage {
   version = (lib.importTOML ../Cargo.toml).workspace.package.version;
   src = import ./source.nix { inherit lib; };
   cargoLock.lockFile = ../Cargo.lock;
-  cargoBuildFlags = [ "--package" "ibis" ];
+  cargoBuildFlags = [
+    "--package"
+    "ibis"
+  ];
 
   inherit env;
   # The engine's build script runs `cargo metadata` for its licence list,

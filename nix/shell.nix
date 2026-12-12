@@ -41,6 +41,9 @@ pkgs.mkShell {
       xclip
       poppler-utils
       (tesseract.override { enableLanguages = [ "eng" ]; })
-      (python3.withPackages (p: [ p.pyatspi p.pygobject3 ]))
+      (python3.withPackages (p: [
+        p.pyatspi
+        p.pygobject3
+      ]))
     ];
 }
