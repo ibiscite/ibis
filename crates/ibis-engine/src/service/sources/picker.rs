@@ -58,16 +58,17 @@ impl Cache {
         reload: bool,
         cancel: &Cancellation,
     ) -> Result<bool, EngineError> {
+        cancel.check()?;
+        if !reload && self.use_snapshot(engine, libraries, profile) {
+            return Ok(true);
+        }
         let _loading = self.loading.recover_lock();
         cancel.check()?;
         let settings = engine.online_settings.as_deref().ok_or(ErrorCode::Internal)?;
         if !reload {
             // The first relay may arrive before the preload thread starts.
             self.restore(engine, settings);
-            if let Some(saved) = self.matching(engine, libraries, profile) {
-                engine.shared = Arc::new(Shared::new(saved.state.clone()));
-                *engine.resources.zotero.recover_lock() = saved.source.clone();
-                *engine.resources.closed_groups.recover_lock() = saved.source.closed_groups().map(<[_]>::to_vec);
+            if self.use_snapshot(engine, libraries, profile) {
                 return Ok(true);
             }
         }
@@ -75,6 +76,17 @@ impl Cache {
         cancel.check()?;
         self.remember(engine, Instant::now());
         Ok(false)
+    }
+
+    /// Take the matching publication without waiting for a reader or disk preload.
+    pub(crate) fn use_snapshot(&self, engine: &mut Engine, libraries: &[Library], profile: Option<&str>) -> bool {
+        let Some(saved) = self.matching(engine, libraries, profile) else {
+            return false;
+        };
+        engine.shared = Arc::new(Shared::new(saved.state.clone()));
+        *engine.resources.zotero.recover_lock() = saved.source.clone();
+        *engine.resources.closed_groups.recover_lock() = saved.source.closed_groups().map(<[_]>::to_vec);
+        true
     }
 
     fn matching(&self, engine: &Engine, libraries: &[Library], profile: Option<&str>) -> Option<Arc<Publication>> {

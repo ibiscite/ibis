@@ -2,6 +2,7 @@
 use ibis_core::contract::{EngineError, ErrorCode, Language};
 use ibis_engine::{
     Cancellation, Engine, Method,
+    picker::connection::Checks,
     protocol::{self, FrameError},
     request::LibrariesRequest,
 };
@@ -22,11 +23,12 @@ pub(super) struct Selection {
 pub(super) fn serve(
     engine: Result<Engine, EngineError>,
     selection: Selection,
+    checks: &Checks,
     mut reader: impl BufRead,
     mut writer: impl Write + Send,
 ) -> Result<(), FrameError> {
     let _speaking = ibis_engine::catalogue::speak(selection.language);
-    let engine = match engine.and_then(|engine| open(engine, selection.file)) {
+    let engine = match engine.and_then(|engine| open(engine, selection.file, checks)) {
         Ok(engine) => engine,
         Err(error) => {
             protocol::write_frame(&mut writer, &crate::rpc::failure(None, error))?;
@@ -40,7 +42,7 @@ pub(super) fn serve(
     crate::server::serve_reading(engine, reader, writer)
 }
 
-fn open(engine: Engine, file: Option<PathBuf>) -> Result<Engine, EngineError> {
+fn open(mut engine: Engine, file: Option<PathBuf>, checks: &Checks) -> Result<Engine, EngineError> {
     let cancel = Cancellation::default();
     if let Some(file) = file {
         if !file.is_absolute() {
@@ -54,13 +56,12 @@ fn open(engine: Engine, file: Option<PathBuf>) -> Result<Engine, EngineError> {
         engine.open_file_id(&file, &cancel)?;
     }
     if !selected.zotero.is_empty() {
-        let params = serde_json::to_value(LibrariesRequest::OpenZotero {
-            libraries: Some(selected.zotero),
-            profile: selected.zotero_profile,
-            reload: false,
-        })
-        .map_err(|_| EngineError::new(ErrorCode::Internal))?;
-        engine.dispatch(Method::Libraries, &params, &cancel)?;
+        checks.open_zotero(
+            &mut engine,
+            &selected.zotero,
+            selected.zotero_profile.as_deref(),
+            &cancel,
+        )?;
     }
     if !selected.zotero_web.is_empty() {
         let params = serde_json::to_value(LibrariesRequest::OpenZoteroWeb {

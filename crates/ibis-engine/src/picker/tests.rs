@@ -2230,13 +2230,12 @@ fn keep_open_is_available_in_every_picker_command_list() {
     let palette = act(&mut picker, &engine, json!({"intent":"open-palette"}));
 
     for state in [search, palette] {
-        assert_eq!(
+        assert!(
             state
                 .screen
                 .actions
                 .iter()
-                .any(|action| action.id == PickerActionId::KeepOpen && action.enabled),
-            true
+                .any(|action| action.id == PickerActionId::KeepOpen && action.enabled)
         );
     }
 }

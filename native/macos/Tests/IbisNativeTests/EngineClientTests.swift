@@ -10,7 +10,7 @@ final class EngineClientTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let client = fixture.client()
-        _ = try await client.open(fixture.opening)
+        _ = try await client.openWhenRead(fixture.opening)
         let search = try await client.typed("north")
         let preview = try XCTUnwrap(search.screen.preview)
         let request = PickerDeliverRequest(contentHash: preview.contentHash, delivery: freshDelivery(),
@@ -44,7 +44,7 @@ final class EngineClientTests: XCTestCase {
         try script.write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helper.path)
         let client = fixture.client(binary: helper)
-        _ = try await client.open(fixture.opening)
+        _ = try await client.openWhenRead(fixture.opening)
         let state = try await client.typed("north")
         let preview = try XCTUnwrap(state.screen.preview)
         let request = PickerDeliverRequest(contentHash: preview.contentHash, delivery: freshDelivery(),
@@ -67,7 +67,7 @@ final class EngineClientTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let client = fixture.client()
-        _ = try await client.open(fixture.opening)
+        _ = try await client.openWhenRead(fixture.opening)
         _ = try await client.act(.presentation(presentation: PickerPresentation(
             boundWordDocument: nil, copy: nil, hasPreviousZotero: nil, pasteReady: true, targetName: "TextEdit", wordPane: nil, zoteroPresence: nil
         )))
@@ -108,7 +108,7 @@ final class EngineClientTests: XCTestCase {
         let settings = fixture.client()
         let opening = PickerOpenRequest(app: nil, appRun: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS,
                                         presentation: nil, reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: false)
-        let regular = try await picker.open(opening)
+        let regular = try await picker.openWhenRead(opening)
         XCTAssertTrue(regular.libraries.isEmpty)
         let practice = try await picker.openPractice(.enUS)
         XCTAssertEqual(practice.state.query, "")
@@ -140,12 +140,12 @@ final class EngineClientTests: XCTestCase {
         _ = try await picker.capturePolicy(capture)
         let resuming = PickerOpenRequest(app: capture.app, appRun: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS,
                                          presentation: nil, reload: nil, resume: true, rowsFirst: nil, site: nil, summoned: false)
-        let empty = try await picker.open(resuming)
+        let empty = try await picker.openWhenRead(resuming)
         XCTAssertTrue(empty.libraries.isEmpty)
         _ = try await settings.chooseLibrary(fixture.library)
 
         let reopenedPicker = fixture.client()
-        let reopened = try await reopenedPicker.open(opening)
+        let reopened = try await reopenedPicker.openWhenRead(opening)
         XCTAssertEqual(reopened.libraries.first?.condition, .ready)
         let real = try await reopenedPicker.typed("north")
         XCTAssertEqual(real.screen.preview?.text, "(Vale, 2024)")
@@ -158,14 +158,14 @@ final class EngineClientTests: XCTestCase {
         let settings = fixture.client()
         let opening = PickerOpenRequest(app: nil, appRun: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS,
                                         presentation: nil, reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: nil)
-        let empty = try await settings.open(opening)
+        let empty = try await settings.openWhenRead(opening)
         XCTAssertTrue(empty.libraries.isEmpty)
         let saved = try await settings.chooseLibrary(fixture.library)
         XCTAssertEqual(saved.libraries.first?.name, fixture.library.lastPathComponent)
         XCTAssertEqual(saved.libraries.first?.missing, false)
 
         let picker = fixture.client()
-        let opened = try await picker.open(opening)
+        let opened = try await picker.openWhenRead(opening)
         XCTAssertEqual(opened.libraries.first?.name, fixture.library.lastPathComponent)
         XCTAssertEqual(opened.libraries.first?.condition, .ready)
         XCTAssertEqual(opened.formats.first { $0.id == "apa" }?.group, "Citation styles")
@@ -197,11 +197,11 @@ final class EngineClientTests: XCTestCase {
         let moved = try await settings.readSettings()
         XCTAssertEqual(moved.libraries.first?.missing, true)
         // The picker reads the moved file as missing from the open error, so it offers to find it.
-        let lost = try await fixture.client().open(opening)
+        let lost = try await fixture.client().openWhenRead(opening)
         XCTAssertEqual(lost.libraries.first?.condition, .missing)
         let recovered = try await settings.chooseLibrary(missing)
         XCTAssertEqual(recovered.libraries.first?.name, missing.lastPathComponent)
-        let reopened = try await fixture.client().open(opening)
+        let reopened = try await fixture.client().openWhenRead(opening)
         XCTAssertEqual(reopened.libraries.first?.condition, .ready)
     }
 
@@ -493,7 +493,7 @@ final class EngineClientTests: XCTestCase {
         try fixture.identifyDaemon()
         let client = fixture.client()
         let text = fixture.opening
-        let initial = try await client.open(text).formatScope
+        let initial = try await client.openWhenRead(text).formatScope
         let storedReply = try await client.changeFormat(
             .remember(expected: initial, format: "modern-language-association"), for: text
         )
@@ -508,7 +508,7 @@ final class EngineClientTests: XCTestCase {
         }
         let overleaf = browser("overleaf.com")
         let googleDocs = browser("docs.google.com")
-        let latex = try await client.open(overleaf).formatScope
+        let latex = try await client.openWhenRead(overleaf).formatScope
         XCTAssertEqual(latex.remembersFor, "overleaf.com")
         XCTAssertNil(latex.rememberedFor)
         let savedSiteReply = try await client.changeFormat(
@@ -516,7 +516,7 @@ final class EngineClientTests: XCTestCase {
         )
         let savedSite = try XCTUnwrap(savedSiteReply.formatScope)
         XCTAssertEqual(savedSite.rememberedFor, "overleaf.com")
-        let docs = try await client.open(googleDocs).formatScope
+        let docs = try await client.openWhenRead(googleDocs).formatScope
         XCTAssertEqual(docs.format, "apa")
         XCTAssertNil(docs.rememberedFor)
         do {
@@ -526,19 +526,19 @@ final class EngineClientTests: XCTestCase {
             XCTFail("An earlier opening must never change the new destination.")
         } catch { }
 
-        let unknown = try await client.open(browser("unlisted.invalid")).formatScope
+        let unknown = try await client.openWhenRead(browser("unlisted.invalid")).formatScope
         XCTAssertEqual(unknown.remembersFor, "com.apple.Safari")
         let otherClient = fixture.client()
-        let reopened = try await otherClient.open(overleaf).formatScope
+        let reopened = try await otherClient.openWhenRead(overleaf).formatScope
         XCTAssertEqual(reopened, savedSite)
         let resetReply = try await otherClient.changeFormat(
             .forget(expected: reopened), for: overleaf
         )
         let reset = try XCTUnwrap(resetReply.formatScope)
         XCTAssertEqual(reset, latex)
-        let originalApp = try await otherClient.open(text).formatScope
+        let originalApp = try await otherClient.openWhenRead(text).formatScope
         XCTAssertEqual(originalApp, stored)
-        _ = try await client.open(text)
+        _ = try await client.openWhenRead(text)
         let search = try await client.typed("north")
         XCTAssertEqual(search.format, originalApp.format)
         let preview = try XCTUnwrap(search.screen.preview)
@@ -584,7 +584,7 @@ final class EngineClientTests: XCTestCase {
         let reloaded = try await reader.readSettings()
         XCTAssertEqual(reloaded, saved)
         XCTAssertEqual(reloaded.shortcut, shortcut)
-        let opened = try await reader.open(fixture.opening)
+        let opened = try await reader.openWhenRead(fixture.opening)
         XCTAssertEqual(opened.appearance, .dark)
         XCTAssertEqual(opened.density, .comfortable)
         XCTAssertEqual(opened.textSize, .larger)
@@ -601,7 +601,7 @@ final class EngineClientTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let client = fixture.client()
-        let opened = try await client.open(fixture.opening)
+        let opened = try await client.openWhenRead(fixture.opening)
         XCTAssertTrue(opened.libraries.first?.condition == .ready)
         XCTAssertTrue(opened.pasteEnabled)
         let initial = opened.state
@@ -651,7 +651,7 @@ final class EngineClientTests: XCTestCase {
             return 1 // The test acknowledges a copy without changing the system clipboard.
         }
         XCTAssertNotNil(copied)
-        let recents = try await client.open(fixture.opening).state
+        let recents = try await client.openWhenRead(fixture.opening).state
         XCTAssertEqual(recents.screen.sections.map(\.kind), [.citedHere, .recentlyAdded])
         XCTAssertEqual(recents.screen.sections.first?.rows.map(\.id), [row.id])
 
@@ -665,7 +665,7 @@ final class EngineClientTests: XCTestCase {
             XCTAssertEqual(error as? LinkError, .changed)
         }
 
-        let copyOnly = try await client.open(fixture.opening)
+        let copyOnly = try await client.openWhenRead(fixture.opening)
         XCTAssertFalse(copyOnly.pasteEnabled)
         _ = try await client.act(.useFormat(id: "apa"))
         let copyPreviewReply = try await client.act(.details(details: details, item: row.id, keepSearch: nil, occurrence: nil))
@@ -678,7 +678,7 @@ final class EngineClientTests: XCTestCase {
             return 1
         }
         XCTAssertNotNil(result)
-        let reopened = try await client.open(fixture.opening)
+        let reopened = try await client.openWhenRead(fixture.opening)
         XCTAssertTrue(reopened.pasteEnabled)
     }
 
@@ -687,7 +687,7 @@ final class EngineClientTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let client = fixture.client()
-        _ = try await client.open(fixture.opening)
+        _ = try await client.openWhenRead(fixture.opening)
         _ = try await client.act(.useFormat(id: "apa"))
         let original = try await client.typed("north")
         let row = try XCTUnwrap(original.screen.sections.first?.rows.first)
@@ -720,7 +720,7 @@ final class EngineClientTests: XCTestCase {
         let fixture = try Fixture()
         let original = try fixture.identifyDaemon()
         let client = fixture.client()
-        _ = try await client.open(fixture.opening)
+        _ = try await client.openWhenRead(fixture.opening)
         let before = try await client.typed("north")
 
         _ = try await client.act(.add)
@@ -734,7 +734,7 @@ final class EngineClientTests: XCTestCase {
         } catch {
             XCTAssertEqual(error as? LinkError, .changed)
         }
-        let reopened = try await client.open(fixture.opening)
+        let reopened = try await client.openWhenRead(fixture.opening)
         XCTAssertTrue(reopened.state.citation.allSatisfy { !$0.added })
         let recovered = try await client.typed("north")
         XCTAssertEqual(recovered.screen.sections, before.screen.sections)
@@ -750,7 +750,7 @@ final class EngineClientTests: XCTestCase {
         try FileManager.default.setAttributes([.modificationDate: modified.addingTimeInterval(60)],
                                               ofItemAtPath: newerBinary.path)
         let upgraded = fixture.client(binary: newerBinary)
-        _ = try await upgraded.open(fixture.opening)
+        _ = try await upgraded.openWhenRead(fixture.opening)
         let upgradedRows = try await upgraded.typed("north")
         XCTAssertEqual(upgradedRows.screen.sections, before.screen.sections)
         let replacement = try fixture.identifyDaemon(binary: newerBinary)
@@ -758,7 +758,7 @@ final class EngineClientTests: XCTestCase {
 
         // The older client leaves the newer engine running and reopens on one of its own.
         _ = try? await client.typed("north")
-        _ = try await client.open(fixture.opening)
+        _ = try await client.openWhenRead(fixture.opening)
         let older = try await client.typed("north")
         XCTAssertEqual(older.screen.sections, before.screen.sections)
         XCTAssertEqual(try fixture.identifyDaemon(binary: newerBinary), replacement)
@@ -769,7 +769,10 @@ extension EngineClientTests {
     /// With no daemon to be had, an engine of the app's own answers the same turns.
     func testAPrivateEngineAnswersPickerTurnsOnItsStandardStreams() throws {
         let fixture = try Fixture()
-        let engine = try EngineProcess(binary: fixture.binary, configuration: fixture.configuration, arguments: ["__picker_stdio"])
+        let changed = expectation(description: "library completion")
+        let engine = try EngineProcess(binary: fixture.binary, configuration: fixture.configuration, arguments: ["__picker_stdio"]) {
+            if case .success = $0 { changed.fulfill() }
+        }
         func call(_ id: Int, _ method: String, _ params: [String: Any]) throws -> [String: Any] {
             let request: [String: Any] = ["jsonrpc": "2.0", "id": id, "method": method, "params": params]
             try engine.send(JSONSerialization.data(withJSONObject: request))
@@ -777,8 +780,9 @@ extension EngineClientTests {
             XCTAssertEqual(reply["id"] as? Int, id)
             return try XCTUnwrap(reply["result"] as? [String: Any], "\(reply)")
         }
-        let opened = try call(1, "picker/open", ["app": NSNull(), "file": fixture.library.path, "language": "en-US"])
+        let opened = try call(1, "library/open", ["app": NSNull(), "file": fixture.library.path, "language": "en-US"])
         XCTAssertNotNil(opened["state"])
+        wait(for: [changed], timeout: 10)
         let state = try call(2, "picker/act", ["intent": "type", "query": "north"])
         let screen = try XCTUnwrap(state["screen"] as? [String: Any])
         let preview = try XCTUnwrap(screen["preview"] as? [String: Any])

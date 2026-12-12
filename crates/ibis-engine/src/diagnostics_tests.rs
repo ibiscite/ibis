@@ -162,10 +162,10 @@ fn the_ring_keeps_the_latest_problems_newest_first() {
     for _ in 0..MAX_PROBLEMS {
         problems.note("settings/change", EngineError::from(ErrorCode::SourceUnavailable));
     }
-    problems.note("picker/open", EngineError::from(ErrorCode::Cancelled));
+    problems.note("library/open", EngineError::from(ErrorCode::Cancelled));
     let latest = problems.latest();
     assert_eq!(latest.len(), MAX_PROBLEMS);
-    assert_eq!(latest[0].method.as_str(), "picker/open");
+    assert_eq!(latest[0].method.as_str(), "library/open");
     assert_eq!(utc_minute(0), "1970-01-01T00:00Z");
     assert_eq!(utc_minute(31_536_000_000 + 61_000), "1971-01-01T00:01Z");
 }

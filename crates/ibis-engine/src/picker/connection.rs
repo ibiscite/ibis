@@ -19,9 +19,9 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 /// What every connection of one engine process shares.
 pub struct Services<'a> {
@@ -35,6 +35,8 @@ pub struct Services<'a> {
     pub problems: &'a Problems,
     /// The one library check that may run in this process at a time.
     pub checks: &'a Checks,
+    /// Wake the ordered stream even when no picker turn is in flight.
+    pub library_changed: Arc<dyn Fn(LibraryCompletion) + Send + Sync>,
 }
 
 /// Whether a picker opening's library check is running in this process, and
@@ -47,6 +49,17 @@ pub struct Checks {
 }
 
 impl Checks {
+    /// A read-only Library view uses the same publication as a picker.
+    pub fn open_zotero(
+        &self,
+        engine: &mut Engine,
+        libraries: &[crate::request::ZoteroLibrary],
+        profile: Option<&str>,
+        cancel: &Cancellation,
+    ) -> Result<(), EngineError> {
+        self.zotero.open(engine, libraries, profile, false, cancel).map(|_| ())
+    }
+
     /// Warm the host from disk without waiting on Zotero at startup.
     pub fn preload_zotero(&self, engine: Engine, settings: PathBuf) {
         let cache = self.zotero.clone();
@@ -60,49 +73,24 @@ impl Checks {
 /// closed Zotero's copy costs a full read every time.
 const FULL_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(120);
 
-/// How long an opening waits for its library before it answers that the
-/// library is still loading. A library read in time opens as before.
-const OPEN_GRACE: Duration = Duration::from_secs(1);
-
-/// How long `picker/wait-library` waits for the read: well under every
-/// shell's deadline for one turn, so a slow first read is never taken for a
-/// dead engine.
-const WAIT_LIMIT: Duration = Duration::from_secs(2);
-
-/// A library read beside the connection, for an opening that answered
-/// before the read ended. It ends with the connection, or when another
-/// library is chosen; an opening of the same library waits for it.
+/// One pending read per connection. A result may already be queued at
+/// cancellation, so only the connection can decide whether to accept it.
 struct Loading {
     source: settings::LibrarySetting,
     cancel: Cancellation,
-    landing: Arc<Landing>,
-    /// What the opening waiting for the read resumes once it lands.
-    opening: Option<Opening>,
-    /// The revision that opening first showed: a wait from an earlier one answers at once.
+    opening: Opening,
     revision: u64,
+}
+
+/// Passed back to the connection between turns, never straight to the wire.
+pub struct LibraryCompletion {
+    revision: u64,
+    read: Result<Loaded, EngineError>,
 }
 
 struct Loaded {
     engine: Engine,
     reused: bool,
-}
-
-/// Where a library read lands: the engine that read it, or why it could
-/// not be read. A cancelled read never lands.
-#[derive(Default)]
-struct Landing {
-    read: Mutex<Option<Result<Loaded, EngineError>>>,
-    landed: Condvar,
-}
-
-impl Landing {
-    fn publish(&self, stop: &Cancellation, read: Result<Loaded, EngineError>) {
-        let mut landed = self.read.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !stop.is_cancelled() {
-            *landed = Some(read);
-            self.landed.notify_all();
-        }
-    }
 }
 
 /// What an opening asked for that waits for its library.
@@ -457,8 +445,6 @@ pub struct Connection<'a> {
     found: Arc<Mutex<Option<Found>>>,
     /// The library an opening still waits for.
     loading: Option<Loading>,
-    /// The last opening's library and status, once its library was read.
-    shown: Option<(Vec<PickerLibrary>, Vec<PickerStatus>)>,
     editor: Option<editors::Request>,
     waiting_for_editors: Option<Attached>,
     shown_output: Option<Fingerprint>,
@@ -502,7 +488,6 @@ impl<'a> Connection<'a> {
             owed: false,
             found: Arc::default(),
             loading: None,
-            shown: None,
             editor: None,
             waiting_for_editors: None,
             shown_output: None,
@@ -812,9 +797,6 @@ impl<'a> Connection<'a> {
                 Ok(ProjectUndoResult { undone, message })
             }),
             ShellMethod::Open => answer::<shell_methods::Open>(params, |request| self.open(request)),
-            ShellMethod::WaitLibrary => {
-                answer::<shell_methods::WaitLibrary>(params, |request| self.wait_library(request))
-            }
             ShellMethod::EditorWait => answer::<shell_methods::EditorWait>(params, |request| {
                 let Access::Warm { draining, .. } = self.access else {
                     return Err(ErrorCode::Usage.into());
@@ -1263,7 +1245,22 @@ impl<'a> Connection<'a> {
         let fresh = editor.is_none() && request.summoned.unwrap_or(!request.resume);
         let saved = settings::load(&self.settings);
         let profile = saved.cites().ok().and_then(|saved| saved.device.zotero_profile.clone());
-        let mut resume = if editor.is_some() {
+        // During a read the session owns the live search, while the opening
+        // keeps the citation until it can be checked against the new library.
+        let pending = self.loading.as_mut().filter(|loading| {
+            request.resume
+                && Some(&loading.source) == source.as_ref()
+                && (continuing_editor || (editor.is_none() && self.session.keeps_draft()))
+        });
+        let mut resume = if let Some(loading) = pending {
+            let mut current = self.session.take_resume(true).unwrap_or_default();
+            if let Some(saved) = loading.opening.resume.take() {
+                current.citation = saved.citation;
+                current.dismissed_for = saved.dismissed_for;
+                current.destination = saved.destination;
+            }
+            Some(current)
+        } else if editor.is_some() {
             continuing_editor
                 .then(|| self.session.take_resume(request.resume))
                 .flatten()
@@ -1278,18 +1275,7 @@ impl<'a> Connection<'a> {
         } else {
             None
         };
-        // An opening again while the same library still loads takes over
-        // what the earlier one waited to resume.
-        if resume.is_none()
-            && request.resume
-            && editor.is_none()
-            && let Some(loading) = self
-                .loading
-                .as_mut()
-                .filter(|loading| Some(&loading.source) == source.as_ref())
-        {
-            resume = loading.opening.take().and_then(|earlier| earlier.resume);
-        }
+        self.stop_loading();
         if fresh
             && saved.cites().is_ok_and(|saved| saved.portable.remember_search())
             && let Some(query) = self.session.last_search()
@@ -1337,7 +1323,7 @@ impl<'a> Connection<'a> {
         {
             self.source = None;
         }
-        let library = self.read_library(source.clone(), request.reload, profile, whole)?;
+        let library = self.read_library(source.as_ref(), request.reload, profile.as_deref(), whole)?;
         let mut opening = Opening {
             language: request.language,
             presentation: request.presentation,
@@ -1346,83 +1332,70 @@ impl<'a> Connection<'a> {
             resume,
             app_run: request.app_run,
         };
-        let result = self.finish_open(source.as_ref(), library, &mut opening);
-        // Still loading: what the opening resumes waits with the read.
-        if let Some(loading) = self.loading.as_mut() {
-            loading.opening = Some(opening);
-            loading.revision = result.state.revision;
+        let loading = matches!(library, Library::Loading);
+        let result = self.finish_open(source.as_ref(), library, &mut opening, false);
+        if loading && let Some(source) = source {
+            self.start_loading(source, profile, opening, result.revision)?;
         }
         Ok(result)
     }
 
-    /// Read the opening's library when it changed or a reload asks for it,
-    /// beside the connection, and wait a moment for the read. The same library
-    /// still loading for an earlier opening is waited for, not read again.
+    /// Only a matching selection can supply rows. In particular, a profile
+    /// change must never show rows from the previous Zotero profile.
     fn read_library(
         &mut self,
-        source: Option<settings::LibrarySetting>,
+        source: Option<&settings::LibrarySetting>,
         reload: bool,
-        profile: Option<String>,
+        profile: Option<&str>,
         whole: bool,
     ) -> Result<Library, EngineError> {
-        let joins = source.is_some()
-            && self
-                .loading
-                .as_ref()
-                .is_some_and(|loading| Some(&loading.source) == source.as_ref());
-        if !joins {
-            if !reload && source == self.source {
-                if let Some(source) = &source {
-                    // A reference added since the last opening is found without a
-                    // restart; a citation in progress keeps the copy it was made from.
-                    self.take_found(whole);
-                    self.start_check(source);
-                }
-                return Ok(Library::Read {
-                    error: None,
-                    degraded: None,
-                });
-            }
+        if reload || source != self.source.as_ref() {
             self.stop_check();
             self.owed = false;
             *self.found.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-            self.stop_loading();
-            if source != self.source {
-                // Each picker connection has its own library selection; file
-                // reads and formatting still use the process's shared caches.
-                // Nothing of the last library stays searchable while this one loads.
-                self.engine = (self.services.engine)()?.with_online_settings(self.settings.clone());
-                self.source = None;
-            }
-            let Some(source) = source else {
-                self.checked = None;
-                return Ok(Library::Read {
-                    error: None,
-                    degraded: None,
-                });
-            };
-            self.start_loading(source, reload, profile)?;
         }
-        Ok(match self.wait_loading(OPEN_GRACE) {
-            Some((loading, read)) => self.take_up(loading.source, read),
-            None => Library::Loading,
+        if source != self.source.as_ref() || (source.is_none() && self.checked.is_some()) {
+            self.engine = (self.services.engine)()?.with_online_settings(self.settings.clone());
+            self.source = None;
+            self.checked = None;
+            if let Some(settings::LibrarySetting::Zotero(libraries)) = source
+                && self
+                    .services
+                    .checks
+                    .zotero
+                    .use_snapshot(&mut self.engine, libraries.libraries(), profile)
+            {
+                self.source = source.cloned();
+            }
+        }
+        if let Some(source) = source {
+            if reload || self.source.is_none() {
+                return Ok(Library::Loading);
+            }
+            self.take_found(whole);
+            self.start_check(source);
+        }
+        Ok(Library::Read {
+            error: None,
+            degraded: None,
         })
     }
 
-    /// Start reading a library on an engine of its own, which replaces the
-    /// connection's once the read succeeds.
     fn start_loading(
         &mut self,
         source: settings::LibrarySetting,
-        reload: bool,
         profile: Option<String>,
+        opening: Opening,
+        revision: u64,
     ) -> Result<(), EngineError> {
         let mut engine = (self.services.engine)()?.with_online_settings(self.settings.clone());
         let cache = self.services.checks.zotero.clone();
+        let notify = self.services.library_changed.clone();
         let cancel = Cancellation::default();
-        let landing = Arc::new(Landing::default());
-        let (stop, landed, library) = (cancel.clone(), landing.clone(), source.clone());
-        let spawned = std::thread::Builder::new()
+        let stop = cancel.clone();
+        let library = source.clone();
+        let reload = opening.reload;
+        std::thread::Builder::new()
             .name("ibis-picker-load".into())
             .spawn(crate::catalogue::carried(move || {
                 let mut open = || match &library {
@@ -1436,56 +1409,46 @@ impl<'a> Connection<'a> {
                     Err(failure) if failure.code == ErrorCode::Cancelled && !stop.is_cancelled() => open(),
                     opened => opened,
                 };
-                landed.publish(&stop, opened.map(|reused| Loaded { engine, reused }));
-            }));
-        if spawned.is_err() {
-            landing.publish(&cancel, Err(ErrorCode::SourceUnavailable.into()));
-        }
+                if !stop.is_cancelled() {
+                    notify(LibraryCompletion {
+                        revision,
+                        read: opened.map(|reused| Loaded { engine, reused }),
+                    });
+                }
+            }))
+            .map_err(|_| ErrorCode::SourceUnavailable)?;
         self.loading = Some(Loading {
             source,
             cancel,
-            landing,
-            opening: None,
-            revision: 0,
+            opening,
+            revision,
         });
         Ok(())
     }
 
-    /// Cancel the library read without waiting for it: a stalled source may
-    /// hold it, and a cancelled read never lands.
     fn stop_loading(&mut self) {
         if let Some(loading) = self.loading.take() {
             loading.cancel.cancel();
         }
     }
 
-    /// Wait up to `limit` for the library read, and take it once it landed.
-    /// A draining engine stops waiting.
-    fn wait_loading(&mut self, limit: Duration) -> Option<(Loading, Result<Loaded, EngineError>)> {
-        let draining = match &self.access {
-            Access::Warm { draining, .. } => Some(*draining),
-            Access::Private { .. } => None,
-        };
-        let read = {
-            let landing = &self.loading.as_ref()?.landing;
-            let deadline = Instant::now() + limit;
-            let mut read = landing.read.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            loop {
-                if let Some(read) = read.take() {
-                    break read;
-                }
-                let left = deadline.saturating_duration_since(Instant::now());
-                if left.is_zero() || draining.is_some_and(|draining| draining.load(Ordering::Acquire)) {
-                    return None;
-                }
-                read = landing
-                    .landed
-                    .wait_timeout(read, left.min(Duration::from_millis(100)))
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .0;
-            }
-        };
-        Some((self.loading.take()?, read))
+    /// A completion is a turn of its own. Reject superseded results before
+    /// changing either the active engine or anything visible to the shell.
+    pub fn complete_library(&mut self, completion: LibraryCompletion) -> Option<PickerOpenResult> {
+        if self.loading.as_ref()?.revision != completion.revision {
+            return None;
+        }
+        let _speaking = crate::catalogue::speak(self.language);
+        let Loading {
+            source,
+            mut opening,
+            revision,
+            ..
+        } = self.loading.take()?;
+        let library = self.take_up(source.clone(), completion.read);
+        let mut result = self.finish_open(Some(&source), library, &mut opening, true);
+        result.revision = revision;
+        Some(result)
     }
 
     /// Use a library read that landed: its engine, or why it could not be
@@ -1532,65 +1495,6 @@ impl<'a> Connection<'a> {
         }
     }
 
-    /// `picker/wait-library`: the opening once its library is read, or
-    /// still loading after a few seconds. With nothing loading, the opening
-    /// as it stands.
-    fn wait_library(&mut self, request: PickerWaitLibraryRequest) -> Result<PickerOpenResult, EngineError> {
-        let Some(loading) = &self.loading else {
-            return self.shown_opening();
-        };
-        // A wait from an earlier opening answers at once.
-        let limit = if request.revision < loading.revision {
-            Duration::ZERO
-        } else {
-            WAIT_LIMIT
-        };
-        match self.wait_loading(limit) {
-            Some((loading, read)) => {
-                let source = loading.source.clone();
-                let mut opening = loading.opening.unwrap_or_default();
-                let library = self.take_up(loading.source, read);
-                Ok(self.finish_open(Some(&source), library, &mut opening))
-            }
-            None => {
-                let (source, mut opening) = self
-                    .loading
-                    .as_mut()
-                    .map(|loading| (loading.source.clone(), loading.opening.take().unwrap_or_default()))
-                    .ok_or(ErrorCode::NotFound)?;
-                let result = self.finish_open(Some(&source), Library::Loading, &mut opening);
-                if let Some(loading) = self.loading.as_mut() {
-                    loading.opening = Some(opening);
-                }
-                Ok(result)
-            }
-        }
-    }
-
-    /// The last finished opening as it stands now, its session unchanged.
-    fn shown_opening(&mut self) -> Result<PickerOpenResult, EngineError> {
-        let (libraries, status) = self.shown.clone().ok_or(ErrorCode::NotFound)?;
-        let editor = self.editor.clone();
-        let (session, engine) = (&mut self.session, &self.engine);
-        let mut result = super::open_result(
-            &self.settings,
-            editor.as_ref().map_or(
-                super::Destination::App {
-                    app: self.target.as_ref(),
-                    site: self.site.as_ref(),
-                },
-                super::Destination::Editor,
-            ),
-            None,
-            super::LibraryRead::Read(None),
-            self.language,
-            |_, _| session.state(engine),
-        );
-        result.libraries = libraries;
-        result.status = status;
-        Ok(result)
-    }
-
     fn opening_paste_refusal(&self, enabled: bool) -> Option<CopyReason> {
         if self.editor.is_some() {
             return None;
@@ -1613,6 +1517,7 @@ impl<'a> Connection<'a> {
         source: Option<&settings::LibrarySetting>,
         library: Library,
         opening: &mut Opening,
+        completing: bool,
     ) -> PickerOpenResult {
         let (read, degraded) = match library {
             Library::Read { error, degraded } => (super::LibraryRead::Read(error), degraded),
@@ -1629,7 +1534,14 @@ impl<'a> Connection<'a> {
             .as_deref()
             .filter(|_| editor.is_none() && !loading)
             .and_then(|run| history.app_runs.open(run, self.target.as_ref()));
-        let resume = if loading { None } else { opening.resume.take() };
+        let resume = if loading {
+            opening.resume.as_ref().map(|resume| PickerResume {
+                query: resume.query.clone(),
+                ..PickerResume::default()
+            })
+        } else {
+            opening.resume.take()
+        };
         // Each opening reads what settings choose for the picker.
         let choices = saved
             .cites()
@@ -1662,14 +1574,18 @@ impl<'a> Connection<'a> {
                 }
                 let ready = pending.ready();
                 pending.reference_list = reference_list;
-                session.open(
-                    engine,
-                    pending,
-                    scope.clone(),
-                    recent,
-                    language,
-                    resume.filter(|_| ready),
-                )
+                if completing {
+                    session.complete_library(engine, pending, resume.filter(|_| ready))
+                } else {
+                    session.open(
+                        engine,
+                        pending,
+                        scope.clone(),
+                        recent,
+                        language,
+                        resume.filter(|_| ready || loading),
+                    )
+                }
             },
         );
         let ready = result
@@ -1727,9 +1643,6 @@ impl<'a> Connection<'a> {
             result.state.suggestion_pending = self.session.read_suggestion(&self.engine, format);
         }
         self.show_assistant_output(&mut result.state);
-        if !loading {
-            self.shown = Some((result.libraries.clone(), result.status.clone()));
-        }
         result
     }
 
@@ -1796,6 +1709,7 @@ impl<'a> Connection<'a> {
             .map(|saved| saved.portable.picker_choices())
             .unwrap_or_default();
         let (practice, result) = PickerPractice::open(request.language, choices)?;
+        self.stop_loading();
         self.engine.citations().invalidate(SessionId::PICKER);
         self.practice = Some(practice);
         Ok(result)
@@ -2489,7 +2403,7 @@ impl<'a> Connection<'a> {
     /// (decision 0065). Nothing is kept while recent citations are off, and a
     /// file that cannot be written costs only that.
     fn keep(&mut self) {
-        if !self.session.keeps_draft() || self.session.has_prepared_reference_list() {
+        if self.loading.is_some() || !self.session.keeps_draft() || self.session.has_prepared_reference_list() {
             return;
         }
         let draft = if self.history().enabled(&self.settings) {

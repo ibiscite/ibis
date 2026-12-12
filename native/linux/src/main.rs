@@ -32,7 +32,7 @@ use ibis_core::contract::home::{HomeReference, HomeSection};
 use ibis_core::contract::picker::{
     DeliveryAction, DeliveryEffect, DeliveryIntent, NoticeFeedback, NoticePrompt, PasteUncertainty, PickerAction,
     PickerActionId, PickerChangeFormatRequest, PickerDeliveryReceiptRequest, PickerEffect, PickerEmptyKind,
-    PickerEntry, PickerForm, PickerFormsRequest, PickerIntent, PickerLibraryCondition, PickerLocator, PickerNotice,
+    PickerEntry, PickerForm, PickerFormsRequest, PickerIntent, PickerLibraryCondition, PickerLocator, PickerOpenResult, PickerNotice,
     PickerNoticeKind, PickerPalette, PickerPeek, PickerPeekRequest, PickerPracticeRequest, PickerRowMenu,
     PickerSection, PickerSectionKind, PickerState, PickerStatusKind,
 };
@@ -933,8 +933,7 @@ enum Input {
     /// A summon of the open window: opens again on the same connection.
     Open(Option<u64>),
     Reload,
-    /// Ask again for an opening whose library is still being read.
-    WaitLibrary(u64),
+    LibraryChanged(Box<PickerOpenResult>),
     ReadSettings,
     ReadAiAdditions,
     SetPreference(Preference, PreferenceValue),
@@ -1129,6 +1128,7 @@ struct Picker {
     share: RefCell<Vec<HomeReference>>,
     pending: RefCell<VecDeque<Input>>,
     search_revision: Cell<u64>,
+    loading: Cell<Option<u64>>,
     ticket: RefCell<Option<Preview>>,
     /// The rows came first: the highlighted row's citation is still to be formatted.
     preview_pending: Cell<bool>,
@@ -1609,6 +1609,7 @@ impl Picker {
             rows: RefCell::new(Vec::new()),
             pending: RefCell::new(VecDeque::new()),
             search_revision: Cell::new(0),
+            loading: Cell::new(None),
             ticket: RefCell::new(None),
             preview_pending: Cell::new(false),
             preview_asked: Cell::new(false),
@@ -1642,8 +1643,27 @@ impl Picker {
 
     fn start(self: &Rc<Self>, summoned: bool) {
         match Process::start() {
-            Ok((process, stream)) => {
+            Ok((process, mut stream)) => {
+                let id = process.id();
+                self.loading.set(None);
                 self.process.replace(Some(process));
+                if let Some(mut changes) = stream.changes.take() {
+                    let picker = Rc::downgrade(self);
+                    glib::spawn_future_local(async move {
+                        while let Some(opened) = changes.recv().await {
+                            let Some(picker) = picker.upgrade() else { return };
+                            if picker.closed.get() || picker.process.borrow().as_ref().map(Process::id) != Some(id) {
+                                return;
+                            }
+                            picker.enqueue(Input::LibraryChanged(opened));
+                        }
+                        let Some(picker) = picker.upgrade() else { return };
+                        let current = picker.process.borrow().as_ref().map(Process::id) == Some(id);
+                        if current && picker.loading.get().is_some() && !picker.closed.get() {
+                            picker.connection_lost(false);
+                        }
+                    });
+                }
                 self.new_connection.set(true);
                 self.request(
                     Turn::Open {
@@ -2627,7 +2647,7 @@ impl Picker {
                 input,
                 Input::Open(_)
                     | Input::Reload
-                    | Input::WaitLibrary(_)
+                    | Input::LibraryChanged(_)
                     | Input::ReadSettings
                     | Input::ReadAiAdditions
                     | Input::UseFormat(_)
@@ -2751,7 +2771,13 @@ impl Picker {
                     paste_ready: self.paste_ready(),
                     app: self.delivery.focus.app(),
                 },
-                Input::WaitLibrary(revision) => Turn::WaitLibrary(revision),
+                Input::LibraryChanged(opened) => {
+                    if self.loading.get() != Some(opened.revision) || self.practice.get() {
+                        continue;
+                    }
+                    self.opened(opened, None, false, false, true, stream);
+                    return;
+                }
                 Input::ReadSettings => Turn::ReadSettings,
                 Input::ReadAiAdditions => Turn::ReadAiAdditions,
                 Input::SetPreference(key, value) => Turn::SetPreference(key, value),
@@ -2971,11 +2997,153 @@ impl Picker {
         }
     }
 
+    fn opened(
+        self: &Rc<Self>,
+        opened: Box<PickerOpenResult>,
+        saved: Option<Box<SettingsResult>>,
+        summoning: bool,
+        choosing_library: bool,
+        completing: bool,
+        stream: Stream,
+    ) {
+        let picker = self;
+        picker.practice.set(false);
+        picker.practice_status.set_visible(false);
+        picker.delivery.enabled.set(opened.paste_enabled);
+        picker.apply_picker_preferences(opened.picker_size, opened.search_icon, opened.double_click_sends);
+        picker.apply_look(opened.appearance, opened.accent, opened.density, opened.text_size);
+        picker.show_item_type.set(opened.show_item_type);
+        let loading = opened
+            .libraries
+            .first()
+            .is_some_and(|library| library.condition == PickerLibraryCondition::Loading);
+        picker.loading.set(loading.then_some(opened.revision));
+        // The tray keeps what it showed until the library is read.
+        if !loading {
+            tray::set_library(opened.libraries.first().map(|library| {
+                if library.condition == PickerLibraryCondition::Ready {
+                    tray::Library::Ready {
+                        name: library.name.clone(),
+                        opens: library.file.is_some(),
+                    }
+                } else {
+                    let missing = library.condition == PickerLibraryCondition::Missing;
+                    let fallback = if missing {
+                        catalogue::text("picker-native-library-missing", None, &[("name", &library.name)])
+                    } else {
+                        catalogue::text("picker-native-library-unreadable", None, &[("name", &library.name)])
+                    };
+                    tray::Library::Problem {
+                        text: opened
+                            .status
+                            .iter()
+                            .find(|status| status.kind == PickerStatusKind::Library)
+                            .map(|status| status.text.clone())
+                            .or(fallback)
+                            .unwrap_or_else(|| library.name.clone()),
+                        missing: missing.then(|| library.name.clone()),
+                    }
+                }
+            }));
+        }
+        picker
+            .library_file
+            .replace(opened.libraries.first().and_then(|library| library.file.clone()));
+        picker.restarted.set(false);
+        let new_connection = picker.new_connection.replace(false);
+        // A fresh summon starts at the short step; content grows it again.
+        if summoning {
+            picker.tall.set(false);
+        }
+        // Settings open beside the picker show what the engine now reads.
+        let refresh = saved.is_none() && picker.settings.get().is_some_and(|view| view.is_visible());
+        let needs_library = !loading
+            && opened
+                .libraries
+                .first()
+                .is_none_or(|library| library.condition != PickerLibraryCondition::Ready);
+        if let Some(saved) = saved {
+            picker.file.take();
+            picker.pending.borrow_mut().retain(|input| {
+                matches!(
+                    input,
+                    Input::ReadSettings
+                        | Input::LibraryChanged(_)
+                        | Input::ReadAiAdditions
+                        | Input::SetPreference(..)
+                        | Input::SetEditorEndpoint(_)
+                        | Input::ChooseWritingPlaces(_)
+                        | Input::UseRecommended(_)
+                        | Input::SetUnpaywallEmail(_)
+                        | Input::SetKey(..)
+                        | Input::OpenSettingsFile
+                        | Input::ResetSettings
+                        | Input::ClearHistory
+                        | Input::UndoReset(_)
+                        | Input::PauseAi(_)
+                )
+            });
+            picker.search.set_text("");
+            picker.settings_saved(&saved);
+        }
+        if refresh {
+            picker.enqueue(Input::ReadSettings);
+        }
+        picker.search.set_sensitive(true);
+        picker.library_extensions.replace(opened.library_extensions);
+        picker.locators.replace(opened.locators);
+        picker.forms.replace(opened.forms);
+        picker.format.dismiss();
+        picker.choose_library.set_visible(needs_library);
+        picker.choose_library.set_sensitive(true);
+        let focus_picker = picker.settings.get().is_none_or(|view| !view.is_visible())
+            && picker.welcome.get().is_none_or(|view| !view.is_visible())
+            && (needs_library || choosing_library || summoning);
+        // A warm engine decides what an opening resumes, an old search or none.
+        // A new connection lost the search, so it is sent again. Text typed
+        // while it opened is the person's and is sent after.
+        let searching = picker
+            .pending
+            .borrow()
+            .iter()
+            .any(|input| matches!(input, Input::Search(_)));
+        if summoning && !searching && picker.search.text() != opened.state.query {
+            if new_connection {
+                picker.search_changed();
+            } else {
+                picker.applying_query.set(true);
+                picker.search.set_text(&opened.state.query);
+                picker.search.set_position(-1);
+                picker.applying_query.set(false);
+            }
+        }
+        if let Some(first_open) = picker.first_open.take() {
+            let no_library = opened.libraries.is_empty();
+            first_open(no_library);
+            picker.enqueue(Input::ReadSettings);
+        } else if new_connection {
+            // The tray's Pause and recent citations follow the saved Settings.
+            picker.enqueue(Input::ReadSettings);
+        }
+        if completing && picker.revision.get() > opened.state.revision {
+            picker.stream.set(Some(stream));
+            picker.next();
+        } else {
+            picker.present_reply(opened.state, stream);
+        }
+        if focus_picker {
+            if picker.search.is_mapped() {
+                picker.search.grab_focus_without_selecting();
+            } else if picker.choose_library.is_mapped() {
+                picker.choose_library.grab_focus();
+            }
+        }
+    }
+
     fn request(self: &Rc<Self>, turn: Turn, mut stream: Stream) {
         let submitted_query = self.format.reference_query();
         let submitted_revision = self.search_revision.get();
         let summoning = matches!(turn, Turn::Open { summoned: true, .. });
-        let waited = matches!(turn, Turn::WaitLibrary(_));
         let choosing_library = matches!(
             turn,
             Turn::ChooseLibrary(_) | Turn::CreateLibrary(_) | Turn::ChooseZotero
@@ -3223,149 +3391,7 @@ impl Picker {
                     picker.next();
                 }
                 Ok(Reply::Opened(opened, saved)) => {
-                    picker.practice.set(false);
-                    picker.practice_status.set_visible(false);
-                    picker.delivery.enabled.set(opened.paste_enabled);
-                    picker.apply_picker_preferences(opened.picker_size, opened.search_icon, opened.double_click_sends);
-                    picker.apply_look(opened.appearance, opened.accent, opened.density, opened.text_size);
-                    picker.show_item_type.set(opened.show_item_type);
-                    let loading = opened
-                        .libraries
-                        .first()
-                        .is_some_and(|library| library.condition == PickerLibraryCondition::Loading);
-                    // The tray keeps what it showed until the library is read.
-                    if !loading {
-                        tray::set_library(opened.libraries.first().map(|library| {
-                            if library.condition == PickerLibraryCondition::Ready {
-                                tray::Library::Ready {
-                                    name: library.name.clone(),
-                                    opens: library.file.is_some(),
-                                }
-                            } else {
-                                let missing = library.condition == PickerLibraryCondition::Missing;
-                                let fallback = if missing {
-                                    catalogue::text("picker-native-library-missing", None, &[("name", &library.name)])
-                                } else {
-                                    catalogue::text("picker-native-library-unreadable", None, &[("name", &library.name)])
-                                };
-                                tray::Library::Problem {
-                                    text: opened
-                                        .status
-                                        .iter()
-                                        .find(|status| status.kind == PickerStatusKind::Library)
-                                        .map(|status| status.text.clone())
-                                        .or(fallback)
-                                        .unwrap_or_else(|| library.name.clone()),
-                                    missing: missing.then(|| library.name.clone()),
-                                }
-                            }
-                        }));
-                    }
-                    picker
-                        .library_file
-                        .replace(opened.libraries.first().and_then(|library| library.file.clone()));
-                    picker.restarted.set(false);
-                    let new_connection = picker.new_connection.replace(false);
-                    // A fresh summon starts at the short step; content grows it again.
-                    if summoning {
-                        picker.tall.set(false);
-                    }
-                    // Settings open beside the picker show what the engine now reads.
-                    let refresh = saved.is_none() && picker.settings.get().is_some_and(|view| view.is_visible());
-                    let needs_library = !loading
-                        && opened
-                            .libraries
-                            .first()
-                            .is_none_or(|library| library.condition != PickerLibraryCondition::Ready);
-                    if let Some(saved) = saved {
-                        picker.file.take();
-                        picker.pending.borrow_mut().retain(|input| {
-                            matches!(
-                                input,
-                                Input::ReadSettings
-                                    | Input::ReadAiAdditions
-                                    | Input::SetPreference(..)
-                                    | Input::SetEditorEndpoint(_)
-                                    | Input::ChooseWritingPlaces(_)
-                                    | Input::UseRecommended(_)
-                                    | Input::SetUnpaywallEmail(_)
-                                    | Input::SetKey(..)
-                                    | Input::OpenSettingsFile
-                                    | Input::ResetSettings
-                                    | Input::ClearHistory
-                                    | Input::UndoReset(_)
-                                    | Input::PauseAi(_)
-                            )
-                        });
-                        picker.search.set_text("");
-                        picker.settings_saved(&saved);
-                    }
-                    if refresh {
-                        picker.enqueue(Input::ReadSettings);
-                    }
-                    picker.search.set_sensitive(true);
-                    picker.library_extensions.replace(opened.library_extensions);
-                    picker.locators.replace(opened.locators);
-                    picker.forms.replace(opened.forms);
-                    picker.format.dismiss();
-                    picker.choose_library.set_visible(needs_library);
-                    picker.choose_library.set_sensitive(true);
-                    let focus_picker = picker.settings.get().is_none_or(|view| !view.is_visible())
-                        && picker.welcome.get().is_none_or(|view| !view.is_visible())
-                        && (needs_library || choosing_library || summoning);
-                    // A warm engine decides what an opening resumes, an old search or none.
-                    // A new connection lost the search, so it is sent again. Text typed
-                    // while it opened is the person's and is sent after.
-                    let searching = picker
-                        .pending
-                        .borrow()
-                        .iter()
-                        .any(|input| matches!(input, Input::Search(_)));
-                    if summoning && !searching && picker.search.text() != opened.state.query {
-                        if new_connection {
-                            picker.search_changed();
-                        } else {
-                            picker.applying_query.set(true);
-                            picker.search.set_text(&opened.state.query);
-                            picker.search.set_position(-1);
-                            picker.applying_query.set(false);
-                        }
-                    }
-                    // Typed while the library loaded: the person's search, sent now it is read.
-                    if waited && !loading && !searching && picker.search.text() != opened.state.query {
-                        if picker.search.text().is_empty() {
-                            picker.applying_query.set(true);
-                            picker.search.set_text(&opened.state.query);
-                            picker.search.set_position(-1);
-                            picker.applying_query.set(false);
-                        } else {
-                            picker.search_changed();
-                        }
-                    }
-                    // A large library's first read: its loading card shows, and the
-                    // opening asks again until the library is read or names its problem.
-                    if loading {
-                        picker
-                            .pending
-                            .borrow_mut()
-                            .push_back(Input::WaitLibrary(opened.state.revision));
-                    }
-                    if let Some(first_open) = picker.first_open.take() {
-                        let no_library = opened.libraries.is_empty();
-                        first_open(no_library);
-                        picker.enqueue(Input::ReadSettings);
-                    } else if new_connection {
-                        // The tray's Pause and recent citations follow the saved Settings.
-                        picker.enqueue(Input::ReadSettings);
-                    }
-                    picker.present_reply(opened.state, stream);
-                    if focus_picker {
-                        if picker.search.is_mapped() {
-                            picker.search.grab_focus_without_selecting();
-                        } else if picker.choose_library.is_mapped() {
-                            picker.choose_library.grab_focus();
-                        }
-                    }
+                    picker.opened(opened, saved, summoning, choosing_library, false, stream);
                 }
                 Ok(Reply::State(mut state)) => {
                     let current =

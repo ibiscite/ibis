@@ -190,18 +190,8 @@ public sealed partial class PickerWindow : Window
                 presentation: editor is null ? presentation : null);
             if (closing.IsCancellationRequested)
                 return;
-            // A large library's first read: its loading card shows, and the opening asks again until the
-            // library is read or names its problem. A newer opening takes over from this one.
-            while (opened.Libraries.FirstOrDefault()?.Condition == PickerLibraryCondition.Loading && captured == capture)
-            {
-                if (source != libraryRevision)
-                    return;
-                ShowLoading(opened, source, input);
-                opened = await client.WaitLibraryAsync(opened.State.Revision, closing.Token);
-                if (closing.IsCancellationRequested)
-                    return;
-            }
-
+            if (source != libraryRevision)
+                return;
             state = editor is null && opened.Libraries.Length == 0
                 ? await PresentWithoutLibrary(client, presentation)
                 : opened.State;
@@ -237,8 +227,10 @@ public sealed partial class PickerWindow : Window
             if (summoned || shownState is null)
                 peekOverride = null;
             openedLibrary = opened.Libraries.FirstOrDefault();
-            Search.IsEnabled = ready;
-            ApplyReply(state, libraryRevision, input);
+            Search.IsEnabled = ready || openedLibrary?.Condition == PickerLibraryCondition.Loading;
+            ApplyReply(state, source, input);
+            if (openedLibrary?.Condition == PickerLibraryCondition.Loading && client.LibraryChange is { } change)
+                _ = ShowLibraryChange(client, change, source, opened.Revision);
             if (summoned)
                 ShowKeptReceipt();
         }
@@ -266,13 +258,30 @@ public sealed partial class PickerWindow : Window
             await ReadSetupSettings(client);
     }
 
-    /// <summary>The library still being read: its loading card, with search off until it is.</summary>
-    private void ShowLoading(PickerOpenResult opened, long source, long input)
+    // Outside the turn queue, so typing and a replacement open remain live.
+    private async Task ShowLibraryChange(PickerEngine client, Task<PickerOpenResult> change, long source, ulong revision)
     {
-        catalog = opened;
-        openedLibrary = opened.Libraries.FirstOrDefault();
-        Search.IsEnabled = false;
-        ApplyReply(opened.State, source, input);
+        try
+        {
+            var opened = await change;
+            if (closing.IsCancellationRequested || client != engine || source != libraryRevision
+                || opened.Revision != revision || catalog?.Revision != revision || Practicing)
+                return;
+            catalog = opened;
+            openedLibrary = opened.Libraries.FirstOrDefault();
+            Search.IsEnabled = openedLibrary?.Condition == PickerLibraryCondition.Ready;
+            if ((shownState is null || opened.State.Revision > shownState.Revision) && opened.State.Query == inputQuery)
+                ApplyReply(opened.State, source, inputRevision);
+            UpdateSettingsRows();
+            if (welcomeWindow is not null || settingsWindow is not null)
+                Enqueue(current => ReadSetupSettings(current));
+        }
+        catch (OperationCanceledException) { }
+        catch (IOException)
+        {
+            if (!closing.IsCancellationRequested && client == engine && source == libraryRevision)
+                ShowFailure();
+        }
     }
 
     /// <summary>With no library, the engine offers practice only when no Zotero library is waiting to be used.</summary>
@@ -460,9 +469,9 @@ public sealed partial class PickerWindow : Window
         focus.Focus(focus == Search ? FocusState.Programmatic : FocusState.Pointer);
     }
 
-    /// <summary>A library screen stands alone: no library yet, a practice offer, one still loading, a missing or unreadable file.</summary>
+    /// <summary>Keep Search visible while a library is loading.</summary>
     private bool LibraryScreen => libraryEmpty?.Kind is PickerEmptyKind.Choose or PickerEmptyKind.PracticeOffer
-        or PickerEmptyKind.Loading or PickerEmptyKind.Missing or PickerEmptyKind.Unreadable;
+        or PickerEmptyKind.Missing or PickerEmptyKind.Unreadable;
 
     /// <summary>
     /// The engine's empty state where the results go, with its own actions, as on the Mac. A search with
@@ -863,6 +872,8 @@ public sealed partial class PickerWindow : Window
         if (closing.IsCancellationRequested || source != libraryRevision)
             return;
 
+        if (!Practicing && shownState is { } shown && state.Revision < shown.Revision)
+            return;
         if (IsCurrent(source, input))
         {
             shownState = state;

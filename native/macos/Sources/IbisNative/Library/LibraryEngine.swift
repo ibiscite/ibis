@@ -57,8 +57,13 @@ final class LibraryEngine: @unchecked Sendable {
     private let queue = DispatchQueue(label: "Ibis Library engine", qos: .userInitiated)
     private var connection: (any EngineLink)?
     private var nextID: UInt64 = 0
+    private var generation: UInt64 = 0
+    private var revision: UInt64 = 0
+    private let changed: @Sendable () -> Void
+    private var opening: [UUID: CheckedContinuation<Void, Error>]?
 
-    init(binary: URL, file: URL?, configuration: URL? = nil) {
+    init(binary: URL, file: URL?, configuration: URL? = nil, changed: @escaping @Sendable () -> Void = {}) {
+        self.changed = changed
         self.binary = binary
         self.file = file
         self.configuration = configuration
@@ -172,6 +177,8 @@ final class LibraryEngine: @unchecked Sendable {
         _ method: String, _ params: Params
     ) async throws -> Body {
         try Task.checkCancellation()
+        try await ready()
+        try Task.checkCancellation()
         let result: Body = try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 continuation.resume(with: Result { try self.exchange(method, params) })
@@ -182,28 +189,16 @@ final class LibraryEngine: @unchecked Sendable {
     }
 
     private func exchange<Params: Encodable, Body: Decodable>(_ method: String, _ params: Params) throws -> Body {
-        if connection == nil {
-            connection = try connect()
-        }
-        guard let connection else { throw LinkError.noEngine }
+        guard let connection else { throw LinkError.disconnected }
         nextID += 1
         let request = Request(id: nextID, method: method, params: params)
         do {
             try connection.send(JSONEncoder().encode(request))
-            let decoder = JSONDecoder()
-            while true {
-                let reply = try decoder.decode(Reply<Body>.self, from: connection.receive())
-                guard reply.jsonrpc == "2.0" else { throw LinkError.invalidFrame }
-                if reply.id == nil, reply.method == "ibis/libraryChanged" { continue }
-                if reply.id == nil, let error = reply.error {
-                    self.connection = nil
-                    throw error
-                }
-                guard reply.id == nextID else { throw LinkError.invalidFrame }
-                if let error = reply.error { throw error }
-                guard let result = reply.result else { throw LinkError.invalidFrame }
-                return result
-            }
+            let reply = try JSONDecoder().decode(Reply<Body>.self, from: connection.receive())
+            guard reply.jsonrpc == "2.0", reply.id == nextID else { throw LinkError.invalidFrame }
+            if let error = reply.error { throw error }
+            guard let result = reply.result else { throw LinkError.invalidFrame }
+            return result
         } catch let error as Rejected {
             throw error
         } catch {
@@ -212,9 +207,70 @@ final class LibraryEngine: @unchecked Sendable {
         }
     }
 
-    private func connect() throws -> any EngineLink {
+    /// A Library connection has one selection. Hold only suspended callers
+    /// until its first change, so cancelled searches never queue behind a read.
+    private func ready() async throws {
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                queue.async {
+                    do {
+                        if self.connection == nil { try self.connect() }
+                        if self.opening != nil {
+                            self.opening?[id] = continuation
+                        } else {
+                            continuation.resume()
+                        }
+                    } catch {
+                        continuation.resume(throwing: error)
+                    }
+                }
+                if Task.isCancelled { cancel(id) }
+            }
+        } onCancel: {
+            self.cancel(id)
+        }
+    }
+
+    private func cancel(_ id: UUID) {
+        queue.async {
+            self.opening?.removeValue(forKey: id)?.resume(throwing: CancellationError())
+        }
+    }
+
+    private func connect() throws {
+        generation &+= 1
+        revision = 0
+        let generation = self.generation
         let selection = [PickerWords.language.rawValue] + (file.map { [$0.path] } ?? [])
-        return try EngineProcess(binary: binary, configuration: configuration,
-                                 arguments: ["__library_daemon"] + selection)
+        connection = try EngineProcess(binary: binary, configuration: configuration,
+                                       arguments: ["__library_daemon"] + selection) { [weak self] frame in
+            self?.queue.async { [weak self] in self?.receive(frame, generation: generation) }
+        }
+        opening = [:]
+    }
+
+    private func receive(_ frame: Result<Data, Error>, generation: UInt64) {
+        struct Change: Decodable {
+            struct Parameters: Decodable { let revision: UInt64? }
+            let method: String?
+            let params: Parameters?
+            let error: Rejected?
+        }
+        guard self.generation == generation, connection != nil else { return }
+        let result = Result<Void, Error> {
+            let change = try JSONDecoder().decode(Change.self, from: frame.get())
+            if let error = change.error { throw error }
+            guard change.method == "ibis/libraryChanged", let next = change.params?.revision, next > 0 else {
+                throw LinkError.invalidFrame
+            }
+            guard next > revision else { return }
+            revision = next
+            if opening == nil { changed() }
+        }
+        if case .failure = result { connection = nil }
+        let pending = opening
+        opening = nil
+        pending?.values.forEach { $0.resume(with: result) }
     }
 }

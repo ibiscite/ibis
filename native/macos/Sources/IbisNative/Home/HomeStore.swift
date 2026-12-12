@@ -113,6 +113,7 @@ final class HomeStore: ObservableObject {
     private let lookup: (String) -> Void
     private var submittedReference: String?
     private var libraryFile: URL?
+    @Published private(set) var referenceRevision: UInt64 = 0
     private var referenceSearch: LibraryEngine?
     private var draft: [ItemRef] = []
     private var task: Task<Void, Never>?
@@ -528,7 +529,11 @@ final class HomeStore: ObservableObject {
     }
 
     func searchReferences(_ query: String) async throws -> [LibraryReferenceMatch] {
-        if referenceSearch == nil { referenceSearch = engine.libraryReader(file: libraryFile) }
+        if referenceSearch == nil {
+            referenceSearch = engine.libraryReader(file: libraryFile) { [weak self] in
+                Task { @MainActor in self?.referenceRevision &+= 1 }
+            }
+        }
         guard let referenceSearch else { return [] }
         return try await referenceSearch.search(query, language: PickerWords.language)
     }

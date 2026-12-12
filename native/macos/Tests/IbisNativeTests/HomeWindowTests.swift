@@ -212,7 +212,7 @@ final class HomeWindowTests: XCTestCase {
         let picker = fixture.client()
         let home = fixture.client()
         let document = PickerHistoryDocument(identity: String(repeating: "a", count: 64), name: "Invented Draft.md")
-        _ = try await picker.open(PickerOpenRequest(
+        _ = try await picker.openWhenRead(PickerOpenRequest(
             app: "com.apple.TextEdit", appRun: nil, editor: nil, file: fixture.library.path, historyDocument: document,
             identity: nil, language: .enUS, presentation: nil, reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: nil
         ))

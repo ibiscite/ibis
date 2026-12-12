@@ -201,18 +201,7 @@ impl PickerSession {
         language: Language,
         resume: Option<PickerResume>,
     ) -> PickerState {
-        let PickerResume {
-            citation,
-            query,
-            highlight,
-            chosen,
-            dismissed_for,
-            destination,
-        } = resume.unwrap_or_default();
-        let resumed = dismissed_for.and_then(|age| match age.as_secs() / 60 {
-            0 => Some(crate::catalogue::say(language, "picker-native-resumed-now", &[])),
-            minutes => catalogue::count_in(language, "picker-native-resumed-minutes", minutes as usize),
-        });
+        let mut resume = resume.unwrap_or_default();
         let revision = self.revision;
         let notice_memory = std::mem::take(&mut self.notice_memory);
         let choices = std::mem::take(&mut self.choices);
@@ -220,14 +209,6 @@ impl PickerSession {
         let notice_generation = self.notice_generation;
         let ready = opening.ready();
         let last_search = std::mem::take(&mut self.last_search);
-        let resumed_in_other_app = dismissed_for
-            .filter(|_| {
-                !citation.is_empty()
-                    && destination.is_some()
-                    && opening.target_app.is_some()
-                    && destination != opening.target_app
-            })
-            .map(|_| Instant::now());
         *self = Self {
             language,
             opened_for_editor: opening.editor_form.is_some(),
@@ -236,12 +217,10 @@ impl PickerSession {
             recent,
             has_last_citation: self.has_last_citation,
             scope: Some(scope),
-            query,
+            query: std::mem::take(&mut resume.query),
             last_search,
-            highlight,
-            chosen,
-            resumed,
-            resumed_in_other_app,
+            highlight: resume.highlight.take(),
+            chosen: resume.chosen.take(),
             sort: self.sort,
             notice_opening,
             notice_memory,
@@ -252,9 +231,47 @@ impl PickerSession {
             ..Self::default()
         };
         if ready {
-            self.restore_citation(engine, citation);
+            self.resume_citation(engine, resume);
         }
         self.refresh(engine)
+    }
+
+    /// Install the read into the live session. Search, presentation and
+    /// notice context may all have changed since the initial reply.
+    pub(super) fn complete_library(
+        &mut self,
+        engine: &Engine,
+        opening: PickerOpening,
+        resume: Option<PickerResume>,
+    ) -> PickerState {
+        self.opening = opening;
+        if let Some(mut resume) = resume {
+            if self.query == resume.query && self.chosen.is_none() {
+                self.highlight = resume.highlight.take();
+                self.chosen = resume.chosen.take();
+            }
+            self.resume_citation(engine, resume);
+        }
+        self.forget_preview();
+        self.entries.clear();
+        self.refresh(engine)
+    }
+
+    fn resume_citation(&mut self, engine: &Engine, resume: PickerResume) {
+        self.resumed = resume.dismissed_for.and_then(|age| match age.as_secs() / 60 {
+            0 => Some(crate::catalogue::say(self.language, "picker-native-resumed-now", &[])),
+            minutes => catalogue::count_in(self.language, "picker-native-resumed-minutes", minutes as usize),
+        });
+        self.resumed_in_other_app = resume
+            .dismissed_for
+            .filter(|_| {
+                !resume.citation.is_empty()
+                    && resume.destination.is_some()
+                    && self.opening.target_app.is_some()
+                    && resume.destination != self.opening.target_app
+            })
+            .map(|_| Instant::now());
+        self.restore_citation(engine, resume.citation);
     }
 
     /// What settings choose for this picker. Rows already found take other
@@ -683,7 +700,7 @@ impl PickerSession {
     }
 
     pub(super) fn screen_text(&mut self, lines: &[String]) -> Result<Option<PickerIntent>, EngineError> {
-        if !self.opening.ready() || self.practice {
+        if !self.opening.searchable() || self.practice {
             return Err(EngineError::because(ErrorCode::NotFound, ErrorReason::NoLibraryChosen));
         }
         if let Some(query) = super::screen_text::query(lines) {
@@ -777,7 +794,7 @@ impl PickerSession {
                 let previous = std::mem::replace(&mut self.query, query);
                 if self.palette_input().is_none() {
                     self.online.reset();
-                    if self.choices.remember_search && self.opening.ready() && !self.is_editor() {
+                    if self.choices.remember_search && self.opening.searchable() && !self.is_editor() {
                         self.last_search.clone_from(&self.query);
                     }
                 } else if !was_palette {
@@ -1050,7 +1067,7 @@ impl PickerSession {
         self.palette_source_query.clear();
         self.palette_highlight = None;
         self.palette_commands.clear();
-        if !self.opening.ready() && !self.practice && !self.online.has_lookup() {
+        if !self.opening.searchable() && !self.practice && !self.online.has_lookup() {
             self.found = None;
             self.clear_selection();
             return Ok(());
@@ -1334,10 +1351,12 @@ impl PickerSession {
 
     /// Something typed names no reference: nothing is cited or added until it does.
     fn blocked(&self) -> bool {
-        self.found
-            .iter()
-            .flat_map(|found| &found.segments)
-            .any(|segment| segment.unresolved)
+        self.opening.loading()
+            || self
+                .found
+                .iter()
+                .flat_map(|found| &found.segments)
+                .any(|segment| segment.unresolved)
     }
 
     fn format(&self) -> Option<String> {
@@ -1827,7 +1846,9 @@ impl PickerSession {
                 None
             }
         };
-        let mut notice = if !self.opening.ready() {
+        let mut notice = if self.opening.loading() && self.rows().next().is_some() {
+            Some(notice::remark(crate::catalogue::say(language, "delight-loading", &[])))
+        } else if !self.opening.ready() {
             online_notice()
         } else {
             reload

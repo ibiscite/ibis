@@ -289,6 +289,7 @@ fn open_result(
     );
     let status = problem.into_iter().collect();
     PickerOpenResult {
+        revision: state.revision,
         libraries: library.into_iter().collect(),
         status,
         format_scope,
@@ -448,6 +449,16 @@ impl Default for RowDetails {
 }
 
 impl PickerOpening {
+    fn searchable(&self) -> bool {
+        self.ready() || self.loading()
+    }
+
+    fn loading(&self) -> bool {
+        self.library
+            .as_ref()
+            .is_some_and(|library| library.condition == PickerLibraryCondition::Loading)
+    }
+
     pub fn ready(&self) -> bool {
         self.library
             .as_ref()

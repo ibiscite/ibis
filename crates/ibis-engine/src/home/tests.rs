@@ -324,6 +324,7 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
         histories: &Histories::default(),
         problems: &crate::diagnostics::Problems::default(),
         checks: &Checks::default(),
+        library_changed: Arc::new(|_| unreachable!()),
     };
     let mut connection = Connection::new(services, Access::Private { paste: false }, fixture.settings.clone()).unwrap();
     let mut turn = |method, params| match connection.answer(method, &params, |_| unreachable!()).unwrap() {
