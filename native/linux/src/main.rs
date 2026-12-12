@@ -3370,7 +3370,7 @@ impl Picker {
         );
         self.screen_tool.replace(
             action(&state.screen, PickerActionId::SearchFromScreen)
-                .filter(|action| action.enabled && !self.practice.get())
+                .filter(|action| action.enabled)
                 .map(|action| action.label.clone()),
         );
         self.show_screen_tool();
