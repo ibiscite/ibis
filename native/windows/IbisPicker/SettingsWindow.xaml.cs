@@ -100,6 +100,11 @@ public sealed partial class SettingsWindow : Window
     {
         Rows.Navigate = ShowPage;
         Rows.ShowDetail = ShowDetail;
+        Rows.ZoteroWeb = () =>
+        {
+            ShowPage(SettingsPageId.Libraries);
+            ShowDetail(new SettingsDetailTargetZoteroWeb());
+        };
         foreach (var page in SettingsDeclaration.Pages)
         {
             string title = Text(page.Title);
@@ -394,6 +399,20 @@ public sealed partial class SettingsWindow : Window
             ShowPage(page);
         else
             Navigation.Loaded += (_, _) => DispatcherQueue.TryEnqueue(() => ShowPage(page));
+    }
+
+    /// <summary>One page's detail, opened from outside Settings, with Back to the page.</summary>
+    internal void ShowDetailWhenReady(SettingsPageId page, SettingsDetailTarget target)
+    {
+        void Show()
+        {
+            ShowPage(page);
+            ShowDetail(target);
+        }
+        if (Navigation.IsLoaded)
+            Show();
+        else
+            Navigation.Loaded += (_, _) => DispatcherQueue.TryEnqueue(Show);
     }
 
     internal void ShowVersion(SettingsResult state)

@@ -13,7 +13,8 @@ use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use ibis_core::contract::picker::{PickerActionId, PickerFix};
 use ibis_core::contract::settings::{
-    Preference, PreferenceValue, SettingsDetailTarget, SettingsEditorEndpoint, SettingsFile, SettingsResult,
+    Preference, PreferenceValue, SettingsDetailTarget, SettingsEditorEndpoint, SettingsFile, SettingsLibrarySourceId,
+    SettingsLibrarySources, SettingsResult,
 };
 use ibis_core::contract::system_actions::{
     MaintenanceAction, MaintenanceOutcome, MaintenanceRequest, MaintenanceResult,
@@ -45,6 +46,8 @@ pub struct Settings {
     states: Vec<(RowId, gtk::Label)>,
     /// The opening shortcut beside the desktop approval row.
     portal: Option<gtk::Label>,
+    /// Opens a page's detail from outside Settings.
+    detail: detail::Host,
 }
 
 /// Settings actions whose controls do not bind a portable preference.
@@ -64,6 +67,10 @@ pub enum SettingsAct {
 pub enum LibraryChoice {
     File(String),
     Zotero,
+    /// The previous Nightly's Zotero choice, offered once.
+    PreviousZotero,
+    /// zotero.org without the Zotero app: its Settings page holds the key and libraries.
+    ZoteroWeb,
 }
 
 fn confirm_reset(window: &adw::Window, settings_act: Rc<dyn Fn(SettingsAct)>) {
@@ -586,7 +593,21 @@ impl Settings {
             updates,
             states,
             portal,
+            detail,
         }
+    }
+
+    /// Show `target` over `page`, as if opened from that page.
+    pub fn open_detail(&self, page: PageId, target: SettingsDetailTarget) {
+        if let Some(navigation) = self.detail.navigation.upgrade() {
+            while navigation.pop() {}
+        }
+        if let Some(pages) = self.detail.pages.upgrade()
+            && let Some(shown) = self.detail.declaration.pages.iter().find(|shown| shown.id == page)
+        {
+            pages.set_visible_child_name(shown.title);
+        }
+        self.detail.open(target);
     }
 
     /// Opens the settings file in the app this desktop edits it with; its note says why it does not read.
@@ -911,9 +932,12 @@ impl PasteAccess {
 pub struct LibraryRow {
     row: adw::ActionRow,
     choose: gtk::Button,
-    zotero: gtk::Button,
     problem: adw::ActionRow,
     files: Rc<RefCell<FileOptions>>,
+    /// The engine's Choose Library choices, from the last discovery read.
+    sources: Rc<RefCell<Option<SettingsLibrarySources>>>,
+    /// The button finds a moved library file rather than offering the choices.
+    locate: Rc<Cell<bool>>,
     /// Libraries other reference managers have open, each one click away.
     pub found: adw::PreferencesGroup,
     found_rows: RefCell<Vec<(String, adw::ActionRow)>>,
@@ -936,82 +960,104 @@ impl LibraryRow {
             .sensitive(false)
             .build();
         row.add_suffix(&choose);
-        let zotero = gtk::Button::builder()
-            .label(word("choice-use-zotero"))
-            .valign(gtk::Align::Center)
-            .visible(false)
-            .build();
-        row.add_suffix(&zotero);
         row.set_activatable_widget(Some(&choose));
         choose.reset_relation(gtk::AccessibleRelation::LabelledBy);
         choose.update_property(&[gtk::accessible::Property::Label(&label)]);
         let problem = adw::ActionRow::builder().use_markup(false).visible(false).build();
         let files = Rc::new(RefCell::new(FileOptions::default()));
+        let sources: Rc<RefCell<Option<SettingsLibrarySources>>> = Rc::default();
+        let locate = Rc::new(Cell::new(false));
         let select: Rc<dyn Fn(LibraryChoice)> = Rc::new(select);
         let kept = Rc::clone(&select);
-        zotero.connect_clicked(glib::clone!(
-            #[weak]
-            choose,
-            #[weak]
-            problem,
-            #[strong]
-            select,
-            move |zotero| {
-                problem.set_visible(false);
-                choose.set_sensitive(false);
-                zotero.set_sensitive(false);
-                select(LibraryChoice::Zotero);
-            }
-        ));
         choose.connect_clicked(glib::clone!(
             #[weak]
             window,
             #[weak]
-            zotero,
-            #[weak]
             problem,
             #[strong]
             files,
+            #[strong]
+            sources,
+            #[strong]
+            locate,
             move |choose| {
                 problem.set_visible(false);
-                let files = files.borrow();
-                choose_file(
-                    &window,
-                    &files.extensions,
-                    files.folder.as_ref(),
-                    glib::clone!(
-                        #[weak]
-                        choose,
-                        #[weak]
-                        zotero,
-                        #[weak]
-                        problem,
-                        #[strong]
-                        select,
-                        move |choice| match choice {
-                            FileChoice::Selected(path) => {
-                                choose.set_sensitive(false);
-                                zotero.set_sensitive(false);
-                                select(LibraryChoice::File(path));
-                            }
-                            FileChoice::Dismissed => {
-                                choose.grab_focus();
-                            }
-                            FileChoice::Unavailable => {
-                                show_problem(&problem, "settings-choice-failed");
-                                choose.grab_focus();
-                            }
-                        }
-                    ),
+                let open_file = glib::clone!(
+                    #[weak]
+                    window,
+                    #[weak]
+                    choose,
+                    #[weak]
+                    problem,
+                    #[strong]
+                    files,
+                    #[strong]
+                    select,
+                    move || {
+                        let files = files.borrow();
+                        choose_file(
+                            &window,
+                            &files.extensions,
+                            files.folder.as_ref(),
+                            glib::clone!(
+                                #[weak]
+                                choose,
+                                #[weak]
+                                problem,
+                                #[strong]
+                                select,
+                                move |choice| match choice {
+                                    FileChoice::Selected(path) => {
+                                        choose.set_sensitive(false);
+                                        select(LibraryChoice::File(path));
+                                    }
+                                    FileChoice::Dismissed => {
+                                        choose.grab_focus();
+                                    }
+                                    FileChoice::Unavailable => {
+                                        show_problem(&problem, "settings-choice-failed");
+                                        choose.grab_focus();
+                                    }
+                                }
+                            ),
+                        );
+                    }
                 );
+                let offered = sources.borrow().clone().filter(|_| !locate.get());
+                match offered {
+                    None => open_file(),
+                    Some(sheet) => offer_sources(
+                        &window,
+                        &sheet,
+                        glib::clone!(
+                            #[weak]
+                            choose,
+                            #[strong]
+                            select,
+                            move |source| match source {
+                                SettingsLibrarySourceId::File => open_file(),
+                                SettingsLibrarySourceId::ZoteroWeb => select(LibraryChoice::ZoteroWeb),
+                                SettingsLibrarySourceId::Zotero => {
+                                    choose.set_sensitive(false);
+                                    select(LibraryChoice::Zotero);
+                                }
+                                SettingsLibrarySourceId::PreviousZotero => {
+                                    choose.set_sensitive(false);
+                                    select(LibraryChoice::PreviousZotero);
+                                }
+                            }
+                        ),
+                    ),
+                }
             }
         ));
         Self {
             row,
             choose,
-            zotero,
             problem,
             files,
+            sources,
+            locate,
             found: adw::PreferencesGroup::builder()
                 .title(word("settings-found-title"))
                 .visible(false)
@@ -1062,7 +1108,6 @@ impl LibraryRow {
     fn loading(&self) {
         self.problem.set_visible(false);
         self.choose.set_sensitive(false);
-        self.zotero.set_sensitive(false);
     }
 
     fn saved(&self, state: &SettingsResult) {
@@ -1071,26 +1116,30 @@ impl LibraryRow {
             || word("library-none-chosen"),
             |library| format!("{} · {}", library.name, library.status),
         );
-        // The button opens the file chooser, so it takes the fix's words only for a file to find.
-        let label = saved
+        // A library file to find takes the fix's words; otherwise the button offers the choices.
+        let locate = saved
             .and_then(|library| library.fix.as_ref())
-            .filter(|fix| fix.id == PickerFix::LocateLibrary)
-            .map_or_else(|| word("picker-choose-library-menu"), |fix| fix.label.clone());
+            .filter(|fix| fix.id == PickerFix::LocateLibrary);
+        self.locate.set(locate.is_some());
+        let label = locate.map_or_else(|| word("picker-choose-library-menu"), |fix| fix.label.clone());
         self.choose.set_label(&label);
         let file = saved.and_then(|library| library.file.as_deref());
         self.files.replace(FileOptions {
             extensions: state.library_extensions.clone(),
             folder: file.and_then(|path| Path::new(path).parent()).map(gio::File::for_path),
         });
+        if let Some(sheet) = &state.library_sources {
+            self.sources.replace(Some(sheet.clone()));
+        } else if saved.is_some()
+            && let Some(sheet) = self.sources.borrow_mut().as_mut()
+        {
+            // The previous Nightly's Zotero is offered only until a library is chosen.
+            sheet.sources.retain(|source| source.id != SettingsLibrarySourceId::PreviousZotero);
+        }
         self.row.set_subtitle(&name);
         self.row.set_tooltip_text(file);
         self.problem.set_visible(false);
         self.choose.set_sensitive(true);
-        if let Some(presence) = state.zotero_presence {
-            self.zotero
-                .set_visible(presence != ibis_core::contract::settings::ZoteroPresence::Absent);
-        }
-        self.zotero.set_sensitive(true);
         self.show_found(state);
     }
 
@@ -1099,15 +1148,43 @@ impl LibraryRow {
         self.problem.set_title(text);
         self.problem.set_visible(true);
         self.choose.set_sensitive(true);
-        self.zotero.set_sensitive(true);
         self.choose.grab_focus();
     }
 
     fn unavailable(&self) {
         show_problem(&self.problem, "settings-read-failed");
         self.choose.set_sensitive(false);
-        self.zotero.set_sensitive(false);
     }
+}
+
+/// The engine's Choose Library sheet as a GNOME dialog: one response per way,
+/// in its order and words, then Cancel.
+pub fn offer_sources(
+    parent: &impl IsA<gtk::Widget>,
+    sheet: &SettingsLibrarySources,
+    chosen: impl Fn(SettingsLibrarySourceId) + 'static,
+) {
+    let dialog = adw::AlertDialog::new(Some(&sheet.title), Some(&sheet.hint));
+    let ids: Vec<(String, SettingsLibrarySourceId)> = sheet
+        .sources
+        .iter()
+        .enumerate()
+        .map(|(index, source)| (format!("source-{index}"), source.id))
+        .collect();
+    for ((response, _), source) in ids.iter().zip(&sheet.sources) {
+        dialog.add_response(response, &source.label);
+    }
+    dialog.add_response("cancel", &sheet.cancel);
+    dialog.set_close_response("cancel");
+    if let Some((first, _)) = ids.first() {
+        dialog.set_default_response(Some(first));
+        dialog.set_response_appearance(first, adw::ResponseAppearance::Suggested);
+    }
+    dialog.choose(Some(parent), gio::Cancellable::NONE, move |response| {
+        if let Some((_, id)) = ids.iter().find(|(name, _)| *name == response) {
+            chosen(*id);
+        }
+    });
 }
 
 fn action_row(row: &Row, words: &BTreeMap<&'static str, String>) -> adw::ActionRow {

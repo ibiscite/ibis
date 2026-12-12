@@ -4044,6 +4044,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     case setZoteroLibrary(group: UInt64?, include: Bool)
     case setZoteroWebLibrary(include: Bool, library: String)
     case forgetZoteroWebKey
+    case syncZoteroWeb
     case enter(purpose: SettingsEntryPurpose, text: String)
     case setZoteroBetterBibtex(enabled: Bool)
     case setOutsideFiles(enabled: Bool)
@@ -4135,6 +4136,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case "set-zotero-library": self = .setZoteroLibrary(group: try container.decodeIfPresent(UInt64.self, forKey: .group), include: try container.decode(Bool.self, forKey: .include))
         case "set-zotero-web-library": self = .setZoteroWebLibrary(include: try container.decode(Bool.self, forKey: .include), library: try container.decode(String.self, forKey: .library))
         case "forget-zotero-web-key": self = .forgetZoteroWebKey
+        case "sync-zotero-web": self = .syncZoteroWeb
         case "enter": self = .enter(purpose: try container.decode(SettingsEntryPurpose.self, forKey: .purpose), text: try container.decode(String.self, forKey: .text))
         case "set-zotero-better-bibtex": self = .setZoteroBetterBibtex(enabled: try container.decode(Bool.self, forKey: .enabled))
         case "set-outside-files": self = .setOutsideFiles(enabled: try container.decode(Bool.self, forKey: .enabled))
@@ -4287,6 +4289,8 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
             try container.encode(library, forKey: .library)
         case .forgetZoteroWebKey:
             try container.encode("forget-zotero-web-key", forKey: .operation)
+        case .syncZoteroWeb:
+            try container.encode("sync-zotero-web", forKey: .operation)
         case let .enter(purpose, text):
             try container.encode("enter", forKey: .operation)
             try container.encode(purpose, forKey: .purpose)
@@ -4756,6 +4760,25 @@ struct SettingsLibrary: Codable, Hashable, Sendable {
     let status: String
 }
 
+struct SettingsLibrarySource: Codable, Hashable, Sendable {
+    let id: SettingsLibrarySourceId
+    let label: String
+}
+
+enum SettingsLibrarySourceId: String, Codable, Hashable, Sendable {
+    case previousZotero = "previous-zotero"
+    case zotero = "zotero"
+    case zoteroWeb = "zotero-web"
+    case file = "file"
+}
+
+struct SettingsLibrarySources: Codable, Hashable, Sendable {
+    let cancel: String
+    let hint: String
+    let sources: [SettingsLibrarySource]
+    let title: String
+}
+
 struct SettingsLicence: Codable, Hashable, Sendable {
     let expression: String
     let id: String
@@ -4977,6 +5000,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let keys: [SettingsKey]
     let libraries: [SettingsLibrary]
     let libraryExtensions: [String]
+    let librarySources: SettingsLibrarySources?
     let licence: String
     let notice: String?
     let onlineServices: [OnlineService]
@@ -5020,6 +5044,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case keys = "keys"
         case libraries = "libraries"
         case libraryExtensions = "library_extensions"
+        case librarySources = "library_sources"
         case licence = "licence"
         case notice = "notice"
         case onlineServices = "online_services"
@@ -5190,6 +5215,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case keyWordBibliography = "key-word-bibliography"
     case keyWordRefresh = "key-word-refresh"
     case keyWordRestyle = "key-word-restyle"
+    case zoteroWeb = "zotero-web"
 }
 
 struct SettingsRowState: Codable, Hashable, Sendable {

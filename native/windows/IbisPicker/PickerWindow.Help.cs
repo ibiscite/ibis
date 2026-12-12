@@ -65,6 +65,17 @@ public sealed partial class PickerWindow
         }
     }
 
+    /// <summary>Settings at the zotero.org page: the key, its libraries and sync.</summary>
+    private void ShowZoteroWeb()
+    {
+        OpenSettings();
+        if (settingsWindow is { } settings)
+        {
+            SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(settings));
+            settings.ShowDetailWhenReady(SettingsPageId.Libraries, new SettingsDetailTargetZoteroWeb());
+        }
+    }
+
     /// <summary>One Help item, as the engine declares Help for every system.</summary>
     private void RunHelp(HelpItem item)
     {

@@ -927,6 +927,9 @@ enum PickerWord {
     case settingsZoteroProfile
     case settingsZoteroProfileDefault
     case settingsZoteroProfileLine
+    case settingsZoteroWeb
+    case settingsZoteroWebRowLine
+    case settingsZoteroWebSetUp
     case setupOpenWithoutShortcut
     case setupSampleTitle
     case setupSamples
@@ -1924,6 +1927,9 @@ enum PickerWords {
             .settingsZoteroProfile: "ملف Zotero الشخصي",
             .settingsZoteroProfileDefault: "اسأل عند الحاجة",
             .settingsZoteroProfileLine: "اختر المكتبة التي يقرأها Ibis حين يكون Zotero مغلقًا.",
+            .settingsZoteroWeb: "zotero.org",
+            .settingsZoteroWebRowLine: "استخدم مكتبتك على zotero.org من دون تطبيق Zotero.",
+            .settingsZoteroWebSetUp: "إعداد…",
             .setupOpenWithoutShortcut: "افتح Ibis من شريط القوائم أو علبة النظام.",
             .setupSampleTitle: "مراجع نموذجية",
             .setupSamples: "جرّب مراجع نموذجية",
@@ -2857,6 +2863,9 @@ enum PickerWords {
             .settingsZoteroProfile: "Zotero profile",
             .settingsZoteroProfileDefault: "Ask when needed",
             .settingsZoteroProfileLine: "Choose the library Ibis reads when Zotero is closed.",
+            .settingsZoteroWeb: "zotero.org",
+            .settingsZoteroWebRowLine: "Use your library on zotero.org, without the Zotero app.",
+            .settingsZoteroWebSetUp: "Set Up…",
             .setupOpenWithoutShortcut: "Open Ibis from the menu bar or tray.",
             .setupSampleTitle: "Sample references",
             .setupSamples: "Try Sample References",
@@ -3790,6 +3799,9 @@ enum PickerWords {
             .settingsZoteroProfile: "Perfil de Zotero",
             .settingsZoteroProfileDefault: "Preguntar cuando haga falta",
             .settingsZoteroProfileLine: "Elige qué biblioteca lee Ibis cuando Zotero está cerrado.",
+            .settingsZoteroWeb: "zotero.org",
+            .settingsZoteroWebRowLine: "Usa tu biblioteca de zotero.org sin la app de Zotero.",
+            .settingsZoteroWebSetUp: "Configurar…",
             .setupOpenWithoutShortcut: "Abre Ibis desde la barra de menús o la bandeja del sistema.",
             .setupSampleTitle: "Referencias de muestra",
             .setupSamples: "Probar con referencias de muestra",
@@ -4723,6 +4735,9 @@ enum PickerWords {
             .settingsZoteroProfile: "Zoteroプロファイル",
             .settingsZoteroProfileDefault: "必要なときに確認",
             .settingsZoteroProfileLine: "Zoteroが閉じているときにIbisが読み込むライブラリを選択します。",
+            .settingsZoteroWeb: "zotero.org",
+            .settingsZoteroWebRowLine: "Zotero アプリなしで zotero.org のライブラリを使います。",
+            .settingsZoteroWebSetUp: "設定…",
             .setupOpenWithoutShortcut: "メニューバーまたはシステムトレイからIbisを開いてください。",
             .setupSampleTitle: "サンプル参考文献",
             .setupSamples: "サンプル参考文献を試す",
@@ -5656,6 +5671,9 @@ enum PickerWords {
             .settingsZoteroProfile: "Zotero 配置文件",
             .settingsZoteroProfileDefault: "需要时询问",
             .settingsZoteroProfileLine: "选择 Zotero 关闭时 Ibis 读取的文献库。",
+            .settingsZoteroWeb: "zotero.org",
+            .settingsZoteroWebRowLine: "无需 Zotero 应用，直接使用你在 zotero.org 上的文献库。",
+            .settingsZoteroWebSetUp: "设置…",
             .setupOpenWithoutShortcut: "请从菜单栏或托盘打开 Ibis。",
             .setupSampleTitle: "示例参考文献",
             .setupSamples: "试用示例参考文献",

@@ -61,6 +61,8 @@ pub enum SettingsRowId {
     AboutDiagnostics,
     ReloadLibrary,
     LibraryDetails,
+    /// zotero.org libraries, read without the Zotero app.
+    ZoteroWeb,
     ImportPreflight,
     KeptBib,
     ZoteroProfile,
@@ -833,6 +835,9 @@ pub enum SettingsChangeRequest {
     },
     /// Remove the zotero.org key from this computer's password store.
     ForgetZoteroWebKey {},
+    /// Ask zotero.org for changes to the chosen libraries now, and answer
+    /// once it has replied.
+    SyncZoteroWeb {},
     /// Text typed in an entry, for what the entry is for.
     Enter {
         purpose: SettingsEntryPurpose,
@@ -1105,6 +1110,34 @@ pub struct FoundLibrary {
     pub found_in: String,
 }
 
+/// The Choose Library sheet: a title, a line under it, one button per way,
+/// in this order, then Cancel.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SettingsLibrarySources {
+    pub title: String,
+    pub hint: String,
+    pub sources: Vec<SettingsLibrarySource>,
+    pub cancel: String,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SettingsLibrarySource {
+    pub id: SettingsLibrarySourceId,
+    pub label: String,
+}
+
+/// What a Choose Library button does. `zotero` and `previous-zotero` send
+/// `ChooseZotero` and `RestoreNightly`; `zotero-web` opens the zotero.org
+/// detail page; `file` opens the system's file chooser.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum SettingsLibrarySourceId {
+    PreviousZotero,
+    Zotero,
+    ZoteroWeb,
+    File,
+}
+
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum PreviousNightlyZotero {
@@ -1238,6 +1271,10 @@ pub struct SettingsResult {
     /// to offer in one click. Only a discovery read fills it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub found_libraries: Option<Vec<FoundLibrary>>,
+    /// The ways to choose a library, in order and in words: one Choose
+    /// Library sheet on every system. Only a discovery read fills it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub library_sources: Option<SettingsLibrarySources>,
     pub file: SettingsFile,
     pub version: String,
     pub about_links: Vec<AboutLink>,

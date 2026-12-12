@@ -19,6 +19,7 @@ public sealed partial class WelcomeWindow : Window
     private static readonly Onboarding Words = SettingsDeclaration.Onboarding;
     private readonly ToggleSwitch login = new() { IsOn = true, OnContent = "", OffContent = "" };
     private readonly Action tryPractice;
+    private readonly Action zoteroWeb;
     private readonly Action<WritingPlace[]> choosePlaces;
     private readonly OnboardingStepId[] steps = Words.Steps.Select(step => step.Id).ToArray();
     private readonly Dictionary<OnboardingStepId, UIElement> pages = [];
@@ -38,11 +39,12 @@ public sealed partial class WelcomeWindow : Window
     internal SettingsRows Rows { get; }
 
     internal WelcomeWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, string?> chooseFile,
-        Action reloadLibrary, OpeningShortcutHost opening, Action tryPractice)
+        Action reloadLibrary, OpeningShortcutHost opening, Action tryPractice, Action zoteroWeb)
     {
         InitializeComponent();
         SettingsDeclaration.Mirror(this);
         this.tryPractice = tryPractice;
+        this.zoteroWeb = zoteroWeb;
         choosePlaces = chosen => submit(Rows!, new SettingsChangeRequestChooseWritingPlaces(chosen));
         Title = SettingsDeclaration.Text(Words.Title);
         SystemBackdrop = new MicaBackdrop();
@@ -51,6 +53,7 @@ public sealed partial class WelcomeWindow : Window
         if (AppWindow.Presenter is OverlappedPresenter presenter)
             presenter.IsMaximizable = false;
         Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, opening, tryPractice);
+        Rows.ZoteroWeb = zoteroWeb;
         Back.Content = SettingsDeclaration.Text("onboarding-back");
         Pips.NumberOfPages = steps.Length;
         foreach (var step in steps)
@@ -90,6 +93,15 @@ public sealed partial class WelcomeWindow : Window
                 break;
             case OnboardingStepId.Library:
                 Rows.Add(Words.Library, panel);
+                // zotero.org without the Zotero app: its Settings page takes the key.
+                var online = new CommunityToolkit.WinUI.Controls.SettingsCard
+                {
+                    Header = SettingsDeclaration.Text(Words.ZoteroWeb),
+                    Description = SettingsDeclaration.Text(Words.ZoteroWebLine),
+                    IsClickEnabled = true,
+                };
+                online.Click += (_, _) => zoteroWeb();
+                panel.Children.Add(online);
                 break;
             case OnboardingStepId.Practice:
                 prompt.Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"];

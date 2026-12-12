@@ -173,7 +173,19 @@ impl Welcome {
             finish: onboarding.finish,
         });
 
-        let library = LibraryRow::new(&onboarding.library, words, &window, select);
+        let select: Rc<dyn Fn(LibraryChoice)> = Rc::new(select);
+        let library = LibraryRow::new(&onboarding.library, words, &window, {
+            let select = Rc::clone(&select);
+            move |choice| select(choice)
+        });
+        // zotero.org without the Zotero app: its Settings page takes the key.
+        let zotero_web = adw::ActionRow::builder()
+            .title(text(onboarding.zotero_web))
+            .subtitle(text(onboarding.zotero_web_line))
+            .activatable(true)
+            .build();
+        zotero_web.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+        zotero_web.connect_activated(move |_| select(LibraryChoice::ZoteroWeb));
         let shortcut = action_row(&onboarding.shortcut, words);
         // Open at Login is on, as recommended, and takes effect when Welcome finishes.
         let login = adw::SwitchRow::builder()
@@ -204,6 +216,7 @@ impl Welcome {
                 OnboardingStepId::Library => {
                     let group = adw::PreferencesGroup::new();
                     group.add(&library.row);
+                    group.add(&zotero_web);
                     group.add(&library.problem);
                     content.append(&group);
                     content.append(&library.found);

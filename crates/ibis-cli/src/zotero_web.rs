@@ -8,13 +8,16 @@
 use std::io::BufRead;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use ibis_core::contract::{EngineError, ErrorCode, ExitCode};
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, ExitCode};
 use ibis_engine::request::LibrariesRequest;
 use ibis_engine::settings::WebLibrary;
 use ibis_engine::{Cancellation, DispatchResult, LibrariesResult, Method, Reply};
 use serde_json::json;
 
 use crate::Failure;
+
+/// Rounds one `sync` runs while zotero.org is still sending, each up to the engine's sync time.
+const SYNC_ROUNDS: usize = 40;
 use crate::headless::Backend;
 
 pub(crate) fn command() -> Command {
@@ -150,13 +153,34 @@ pub(crate) fn run(
                     "Name the libraries to sync, such as: ibis zotero-web sync user/475",
                 ));
             }
-            let result = libraries(
+            // A large library takes several rounds; each carries on where the last stopped.
+            let mut result = libraries(
                 engine,
                 LibrariesRequest::OpenZoteroWeb {
-                    libraries: Some(chosen),
+                    libraries: Some(chosen.clone()),
                     reload: true,
                 },
-            )?;
+            );
+            for _ in 0..SYNC_ROUNDS {
+                let arriving = match &result {
+                    Err(failure) => failure.engine_error().reason == Some(ErrorReason::ZoteroWebUnfinished),
+                    Ok(listed) => listed.libraries.iter().any(|info| {
+                        info.zotero_web.is_some() && info.refresh_reason == Some(ErrorReason::ZoteroWebUnfinished)
+                    }),
+                };
+                if !arriving {
+                    break;
+                }
+                eprintln!("Still reading zotero.org…");
+                result = libraries(
+                    engine,
+                    LibrariesRequest::OpenZoteroWeb {
+                        libraries: Some(chosen.clone()),
+                        reload: true,
+                    },
+                );
+            }
+            let result = result?;
             let mut text = String::new();
             let mut synced = Vec::new();
             let mut exit_code = ExitCode::Ok;

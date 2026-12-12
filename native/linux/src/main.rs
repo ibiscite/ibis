@@ -888,6 +888,7 @@ enum Input {
     NoticeShown(u64, NoticePrompt),
     ChooseLibrary(String),
     ChooseZotero,
+    RestoreNightly,
     Discover,
     Command(PickerActionId),
     Edit(PickerIntent),
@@ -1027,6 +1028,8 @@ struct Picker {
     editor: Cell<Option<u64>>,
     editor_delivering: Cell<bool>,
     library_extensions: RefCell<Vec<String>>,
+    /// Choose Library waits for a discovery read before offering its sheet.
+    offering_sources: Cell<bool>,
     process: RefCell<Option<Process>>,
     stream: Cell<Option<Stream>>,
     rows: RefCell<Vec<Row>>,
@@ -1444,6 +1447,7 @@ impl Picker {
             editor: Cell::new(None),
             editor_delivering: Cell::new(false),
             library_extensions: RefCell::new(Vec::new()),
+            offering_sources: Cell::new(false),
             process: RefCell::new(None),
             stream: Cell::new(None),
             rows: RefCell::new(Vec::new()),
@@ -2104,6 +2108,11 @@ impl Picker {
             view.saved(state);
         }
         self.tell_newer_settings(state);
+        if let Some(sheet) = &state.library_sources
+            && self.offering_sources.replace(false)
+        {
+            self.offer_sources(sheet);
+        }
         self.update_paste_access();
         if state.preferences.paste
             && self.delivery.wanted.replace(false)
@@ -2170,12 +2179,27 @@ impl Picker {
     }
 
     fn choose_library_source(self: &Rc<Self>, choice: settings::LibraryChoice) {
+        if let settings::LibraryChoice::ZoteroWeb = choice {
+            // Settings holds the key and the libraries; nothing changes until the person turns one on.
+            if let Some(app) = gio::Application::default() {
+                app.activate_action("settings", None);
+            }
+            if let Some(view) = self.settings.get() {
+                view.open_detail(
+                    ibis_engine::settings::declaration::PageId::Libraries,
+                    ibis_core::contract::settings::SettingsDetailTarget::ZoteroWeb {},
+                );
+            }
+            return;
+        }
         if !self.closed.get() {
             self.leave_practice();
             self.choose_library.set_sensitive(false);
             self.enqueue(match choice {
                 settings::LibraryChoice::File(path) => Input::ChooseLibrary(path),
                 settings::LibraryChoice::Zotero => Input::ChooseZotero,
+                settings::LibraryChoice::PreviousZotero => Input::RestoreNightly,
+                settings::LibraryChoice::ZoteroWeb => return,
             });
         }
     }
@@ -2361,6 +2385,7 @@ impl Picker {
                     | Input::ChangeFormat(_)
                     | Input::ChooseLibrary(_)
                     | Input::ChooseZotero
+                    | Input::RestoreNightly
                     | Input::Discover
                     | Input::Edit(_)
                     | Input::SetPreference(..)
@@ -2477,6 +2502,7 @@ impl Picker {
                 Input::NoticeShown(opening, prompt) => Turn::NoticeShown(opening, prompt),
                 Input::ChooseLibrary(path) => Turn::ChooseLibrary(path),
                 Input::ChooseZotero => Turn::ChooseZotero,
+                Input::RestoreNightly => Turn::RestoreNightly,
                 Input::Discover => Turn::Discover,
                 Input::StartPractice | Input::WelcomePractice => {
                     let welcome = matches!(input, Input::WelcomePractice);
@@ -4241,6 +4267,38 @@ impl Picker {
 
     /// Choose a library file. Locating a missing one starts in its old folder.
     fn open_chooser(self: &Rc<Self>, locate: bool) {
+        if !locate {
+            // Ask what is here now, then offer the engine's choices; the reply opens the sheet.
+            self.offering_sources.set(true);
+            self.enqueue(Input::Discover);
+            return;
+        }
+        self.open_file_chooser(true);
+    }
+
+    /// The engine's Choose Library sheet over the picker.
+    fn offer_sources(self: &Rc<Self>, sheet: &ibis_core::contract::settings::SettingsLibrarySources) {
+        use ibis_core::contract::settings::SettingsLibrarySourceId as Id;
+        let Some(window) = self.search.root().and_downcast::<gtk::Window>() else {
+            return;
+        };
+        settings::offer_sources(
+            &window,
+            sheet,
+            glib::clone!(
+                #[weak(rename_to = picker)]
+                self,
+                move |source| match source {
+                    Id::File => picker.open_file_chooser(false),
+                    Id::Zotero => picker.choose_library_source(settings::LibraryChoice::Zotero),
+                    Id::PreviousZotero => picker.choose_library_source(settings::LibraryChoice::PreviousZotero),
+                    Id::ZoteroWeb => picker.choose_library_source(settings::LibraryChoice::ZoteroWeb),
+                }
+            ),
+        );
+    }
+
+    fn open_file_chooser(self: &Rc<Self>, locate: bool) {
         let Some(window) = self.search.root().and_downcast::<gtk::Window>() else {
             return;
         };

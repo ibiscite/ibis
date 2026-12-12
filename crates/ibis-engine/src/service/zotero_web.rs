@@ -40,6 +40,17 @@ pub struct ZoteroWebAccount {
     pub libraries: Vec<ZoteroWebChoice>,
 }
 
+/// Where the sync of the chosen zotero.org libraries stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WebSync {
+    Running,
+    Done {
+        /// When the least recent of them was last read; none until all were.
+        synced_at_ms: Option<u64>,
+        failure: Option<EngineError>,
+    },
+}
+
 /// One zotero.org library the key reads, with a name safe to show.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ZoteroWebChoice {
@@ -54,6 +65,9 @@ pub(super) struct WebOwner {
     copies: BTreeMap<WebLibrary, WebCopy>,
     /// The failure of each library's last sync, cleared by a good one.
     failures: BTreeMap<WebLibrary, EngineError>,
+    /// The kept file each copy came from or went to, so a copy another
+    /// engine or process kept since is read instead of syncing again.
+    stamps: BTreeMap<WebLibrary, Stamp>,
     #[cfg(test)]
     pace: Pace,
     #[cfg(test)]
@@ -101,7 +115,9 @@ pub(crate) fn web_error(failure: WebError) -> EngineError {
         WebError::Unfinished => EngineError::because(SourceUnavailable, ErrorReason::ZoteroWebUnfinished),
         WebError::Limit => error(ResourceLimit),
         WebError::Cancelled => error(Cancelled),
-        WebError::Changing | WebError::Incomplete | WebError::Status(_) => {
+        // A library that kept changing is still arriving, as while Zotero uploads it.
+        WebError::Changing => EngineError::because(SourceUnavailable, ErrorReason::ZoteroWebUnfinished),
+        WebError::Incomplete | WebError::Status(_) => {
             EngineError::because(SourceUnavailable, ErrorReason::OnlineService)
         }
     }
@@ -120,6 +136,14 @@ impl WebTransport for Transport<'_> {
     fn get(&mut self, path: &str, known: Option<u64>) -> Result<Response, TransportError> {
         self.http.zotero_web(path, self.key, known)
     }
+}
+
+/// When a kept file last changed, and its size.
+type Stamp = (std::time::SystemTime, u64);
+
+fn stamp(path: &std::path::Path) -> Option<Stamp> {
+    let metadata = std::fs::metadata(path).ok()?;
+    Some((metadata.modified().ok()?, metadata.len()))
 }
 
 fn copy_name(library: WebLibrary) -> String {
@@ -180,21 +204,51 @@ impl WebOwner {
     }
 
     /// The kept copy of `library`, or a new one when none is kept or it is unreadable.
-    fn load(&self, library: WebLibrary) -> WebCopy {
-        self.cache()
-            .map(|cache| cache.join(copy_name(library)))
-            .and_then(|path| {
-                let file = std::fs::File::open(path).ok()?;
-                let mut bytes = Vec::new();
-                use std::io::Read;
-                file.take(zotero_web::MAX_COPY_BYTES + 1).read_to_end(&mut bytes).ok()?;
-                WebCopy::from_bytes(&bytes, library)
-            })
-            .unwrap_or_else(|| WebCopy::new(library))
+    fn load(&mut self, library: WebLibrary) -> WebCopy {
+        self.read_kept(library).unwrap_or_else(|| WebCopy::new(library))
+    }
+
+    /// The kept copy of `library` as it is on this computer now.
+    fn read_kept(&mut self, library: WebLibrary) -> Option<WebCopy> {
+        let (copy, kept) = self.kept(library)?;
+        self.stamps.insert(library, kept);
+        Some(copy)
+    }
+
+    fn kept(&self, library: WebLibrary) -> Option<(WebCopy, Stamp)> {
+        let path = self.cache()?.join(copy_name(library));
+        let before = stamp(&path)?;
+        let file = std::fs::File::open(&path).ok()?;
+        let mut bytes = Vec::new();
+        use std::io::Read;
+        file.take(zotero_web::MAX_COPY_BYTES + 1).read_to_end(&mut bytes).ok()?;
+        Some((WebCopy::from_bytes(&bytes, library)?, before))
+    }
+
+    /// Whether the kept file changed since this engine read or kept it.
+    fn kept_since(&self, library: WebLibrary) -> bool {
+        let now = self.cache().and_then(|cache| stamp(&cache.join(copy_name(library))));
+        now.is_some() && now.as_ref() != self.stamps.get(&library)
+    }
+
+    /// Take up the copy another engine or process kept since this one read
+    /// or kept it: its sync got further. True when the copy changed.
+    fn catch_up(&mut self, library: WebLibrary) -> bool {
+        if !self.kept_since(library) {
+            return false;
+        }
+        match self.read_kept(library) {
+            Some(kept) => {
+                self.copies.insert(library, kept);
+                self.failures.remove(&library);
+                true
+            }
+            None => false,
+        }
     }
 
     /// Keep `copy` privately; a copy that cannot be kept is read again next time.
-    fn keep(&self, copy: &WebCopy) {
+    fn keep(&mut self, copy: &WebCopy) {
         let Some(cache) = self.cache() else {
             return;
         };
@@ -208,15 +262,19 @@ impl WebOwner {
             let _ = std::fs::set_permissions(&cache, std::fs::Permissions::from_mode(0o700));
         }
         let path = cache.join(copy_name(copy.library()));
-        if let Ok(staged) = ibis_os::atomic_file::AtomicFile::new(&path, &copy.to_bytes()) {
-            let _ = staged.replace();
+        if let Ok(staged) = ibis_os::atomic_file::AtomicFile::new(&path, &copy.to_bytes())
+            && staged.replace().is_ok()
+            && let Some(kept) = stamp(&path)
+        {
+            self.stamps.insert(copy.library(), kept);
         }
     }
 
-    fn forget(&self, library: WebLibrary) {
+    fn forget(&mut self, library: WebLibrary) {
         if let Some(cache) = self.cache() {
             let _ = std::fs::remove_file(cache.join(copy_name(library)));
         }
+        self.stamps.remove(&library);
     }
 }
 
@@ -250,6 +308,8 @@ impl Engine {
             if !owner.copies.contains_key(&library) {
                 let copy = owner.load(library);
                 owner.copies.insert(library, copy);
+            } else if owner.catch_up(library) {
+                changed.push(library);
             }
         }
         let removed = owner.chosen.iter().any(|library| !chosen.contains(library));
@@ -257,11 +317,16 @@ impl Engine {
         let now = Instant::now();
         let (waiting, tried) = owner.pace(|pace| (pace.wait_until.is_some_and(|until| now < until), pace.tried));
         let incomplete = owner.copies.values().any(|copy| !copy.complete());
+        // A sync cut short by its time carries on at once, so a large library arrives in minutes.
+        let unfinished = owner
+            .failures
+            .values()
+            .any(|failure| failure.reason == Some(ErrorReason::ZoteroWebUnfinished));
         let since = tried.map(|tried| now.duration_since(tried));
         let due = since.is_none_or(|since| since >= SYNC_EVERY);
         // Asking again at once only repeats the answer just given.
         let asked = since.is_none_or(|since| since >= SYNC_AGAIN);
-        if !waiting && (due || (asked && (reload || incomplete))) {
+        if !waiting && (due || unfinished || (asked && (reload || incomplete))) {
             owner.pace(|pace| pace.tried = Some(now));
             changed.extend(self.sync_web(&mut owner, cancel)?);
         }
@@ -330,8 +395,9 @@ impl Engine {
                         if let WebError::Busy { seconds } = failure {
                             owner.wait(seconds);
                         }
-                        // Keep what a first read fetched, so the next one carries on.
-                        if !copy.complete() {
+                        // Keep what the read fetched, so the next sync, here or in
+                        // another process, carries on instead of starting again.
+                        if !copy.complete() || copy.carrying_on() {
                             owner.keep(&copy);
                         }
                         owner.failures.insert(library, web_error(failure));
@@ -417,22 +483,63 @@ impl Engine {
 
     /// What the saved key reads.
     pub(crate) fn zotero_web_account(&self, cancel: &Cancellation) -> Result<ZoteroWebAccount, EngineError> {
-        let owner = self.resources.web.recover_lock();
-        let key = owner
-            .read_key()?
-            .ok_or_else(|| EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::ZoteroWebKeyNeeded))?;
-        account(&owner.http(), &key, cancel)
+        let (key, http) = self.glance(|owner, _| Ok::<_, EngineError>((owner.read_key()?, owner.http())))?;
+        let key =
+            key.ok_or_else(|| EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::ZoteroWebKeyNeeded))?;
+        account(&http, &key, cancel)
     }
 
     /// Whether a key is saved, without asking zotero.org.
     pub(crate) fn zotero_web_key_saved(&self) -> Result<bool, EngineError> {
-        Ok(self.resources.web.recover_lock().read_key()?.is_some())
+        self.glance(|owner, _| Ok(owner.read_key()?.is_some()))
+    }
+
+    /// Where the sync of `libraries` stands, without waiting for one that
+    /// is running: when every one was last read whole, and the latest
+    /// failure. Copies not open yet are read from this computer.
+    pub(crate) fn zotero_web_sync(&self, libraries: &[WebLibrary]) -> WebSync {
+        self.glance(|owner, busy| {
+            if busy {
+                return WebSync::Running;
+            }
+            let mut synced_at_ms: Option<u64> = None;
+            let mut failure = None;
+            for &library in libraries {
+                // A copy kept since by another engine or process says when it synced.
+                let at = match owner.copies.get(&library) {
+                    Some(copy) if !owner.kept_since(library) => copy.synced_at_ms(),
+                    _ => owner.kept(library).and_then(|(copy, _)| copy.synced_at_ms()),
+                };
+                let Some(at) = at else {
+                    synced_at_ms = None;
+                    failure = failure.or_else(|| owner.failures.get(&library).copied());
+                    break;
+                };
+                synced_at_ms = Some(synced_at_ms.map_or(at, |oldest| oldest.min(at)));
+                failure = failure.or_else(|| owner.failures.get(&library).copied());
+            }
+            WebSync::Done { synced_at_ms, failure }
+        })
+    }
+
+    /// Look at the owner, or, while a sync holds it, at a fresh one that
+    /// reads the same password store; `look` learns which.
+    fn glance<T>(&self, look: impl FnOnce(&WebOwner, bool) -> T) -> T {
+        match self.resources.web.try_lock() {
+            Ok(owner) => look(&owner, false),
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => look(&poisoned.into_inner(), false),
+            // Tests keep their key and copies in the owner, so they wait for it.
+            #[cfg(test)]
+            Err(std::sync::TryLockError::WouldBlock) => look(&self.resources.web.recover_lock(), false),
+            #[cfg(not(test))]
+            Err(std::sync::TryLockError::WouldBlock) => look(&WebOwner::default(), true),
+        }
     }
 
     /// Remove the key from the password store, and the kept copies of
     /// `libraries` from this computer. The libraries stay open until closed.
     pub(crate) fn forget_zotero_web(&self, libraries: &[WebLibrary], key: bool) -> Result<(), EngineError> {
-        let owner = self.resources.web.recover_lock();
+        let mut owner = self.resources.web.recover_lock();
         if key {
             owner.write_key(None)?;
         }
@@ -495,12 +602,33 @@ mod tests {
         url: url::Url,
         requests: Arc<Mutex<Vec<String>>>,
         refuse: Arc<AtomicBool>,
+        /// The library is empty, as before Zotero has uploaded it.
+        empty: Arc<AtomicBool>,
         stop: Arc<AtomicBool>,
     }
 
-    fn answer(target: &str, key: &str, known: Option<u64>, refuse: bool) -> (u16, Vec<(&'static str, String)>, Value) {
+    fn answer(
+        target: &str,
+        key: &str,
+        known: Option<u64>,
+        refuse: bool,
+        empty: bool,
+    ) -> (u16, Vec<(&'static str, String)>, Value) {
         if key != KEY || refuse {
             return (403, vec![], json!("Forbidden"));
+        }
+        if empty {
+            let version = vec![("Last-Modified-Version", "5".to_owned())];
+            return match target {
+                "/users/475/items/top?format=versions" if known == Some(5) => (304, version, Value::Null),
+                "/users/475/items/top?format=versions" => (200, version, json!({})),
+                "/users/475/collections?format=json&include=data&limit=100&start=0" => {
+                    let mut headers = version;
+                    headers.push(("Total-Results", "0".into()));
+                    (200, headers, json!([]))
+                }
+                _ => (404, vec![], json!("Not found")),
+            };
         }
         let version = |v: u64| vec![("Last-Modified-Version", v.to_string())];
         let row = |key: &str, title: &str| {
@@ -545,8 +673,9 @@ mod tests {
             let url = url::Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
             let requests = Arc::new(Mutex::new(Vec::new()));
             let refuse = Arc::new(AtomicBool::new(false));
+            let empty = Arc::new(AtomicBool::new(false));
             let stop = Arc::new(AtomicBool::new(false));
-            let (seen, refusing, stopped) = (requests.clone(), refuse.clone(), stop.clone());
+            let (seen, refusing, emptied, stopped) = (requests.clone(), refuse.clone(), empty.clone(), stop.clone());
             std::thread::spawn(move || {
                 while !stopped.load(Ordering::Relaxed) {
                     let Ok((mut socket, _)) = listener.accept() else {
@@ -573,7 +702,13 @@ mod tests {
                     }
                     let target = line.split_whitespace().nth(1).unwrap().to_owned();
                     seen.lock().unwrap().push(target.clone());
-                    let (status, headers, body) = answer(&target, &key, known, refusing.load(Ordering::Relaxed));
+                    let (status, headers, body) = answer(
+                        &target,
+                        &key,
+                        known,
+                        refusing.load(Ordering::Relaxed),
+                        emptied.load(Ordering::Relaxed),
+                    );
                     let body = if body.is_null() {
                         String::new()
                     } else {
@@ -595,6 +730,7 @@ mod tests {
                 url,
                 requests,
                 refuse,
+                empty,
                 stop,
             }
         }
@@ -709,6 +845,11 @@ mod tests {
         let failure = engine.open_zotero_web(Some(&[USER]), false, &cancel).unwrap_err();
         assert_eq!(failure.reason, Some(ErrorReason::ZoteroWebKeyNeeded));
         assert!(fake.asked().is_empty());
+        assert!(matches!(
+            engine.zotero_web_sync(&[USER]),
+            WebSync::Done { synced_at_ms: None, failure: Some(failure) }
+                if failure.reason == Some(ErrorReason::ZoteroWebKeyNeeded)
+        ));
 
         let engine = fake.engine(place.path(), Some(KEY));
         engine.open_zotero_web(Some(&[USER]), false, &cancel).unwrap();
@@ -720,6 +861,17 @@ mod tests {
         );
         assert_eq!(fake.asked().len(), 3);
         assert!(place.path().join("cache/user-475.json").is_file());
+        let WebSync::Done {
+            synced_at_ms: Some(synced),
+            failure: None,
+        } = engine.zotero_web_sync(&[USER])
+        else {
+            panic!("a read library has a sync time")
+        };
+        assert_eq!(synced, info.updated_at_ms);
+        // A sync another process made shows too: the copy on this computer says when.
+        let other = fake.engine(place.path(), Some(KEY));
+        assert!(matches!(other.zotero_web_sync(&[USER]), WebSync::Done { synced_at_ms: Some(at), .. } if at == synced));
 
         // Soon after, nothing is asked; asked for, only "anything new?".
         engine.open_zotero_web(None, false, &cancel).unwrap();
@@ -745,6 +897,11 @@ mod tests {
         assert_eq!(titles(&refused).len(), 2);
         let info = web_info(&refused);
         assert_eq!(info.refresh_reason, Some(ErrorReason::ZoteroWebKeyRefused));
+        assert!(matches!(
+            refused.zotero_web_sync(&[USER]),
+            WebSync::Done { synced_at_ms: Some(_), failure: Some(failure) }
+                if failure.reason == Some(ErrorReason::ZoteroWebKeyRefused)
+        ));
         let said = crate::library::LoadError::ZoteroWeb(EngineError::because(
             ErrorCode::SourceUnavailable,
             ErrorReason::ZoteroWebKeyRefused,
@@ -755,5 +912,48 @@ mod tests {
         // Forgetting the copy leaves zotero.org alone and the next open reads it again.
         refused.forget_zotero_web(&[USER], false).unwrap();
         assert!(!place.path().join("cache/user-475.json").exists());
+    }
+
+    #[test]
+    fn a_copy_another_process_finished_replaces_an_early_empty_one_without_syncing_again() {
+        let fake = Fake::new();
+        let place = tempfile::tempdir().unwrap();
+        let cancel = Cancellation::default();
+
+        // Read before Zotero uploaded anything: a whole, empty library.
+        fake.empty.store(true, Ordering::Relaxed);
+        let picker = fake.engine(place.path(), Some(KEY));
+        picker.open_zotero_web(Some(&[USER]), false, &cancel).unwrap();
+        assert!(titles(&picker).is_empty());
+
+        // Another process, such as `ibis zotero-web sync`, reads the uploaded library and keeps it.
+        fake.empty.store(false, Ordering::Relaxed);
+        let cli = fake.engine(place.path(), Some(KEY));
+        cli.open_zotero_web(Some(&[USER]), false, &cancel).unwrap();
+        assert_eq!(titles(&cli), ["Invented harbour tides", "Invented lantern signals"]);
+        fake.asked();
+
+        // The picker takes up that copy at its next opening, before its own sync is due.
+        picker.open_zotero_web(None, false, &cancel).unwrap();
+        assert_eq!(titles(&picker), ["Invented harbour tides", "Invented lantern signals"]);
+        assert!(fake.asked().is_empty());
+        assert!(matches!(
+            picker.zotero_web_sync(&[USER]),
+            WebSync::Done {
+                synced_at_ms: Some(_),
+                failure: None
+            }
+        ));
+        // Its own write is not news to it.
+        picker.open_zotero_web(None, false, &cancel).unwrap();
+        assert!(!picker.resources.web.recover_lock().kept_since(USER));
+    }
+
+    #[test]
+    fn a_library_that_keeps_changing_is_still_arriving() {
+        assert_eq!(
+            web_error(WebError::Changing).reason,
+            Some(ErrorReason::ZoteroWebUnfinished)
+        );
     }
 }
