@@ -244,6 +244,8 @@ def single_result(frame, citation, _reopen):
                    for node in walk(frame))
 
     wait(lambda: named(frame, "Format, APA") and focused(search_label), "the picker footer was absent")
+    library = say("picker-choose-library-menu")
+    wait(lambda: named(frame, library, pyatspi.ROLE_PUSH_BUTTON), "empty Search did not offer Choose Library")
     key("Tab")
     wait(lambda: focused("Format, APA"), "Tab from blank Search did not focus Format")
     key("Escape")
@@ -254,6 +256,7 @@ def single_result(frame, citation, _reopen):
     wait(lambda: focused(search_label), "Escape did not return from Commands to Search")
     type_text("Synthetic signals")
     wait(lambda: selected(frame, "Synthetic signals"), "Synthetic signals was not selected")
+    assert not named(frame, library, pyatspi.ROLE_PUSH_BUTTON), "typing left the library tool in Search"
     _, row = next(result_rows(frame, ("Synthetic signals",)))
     assert not any(node.getRole() == pyatspi.ROLE_LABEL for node in walk(row)), \
         "the list item repeats its name in child labels"
@@ -280,8 +283,12 @@ def single_result(frame, citation, _reopen):
         and button,
         "Copy Citation did not become available",
     )
+    click(frame, say("palette-peek"))
+    wait(lambda: named(frame, say("picker-peek-entry")), "Peek did not render inside the picker")
+    assert focused(search_label), "Peek took focus from Search"
+    assert copy.getState().contains(pyatspi.STATE_SENSITIVE), "Peek disabled Copy Citation"
     assert copy.queryAction().doAction(0)
-    wait(lambda: clipboard() == expected.encode(), "the Copy Citation button did not copy the engine citation")
+    wait(lambda: clipboard() == expected.encode(), "the Copy Citation button did not copy with Peek open")
     print(f"Copy button and preview matched the engine: {expected}")
 
 
@@ -333,10 +340,6 @@ def format_choice(frame, name):
                  if plain(node.name) == name and node.getState().contains(pyatspi.STATE_FOCUSABLE)), None)
 
 
-def format_focused(frame, name):
-    return any(plain(node.name) == name and node.getState().contains(pyatspi.STATE_FOCUSED) for node in walk(frame))
-
-
 def focus_format_search(frame):
     label = say("palette-search-formats")
     entry = wait(lambda: named(frame, label), "the format search field is absent")
@@ -380,11 +383,12 @@ def format_once(frame, citation, reopen, search_label, key_formats, unbracketed)
     wait(lambda: showing(frame, apa), "the format chooser did not preview the current format")
     type_text("pandoc")
     wait(lambda: format_choice(frame, "Pandoc"), "format search did not find Pandoc")
+    wait(lambda: showing(frame, pandoc), "the first Pandoc choice had no preview")
     key("Down")
-    wait(lambda: showing(frame, pandoc), "the focused Pandoc choice had no preview")
-    key("Down")
-    wait(lambda: showing(frame, "@reed2025maps", unlike=pandoc), "moving focus did not preview unbracketed Pandoc")
-    focus_format_search(frame)
+    wait(lambda: focused() and showing(frame, "@reed2025maps", unlike=pandoc),
+         "Down did not preview unbracketed Pandoc with focus in Search")
+    key("Up")
+    wait(lambda: focused() and showing(frame, pandoc), "Up did not return to Pandoc with focus in Search")
     key("ctrl+a")
     type_text("zzqxvnoformat")
     wait(lambda: named(frame, say("palette-no-formats"))
@@ -434,14 +438,15 @@ def bundled_format(frame, _citation, reopen, query, format_query):
     type_text("chicago 17th author-date")
     wait(lambda: format_choice(frame, edition) and not format_choice(frame, "Chicago (author-date)"),
          "the engine's multi-term search did not narrow the Chicago choices")
-    key("Down")
-    wait(lambda: format_focused(frame, edition) and showing(frame, expected) and any(
+    # The English edition is the first match. Down moves to the next edition, Up returns to it.
+    key("Down", "Up")
+    wait(lambda: search.getState().contains(pyatspi.STATE_FOCUSED) and showing(frame, expected) and any(
          node.getRole() == pyatspi.ROLE_LABEL and plain(node.name).startswith("Okafor")
          and title.casefold() in plain(node.name).casefold() for node in walk(frame)),
-         "the focused bundled edition did not preview the citation and entry")
-    click(frame, say("picker-why-use-once"))
+         "Arrow keys did not preview the bundled edition while Search kept focus")
+    key("Return")
     wait(lambda: named(frame, f"Format, {edition}") and named(frame, expected)
-         and search.getState().contains(pyatspi.STATE_FOCUSED), "Use Once did not apply the bundled edition")
+         and search.getState().contains(pyatspi.STATE_FOCUSED), "Return did not apply the bundled edition once")
     assert selected(frame, title) and search.queryText().getText(0, len(query)) == query
     key("Return")
     wait(lambda: clipboard() == expected.encode(), "the bundled edition did not copy the expected citation")
@@ -558,16 +563,14 @@ def details_and_headings(frame, _citation, _reopen):
          and plain(preview.name).index("Reed") < plain(preview.name).index("417"),
          "the reference could not be moved earlier")
     assert named(frame, details), "reordering closed the details"
-    assert shelf().queryAction().doAction(0)
-    wait(lambda: not named(frame, details), "clicking the open shelf did not fold it")
-    assert wait(shelf, "the reordered preview was not shown").queryAction().doAction(0)
-    wait(lambda: named(frame, details) and selected(frame, "Maps of islands that drift"),
-         "the reordered details did not select Maps")
-    click(frame, say("key-remove-from-citation"))
+    assert selected(frame, "Maps of islands that drift"), "selection did not follow the moved occurrence"
+    key("Delete")
     wait(lambda: any(node.getRole() == pyatspi.ROLE_PUSH_BUTTON and "417" in plain(node.name)
                      and "Reed" not in plain(node.name) for node in walk(frame)),
          "removing the reference did not update the preview")
-    print("GTK exposed a heading and applied page, before, after, Shift+Return, Tab, ordering and removal.")
+    assert shelf().queryAction().doAction(0)
+    wait(lambda: not named(frame, details), "clicking the open shelf did not fold it")
+    print("GTK applied page, before, after, Shift+Return, Tab, reordering and Delete without reopening details.")
 
 
 def resume_draft(binary):
@@ -666,6 +669,8 @@ def first_run(binary, zotero=False):
                      and search.getState().contains(pyatspi.STATE_FOCUSED), "practice Search did not take focus")
                 type_text("shannon")
                 wait(lambda: named(frame, say("picker-native-practice-confirm")), "practice did not offer completion")
+                for message in ("picker-commands", "key-add-to-citation", "palette-peek"):
+                    assert not named(frame, say(message), pyatspi.ROLE_PUSH_BUTTON), f"practice offered {message}"
                 key("Return")
                 landed = (say("settings-welcome-try-done", value="KEY").split("KEY")[0], say("settings-welcome-try-done-open"))
                 wait(lambda: any(plain(node.name).startswith(landed) for node in walk(welcome)),

@@ -110,12 +110,7 @@ def picture(window, out, appearance, state):
     settle()
     path = out / appearance / f"{state}.png"
     path.parent.mkdir(parents=True, exist_ok=True)
-    # Peek is a separately mapped X11 surface. Trim the empty virtual desktop
-    # around both it and the picker so the capture includes the entire card.
-    if state == "peek":
-        check.output("import", "-window", "root", "-trim", "+repage", str(path))
-    else:
-        check.output("import", "-window", window, str(path))
+    check.output("import", "-window", window, str(path))
     print(f"{appearance}/{state}.png")
 
 

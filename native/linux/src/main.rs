@@ -953,9 +953,8 @@ struct Picker {
     search_icon: Cell<SearchIcon>,
     format_mark: gtk::Label,
     search_prompt: RefCell<Option<String>>,
-    /// Small tools beside an empty Search; they fade once typing starts.
-    /// Read Text from Screen, as an icon at the end of an empty Search.
-    screen_tool: RefCell<Option<String>>,
+    /// Small tools beside an empty Search.
+    search_tools: [(PickerActionId, gtk::Button); 2],
     reading_screen: Cell<bool>,
     /// The one suggestion row above the results.
     suggestion: suggestion::SuggestionRow,
@@ -963,7 +962,6 @@ struct Picker {
     preview: gtk::Label,
     /// "N References" under the citation once it holds more than one.
     reference_count: gtk::Label,
-    tokens: gtk::Box,
     details_button: gtk::Button,
     /// The shelf's disclosure: down at rest, up while its references show.
     shelf_chevron: gtk::Image,
@@ -981,8 +979,9 @@ struct Picker {
     details_open: RefCell<Option<gtk::Widget>>,
     /// The open citation lists its references, so the list follows each change.
     references_shown: Cell<bool>,
-    /// Peek: the reference it shows and its popover beside that row.
-    peek: RefCell<Option<(ItemRef, gtk::Popover)>>,
+    /// Peek shares the results area and leaves keyboard focus in Search.
+    peek_pane: gtk::ScrolledWindow,
+    peek: RefCell<Option<ItemRef>>,
     /// The state revision Peek last asked the engine about.
     peek_revision: Cell<Option<u64>>,
     /// The part of the Peek card the engine fills: the citation and its entry.
@@ -1108,6 +1107,7 @@ struct Picker {
     show_item_type: Cell<bool>,
     /// The value the shown rows were built with, so a change rebuilds them.
     shown_item_type: Cell<bool>,
+    shown_practice: Cell<bool>,
 }
 
 impl Picker {
@@ -1158,19 +1158,6 @@ impl Picker {
             .visible(false)
             .css_classes(["caption", "ibis-count"])
             .build();
-        // The references in the citation, as tokens above it once there is more than the highlight.
-        let tokens = gtk::Box::new(gtk::Orientation::Horizontal, 5);
-        let token_line = gtk::ScrolledWindow::builder()
-            .child(&tokens)
-            .hscrollbar_policy(gtk::PolicyType::External)
-            .vscrollbar_policy(gtk::PolicyType::Never)
-            .visible(false)
-            .build();
-        let citation = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        citation.set_hexpand(true);
-        citation.set_valign(gtk::Align::Center);
-        citation.append(&token_line);
-        citation.append(&preview);
         // The shelf: the Ibis quote marks, the citation, the count and a chevron, on a libadwaita card that
         // takes clicks, so it reads as something that opens, as the Mac's glass shelf does.
         let quote = gtk::Image::builder()
@@ -1188,7 +1175,7 @@ impl Picker {
         chevron.set_accessible_role(gtk::AccessibleRole::Presentation);
         let shelf = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         shelf.append(&quote);
-        shelf.append(&citation);
+        shelf.append(&preview);
         shelf.append(&reference_count);
         shelf.append(&chevron);
         let details_button = gtk::Button::builder()
@@ -1358,7 +1345,24 @@ impl Picker {
             .vhomogeneous(false)
             .transition_type(gtk::StackTransitionType::None)
             .build();
-        result_stack.add_named(&scrolled, Some("results"));
+        let results_page = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        scrolled.set_hexpand(true);
+        results_page.append(&scrolled);
+        let peek_pane = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .width_request(280)
+            .min_content_height(layout_tokens::PICKER_EMPTY_HEIGHT as i32)
+            .can_focus(false)
+            .visible(false)
+            .build();
+        let separator = gtk::Separator::new(gtk::Orientation::Vertical);
+        peek_pane
+            .bind_property("visible", &separator, "visible")
+            .sync_create()
+            .build();
+        results_page.append(&separator);
+        results_page.append(&peek_pane);
+        result_stack.add_named(&results_page, Some("results"));
         result_stack.add_named(&details_page, Some("details"));
         result_stack.add_named(&format.page, Some("format"));
         content.append(&result_stack);
@@ -1405,6 +1409,20 @@ impl Picker {
         let search_line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         search_line.append(&format_mark);
         search_line.append(&search);
+        let search_tools = [
+            (PickerActionId::SearchFromScreen, "applets-screenshooter-symbolic"),
+            (PickerActionId::ChooseLibrary, "folder-open-symbolic"),
+        ]
+        .map(|(id, icon)| {
+            let button = gtk::Button::builder()
+                .icon_name(icon)
+                .css_classes(["flat"])
+                .focus_on_click(false)
+                .visible(false)
+                .build();
+            search_line.append(&button);
+            (id, button)
+        });
         header.set_title_widget(Some(&search_line));
         header.set_decoration_layout(Some(":close"));
         let toolbar = adw::ToolbarView::new();
@@ -1431,7 +1449,7 @@ impl Picker {
             .build();
         window.add_action(&start_over);
         let picker = Rc::new(Self {
-            screen_tool: RefCell::new(None),
+            search_tools,
             reading_screen: Cell::new(false),
             search,
             search_icon: Cell::new(SearchIcon::Bird),
@@ -1441,7 +1459,6 @@ impl Picker {
             results,
             preview,
             reference_count,
-            tokens,
             notice_fix,
             notice_dismiss,
             notice: RefCell::default(),
@@ -1457,6 +1474,7 @@ impl Picker {
             shelf_after: notice_line.clone().upcast(),
             details_open: RefCell::default(),
             references_shown: Cell::new(false),
+            peek_pane,
             peek: RefCell::default(),
             peek_revision: Cell::new(None),
             peek_section: RefCell::default(),
@@ -1549,6 +1567,7 @@ impl Picker {
             presentation: Cell::new(0),
             show_item_type: Cell::new(true),
             shown_item_type: Cell::new(true),
+            shown_practice: Cell::new(false),
         });
         picker.bind();
         PickerWindow { window, picker }
@@ -1790,24 +1809,28 @@ impl Picker {
             self,
             move |_| picker.submit(None, true)
         ));
+        for (command, button) in &self.search_tools {
+            let command = *command;
+            button.connect_clicked(glib::clone!(
+                #[weak(rename_to = picker)]
+                self,
+                move |_| picker.run_command(command)
+            ));
+        }
         self.search.set_icon_activatable(gtk::EntryIconPosition::Secondary, true);
         self.search.connect_icon_press(glib::clone!(
             #[weak(rename_to = picker)]
             self,
             move |_, position| {
                 if position == gtk::EntryIconPosition::Secondary {
-                    if picker.format.is_open() {
-                        picker.search.set_text("");
-                    } else {
-                        picker.run_command(PickerActionId::SearchFromScreen);
-                    }
+                    picker.run_command(PickerActionId::ClearSearch);
                 }
             }
         ));
         self.search.connect_changed(glib::clone!(
             #[weak(rename_to = picker)]
             self,
-            move |_| picker.show_screen_tool()
+            move |_| picker.update_search_tools()
         ));
         for (index, button) in self.empty_others.iter().enumerate() {
             button.connect_clicked(glib::clone!(
@@ -1959,7 +1982,7 @@ impl Picker {
                         picker.format.dismiss();
                         return glib::Propagation::Stop;
                     }
-                    if modifiers.is_empty() && picker.format.focus_choice(key) {
+                    if modifiers.is_empty() && picker.format.move_choice(key) {
                         return glib::Propagation::Stop;
                     }
                     return glib::Propagation::Proceed;
@@ -2539,6 +2562,9 @@ impl Picker {
     }
 
     fn toggle_commands(self: &Rc<Self>, mouse: bool) {
+        if self.practice.get() {
+            return;
+        }
         self.format.dismiss();
         self.close_details();
         self.close_peek();
@@ -2657,6 +2683,7 @@ impl Picker {
                     if self.practice.get() || (!welcome && !self.sample_button.is_visible()) {
                         continue;
                     }
+                    self.close_peek();
                     self.practice.set(true);
                     self.sample_button.set_visible(false);
                     self.applying_query.set(true);
@@ -2748,7 +2775,7 @@ impl Picker {
                     Turn::WhyFormat(request)
                 }
                 Input::Peek(item) => {
-                    if self.peek.borrow().as_ref().is_none_or(|(shown, _)| *shown != item) {
+                    if self.peek.borrow().as_ref() != Some(&item) {
                         continue;
                     }
                     Turn::Peek(PickerPeekRequest {
@@ -2885,6 +2912,7 @@ impl Picker {
             && !reading_ai_additions
             && !changing_preference
             && !reading_format
+            && !matches!(turn, Turn::Peek(_))
             && editing.is_none()
         {
             self.ticket.take();
@@ -3361,11 +3389,7 @@ impl Picker {
                 }
                 Ok(Reply::Peek(request, result)) => {
                     let current = picker.revision.get() == request.revision
-                        && picker
-                            .peek
-                            .borrow()
-                            .as_ref()
-                            .is_some_and(|(shown, _)| *shown == request.item);
+                        && picker.peek.borrow().as_ref() == Some(&request.item);
                     if current && result.pending {
                         // The citation is still rendering: ask again for the same revision.
                         let item = request.item.clone();
@@ -3459,7 +3483,6 @@ impl Picker {
             self.queue_format_read(Input::FormatMenu);
         }
         self.search_prompt.replace(state.screen.search_prompt.clone());
-        self.update_search_header();
         self.revision.set(state.revision);
         self.start_over
             .set_enabled(action(&state.screen, PickerActionId::StartOver).is_some_and(|action| action.enabled));
@@ -3562,12 +3585,6 @@ impl Picker {
         );
         self.typed_add_keys
             .replace(state.screen.typed_add.iter().map(Binding::from).collect());
-        self.screen_tool.replace(
-            action(&state.screen, PickerActionId::SearchFromScreen)
-                .filter(|action| action.enabled)
-                .map(|action| action.label.clone()),
-        );
-        self.show_screen_tool();
         // Escape's steps stay with Escape, and the keys in `keys::ACTIONS` are the app's.
         // Every other command a person may give a key runs from that key here.
         let escape = Binding::parse("Escape");
@@ -3617,33 +3634,7 @@ impl Picker {
         self.details_button.set_visible(
             !self.practice.get() && !state.citation.is_empty() && state.palette.is_none() && !self.format.is_open(),
         );
-        let added = state.citation.len();
-        let tokens = std::mem::take(&mut state.screen.tokens);
-        while let Some(token) = self.tokens.first_child() {
-            self.tokens.remove(&token);
-        }
-        for token in &tokens {
-            let text = [Some(token.label.as_str()), token.locator.as_deref()]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join(" · ");
-            let pill = gtk::Label::builder()
-                .label(&text)
-                .tooltip_text(&text)
-                .max_width_chars(44)
-                .ellipsize(pango::EllipsizeMode::End)
-                .css_classes(["ibis-token", "caption"])
-                .build();
-            if !token.added {
-                pill.add_css_class("dim-label");
-            }
-            self.tokens.append(&pill);
-        }
-        if let Some(line) = self.tokens.parent().and_then(|view| view.parent()) {
-            line.set_visible(!tokens.is_empty());
-        }
-        self.preview.set_lines(if tokens.is_empty() { 2 } else { 1 });
+        let added = state.citation.iter().filter(|entry| entry.added).count();
         self.reference_count.set_visible(added > 1);
         if added > 1 {
             self.reference_count.set_text(&added.to_string());
@@ -3652,14 +3643,15 @@ impl Picker {
             );
         }
         self.repeat_reference.replace(state.screen.repeat_reference.take());
-        let changed = *self.entries.borrow() != state.citation;
-        self.entries.replace(state.citation);
-        if changed && self.references_shown.get() {
-            self.show_references();
+        let previous = self.entries.replace(state.citation);
+        if self.references_shown.get() && previous != *self.entries.borrow() {
+            let index = restored_selection(&previous, &self.entries.borrow(), self.details_selection.get());
+            self.show_references(index);
         }
         self.offered_forms.replace(state.forms);
         let palette = state.palette.is_some();
         self.palette.replace(state.palette);
+        self.update_search_header();
         let notice = state
             .screen
             .notice
@@ -3699,9 +3691,11 @@ impl Picker {
         let results_changed = *self.rows.borrow() != rows
             || *self.section_heads.borrow() != heads
             || *self.marked.borrow() != marked
-            || self.shown_item_type.get() != show_type;
+            || self.shown_item_type.get() != show_type
+            || self.shown_practice.get() != self.practice.get();
         if results_changed {
             self.shown_item_type.set(show_type);
+            self.shown_practice.set(self.practice.get());
             if palette {
                 self.results.add_css_class("ibis-commands");
             } else {
@@ -3725,7 +3719,9 @@ impl Picker {
         let row = highlight.and_then(|index| self.results.row_at_index(index as i32));
         self.results.select_row(row.as_ref());
         // Peek follows the highlight, as Quick Look follows the selection.
-        if self.peek.borrow().is_some() {
+        if palette {
+            self.close_peek();
+        } else if self.peek.borrow().is_some() {
             self.show_peek();
         }
         self.accept_row_input.set(true);
@@ -3890,7 +3886,7 @@ impl Picker {
         self.footer.set_visible(!in_format && self.footer_shown.get());
         self.format.footer.set_visible(in_format);
         self.format.button.set_visible(!in_details && !practice);
-        self.commands.set_visible(!in_details);
+        self.commands.set_visible(!in_details && !practice);
         self.add_reference.set_visible(in_details);
         self.details_copy.set_visible(
             in_details
@@ -3917,7 +3913,7 @@ impl Picker {
             self.search.update_property(&[gtk::accessible::Property::Label(prompt)]);
         }
         self.update_search_icon();
-        self.show_screen_tool();
+        self.update_search_tools();
     }
 
     fn update_search_icon(&self) {
@@ -3939,6 +3935,9 @@ impl Picker {
         let icon = show_type.then(|| icons::type_icon(row.kind, row.item_type.as_deref()));
         let (view, trailing) = reference_row(row, mark.and_then(|(_, note)| note.as_deref()), icon, mark.is_some());
         view.set_focusable(false);
+        if self.practice.get() {
+            return view;
+        }
         let check = gtk::Image::from_icon_name("object-select-symbolic");
         check.add_css_class("accent");
         if mark.is_some() {
@@ -4382,7 +4381,10 @@ impl Picker {
             }
             WhyFormat => self.run_effect_command(WhyFormat),
             Practice => self.enqueue(Input::StartPractice),
-            ClearSearch => self.search.set_text(""),
+            ClearSearch => {
+                self.search.set_text("");
+                self.search.grab_focus_without_selecting();
+            }
             ChooseLibrary => self.open_chooser(false),
             LocateLibrary => self.open_chooser(true),
             SearchFromScreen => self.search_from_screen(),
@@ -4434,27 +4436,29 @@ impl Picker {
         }
     }
 
-    /// Read Text from Screen sits inside an empty Search, as on the Mac and
-    /// Windows, and goes once typing starts; its key and command stay.
-    fn show_screen_tool(&self) {
-        if self.format.is_open() {
-            let clear = word("picker-clear-search");
-            let typed = !self.search.text().is_empty();
-            self.search.set_icon_from_icon_name(
-                gtk::EntryIconPosition::Secondary,
-                typed.then_some("edit-clear-symbolic"),
-            );
-            self.search
-                .set_icon_tooltip_text(gtk::EntryIconPosition::Secondary, typed.then_some(&clear));
-            return;
-        }
-        let label = self.screen_tool.borrow();
-        let shown = label.as_deref().filter(|_| self.search.text().is_empty());
+    fn update_search_tools(&self) {
+        let typed = !self.search.text().is_empty();
+        let clear = word("picker-clear-search");
         self.search.set_icon_from_icon_name(
             gtk::EntryIconPosition::Secondary,
-            shown.map(|_| "applets-screenshooter-symbolic"),
+            typed.then_some("edit-clear-symbolic"),
         );
-        self.search.set_icon_tooltip_text(gtk::EntryIconPosition::Secondary, shown);
+        self.search
+            .set_icon_tooltip_text(gtk::EntryIconPosition::Secondary, typed.then_some(&clear));
+        let empty = !typed
+            && self.search.get_visible()
+            && !self.format.is_open()
+            && !self.practice.get()
+            && self.palette.borrow().is_none();
+        let actions = self.row_actions.borrow();
+        for (id, tool) in &self.search_tools {
+            let action = actions.iter().find(|action| action.id == *id && action.enabled);
+            tool.set_visible(empty && action.is_some());
+            if let Some(action) = action {
+                tool.set_tooltip_text(Some(&action.label));
+                tool.update_property(&[gtk::accessible::Property::Label(&action.label)]);
+            }
+        }
     }
 
     /// Search for the lines Tesseract reads from the selected screen area.
@@ -4667,31 +4671,36 @@ impl Picker {
     }
 
     fn close_peek(&self) -> bool {
-        let Some((_, popover)) = self.peek.take() else {
+        if self.peek.take().is_none() {
             return false;
-        };
+        }
         self.peek_section.take();
         self.peek_revision.set(None);
-        popover.popdown();
-        popover.unparent();
+        self.peek_pane.set_visible(false);
+        self.peek_pane.set_child(gtk::Widget::NONE);
+        self.fit_frame();
         true
     }
 
-    /// Peek, as the Mac's Quick Look shows a file: a popover beside the highlighted
-    /// row that never takes the keyboard, so typing goes on.
     fn show_peek(self: &Rc<Self>) {
+        if self.practice.get()
+            || self.palette.borrow().is_some()
+            || self.format.is_open()
+            || self.details_open.borrow().is_some()
+        {
+            return;
+        }
         let rows = self.rows.borrow();
-        let Some((index, row)) = self
+        let Some(row) = self
             .results
             .selected_row()
-            .and_then(|view| usize::try_from(view.index()).ok())
-            .and_then(|index| rows.get(index).map(|row| (index, row)))
+            .and_then(|view| rows.get(view.index() as usize))
         else {
             drop(rows);
             self.close_peek();
             return;
         };
-        if self.peek.borrow().as_ref().is_some_and(|(shown, _)| *shown == row.id) {
+        if self.peek.borrow().as_ref() == Some(&row.id) {
             // The same reference in a new state: its citation may read differently now.
             if self.peek_revision.get() != Some(self.revision.get()) {
                 self.peek_revision.set(Some(self.revision.get()));
@@ -4701,22 +4710,19 @@ impl Picker {
             }
             return;
         }
-        let Some(anchor) = self.results.row_at_index(index as i32) else {
-            return;
-        };
         let card = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(6)
-            .width_request(280)
-            .margin_top(6)
-            .margin_bottom(6)
-            .margin_start(6)
-            .margin_end(6)
+            .margin_top(12)
+            .margin_bottom(12)
+            .margin_start(12)
+            .margin_end(12)
             .build();
         let line = |text: &str, classes: &[&str]| {
             gtk::Label::builder()
                 .label(text)
                 .wrap(true)
+                .wrap_mode(pango::WrapMode::WordChar)
                 .xalign(0.0)
                 .max_width_chars(36)
                 .css_classes(classes.to_vec())
@@ -4746,18 +4752,13 @@ impl Picker {
         card.update_property(&[gtk::accessible::Property::Label(&row.title)]);
         let id = row.id.clone();
         drop(rows);
-        self.close_peek();
         self.peek_section.replace(Some(section));
         self.peek_revision.set(Some(self.revision.get()));
-        let popover = gtk::Popover::builder()
-            .child(&card)
-            .position(gtk::PositionType::Right)
-            .autohide(false)
-            .can_focus(false)
-            .build();
-        popover.set_parent(&anchor);
-        popover.popup();
-        self.peek.replace(Some((id.clone(), popover)));
+        self.peek.replace(Some(id.clone()));
+        self.peek_pane.set_child(Some(&card));
+        self.peek_pane.vadjustment().set_value(0.0);
+        self.peek_pane.set_visible(true);
+        self.fit_frame();
         self.enqueue(Input::Peek(id));
     }
 
@@ -4781,6 +4782,7 @@ impl Picker {
             );
             let text = gtk::Label::builder()
                 .wrap(true)
+                .wrap_mode(pango::WrapMode::WordChar)
                 .xalign(0.0)
                 .max_width_chars(36)
                 .selectable(true)
@@ -4797,6 +4799,7 @@ impl Picker {
                 &gtk::Label::builder()
                     .label(note)
                     .wrap(true)
+                    .wrap_mode(pango::WrapMode::WordChar)
                     .xalign(0.0)
                     .max_width_chars(36)
                     .css_classes(["caption", "dim-label"])
@@ -4817,24 +4820,19 @@ impl Picker {
         if let Some((item, occurrence)) = single {
             self.enqueue(Input::EditReference(item, occurrence));
         } else {
-            self.show_references();
+            self.show_references(0);
         }
     }
 
     /// The citation's references under the raised shelf. Already open, the list is rebuilt in place, so a
     /// move or removal shows at once and the shelf stays where it is.
-    fn show_references(self: &Rc<Self>) {
+    fn show_references(self: &Rc<Self>, selection: usize) {
         let entries = self.entries.borrow();
         if entries.is_empty() {
             drop(entries);
             self.close_details();
             return;
         }
-        let selection = if self.references_shown.get() {
-            self.details_selection.get()
-        } else {
-            0
-        };
         let list = details::references(
             &entries,
             self.repeat_reference.borrow().as_deref(),
@@ -4850,7 +4848,7 @@ impl Picker {
                 move |intent| picker.enqueue(Input::Edit(intent))
             ),
         );
-        let selection = selection.min(entries.len() - 1);
+        self.details_selection.set(selection);
         drop(entries);
         let open = self.details_open.borrow().clone().and_downcast::<gtk::ScrolledWindow>();
         match open {
@@ -4894,6 +4892,7 @@ impl Picker {
     }
 
     fn open_details(self: &Rc<Self>, child: &impl IsA<gtk::Widget>) {
+        self.close_peek();
         self.close_details();
         self.references_shown.set(false);
         if !self.details_button.is_mapped() {
@@ -5356,6 +5355,16 @@ fn runs_from_empty(id: PickerActionId) -> bool {
     matches!(id, ChooseLibrary | LocateLibrary | OpenSource | ClearSearch | Reload)
 }
 
+/// Repeated works have distinct occurrences. If the selection was removed, focus
+/// the row that took its place or the preceding row at the end of the list.
+fn restored_selection(previous: &[PickerEntry], entries: &[PickerEntry], index: usize) -> usize {
+    previous
+        .get(index)
+        .and_then(|entry| entry.occurrence)
+        .and_then(|id| entries.iter().position(|entry| entry.occurrence == Some(id)))
+        .unwrap_or_else(|| index.min(entries.len().saturating_sub(1)))
+}
+
 fn runs_from_notice(command: PickerActionId) -> bool {
     use PickerActionId::*;
     matches!(
@@ -5422,6 +5431,23 @@ mod tests {
             "match_reasons": [],
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn details_follow_a_repeated_occurrence_through_reorder_and_removal() {
+        let entry = |id| PickerEntry {
+            row: invented_row("2024"),
+            details: Default::default(),
+            added: true,
+            occurrence: Some(id),
+            note: None,
+        };
+        let before = [entry(7), entry(9), entry(12)];
+        let after = [entry(9), entry(7), entry(12)];
+        assert_eq!(restored_selection(&before, &after, 1), 0);
+        assert_eq!(restored_selection(&before, &after, 0), 1);
+        assert_eq!(restored_selection(&after, &after[1..], 0), 0);
+        assert_eq!(restored_selection(&after, &after[..2], 2), 1);
     }
 
     #[gtk::test]
