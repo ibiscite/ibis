@@ -99,7 +99,10 @@ private struct HomeRoot: View {
     }
 
     private var title: String {
-        if store.section == .thisDocument, let document = store.document { return document.name }
+        if store.section == .thisDocument {
+            // With no document open this is the Library start page.
+            return store.document?.name ?? store.model?.words.library ?? PickerWords.text(.library)
+        }
         return store.model?.sections.first { $0.section == store.section }?.title ?? PickerWords.text(.app)
     }
 
@@ -121,6 +124,8 @@ private struct HomeRoot: View {
                     .disabled(store.busy)
                 Button(words.share, systemImage: "square.and.arrow.up") { store.sharing = true }
                     .help(words.share)
+                    // The Library start page has nothing of its own to share.
+                    .disabled(store.section == .thisDocument && store.document == nil)
                 Button(words.copyBibliography, systemImage: "document.on.document", action: store.copyBibliography)
                     .help(words.copyBibliography)
                     .disabled(store.bibliography == nil)

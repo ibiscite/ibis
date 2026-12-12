@@ -933,6 +933,7 @@ palette-back = 返回
 palette-run = 运行
 palette-recent = 最近
 palette-citation = 此引用
+palette-reference = 此参考文献
 palette-library = 此文献库
 palette-ibis = Ibis
 palette-word = 此 Word 文稿
@@ -995,6 +996,7 @@ palette-words-quit = 退出 关闭 停止 exit close stop
 
 app-tray-settings = 设置…
 settings-about = 关于 Ibis
+settings-list-search = 搜索
 settings-search = 搜索设置
 settings-no-results = 没有与“{ $query }”匹配的设置
 about-version = 版本 { $version }

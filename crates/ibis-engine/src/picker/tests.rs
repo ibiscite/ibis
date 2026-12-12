@@ -2310,8 +2310,21 @@ fn browsing_commands_groups_them_by_job_and_typing_ranks_one_list() {
         .collect();
     assert!(titles.len() > 1, "each job has its heading: {titles:?}");
     assert!(
-        titles.iter().skip(1).all(Option::is_some),
-        "only the leading block goes without a heading"
+        titles.iter().all(Option::is_some),
+        "every block has a heading: {titles:?}"
+    );
+    let citation = browsing
+        .screen
+        .sections
+        .iter()
+        .find(|section| section.title.as_deref() == Some("This citation"))
+        .unwrap();
+    assert!(
+        matches!(
+            citation.rows[0].command,
+            Some(PickerActionId::Deliver | PickerActionId::Copy)
+        ),
+        "cite and copy lead the citation's group"
     );
     let mut unique = titles.clone();
     unique.dedup();
