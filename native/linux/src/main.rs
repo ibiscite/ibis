@@ -4200,8 +4200,7 @@ impl Picker {
         self.search.set_icon_tooltip_text(gtk::EntryIconPosition::Secondary, shown);
     }
 
-    /// Hide the picker while GNOME takes the screen and the person picks an area, then search
-    /// for the lines Tesseract reads there.
+    /// Search for the lines Tesseract reads from the selected screen area.
     fn search_from_screen(self: &Rc<Self>) {
         if self.reading_screen.replace(true) {
             return;
@@ -4214,14 +4213,11 @@ impl Picker {
             self.reading_screen.set(false);
             return;
         };
-        window.set_visible(false);
         glib::spawn_future_local(glib::clone!(
             #[weak(rename_to = picker)]
             self,
             async move {
-                // Let the compositor take the picker off the screen before the capture.
-                glib::timeout_future(Duration::from_millis(200)).await;
-                let read = screen_text::read(&app, catalogue::language().tag()).await;
+                let read = screen_text::read(&window, &app, catalogue::language().tag()).await;
                 picker.reading_screen.set(false);
                 window.present();
                 picker.search.grab_focus_without_selecting();
