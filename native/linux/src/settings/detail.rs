@@ -84,7 +84,7 @@ impl Content {
     fn build(host: Host, target: Target, page: Option<glib::WeakRef<adw::NavigationPage>>) -> gtk::Box {
         let container = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(8)
+            .spacing(crate::layout_tokens::design::GAP_RELATED)
             .build();
         if page.is_some() {
             container.set_margin_top(12);

@@ -756,40 +756,6 @@ enum SettingsDeclaration {
                 SettingsGroup(
                     collapsed: false,
                     footer: nil,
-                    id: "file",
-                    rows: [
-                        SettingsRow(
-                            binding: .action(key: .openSettingsFile),
-                            capability: .always,
-                            control: .action(button: "settings-file-open"),
-                            enabledWhen: nil,
-                            help: "settings-file-line",
-                            helpLine: "settings-file-line",
-                            id: .settingsFile,
-                            label: "settings-file",
-                            searchWords: [],
-                            settingsKey: nil,
-                            target: nil
-                        ),
-                        SettingsRow(
-                            binding: .action(key: .installCli),
-                            capability: .always,
-                            control: .detail(button: "settings-install-cli-button", target: .installCli),
-                            enabledWhen: nil,
-                            help: "settings-install-cli-line",
-                            helpLine: "settings-install-cli-line",
-                            id: .installCli,
-                            label: "settings-install-cli",
-                            searchWords: [],
-                            settingsKey: nil,
-                            target: nil
-                        )
-                    ],
-                    title: "settings-settings-files"
-                ),
-                SettingsGroup(
-                    collapsed: false,
-                    footer: nil,
                     id: "backup",
                     rows: [
                         SettingsRow(
@@ -835,10 +801,36 @@ enum SettingsDeclaration {
                     title: "settings-backup"
                 ),
                 SettingsGroup(
-                    collapsed: false,
+                    collapsed: true,
                     footer: nil,
-                    id: "troubleshooting",
+                    id: "more",
                     rows: [
+                        SettingsRow(
+                            binding: .action(key: .openSettingsFile),
+                            capability: .always,
+                            control: .action(button: "settings-file-open"),
+                            enabledWhen: nil,
+                            help: "settings-file-line",
+                            helpLine: "settings-file-line",
+                            id: .settingsFile,
+                            label: "settings-file",
+                            searchWords: [],
+                            settingsKey: nil,
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .action(key: .installCli),
+                            capability: .always,
+                            control: .detail(button: "settings-install-cli-button", target: .installCli),
+                            enabledWhen: nil,
+                            help: "settings-install-cli-line",
+                            helpLine: "settings-install-cli-line",
+                            id: .installCli,
+                            label: "settings-install-cli",
+                            searchWords: [],
+                            settingsKey: nil,
+                            target: nil
+                        ),
                         SettingsRow(
                             binding: .action(key: .copyDiagnostics),
                             capability: .always,
@@ -892,7 +884,7 @@ enum SettingsDeclaration {
                             target: nil
                         )
                     ],
-                    title: "settings-troubleshooting"
+                    title: "settings-more"
                 )
             ],
             id: .general,
@@ -985,6 +977,19 @@ enum SettingsDeclaration {
                             searchWords: ["settings-online-services-words"],
                             settingsKey: "unpaywall_email",
                             target: nil
+                        ),
+                        SettingsRow(
+                            binding: .native(key: .onlinePermission),
+                            capability: .always,
+                            control: .detail(button: nil, target: .onlineGrant),
+                            enabledWhen: nil,
+                            help: "settings-permission-online-line",
+                            helpLine: "settings-permission-online-line",
+                            id: .onlinePermission,
+                            label: "settings-online-actions",
+                            searchWords: ["settings-permission-words"],
+                            settingsKey: "online_actions",
+                            target: .online
                         )
                     ],
                     title: "settings-online-services"
@@ -2293,6 +2298,19 @@ enum SettingsDeclaration {
                             searchWords: ["ai-apps-words"],
                             settingsKey: nil,
                             target: nil
+                        ),
+                        SettingsRow(
+                            binding: .native(key: .aiPermission),
+                            capability: .always,
+                            control: .detail(button: nil, target: .assistantGrants),
+                            enabledWhen: nil,
+                            help: "settings-permission-ai-line",
+                            helpLine: "settings-permission-ai-line",
+                            id: .aiPermission,
+                            label: "ai-apps-group",
+                            searchWords: ["settings-permission-words"],
+                            settingsKey: nil,
+                            target: nil
                         )
                     ],
                     title: nil
@@ -2503,6 +2521,19 @@ enum SettingsDeclaration {
                             searchWords: ["citations-editor-words"],
                             settingsKey: "editor_endpoint",
                             target: nil
+                        ),
+                        SettingsRow(
+                            binding: .native(key: .editorPermission),
+                            capability: .always,
+                            control: .detail(button: nil, target: .editorGrant),
+                            enabledWhen: nil,
+                            help: "settings-permission-editor-line",
+                            helpLine: "settings-permission-editor-line",
+                            id: .editorPermission,
+                            label: "settings-editor-title",
+                            searchWords: ["settings-permission-words"],
+                            settingsKey: "editor_endpoint",
+                            target: .editors
                         )
                     ],
                     title: nil
@@ -2534,21 +2565,22 @@ enum SettingsDeclaration {
     static let clearHistory = pages[0].groups[3].rows[2]
     static let learnSearch = pages[0].groups[3].rows[3]
     static let clearSearchHistory = pages[0].groups[3].rows[4]
-    static let settingsFile = pages[0].groups[4].rows[0]
-    static let installCli = pages[0].groups[4].rows[1]
-    static let backupFolder = pages[0].groups[5].rows[0]
-    static let importSettings = pages[0].groups[5].rows[1]
-    static let exportSettings = pages[0].groups[5].rows[2]
-    static let copyDiagnostics = pages[0].groups[6].rows[0]
-    static let resetSettings = pages[0].groups[6].rows[1]
-    static let repairIbis = pages[0].groups[6].rows[2]
-    static let removeIbis = pages[0].groups[6].rows[3]
+    static let backupFolder = pages[0].groups[4].rows[0]
+    static let importSettings = pages[0].groups[4].rows[1]
+    static let exportSettings = pages[0].groups[4].rows[2]
+    static let settingsFile = pages[0].groups[5].rows[0]
+    static let installCli = pages[0].groups[5].rows[1]
+    static let copyDiagnostics = pages[0].groups[5].rows[2]
+    static let resetSettings = pages[0].groups[5].rows[3]
+    static let repairIbis = pages[0].groups[5].rows[4]
+    static let removeIbis = pages[0].groups[5].rows[5]
     static let librariesPage = pages[1]
     static let library = pages[1].groups[0].rows[0]
     static let libraryDetails = pages[1].groups[0].rows[1]
     static let onlineActions = pages[1].groups[1].rows[0]
     static let onlineServices = pages[1].groups[1].rows[1]
     static let unpaywallEmail = pages[1].groups[1].rows[2]
+    static let onlinePermission = pages[1].groups[1].rows[3]
     static let keptBib = pages[1].groups[2].rows[0]
     static let importPreflight = pages[1].groups[2].rows[1]
     static let reloadLibrary = pages[1].groups[2].rows[2]
@@ -2638,6 +2670,7 @@ enum SettingsDeclaration {
     static let resetPickerKeys = pages[3].groups[5].rows[25]
     static let aiPage = pages[4]
     static let aiApps = pages[4].groups[0].rows[0]
+    static let aiPermission = pages[4].groups[0].rows[1]
     static let pauseAi = pages[4].groups[1].rows[0]
     static let aboutPage = pages[5]
     static let aboutVersion = pages[5].groups[0].rows[0]
@@ -2648,6 +2681,7 @@ enum SettingsDeclaration {
     static let wordPane = pages[6].groups[0].rows[0]
     static let editorsPage = pages[7]
     static let editorEndpoint = pages[7].groups[0].rows[0]
+    static let editorPermission = pages[7].groups[0].rows[1]
 
     static let onboarding = Onboarding(
         change: "settings-welcome-change",
@@ -3720,10 +3754,13 @@ enum SettingsDeclaration {
         "settings-pause-ai": .settingsPauseAi,
         "settings-pause-ai-line": .settingsPauseAiLine,
         "settings-pause-paste": .settingsPausePaste,
+        "settings-permission-ai-line": .settingsPermissionAiLine,
         "settings-permission-citing": .settingsPermissionCiting,
+        "settings-permission-editor-line": .settingsPermissionEditorLine,
         "settings-permission-editor-unavailable": .settingsPermissionEditorUnavailable,
         "settings-permission-off": .settingsPermissionOff,
         "settings-permission-on": .settingsPermissionOn,
+        "settings-permission-online-line": .settingsPermissionOnlineLine,
         "settings-permission-review": .settingsPermissionReview,
         "settings-permission-screen-open": .settingsPermissionScreenOpen,
         "settings-permission-words": .settingsPermissionWords,
@@ -3803,7 +3840,6 @@ enum SettingsDeclaration {
         "settings-search-icon-magnifier": .settingsSearchIconMagnifier,
         "settings-search-icon-none": .settingsSearchIconNone,
         "settings-search-icon-words": .settingsSearchIconWords,
-        "settings-settings-files": .settingsSettingsFiles,
         "settings-shortcut-line": .settingsShortcutLine,
         "settings-shortcut-words": .settingsShortcutWords,
         "settings-shortcuts": .settingsShortcuts,
@@ -3814,7 +3850,6 @@ enum SettingsDeclaration {
         "settings-tips-words": .settingsTipsWords,
         "settings-tool-installed": .settingsToolInstalled,
         "settings-tool-path-installed": .settingsToolPathInstalled,
-        "settings-troubleshooting": .settingsTroubleshooting,
         "settings-unpaywall-email": .settingsUnpaywallEmail,
         "settings-unpaywall-email-line": .settingsUnpaywallEmailLine,
         "settings-unpaywall-email-placeholder": .settingsUnpaywallEmailPlaceholder,

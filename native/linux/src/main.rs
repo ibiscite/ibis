@@ -44,6 +44,7 @@ use ibis_core::destination::{CopyReason, PASTE_DEADLINE_MS};
 use ibis_engine::settings::declaration::{self, Declaration, Platform};
 use ibis_engine::{catalogue, keys::Binding};
 use ibis_native::shortcut_portal::{Event, Failure};
+use layout_tokens::design;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::VecDeque;
 use std::io;
@@ -1225,7 +1226,7 @@ impl Picker {
             .css_classes(["dim-label"])
             .build();
         chevron.set_accessible_role(gtk::AccessibleRole::Presentation);
-        let shelf = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        let shelf = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_GROUP);
         shelf.append(&quote);
         shelf.append(&preview);
         shelf.append(&reference_count);
@@ -1264,21 +1265,20 @@ impl Picker {
             .css_classes(["pill"])
             .build();
         let empty_card = gtk::Box::builder()
-            .spacing(12)
+            .spacing(design::GAP_GROUP)
             .valign(gtk::Align::Start)
-            .margin_top(8)
-            .margin_bottom(8)
+            .margin_top(design::GAP_RELATED)
+            .margin_bottom(design::GAP_RELATED)
             .css_classes(["card", "ibis-state-card"])
             .visible(false)
             .build();
         let empty_icon = gtk::Image::builder()
             .valign(gtk::Align::Start)
-            .margin_top(2)
             .accessible_role(gtk::AccessibleRole::Presentation)
             .build();
         let empty_text = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(4)
+            .spacing(design::GAP_TIGHT)
             .hexpand(true)
             .build();
         empty_card.append(&empty_icon);
@@ -1299,9 +1299,9 @@ impl Picker {
                 .build()
         });
         let empty_actions = gtk::Box::builder()
-            .spacing(8)
+            .spacing(design::GAP_RELATED)
             .halign(gtk::Align::Start)
-            .margin_top(4)
+            .margin_top(design::GAP_TIGHT)
             .build();
         empty_actions.append(&sample_button);
         empty_actions.append(&choose_library);
@@ -1325,7 +1325,10 @@ impl Picker {
             .visible(false)
             .build();
         // Format leads, with Commands and the primary action together at the trailing edge.
-        let delivery = gtk::Box::builder().spacing(8).css_classes(["ibis-action-row"]).build();
+        let delivery = gtk::Box::builder()
+            .spacing(design::GAP_RELATED)
+            .css_classes(["ibis-action-row"])
+            .build();
         format.button.set_valign(gtk::Align::Center);
         copy.set_valign(gtk::Align::Center);
         copy.set_visible(false);
@@ -1352,7 +1355,7 @@ impl Picker {
         delivery.append(&practice_button);
 
         // Full-width dividers part the bands, as on the Mac: header, list, preview strip, action row.
-        // Each band keeps the 16 side insets; the action row sits flush with the bottom edge.
+        // Each band keeps the picker inset at its sides; the action row sits flush with the bottom edge.
         let content = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
         let divider = |band: &gtk::Widget| {
             let line = gtk::Separator::new(gtk::Orientation::Horizontal);
@@ -1360,11 +1363,11 @@ impl Picker {
             line
         };
         for band in [scrolled.upcast_ref::<gtk::Widget>(), hint.upcast_ref(), details_button.upcast_ref(), delivery.upcast_ref()] {
-            band.set_margin_start(16);
-            band.set_margin_end(16);
+            band.set_margin_start(crate::layout_tokens::PICKER_INSET as i32);
+            band.set_margin_end(crate::layout_tokens::PICKER_INSET as i32);
         }
-        hint.set_margin_top(8);
-        hint.set_margin_bottom(8);
+        hint.set_margin_top(design::GAP_RELATED);
+        hint.set_margin_bottom(design::GAP_RELATED);
         let suggestion = suggestion::SuggestionRow::new();
         content.append(&suggestion.row);
         content.append(&divider(suggestion.row.upcast_ref()));
@@ -1372,8 +1375,8 @@ impl Picker {
         // list opens downward from the citation on every system.
         let details_page = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(8)
-            .margin_top(8)
+            .spacing(design::GAP_RELATED)
+            .margin_top(design::GAP_RELATED)
             .build();
         let details_header = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         let details_order_check = gtk::CheckButton::with_label(&word("picker-keep-my-order"));
@@ -1386,7 +1389,7 @@ impl Picker {
             .tooltip_text(&order_label)
             .css_classes(["flat"])
             .valign(gtk::Align::Center)
-            .margin_end(16)
+            .margin_end(layout_tokens::PICKER_INSET as i32)
             .visible(false)
             .build();
         details_order.update_property(&[gtk::accessible::Property::Label(&order_label)]);
@@ -1431,11 +1434,11 @@ impl Picker {
             .build();
         notice_dismiss.update_property(&[gtk::accessible::Property::Label(&dismiss)]);
         let notice_line = gtk::Box::builder()
-            .spacing(8)
-            .margin_start(16)
-            .margin_end(16)
-            .margin_top(4)
-            .margin_bottom(4)
+            .spacing(design::GAP_RELATED)
+            .margin_start(crate::layout_tokens::PICKER_INSET as i32)
+            .margin_end(crate::layout_tokens::PICKER_INSET as i32)
+            .margin_top(design::GAP_TIGHT)
+            .margin_bottom(design::GAP_TIGHT)
             .build();
         notice_line.append(&status);
         status.bind_property("visible", &notice_line, "visible").sync_create().build();
@@ -1458,7 +1461,7 @@ impl Picker {
             .css_classes(["dim-label", "ibis-format-mark"])
             .visible(false)
             .build();
-        let search_line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        let search_line = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_RELATED);
         search_line.append(&format_mark);
         search_line.append(&search);
         let search_tools = [
@@ -4051,7 +4054,7 @@ impl Picker {
             check.set_accessible_role(gtk::AccessibleRole::Presentation);
         }
         trailing.append(&check);
-        let actions = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+        let actions = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_TIGHT);
         let toggle = if mark.is_some() {
             row_action("list-remove-symbolic", &word("key-remove-from-citation"))
         } else {
@@ -4872,11 +4875,11 @@ impl Picker {
         }
         let card = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(6)
-            .margin_top(12)
-            .margin_bottom(12)
-            .margin_start(12)
-            .margin_end(12)
+            .spacing(design::GAP_RELATED)
+            .margin_top(design::GAP_GROUP)
+            .margin_bottom(design::GAP_GROUP)
+            .margin_start(design::GAP_GROUP)
+            .margin_end(design::GAP_GROUP)
             .build();
         let line = |text: &str, classes: &[&str]| {
             gtk::Label::builder()
@@ -4907,7 +4910,7 @@ impl Picker {
             key.set_can_focus(false);
             card.append(&key);
         }
-        let section = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        let section = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_TIGHT);
         card.append(&section);
         card.update_property(&[gtk::accessible::Property::Label(&row.title)]);
         let id = row.id.clone();
@@ -5063,8 +5066,8 @@ impl Picker {
             .hscrollbar_policy(gtk::PolicyType::Never)
             .propagate_natural_height(true)
             .vexpand(true)
-            .margin_start(16)
-            .margin_end(16)
+            .margin_start(crate::layout_tokens::PICKER_INSET as i32)
+            .margin_end(crate::layout_tokens::PICKER_INSET as i32)
             .build();
         self.shelf_home.remove(&self.details_button);
         self.details_header.prepend(&self.details_button);
@@ -5235,7 +5238,11 @@ fn section_header(kind: PickerSectionKind, title: Option<&str>, palette: bool) -
 }
 
 fn command_row(row: &Row) -> gtk::ListBoxRow {
-    let line = gtk::Box::builder().spacing(12).margin_start(12).margin_end(12).build();
+    let line = gtk::Box::builder()
+        .spacing(design::GAP_GROUP)
+        .margin_start(design::GAP_GROUP)
+        .margin_end(design::GAP_GROUP)
+        .build();
     if let Some(command) = row.command {
         let icon = gtk::Image::from_icon_name(icons::command_icon(command));
         icon.set_accessible_role(gtk::AccessibleRole::Presentation);
@@ -5324,11 +5331,14 @@ fn reference_row(row: &Row, note: Option<&str>, icon: Option<&str>, added: bool)
     text.append(&title);
     text.append(&metadata);
     text.set_accessible_role(gtk::AccessibleRole::Presentation);
-    let trailing = gtk::Box::builder().spacing(6).valign(gtk::Align::Center).build();
+    let trailing = gtk::Box::builder()
+        .spacing(design::GAP_RELATED)
+        .valign(gtk::Align::Center)
+        .build();
     let content = gtk::Box::builder()
-        .spacing(12)
-        .margin_start(12)
-        .margin_end(12)
+        .spacing(design::GAP_GROUP)
+        .margin_start(design::GAP_GROUP)
+        .margin_end(design::GAP_GROUP)
         .build();
     if let Some(icon) = icon {
         let icon = gtk::Image::from_icon_name(icon);
@@ -5341,7 +5351,7 @@ fn reference_row(row: &Row, note: Option<&str>, icon: Option<&str>, added: bool)
     let number = gtk::Label::builder()
         .halign(gtk::Align::End)
         .valign(gtk::Align::Center)
-        .margin_end(12)
+        .margin_end(design::GAP_GROUP)
         .visible(false)
         .accessible_role(gtk::AccessibleRole::Presentation)
         .css_classes(["ibis-keycap", "numeric"])

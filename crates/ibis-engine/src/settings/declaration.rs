@@ -3174,7 +3174,7 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                             RowId::ClearSearchHistory => Detail::ClearSearchHistory {},
                             RowId::ResetPickerKeys => Detail::ResetPickerKeys {},
                             RowId::OnlinePermission => Detail::OnlineGrant {},
-                            RowId::EditorPermission if matches!(id, PageId::Permissions | PageId::General) => {
+                            RowId::EditorPermission if matches!(id, PageId::Permissions | PageId::Editors) => {
                                 Detail::EditorGrant {}
                             }
                             _ => continue,
@@ -3225,6 +3225,13 @@ fn folded_groups(page: PageId, platform: Platform) -> Vec<Group> {
     let mac = matches!(platform, Platform::MacOS);
     let mut visible = groups(page, platform);
     let picker = |id: &str| groups(Picker, platform).into_iter().find(|group| group.id == id);
+    // A grant lives beside what it grants: AI apps, online lookups, editors.
+    let permission = |id: RowId| {
+        groups(Permissions, platform)
+            .into_iter()
+            .flat_map(|group| group.rows)
+            .find(|row| row.id == id)
+    };
     match page {
         General => {
             let automatic = visible
@@ -3237,6 +3244,13 @@ fn folded_groups(page: PageId, platform: Platform) -> Vec<Group> {
             }
             visible.retain(|group| !group.rows.is_empty());
             visible.splice(1..1, picker("appearance"));
+            // GNOME's shortcut portal sits under the shortcut it lets work.
+            if let (Some(startup), Some(portal)) = (
+                visible.iter_mut().find(|group| group.id == "startup"),
+                permission(R::ShortcutPortal),
+            ) {
+                startup.rows.insert(1, portal);
+            }
             let privacy = groups(Permissions, platform)
                 .into_iter()
                 .flat_map(|group| group.rows)
@@ -3244,19 +3258,19 @@ fn folded_groups(page: PageId, platform: Platform) -> Vec<Group> {
                     matches!(
                         row.id,
                         R::RecentCitations | R::ClearHistory | R::LearnSearch | R::ClearSearchHistory | R::ScreenAccess
-                    ) || (!mac
-                        && matches!(
-                            row.id,
-                            R::AiPermission | R::OnlinePermission | R::EditorPermission | R::ShortcutPortal
-                        ))
+                    )
                 })
                 .collect();
             visible.push(group("privacy", Some("settings-privacy"), privacy));
-            visible.extend(
-                groups(Advanced, platform)
-                    .into_iter()
-                    .filter(|group| group.id != "more"),
-            );
+            // Backup and sync stays open; the settings file, the command line and
+            // troubleshooting are rare, so they wait under More options.
+            let (backup, rare): (Vec<_>, Vec<_>) = groups(Advanced, platform)
+                .into_iter()
+                .filter(|group| matches!(group.id, "backup" | "file" | "troubleshooting"))
+                .partition(|group| group.id == "backup");
+            visible.extend(backup);
+            let rare = rare.into_iter().flat_map(|group| group.rows).collect();
+            visible.push(group("more", Some("settings-more"), rare));
         }
         // General's own shortcut row opens Ibis; Shortcuts keeps the picker's keys.
         Shortcuts => visible.retain(|group| group.id != "opening"),
@@ -3272,11 +3286,14 @@ fn folded_groups(page: PageId, platform: Platform) -> Vec<Group> {
                 group(
                     "online",
                     Some("settings-online-services"),
-                    vec![
+                    [
                         row(Preference::OnlineActions),
                         online_services_row(),
                         unpaywall_email_row(),
-                    ],
+                    ]
+                    .into_iter()
+                    .chain(permission(R::OnlinePermission))
+                    .collect(),
                 ),
             );
         }
@@ -3299,17 +3316,27 @@ fn folded_groups(page: PageId, platform: Platform) -> Vec<Group> {
                 group.rows.extend(more);
             }
         }
-        Ai => visible.push(group(
-            "pause",
-            None,
-            vec![action(
-                R::PauseAi,
-                "settings-pause-ai",
-                "settings-pause-ai-line",
-                "settings-pause-ai",
-                Action::PauseAi,
-            )],
-        )),
+        Editors => {
+            if let Some(editor) = visible.first_mut() {
+                editor.rows.extend(permission(R::EditorPermission));
+            }
+        }
+        Ai => {
+            if let Some(apps) = visible.first_mut() {
+                apps.rows.extend(permission(R::AiPermission));
+            }
+            visible.push(group(
+                "pause",
+                None,
+                vec![action(
+                    R::PauseAi,
+                    "settings-pause-ai",
+                    "settings-pause-ai-line",
+                    "settings-pause-ai",
+                    Action::PauseAi,
+                )],
+            ));
+        }
         About => {
             for group in &mut visible {
                 group

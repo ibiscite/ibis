@@ -708,10 +708,13 @@ enum PickerWord {
     case settingsPauseAi
     case settingsPauseAiLine
     case settingsPausePaste
+    case settingsPermissionAiLine
     case settingsPermissionCiting
+    case settingsPermissionEditorLine
     case settingsPermissionEditorUnavailable
     case settingsPermissionOff
     case settingsPermissionOn
+    case settingsPermissionOnlineLine
     case settingsPermissionReview
     case settingsPermissionScreenOpen
     case settingsPermissionWords
@@ -791,7 +794,6 @@ enum PickerWord {
     case settingsSearchIconMagnifier
     case settingsSearchIconNone
     case settingsSearchIconWords
-    case settingsSettingsFiles
     case settingsShortcutLine
     case settingsShortcutWords
     case settingsShortcuts
@@ -802,7 +804,6 @@ enum PickerWord {
     case settingsTipsWords
     case settingsToolInstalled
     case settingsToolPathInstalled
-    case settingsTroubleshooting
     case settingsUnpaywallEmail
     case settingsUnpaywallEmailLine
     case settingsUnpaywallEmailPlaceholder
@@ -1703,10 +1704,13 @@ enum PickerWords {
             .settingsPauseAi: "أوقف كل وصول الذكاء الاصطناعي مؤقتًا",
             .settingsPauseAiLine: "أوقف طلبات المساعدين في Ibis كله حتى تستأنف الوصول.",
             .settingsPausePaste: "أوقف اللصق مؤقتًا",
+            .settingsPermissionAiLine: "يتيح لتطبيقات الذكاء الاصطناعي المتصلة إرسال طلبات إلى Ibis على هذا الحاسوب.",
             .settingsPermissionCiting: "راجع اللصق",
+            .settingsPermissionEditorLine: "يتيح للمحررات المحلية طلب استشهاد عبر Ibis.",
             .settingsPermissionEditorUnavailable: "مفعّل · المستمع غير متاح",
             .settingsPermissionOff: "معطّل",
             .settingsPermissionOn: "مسموح",
+            .settingsPermissionOnlineLine: "يسمح لعمليات بحث مختارة بإرسال معرّف أو عبارة بحثك.",
             .settingsPermissionReview: "راجع الوصول",
             .settingsPermissionScreenOpen: "افتح إعدادات تسجيل الشاشة",
             .settingsPermissionWords: "إذن تسهيلات الاستخدام الخصوصية الأمن السماح الوصول permission accessibility",
@@ -1786,7 +1790,6 @@ enum PickerWords {
             .settingsSearchIconMagnifier: "عدسة مكبرة",
             .settingsSearchIconNone: "بلا",
             .settingsSearchIconWords: "طائر عدسة مكبرة شعار بلا ترويسة bird magnifier logo none",
-            .settingsSettingsFiles: "ملفات الإعدادات",
             .settingsShortcutLine: "يفتح Ibis من أي تطبيق.",
             .settingsShortcutWords: "لوحة المفاتيح اختصار ربط المفاتيح keyboard hotkey keybinding",
             .settingsShortcuts: "الاختصارات",
@@ -1797,7 +1800,6 @@ enum PickerWords {
             .settingsTipsWords: "هل تعلم تلميح مساعدة تعلّم tip hint help",
             .settingsToolInstalled: "ثُبّتت أداة سطر الأوامر.",
             .settingsToolPathInstalled: "ثُبّتت أداة سطر الأوامر. افتح طرفية جديدة لاستخدامها.",
-            .settingsTroubleshooting: "استكشاف الأخطاء وإصلاحها",
             .settingsUnpaywallEmail: "البريد الإلكتروني لـ Unpaywall",
             .settingsUnpaywallEmailLine: "يحتاج Unpaywall إلى عنوان بريد إلكتروني، لا يُرسل إلا إلى Unpaywall مع كل فحص.",
             .settingsUnpaywallEmailPlaceholder: "you@example.org",
@@ -2634,10 +2636,13 @@ enum PickerWords {
             .settingsPauseAi: "Pause All AI Access",
             .settingsPauseAiLine: "Stop assistant requests across Ibis until you resume access.",
             .settingsPausePaste: "Pause Pasting",
+            .settingsPermissionAiLine: "Lets connected AI apps make requests to Ibis on this computer.",
             .settingsPermissionCiting: "Review Pasting",
+            .settingsPermissionEditorLine: "Lets local editors request a citation through Ibis.",
             .settingsPermissionEditorUnavailable: "Enabled · listener unavailable",
             .settingsPermissionOff: "Off",
             .settingsPermissionOn: "Allowed",
+            .settingsPermissionOnlineLine: "Allows selected lookups to send an identifier or your search phrase.",
             .settingsPermissionReview: "Review Access",
             .settingsPermissionScreenOpen: "Open Screen Recording Settings",
             .settingsPermissionWords: "permission accessibility privacy security allow access",
@@ -2717,7 +2722,6 @@ enum PickerWords {
             .settingsSearchIconMagnifier: "Magnifier",
             .settingsSearchIconNone: "None",
             .settingsSearchIconWords: "bird magnifier logo none header",
-            .settingsSettingsFiles: "Settings files",
             .settingsShortcutLine: "Opens Ibis from any app.",
             .settingsShortcutWords: "keyboard hotkey keybinding",
             .settingsShortcuts: "Shortcuts",
@@ -2728,7 +2732,6 @@ enum PickerWords {
             .settingsTipsWords: "did you know hint help learn",
             .settingsToolInstalled: "Command-line tool installed.",
             .settingsToolPathInstalled: "Command-line tool installed. Open a new terminal to use it.",
-            .settingsTroubleshooting: "Troubleshooting",
             .settingsUnpaywallEmail: "Email for Unpaywall",
             .settingsUnpaywallEmailLine: "Unpaywall needs an email address, sent only to Unpaywall with each check.",
             .settingsUnpaywallEmailPlaceholder: "you@example.org",
@@ -3565,10 +3568,13 @@ enum PickerWords {
             .settingsPauseAi: "Pausar todo el acceso de las apps de IA a Ibis",
             .settingsPauseAiLine: "Detiene las solicitudes de asistentes hasta que vuelvas a permitir el acceso a Ibis.",
             .settingsPausePaste: "Pausar el pegado",
+            .settingsPermissionAiLine: "Permite que las apps de IA conectadas realicen solicitudes a Ibis en este equipo.",
             .settingsPermissionCiting: "Revisar permisos para pegar",
+            .settingsPermissionEditorLine: "Permite a los editores locales solicitar una cita a través de Ibis.",
             .settingsPermissionEditorUnavailable: "Activado · No se pueden recibir solicitudes",
             .settingsPermissionOff: "Desactivado",
             .settingsPermissionOn: "Permitido",
+            .settingsPermissionOnlineLine: "Permite enviar un identificador o las palabras que buscas cuando haces determinadas consultas.",
             .settingsPermissionReview: "Revisar acceso",
             .settingsPermissionScreenOpen: "Abrir ajustes de grabación de pantalla",
             .settingsPermissionWords: "permiso accesibilidad privacidad seguridad permitir acceso",
@@ -3648,7 +3654,6 @@ enum PickerWords {
             .settingsSearchIconMagnifier: "Lupa",
             .settingsSearchIconNone: "Ninguno",
             .settingsSearchIconWords: "icono símbolo ibis lupa ninguno cabecera",
-            .settingsSettingsFiles: "Archivos de ajustes",
             .settingsShortcutLine: "Abre Ibis desde cualquier app.",
             .settingsShortcutWords: "atajo teclado teclas combinación",
             .settingsShortcuts: "Atajos",
@@ -3659,7 +3664,6 @@ enum PickerWords {
             .settingsTipsWords: "consejo pista ayuda aprender sabías",
             .settingsToolInstalled: "Se instaló la herramienta de línea de comandos.",
             .settingsToolPathInstalled: "Se ha instalado la herramienta de línea de comandos. Abre otra ventana de la terminal para usarla.",
-            .settingsTroubleshooting: "Solución de problemas",
             .settingsUnpaywallEmail: "Correo electrónico para Unpaywall",
             .settingsUnpaywallEmailLine: "Unpaywall necesita una dirección de correo electrónico. Con cada consulta, Ibis solo envía esta dirección a Unpaywall.",
             .settingsUnpaywallEmailPlaceholder: "you@example.org",
@@ -4496,10 +4500,13 @@ enum PickerWords {
             .settingsPauseAi: "すべてのAIアクセスを一時停止",
             .settingsPauseAiLine: "アクセスを再開するまで、IbisはすべてのAIアプリからのリクエストを受け付けません。",
             .settingsPausePaste: "ペーストを一時停止",
+            .settingsPermissionAiLine: "接続したAIアプリが、このコンピュータ上のIbisにリクエストを送れるようにします。",
             .settingsPermissionCiting: "ペーストの許可を確認",
+            .settingsPermissionEditorLine: "このコンピュータのエディタからIbisに引用をリクエストできるようにします。",
             .settingsPermissionEditorUnavailable: "有効 · リクエストを受信できません",
             .settingsPermissionOff: "オフ",
             .settingsPermissionOn: "許可済み",
+            .settingsPermissionOnlineLine: "指定したオンライン照会で、識別子や検索語を送信できるようにします。",
             .settingsPermissionReview: "アクセス権を確認",
             .settingsPermissionScreenOpen: "「画面収録とシステムオーディオ録音」設定を開く",
             .settingsPermissionWords: "権限 アクセシビリティ プライバシー セキュリティ 許可 アクセス",
@@ -4579,7 +4586,6 @@ enum PickerWords {
             .settingsSearchIconMagnifier: "虫眼鏡",
             .settingsSearchIconNone: "なし",
             .settingsSearchIconWords: "鳥 虫眼鏡 ロゴ なし ヘッダー",
-            .settingsSettingsFiles: "設定ファイル",
             .settingsShortcutLine: "どのアプリからでも、このショートカットでIbisを開けます。",
             .settingsShortcutWords: "キーボード ホットキー キー割り当て",
             .settingsShortcuts: "ショートカット",
@@ -4590,7 +4596,6 @@ enum PickerWords {
             .settingsTipsWords: "豆知識 ヒント ヘルプ 学習",
             .settingsToolInstalled: "コマンドラインツールをインストールしました。",
             .settingsToolPathInstalled: "コマンドラインツールをインストールしました。使用するには、新しいターミナルを開いてください。",
-            .settingsTroubleshooting: "トラブルシューティング",
             .settingsUnpaywallEmail: "Unpaywall用のメールアドレス",
             .settingsUnpaywallEmailLine: "Unpaywallの照会にはメールアドレスが必要です。照会時に Unpaywallにだけ送信します。",
             .settingsUnpaywallEmailPlaceholder: "you@example.org",
@@ -5427,10 +5432,13 @@ enum PickerWords {
             .settingsPauseAi: "暂停所有 AI 访问",
             .settingsPauseAiLine: "在你恢复访问之前，停止 Ibis 中所有助手请求。",
             .settingsPausePaste: "暂停粘贴",
+            .settingsPermissionAiLine: "允许已连接的 AI 应用在这台电脑上向 Ibis 发出请求。",
             .settingsPermissionCiting: "检查粘贴设置",
+            .settingsPermissionEditorLine: "允许本地编辑器通过 Ibis 请求引用。",
             .settingsPermissionEditorUnavailable: "已启用 · 监听器不可用",
             .settingsPermissionOff: "关闭",
             .settingsPermissionOn: "已允许",
+            .settingsPermissionOnlineLine: "允许所选的查询发送标识符或你的搜索短语。",
             .settingsPermissionReview: "检查权限",
             .settingsPermissionScreenOpen: "打开屏幕录制设置",
             .settingsPermissionWords: "权限 辅助功能 隐私 安全 允许 访问 permission accessibility privacy security allow access",
@@ -5510,7 +5518,6 @@ enum PickerWords {
             .settingsSearchIconMagnifier: "放大镜",
             .settingsSearchIconNone: "无",
             .settingsSearchIconWords: "鸟 放大镜 标志 无 标题栏 bird magnifier logo none header",
-            .settingsSettingsFiles: "设置文件",
             .settingsShortcutLine: "从任意应用打开 Ibis。",
             .settingsShortcutWords: "键盘 热键 按键绑定 keyboard hotkey keybinding",
             .settingsShortcuts: "快捷键",
@@ -5521,7 +5528,6 @@ enum PickerWords {
             .settingsTipsWords: "你知道吗 提示 帮助 学习 did you know hint help learn",
             .settingsToolInstalled: "命令行工具已安装。",
             .settingsToolPathInstalled: "命令行工具已安装。请打开新的终端来使用它。",
-            .settingsTroubleshooting: "故障排除",
             .settingsUnpaywallEmail: "用于 Unpaywall 的电子邮件",
             .settingsUnpaywallEmailLine: "Unpaywall 需要电子邮件地址，每次检查时只发送给 Unpaywall。",
             .settingsUnpaywallEmailPlaceholder: "you@example.org",

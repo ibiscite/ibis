@@ -774,7 +774,9 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         });
         var recommended = new Border
         {
-            CornerRadius = new CornerRadius(12), Padding = new Thickness(8, 2, 8, 2),
+            CornerRadius = new CornerRadius(DesignTokens.RadiusCard),
+            Padding = new Thickness(DesignTokens.GapRelated, DesignTokens.GapTight,
+                DesignTokens.GapRelated, DesignTokens.GapTight),
             Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["ControlFillColorSecondaryBrush"],
             Child = new TextBlock { Text = Text("settings-welcome-recommended"),
                 Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] },
