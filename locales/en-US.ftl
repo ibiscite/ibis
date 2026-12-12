@@ -976,6 +976,7 @@ settings-backup-folder = Backup folder
 settings-backup-folder-line = Keeps a copy of your settings in a folder you choose, such as one in iCloud Drive, Dropbox or OneDrive. Your other computers offer it to you; nothing changes until you say so.
 settings-backup-folder-short = Keep your settings in a synced folder your other computers can use.
 settings-backup-folder-none = Not set
+settings-backup-folder-waiting = Newer settings waiting
 settings-backup-folder-choose = Choose Folder…
 settings-backup-folder-change = Change Folder…
 settings-backup-folder-stop = Stop
@@ -990,6 +991,12 @@ settings-backup-change = { $from } → { $to }
 settings-backup-default = Default
 settings-backup-on = On
 settings-backup-off = Off
+# A setting the copy keeps for another system, such as that system's opening shortcut.
+settings-backup-on-system = { $setting } on { $system ->
+        [macos] the Mac
+        [windows] Windows
+       *[linux] Linux
+    }
 settings-backup-review = Use these settings here?
 settings-backup-review-line = You can undo right after. Keep Mine leaves this computer as it is.
 settings-backup-review-body = Open Settings to review them. Nothing changes until you choose.
@@ -3240,7 +3247,11 @@ settings-backup-current-newer = { $reason }; update Ibis before trying again.
 settings-backup-current-repair = { $reason }; Open Ibis to repair them.
 settings-backup-exists = that file exists already; choose another name, or add --force to replace it.
 settings-backup-not-saved = the backup couldn’t be written there.
-settings-backup-not-downloaded = the backup isn’t downloaded to this computer yet; open it in Finder or File Explorer so it downloads, then try again.
+settings-backup-not-downloaded = the backup isn’t downloaded to this computer yet; open it in { $platform ->
+        [macos] Finder
+        [windows] File Explorer
+       *[other] Files
+    } so it downloads, then try again.
 settings-backup-no-file = there is no backup file at that path.
 settings-backup-unreadable = the backup file couldn’t be read.
 settings-backup-not-a-backup = that file isn’t an Ibis settings backup.

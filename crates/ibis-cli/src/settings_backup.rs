@@ -183,13 +183,8 @@ fn import_text(app: &str, backup: &Backup, plan: &backup::Plan, dry_run: bool, b
     } else {
         format!("{}\n", cli("cli-settings-restored", &[("app", app), ("backup", &made)]))
     };
-    for change in plan.changes.iter().map(backup::shown) {
-        text.push_str(&format!(
-            "  {}: {} → {}\n",
-            setting_label(&change.setting),
-            value_label(&change.setting, change.from.as_ref()),
-            value_label(&change.setting, change.to.as_ref())
-        ));
+    for change in plan.changes.iter().map(backup::described) {
+        text.push_str(&format!("  {}: {} → {}\n", change.setting, change.from, change.to));
     }
     for note in &plan.notes {
         let id = match note {
@@ -237,57 +232,6 @@ fn system_label(system: System) -> &'static str {
         System::Windows => "Windows",
         System::Linux => "Linux",
         System::Web => "the web",
-    }
-}
-
-fn setting_label(setting: &str) -> String {
-    let label = match setting {
-        "library" => "Library",
-        "output" => "Default format",
-        "density" => "Row density",
-        "text_size" => "Text size",
-        "row_authors" => "Authors in result rows",
-        "row_year" => "Year in result rows",
-        "row_venue" => "Journal or site in result rows",
-        "preview_panel" => "Open Peek alongside the picker",
-        "paste" => "Enter pastes",
-        "give_back_clipboard" => "Restore the clipboard after pasting",
-        "word_fields" => "Editable citations in Word",
-        "menu_bar" => "Menu bar item",
-        "monochrome_menu_bar" => "Monochrome menu bar icon",
-        "recent_citations" => "Recent citations",
-        "small_surprises" => "Small surprises",
-        "show_tips" => "Show tips",
-        "show_copy_receipt" => "Show copy confirmation",
-        "show_copied_text" => "Show copied text",
-        "appearance" => "Appearance",
-        "accent" => "Accent colour",
-        _ => {
-            return match setting.strip_prefix("shortcut.") {
-                Some("macos") => "Opening shortcut on macOS".into(),
-                Some("windows") => "Opening shortcut on Windows".into(),
-                Some("linux") => "Opening shortcut on Linux".into(),
-                _ => setting.to_owned(),
-            };
-        }
-    };
-    label.into()
-}
-
-fn value_label(setting: &str, value: Option<&Value>) -> String {
-    match value {
-        None | Some(Value::Null) => "default".into(),
-        Some(Value::Bool(true)) => "on".into(),
-        Some(Value::Bool(false)) => "off".into(),
-        Some(Value::String(text)) => text.clone(),
-        Some(Value::Object(library)) if setting == "library" => match (library.get("bibtex"), library.get("zotero")) {
-            (Some(Value::String(name)), _) => name.clone(),
-            (_, Some(Value::Array(libraries))) => format!("{} Zotero libraries", libraries.len()),
-            (_, Some(Value::String(_))) => "Zotero, My Library".into(),
-            (_, Some(group)) => format!("Zotero group {}", group.get("group").unwrap_or(&Value::Null)),
-            _ => "set".into(),
-        },
-        Some(other) => other.to_string(),
     }
 }
 

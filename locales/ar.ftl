@@ -1570,7 +1570,11 @@ settings-backup-current-newer = { $reason }؛ حدّث Ibis قبل إعادة ا
 settings-backup-current-repair = { $reason }؛ افتح Ibis لإصلاحها.
 settings-backup-exists = هذا الملف موجود بالفعل؛ اختر اسمًا آخر، أو أضف ‎--force لاستبداله.
 settings-backup-not-saved = تعذّرت كتابة النسخة الاحتياطية هناك.
-settings-backup-not-downloaded = لم تُنزَّل النسخة الاحتياطية إلى هذا الحاسوب بعد؛ افتحها في Finder أو مستكشف الملفات لتُنزَّل، ثم حاول مجددًا.
+settings-backup-not-downloaded = لم تُنزَّل النسخة الاحتياطية إلى هذا الحاسوب بعد؛ افتحها في { $platform ->
+        [macos] Finder
+        [windows] مستكشف الملفات
+       *[other] الملفات
+    } لتُنزَّل، ثم حاول مجددًا.
 settings-backup-no-file = لا يوجد ملف نسخة احتياطية في ذلك المسار.
 settings-backup-unreadable = تعذّرت قراءة ملف النسخة الاحتياطية.
 settings-backup-not-a-backup = هذا الملف ليس نسخة احتياطية لإعدادات Ibis.

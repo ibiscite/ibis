@@ -65,6 +65,8 @@ struct SettingsRoot: View {
                     }
                     .padding(MacLayout.columnGap)
                     .accessibilityElement(children: .contain)
+                    // The receipt waits while the pointer is on it, as docs/patterns.md asks on every system.
+                    .onHover { model.holdUndo($0) }
                 }
             }
             .navigationTitle(model.details.last == .projects ? SettingsDeclaration.text("settings-projects")
@@ -555,9 +557,12 @@ struct SettingsRowView: View {
                         .modifier(revealFocus(activate: pick))
                 } label: { label }
             } else if button != nil || row.binding == .native(key: .aiPermission)
-                || row.binding == .native(key: .onlinePermission) || row.binding == .native(key: .editorPermission) {
+                || row.binding == .native(key: .onlinePermission) || row.binding == .native(key: .editorPermission)
+                || row.id == .backupFolder {
                 let open = { model.details.append(target) }
-                SettingsDisclosure(action: open) { label }
+                // A row that sums up a page shows the engine's state word, as Windows and GNOME do.
+                let state = model.saved?.rowStates?.first { $0.row == row.id }?.text
+                SettingsDisclosure(action: open, value: state) { label }
                     .modifier(revealFocus(activate: open))
             } else {
                 SettingsDetailContents(

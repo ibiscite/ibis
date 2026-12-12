@@ -783,7 +783,7 @@ enum SettingsDeclaration {
                         SettingsRow(
                             binding: .action(key: .openPage),
                             capability: .always,
-                            control: .detail(button: "settings-backup-folder-button", target: .backupFolder),
+                            control: .detail(button: nil, target: .backupFolder),
                             enabledWhen: nil,
                             help: "settings-backup-folder-line",
                             helpLine: "settings-backup-folder-short",
@@ -3646,7 +3646,6 @@ enum SettingsDeclaration {
         "settings-appearance-words": .settingsAppearanceWords,
         "settings-backup": .settingsBackup,
         "settings-backup-folder": .settingsBackupFolder,
-        "settings-backup-folder-button": .settingsBackupFolderButton,
         "settings-backup-folder-line": .settingsBackupFolderLine,
         "settings-backup-folder-short": .settingsBackupFolderShort,
         "settings-backup-folder-words": .settingsBackupFolderWords,

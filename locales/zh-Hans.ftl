@@ -1413,7 +1413,11 @@ settings-backup-current-newer = { $reason }；请先更新 Ibis 再重试。
 settings-backup-current-repair = { $reason }；请打开 Ibis 进行修复。
 settings-backup-exists = 该文件已存在；请选择其他名称，或添加 --force 以替换它。
 settings-backup-not-saved = 无法在该位置写入备份。
-settings-backup-not-downloaded = 备份尚未下载到这台电脑；请在访达或文件资源管理器中打开它以便下载，然后重试。
+settings-backup-not-downloaded = 备份尚未下载到这台电脑；请在{ $platform ->
+        [macos] 访达
+        [windows] 文件资源管理器
+       *[other] 文件
+    }中打开它以便下载，然后重试。
 settings-backup-no-file = 该路径下没有备份文件。
 settings-backup-unreadable = 无法读取备份文件。
 settings-backup-not-a-backup = 该文件不是 Ibis 设置备份。

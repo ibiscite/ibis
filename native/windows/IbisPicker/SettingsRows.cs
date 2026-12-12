@@ -375,7 +375,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
     /// <summary>Rows that sum up a page of their own; the engine gives each a state word.</summary>
     private static readonly HashSet<SettingsRowId> LinkRows =
-        [SettingsRowId.AiPermission, SettingsRowId.OnlinePermission, SettingsRowId.EditorPermission, SettingsRowId.PauseAi];
+        [SettingsRowId.AiPermission, SettingsRowId.OnlinePermission, SettingsRowId.EditorPermission, SettingsRowId.PauseAi,
+            SettingsRowId.BackupFolder];
 
     private readonly List<(SettingsRowId Row, TextBlock State)> rowStates = [];
 
@@ -1004,7 +1005,24 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         undoTimer.Interval = TimeSpan.FromSeconds(undo.Seconds);
         undoTimer.IsRepeating = false;
         undoTimer.Tick += (_, _) => ShowProblem(null);
+        if (!undoHeld)
+        {
+            // The receipt waits while the pointer or focus is on it, as docs/patterns.md asks on every system.
+            undoHeld = true;
+            status.PointerEntered += (_, _) => undoTimer?.Stop();
+            status.GotFocus += (_, _) => undoTimer?.Stop();
+            status.PointerExited += (_, _) => ResumeUndo();
+            status.LostFocus += (_, _) => ResumeUndo();
+        }
         undoTimer.Start();
+    }
+
+    private bool undoHeld;
+
+    private void ResumeUndo()
+    {
+        if (status.ActionButton is not null && status.IsOpen)
+            undoTimer?.Start();
     }
 
     internal void Close()
