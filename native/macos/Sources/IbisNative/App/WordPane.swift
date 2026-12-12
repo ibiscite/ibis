@@ -181,11 +181,26 @@ final class WordPane: ObservableObject {
                 }
             }
         }
-        if !blocked.isEmpty { return .blocked([URL(fileURLWithPath: manifest)] + blocked) }
+        if !blocked.isEmpty {
+            // macOS lets Finder do what it refuses Ibis: a copy already named for Word, to drag
+            // onto the old one. Its own folder keeps it apart from the manifest Ibis serves.
+            let ready = URL(fileURLWithPath: manifest).deletingLastPathComponent()
+                .appendingPathComponent("For Word", isDirectory: true).appendingPathComponent("ibis-word.xml")
+            do {
+                try FileManager.default.createDirectory(at: ready.deletingLastPathComponent(),
+                                                        withIntermediateDirectories: true)
+                try xml.write(to: ready, options: .atomic)
+            } catch {
+                log.error("Word add-in: could not make the copy for Finder: \(error.localizedDescription, privacy: .public)")
+                return .blocked([URL(fileURLWithPath: manifest)] + blocked)
+            }
+            return .blocked([ready] + blocked)
+        }
         return placed ? .placed : .current
     }
 
-    /// Shows the new add-in file and each older copy in Finder, for the person to copy over.
+    /// Shows the new add-in file, already named for Word, and each older copy in Finder, for the
+    /// person to drag over: macOS lets Finder replace it where it refuses Ibis.
     func revealBlockedAddIn() {
         NSWorkspace.shared.activateFileViewerSelecting(blockedAddIn)
     }
@@ -233,6 +248,24 @@ final class WordPane: ObservableObject {
         let status: Int32
         let output: Data
         let errors: Data
+    }
+
+    /// A picker command on the front Word document, as on Windows. A bibliography in a
+    /// document with no style yet, and a restyle, use the picker's format. Answers with
+    /// the command's own report, or its sentence when it fails.
+    func document(_ command: PickerActionId, format: String?, report: @escaping @MainActor (String) -> Void) {
+        var arguments = ["word", command == .wordBibliography ? "bibliography" : "refresh"]
+        if command != .wordRefresh, let format { arguments += ["--style", format] }
+        run(arguments) { outcome in
+            if outcome.status != 0 {
+                report(Self.message(outcome.errors) ?? SettingsDeclaration.text("picker-word-not-done"))
+                return
+            }
+            let said = String(decoding: outcome.output, as: UTF8.self)
+                .split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }.joined(separator: " ")
+            report(said.isEmpty ? SettingsDeclaration.text("picker-word-done") : said)
+        }
     }
 
     /// Runs the bundled command off the main thread and answers on it.

@@ -158,6 +158,8 @@ def isolated_environment(profile):
         GSK_RENDERER="cairo",
         LANGUAGE="en",
         PATH="/usr/bin:/bin",
+        # Checks never look anything up online unless asked to.
+        IBIS_ONLINE_DEFAULT=os.environ.get("IBIS_ONLINE_DEFAULT", "off"),
     )
 
 
@@ -649,6 +651,43 @@ def first_run(binary, zotero=False):
                      "Welcome did not show the practice citation")
                 assert clipboard() == before, "practice changed the clipboard"
                 print("Welcome's Try it opened the practice picker and the citation landed in Welcome without changing the clipboard.")
+                # Past the moves and Where you write, the Settings page offers the recommended
+                # settings as one switch, each with why it helps; online lookups are among them.
+                for title in ("settings-welcome-moves-title", "settings-welcome-writing-title",
+                              "settings-welcome-settings-title"):
+                    click(welcome, say("onboarding-next"))
+                    wait(lambda: named(welcome, say(title)), f"Welcome did not reach {say(title)}")
+                wait(lambda: named(welcome, say("recommended-why-online")), "Welcome did not say why online lookups help")
+
+                def switch(label):
+                    return wait(lambda: next((node for node in walk(welcome)
+                                              if node.getRoleName() in ("switch", "toggle button")
+                                              and plain(node.name) == say(label)), None),
+                                f"Welcome had no {say(label)} switch")
+
+                def on(label):
+                    return switch(label).getState().contains(pyatspi.STATE_CHECKED)
+
+                def flip(label):
+                    # GTK gives a switch row no accessible action: click its switch.
+                    window = output("xdotool", "search", "--onlyvisible", "--name",
+                                    f"^{say('onboarding-title')}$").split()[0]
+                    box = switch(label).queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+                    output("xdotool", "windowactivate", "--sync", window)
+                    output("xdotool", "mousemove", "--window", window, str(box.x + box.width // 2),
+                           str(box.y + box.height // 2), "click", "1")
+
+                expected = environment.get("IBIS_ONLINE_DEFAULT") != "off"
+                assert on("settings-online-actions") == expected, "online lookups did not start as set"
+                # The one switch clears the bundle and applies it again, and its rows follow.
+                if on("recommended-title"):
+                    flip("recommended-title")
+                    wait(lambda: not on("settings-online-actions") and not on("recommended-title"),
+                         "clearing the recommended settings left online lookups on")
+                flip("recommended-title")
+                wait(lambda: on("settings-online-actions") and on("recommended-title"),
+                     "the recommended settings did not turn online lookups on")
+                print("Welcome's Settings page applies and clears the recommended settings with one switch.")
             finally:
                 if daemon := daemon_pid(environment["XDG_RUNTIME_DIR"]):
                     os.kill(daemon, signal.SIGTERM)

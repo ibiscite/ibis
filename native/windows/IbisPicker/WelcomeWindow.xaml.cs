@@ -42,6 +42,12 @@ public sealed partial class WelcomeWindow : Window
     private bool opened;
     private string? landed;
     internal SettingsRows Rows { get; }
+    private readonly Action<SettingsRows, SettingsChangeRequest> submit;
+    /// <summary>The recommended settings' one switch, its card, and Open at Login's switch, which it flips too.</summary>
+    private readonly ToggleSwitch recommended = new() { IsOn = true, OnContent = "", OffContent = "" };
+    private CommunityToolkit.WinUI.Controls.SettingsCard? recommendedCard;
+    private ToggleSwitch? login;
+    private bool confirming;
 
     internal WelcomeWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, string?> chooseFile,
         Action reloadLibrary, OpeningShortcutHost opening, Action tryPractice)
@@ -49,6 +55,7 @@ public sealed partial class WelcomeWindow : Window
         InitializeComponent();
         SettingsDeclaration.Mirror(this);
         this.tryPractice = tryPractice;
+        this.submit = submit;
         choosePlaces = chosen => submit(Rows!, new SettingsChangeRequestChooseWritingPlaces(chosen));
         Title = SettingsDeclaration.Text(Words.Title);
         SystemBackdrop = new MicaBackdrop();
@@ -68,6 +75,7 @@ public sealed partial class WelcomeWindow : Window
         Rows.OnSaved = () =>
         {
             found.Visibility = Rows.ZoteroFound ? Visibility.Visible : Visibility.Collapsed;
+            ShowRecommended();
             Update();
         };
         Closed += (_, _) => Rows.Close();
@@ -191,8 +199,38 @@ public sealed partial class WelcomeWindow : Window
                 }
                 break;
             case OnboardingStepId.Settings:
-                foreach (var row in Words.Settings)
-                    Rows.Add(row, panel);
+                // One switch for the lot, then each of its settings with why it helps,
+                // then what most people never need, named and left off.
+                var bundle = Words.Recommended;
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(recommended, SettingsDeclaration.Text(bundle.Title));
+                recommended.Toggled += (_, _) =>
+                {
+                    if (confirming)
+                        return;
+                    submit(Rows, new SettingsChangeRequestUseRecommended(recommended.IsOn));
+                    // Open at Login is the system's, so the app flips it with the rest.
+                    if (login is { IsEnabled: true } item)
+                        item.IsOn = recommended.IsOn;
+                };
+                recommendedCard = new CommunityToolkit.WinUI.Controls.SettingsCard
+                {
+                    Header = SettingsDeclaration.Text(bundle.Title),
+                    Description = SettingsDeclaration.Text(bundle.Line),
+                    Content = recommended,
+                };
+                panel.Children.Add(recommendedCard);
+                foreach (var row in bundle.Rows)
+                {
+                    var shown = Rows.Add(row, panel);
+                    if (row.Binding is SettingsBinding.Native { Key: SettingsNative.LoginItem })
+                        login = shown?.Card.Content as ToggleSwitch;
+                }
+                panel.Children.Add(new CommunityToolkit.WinUI.Controls.SettingsCard
+                {
+                    Header = SettingsDeclaration.Text(bundle.ExtrasTitle),
+                    Description = string.Join(", ", bundle.Extras.Select(row => SettingsDeclaration.Text(row.Label))),
+                    IsEnabled = false,
+                });
                 break;
             case OnboardingStepId.Ready:
                 teach.Children.Add(Secondary(SettingsDeclaration.Text(Words.ReadyHelp)));
@@ -207,6 +245,19 @@ public sealed partial class WelcomeWindow : Window
                 break;
         }
         return (teach, panel);
+    }
+
+    /// <summary>Shows the bundle as the engine reads it: customised still reads as on, and says so.</summary>
+    private void ShowRecommended()
+    {
+        if (Rows.Saved?.Recommended is not { } state)
+            return;
+        confirming = true;
+        recommended.IsOn = state.State != RecommendedState.Off;
+        confirming = false;
+        if (recommendedCard is { } card)
+            card.Description = state.State == RecommendedState.Customised
+                ? state.Text : SettingsDeclaration.Text(Words.Recommended.Line);
     }
 
     /// <summary>The first citation's steps: each number turns into a tick as it happens.</summary>

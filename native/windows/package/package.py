@@ -16,7 +16,6 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[3]
 PROJECT = ROOT / "native/windows/IbisPicker"
-PROBE = ROOT / "native/windows/Probe/Probe.csproj"
 NOTICE_FILES = ("LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICES.txt")
 NATIVE_FILES = ("IbisPicker.exe", "ibis.exe", "IbisOCR.exe", "ibis_native_ffi.dll", "coreclr.dll", "hostfxr.dll", "hostpolicy.dll", "Microsoft.UI.Xaml.dll")
 
@@ -51,7 +50,9 @@ def check(folder):
 
 
 def verify(archive, folder, version):
-    """Extract the zip and check its CLI and the Windows picker client."""
+    """Extract the zip and check its CLI, runtimes, notices and sample library.
+
+    The picker itself is checked in the installed app (qualification/check-picker.py)."""
     folder = folder.resolve()
     folder.mkdir(parents=True)
     with zipfile.ZipFile(archive) as bundle:
@@ -59,7 +60,7 @@ def verify(archive, folder, version):
     check(folder)
     engine = folder / "ibis.exe"
     with tempfile.TemporaryDirectory(prefix="ibis-winui-verify-", ignore_cleanup_errors=True) as profile:
-        environment = dict(os.environ, IBIS_CONFIG_DIR=profile)
+        environment = dict(os.environ, IBIS_CONFIG_DIR=profile, IBIS_ONLINE_DEFAULT=os.environ.get("IBIS_ONLINE_DEFAULT", "off"))
 
         def run(*args):
             return subprocess.check_output([engine, *args], cwd=folder, env=environment,
@@ -71,11 +72,7 @@ def verify(archive, folder, version):
         citation = run("cite", "vale2024lanterns", "--file", "sample.bib", "--style", "apa")
         if citation != "(Vale, 2024)":
             raise ValueError(f"The packaged ibis.exe cited {citation!r} from the invented sample")
-        subprocess.run(["dotnet", "run", "--project", PROBE, "--configuration", "Release", "--",
-                        "--first-citation", engine, folder / "sample.bib"],
-                       cwd=folder, env=dict(environment, IBIS_CONFIG_DIR=str(Path(profile) / "picker")),
-                       check=True, timeout=180)
-    print(f"Verified {archive.name}: picker, CLI {version}, runtimes, notices and sample library.")
+    print(f"Verified {archive.name}: CLI {version}, runtimes, notices and sample library.")
 
 
 def msix_identity(package):

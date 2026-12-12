@@ -798,6 +798,12 @@ pub enum SettingsChangeRequest {
     ChooseWritingPlaces {
         places: Vec<WritingPlace>,
     },
+    /// Applies the recommended settings (on) or clears them (off). Applying
+    /// turns the bundle's switches on, its extras off and the online services
+    /// back to the basic lookups; clearing turns the bundle's switches off.
+    UseRecommended {
+        on: bool,
+    },
     SetCitationLocale {
         locale: Option<String>,
     },
@@ -1065,6 +1071,11 @@ pub struct UpdatesResult {
     pub restart: bool,
     pub checks: bool,
     pub channel: UpdateChannel,
+    /// The package manager that updates this copy, such as Nix. `available`
+    /// is then false and `text` says to update Ibis with it: the shell shows
+    /// the line without a button.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub managed_by: Option<String>,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
@@ -1143,6 +1154,20 @@ pub struct SettingsFolderChange {
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SettingsRecommendedState {
+    pub state: RecommendedState,
+    pub text: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum RecommendedState {
+    On,
+    Customised,
+    Off,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SettingsRowState {
     pub row: SettingsRowId,
     pub text: String,
@@ -1196,6 +1221,8 @@ pub struct SettingsResult {
     /// link: it shows the word, dimmed, with a chevron, and opens its detail.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub row_states: Vec<SettingsRowState>,
+    /// Whether the recommended settings are on, customised or off, with the word to show.
+    pub recommended: SettingsRecommendedState,
     /// The email sent to Unpaywall, if one is set.
     pub unpaywall_email: Option<String>,
     /// The `.bib` Ibis keeps of the open libraries, if one is chosen.

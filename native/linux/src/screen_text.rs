@@ -204,11 +204,14 @@ fn area_in_pixels(
 
 /// Read the lines of an image with Tesseract, in English and, when its data
 /// is installed, the interface language.
+/// Tesseract is found where the PDF page helper finds it, not on `PATH`.
 pub async fn recognize(image: &Path, language: &str) -> Result<Vec<String>, Failure> {
-    let installed = run(&["tesseract", "--list-langs"]).await.ok_or(Failure::NoReader)?;
+    let tesseract = ibis_os::tools::find("tesseract").ok_or(Failure::NoReader)?;
+    let tesseract = tesseract.to_str().ok_or(Failure::NoReader)?;
+    let installed = run(&[tesseract, "--list-langs"]).await.ok_or(Failure::NoReader)?;
     let languages = languages(&installed, language);
     let image = image.to_str().ok_or(Failure::NoReader)?;
-    let text = run(&["tesseract", image, "stdout", "-l", &languages])
+    let text = run(&[tesseract, image, "stdout", "-l", &languages])
         .await
         .ok_or(Failure::NoReader)?;
     Ok(lines(&text))

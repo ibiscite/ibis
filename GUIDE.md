@@ -5,7 +5,8 @@
 Use Rust from `rust-toolchain.toml`, Node 26, Python 3 and
 [`cargo-nextest`](https://nexte.st/docs/installation/pre-built-binaries/).
 Mac needs Xcode 26 or later, Windows needs .NET 8 and the Visual Studio C++
-tools, and Ubuntu needs `libgtk-4-dev` and `libadwaita-1-dev`.
+tools, and Ubuntu needs `libgtk-4-dev` and `libadwaita-1-dev`. With Nix, `nix develop`
+gives the Linux tools.
 
 ## Develop
 
@@ -90,7 +91,8 @@ repository's Attest release workflow then attests those files.
 
 Versions follow [SemVer](https://semver.org/). Dependabot sends security
 updates only. Keep signing keys private. Ask before changing secrets or removing releases
-or tags. Use the **CodeQL** and **Nix** workflows by hand when needed.
+or tags. Run the **Nix** workflow by hand after a change to `nix/`, the flake or
+the Linux app's dependencies ([Nix and NixOS](docs/nix.md)).
 
 ## Connect assistants
 

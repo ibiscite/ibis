@@ -1228,6 +1228,7 @@ dependencies = [
  "ibis-core",
  "ibis-engine",
  "ibis-native",
+ "ibis-os",
  "libadwaita",
  "rustix",
  "serde",

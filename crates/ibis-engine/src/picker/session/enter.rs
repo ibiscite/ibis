@@ -25,6 +25,7 @@ impl PickerSession {
                         .map(|primary| PickerPaletteEffect {
                             action: primary.id,
                             uri: None,
+                            page: None,
                         });
                     return Ok(state);
                 }

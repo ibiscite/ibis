@@ -70,7 +70,8 @@ pub struct TrialsRequest {
     pub document: std::path::PathBuf,
 }
 
-pub(crate) const MAX_TEXT: u64 = 8 << 20;
+/// The same limit as the document check, so a report never leaves out what `ibis trials` finds.
+pub(crate) const MAX_TEXT: u64 = ibis_core::contract::MAX_TEXT_BYTES as u64;
 
 /// Each registry's prefix and the digits its numbers have, if fixed.
 const PREFIXED: &[(Registry, &str, Option<usize>)] = &[

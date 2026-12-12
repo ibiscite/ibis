@@ -16,6 +16,10 @@ pub struct Welcome {
     pub library: LibraryRow,
     shortcut: adw::ActionRow,
     preferences: Vec<Rc<PreferenceRow>>,
+    /// The recommended settings' one switch, and whether the engine is setting it.
+    recommended: adw::SwitchRow,
+    recommended_line: String,
+    confirming: Rc<Cell<bool>>,
     pages: Rc<Pages>,
 }
 
@@ -138,6 +142,7 @@ impl Welcome {
         select: impl Fn(LibraryChoice) + 'static,
         try_practice: impl Fn() + 'static,
         choose_places: impl Fn(Vec<WritingPlace>) + 'static,
+        use_recommended: impl Fn(bool) + 'static,
         select_preference: impl Fn(Preference, PreferenceValue) + 'static,
     ) -> Self {
         let onboarding = &declaration.onboarding;
@@ -279,6 +284,29 @@ impl Welcome {
         let select_preference: Rc<dyn Fn(Preference, PreferenceValue)> = Rc::new(select_preference);
         let choose_places: Rc<dyn Fn(Vec<WritingPlace>)> = Rc::new(choose_places);
         let mut preferences = Vec::new();
+        let bundle = &onboarding.recommended;
+        let recommended = adw::SwitchRow::builder()
+            .title(text(bundle.title))
+            .subtitle(text(bundle.line))
+            .active(true)
+            .build();
+        let confirming = Rc::new(Cell::new(false));
+        // Open at Login is the system's, so the app flips its switch with the rest.
+        let login_switch: Rc<RefCell<Option<gtk::Switch>>> = Rc::default();
+        recommended.connect_active_notify(glib::clone!(
+            #[strong]
+            confirming,
+            #[strong]
+            login_switch,
+            move |row| {
+                if !confirming.get() {
+                    use_recommended(row.is_active());
+                    if let Some(switch) = login_switch.borrow().as_ref() {
+                        switch.set_active(row.is_active());
+                    }
+                }
+            }
+        ));
         for step in &onboarding.steps {
             let title = text(step.title);
             let line = text(step.line);
@@ -418,19 +446,41 @@ impl Welcome {
                     symbol("document-edit-symbolic")
                 }
                 OnboardingStepId::Settings => {
-                    let group = adw::PreferencesGroup::new();
-                    for row in &onboarding.settings {
+                    // One switch for the lot, then each of its settings with why it
+                    // helps, then what most people never need, named but left off.
+                    let main = boxed_list();
+                    main.append(&recommended);
+                    content.append(&main);
+                    let group = boxed_list();
+                    for row in &bundle.rows {
                         if let Binding::Native {
                             key: ibis_engine::settings::declaration::Native::LoginItem,
                         } = row.binding
                         {
-                            group.add(&login::row(row, words, &window));
+                            let shown = login::row(row, words, &window);
+                            login_switch.replace(shown.activatable_widget().and_downcast::<gtk::Switch>());
+                            group.append(&shown);
                         } else if let Some(shown) = PreferenceRow::new(row, words, select_preference.clone()) {
-                            group.add(&shown.row);
+                            group.append(&shown.row);
                             preferences.push(shown);
                         }
                     }
                     content.append(&group);
+                    let extras = bundle
+                        .extras
+                        .iter()
+                        .map(|row| text(row.label))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    let more = adw::ActionRow::builder()
+                        .title(text(bundle.extras_title))
+                        .subtitle(extras)
+                        .use_markup(false)
+                        .build();
+                    more.add_css_class("dim-label");
+                    let list = boxed_list();
+                    list.append(&more);
+                    content.append(&list);
                     symbol("emblem-system-symbolic")
                 }
                 OnboardingStepId::Ready => {
@@ -515,6 +565,9 @@ impl Welcome {
             library,
             shortcut,
             preferences,
+            recommended_line: text(onboarding.recommended.line),
+            recommended,
+            confirming,
             pages,
         }
     }
@@ -579,6 +632,15 @@ impl Welcome {
         for preference in &self.preferences {
             preference.confirm(&state.preferences.value(preference.key));
         }
+        // Customised still reads as on, and says so under the switch.
+        self.confirming.set(true);
+        self.recommended
+            .set_active(state.recommended.state != ibis_core::contract::settings::RecommendedState::Off);
+        self.confirming.set(false);
+        // A mix of its settings and the person's own says so in place of the line.
+        let customised = state.recommended.state == ibis_core::contract::settings::RecommendedState::Customised;
+        self.recommended
+            .set_subtitle(if customised { &state.recommended.text } else { &self.recommended_line });
     }
 
     pub fn unavailable(&self) {

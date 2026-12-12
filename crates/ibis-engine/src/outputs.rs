@@ -412,3 +412,11 @@ pub(crate) fn resolve_request(request: &ibis_core::contract::CitationRequest) ->
 pub(crate) fn template(id: &str) -> Option<&'static Template> {
     TEMPLATES.get(id)
 }
+
+/// Up to `limit` bundled style ids whose title or id holds every word of
+/// `query`, most useful first: the styles to suggest for a name that is none.
+pub fn close_styles(query: &str, limit: usize) -> Vec<String> {
+    ibis_csl::styles(query, limit, 0)
+        .map(|page| page.styles.into_iter().map(|entry| entry.id).collect())
+        .unwrap_or_default()
+}

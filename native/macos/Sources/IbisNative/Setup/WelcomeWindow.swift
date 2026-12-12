@@ -343,14 +343,7 @@ private struct WelcomeView: View {
             } teach: {
                 EmptyView()
             } content: {
-                WelcomeForm {
-                    Section {
-                        ForEach(declaration.settings, id: \.id) { row in
-                            SettingsRowView(row: row, model: model, shortcuts: shortcuts, loginItem: loginItem,
-                                            libraries: libraries, fixLibrary: { _ in }, focus: $focusedRow)
-                        }
-                    }
-                }
+                WelcomeForm { recommendedSettings }
             }
         case .ready:
             WelcomePage(title: title, line: line) {
@@ -617,6 +610,40 @@ private struct WelcomeView: View {
     // MARK: Ready
 
     /// Where Ibis waits and the opening shortcut, then the engine's keys to keep.
+    /// The recommended settings as one switch, then each of its settings with why it
+    /// helps, then what most people never need, named and left off.
+    @ViewBuilder private var recommendedSettings: some View {
+        let bundle = declaration.recommended
+        let state = model.saved?.recommended
+        Section {
+            Toggle(isOn: Binding(get: { state.map { $0.state != .off } ?? true },
+                                 set: { on in
+                                     model.apply(.useRecommended(on: on))
+                                     // Open at Login is the system's, so the app flips it with the rest.
+                                     if loginItem.status.canToggle { loginItem.setEnabled(on) }
+                                 })) {
+                Text(text(bundle.title))
+                Text(state?.state == .customised ? state?.text ?? "" : text(bundle.line))
+            }
+            .toggleStyle(.switch)
+        }
+        Section {
+            ForEach(bundle.rows, id: \.id) { row in
+                SettingsRowView(row: row, model: model, shortcuts: shortcuts, loginItem: loginItem,
+                                libraries: libraries, fixLibrary: { _ in }, focus: $focusedRow)
+            }
+        }
+        Section {
+            LabeledContent {
+                EmptyView()
+            } label: {
+                Text(text(bundle.extrasTitle))
+                Text(bundle.extras.map { text($0.label) }.joined(separator: ", "))
+            }
+            .foregroundStyle(supportingInk)
+        }
+    }
+
     @ViewBuilder private var ready: some View {
         Section {
             LabeledContent {

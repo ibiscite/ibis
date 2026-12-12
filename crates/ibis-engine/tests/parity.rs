@@ -3,7 +3,7 @@
 //! list exact: a new gap fails it, and so does a closed gap still listed. The
 //! list may only shrink.
 
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::panic)]
 
 use ibis_core::destination::System;
 use ibis_engine::keys;
@@ -172,4 +172,58 @@ fn the_apps_write_no_english_of_their_own_and_the_list_only_shrinks() {
         gone.is_empty(),
         "These lines are gone from the apps. Delete them from {path}: {gone:#?}"
     );
+}
+
+/// The line each app puts over the commands it cannot run yet. The arm under
+/// it must name only commands `keys::available` keeps off that system, so a
+/// command the engine offers is never a button that does nothing.
+const NOT_BUILT: &str = "// Not built on this system yet: fixtures/parity-gaps.txt lists each.";
+
+/// The commands named in the arm under `NOT_BUILT` in one app file, up to the
+/// arm's end (`=> false` in a C# switch, `=> {}` in a Rust match).
+fn not_built(file: &str, arm_end: &str) -> Vec<String> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let source = std::fs::read_to_string(root.join(file)).unwrap();
+    let start = source
+        .find(NOT_BUILT)
+        .unwrap_or_else(|| panic!("{file} has no line `{NOT_BUILT}` over the commands it cannot run"));
+    let arm = &source[start + NOT_BUILT.len()..];
+    let arm = &arm[..arm
+        .find(arm_end)
+        .unwrap_or_else(|| panic!("{file}: the arm under `{NOT_BUILT}` has no `{arm_end}`"))];
+    let word = regex::Regex::new(r"\b([A-Z][A-Za-z]+)\b").unwrap();
+    word.captures_iter(arm)
+        .map(|capture| capture[1].to_owned())
+        .filter(|word| word != "PickerActionId")
+        .collect()
+}
+
+#[test]
+fn no_app_offers_a_command_it_does_not_run() {
+    let shells = [
+        (
+            System::Windows,
+            "native/windows/IbisPicker/PickerWindow.Commands.cs",
+            "=> false",
+        ),
+        (System::Linux, "native/linux/src/main.rs", "=> {}"),
+    ];
+    for (system, file, arm_end) in shells {
+        let names = not_built(file, arm_end);
+        assert!(
+            !names.is_empty(),
+            "{file}: the arm under `{NOT_BUILT}` names no command"
+        );
+        for word in names {
+            let command = keys::COMMANDS
+                .into_iter()
+                .find(|command| format!("{command:?}") == word)
+                .unwrap_or_else(|| panic!("{file}: `{word}` under `{NOT_BUILT}` is not a picker command with a key"));
+            assert!(
+                !keys::available(command, system),
+                "{file} cannot run {word}, but the engine offers it there. Build it, or keep it off \
+                 {system:?} in keys::available and list it in fixtures/parity-gaps.txt"
+            );
+        }
+    }
 }

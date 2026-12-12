@@ -66,6 +66,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     internal bool IsClosed => closed;
     internal string? LiveShortcut => opening.Label();
     internal bool HasLibrary => saved?.Libraries.Length > 0;
+    internal SettingsResult? Saved => saved;
     internal bool ZoteroFound => zotero is not null and not ZoteroPresence.Absent;
     internal string? LibraryPath => saved?.Libraries.FirstOrDefault()?.File;
     internal Action? OnSaved { get; set; }

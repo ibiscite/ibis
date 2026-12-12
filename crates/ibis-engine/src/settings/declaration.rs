@@ -2196,6 +2196,71 @@ pub fn help(platform: Platform) -> Vec<HelpItem> {
     items
 }
 
+/// The settings most people want, offered as one choice: `rows` are on in
+/// the bundle and `extras` are off, each with its reason as the help line.
+/// `settings/change` `use-recommended` applies the bundle or clears it, and
+/// the settings result's `recommended` names its state. A row bound to a
+/// native setting (Open at Login) is the shell's to change with it.
+#[derive(Serialize, JsonSchema)]
+#[schemars(rename = "SettingsRecommended")]
+pub struct Recommended {
+    pub title: &'static str,
+    pub line: &'static str,
+    pub rows: Vec<Row>,
+    /// Under "Not needed for most people".
+    pub extras_title: &'static str,
+    pub extras: Vec<Row>,
+}
+
+/// The bundle's engine-held switches: on in the bundle, off when it is cleared.
+pub const RECOMMENDED_ON: [Preference; 3] = [
+    Preference::OnlineActions,
+    Preference::RecentCitations,
+    Preference::LearnSearch,
+];
+
+/// The extras' switches, off in the bundle.
+pub const RECOMMENDED_OFF: [Preference; 4] = [
+    Preference::RowDoi,
+    Preference::RowTags,
+    Preference::RememberSearch,
+    Preference::PreviewPanel,
+];
+
+fn recommended(platform: Platform) -> Recommended {
+    let why = |preference, help_line| Row {
+        help_line,
+        ..row(preference)
+    };
+    let mut rows = vec![
+        why(Preference::OnlineActions, "recommended-why-online"),
+        why(Preference::RecentCitations, "recommended-why-recent"),
+        why(Preference::LearnSearch, "recommended-why-learn"),
+    ];
+    if platform.supports(Capability::LoginItem) {
+        rows.push(Row {
+            help_line: "recommended-why-login",
+            ..login_row()
+        });
+    }
+    Recommended {
+        title: "recommended-title",
+        line: "recommended-line",
+        rows,
+        extras_title: "recommended-extras",
+        extras: vec![
+            Row {
+                help_line: "recommended-why-services",
+                ..online_services_row()
+            },
+            why(Preference::RowDoi, "recommended-why-rows"),
+            why(Preference::RowTags, "recommended-why-rows"),
+            why(Preference::RememberSearch, "recommended-why-remember"),
+            why(Preference::PreviewPanel, "recommended-why-preview"),
+        ],
+    }
+}
+
 /// One place in the menu bar or tray menu. Every system lists them in this
 /// order, with a separator before each group; a place with nothing to show at
 /// the moment (no recent citations, no AI additions) is left out, and so is a
@@ -2295,6 +2360,8 @@ pub struct Onboarding {
     pub done: &'static str,
     /// Where you write: the button that sets up Word, PowerPoint and Excel.
     pub office_button: &'static str,
+    /// The recommended settings, offered on the Settings page as one switch.
+    pub recommended: Recommended,
     /// Welcome's pages in order, the same on every system, in three parts:
     /// set up (hello, library), practice (first citation, more moves) and
     /// make it yours (where you write, settings, ready).
@@ -2310,8 +2377,6 @@ pub struct Onboarding {
     pub try_step_button: &'static str,
     /// Skips both practice pages, to Where you write.
     pub skip_practice: &'static str,
-    /// The settings page: the everyday switches, set to what suits most people.
-    pub settings: Vec<Row>,
     /// Ready's keys to keep, after the opening shortcut.
     pub keep: Vec<OnboardingTip>,
     /// Under Ready's keys: Welcome stays in Help.
@@ -2433,6 +2498,7 @@ fn onboarding(platform: Platform) -> Onboarding {
         open: "picker-native-open",
         done: "settings-welcome-done",
         office_button: "settings-welcome-office-button",
+        recommended: recommended(platform),
         steps: steps(),
         hello_found: "settings-welcome-hello-found",
         hello_note: "settings-welcome-intro-note",
@@ -2479,7 +2545,6 @@ fn onboarding(platform: Platform) -> Onboarding {
         ],
         try_step_button: "settings-welcome-try-step-button",
         skip_practice: "settings-welcome-skip-practice",
-        settings: welcome_settings(platform),
         moves: moves(platform),
         keep: keep(platform),
         ready_help: "settings-welcome-ready-help",
@@ -2586,7 +2651,7 @@ fn steps() -> Vec<OnboardingStep> {
             "settings-welcome-settings-title",
             "settings-welcome-settings-line",
             false,
-            5,
+            6,
         ),
         step(
             Ready,
@@ -2600,25 +2665,12 @@ fn steps() -> Vec<OnboardingStep> {
 }
 
 /// The everyday switches, each at the value that suits most people; Settings has the rest.
-fn welcome_settings(platform: Platform) -> Vec<Row> {
-    [
-        row(Preference::OnlineActions),
-        paste_row(platform),
-        row(Preference::RecentCitations),
-        row(Preference::ShowTips),
-        login_row(),
-    ]
-    .into_iter()
-    .filter(|row| platform.supports(row.capability))
-    .collect()
-}
-
 /// One key as this system writes it, with its default key here.
 fn tip(platform: Platform, command: PickerActionId, title: &'static str, line: &'static str) -> OnboardingTip {
     let system = platform.system();
     // Adding to a citation is Tab in a typed search on every system, whatever key Toggle has.
     let keys: &[&str] = if command == PickerActionId::Toggle {
-        &[crate::keys::ADD_KEY]
+        &[crate::keys::TYPED_ADD]
     } else {
         crate::keys::defaults(command, system)
     };
@@ -3267,6 +3319,8 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "settings-install-cli-failed",
         "settings-reset-page-confirm",
         "settings-cancel",
+        "picker-word-done",
+        "picker-word-not-done",
         "settings-permission-screen-open",
         "settings-library-path",
         "settings-library-details",
@@ -3343,6 +3397,13 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
     for row in [&onboarding.library, &onboarding.shortcut] {
         row_words(row).into_iter().try_for_each(&mut add)?;
     }
+    let recommended = &onboarding.recommended;
+    for id in [recommended.title, recommended.line, recommended.extras_title] {
+        add(id)?;
+    }
+    for row in recommended.rows.iter().chain(&recommended.extras) {
+        row_words(row).into_iter().try_for_each(&mut add)?;
+    }
     for step in &onboarding.steps {
         add(step.title)?;
         add(step.line)?;
@@ -3376,9 +3437,6 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         onboarding.ready_help,
     ]) {
         add(id)?;
-    }
-    for row in &onboarding.settings {
-        row_words(row).into_iter().try_for_each(&mut add)?;
     }
     for place in &onboarding.writing {
         add(place.title)?;
@@ -3697,7 +3755,8 @@ mod tests {
                     OnboardingStepId::Practice => welcome.try_steps.len(),
                     OnboardingStepId::Moves => welcome.moves.len(),
                     OnboardingStepId::Writing => welcome.writing.len(),
-                    OnboardingStepId::Settings => welcome.settings.len(),
+                    // The one switch, its rows, then the extras behind a row.
+                    OnboardingStepId::Settings => welcome.recommended.rows.len() + 2,
                     OnboardingStepId::Ready => welcome.keep.len() + 1,
                     OnboardingStepId::Library => continue,
                 };
@@ -3712,7 +3771,7 @@ mod tests {
                 .iter()
                 .find(|tip| tip.command == PickerActionId::Toggle)
                 .unwrap();
-            let tab = crate::keys::Binding::parse(crate::keys::ADD_KEY)
+            let tab = crate::keys::Binding::parse(crate::keys::TYPED_ADD)
                 .unwrap()
                 .label(platform.system());
             assert_eq!(
@@ -3720,7 +3779,13 @@ mod tests {
                 Some(tab.as_str()),
                 "{platform:?}: Welcome teaches the add key"
             );
-            assert!(welcome.settings.iter().all(|row| platform.supports(row.capability)));
+            assert!(
+                welcome
+                    .recommended
+                    .rows
+                    .iter()
+                    .all(|row| platform.supports(row.capability))
+            );
         }
     }
 
