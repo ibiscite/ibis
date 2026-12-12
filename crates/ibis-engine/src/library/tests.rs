@@ -199,7 +199,7 @@ fn a_choice_that_cannot_be_saved_opens_and_says_so_once() -> Result<(), Error> {
         shown
             .note
             .as_deref()
-            .is_some_and(|note| note.contains("could not be saved for next time"))
+            .is_some_and(|note| note.contains("couldn’t be saved for next time"))
     );
     assert!(
         !owner.status().reveal,

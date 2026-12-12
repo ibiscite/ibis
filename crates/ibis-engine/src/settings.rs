@@ -756,13 +756,12 @@ impl Settings {
     }
 }
 
-/// `IBIS_ONLINE_DEFAULT=off` starts Online actions off until a person turns
-/// them on: for test homes and continuous integration.
-/// Whether this engine runs for a test: `IBIS_ONLINE_DEFAULT=off`, which every
-/// shell's test fixture and the CI set. It starts offline and never reaches an
-/// outside host, even after a test turns lookups on.
-pub(crate) fn test_profile() -> bool {
-    std::env::var_os("IBIS_ONLINE_DEFAULT").is_some_and(|value| value == "off")
+/// Whether this engine runs for a test: `IBIS_TEST_PROFILE=1`, which every
+/// test home, shell test fixture, dev script and the CI set, or `shots`, for
+/// screenshots. No outside host is reached even after a test turns online
+/// actions on, and update checks wait to be asked.
+pub fn test_profile() -> bool {
+    std::env::var_os("IBIS_TEST_PROFILE").is_some_and(|value| value == "1" || value == "shots")
 }
 
 fn online_default() -> bool {
@@ -770,7 +769,8 @@ fn online_default() -> bool {
     if cfg!(test) {
         return DEFAULTS.online_actions;
     }
-    !test_profile() && DEFAULTS.online_actions
+    // Tests start offline; screenshots show the real default.
+    DEFAULTS.online_actions && std::env::var_os("IBIS_TEST_PROFILE").is_none_or(|value| value != "1")
 }
 
 impl Portable {
@@ -912,6 +912,21 @@ pub enum SettingsError {
     /// A refused backup when the primary entry is absent; retain its error source.
     #[error("settings.json.bak: {0}")]
     Backup(#[source] Box<SettingsError>),
+}
+
+impl From<SettingsError> for ibis_core::contract::EngineError {
+    /// The code, and for a file that doesn't read, the reason that sends the
+    /// person to Settings rather than "The input isn't valid".
+    fn from(error: SettingsError) -> Self {
+        let code = error.code();
+        match error {
+            SettingsError::Invalid(_) | SettingsError::InvalidZoteroLibraryEntry { .. } => {
+                Self::because(code, ibis_core::contract::ErrorReason::SettingsInvalid)
+            }
+            SettingsError::Backup(inner) => (*inner).into(),
+            _ => code.into(),
+        }
+    }
 }
 
 impl SettingsError {
@@ -1072,7 +1087,14 @@ fn text_or_none<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Opt
 }
 
 pub(crate) fn parse(text: &str) -> Result<Settings, SettingsError> {
-    parse_value(serde_json::from_str(text).map_err(|e| SettingsError::Invalid(e.to_string()))?)
+    parse_value(serde_json::from_str(without_bom(text)).map_err(|e| SettingsError::Invalid(e.to_string()))?)
+}
+
+/// The text after a leading byte order mark, which Windows PowerShell 5 and
+/// older Notepad write at the start of UTF-8 files. JSON forbids it, but the
+/// file is still the person's settings.
+pub(crate) fn without_bom(text: &str) -> &str {
+    text.strip_prefix('\u{feff}').unwrap_or(text)
 }
 
 fn parse_value(value: Value) -> Result<Settings, SettingsError> {
@@ -1208,7 +1230,8 @@ fn ensure_file(path: &Path) -> Result<(), SettingsError> {
     write_editor_schema(path)?;
     let before = snapshot(path);
     if let Ok(bytes) = &before {
-        if let Ok(mut value) = serde_json::from_slice::<Value>(bytes)
+        if let Ok(mut value) =
+            serde_json::from_slice::<Value>(bytes.strip_prefix("\u{feff}".as_bytes()).unwrap_or(bytes))
             && let Some(fields) = value.as_object_mut()
             && fields.get("$schema").and_then(Value::as_str) != Some(EDITOR_SCHEMA)
             && parse_value(value.clone()).is_ok()
@@ -1920,6 +1943,22 @@ mod tests {
     fn restore_backup(path: &Path) -> Result<bool, backup::BackupError> {
         let (_, plan) = crate::settings_backup::prepare(path.to_path_buf(), backup_path(path))?;
         Owner::open(path.to_path_buf()).restore(&plan)
+    }
+
+    /// Windows PowerShell 5 and older Notepad start UTF-8 files with a byte
+    /// order mark; the settings still read, and a file that doesn't read
+    /// sends the person to Settings, not to "The input isn't valid".
+    #[test]
+    fn settings_saved_with_a_byte_order_mark_still_read() {
+        assert!(parse("\u{feff}{\"schema_version\":2}").is_ok());
+        let directory = dir("byte-order-mark");
+        let path = directory.path().join("settings.json");
+        fs::write(&path, "\u{feff}{\"schema_version\":2,\"paste\":false}").unwrap_or_else(|e| panic!("{e}"));
+        let loaded = load(&path);
+        assert!(loaded.problem.is_none());
+        assert!(!loaded.settings.portable.paste());
+        let error: ibis_core::contract::EngineError = parse("{").unwrap_err().into();
+        assert_eq!(error.reason, Some(ibis_core::contract::ErrorReason::SettingsInvalid));
     }
 
     #[test]

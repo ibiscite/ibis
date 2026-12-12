@@ -7,7 +7,10 @@
     { self, nixpkgs }:
     let
       inherit (nixpkgs) lib;
-      linux = [ "x86_64-linux" "aarch64-linux" ];
+      linux = [
+        "x86_64-linux"
+        "aarch64-linux"
+      ];
       systems = linux ++ [ "aarch64-darwin" ];
       forAll = names: f: lib.genAttrs names (system: f nixpkgs.legacyPackages.${system});
     in
@@ -20,7 +23,11 @@
       packages = forAll systems (
         pkgs:
         let
-          ours = self.overlays.default pkgs pkgs;
+          ibis = pkgs.callPackage ./nix/cli.nix { };
+          ours = {
+            inherit ibis;
+            ibis-desktop = pkgs.callPackage ./nix/desktop.nix { inherit ibis; };
+          };
         in
         {
           inherit (ours) ibis;

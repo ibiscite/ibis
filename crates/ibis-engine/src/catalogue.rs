@@ -18,17 +18,11 @@ pub mod record;
 
 /// The English catalogue, as it is bundled into every build: the source every
 /// translation follows message for message, and the one beneath each of them.
-pub const SOURCE: &str = include_str!("../../../locales/en-US.ftl");
+pub const SOURCE: &str = source(Language::English);
 
 /// A language's catalogue, bundled into every build.
 pub const fn source(language: Language) -> &'static str {
-    match language {
-        Language::English => SOURCE,
-        Language::Arabic => include_str!("../../../locales/ar.ftl"),
-        Language::ChineseSimplified => include_str!("../../../locales/zh-Hans.ftl"),
-        Language::Spanish => include_str!("../../../locales/es.ftl"),
-        Language::Japanese => include_str!("../../../locales/ja.ftl"),
-    }
+    language.catalogue_source()
 }
 
 static CURRENT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
@@ -562,6 +556,40 @@ mod tests {
     }
 
     #[test]
+    fn arabic_isolates_mixed_direction_titles_and_uses_each_whole_number_plural() {
+        let language = Language::Arabic;
+        assert_eq!(direction_in(language), ibis_core::contract::Direction::RightToLeft);
+        let title = "خرائط Tide 42 海";
+        assert_eq!(
+            say(language, "word-pane-cite-again", &[("title", title)]),
+            format!("ابحث عن \u{2068}{title}\u{2069}")
+        );
+        assert_eq!(
+            text_in(language, "word-pane-cite-again", None, &[("title", title)]),
+            Some(format!("ابحث عن {title}"))
+        );
+
+        for (count, opening) in [
+            (0, "لم يُنسخ أي عمل"),
+            (1, "نُسخ عمل واحد"),
+            (2, "نُسخ عملان"),
+            (3, "نُسخت 3 أعمال"),
+            (11, "نُسخ 11 عملًا"),
+            (100, "نُسخ 100 عمل"),
+        ] {
+            assert_eq!(
+                counted_in(
+                    language,
+                    "word-pane-copied",
+                    &[("format", "CSL-JSON")],
+                    &[("count", count)]
+                ),
+                Some(format!("{opening} بتنسيق \u{2068}CSL-JSON\u{2069}."))
+            );
+        }
+    }
+
+    #[test]
     fn recovery_messages_resolve_without_source_text_or_missing_arguments() {
         let mut problems: Vec<ibis_core::contract::Problem> = ErrorCode::ALL
             .into_iter()
@@ -784,6 +812,26 @@ mod tests {
             .ok()
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default()
+    }
+
+    /// English speaks plainly, in contractions (couldn’t, can’t, isn’t), as
+    /// Apple, Microsoft and GNOME write for their systems.
+    #[test]
+    fn english_is_written_with_contractions() {
+        let full = regex::Regex::new(
+            r"(?i)(?:^|[^\w-])(could not|cannot|is not|does not|did not|was not|are not|has not|have not|do not|were not|would not|should not|will not)(?:[^\w-]|$)",
+        )
+        .unwrap_or_else(|error| panic!("{error}"));
+        let found: Vec<&str> = SOURCE
+            .lines()
+            .filter(|line| !line.trim_start().starts_with('#'))
+            .filter(|line| full.is_match(line.split_once(" = ").map_or(*line, |(_, value)| value)))
+            .map(str::trim)
+            .collect();
+        assert!(
+            found.is_empty(),
+            "Write these with contractions, such as couldn’t or isn’t: {found:#?}"
+        );
     }
 
     /// Every message a translation has records the English it was made

@@ -540,25 +540,8 @@ public sealed partial class PickerWindow : Window
             ApplyReply(state, source, input, intent);
             if (IsCurrent(source, input) && AppWindow.IsVisible)
             {
-                switch (state.RowEffect)
-                {
-                    case PickerRowEffectCopy copy:
-                        CopyText(copy.Text);
-                        break;
-                    case PickerRowEffectOpen open:
-                        if (!await LaunchAsync(open.Uri, open.Page))
-                            SetStatus(SettingsDeclaration.Text("requestFailed"));
-                        break;
-                    case PickerRowEffectReveal reveal:
-                        if (!Reveal(reveal.Uri))
-                            SetStatus(SettingsDeclaration.Text("requestFailed"));
-                        break;
-                    case PickerRowEffectSaveCopy save:
-                        // The dialog asks before replacing a file; the engine then copies.
-                        if (LibraryFilePicker.SaveCopy(this, save.Name) is { } destination)
-                            SubmitAct(new PickerIntentSavePdfCopy(destination, save.Item));
-                        break;
-                }
+                if (state.Effect is { } effect and not PickerEffectRun)
+                    await PerformEffect(effect);
             }
         }
         catch (PickerRequestException refusal)
@@ -567,6 +550,31 @@ public sealed partial class PickerWindow : Window
                 or PickerIntentMove or PickerIntentHighlight)
                 searchRefusal = refusal;
             await RecoverPicker(engine, source, input, refusal);
+        }
+    }
+
+    /// <summary>The one executor for what a reply asks, apart from running a command, which
+    /// needs the palette's context: copy, open a link or file at its page, reveal, save a copy.</summary>
+    private async Task PerformEffect(PickerEffect effect)
+    {
+        switch (effect)
+        {
+            case PickerEffectCopy copy:
+                CopyText(copy.Text);
+                break;
+            case PickerEffectOpen open:
+                if (!await LaunchAsync(open.Uri, open.Page))
+                    SetStatus(SettingsDeclaration.Text("requestFailed"));
+                break;
+            case PickerEffectReveal reveal:
+                if (!Reveal(reveal.Uri))
+                    SetStatus(SettingsDeclaration.Text("requestFailed"));
+                break;
+            case PickerEffectSaveCopy save:
+                // The dialog asks before replacing a file; the engine then copies.
+                if (LibraryFilePicker.SaveCopy(this, save.Name) is { } destination)
+                    SubmitAct(new PickerIntentSavePdfCopy(destination, save.Item));
+                break;
         }
     }
 
@@ -646,6 +654,8 @@ public sealed partial class PickerWindow : Window
                 if (!active || !IsCurrent(source, input))
                     return 0;
                 bool pasting = grant.Plan.Action == DeliveryAction.Paste;
+                // An app that took the citation itself (LibreOffice, LyX) gets the keyboard back, as after a paste.
+                bool sent = grant.Plan.Reason == CopyReason.SentToApp;
                 if (grant.Editor is { } editor)
                 {
                     editorDelivering = true;
@@ -662,11 +672,11 @@ public sealed partial class PickerWindow : Window
                 input = BeginInput();
                 SetSearchText("");
                 ShowCitation(null);
-                if (pasting)
+                if (pasting || sent)
                 {
                     // The paste waits for the captured window to come back in front.
                     hidden = true;
-                    HidePopup(returnFocus: pasting, forDelivery: true);
+                    HidePopup(returnFocus: true, forDelivery: true);
                 }
                 return receipt;
             }, receipt => Task.Run(() => NativePaste.Paste(receipt, () => engine.Running)), closing.Token,

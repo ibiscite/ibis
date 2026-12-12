@@ -1137,10 +1137,9 @@ impl Home {
     /// Draw the section from the window's state.
     fn render(self: &Rc<Self>) {
         let had_focus = GtkWindowExt::focus(&self.window).is_some_and(|focus| focus.is_ancestor(&self.page));
-        if let Some(frame) = self.input.parent()
-            && let Some(holder) = frame.parent().and_downcast::<gtk::Box>()
-        {
-            holder.remove(&frame);
+        // The box gets a new frame on every draw, so the old one lets it go first.
+        if let Some(frame) = self.input.parent().and_downcast::<gtk::ScrolledWindow>() {
+            frame.set_child(gtk::Widget::NONE);
         }
         while let Some(child) = self.page.first_child() {
             self.page.remove(&child);

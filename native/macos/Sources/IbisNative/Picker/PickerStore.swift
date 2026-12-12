@@ -1160,7 +1160,7 @@ final class PickerStore: ObservableObject {
     private func drain() async {
         // Rows come first; ask for their preview when no input is waiting.
         var askedForPreview = false
-        var paletteEffect: (effect: PickerPaletteEffect, query: String, highlight: ItemRef?)?
+        var paletteEffect: (effect: PickerEffect, query: String, highlight: ItemRef?)?
         var referenceListDelivery: (copyOnly: Bool, plan: DeliveryPlan)?
         while !Task.isCancelled {
             if outbox.isEmpty {
@@ -1214,9 +1214,16 @@ final class PickerStore: ObservableObject {
                         .runPalette(item: nil)
                     } else { intent }
                     apply(next, after: appliedIntent)
-                    if let effect = next.rowEffect { performRowEffect(effect) }
-                    if let effect = next.paletteEffect, currentQuery, delivery == nil || outbox.isEmpty {
-                        paletteEffect = (effect, next.query, next.highlight)
+                    // What the palette or Return asks waits until the search settles on the
+                    // same query and highlight; a row menu's copy or open happens now.
+                    if let effect = next.effect {
+                        switch intent {
+                        case .runPalette, .enter:
+                            if currentQuery, delivery == nil || outbox.isEmpty {
+                                paletteEffect = (effect, next.query, next.highlight)
+                            }
+                        default: performEffect(effect)
+                        }
                     }
                     if next.screen.notice?.kind == .removal {
                         switch appliedIntent {
@@ -1269,7 +1276,7 @@ final class PickerStore: ObservableObject {
             return
         }
         if let paletteEffect, settled, query == paletteEffect.query, highlight == paletteEffect.highlight {
-            performPaletteEffect(paletteEffect.effect)
+            performEffect(paletteEffect.effect)
         }
         consumePracticeReturn()
     }

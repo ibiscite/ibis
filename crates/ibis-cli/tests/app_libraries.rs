@@ -184,26 +184,26 @@ fn unusable_settings_stop_with_their_reason_and_never_fall_back() {
             missing.as_str(),
             "source-unavailable",
             5,
-            "cannot open the library chosen in Ibis: The library file was moved",
+            "can’t open the library chosen in Ibis: The library file was moved",
         ),
         (
             "{\"schema_version\":2,\"library\":{\"bibtex\":\"private-project/refs.bib\"}}",
             "bad-input",
             3,
-            "not a full path",
+            "isn’t a full path",
         ),
         (
             "{\"schema_version\":2,\"density\":\"PRIVATE_SETTINGS_VALUE\"}",
             "bad-input",
             3,
-            "its settings file is not valid",
+            "its settings file isn’t valid",
         ),
         // An invalid selection is refused before Zotero's shared port can answer.
         (
             "{\"schema_version\":2,\"library\":{\"zotero\":[\"user\",\"PRIVATE_GROUP\"]}}",
             "bad-input",
             3,
-            "its settings file is not valid (Zotero library entry 2)",
+            "its settings file isn’t valid (Zotero library entry 2)",
         ),
     ] {
         home.settings(PROFILE, text);
@@ -245,7 +245,7 @@ fn a_backup_is_not_used_in_place_of_missing_settings() {
     std::fs::rename(&settings, settings.with_extension("json.bak")).unwrap();
     let (status, stdout, stderr) = home.run(&["search", "invented", "--json"]);
     assert_eq!((status, code(&stdout).as_str()), (5, "source-unavailable"), "{stderr}");
-    assert!(stderr.contains("does not use its backup"), "{stderr}");
+    assert!(stderr.contains("doesn’t use its backup"), "{stderr}");
     assert!(!settings.exists(), "the backup must not be restored");
 }
 

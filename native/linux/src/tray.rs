@@ -54,6 +54,8 @@ struct State {
     /// The engine's latest delivered citations, newest first: what the menu shows and what it copies.
     recent: Vec<(String, String)>,
     ai_additions: Option<String>,
+    /// The engine's words for the newer version that waits, if one does.
+    update: Option<String>,
 }
 
 /// The library line and its way out, as the Mac's status menu shows them.
@@ -165,14 +167,19 @@ impl State {
                 })
                 .collect(),
             StatusCommand::Settings => vec![Entry::Run(Action::Settings, word("app-tray-settings"))],
+            // Only while a newer version waits; Settings has Install.
+            StatusCommand::Update => self
+                .update
+                .iter()
+                .map(|label| Entry::Run(Action::Settings, label.clone()))
+                .collect(),
             StatusCommand::Help => vec![Entry::Submenu(word("app-tray-help"), help_entries())],
             StatusCommand::Quit => vec![Entry::Run(Action::Quit, word("picker-native-quit"))],
             // Nothing to show now, or not on GNOME yet (fixtures/parity-gaps.txt).
             StatusCommand::RecentCitations
             | StatusCommand::AddReference
             | StatusCommand::UndoProjectAppend
-            | StatusCommand::PasteAccess
-            | StatusCommand::Update => Vec::new(),
+            | StatusCommand::PasteAccess => Vec::new(),
         }
     }
 }
@@ -187,6 +194,11 @@ pub fn set_shortcut(shortcut: Option<&str>) {
 /// Show the library the picker opened.
 pub fn set_library(library: Option<Library>) {
     change(|state| state.library = library);
+}
+
+/// Offer the newer version that waits, or nothing.
+pub fn set_update(label: Option<String>) {
+    change(|state| state.update = label);
 }
 
 /// Offer Pause or Resume as AI access now stands.
@@ -227,7 +239,14 @@ fn change(edit: impl FnOnce(&mut State)) {
     let revision = {
         let mut state = state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let snapshot = |state: &State| {
-            (state.shortcut.clone(), state.library.clone(), state.paused, state.recent.clone(), state.ai_additions.clone())
+            (
+                state.shortcut.clone(),
+                state.library.clone(),
+                state.paused,
+                state.recent.clone(),
+                state.ai_additions.clone(),
+                state.update.clone(),
+            )
         };
         let before = snapshot(&state);
         edit(&mut state);

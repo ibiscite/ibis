@@ -494,8 +494,10 @@ ticket alone. Shells discard replies when the highlight or revision changes.
 
 Running a command with the `run-palette` intent returns the query to display
 and feedback in `reads_as` or the notice. Row activation sends the row ID.
-If the shell needs to do something,
-`palette_effect` describes the action to perform once after applying that reply.
+If the shell needs to do something, `effect` names it, once, after applying
+that reply: run a command as its key would, open a link or file (at a page),
+copy text, Quick Look, reveal a file, or save a copy. Row menus, the palette
+and Return all answer in this one vocabulary, so each shell has one executor.
 
 Citation Redo is a `picker/act` intent `{"intent":"redo"}`, with
 `state.can_redo` and the `redo` action's `enabled` and `keys` describing

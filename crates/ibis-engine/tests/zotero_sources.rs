@@ -115,7 +115,7 @@ fn private_zotero_failure_retires_copy_without_publishing_health_and_a_retry_rec
     let reload = engine.prepare_zotero_reload(false, None, None, &cancel).unwrap();
     assert!(
         engine.recite(&citation, &cancel).is_err(),
-        "a failed read cannot keep a copy ready"
+        "a failed read can’t keep a copy ready"
     );
     assert_eq!(serde_json::to_value(engine.libraries().unwrap()).unwrap(), health);
     assert_eq!(
@@ -1170,9 +1170,10 @@ fn palette_opens_the_selected_zotero_reference_or_pdf_page() {
             assert_eq!(palette.action, Some(action), "{query}");
             let state = picker.act(PickerIntent::RunPalette { item: None });
             assert_eq!(state.query, "atlas 42");
-            let effect = state.palette_effect.unwrap();
-            assert_eq!(effect.action, action, "{query}");
-            assert_eq!(effect.uri.as_deref(), Some(uri), "{query}");
+            let Some(ibis_core::contract::picker::PickerEffect::Open { uri: opened, .. }) = state.effect else {
+                panic!("{query} opens no link");
+            };
+            assert_eq!(opened, uri, "{query}");
             assert_eq!(state.citation[0].row.title, "Invented atlas");
         }
         for (query, title, printed_page) in [

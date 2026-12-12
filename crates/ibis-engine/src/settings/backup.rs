@@ -107,6 +107,15 @@ pub enum BackupError {
     Changed,
 }
 
+/// The settings a backup holds: everything portable except online choices.
+pub(crate) fn kept(settings: &Settings) -> super::Portable {
+    let mut portable = settings.portable.clone();
+    portable.online_actions = None;
+    portable.online_services.clear();
+    portable.unpaywall_email = None;
+    portable
+}
+
 /// The backup text for `settings`, made by Ibis `version` on this system.
 pub fn export(settings: &Settings, version: &str) -> Result<String, BackupError> {
     export_from(settings, version, None)
@@ -114,10 +123,7 @@ pub fn export(settings: &Settings, version: &str) -> Result<String, BackupError>
 
 /// The backup text, saying which computer kept it in a backup folder.
 pub fn export_from(settings: &Settings, version: &str, origin: Option<&Origin>) -> Result<String, BackupError> {
-    let mut portable = settings.portable.clone();
-    portable.online_actions = None;
-    portable.online_services.clear();
-    portable.unpaywall_email = None;
+    let portable = kept(settings);
     let mut backup = serde_json::json!({
         MARKER: FORMAT,
         "made_by": version,
@@ -166,6 +172,107 @@ pub fn shown(change: &Change) -> Change {
         setting: change.setting.clone(),
         from: shown(&change.from),
         to: shown(&change.to),
+    }
+}
+
+/// A change in the words Settings uses: the label of the row it belongs to,
+/// and each value as that row shows it. Settings, the CLI and every app's
+/// review list read these, never the file's keys or JSON.
+pub fn described(change: &Change) -> ibis_core::contract::settings::SettingsFolderChange {
+    let change = shown(change);
+    ibis_core::contract::settings::SettingsFolderChange {
+        setting: setting_words(&change.setting),
+        from: value_words(&change.setting, change.from.as_ref()),
+        to: value_words(&change.setting, change.to.as_ref()),
+    }
+}
+
+fn say(id: &str) -> String {
+    crate::catalogue::say(None, id, &[])
+}
+
+fn preference(setting: &str) -> Option<ibis_core::contract::settings::Preference> {
+    ibis_core::contract::settings::Preference::ALL
+        .iter()
+        .copied()
+        .find(|preference| preference.file_key() == setting)
+}
+
+/// `shortcut.SYSTEM` and `keys.COMMAND.SYSTEM`: the key without its system, and the system.
+fn per_system(setting: &str) -> Option<(String, System)> {
+    let (key, system) = setting.rsplit_once('.')?;
+    let system = serde_json::from_value(Value::String(system.to_owned())).ok()?;
+    (key == "shortcut" || key.starts_with("keys.")).then(|| (key.to_owned(), system))
+}
+
+fn setting_words(setting: &str) -> String {
+    if let Some(preference) = preference(setting) {
+        return say(super::declaration::label_id(preference));
+    }
+    if let Some(label) = super::declaration::key_label(setting) {
+        return say(label);
+    }
+    if let Some((key, system)) = per_system(setting) {
+        let here = format!("{key}.{}", system_name(crate::SYSTEM));
+        if let Some(label) = super::declaration::key_label(&here) {
+            return crate::catalogue::say(
+                None,
+                "settings-backup-on-system",
+                &[("setting", &say(label)), ("system", &system_name(system))],
+            );
+        }
+    }
+    setting.to_owned()
+}
+
+fn format_words(id: &str) -> String {
+    crate::outputs::find(id).map_or_else(|| id.to_owned(), |entry| super::native::format_option(&entry).label)
+}
+
+fn value_words(setting: &str, value: Option<&Value>) -> String {
+    let value = value.filter(|value| !value.is_null());
+    if let Some(words) = preference(setting).and_then(|preference| super::declaration::value_words(preference, value)) {
+        return words;
+    }
+    let Some(value) = value else {
+        return say(match setting {
+            "output" | "key_output" => "settings-format-default",
+            "citation_locale" => "settings-citation-style-default",
+            _ => "settings-backup-default",
+        });
+    };
+    match (setting, value) {
+        ("library", Value::Object(library)) => match library.keys().next().map(String::as_str) {
+            Some("bibtex") => library
+                .get("bibtex")
+                .and_then(Value::as_str)
+                .map_or_else(String::new, str::to_owned),
+            Some("zotero") => "Zotero".to_owned(),
+            Some("zotero-web") => "zotero.org".to_owned(),
+            _ => say("settings-backup-default"),
+        },
+        ("output" | "key_output", Value::String(id)) => format_words(id),
+        ("pinned_styles", Value::Array(ids)) => ids
+            .iter()
+            .filter_map(Value::as_str)
+            .map(format_words)
+            .collect::<Vec<_>>()
+            .join(", "),
+        ("citation_locale", Value::String(tag)) => ibis_csl::locales()
+            .ok()
+            .and_then(|locales| locales.into_iter().find(|locale| &locale.tag == tag))
+            .map_or_else(|| tag.clone(), |locale| locale.native),
+        (_, Value::String(text)) if per_system(setting).is_some() => {
+            let system = per_system(setting).map_or(crate::SYSTEM, |(_, system)| system);
+            crate::keys::Binding::parse(text).map_or_else(|| text.clone(), |binding| binding.label(system))
+        }
+        (_, Value::Bool(on)) => say(if *on {
+            "settings-backup-on"
+        } else {
+            "settings-backup-off"
+        }),
+        (_, Value::String(text)) => text.clone(),
+        (_, other) => other.to_string(),
     }
 }
 
@@ -357,6 +464,17 @@ pub fn plan(current: &Settings, backup: &Backup, exists: impl FnOnce(&Path) -> b
     restored.portable.online_actions = current.portable.online_actions;
     restored.portable.online_services = current.portable.online_services.clone();
     restored.portable.unpaywall_email = current.portable.unpaywall_email.clone();
+    // A library is a file on one computer. A copy another computer kept in
+    // the backup folder, or one that names no library, leaves this
+    // computer's library as it is; only a backup this computer can open
+    // as its own moves it.
+    let another_computer = backup
+        .origin
+        .as_ref()
+        .is_some_and(|origin| current.device.computer.as_ref() != Some(&origin.computer));
+    if another_computer || backup.settings.library.is_none() {
+        restored.portable.library = current.portable.library.clone();
+    }
     let mut notes = Vec::new();
     // Each system keeps its own shortcut unless the backup has one for it.
     let mut shortcuts: BTreeMap<System, String> = current.portable.shortcut.by_system().clone();
@@ -367,6 +485,7 @@ pub fn plan(current: &Settings, backup: &Backup, exists: impl FnOnce(&Path) -> b
     shortcuts.extend(backup.settings.shortcut.by_system().clone());
     restored.portable.shortcut = Shortcuts::from(shortcuts);
     if let Some(LibrarySetting::Bibtex(file)) = &restored.portable.library
+        && restored.portable.library != current.portable.library
         && !exists(file)
     {
         notes.push(Note::LibraryNotFound);
@@ -388,6 +507,18 @@ fn changes(current: &Settings, restored: &Settings) -> Vec<Change> {
         };
         fields.remove("schema_version");
         fields.remove("shortcut");
+        fields.remove("keys");
+        for (command, shortcuts) in &settings.portable.keys {
+            let Ok(Value::String(command)) = serde_json::to_value(command) else {
+                continue;
+            };
+            for (system, shortcut) in shortcuts.by_system() {
+                fields.insert(
+                    format!("keys.{command}.{}", system_name(*system)),
+                    Value::String(shortcut.clone()),
+                );
+            }
+        }
         for (system, shortcut) in settings.portable.shortcut.by_system() {
             fields.insert(
                 format!("shortcut.{}", system_name(*system)),

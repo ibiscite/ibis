@@ -56,6 +56,7 @@ pub use method::{ShellMethod, ShellRow, Turn, shell_methods};
 pub mod authorities;
 pub mod cayw;
 pub mod kept;
+pub mod libreoffice;
 pub mod lyx;
 pub mod trials;
 

@@ -83,7 +83,7 @@ fn an_unknown_file_is_refused_with_supported_formats_and_a_next_step() {
     assert_eq!((code, stdout.as_str()), (3, ""), "{stderr}");
     for words in [
         "notes.xyz",
-        "not in a format Ibis reads",
+        "isn’t in a format Ibis reads",
         "BibTeX",
         "BibLaTeX",
         "CSL-JSON",
@@ -142,15 +142,15 @@ fn a_damaged_entry_says_why_it_was_skipped_and_which_field_to_fix() {
         "it is already the list: {stderr}"
     );
     assert!(
-        stdout.contains("line 21: an entry could not be read, so Ibis skips it (it has no citation key)"),
+        stdout.contains("line 21: an entry couldn’t be read, so Ibis skips it (it has no citation key)"),
         "{stdout}"
     );
     assert!(
-        stdout.contains("line 25: an entry could not be read, so Ibis skips it (it never closes)"),
+        stdout.contains("line 25: an entry couldn’t be read, so Ibis skips it (it never closes)"),
         "{stdout}"
     );
     assert!(
-        stdout.contains("(journal uses an abbreviation that is not defined"),
+        stdout.contains("(journal uses an abbreviation that isn’t defined"),
         "{stdout}"
     );
     // Clients get the same as fixed codes and a field name, never the entry's text.
@@ -171,7 +171,7 @@ fn a_damaged_entry_says_why_it_was_skipped_and_which_field_to_fix() {
     let (code, _, stderr) = lab.run(&["cite", "unclosed", "--file", file]);
     assert_eq!(code, 4, "{stderr}");
     assert!(
-        stderr.contains("the entry 'unclosed' on line 25 could not be read, so Ibis skips it (it never closes); fix it in your library."),
+        stderr.contains("the entry 'unclosed' on line 25 couldn’t be read, so Ibis skips it (it never closes); fix it in your library."),
         "{stderr}"
     );
     let (_, json, _) = lab.run(&["cite", "unclosed", "--file", file, "--json"]);

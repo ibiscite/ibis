@@ -13,7 +13,7 @@ concurrency:
 
 # Ibis looks references up online by default; checks never reach a real server.
 env:
-  IBIS_ONLINE_DEFAULT: "off"
+  IBIS_TEST_PROFILE: "1"
 
 jobs:
   changes:

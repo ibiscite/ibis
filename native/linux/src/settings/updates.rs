@@ -255,6 +255,7 @@ pub fn watch(app: &adw::Application) {
                 })
                 .await;
                 let Ok(Ok(result)) = result else { return };
+                crate::tray::set_update(result.menu_label.clone());
                 let Some(version) = result.version.filter(|_| result.state == UpdatesState::Available) else {
                     return;
                 };

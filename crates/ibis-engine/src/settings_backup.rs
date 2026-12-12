@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use crate::settings::backup;
 use crate::settings::{self, PrimaryRead, SettingsError};
-pub use backup::{Backup, BackupError, BackupProblem, Note, Plan, shown};
+pub use backup::{Backup, BackupError, BackupProblem, Note, Plan, described, shown};
 use ibis_core::contract::ErrorCode;
 
 const MAX_IN_FLIGHT: usize = 8;
@@ -109,7 +109,11 @@ pub fn message(error: &BackupError) -> String {
             say(None, "settings-backup-exists", &[])
         }
         BackupError::NotSaved(_) => say(None, "settings-backup-not-saved", &[]),
-        BackupError::NotDownloaded => say(None, "settings-backup-not-downloaded", &[]),
+        BackupError::NotDownloaded => {
+            let platform = serde_json::to_value(crate::SYSTEM).ok();
+            let platform = platform.as_ref().and_then(serde_json::Value::as_str).unwrap_or("other");
+            say(None, "settings-backup-not-downloaded", &[("platform", platform)])
+        }
         BackupError::Unreadable(error) if error.kind() == io::ErrorKind::NotFound => {
             say(None, "settings-backup-no-file", &[])
         }

@@ -318,7 +318,7 @@ pub fn fill(frame: &Value, aliases: &BTreeMap<String, Value>, at: &str) -> Value
     match frame {
         Value::String(text) if text.starts_with('$') => aliases
             .get(text)
-            .unwrap_or_else(|| panic!("{at}: {text} is not bound yet"))
+            .unwrap_or_else(|| panic!("{at}: {text} isn’t bound yet"))
             .clone(),
         Value::Object(object) => Value::Object(
             object
@@ -417,7 +417,7 @@ impl Validator<'_> {
                     }
                 }
                 "enum" if !rule.as_array().is_some_and(|values| values.contains(value)) => {
-                    return Err(format!("{at}: {value} is not one of {rule}"));
+                    return Err(format!("{at}: {value} isn’t one of {rule}"));
                 }
                 "enum" => {}
                 "const" if rule != value => return Err(format!("{at}: expected {rule}, found {value}")),
@@ -446,7 +446,7 @@ impl Validator<'_> {
                                     continue;
                                 }
                                 match rule {
-                                    Value::Bool(false) => return Err(format!("{at}: {name} is not declared")),
+                                    Value::Bool(false) => return Err(format!("{at}: {name} isn’t declared")),
                                     rule => self.validate(rule, field, &format!("{at}.{name}"))?,
                                 }
                             }
@@ -490,7 +490,7 @@ impl Validator<'_> {
                         _ => return Err(format!("{at}: unsupported format {rule}")),
                     };
                     if !range.contains(&number) {
-                        return Err(format!("{at}: {value} is not a {rule}"));
+                        return Err(format!("{at}: {value} isn’t a {rule}"));
                     }
                 }
                 "pattern" => {
@@ -518,7 +518,7 @@ impl Validator<'_> {
                         _ => return Err(format!("{at}: unsupported pattern {rule}")),
                     };
                     if !fits {
-                        return Err(format!("{at}: {text:?} does not match {rule}"));
+                        return Err(format!("{at}: {text:?} doesn’t match {rule}"));
                     }
                 }
                 _ => return Err(format!("{at}: unsupported schema keyword {keyword}")),

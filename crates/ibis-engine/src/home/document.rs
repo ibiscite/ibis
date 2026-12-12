@@ -421,7 +421,7 @@ impl Work {
 impl Work {
     /// A plain-text manuscript's one clear key change: the key the library
     /// renamed it to, or the one library key a missing key is a typo of,
-    /// when no reference matches its words.
+    /// when its words name no other reference.
     fn rename_fix(&self, document: &HomeDocument, finding: &Finding) -> Option<HomeFix> {
         let from = finding.key.as_deref()?;
         let to = match finding.problem {
@@ -431,7 +431,8 @@ impl Work {
                 let [near] = help.near_keys.as_slice() else {
                     return None;
                 };
-                if !help.candidates.is_empty() {
+                // `ioanidis2005` names Ioannidis 2005 by its words too.
+                if help.candidates.iter().any(|work| work.key.as_ref() != Some(near)) {
                     return None;
                 }
                 near.clone()

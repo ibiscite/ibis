@@ -40,7 +40,6 @@ pub fn read_settings(
     let loaded = owner.read();
     let settings = loaded.cites().map_err(crate::settings::SettingsError::code)?;
     let mut result = result(settings, owner.path(), opened);
-    result.backup_folder = folder_state(settings);
     result.reset_undo = owner
         .pending_edit_undo(settings)
         .map(|(token, seconds, message)| SettingsUndo {
@@ -226,7 +225,7 @@ pub fn change_settings(
                     }
                     Ok::<_, SettingsError>(())
                 })
-                .map_err(|error| error.code())?;
+                .map_err(EngineError::from)?;
             return Ok(result(&saved, owner.path(), opened));
         }
         SettingsChangeRequest::SetAiOutputs { app, enabled } => {
@@ -240,7 +239,7 @@ pub fn change_settings(
                     grants.outputs = enabled.then(|| super::agent_access::attribution(SettingsGrantActor::Settings));
                     Ok::<_, SettingsError>(())
                 })
-                .map_err(|error| error.code())?;
+                .map_err(EngineError::from)?;
             return Ok(result(&saved, owner.path(), opened));
         }
         SettingsChangeRequest::SetProjectAppend { name, enabled } => {
@@ -258,7 +257,7 @@ pub fn change_settings(
                     settings.device.ai_grants.entry(app).or_default().adding_denied = !enabled;
                     Ok::<_, SettingsError>(())
                 })
-                .map_err(|error| error.code())?;
+                .map_err(EngineError::from)?;
             return Ok(result(&saved, owner.path(), opened));
         }
         SettingsChangeRequest::SetAttachmentText { app, library, grant } => {
@@ -308,7 +307,7 @@ pub fn change_settings(
                     settings.device.ai_log_queries = enabled;
                     Ok::<_, SettingsError>(())
                 })
-                .map_err(|error| error.code())?;
+                .map_err(EngineError::from)?;
             return Ok(result(&saved, owner.path(), opened));
         }
         SettingsChangeRequest::ClearAiActivity { app } => {
@@ -321,7 +320,7 @@ pub fn change_settings(
                     settings.device.pause_ai = paused;
                     Ok::<_, SettingsError>(())
                 })
-                .map_err(|error| error.code())?;
+                .map_err(EngineError::from)?;
             return Ok(result(&saved, owner.path(), opened));
         }
         SettingsChangeRequest::ClearHistory {} => return read_settings(SettingsReadRequest::Read {}, owner, opened),
@@ -342,9 +341,9 @@ pub fn change_settings(
             let (saved, ()) = owner
                 .change(|settings| {
                     settings.device.kept_bib = file;
-                    Ok(())
+                    Ok::<_, SettingsError>(())
                 })
-                .map_err(|problem: SettingsError| problem.code())?;
+                .map_err(EngineError::from)?;
             return Ok(result(&saved, owner.path(), opened));
         }
         SettingsChangeRequest::InstallCli { directory } => {
@@ -426,7 +425,7 @@ pub fn change_settings(
                     }
                     Ok::<_, SettingsError>(())
                 })
-                .map_err(|error| error.code())?;
+                .map_err(EngineError::from)?;
             return Ok(result(&saved, owner.path(), opened));
         }
         SettingsChangeRequest::ForgetApp { app } => {
@@ -445,7 +444,7 @@ pub fn change_settings(
                     settings.forget_app_output(&app);
                     Ok::<_, SettingsError>(())
                 })
-                .map_err(|error| error.code())?;
+                .map_err(EngineError::from)?;
             return Ok(result(&saved, owner.path(), opened));
         }
         SettingsChangeRequest::SetZoteroProfile { profile } => {
@@ -459,7 +458,7 @@ pub fn change_settings(
                     settings.device.zotero_profile = profile;
                     Ok::<_, SettingsError>(())
                 })
-                .map_err(|error| error.code())?;
+                .map_err(EngineError::from)?;
             return Ok(result(&saved, owner.path(), opened));
         }
         SettingsChangeRequest::SetZoteroBetterBibtex { enabled } => {
@@ -468,7 +467,7 @@ pub fn change_settings(
                     settings.device.zotero_better_bibtex = (!enabled).then_some(enabled);
                     Ok::<_, SettingsError>(())
                 })
-                .map_err(|error| error.code())?;
+                .map_err(EngineError::from)?;
             return Ok(result(&saved, owner.path(), opened));
         }
         SettingsChangeRequest::SetOutsideFiles { enabled } => {
@@ -477,7 +476,7 @@ pub fn change_settings(
                     settings.device.attachment_text_outside_library = enabled;
                     Ok::<_, SettingsError>(())
                 })
-                .map_err(|error| error.code())?;
+                .map_err(EngineError::from)?;
             return Ok(result(&saved, owner.path(), opened));
         }
         SettingsChangeRequest::SetZoteroLibrary { group, include } => {
@@ -553,7 +552,7 @@ pub fn change_settings(
                     }
                     Ok(None)
                 })
-                .map_err(|error| error.code())?;
+                .map_err(EngineError::from)?;
             let mut reply = result(&saved, owner.path(), opened);
             reply.key_refusal = refusal.map(key_refusal);
             return Ok(reply);
@@ -572,7 +571,7 @@ pub fn change_settings(
                     }
                     Ok::<_, SettingsError>(())
                 })
-                .map_err(|problem| problem.code())?;
+                .map_err(EngineError::from)?;
             return Ok(result(&saved, owner.path(), opened));
         }
         SettingsChangeRequest::SetAppDelivery { app, choice } => {
@@ -592,7 +591,7 @@ pub fn change_settings(
             return Ok(result(saved, owner.path(), opened));
         }
         SettingsChangeRequest::ResetAll {} => {
-            let (saved, token) = owner.reset_all().map_err(|problem| problem.code())?;
+            let (saved, token) = owner.reset_all().map_err(EngineError::from)?;
             let mut reply = result(&saved, owner.path(), opened);
             reply.reset_undo = token.map(|token| SettingsUndo {
                 token,
@@ -603,7 +602,7 @@ pub fn change_settings(
             return Ok(reply);
         }
         SettingsChangeRequest::UndoReset { token } => {
-            let saved = owner.undo_reset(token).map_err(|problem| problem.code())?;
+            let saved = owner.undo_reset(token).map_err(EngineError::from)?;
             return Ok(result(&saved, owner.path(), opened));
         }
         SettingsChangeRequest::SetBackupFolder { folder } => {
@@ -622,10 +621,8 @@ pub fn change_settings(
                     }
                     Ok::<_, SettingsError>(())
                 })
-                .map_err(|error| error.code())?;
-            let mut reply = result(&saved, owner.path(), opened);
-            reply.backup_folder = folder_state(&saved);
-            return Ok(reply);
+                .map_err(EngineError::from)?;
+            return Ok(result(&saved, owner.path(), opened));
         }
         SettingsChangeRequest::ApplyFolderBackup {} | SettingsChangeRequest::KeepMySettings {} => {
             let apply = matches!(request, SettingsChangeRequest::ApplyFolderBackup {});
@@ -644,7 +641,7 @@ pub fn change_settings(
             let (origin, plan) = offered.ok_or_else(|| SettingsError::Changed.code())?;
             if apply {
                 owner
-                    .restore(&plan)
+                    .restore_offer(&plan)
                     .map_err(|error| crate::settings_backup::code(&error))?;
             }
             let (saved, ()) = owner
@@ -652,9 +649,8 @@ pub fn change_settings(
                     settings.device.backup_seen.clone_from(&origin);
                     Ok::<_, SettingsError>(())
                 })
-                .map_err(|error| error.code())?;
+                .map_err(EngineError::from)?;
             let mut reply = result(&saved, owner.path(), opened);
-            reply.backup_folder = folder_state(&saved);
             reply.reset_undo = owner
                 .pending_edit_undo(&saved)
                 .filter(|_| apply)
@@ -739,7 +735,7 @@ pub fn change_settings(
             portable.library = Some(library.clone());
             Ok(())
         })
-        .map_err(|problem| problem.code())?;
+        .map_err(EngineError::from)?;
     Ok(with_undo(result(&saved, owner.path(), Some(&opened)), token, message))
 }
 
@@ -760,7 +756,7 @@ fn change(
 ) -> Result<SettingsResult, EngineError> {
     let (saved, ()) = owner
         .change(|settings| change(&mut settings.portable))
-        .map_err(|problem| problem.code())?;
+        .map_err(EngineError::from)?;
     if !saved.portable.learn_search() {
         crate::recents::clear_disabled(owner.path()).map_err(|_| ErrorCode::SourceUnavailable)?;
     }
@@ -879,7 +875,7 @@ fn zotero_profiles() -> Result<Vec<String>, EngineError> {
     discovery::zotero_profile_choices(false, &Cancellation::default()).map(|(profiles, _)| profiles)
 }
 
-fn format_option(entry: &outputs::OutputInfo) -> SettingsCatalogueOption {
+pub(super) fn format_option(entry: &outputs::OutputInfo) -> SettingsCatalogueOption {
     SettingsCatalogueOption {
         id: entry.id.clone(),
         label: crate::picker::output_name(entry, catalogue::language()),
@@ -1008,7 +1004,7 @@ fn reset_page(owner: &Owner, opened: Option<&Opened>, page: SettingsPageId) -> R
             }
             Ok::<_, SettingsError>(())
         })
-        .map_err(|error| error.code())?;
+        .map_err(EngineError::from)?;
     Ok(with_undo(result(&saved, owner.path(), opened), token, message))
 }
 
@@ -1062,7 +1058,7 @@ fn reset_one(owner: &Owner, opened: Option<&Opened>, id: SettingsRowId) -> Resul
             reset_row(&mut settings.portable, &mut settings.device, row);
             Ok::<_, SettingsError>(())
         })
-        .map_err(|error| error.code())?;
+        .map_err(EngineError::from)?;
     Ok(result(&saved, owner.path(), opened))
 }
 
@@ -1171,12 +1167,28 @@ fn recommended(portable: &Portable, preferences: &Preferences) -> SettingsRecomm
 }
 
 /// The state words of the rows that open a page of their own.
-fn row_states(preferences: &Preferences, editor_on: bool, pause_ai: bool) -> Vec<SettingsRowState> {
+fn row_states(
+    preferences: &Preferences,
+    editor_on: bool,
+    pause_ai: bool,
+    folder: Option<&SettingsBackupFolder>,
+) -> Vec<SettingsRowState> {
     let word = |on: bool| if on { "settings-state-on" } else { "settings-state-off" };
     declaration::LINK_ROWS
         .into_iter()
         .map(|row| {
             let id = match row {
+                // A copy waiting in the backup folder shows where people look first.
+                SettingsRowId::BackupFolder => {
+                    let text = match folder {
+                        Some(SettingsBackupFolder { offer: Some(_), .. }) => {
+                            crate::catalogue::say(None, "settings-backup-folder-waiting", &[])
+                        }
+                        Some(folder) => folder.name.clone(),
+                        None => crate::catalogue::say(None, "settings-backup-folder-none", &[]),
+                    };
+                    return SettingsRowState { row, text };
+                }
                 SettingsRowId::AiPermission if pause_ai => "settings-state-paused",
                 SettingsRowId::AiPermission => "settings-state-on",
                 SettingsRowId::OnlinePermission => word(preferences.online_actions),
@@ -1193,6 +1205,7 @@ fn row_states(preferences: &Preferences, editor_on: bool, pause_ai: bool) -> Vec
 
 fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> SettingsResult {
     let portable = &settings.portable;
+    let backup_folder = folder_state(settings);
     let editor_on = settings.device.editor_endpoint.is_some();
     let custom = portable.keys_here();
     let mut effective = portable.effective_keys();
@@ -1296,7 +1309,12 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
         found_libraries: None,
         library_sources: None,
         online_services: portable.online_services().into_iter().collect(),
-        row_states: row_states(&preferences, editor_on, settings.device.pause_ai),
+        row_states: row_states(
+            &preferences,
+            editor_on,
+            settings.device.pause_ai,
+            backup_folder.as_ref(),
+        ),
         recommended: recommended(portable, &preferences),
         unpaywall_email: portable.unpaywall_email.clone(),
         kept_bib: settings.device.kept_bib.as_ref().map(|file| file.display().to_string()),
@@ -1333,46 +1351,17 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
         notice: None,
         key_refusal: None,
         reset_undo: None,
-        backup_folder: None,
+        backup_folder,
     }
 }
 
-/// One change a folder copy makes, in the words Settings uses for it.
-fn folder_change(change: &super::backup::Change) -> SettingsFolderChange {
-    let change = &super::backup::shown(change);
-    let preference = Preference::ALL
-        .iter()
-        .copied()
-        .find(|preference| preference.file_key() == change.setting);
-    let setting = preference.map_or_else(
-        || change.setting.clone(),
-        |preference| crate::catalogue::say(None, super::declaration::label_id(preference), &[]),
-    );
-    let shown = |value: &Option<serde_json::Value>| {
-        let value = value.as_ref().filter(|value| !value.is_null());
-        if let Some(words) = preference.and_then(|preference| super::declaration::value_words(preference, value)) {
-            return words;
-        }
-        match value {
-            None => crate::catalogue::say(None, "settings-backup-default", &[]),
-            Some(serde_json::Value::Bool(on)) => crate::catalogue::say(
-                None,
-                if *on {
-                    "settings-backup-on"
-                } else {
-                    "settings-backup-off"
-                },
-                &[],
-            ),
-            Some(serde_json::Value::String(text)) => text.clone(),
-            Some(other) => other.to_string(),
-        }
-    };
-    SettingsFolderChange {
-        setting,
-        from: shown(&change.from),
-        to: shown(&change.to),
-    }
+/// A message that starts in lower case, as the terminal prints it after
+/// "error: ", written as a sentence. Scripts without case are unchanged.
+fn sentence(text: &str) -> String {
+    let mut letters = text.chars();
+    letters
+        .next()
+        .map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
 }
 
 /// The backup folder as Settings shows it, read within the file deadline.
@@ -1391,7 +1380,8 @@ fn folder_state(settings: &Settings) -> Option<SettingsBackupFolder> {
     let (offer, problem) = match state {
         None => (None, Some(say("settings-backup-folder-slow"))),
         Some(State::Empty | State::Current { .. }) => (None, None),
-        Some(State::Unusable(error)) => (None, Some(crate::settings_backup::message(&error))),
+        // The terminal's message continues "error: "; Settings shows it as a sentence.
+        Some(State::Unusable(error)) => (None, Some(sentence(&crate::settings_backup::message(&error)))),
         Some(State::Offer { backup, plan }) => {
             let from = match backup.made_on {
                 ibis_core::destination::System::Macos => "settings-backup-from-macos",
@@ -1402,7 +1392,7 @@ fn folder_state(settings: &Settings) -> Option<SettingsBackupFolder> {
             let offer = SettingsFolderOffer {
                 text: say(from),
                 saved_at: backup.origin.map_or(0, |origin| origin.saved_at),
-                changes: plan.changes.iter().map(folder_change).collect(),
+                changes: plan.changes.iter().map(super::backup::described).collect(),
             };
             (Some(offer), None)
         }
@@ -1611,7 +1601,7 @@ fn change_device(owner: &Owner, edit: impl FnOnce(&mut Settings)) -> Result<(), 
             Ok::<_, SettingsError>(())
         })
         .map(drop)
-        .map_err(|error| error.code().into())
+        .map_err(EngineError::from)
 }
 
 /// An email address as Unpaywall takes it: one `@`, no spaces or controls.
@@ -1657,7 +1647,7 @@ fn attachment_key(key: &str) -> Option<(&str, &str)> {
 /// The settings file for its editor, written first if it is not there yet.
 /// A file Ibis cannot read is named too, with what is wrong, so it can be mended.
 pub fn settings_file(owner: &Owner) -> Result<SettingsFile, EngineError> {
-    owner.ensure_file().map_err(|problem| problem.code())?;
+    owner.ensure_file().map_err(EngineError::from)?;
     let loaded = owner.read();
     let note = match loaded.cites() {
         Ok(settings) => sync_copies_note(owner.path()).or_else(|| unknown_note(settings)),
@@ -2724,8 +2714,22 @@ mod tests {
         let undo = applied.reset_undo.expect("Apply had no Undo");
         let undone = ask(&second, SettingsChangeRequest::UndoReset { token: undo.token });
         assert!(undone.preferences.show_tips);
-        // Undo wrote the old settings back as this computer's copy, so the first computer is offered them;
-        // Keep Mine leaves it as it is and is not asked again.
+        // Undo offers the copy again, and Settings says one waits.
+        let again = undone
+            .backup_folder
+            .unwrap()
+            .offer
+            .expect("Undo did not offer the copy again");
+        assert_eq!(again.changes.len(), 1);
+        assert!(
+            undone
+                .row_states
+                .iter()
+                .any(|state| state.row == SettingsRowId::BackupFolder && state.text == "Newer settings waiting")
+        );
+        // Keep Mine writes this computer's settings as the copy, so the first computer is offered them;
+        // Keep Mine there leaves it as it is and is not asked again.
+        ask(&second, SettingsChangeRequest::KeepMySettings {});
         let offered = read_settings(SettingsReadRequest::Read {}, &first, None).unwrap();
         assert!(offered.backup_folder.unwrap().offer.is_some());
         let kept = ask(&first, SettingsChangeRequest::KeepMySettings {});

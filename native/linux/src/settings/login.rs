@@ -22,9 +22,7 @@ pub fn row(declared: &Row, words: &BTreeMap<&'static str, String>, window: &adw:
             }
             // The Background portal has no autostart getter. Its host-app entry
             // is the desktop's record and also reflects edits outside Ibis.
-            let entry = glib::user_config_dir()
-                .join("autostart")
-                .join(format!("{}.desktop", application_id()));
+            let entry = entry();
             let key = glib::KeyFile::new();
             let on = key.load_from_file(entry, glib::KeyFileFlags::NONE).is_ok()
                 && !key.boolean("Desktop Entry", "Hidden").unwrap_or(false)
@@ -67,7 +65,12 @@ pub fn row(declared: &Row, words: &BTreeMap<&'static str, String>, window: &adw:
                     None => None,
                 };
                 let parent_id = parent.as_ref().map_or_else(String::new, Parent::identifier);
-                let answer = portal::request_login(&parent_id, enabled, &help).await;
+                let answer = match portal::request_login(&parent_id, enabled, &help).await {
+                    // Hyprland, Sway and other desktops without a Background
+                    // portal start the XDG autostart entries at login.
+                    Err(portal::Failure::Unavailable) => own_entry(enabled).ok_or(portal::Failure::Unavailable),
+                    answer => answer,
+                };
                 let message = match answer {
                     Ok(actual) if actual == enabled => None,
                     Ok(_) | Err(portal::Failure::Refused) => Some("general-login-refused"),
@@ -88,4 +91,32 @@ pub fn row(declared: &Row, words: &BTreeMap<&'static str, String>, window: &adw:
         }
     ));
     row
+}
+
+/// Ibis's own XDG autostart entry, where the Background portal also keeps it.
+fn entry() -> std::path::PathBuf {
+    glib::user_config_dir()
+        .join("autostart")
+        .join(format!("{}.desktop", application_id()))
+}
+
+/// Write or remove the autostart entry the portal would have; the answer is
+/// whether Ibis now starts at login.
+fn own_entry(enabled: bool) -> Option<bool> {
+    let entry = entry();
+    if !enabled {
+        return match std::fs::remove_file(&entry) {
+            Ok(()) => Some(false),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(false),
+            Err(_) => None,
+        };
+    }
+    let text = format!(
+        "[Desktop Entry]\nType=Application\nName=Ibis\nExec={}\nIcon={}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
+        crate::launcher(),
+        application_id()
+    );
+    std::fs::create_dir_all(entry.parent()?).ok()?;
+    ibis_os::atomic_file::AtomicFile::new(&entry, text.as_bytes()).and_then(|file| file.replace()).ok()?;
+    Some(true)
 }

@@ -19,7 +19,8 @@ Commit to a branch, open a pull request titled in
 Release notes come from the titles.
 
 - Any machine: `scripts/dev.sh build`, `scripts/dev.sh run`, and
-  `scripts/dev.sh shots OUT [ID...]` for the shared review screens in light and dark.
+  `scripts/dev.sh shots OUT [ID...]` for the shared review screens in light and dark;
+  `scripts/dev.sh compare` puts each system's shots side by side in one page for review.
 - CLI: `cargo run -p ibis -- --help`.
 - Mac: `bash scripts/native-macos.sh build` or `bash scripts/native-macos.sh test`.
 - Windows: `dotnet build native/windows/IbisPicker/IbisPicker.csproj -p:Platform=x64`.
@@ -48,6 +49,13 @@ After a contract change, regenerate the Swift and C# bindings with
 `scripts/dev.sh verify` picks the checks from the diff. `bash scripts/check.sh`
 runs format, Clippy and every Rust test; `cargo nextest run -p CRATE FILTER`
 runs one. Test the changed path with invented data, never a real library.
+
+`IBIS_TEST_PROFILE=1` marks an engine as a test's: Online actions start off,
+no outside host is reached even after a test turns them on, and update
+checks wait to be asked. The CI, `scripts/check.sh`, `scripts/dev.sh`, the
+Rust test homes and every app's test fixture set it; set `0` to try real
+lookups. `scripts/dev.sh shots` uses `shots`: the real defaults, still
+offline.
 
 On a pull request, Quick check runs the Rust tests and script checks on
 Linux. A desktop app builds in CI only when its own `native/` folder changes.

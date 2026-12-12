@@ -692,7 +692,7 @@ fn termination_at_eof() {
                     let _ = ibis.kill();
                     let _ = ibis.wait();
                     let _ = reader.join();
-                    panic!("Ibis did not initialize: {error}");
+                    panic!("Ibis didn’t initialize: {error}");
                 }
             };
             reader.join().unwrap();
@@ -846,8 +846,8 @@ fn exited_with_child() {
 }
 
 fn assert_stopped(process: &str, pid_file: &Path) {
-    let pid = std::fs::read_to_string(pid_file)
-        .unwrap_or_else(|error| panic!("could not read the PID of {process}: {error}"));
+    let pid =
+        std::fs::read_to_string(pid_file).unwrap_or_else(|error| panic!("couldn’t read the PID of {process}: {error}"));
     wait_for(&format!("{process} (PID {pid}) to exit"), STOP_TIMEOUT, || {
         (!still_running(&pid)).then_some(()).ok_or("process is still running")
     })

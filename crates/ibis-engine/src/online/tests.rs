@@ -999,12 +999,15 @@ fn the_picker_palette_keeps_the_online_input_and_result_until_search_resumes() {
     assert_eq!(state.query, "10.5555/lanterns");
     assert!(state.palette.is_none());
     if cfg!(target_os = "macos") {
-        assert_eq!(state.palette_effect.unwrap().action, command);
+        assert_eq!(
+            state.effect,
+            Some(ibis_core::contract::picker::PickerEffect::Run { action: command })
+        );
         state = picker
             .act(&engine, PickerIntent::LookupText { text: state.query })
             .unwrap();
     } else {
-        assert!(state.palette_effect.is_none());
+        assert!(state.effect.is_none());
     }
     assert!(
         state

@@ -174,7 +174,8 @@ internal sealed class SettingsUpdates
 
     /// <summary>Check in the background a few times a day; say once per version, from the notification area,
     /// when a newer one is out. The engine skips the request while the last check is fresh or checks are off.</summary>
-    internal static void Watch(Microsoft.UI.Dispatching.DispatcherQueue dispatcher, Action<string> notify)
+    internal static void Watch(Microsoft.UI.Dispatching.DispatcherQueue dispatcher, Action<string> notify,
+        Action<string?> offer)
     {
         string? told = null;
         async void Check()
@@ -183,6 +184,7 @@ internal sealed class SettingsUpdates
             {
                 using var engine = Engine();
                 var result = await engine.UpdatesAsync(new UpdatesRequestCheck(false), CancellationToken.None);
+                offer(result.MenuLabel);
                 if (result.State == UpdatesState.Available && result.Version is { } version && version != told)
                 {
                     told = version;

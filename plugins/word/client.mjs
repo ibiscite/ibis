@@ -4,6 +4,17 @@
 // client supplies the document side (`doc`) and the way to reach Ibis (`ibis`);
 // both may answer with promises.
 
+import english from "./action-errors.generated.mjs";
+
+/** Failures the pane words from its catalogue and the desktop scripts print in English. */
+export class WordActionError extends Error {
+  constructor(word, values = {}, options) {
+    super(english[word].replace(/\{(\w+)\}/g, (_, name) => values[name]), options);
+    this.word = word;
+    this.values = values;
+  }
+}
+
 export const PLACEHOLDER = " ADDIN ZOTERO_ITEM CSL_CITATION {} ";
 export const BIBLIOGRAPHY = ' ADDIN ZOTERO_BIBL {"uncited":[],"omitted":[],"custom":[]} CSL_BIBLIOGRAPHY ';
 export const PREF = "ZOTERO_PREF_";
@@ -72,16 +83,16 @@ export async function fields(command, options, params) {
       stdio: ["pipe", "pipe", "pipe"],
     });
   } catch (failure) {
-    if (!failure.stdout) throw new Error("Ibis could not be asked.");
+    if (!failure.stdout) throw new WordActionError("actionEngineUnavailable");
     out = failure.stdout;
   }
   let answer;
   try {
     answer = JSON.parse(out);
   } catch {
-    throw new Error("Ibis returned an invalid answer.");
+    throw new WordActionError("actionEngineInvalidReply");
   }
-  if (!answer.ok) throw new Error(`Ibis failed: ${answer.error?.code ?? "unknown"}`);
+  if (!answer.ok) throw new WordActionError("actionEngineFailed", { reason: answer.error?.code ?? "unknown" });
   return answer.data;
 }
 
@@ -272,7 +283,10 @@ function request(app, snapshot, style, set = {}) {
 async function ask(ibis, params) {
   const result = await ibis(params);
   // The reason is one of Ibis's fixed codes; the rest can quote the document.
-  if (result.outcome !== "refreshed") throw new Error(`Ibis refused: ${String(result.reason ?? "unknown").replace(/[^a-z-]/g, "")}`);
+  if (result.outcome !== "refreshed") {
+    const reason = String(result.reason ?? "unknown").replace(/[^a-z-]/g, "");
+    throw new WordActionError("actionFieldsRefused", { reason });
+  }
   return result;
 }
 
@@ -283,7 +297,7 @@ function unchanged(now, snapshot) {
 }
 
 export function checkUnchanged(now, snapshot) {
-  if (!unchanged(now, snapshot)) throw new Error("The document changed while Ibis worked. Run it again.");
+  if (!unchanged(now, snapshot)) throw new WordActionError("actionDocumentChanged");
 }
 
 // An answer covers the whole document as read, so it is written only into
@@ -339,7 +353,7 @@ export async function run(command, values, doc, ibis) {
   if (values.original && !snapshot.fields.some((field) =>
     field.id === values.original.id && field.code === values.original.code && field.text === values.original.text
   )) {
-    throw new Error("The selected citation changed. Read the citations again.");
+    throw new WordActionError("actionCitationChanged");
   }
   if (command === "insert" || command === "bibliography") {
     // Ask for nothing Ibis would refuse before touching the document.
@@ -358,7 +372,7 @@ export async function run(command, values, doc, ibis) {
           || next.fields.length !== existing.length + 1
           || existing.some((field, index) => field.code !== snapshot.fields[index].code
             || field.text !== snapshot.fields[index].text)) {
-        throw new Error("The document changed after placing the new field. Run it again.");
+        throw new WordActionError("actionPlaceholderChanged");
       }
       snapshot = next;
       set = { [id]: cites ? { citation: cites } : "bibliography" };
@@ -369,7 +383,7 @@ export async function run(command, values, doc, ibis) {
       try {
         await doc.remove?.(id);
       } catch {
-        failure.message += " Its empty field may still be in the document.";
+        throw new WordActionError("emptyLeft", { message: failure?.message ?? String(failure) }, { cause: failure });
       }
       throw failure;
     }
@@ -399,7 +413,7 @@ export async function run(command, values, doc, ibis) {
   if (command !== "refresh" || !misplaced(snapshot, answer.notes)) return store(doc, snapshot, answer);
   // A restyle between note and in-text styles: move the citations, as Zotero
   // does, then ask again, since note numbers and places changed.
-  if (!doc.convert) throw new Error("Choose a style that keeps citations in the same place, in the text or in notes.");
+  if (!doc.convert) throw new WordActionError("actionStylePlacement");
   checkUnchanged(await doc.read(), snapshot);
   await doc.convert(answer.notes);
   const moved = await doc.read();
@@ -421,7 +435,7 @@ export async function documentLanguage(doc) {
 
 /** The preferences with `locale` as the citation language; null leaves it to the style. */
 export function withLocale(prefs, locale) {
-  if (locale && !LOCALE.test(locale)) throw new Error("Choose a language from the list.");
+  if (locale && !LOCALE.test(locale)) throw new WordActionError("actionChooseLanguage");
   return prefs.replace(/<style\b[^>]*>/, (element) => {
     const bare = element.replace(/\slocale="[^"]*"/, "");
     return locale ? bare.replace(/^<style\b/, `<style locale="${locale}"`) : bare;
@@ -491,7 +505,7 @@ export async function citeClues(doc, scan, selected, ibis, newStyle) {
   const { notes } = await ask(ibis, request(app, { prefs: snapshot.prefs, fields: [] }, style));
   return doc.replaceClues(scan, selected, notes, (ordered) => {
     if (!unchanged(snapshot, { prefs: ordered.prefs, fields: ordered.original })) {
-      throw new Error("The document changed. Find Placeholders again.");
+      throw new WordActionError("actionCluesChanged");
     }
     return ask(ibis, request(app, ordered, style, Object.fromEntries(
       selected.map(({ index, references }) => [`clue-${index}`, { citation: references }]),

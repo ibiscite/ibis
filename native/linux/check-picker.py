@@ -165,7 +165,7 @@ def isolated_environment(profile):
         LANGUAGE="en",
         PATH="/usr/bin:/bin",
         # Checks never look anything up online unless asked to.
-        IBIS_ONLINE_DEFAULT=os.environ.get("IBIS_ONLINE_DEFAULT", "off"),
+        IBIS_TEST_PROFILE=os.environ.get("IBIS_TEST_PROFILE", "1"),
     )
 
 
@@ -502,8 +502,8 @@ def details_and_headings(frame, _citation, _reopen):
     title = "Lantern gardens and the rhythm of imaginary cities"
     type_text("lantern")
     wait(lambda: selected(frame, title), "the lantern gardens result was not selected")
-    wait(lambda: named(frame, say("picker-best-matches"), pyatspi.ROLE_HEADING), "the section heading was not exposed")
-    assert not named(frame, say("picker-best-matches"), pyatspi.ROLE_LIST_ITEM)
+    # A lone list of matches stands without a heading, as the engine says.
+    assert not named(frame, say("picker-best-matches")), "a lone list of matches showed a heading"
     key("ctrl+l")
     wait(lambda: any(plain(node.name) == say("locator-page") and node.getState().contains(pyatspi.STATE_FOCUSED)
                      for node in walk(frame)),
@@ -665,7 +665,7 @@ def first_run(binary, zotero=False):
                                             if node.getRoleName() in ("switch", "toggle button")
                                             and plain(node.name) == say("settings-online-actions")), None),
                               "Welcome's online lookups had no switch")
-                expected = environment.get("IBIS_ONLINE_DEFAULT") != "off"
+                expected = environment.get("IBIS_TEST_PROFILE") != "1"
                 assert switch.getState().contains(pyatspi.STATE_CHECKED) == expected, "online lookups did not start as set"
                 print("Welcome's last page shows online lookups, on, with what they send.")
             finally:

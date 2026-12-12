@@ -230,7 +230,7 @@ def exercise(app, environment, module, driver, pictures):
         driver.text("lantern gardens")
         wait(process, lambda: read(window).get("preview") == PAIR, "the two-reference APA citation")
         press(check.SHIFT, check.ENTER)
-        wait(process, lambda: read(window).get("references") == "2 chosen", "both references to be chosen")
+        wait(process, lambda: read(window).get("references") == 2, "both references to be chosen")
 
         open_popover()
         preview = preview_choice("APA", "apa", f"{SENTENCE} {PAIR}.", "References", shots=False)
@@ -264,7 +264,7 @@ def main():
         for theme in ("light", "dark") if args.shots else ("light",):
             print(f"{theme} format popover", flush=True)
             with tempfile.TemporaryDirectory(prefix="ibis-winui-format-preview-") as profile:
-                environment = dict(os.environ, IBIS_CONFIG_DIR=profile, IBIS_ONLINE_DEFAULT=os.environ.get("IBIS_ONLINE_DEFAULT", "off"))
+                environment = dict(os.environ, IBIS_CONFIG_DIR=profile, IBIS_TEST_PROFILE=os.environ.get("IBIS_TEST_PROFILE", "1"))
                 environment.pop("IBIS_PSEUDO_LANGUAGE", None)
                 for key, value in (("interface_language", "en-US"), ("output", "apa"),
                                    ("appearance", theme), ("paste", "false")):

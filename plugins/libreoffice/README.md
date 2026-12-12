@@ -1,5 +1,39 @@
 # Ibis for LibreOffice Writer
 
+## The add-on
+
+**Settings › Connections › LibreOffice › Add to LibreOffice** (or `ibis libreoffice
+setup`) hands LibreOffice the Ibis add-on in `extension/`. LibreOffice asks before
+installing it; restart LibreOffice afterwards. Ibis never changes LibreOffice's
+settings. `ibis libreoffice status` says whether it is installed and current.
+
+In Writer:
+
+- Pick a citation in the Ibis picker and press Enter. Ibis leaves the citation in a
+  private request file and asks the running LibreOffice to run the add-on's
+  `insert` macro, which puts a live citation at the cursor.
+- **Ibis › Add Citation…** opens the picker.
+- **Ibis › Add Bibliography** adds the bibliography after the cursor, under a heading the style names (such as References), with hanging indents as in Word.
+- **Ibis › Refresh Citations** updates every citation and the bibliography.
+
+Each command is one Undo step, named as the menu names it. The macros run the hidden `ibis libreoffice edit`
+command and answer its read and write requests on Writer's open document, the same
+steps the Word integration uses. Citations are stored as Zotero stores them, so
+Zotero's own toolbar can keep working on the same document.
+
+Flatpak and Snap LibreOffice are not covered yet.
+
+`addon.test.mjs` installs the add-on into a real LibreOffice with a throwaway
+profile, cites through the picker request, adds and updates a bibliography and
+checks Undo. It needs a display (for example `xvfb-run -a`), LibreOffice's Python
+scripting and a non-root user, and skips otherwise.
+
+```sh
+IBIS=$PWD/target/debug/ibis xvfb-run -a node --test plugins/libreoffice/addon.test.mjs
+```
+
+## The file runner
+
 The runner inserts and refreshes citations in a saved `.odt` through Writer’s
 UNO API. It uses Zotero reference marks for citations, a `ZOTERO_BIBL` text
 section for the bibliography and `ZOTERO_PREF_` document properties for the

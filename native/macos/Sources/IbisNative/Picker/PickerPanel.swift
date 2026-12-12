@@ -648,12 +648,13 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         }
         let searchFocused = store.searchField?.hasFocus == true
         if character == "\t" || character == "\u{19}", searchFocused, modifiers.isEmpty || modifiers == [.shift] {
-            // Tab adds what is typed and highlighted, as on Windows, GNOME and in the Word pane; ⇧↩
-            // adds too. With nothing typed, Tab moves to the next control. Shift-Tab moves to the
-            // footer's last control, and stays in search when nothing can take the keyboard.
+            // The engine says when Tab adds (typed search, highlight, no palette or practice), as on
+            // Windows, GNOME and in the Word pane; the field's own text is checked live. ⇧↩ adds too.
+            // Otherwise Tab moves to the next control. Shift-Tab moves to the footer's last control,
+            // and stays in search when nothing can take the keyboard.
             if modifiers.isEmpty {
-                if !store.inPalette, !store.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                   store.state?.highlight != nil {
+                if !store.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   store.screen?.typedAdd != nil {
                     if !event.isARepeat { store.add(clearing: true) }
                     return true
                 }

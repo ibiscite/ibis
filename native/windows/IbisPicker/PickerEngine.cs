@@ -81,7 +81,7 @@ internal sealed class PickerEngine : IDisposable
             CreateNoWindow = true,
         };
         start.ArgumentList.Add(useDaemon ? "__picker_daemon" : "__picker_stdio");
-        process = Process.Start(start) ?? throw new IOException("Ibis engine could not be started.");
+        process = Process.Start(start) ?? throw new IOException(SettingsDeclaration.Text("noEngine"));
         input = process.StandardInput.BaseStream;
         output = new BufferedStream(process.StandardOutput.BaseStream);
     }
@@ -242,7 +242,7 @@ internal sealed class PickerEngine : IDisposable
             using var abort = deadline.Token.Register(Stop);
             using var response = JsonDocument.Parse(await ReadFrameAsync(deadline.Token));
             if (ReplyResult(response.RootElement, nextId).ValueKind != JsonValueKind.True)
-                throw new IOException("Ibis engine did not confirm editor delivery.");
+                throw new IOException(SettingsDeclaration.Text("editorDeliveryUnconfirmed"));
             return null;
         }
 
@@ -299,7 +299,7 @@ internal sealed class PickerEngine : IDisposable
         return (usesOutcome || typeof(TReply) == typeof(SettingsDetailResult)
             ? ReadDiscriminated(result, method.Reply, usesOutcome)
             : result.Deserialize(method.Reply))
-            ?? throw new IOException("Ibis engine returned an empty picker result.");
+            ?? throw InvalidResponse("empty-result");
     }
 
     // .NET 8 requires a polymorphic discriminator first. The engine orders JSON object
@@ -351,20 +351,20 @@ internal sealed class PickerEngine : IDisposable
         if (response.ValueKind != JsonValueKind.Object ||
             !response.TryGetProperty("id", out var replyId) ||
             replyId.ValueKind != JsonValueKind.Number || !replyId.TryGetInt64(out long receivedId) || receivedId != id)
-            throw new IOException("Ibis engine returned a reply for a different turn.");
+            throw InvalidResponse("reply-id");
         if (response.TryGetProperty("error", out var error))
         {
             if (error.ValueKind != JsonValueKind.Object || !error.TryGetProperty("code", out var code) ||
                 code.ValueKind != JsonValueKind.Number || !code.TryGetInt32(out int number))
-                throw new IOException("Ibis engine returned an invalid error code.");
+                throw InvalidResponse("refusal-code");
             var refusal = error.TryGetProperty("data", out var data)
                 ? data.Deserialize(EngineContractJson.Default.ShellError)
                 : null;
             throw new PickerRequestException(number,
-                refusal ?? throw new IOException("Ibis engine returned a refusal without its error."));
+                refusal ?? throw InvalidResponse("missing-refusal"));
         }
         if (!response.TryGetProperty("result", out var result))
-            throw new IOException("Ibis engine did not return a picker result.");
+            throw InvalidResponse("missing-result");
 
         return result;
     }
@@ -399,7 +399,15 @@ internal sealed class PickerEngine : IDisposable
             return body;
         }
 
-        throw new IOException("Ibis engine returned an invalid frame.");
+        throw InvalidResponse("frame-header");
+    }
+
+    // Keep the protocol failure available for diagnostics without exposing reply contents.
+    private static IOException InvalidResponse(string reason)
+    {
+        var error = new IOException(SettingsDeclaration.Text("invalidFrame"));
+        error.Data["reason"] = reason;
+        return error;
     }
 
     private void Stop()

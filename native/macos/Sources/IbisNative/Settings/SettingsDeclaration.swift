@@ -238,6 +238,7 @@ enum SettingsAction: String, Hashable, Sendable {
     case openPicker = "open-picker"
     case setUpWord = "set-up-word"
     case removeWord = "remove-word"
+    case addToLibreOffice = "add-to-libre-office"
     case revealWordAddIn = "reveal-word-add-in"
     case tryPractice = "try-practice"
     case setEditorEndpoint = "set-editor-endpoint"
@@ -310,6 +311,7 @@ enum SettingsNative: String, Hashable, Sendable {
     case updateChannel = "update-channel"
     case wordPane = "word-pane"
     case obsidianVaults = "obsidian-vaults"
+    case libreOffice = "libre-office"
 }
 struct SettingsOption: Hashable, Sendable {
     let id: String
@@ -785,7 +787,7 @@ enum SettingsDeclaration {
                         SettingsRow(
                             binding: .action(key: .openPage),
                             capability: .always,
-                            control: .detail(button: "settings-backup-folder-button", target: .backupFolder),
+                            control: .detail(button: nil, target: .backupFolder),
                             enabledWhen: nil,
                             help: "settings-backup-folder-line",
                             helpLine: "settings-backup-folder-short",
@@ -1337,6 +1339,34 @@ enum SettingsDeclaration {
                             searchWords: [],
                             settingsKey: nil,
                             target: .word
+                        ),
+                        SettingsRow(
+                            binding: .native(key: .libreOffice),
+                            capability: .always,
+                            control: .status(
+                                states: [
+                                    SettingsStatusState(action: nil, id: "ready", text: "settings-libreoffice-ready"),
+                                    SettingsStatusState(
+                                        action: SettingsStatusAction(id: .addToLibreOffice, label: "settings-libreoffice-add"),
+                                        id: "needed",
+                                        text: "settings-libreoffice-needed"
+                                    ),
+                                    SettingsStatusState(
+                                        action: SettingsStatusAction(id: .addToLibreOffice, label: "settings-libreoffice-update"),
+                                        id: "outdated",
+                                        text: "settings-libreoffice-outdated"
+                                    ),
+                                    SettingsStatusState(action: nil, id: "no-libreoffice", text: "settings-libreoffice-missing")
+                                ]
+                            ),
+                            enabledWhen: nil,
+                            help: "settings-libreoffice-help",
+                            helpLine: "settings-libreoffice-line",
+                            id: .connectionLibreOffice,
+                            label: "settings-libreoffice",
+                            searchWords: ["settings-libreoffice-words"],
+                            settingsKey: nil,
+                            target: nil
                         ),
                         SettingsRow(
                             binding: .action(key: .openPage),
@@ -1960,7 +1990,7 @@ enum SettingsDeclaration {
                             help: "settings-key-help",
                             helpLine: "settings-key-line",
                             id: .keySortRelevance,
-                            label: "picker-sort-relevance",
+                            label: "picker-sort-by-relevance",
                             searchWords: ["settings-key-words"],
                             settingsKey: "keys.sort-relevance.macos",
                             target: nil
@@ -1973,7 +2003,7 @@ enum SettingsDeclaration {
                             help: "settings-key-help",
                             helpLine: "settings-key-line",
                             id: .keySortYear,
-                            label: "picker-sort-year",
+                            label: "picker-sort-by-year",
                             searchWords: ["settings-key-words"],
                             settingsKey: "keys.sort-year.macos",
                             target: nil
@@ -1986,7 +2016,7 @@ enum SettingsDeclaration {
                             help: "settings-key-help",
                             helpLine: "settings-key-line",
                             id: .keySortDateAdded,
-                            label: "picker-sort-date-added",
+                            label: "picker-sort-by-date-added",
                             searchWords: ["settings-key-words"],
                             settingsKey: "keys.sort-date-added.macos",
                             target: nil
@@ -2547,7 +2577,8 @@ enum SettingsDeclaration {
     static let commandsInSearch = pages[2].groups[3].rows[1]
     static let previewPanel = pages[2].groups[3].rows[2]
     static let connectionWord = pages[2].groups[4].rows[0]
-    static let connectionEditors = pages[2].groups[4].rows[1]
+    static let connectionLibreOffice = pages[2].groups[4].rows[1]
+    static let connectionEditors = pages[2].groups[4].rows[2]
     static let giveBackClipboard = pages[2].groups[5].rows[0]
     static let bibliographyFormat = pages[2].groups[5].rows[1]
     static let pinnedStyles = pages[2].groups[5].rows[2]
@@ -3621,9 +3652,9 @@ enum SettingsDeclaration {
         "picker-reopen-last": .pickerReopenLast,
         "picker-row-quick-look-pdf": .pickerRowQuickLookPdf,
         "picker-search-placeholder": .pickerSearchPlaceholder,
-        "picker-sort-date-added": .pickerSortDateAdded,
-        "picker-sort-relevance": .pickerSortRelevance,
-        "picker-sort-year": .pickerSortYear,
+        "picker-sort-by-date-added": .pickerSortByDateAdded,
+        "picker-sort-by-relevance": .pickerSortByRelevance,
+        "picker-sort-by-year": .pickerSortByYear,
         "picker-undo": .pickerUndo,
         "picker-use-zotero": .pickerUseZotero,
         "picker-why-format": .pickerWhyFormat,
@@ -3664,7 +3695,6 @@ enum SettingsDeclaration {
         "settings-appearance-words": .settingsAppearanceWords,
         "settings-backup": .settingsBackup,
         "settings-backup-folder": .settingsBackupFolder,
-        "settings-backup-folder-button": .settingsBackupFolderButton,
         "settings-backup-folder-line": .settingsBackupFolderLine,
         "settings-backup-folder-short": .settingsBackupFolderShort,
         "settings-backup-folder-words": .settingsBackupFolderWords,
@@ -3754,6 +3784,16 @@ enum SettingsDeclaration {
         "settings-library-reload": .settingsLibraryReload,
         "settings-library-reload-line": .settingsLibraryReloadLine,
         "settings-library-source": .settingsLibrarySource,
+        "settings-libreoffice": .settingsLibreoffice,
+        "settings-libreoffice-add": .settingsLibreofficeAdd,
+        "settings-libreoffice-help": .settingsLibreofficeHelp,
+        "settings-libreoffice-line": .settingsLibreofficeLine,
+        "settings-libreoffice-missing": .settingsLibreofficeMissing,
+        "settings-libreoffice-needed": .settingsLibreofficeNeeded,
+        "settings-libreoffice-outdated": .settingsLibreofficeOutdated,
+        "settings-libreoffice-ready": .settingsLibreofficeReady,
+        "settings-libreoffice-update": .settingsLibreofficeUpdate,
+        "settings-libreoffice-words": .settingsLibreofficeWords,
         "settings-licence-no-text": .settingsLicenceNoText,
         "settings-licences-empty": .settingsLicencesEmpty,
         "settings-licences-search": .settingsLicencesSearch,

@@ -303,6 +303,7 @@ impl EngineError {
                     R::ReviewSettings
                 }
                 ErrorReason::ZoteroWebUnfinished => R::Retry,
+                ErrorReason::SettingsInvalid => R::ReviewSettings,
             };
             return RecoveryInfo::new(&format!("reason-{}", name(reason)), recovery);
         }

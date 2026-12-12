@@ -682,7 +682,7 @@ enum ReviewState: String, CaseIterable {
             }
             store.clearSearch()
             await settle(store)
-            guard !queries.isEmpty, store.sections.first?.kind == .chosen, store.added.count == queries.count else { exit(1) }
+            guard !queries.isEmpty, store.added.count == queries.count else { exit(1) }
             if self == .citationDetails { store.openCitationDetails() }
             if self == .chosenNoMatches {
                 store.type("zzqxv")

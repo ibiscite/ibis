@@ -262,7 +262,7 @@ final class HomeStore: ObservableObject {
 
     /// The toolbar's Refresh: check the document again, or read the list again.
     func refreshShown() {
-        if section == .thisDocument { checkDocument() } else if !busy { refresh() }
+        if section == .thisDocument, document != nil { checkDocument() } else if !busy { refresh() }
     }
 
     func hideHistory() {

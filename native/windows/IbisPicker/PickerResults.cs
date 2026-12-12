@@ -93,6 +93,20 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
     }
 
+    /// <summary>
+    /// What UI Automation reads for the row: the Mac's spoken label in the same order (title, flag, authors, venue,
+    /// note, match reasons, date, Cited, kind, key), or a command's name, details and key.
+    /// </summary>
+    public override string ToString()
+    {
+        string? bylineKind = Row.ItemType is "dataset" or "software" ? Row.KindLabel : null;
+        string?[] parts = !Toggles
+            ? [Row.Title, Byline, Trailing]
+            : [Row.Title, Row.Flag?.Title, .. Row.Authors, Row.Journal, bylineKind, Note, .. Row.MatchReasons, Row.DateText,
+                AddedVisibility == Visibility.Visible ? AddedLabel : null, bylineKind is null ? Row.KindLabel : null, Row.CitationKey];
+        return string.Join(", ", parts.Where(part => !string.IsNullOrWhiteSpace(part)));
+    }
+
     internal bool Matches(PickerRow next, string? nextNote) => Row.Id == next.Id && Row.Title == next.Title &&
         Row.Bylines.SequenceEqual(next.Bylines) && Row.MatchReasons.SequenceEqual(next.MatchReasons) &&
         Row.DateText == next.DateText && Note == nextNote;
@@ -205,6 +219,11 @@ public sealed class PickerResultGroup(PickerSection section, PickerAction[]? com
 {
     private PickerSectionKind Kind { get; } = section.Kind;
     private string? Title { get; } = section.Title;
+    private bool Heading { get; } = section.Heading == true;
+
+    /// <summary>The engine says which groups stand under a heading: never a lone list of matches.</summary>
+    public Microsoft.UI.Xaml.Visibility HeadingVisibility =>
+        Heading ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
 
     /// <summary>The engine names a command group; otherwise the palette takes the Actions heading rather than a match kind.</summary>
     public string Label => Title ?? (commands?.FirstOrDefault(action => action.Id == PickerActionId.Actions)?.Label is { } actions
@@ -220,7 +239,11 @@ public sealed class PickerResultGroup(PickerSection section, PickerAction[]? com
         _ => throw new ArgumentOutOfRangeException(nameof(Kind)),
     }));
 
+    /// <summary>What UI Automation reads for the group's heading, rather than the type name.</summary>
+    public override string ToString() => Label;
+
     internal bool Matches(PickerSection next, IReadOnlyDictionary<ItemRef, string> notes) => Kind == next.Kind && Title == next.Title &&
+        Heading == (next.Heading == true) &&
         Count == next.Rows.Length &&
         this.Zip(next.Rows, (result, row) => result.Matches(row, notes.GetValueOrDefault(row.Id))).All(matches => matches);
 }

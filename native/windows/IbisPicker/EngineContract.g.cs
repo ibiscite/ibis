@@ -1195,7 +1195,7 @@ internal sealed class ErrorCodeConverter : JsonConverter<ErrorCode>
 }
 
 [JsonConverter(typeof(ErrorReasonConverter))]
-public enum ErrorReason { OnlineActionsOff, OnlineService, OnlineNotFound, OnlineInput, OnlinePdf, OnlineZotero, OnlineBib, AiAddingDisabled, AdditionDuplicate, AdditionChanged, ZoteroAddAuthorization, PdfIndexing, ImportFormat, StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, FilePermission, AppMissing, NotIbis, NoAnswer, SettingsReadTimeout, OnlineServiceOff, UnpaywallEmailMissing, OnlineOffline, OnlineLimited, UploadSignIn, NoLibraryChosen, ZoteroSharingOff, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, ZoteroReferenceNeeded, ZoteroPdfMissing, ZoteroPdfChoiceNeeded, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, NoPdfText, AttachmentOutsideLibrary, NoSuchPages, QuoteNotFound, QuoteNeedsPdf, QuoteMultiplePages, PageImagesUnavailable, DestinationExists, DestinationUnwritable, DocumentCitations, NoDocumentCitations, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed, ZoteroWebKeyNeeded, ZoteroWebKeyRefused, ZoteroWebKeyStore, ZoteroWebUnfinished }
+public enum ErrorReason { OnlineActionsOff, OnlineService, OnlineNotFound, OnlineInput, OnlinePdf, OnlineZotero, OnlineBib, AiAddingDisabled, AdditionDuplicate, AdditionChanged, ZoteroAddAuthorization, PdfIndexing, ImportFormat, StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, FilePermission, AppMissing, NotIbis, NoAnswer, SettingsReadTimeout, OnlineServiceOff, UnpaywallEmailMissing, OnlineOffline, OnlineLimited, UploadSignIn, NoLibraryChosen, ZoteroSharingOff, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, ZoteroReferenceNeeded, ZoteroPdfMissing, ZoteroPdfChoiceNeeded, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, NoPdfText, AttachmentOutsideLibrary, NoSuchPages, QuoteNotFound, QuoteNeedsPdf, QuoteMultiplePages, PageImagesUnavailable, DestinationExists, DestinationUnwritable, DocumentCitations, NoDocumentCitations, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed, ZoteroWebKeyNeeded, ZoteroWebKeyRefused, ZoteroWebKeyStore, ZoteroWebUnfinished, SettingsInvalid }
 
 internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
 {
@@ -1272,6 +1272,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         "zotero-web-key-refused" => ErrorReason.ZoteroWebKeyRefused,
         "zotero-web-key-store" => ErrorReason.ZoteroWebKeyStore,
         "zotero-web-unfinished" => ErrorReason.ZoteroWebUnfinished,
+        "settings-invalid" => ErrorReason.SettingsInvalid,
         _ => null,
     };
 
@@ -1348,6 +1349,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         ErrorReason.ZoteroWebKeyRefused => "zotero-web-key-refused",
         ErrorReason.ZoteroWebKeyStore => "zotero-web-key-store",
         ErrorReason.ZoteroWebUnfinished => "zotero-web-unfinished",
+        ErrorReason.SettingsInvalid => "settings-invalid",
         _ => throw new JsonException($"Unknown ErrorReason {value}"),
     };
 
@@ -2809,6 +2811,29 @@ public sealed partial record PickerEditorWaitResult(
     [property: JsonPropertyName("generation"), JsonRequired] ulong Generation,
     [property: JsonPropertyName("request")] ulong? Request = null);
 
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "effect", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(PickerEffectRun), "run")]
+[JsonDerivedType(typeof(PickerEffectCopy), "copy")]
+[JsonDerivedType(typeof(PickerEffectOpen), "open")]
+[JsonDerivedType(typeof(PickerEffectQuickLook), "quick-look")]
+[JsonDerivedType(typeof(PickerEffectReveal), "reveal")]
+[JsonDerivedType(typeof(PickerEffectSaveCopy), "save-copy")]
+public abstract partial record PickerEffect;
+public sealed partial record PickerEffectRun(
+    [property: JsonPropertyName("action"), JsonRequired] PickerActionId Action) : PickerEffect;
+public sealed partial record PickerEffectCopy(
+    [property: JsonPropertyName("text"), JsonRequired] string Text) : PickerEffect;
+public sealed partial record PickerEffectOpen(
+    [property: JsonPropertyName("uri"), JsonRequired] string Uri,
+    [property: JsonPropertyName("page")] ulong? Page = null) : PickerEffect;
+public sealed partial record PickerEffectQuickLook(
+    [property: JsonPropertyName("uris"), JsonRequired] string[] Uris) : PickerEffect;
+public sealed partial record PickerEffectReveal(
+    [property: JsonPropertyName("uri"), JsonRequired] string Uri) : PickerEffect;
+public sealed partial record PickerEffectSaveCopy(
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("name"), JsonRequired] string Name) : PickerEffect;
+
 public sealed partial record PickerEmpty(
     [property: JsonPropertyName("kind"), JsonRequired] PickerEmptyKind Kind,
     [property: JsonPropertyName("title"), JsonRequired] string Title,
@@ -3407,11 +3432,6 @@ internal sealed class PickerOutputKindConverter : JsonConverter<PickerOutputKind
 public sealed partial record PickerPalette(
     [property: JsonPropertyName("action")] PickerActionId? Action = null);
 
-public sealed partial record PickerPaletteEffect(
-    [property: JsonPropertyName("action"), JsonRequired] PickerActionId Action,
-    [property: JsonPropertyName("page")] ulong? Page = null,
-    [property: JsonPropertyName("uri")] string? Uri = null);
-
 public sealed partial record PickerPdfPlace(
     [property: JsonPropertyName("key"), JsonRequired] string Key,
     [property: JsonPropertyName("offset")] long? Offset = null,
@@ -3662,26 +3682,6 @@ public sealed partial record PickerRowCommand(
     [property: JsonPropertyName("id"), JsonRequired] PickerRowAction Id,
     [property: JsonPropertyName("label"), JsonRequired] string Label);
 
-[JsonPolymorphic(TypeDiscriminatorPropertyName = "effect", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
-[JsonDerivedType(typeof(PickerRowEffectCopy), "copy")]
-[JsonDerivedType(typeof(PickerRowEffectOpen), "open")]
-[JsonDerivedType(typeof(PickerRowEffectQuickLook), "quick-look")]
-[JsonDerivedType(typeof(PickerRowEffectReveal), "reveal")]
-[JsonDerivedType(typeof(PickerRowEffectSaveCopy), "save-copy")]
-public abstract partial record PickerRowEffect;
-public sealed partial record PickerRowEffectCopy(
-    [property: JsonPropertyName("text"), JsonRequired] string Text) : PickerRowEffect;
-public sealed partial record PickerRowEffectOpen(
-    [property: JsonPropertyName("uri"), JsonRequired] string Uri,
-    [property: JsonPropertyName("page")] ulong? Page = null) : PickerRowEffect;
-public sealed partial record PickerRowEffectQuickLook(
-    [property: JsonPropertyName("uris"), JsonRequired] string[] Uris) : PickerRowEffect;
-public sealed partial record PickerRowEffectReveal(
-    [property: JsonPropertyName("uri"), JsonRequired] string Uri) : PickerRowEffect;
-public sealed partial record PickerRowEffectSaveCopy(
-    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
-    [property: JsonPropertyName("name"), JsonRequired] string Name) : PickerRowEffect;
-
 public sealed partial record PickerRowFlag(
     [property: JsonPropertyName("kind"), JsonRequired] PickerRowFlagKind Kind,
     [property: JsonPropertyName("line"), JsonRequired] string Line,
@@ -3791,11 +3791,13 @@ public sealed partial record PickerScreen(
     [property: JsonPropertyName("repeat_reference")] string? RepeatReference = null,
     [property: JsonPropertyName("scope_suggestions")] PickerScopeSuggestion[]? ScopeSuggestions = null,
     [property: JsonPropertyName("search_prompt")] string? SearchPrompt = null,
-    [property: JsonPropertyName("shown_preview")] PickerShownPreview? ShownPreview = null);
+    [property: JsonPropertyName("shown_preview")] PickerShownPreview? ShownPreview = null,
+    [property: JsonPropertyName("typed_add")] PickerKeyChord? TypedAdd = null);
 
 public sealed partial record PickerSection(
     [property: JsonPropertyName("kind"), JsonRequired] PickerSectionKind Kind,
     [property: JsonPropertyName("rows"), JsonRequired] PickerRow[] Rows,
+    [property: JsonPropertyName("heading")] bool? Heading = null,
     [property: JsonPropertyName("title")] string? Title = null);
 
 [JsonConverter(typeof(PickerSectionKindConverter))]
@@ -3913,14 +3915,13 @@ public sealed partial record PickerState(
     [property: JsonPropertyName("suggestion_pending"), JsonRequired] bool SuggestionPending,
     [property: JsonPropertyName("added_label")] string? AddedLabel = null,
     [property: JsonPropertyName("count_label")] string? CountLabel = null,
+    [property: JsonPropertyName("effect")] PickerEffect? Effect = null,
     [property: JsonPropertyName("format")] string? Format = null,
     [property: JsonPropertyName("format_scope")] PickerFormatScope? FormatScope = null,
     [property: JsonPropertyName("highlight")] ItemRef? Highlight = null,
     [property: JsonPropertyName("palette")] PickerPalette? Palette = null,
-    [property: JsonPropertyName("palette_effect")] PickerPaletteEffect? PaletteEffect = null,
     [property: JsonPropertyName("reads_as")] string? ReadsAs = null,
     [property: JsonPropertyName("resumed")] string? Resumed = null,
-    [property: JsonPropertyName("row_effect")] PickerRowEffect? RowEffect = null,
     [property: JsonPropertyName("suggestion")] PickerSuggestion? Suggestion = null);
 
 public sealed partial record PickerStatus(
@@ -4880,7 +4881,7 @@ public sealed partial record SettingsLicencesResult(
     [property: JsonPropertyName("text")] string? Text = null);
 
 [JsonConverter(typeof(SettingsPageIdConverter))]
-public enum SettingsPageId { General, Picker, Citing, Libraries, Connections, Shortcuts, Permissions, Advanced, About, Word, LibreOffice, Editors, Ai, Online, Doi, Retractions, Links }
+public enum SettingsPageId { General, Picker, Citing, Libraries, Connections, Shortcuts, Permissions, Advanced, About, Word, Editors, Ai, Online, Doi, Retractions, Links }
 
 internal sealed class SettingsPageIdConverter : JsonConverter<SettingsPageId>
 {
@@ -4896,7 +4897,6 @@ internal sealed class SettingsPageIdConverter : JsonConverter<SettingsPageId>
         "advanced" => SettingsPageId.Advanced,
         "about" => SettingsPageId.About,
         "word" => SettingsPageId.Word,
-        "libre-office" => SettingsPageId.LibreOffice,
         "editors" => SettingsPageId.Editors,
         "ai" => SettingsPageId.Ai,
         "online" => SettingsPageId.Online,
@@ -4918,7 +4918,6 @@ internal sealed class SettingsPageIdConverter : JsonConverter<SettingsPageId>
         SettingsPageId.Advanced => "advanced",
         SettingsPageId.About => "about",
         SettingsPageId.Word => "word",
-        SettingsPageId.LibreOffice => "libre-office",
         SettingsPageId.Editors => "editors",
         SettingsPageId.Ai => "ai",
         SettingsPageId.Online => "online",
@@ -5742,6 +5741,7 @@ public sealed partial record UpdatesResult(
     [property: JsonPropertyName("checked_at")] ulong? CheckedAt = null,
     [property: JsonPropertyName("file")] string? File = null,
     [property: JsonPropertyName("managed_by")] string? ManagedBy = null,
+    [property: JsonPropertyName("menu_label")] string? MenuLabel = null,
     [property: JsonPropertyName("notes")] string? Notes = null,
     [property: JsonPropertyName("version")] string? Version = null);
 

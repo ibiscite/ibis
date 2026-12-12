@@ -235,6 +235,6 @@ fn the_apps_own_settings_choose_as_the_picker_does() -> Result {
     settings(&damaged, "{")?;
     let (code, text, errors) = run_in(&damaged, &["cite", "taylor2026", "--for-app", "WINWORD.EXE"])?;
     assert_eq!((code, text.as_str()), (3, ""), "{errors}");
-    assert!(errors.contains("cannot read the formats chosen in Ibis"), "{errors}");
+    assert!(errors.contains("can’t read the formats chosen in Ibis"), "{errors}");
     Ok(())
 }

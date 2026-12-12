@@ -15,7 +15,7 @@ fn python_client_proves_stdio() {
         .arg(client)
         .arg(env!("CARGO_BIN_EXE_ibis"))
         .output()
-        .unwrap_or_else(|error| panic!("cannot run the stdio proof with {python}: {error}"));
+        .unwrap_or_else(|error| panic!("can’t run the stdio proof with {python}: {error}"));
     assert!(
         output.status.success(),
         "Python stdio proof exited with {}\n{}\n{}",

@@ -22,7 +22,7 @@ fn word_clients_cite_edit_and_refresh_in_zotero_fields() {
         .arg("--test-reporter=tap")
         .arg(&tests)
         .output()
-        .unwrap_or_else(|e| panic!("cannot run node: {e}"));
+        .unwrap_or_else(|e| panic!("can’t run node: {e}"));
     let report = String::from_utf8_lossy(&out.stdout);
     assert!(
         out.status.success(),

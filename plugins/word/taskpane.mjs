@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { citations, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, survey, unlink, workKey } from "./client.mjs";
+import { citations, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
 import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
 import { pickerSession as engineSession } from "./session.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
@@ -144,6 +144,14 @@ function luminance(color) {
     return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
   });
   return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+/** Whether a key event is this engine chord, with exactly its modifiers. */
+function pressed(event, chord) {
+  if (!chord || event.key !== chord.key) return false;
+  const held = new Set(chord.modifiers);
+  return event.ctrlKey === held.has("control") && event.altKey === held.has("alt")
+    && event.shiftKey === held.has("shift") && event.metaKey === held.has("command");
 }
 
 export function mountPane(page, office, word, host, platform) {
@@ -380,14 +388,15 @@ export function mountPane(page, office, word, host, platform) {
     get("status-text").textContent = message;
   }
 
+  function errorMessage(error) {
+    if (!(error instanceof WordActionError)) return error?.message || words.wordError;
+    if (error.word === "emptyLeft") return words.emptyLeft(errorMessage(error.cause));
+    if (error.word === "actionFieldsRefused") return words.refusals[error.values.reason] ?? words.didNotFinish;
+    return fill(error.word, error.values);
+  }
+
   function showError(error) {
-    let message = error?.message || words.wordError;
-    const refusal = /^Ibis refused: ([a-z-]+)(\.|$)/.exec(message);
-    if (refusal) {
-      const said = words.refusals[refusal[1]] ?? words.didNotFinish;
-      message = message.includes("Its empty field") ? words.emptyLeft(said) : said;
-    }
-    tell(message, "error");
+    tell(errorMessage(error), "error");
   }
 
   async function perform(trigger, action, fallback) {
@@ -599,8 +608,9 @@ export function mountPane(page, office, word, host, platform) {
         if (add && (event.metaKey || event.ctrlKey)) add();
         else if (choose) highlighted() && choose(highlighted());
         else enter?.();
-      } else if (event.key === "Tab" && add && !event.shiftKey && input.value?.trim() && state?.highlight) {
-        // Tab adds what is typed and highlighted, as in the desktop pickers.
+      } else if (add && input.value?.trim() && pressed(event, state?.screen?.typed_add)) {
+        // The engine says when Tab adds (typed search, highlight, no palette), as in the desktop
+        // pickers; the field's own text is checked live. Otherwise Tab moves focus.
         event.preventDefault();
         add();
       } else if (step && shownRows.length) {

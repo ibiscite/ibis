@@ -67,7 +67,7 @@ pub(crate) fn read(
             | Target::AppFormat { .. }
     );
     let mut page = match request.target {
-        Target::Library {} => library(&saved, &ibis_sources::zotero_source::better_bibtex()).search("settings-search"),
+        Target::Library {} => library(&saved, &ibis_sources::zotero_source::better_bibtex()),
         Target::ZoteroGroups {} => zotero_groups(&saved, engine)?,
         Target::ZoteroWeb {} => zotero_web(&saved, engine),
         Target::ZoteroProfile {} => choices(
@@ -452,6 +452,18 @@ fn library(saved: &SettingsResult, better_bibtex: &BetterBibtex) -> Page {
             main: true,
         });
     }
+    // Reload and Replace act on this library, so they sit on its row rather
+    // than on rows that only repeat their own button words.
+    for (label, fix) in [
+        ("picker-reload-library", PickerFix::ReloadLibrary),
+        ("picker-native-settings-replace-library", PickerFix::ChooseLibrary),
+    ] {
+        status.controls.push(Control::Button {
+            label: crate::catalogue::say(None, label, &[]),
+            action: Effect::Library { fix, file: None },
+            main: false,
+        });
+    }
     let mut rows = vec![status];
     if let Some(file) = &source.file {
         rows.push(Row::new("path", crate::catalogue::say(None, "settings-library-path", &[])).value(file));
@@ -473,12 +485,10 @@ fn library(saved: &SettingsResult, better_bibtex: &BetterBibtex) -> Page {
                     value: PreferenceValue::Switch(!saved.preferences.search_library),
                 })),
             ),
-        library_button(
-            "replace",
-            "picker-native-settings-replace-library",
-            PickerFix::ChooseLibrary,
-        ),
-        library_button("reload", "picker-reload-library", PickerFix::ReloadLibrary),
+        Row::new("zotero-web", crate::catalogue::say(None, "settings-zotero-web", &[]))
+            .help(crate::catalogue::say(None, "settings-zotero-web-line", &[]))
+            .key("library.zotero-web")
+            .button("settings-choose", navigate(Target::ZoteroWeb {})),
         Row::new(
             "outside-files",
             crate::catalogue::say(None, "attachment-text-outside-label", &[]),
@@ -624,7 +634,7 @@ fn zotero_groups(saved: &SettingsResult, engine: &crate::Engine) -> Result<Page,
             crate::catalogue::say(None, "settings-zotero-groups-unavailable", &[]),
         )),
     }
-    Ok(Page::new("settings-zotero-groups", rows).search("settings-search"))
+    Ok(Page::new("settings-zotero-groups", rows).search("settings-list-search"))
 }
 
 /// zotero.org libraries, for people who use Zotero without its app: the key,
@@ -774,7 +784,7 @@ fn choices(
                 .button("settings-detail-select", change(edit(Some(option.id)))),
         );
     }
-    Page::new(title, rows).search("settings-search")
+    Page::new(title, rows).search("settings-list-search")
 }
 
 fn pinned_styles(saved: &SettingsResult, catalogue: SettingsCatalogueResult) -> Page {
@@ -792,7 +802,7 @@ fn pinned_styles(saved: &SettingsResult, catalogue: SettingsCatalogueResult) -> 
             )
         })
         .collect();
-    Page::new("settings-pinned-styles", rows).search("settings-search")
+    Page::new("settings-pinned-styles", rows).search("settings-list-search")
 }
 
 fn custom_styles(saved: &SettingsResult) -> Page {
@@ -865,7 +875,7 @@ fn app_formats(saved: &SettingsResult, app: AppId, query: Option<String>) -> Res
             )
     })
     .collect();
-    Ok(Page::new("settings-app-formats", rows).search("settings-search"))
+    Ok(Page::new("settings-app-formats", rows).search("settings-list-search"))
 }
 
 fn remembered(saved: &SettingsResult, target: Option<AppId>) -> Result<Page, EngineError> {
@@ -971,7 +981,7 @@ fn remembered(saved: &SettingsResult, target: Option<AppId>) -> Result<Page, Eng
             crate::catalogue::say(None, "settings-remembered-empty", &[]),
         ));
     }
-    Ok(Page::new("settings-remembered", rows).search("settings-search"))
+    Ok(Page::new("settings-remembered", rows).search("settings-list-search"))
 }
 
 fn assistant_list(result: SettingsAiResult, grants_only: bool) -> Page {
@@ -1204,7 +1214,8 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
     }
     let mut page = Page {
         title: app.name,
-        search_prompt: Some(crate::catalogue::say(None, "settings-search", &[])),
+        // A short page: Settings' own search already finds its rows.
+        search_prompt: None,
         brand_mark: false,
         groups: vec![Group {
             title: None,
@@ -1405,11 +1416,7 @@ fn backup_folder(saved: &SettingsResult) -> Page {
     let folder = saved.backup_folder.as_ref();
     let mut row = Row::new("backup-folder", say("settings-backup-folder"))
         .value(folder.map_or_else(|| say("settings-backup-folder-none"), |folder| folder.name.clone()))
-        .help(
-            folder
-                .and_then(|folder| folder.problem.clone())
-                .unwrap_or_else(|| say("settings-backup-folder-line")),
-        )
+        .help(say("settings-backup-folder-line"))
         .key("backup_folder")
         .button(
             if folder.is_some() {
@@ -1428,6 +1435,17 @@ fn backup_folder(saved: &SettingsResult) -> Page {
         );
     }
     let mut page = Page::new("settings-backup-folder", vec![row]);
+    // What keeps the copy from being read is a status of its own, above the
+    // folder, not the folder row's description.
+    if let Some(problem) = folder.and_then(|folder| folder.problem.clone()) {
+        page.groups.insert(
+            0,
+            Group {
+                title: None,
+                rows: vec![Row::new("backup-folder-problem", problem)],
+            },
+        );
+    }
     if let Some(offer) = folder.and_then(|folder| folder.offer.as_ref()) {
         let mut rows: Vec<_> = offer
             .changes
@@ -1639,7 +1657,7 @@ mod better_bibtex_tests {
     #[test]
     fn the_row_follows_better_bibtex_from_missing_to_keeping_files() {
         let missing = auto_export(&BetterBibtex::default());
-        assert_eq!(missing.value.as_deref(), Some("Better BibTeX is not installed"));
+        assert_eq!(missing.value.as_deref(), Some("Better BibTeX isn’t installed"));
         assert_eq!(
             link(&missing),
             Some("https://retorque.re/zotero-better-bibtex/installation/")

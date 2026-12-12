@@ -8,7 +8,7 @@ use ibis_core::contract::{
     CitationForm, CitationItem, CitationRequest, CitationResult, EngineError, ErrorCode, ErrorReason, ItemRef,
     LibraryObject, OutputSpec, Snapshot,
 };
-use ibis_core::destination::{self, AppId};
+use ibis_core::destination::AppId;
 use ibis_os::atomic_file::AtomicFile;
 use std::path::PathBuf;
 
@@ -54,6 +54,7 @@ impl Work {
             history.groups()
         };
         let snapshot = self.engine.snapshot().map_err(|error| self.words.error(error))?;
+        let grants = crate::grants::Grants::beside(&self.settings);
         let groups = groups
             .iter()
             .filter_map(|group| {
@@ -74,12 +75,12 @@ impl Work {
                     system: crate::SYSTEM,
                     id: group.app.clone(),
                 };
-                let app_name = destination::lookup(&app).map_or(app.id.as_str(), |app| app.name);
+                let app_name = grants.app_name(&app);
                 let title = group.document.as_ref().map_or_else(
-                    || app_name.to_owned(),
+                    || app_name.clone(),
                     |document| {
                         self.words
-                            .with("home-cited-group", &[("document", &document.name), ("app", app_name)])
+                            .with("home-cited-group", &[("document", &document.name), ("app", &app_name)])
                     },
                 );
                 Some(HomeCitedGroup {

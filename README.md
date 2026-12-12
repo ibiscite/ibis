@@ -52,6 +52,7 @@ See [how to recognise official Ibis](TRADEMARKS.md#how-to-recognise-official-ibi
 
 Windows and Linux users should install [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) until their native Nightlies are available.
 On NixOS or with Nix, `nix run github:ibiscite/ibis` builds the current GNOME app; see [Nix and NixOS](docs/nix.md).
+On Arch Linux or Omarchy (Hyprland), see [Arch, Omarchy and Hyprland](docs/arch.md).
 
 ## First use
 

@@ -3,8 +3,9 @@
 //! list exact: a new gap fails it, and so does a closed gap still listed. The
 //! list may only shrink.
 
-#![allow(clippy::unwrap_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use ibis_core::contract::Language;
 use ibis_core::destination::System;
 use ibis_engine::keys;
 use ibis_engine::settings::declaration::{self, Platform};
@@ -89,37 +90,93 @@ fn every_gap_between_systems_is_written_down_and_the_list_only_shrinks() {
 /// The native apps' own source, without generated files.
 fn shell_sources() -> Vec<std::path::PathBuf> {
     fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
                 walk(&path, out);
-            } else if path
-                .extension()
-                .is_some_and(|ext| ext == "swift" || ext == "cs" || ext == "rs")
-            {
+            } else if path.extension().is_some_and(|ext| {
+                ["swift", "cs", "rs", "xaml", "mjs", "js", "html", "py"].contains(&&*ext.to_string_lossy())
+            }) {
                 out.push(path);
             }
         }
     }
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut files = Vec::new();
-    for dir in ["native/macos/Sources", "native/windows/IbisPicker", "native/linux/src"] {
+    // Every app and plugin a person reads: the three apps, the Word pane, the
+    // Obsidian plugin and the LibreOffice macro.
+    for dir in [
+        "native/macos/Sources",
+        "native/windows/IbisPicker",
+        "native/linux/src",
+        "plugins/word",
+        "plugins/obsidian",
+        "plugins/libreoffice",
+    ] {
         walk(&root.join(dir), &mut files);
     }
     files.retain(|path| {
         let name = path.file_name().unwrap().to_string_lossy();
-        !(name.ends_with(".g.cs")
+        let generated_or_test = name.contains(".test.") || path.components().any(|part| part.as_os_str() == "vendor");
+        !(generated_or_test
+            || name.ends_with(".g.cs")
             || [
                 "EngineContract.swift",
                 "PickerWords.swift",
                 "SettingsDeclaration.swift",
                 "LayoutTokens.swift",
+                "action-errors.generated.mjs",
             ]
             .contains(&name.as_ref()))
     });
     files.sort();
     files
+}
+
+/// Stable names, review harness inputs and invented records have no interface translation.
+fn named_non_copy(path: &str, text: &str) -> bool {
+    let names: &[&str] = match path {
+        "native/linux/src/main.rs" => &["Ibis Nightly"],
+        "native/linux/src/settings/login.rs" => &["Desktop Entry"],
+        "plugins/word/mac.mjs" => &["Microsoft Word"],
+        "native/windows/IbisPicker/PickerWindow.Peek.cs" => &["Cascadia Mono, Consolas"],
+        _ => match path.strip_prefix("native/macos/Sources/IbisNative/") {
+            Some("App/ReviewState.swift") => &[
+                "Check Library in Cited",
+                "Differentiate Without Colour is off",
+                "Each tide rewrote the edge of the harbour.",
+                "Field Notes",
+                "Field Notes.bib",
+                "Field Notes.md",
+                "First run",
+                "Ibis window",
+                "Increase Contrast is off",
+                "Invented References.bib",
+                "Larger Text capture requires an isolated settings directory",
+                "Larger Text to apply",
+                "Lecture Notes",
+                "Reading Log",
+                "Reduce Transparency is off",
+                "Settings to load",
+                "Thesis Drafts",
+            ],
+            Some("App/WordPane.swift") => &["For Word"],
+            Some("Demo/DemoExternal.swift") => &["Microsoft Word"],
+            Some("Demo/DemoSession.swift") => &["Demo Library Copy.json", "Sample References.json"],
+            Some("Engine/EngineClient.swift") => &["Ibis engine"],
+            Some("Home/HomeStore.swift") => &["Ibis Packs", "Ibis Share", "Reading list.html", "Reading list.txt"],
+            Some("Library/LibraryEngine.swift") => &["Ibis Library engine"],
+            Some("Picker/PickerCitationShelf.swift") => &["Details Back", "Details Copy"],
+            Some("Picker/PickerFormatMenu.swift") => &["Format Back", "Format Options", "Remember Format"],
+            Some("Picker/PickerPractice.swift") => &["Sample References"],
+            Some("Settings/AppearancePreview.swift") => &["Reading the Tide Line", "Shorelines in Motion"],
+            _ => &[],
+        },
+    };
+    names.contains(&text)
 }
 
 /// English an app writes itself instead of reading it from `locales/`: a
@@ -128,11 +185,32 @@ fn shell_sources() -> Vec<std::path::PathBuf> {
 fn shell_literals() -> BTreeSet<String> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let literal = regex::Regex::new(r#""((?:[^"\\]|\\.)*)""#).unwrap();
+    // Swift's static metadata needs its English fallback at the call site. The
+    // bundle check in scripts/macos-system-words.mjs checks the compiled metadata.
+    let intent_default =
+        regex::Regex::new(r#"LocalizedStringResource\("(intent-[a-z0-9-]+)", defaultValue: "((?:[^"\\]|\\.)*)"\)"#)
+            .unwrap();
+    let system_words = ibis_engine::picker::system_words(Language::English);
+    let system_english = &system_words["Localizable"];
     let phrase = regex::Regex::new(r"^[A-Z][a-z]+(?:[ ’'][A-Za-z…,.!?’'-]+)+[.…!?]?$").unwrap();
     let mut found = BTreeSet::new();
     for path in shell_sources() {
         let relative = path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
-        for line in std::fs::read_to_string(&path).unwrap().lines() {
+        let source = std::fs::read_to_string(&path).unwrap();
+        // The mobile plugin has no engine. gen.mjs checks the catalogue table
+        // it ships, and this guard still checks the handwritten code around it.
+        let sections = if relative == "plugins/obsidian/main.js" {
+            let (before, generated) = source
+                .split_once("// Generated by node scripts/gen.mjs from the catalogue's obsidian-* messages.")
+                .expect("Obsidian's generated words have a start marker");
+            let (_, after) = generated
+                .split_once("// End of generated words.")
+                .expect("Obsidian's generated words have an end marker");
+            [before, after]
+        } else {
+            [source.as_str(), ""]
+        };
+        for line in sections.into_iter().flat_map(str::lines) {
             let code = line.trim_start();
             if code.starts_with("#[cfg(test)]") || code.starts_with("mod tests") {
                 break;
@@ -141,8 +219,22 @@ fn shell_literals() -> BTreeSet<String> {
                 continue;
             }
             for capture in literal.captures_iter(line) {
-                let text = &capture[1];
-                if phrase.is_match(text) {
+                let value = capture.get(1).unwrap();
+                let text = value.as_str();
+                let checked = relative.ends_with(".swift")
+                    && intent_default.captures_iter(line).any(|intent| {
+                        if intent.get(2).unwrap().range() != value.range() {
+                            return false;
+                        }
+                        let id = &intent[1];
+                        assert_eq!(
+                            system_english.get(id).map(String::as_str),
+                            Some(text),
+                            "{relative}: {id} must use the catalogue's English as its default"
+                        );
+                        true
+                    });
+                if !checked && phrase.is_match(text) && !named_non_copy(&relative, text) {
                     found.insert(format!("{relative}: {text}"));
                 }
             }
@@ -166,7 +258,7 @@ fn the_apps_write_no_english_of_their_own_and_the_list_only_shrinks() {
     assert!(
         new.is_empty(),
         "English written in an app. Put it in locales/en-US.ftl and read it through the generated words, \
-         or, for a name that is never translated (a file name, a font), add its line to {path}: {new:#?}"
+         or mark a fixed name or review fixture in named_non_copy: {new:#?}"
     );
     assert!(
         gone.is_empty(),
@@ -186,7 +278,7 @@ fn not_built(file: &str, arm_end: &str) -> Vec<String> {
     let source = std::fs::read_to_string(root.join(file)).unwrap();
     let start = source
         .find(NOT_BUILT)
-        .unwrap_or_else(|| panic!("{file} has no line `{NOT_BUILT}` over the commands it cannot run"));
+        .unwrap_or_else(|| panic!("{file} has no line `{NOT_BUILT}` over the commands it can’t run"));
     let arm = &source[start + NOT_BUILT.len()..];
     let arm = &arm[..arm
         .find(arm_end)
@@ -218,7 +310,7 @@ fn no_app_offers_a_command_it_does_not_run() {
             let command = keys::COMMANDS
                 .into_iter()
                 .find(|command| format!("{command:?}") == word)
-                .unwrap_or_else(|| panic!("{file}: `{word}` under `{NOT_BUILT}` is not a picker command with a key"));
+                .unwrap_or_else(|| panic!("{file}: `{word}` under `{NOT_BUILT}` isn’t a picker command with a key"));
             assert!(
                 !keys::available(command, system),
                 "{file} cannot run {word}, but the engine offers it there. Build it, or keep it off \

@@ -1569,7 +1569,7 @@ mod terminal_tests {
             "{text}"
         );
         assert!(
-            text.contains("vale0: the \"title\" field could not be fully converted; Ibis uses the"),
+            text.contains("vale0: the \"title\" field couldn’t be fully converted; Ibis uses the"),
             "{text}"
         );
         assert!(
@@ -1590,7 +1590,7 @@ mod terminal_tests {
                 )
                 .unwrap()
             ),
-            "Invented keyless title: the \"issued\" field could not be fully converted; Ibis kept the reference with the fields it could read"
+            "Invented keyless title: the \"issued\" field couldn’t be fully converted; Ibis kept the reference with the fields it could read"
         );
         let plain = summary_reply(
             &data,
@@ -1606,7 +1606,7 @@ mod terminal_tests {
             plain,
             format!(
                 "1 library\nZotero\t165 items, 12 warnings\n{}",
-                ["  a field could not be fully converted; check this entry (it uses a TeX command Ibis does not understand, kept as written)"; 12].join("\n")
+                ["  a field couldn’t be fully converted; check this entry (it uses a TeX command Ibis doesn’t understand, kept as written)"; 12].join("\n")
             )
         );
         assert_eq!(

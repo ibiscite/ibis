@@ -246,7 +246,7 @@ final class PickerScreenTests: XCTestCase {
         XCTAssertEqual(store.query, "bridges")
         store.clearSearch()
         try await eventually { store.settled && store.query.isEmpty }
-        XCTAssertEqual(store.sections.first?.kind, .chosen)
+        XCTAssertFalse(store.sections.contains { $0.kind == .chosen }, "Chosen references stay in the citation card, not a list.")
         XCTAssertTrue(holding().isSuperset(of: [.citation, .delivery]))
         store.type("zzznevermatched")
         try await eventually { store.settled && store.screen?.empty?.kind == .noMatches }

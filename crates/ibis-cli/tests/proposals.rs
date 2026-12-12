@@ -172,7 +172,7 @@ fn mcp_keeps_the_named_field_in_the_problem_and_the_error_text() {
         })
     );
     let words = result["content"][0]["text"].as_str().unwrap();
-    assert!(words.contains("`note` cannot be used in a proposal."), "{words}");
+    assert!(words.contains("`note` can’t be used in a proposal."), "{words}");
 }
 
 #[test]
