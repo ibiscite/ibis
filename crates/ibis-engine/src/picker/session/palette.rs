@@ -264,6 +264,7 @@ pub(super) fn sections(
 ) -> Vec<PickerSection> {
     if !input.trim().is_empty() {
         return vec![PickerSection {
+            heading: false,
             kind: PickerSectionKind::Best,
             title: None,
             rows,
@@ -275,6 +276,7 @@ pub(super) fn sections(
         match sections.last_mut() {
             Some(section) if section.title == title => section.rows.push(row),
             _ => sections.push(PickerSection {
+                heading: false,
                 kind: PickerSectionKind::Best,
                 title,
                 rows: vec![row],

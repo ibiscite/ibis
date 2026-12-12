@@ -3797,6 +3797,7 @@ public sealed partial record PickerScreen(
 public sealed partial record PickerSection(
     [property: JsonPropertyName("kind"), JsonRequired] PickerSectionKind Kind,
     [property: JsonPropertyName("rows"), JsonRequired] PickerRow[] Rows,
+    [property: JsonPropertyName("heading")] bool? Heading = null,
     [property: JsonPropertyName("title")] string? Title = null);
 
 [JsonConverter(typeof(PickerSectionKindConverter))]

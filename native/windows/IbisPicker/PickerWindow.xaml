@@ -136,6 +136,7 @@
                     <GroupStyle.HeaderTemplate>
                         <DataTemplate x:DataType="local:PickerResultGroup">
                             <TextBlock Text="{x:Bind Label}"
+                                       Visibility="{x:Bind HeadingVisibility}"
                                        AutomationProperties.HeadingLevel="Level2"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                        Style="{StaticResource CaptionTextBlockStyle}" />

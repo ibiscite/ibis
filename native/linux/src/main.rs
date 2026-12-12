@@ -4803,7 +4803,10 @@ fn section_rows(sections: Vec<PickerSection>) -> (Vec<Row>, Vec<SectionHead>) {
     let mut rows = Vec::new();
     let mut heads = Vec::new();
     for section in sections.into_iter().filter(|section| !section.rows.is_empty()) {
-        heads.push((rows.len(), section.kind, section.title));
+        // The engine says which sections stand under a heading.
+        if section.heading {
+            heads.push((rows.len(), section.kind, section.title));
+        }
         rows.extend(section.rows);
     }
     (rows, heads)
