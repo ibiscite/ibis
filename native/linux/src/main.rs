@@ -31,10 +31,11 @@ use ibis_core::contract::diagnostics::ShellFacts;
 use ibis_core::contract::home::{HomeReference, HomeSection};
 use ibis_core::contract::picker::{
     DeliveryAction, DeliveryEffect, DeliveryIntent, NoticeFeedback, NoticePrompt, PasteUncertainty, PickerAction,
-    PickerActionId, PickerChangeFormatRequest, PickerDeliveryReceiptRequest, PickerEffect, PickerEmptyKind,
-    PickerEntry, PickerForm, PickerFormsRequest, PickerIntent, PickerLibraryCondition, PickerLocator, PickerOpenResult, PickerNotice,
-    PickerNoticeKind, PickerPalette, PickerPeek, PickerPeekRequest, PickerPracticeRequest, PickerRowMenu,
-    PickerSection, PickerSectionKind, PickerState, PickerStatusKind,
+    PickerActionId, PickerAdditionReview, PickerChangeFormatRequest, PickerDeliveryReceiptRequest, PickerEffect,
+    PickerEmptyKind, PickerEnterAction, PickerEntry, PickerForm, PickerFormsRequest, PickerIntent,
+    PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerOpenResult, PickerPalette, PickerPeek,
+    PickerPeekRequest, PickerPracticeRequest, PickerRowMenu, PickerSection, PickerSectionKind, PickerState,
+    PickerStatusKind,
 };
 use ibis_core::contract::settings::{
     Accent, Appearance, Density, PickerSize, Preference, PreferenceValue, SearchIcon, SettingsResult, TextSize,
@@ -1054,7 +1055,7 @@ struct Picker {
     /// An input method, such as Japanese or Chinese, is composing text not committed yet.
     composing: Rc<Cell<bool>>,
     practice: Cell<bool>,
-    practice_action: RefCell<Option<(PickerActionId, bool)>>,
+    recovery_action: Cell<Option<PickerActionId>>,
     /// Try Sample References, the empty list's primary action.
     sample_button: gtk::Button,
     empty_others: [gtk::Button; 3],
@@ -1287,10 +1288,7 @@ impl Picker {
             .label(word("picker-native-settings-replace-library"))
             .visible(false)
             .build();
-        let sample_button = gtk::Button::builder()
-            .visible(false)
-            .css_classes(["pill", "suggested-action"])
-            .build();
+        let sample_button = gtk::Button::builder().visible(false).css_classes(["pill"]).build();
         // The engine's other ways out, such as Open Library or Clear Search.
         let empty_others = [(); 3].map(|_| {
             gtk::Button::builder()
@@ -1559,7 +1557,7 @@ impl Picker {
             used_selection: RefCell::default(),
             composing: Rc::default(),
             practice: Cell::default(),
-            practice_action: RefCell::default(),
+            recovery_action: Cell::default(),
             sample_button,
             empty_others,
             empty_other_actions: Default::default(),
@@ -1960,7 +1958,7 @@ impl Picker {
                     picker.format.use_once();
                     return;
                 }
-                if picker.practice_action.borrow().as_ref().is_some_and(|(_, runs)| *runs)
+                if picker.recovery_action.get().is_some()
                     || picker.practice.get()
                     || keys::matches(
                         &picker.submit_keys.borrow(),
@@ -2937,13 +2935,13 @@ impl Picker {
                         self.request(Turn::RunPalette(seen.filter(|_| activated_row)), stream);
                         return;
                     }
-                    if !copy_only && let Some((primary, true)) = *self.practice_action.borrow() {
+                    if !copy_only && let Some(primary) = self.recovery_action.get() {
                         match primary {
                             PickerActionId::Practice => self.pending.borrow_mut().push_front(Input::StartPractice),
                             PickerActionId::ChooseLibrary | PickerActionId::LocateLibrary => {
                                 self.choose_library.emit_clicked()
                             }
-                            _ => self.announce_status(),
+                            _ => self.run_effect_command(primary),
                         }
                         continue;
                     }
@@ -3435,7 +3433,8 @@ impl Picker {
                         } else {
                             "picker-native-practice-confirm"
                         }));
-                        picker.practice_button.set_visible(can_complete || done);
+                        let deliver = matches!(result.state.screen.enter_action, Some(PickerEnterAction::Deliver));
+                        picker.practice_button.set_visible(deliver && (can_complete || done));
                         picker.choose_library.set_label(&word("setup-own-library"));
                         picker.choose_library.set_visible(true);
                     }
@@ -3631,18 +3630,21 @@ impl Picker {
             state.screen.delivery_plan.reason,
         )));
         let empty = state.screen.empty.as_ref();
-        self.practice_action.replace(empty.and_then(|empty| {
-            empty.primary.as_ref().map(|primary| {
-                (
-                    primary.id,
-                    matches!(
-                        state.screen.enter_action,
-                        Some(ibis_core::contract::picker::PickerEnterAction::Recovery)
-                    ),
-                )
-            })
-        }));
+        let primary = empty.and_then(|empty| empty.primary.as_ref()).map(|action| action.id);
+        let recovery = primary.filter(|_| matches!(state.screen.enter_action, Some(PickerEnterAction::Recovery)));
+        self.recovery_action.set(recovery);
         if !self.practice.get() {
+            // Keep the card's primary first, even when Return belongs to the footer.
+            let style = |button: &gtk::Button, action: Option<PickerActionId>| {
+                if action.is_some() && action == primary {
+                    self.empty_actions.reorder_child_after(button, None::<&gtk::Widget>);
+                }
+                if action.is_some() && action == recovery {
+                    button.add_css_class("suggested-action");
+                } else {
+                    button.remove_css_class("suggested-action");
+                }
+            };
             let sample = empty
                 .and_then(|empty| empty.primary.as_ref())
                 .filter(|primary| primary.id == PickerActionId::Practice);
@@ -3668,19 +3670,8 @@ impl Picker {
             self.replace_library.set_visible(
                 empty.is_some_and(|empty| matches!(empty.kind, PickerEmptyKind::Missing) && empty.secondary.is_none()),
             );
-            // Keep the engine's primary action first in the card.
-            let primary = empty.and_then(|empty| empty.primary.as_ref()).map(|primary| primary.id);
-            if choose.is_some_and(|choose| Some(choose.id) == primary) {
-                self.choose_library.add_css_class("suggested-action");
-                self.empty_actions
-                    .reorder_child_after(&self.choose_library, None::<&gtk::Widget>);
-            } else {
-                self.choose_library.remove_css_class("suggested-action");
-            }
-            if sample.is_some() {
-                self.empty_actions
-                    .reorder_child_after(&self.sample_button, None::<&gtk::Widget>);
-            }
+            style(&self.choose_library, choose.map(|action| action.id));
+            style(&self.sample_button, sample.map(|action| action.id));
             // The engine's other choices, such as Open Library and Clear Search.
             let mut others = offered
                 .iter()
@@ -3696,13 +3687,10 @@ impl Picker {
                     button.set_label(&action.label);
                     button.set_sensitive(action.enabled);
                 }
-                if other.is_some_and(|action| Some(action.id) == primary) {
-                    button.add_css_class("suggested-action");
-                    self.empty_actions.reorder_child_after(button, None::<&gtk::Widget>);
-                } else {
-                    button.remove_css_class("suggested-action");
-                }
+                style(button, slot.get());
             }
+        } else {
+            self.choose_library.remove_css_class("suggested-action");
         }
         self.copy_keys.replace(
             action(&state.screen, PickerActionId::Copy)
@@ -3756,7 +3744,8 @@ impl Picker {
                 .map(|notice| notice.text.clone()),
         );
         if let Some(review) = state.screen.addition.as_ref().and_then(|addition| addition.review.as_ref()) {
-            self.review_addition(review);
+            let save_on_return = matches!(state.screen.enter_action, Some(PickerEnterAction::ConfirmAddition));
+            self.review_addition(review, save_on_return);
         }
         // The palette takes the frame: no preview strip or action row beside it.
         self.details_button.set_visible(
@@ -3978,8 +3967,9 @@ impl Picker {
         let deliverable = ticket.is_some() || pending;
         self.copy.set_sensitive(deliverable);
         let bar = !self.practice.get() && state.screen.show_action_row;
-        // With nothing to deliver there is no primary button, never a disabled one.
-        self.copy.set_visible(bar && deliverable);
+        self.copy.set_visible(
+            bar && deliverable && matches!(state.screen.enter_action, Some(PickerEnterAction::Deliver)),
+        );
         self.details_copy.set_sensitive(copy.is_some_and(|copy| copy.enabled));
         self.footer_shown.set(bar || self.practice.get() && !palette);
         self.update_footer();
@@ -4348,8 +4338,7 @@ impl Picker {
         }
     }
 
-    /// A notice's fix, when it names a command this picker runs, and Dismiss when the engine allows it.
-    fn review_addition(self: &Rc<Self>, review: &ibis_core::contract::picker::PickerAdditionReview) {
+    fn review_addition(self: &Rc<Self>, review: &PickerAdditionReview, save_on_return: bool) {
         let Some(window) = self.search.root().and_downcast::<gtk::Window>() else { return };
         if self.reviewing_addition.replace(true) {
             return;
@@ -4366,9 +4355,11 @@ impl Picker {
         let contents = gtk::ScrolledWindow::builder().min_content_height(160).child(&text).build();
         dialog.set_extra_child(Some(&contents));
         dialog.add_responses(&[("cancel", &review.cancel_label), ("save", &review.save_label)]);
-        dialog.set_default_response(Some("cancel"));
         dialog.set_close_response("cancel");
-        dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
+        if save_on_return {
+            dialog.set_default_response(Some("save"));
+            dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
+        }
         let confirm = review.confirm.clone();
         let picker = Rc::downgrade(self);
         dialog.connect_response(None, move |_, response| {
@@ -4385,6 +4376,7 @@ impl Picker {
         dialog.present(Some(&window));
     }
 
+    /// A notice's fix, when it names a command this picker runs, and Dismiss when the engine allows it.
     fn show_notice_controls(&self, notice: Option<&PickerNotice>) {
         let fix = notice
             .filter(|notice| notice.assistant_output.is_some() || notice.command.is_some_and(runs_from_notice))
@@ -4537,7 +4529,7 @@ impl Picker {
                     self.format.popup();
                 }
             }
-            WhyFormat => self.run_effect_command(WhyFormat),
+            WhyFormat | Settings => self.run_effect_command(command),
             Practice => self.enqueue(Input::StartPractice),
             ClearSearch => {
                 self.search.set_text("");
@@ -4609,7 +4601,7 @@ impl Picker {
             }
             // Run before this by Return, the palette, a row and notices. Every command is named, so a
             // new one fails to build until GNOME decides.
-            Library | OpenReference | OpenAtPage | RevealInZotero | Settings | Actions | Copy | Deliver | FocusFooter
+            Library | OpenReference | OpenAtPage | RevealInZotero | Actions | Copy | Deliver | FocusFooter
             | AllowPaste | AllowFileAccess => {}
             // Word has no Linux version. GTK 4 can't place a window, so there is no position to reset.
             WordBibliography | WordRefresh | WordRestyle | ResetPosition => {}
@@ -5538,7 +5530,7 @@ fn display_markup(display: &DisplayTree, text: &str) -> Option<String> {
 /// The empty screen's choices the picker runs itself; Practice has its own button.
 fn runs_from_empty(id: PickerActionId) -> bool {
     use PickerActionId::*;
-    matches!(id, ChooseLibrary | LocateLibrary | OpenSource | ClearSearch | Reload)
+    matches!(id, ChooseLibrary | LocateLibrary | OpenSource | ClearSearch | Reload | Settings | AddReference)
 }
 
 /// Repeated works have distinct occurrences. If the selection was removed, focus

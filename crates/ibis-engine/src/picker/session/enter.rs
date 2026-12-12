@@ -16,6 +16,15 @@ impl PickerSession {
         if run_action {
             match state.screen.enter_action {
                 Some(PickerEnterAction::RunPalette) => return self.run_palette(engine, None),
+                Some(PickerEnterAction::ConfirmAddition) => {
+                    let review = state
+                        .screen
+                        .addition
+                        .and_then(|addition| addition.review)
+                        .ok_or_else(crate::online::input)?;
+                    self.confirm_lookup(engine, review.confirm)?;
+                    return Ok(self.state(engine));
+                }
                 Some(PickerEnterAction::Recovery) => {
                     state.effect = state
                         .screen

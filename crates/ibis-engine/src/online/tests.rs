@@ -317,6 +317,57 @@ fn an_isbn_returns_the_book_with_the_exact_isbn() {
 }
 
 #[test]
+fn return_saves_the_reviewed_addition_and_offers_undo() {
+    use crate::picker::{PickerOpening, PickerSession, read_format};
+    use ibis_core::contract::{Language, picker::*};
+
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let path = folder.path().join("invented.bib");
+    std::fs::write(&path, "").unwrap();
+    let owner = crate::settings::Owner::open(folder.path().join("settings.json"));
+    let scope = read_format(&owner, None, None).unwrap();
+    let mut session = PickerSession::default();
+    let opening = PickerOpening::default();
+    session.open(&engine, opening, scope, Vec::new(), Language::English, None);
+    let mut act = |intent| session.act(&engine, intent).unwrap();
+    let shown = act(PickerIntent::LookupText {
+        text: "10.5555/lanterns".into(),
+    });
+    assert!(shown.screen.empty.is_none());
+    assert!(matches!(shown.screen.enter_action, Some(PickerEnterAction::Deliver)));
+    let review = act(PickerIntent::LookupBibtex {
+        path: path.to_string_lossy().into_owned(),
+    });
+    assert!(matches!(
+        review.screen.enter_action,
+        Some(PickerEnterAction::ConfirmAddition)
+    ));
+    assert!(review.screen.addition.unwrap().review.is_some());
+    assert!(std::fs::read_to_string(&path).unwrap().is_empty());
+
+    let saved = act(PickerIntent::Enter {
+        seen: review.highlight,
+        clicked: None,
+        page: None,
+        run_action: true,
+    });
+    assert!(!saved.deliver && saved.screen.addition.is_none());
+    assert!(matches!(saved.screen.enter_action, Some(PickerEnterAction::Deliver)));
+    assert_eq!(saved.screen.notice.unwrap().command, Some(PickerActionId::UndoLookup));
+    assert!(
+        std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("invented lantern trial")
+    );
+    act(PickerIntent::Online {
+        command: PickerActionId::UndoLookup,
+    });
+    assert!(std::fs::read_to_string(&path).unwrap().is_empty());
+}
+
+#[test]
 fn a_lookup_result_uses_the_regular_citation_ticket_and_can_supply_word_fields() {
     use crate::citations::SessionId;
     use crate::picker::{PickerOpening, read_format, session::PickerSession};

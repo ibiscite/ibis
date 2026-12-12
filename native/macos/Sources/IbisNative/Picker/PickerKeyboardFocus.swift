@@ -21,7 +21,8 @@ extension PickerStore {
         case .filter(let start): screen?.filters.contains { $0.start == start } == true
         case .completeScope(let query): scopeSuggestions.contains { $0.query == query }
         case .format: footer && (canRun(.format) || reopening)
-        case .delivery: footer && (choosingForHome ? settled && !citation.isEmpty : (canRun(optionHeld ? .copy : .deliver) || reopening))
+        case .delivery: footer && screen?.enterAction == .deliver
+            && (choosingForHome ? settled && !citation.isEmpty : (canRun(optionHeld ? .copy : .deliver) || reopening))
         case .actions: footer
         case .citation: canOpenCitationDetails
         case .noMatch(let action): settled && !inPalette && screen?.empty?.kind == .noMatches

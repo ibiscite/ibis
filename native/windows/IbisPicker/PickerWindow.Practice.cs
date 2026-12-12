@@ -128,7 +128,8 @@ public sealed partial class PickerWindow
         CopyCitation.Content = confirm;
         AutomationProperties.SetName(CopyCitation, confirm);
         ToolTipService.SetToolTip(CopyCitation, $"{confirm} (Enter)");
-        CopyCitation.Visibility = result.Preview is not null ? Visibility.Visible : Visibility.Collapsed;
+        CopyCitation.Visibility = result.State.Screen.EnterAction == PickerEnterAction.Deliver && result.Preview is not null
+            ? Visibility.Visible : Visibility.Collapsed;
         if (result.Completed is not null)
             SetStatus(SettingsDeclaration.Text("practiceResult"));
         else

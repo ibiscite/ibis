@@ -38,7 +38,9 @@ struct PickerAdditionView: View {
                 HStack {
                     Spacer()
                     button(review.cancelLabel, .cancel) { store.send(.cancelLookupPreview) }
-                    button(review.saveLabel, .save, prominent: true) { store.send(.confirmLookup(confirm: review.confirm)) }
+                    button(review.saveLabel, .save, prominent: store.screen?.enterAction == .confirmAddition) {
+                        store.send(.confirmLookup(confirm: review.confirm))
+                    }
                 }
                 .padding(.top, scale.tightSpacing)
             } else {

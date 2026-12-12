@@ -278,7 +278,7 @@ struct PickerCitationDetailsFooter: View {
             Button(PickerWords.text(.editCopy)) { store.deliver(copyOnly: true) }
                 .disabled(!store.canRun(.copy))
                 .anchor(.recoveryAction("Details Copy"), if: ReviewState.requested != nil)
-            if store.screen?.deliveryPlan.action == .paste {
+            if store.screen?.enterAction == .deliver, store.screen?.deliveryPlan.action == .paste {
                 ViewThatFits(in: .horizontal) {
                     Button(store.deliveryTitle) { store.deliver() }
                     Button(store.deliveryShortTitle) { store.deliver() }

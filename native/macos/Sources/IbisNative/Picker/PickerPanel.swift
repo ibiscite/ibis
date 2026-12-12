@@ -683,7 +683,12 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
                 if !event.isARepeat, !store.inPalette { store.add() }
                 return true
             }
-            if modifiers.isEmpty, searchFocused || store.inPalette || store.screen?.enterAction == .recovery {
+            let submits = switch store.screen?.enterAction {
+            case .runPalette, .recovery, .confirmAddition: true
+            case .deliver: searchFocused || !store.searchVisible
+            case nil: searchFocused
+            }
+            if modifiers.isEmpty, submits {
                 if !event.isARepeat { submit() }
                 return true
             }

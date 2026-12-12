@@ -2057,8 +2057,17 @@ impl PickerSession {
         if palette.is_none() {
             screen.addition = self.online.addition(language, &screen.actions);
             if !self.opening.ready() && self.online.has_lookup() {
+                // The lookup replaces the library card, including its Return action.
                 screen.empty = None;
                 screen.show_action_row = offers_delivery;
+                screen.enter_action = offers_delivery.then_some(PickerEnterAction::Deliver);
+            }
+            if screen
+                .addition
+                .as_ref()
+                .is_some_and(|addition| addition.review.is_some())
+            {
+                screen.enter_action = Some(PickerEnterAction::ConfirmAddition);
             }
         }
         if palette.is_none() && !self.practice && self.opening.ready() {

@@ -37,6 +37,13 @@ Spotlight, Raycast, PowerToys Command Palette and GNOME Search agree on these.
   than body text (18 px).
 - Up and Down move the selection; Return runs the primary action; Escape
   closes (or steps back out of a submenu first).
+- The picker has at most one accented button, exactly the action Return runs.
+  Every shell reads `PickerScreen.enter_action` from the engine. Only `Deliver`
+  shows and accents Paste or Copy in the footer. `Recovery` accents the empty
+  card's primary button. `ConfirmAddition` accents Save in the addition review.
+  All other card buttons, including Cancel, stay secondary. `RunPalette` runs
+  the highlighted row without an accented button. With no Return action,
+  no button is accented.
 - Cmd+K / Ctrl+K opens Commands, every command for the selected row; the
   primary one is first and destructive ones are marked.
 - Rows are two lines (title, then people and venue) with a fixed trailing

@@ -35,16 +35,21 @@ public sealed partial class PickerWindow
             Content = content,
             PrimaryButtonText = review.SaveLabel,
             CloseButtonText = review.CancelLabel,
-            DefaultButton = ContentDialogButton.Close,
+            DefaultButton = screen?.EnterAction == PickerEnterAction.ConfirmAddition
+                ? ContentDialogButton.Primary : ContentDialogButton.None,
         };
         reviewingAddition = true;
         try
         {
             var choice = await dialog.ShowAsync();
-            if (IsCurrent(source, input))
-                SubmitAct(choice == ContentDialogResult.Primary
-                    ? new PickerIntentConfirmLookup(review.Confirm)
-                    : new PickerIntentCancelLookupPreview());
+            if (!IsCurrent(source, input) || screen?.Addition?.Review?.Confirm != review.Confirm)
+                return;
+            if (choice != ContentDialogResult.Primary)
+                SubmitAct(new PickerIntentCancelLookupPreview());
+            else if (screen?.EnterAction == PickerEnterAction.ConfirmAddition)
+                SubmitReturn(null);
+            else
+                SubmitAct(new PickerIntentConfirmLookup(review.Confirm));
         }
         finally
         {
