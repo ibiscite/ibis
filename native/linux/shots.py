@@ -538,6 +538,16 @@ def capture(binary, scenario, appearance, out):
                     for query in scenario.get("queries", [scenario.get("query", "")]):
                         replace_query(query)
                         settle()
+                    if scenario.get("openCitation"):
+                        # The shelf is the one expandable button: opened, it rises under Search with its list.
+                        shelf = check.wait(lambda: next((node for node in check.walk(frame)
+                                                         if node.getRole() == pyatspi.ROLE_PUSH_BUTTON
+                                                         and node.getState().contains(pyatspi.STATE_EXPANDABLE)), None),
+                                           "the citation shelf was absent")
+                        assert shelf.queryAction().doAction(0)
+                        check.wait(lambda: any(node.getState().contains(pyatspi.STATE_EXPANDED)
+                                               for node in check.walk(frame)), "the citation did not open")
+                        settle()
                     if "formatQuery" in scenario:
                         records = json.loads(library[0].read_text(encoding="utf-8"))
                         record = next(record for record in records if record["id"] == "okafor2019")
