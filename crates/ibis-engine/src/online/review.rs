@@ -658,15 +658,22 @@ fn unpaywall(http: &Http, email: &str, doi: String) -> OpenAccessCheck {
     match super::metadata(http, &endpoint, JSON) {
         Ok(body) => {
             let best = &body["best_oa_location"];
+            let location = if best["url_for_pdf"].is_string() {
+                best
+            } else {
+                super::array(&body["oa_locations"])
+                    .find(|location| location["url_for_pdf"].is_string())
+                    .unwrap_or(best)
+            };
             let text = |value: &Value| value.as_str().map(str::to_owned);
             check.status = OpenAccessStatus::Found;
             check.open_access = Some(OpenAccess {
                 is_oa: body["is_oa"].as_bool().unwrap_or_default(),
                 status: text(&body["oa_status"]),
-                url: text(&best["url"]),
-                pdf_url: text(&best["url_for_pdf"]),
-                license: text(&best["license"]),
-                version: text(&best["version"]),
+                url: text(&location["url"]),
+                pdf_url: text(&location["url_for_pdf"]),
+                license: text(&location["license"]),
+                version: text(&location["version"]),
             });
         }
         Err(error) if error.code == ErrorCode::NotFound => check.status = OpenAccessStatus::NotFound,
