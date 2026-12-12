@@ -142,6 +142,7 @@ pub enum Turn {
     NoticeShown(u64, NoticePrompt),
     ChooseLibrary(String),
     ChooseZotero,
+    RestoreNightly,
     Discover,
     Edit(PickerIntent),
     /// Ask whether the suggestion the opening started reading is ready.
@@ -308,9 +309,10 @@ impl Stream {
                 self.previous_zotero = result.previous_nightly_zotero.is_some();
                 Ok(Reply::Settings(Box::new(result)))
             }
-            Turn::ChooseLibrary(_) | Turn::ChooseZotero => {
+            Turn::ChooseLibrary(_) | Turn::ChooseZotero | Turn::RestoreNightly => {
                 let request = match turn {
                     Turn::ChooseLibrary(file) => SettingsChangeRequest::ChooseFile { file },
+                    Turn::RestoreNightly => SettingsChangeRequest::RestoreNightly {},
                     _ => SettingsChangeRequest::ChooseZotero {},
                 };
                 let saved = self.call::<shell_methods::SettingsChange>(&request)?;

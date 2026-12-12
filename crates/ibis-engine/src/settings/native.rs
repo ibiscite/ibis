@@ -64,8 +64,42 @@ pub fn read_settings(
             Err(error) if error.code == ErrorCode::SourceUnavailable => (),
             Err(error) => return Err(error),
         }
+        result.library_sources = Some(library_sources(&result));
     }
     Ok(result)
+}
+
+/// The Choose Library sheet every system shows: the Zotero app while it may
+/// be here, the previous Nightly's Zotero once, zotero.org, then a file.
+fn library_sources(result: &SettingsResult) -> SettingsLibrarySources {
+    use SettingsLibrarySourceId as Id;
+    let say = |id: &str| crate::catalogue::say(None, id, &[]);
+    let previous = result.previous_nightly_zotero.as_ref();
+    let zotero = result.zotero_presence.as_ref();
+    let hint = match (previous, zotero) {
+        (Some(PreviousNightlyZotero::Unreadable), _) => "picker-native-previous-zotero-unreadable",
+        (_, None) => "app-failure-find-zotero",
+        (None, Some(ZoteroPresence::Absent)) => "settings-zotero-web-row-line",
+        _ => "choice-zotero-help",
+    };
+    let mut sources = Vec::new();
+    if matches!(previous, Some(PreviousNightlyZotero::Available)) {
+        sources.push((Id::PreviousZotero, "picker-native-use-previous-zotero"));
+    }
+    if !matches!(zotero, Some(ZoteroPresence::Absent)) {
+        sources.push((Id::Zotero, "choice-use-zotero"));
+    }
+    sources.push((Id::ZoteroWeb, "choice-use-zotero-web"));
+    sources.push((Id::File, "choice-library-file"));
+    SettingsLibrarySources {
+        title: say("picker-native-choose-title"),
+        hint: say(hint),
+        sources: sources
+            .into_iter()
+            .map(|(id, label)| SettingsLibrarySource { id, label: say(label) })
+            .collect(),
+        cancel: say("writing-cancel"),
+    }
 }
 
 /// The libraries JabRef has open that are not chosen already, newest first.
@@ -1260,6 +1294,7 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
         zotero_presence: None,
         previous_nightly_zotero: None,
         found_libraries: None,
+        library_sources: None,
         online_services: portable.online_services().into_iter().collect(),
         row_states: row_states(&preferences, editor_on, settings.device.pause_ai),
         recommended: recommended(portable, &preferences),
@@ -2043,6 +2078,38 @@ mod tests {
                 Some(("choose-library".into(), "Choose Library…".into()))
             )
         );
+    }
+
+    #[test]
+    fn choose_library_offers_zotero_while_it_may_be_here_then_zotero_org_and_a_file() {
+        use SettingsLibrarySourceId::*;
+        let directory = tempfile::tempdir().unwrap();
+        let owner = Owner::open(directory.path().join("settings.json"));
+        let mut result = read_settings(SettingsReadRequest::Read {}, &owner, None).unwrap();
+        assert!(result.library_sources.is_none());
+        let ids = |result: &SettingsResult| -> Vec<SettingsLibrarySourceId> {
+            library_sources(result).sources.iter().map(|source| source.id).collect()
+        };
+        result.zotero_presence = Some(ZoteroPresence::Absent);
+        assert_eq!(ids(&result), [ZoteroWeb, File]);
+        assert!(library_sources(&result).hint.contains("zotero.org"));
+        // Zotero that could not be checked may still be here.
+        result.zotero_presence = None;
+        assert_eq!(ids(&result), [Zotero, ZoteroWeb, File]);
+        result.previous_nightly_zotero = Some(PreviousNightlyZotero::Available);
+        assert_eq!(ids(&result), [PreviousZotero, Zotero, ZoteroWeb, File]);
+        let sheet = library_sources(&result);
+        assert_eq!(
+            (
+                sheet.title.as_str(),
+                sheet.cancel.as_str(),
+                sheet.sources[2].label.as_str()
+            ),
+            ("Choose a library", "Cancel", "Use zotero.org…")
+        );
+        let discovered = read_settings(SettingsReadRequest::Discover {}, &owner, None).unwrap();
+        let sheet = discovered.library_sources.expect("a discovery read offers the choices");
+        assert_eq!(sheet.sources.last().map(|source| source.id), Some(File));
     }
 
     #[test]

@@ -913,41 +913,32 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }
     }
 
+    /// The engine's Choose Library sheet, the same on every system.
     private func offerLibrarySources(_ sources: SettingsResult, in window: NSWindow?) {
+        guard let sheet = sources.librarySources else {
+            chooseLibraryFile(missing: nil, in: window, extensions: sources.libraryExtensions)
+            return
+        }
         let alert = NSAlert()
         alert.alertStyle = .informational
-        alert.messageText = PickerWords.text(.chooseTitle)
-        let hint: PickerWord = switch (sources.previousNightlyZotero, sources.zoteroPresence) {
-        case (.unreadable, _): .previousZoteroUnreadable
-        case (_, nil): .zoteroPresenceUnknown
-        case (nil, .absent?): .zoteroWebHint
-        default: .zoteroLibraryHint
-        }
-        alert.informativeText = PickerWords.text(hint)
-        var zoteroChoices: [LibrarySources.Choice] = []
-        if sources.previousNightlyZotero == .available {
-            alert.addButton(withTitle: PickerWords.text(.usePreviousZotero))
-            zoteroChoices.append(.zotero(restoreNightly: true))
-        }
-        if sources.zoteroPresence != .absent {
-            alert.addButton(withTitle: PickerWords.text(.useZotero))
-            zoteroChoices.append(.zotero(restoreNightly: false))
-        }
-        alert.addButton(withTitle: PickerWords.text(.useZoteroWeb))
-        alert.addButton(withTitle: PickerWords.text(.chooseLibraryFile))
-        alert.addButton(withTitle: PickerWords.text(.cancel)).keyEquivalent = "\u{1b}"
+        alert.messageText = sheet.title
+        alert.informativeText = sheet.hint
+        for source in sheet.sources { alert.addButton(withTitle: source.label) }
+        alert.addButton(withTitle: sheet.cancel).keyEquivalent = "\u{1b}"
         let finished: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             guard let self else { return }
             let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
-            if zoteroChoices.indices.contains(index) {
-                self.useLibrary(zoteroChoices[index], fromSettings: window != nil)
-            } else if index == zoteroChoices.count {
+            guard sheet.sources.indices.contains(index) else {
+                self.cancelLibraryChoice(in: window)
+                return
+            }
+            switch sheet.sources[index].id {
+            case .previousZotero: self.useLibrary(.zotero(restoreNightly: true), fromSettings: window != nil)
+            case .zotero: self.useLibrary(.zotero(restoreNightly: false), fromSettings: window != nil)
+            case .zoteroWeb:
                 self.panel.choosingLibrary = false
                 self.showZoteroWeb()
-            } else if index == zoteroChoices.count + 1 {
-                self.chooseLibraryFile(missing: nil, in: window, extensions: sources.libraryExtensions)
-            } else {
-                self.cancelLibraryChoice(in: window)
+            case .file: self.chooseLibraryFile(missing: nil, in: window, extensions: sources.libraryExtensions)
             }
         }
         if let window {

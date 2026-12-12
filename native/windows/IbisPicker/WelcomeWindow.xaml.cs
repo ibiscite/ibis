@@ -53,6 +53,7 @@ public sealed partial class WelcomeWindow : Window
         if (AppWindow.Presenter is OverlappedPresenter presenter)
             presenter.IsMaximizable = false;
         Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, opening, tryPractice);
+        Rows.ZoteroWeb = zoteroWeb;
         Back.Content = SettingsDeclaration.Text("onboarding-back");
         Pips.NumberOfPages = steps.Length;
         foreach (var step in steps)

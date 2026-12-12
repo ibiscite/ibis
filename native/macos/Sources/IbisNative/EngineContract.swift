@@ -4760,6 +4760,25 @@ struct SettingsLibrary: Codable, Hashable, Sendable {
     let status: String
 }
 
+struct SettingsLibrarySource: Codable, Hashable, Sendable {
+    let id: SettingsLibrarySourceId
+    let label: String
+}
+
+enum SettingsLibrarySourceId: String, Codable, Hashable, Sendable {
+    case previousZotero = "previous-zotero"
+    case zotero = "zotero"
+    case zoteroWeb = "zotero-web"
+    case file = "file"
+}
+
+struct SettingsLibrarySources: Codable, Hashable, Sendable {
+    let cancel: String
+    let hint: String
+    let sources: [SettingsLibrarySource]
+    let title: String
+}
+
 struct SettingsLicence: Codable, Hashable, Sendable {
     let expression: String
     let id: String
@@ -4981,6 +5000,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let keys: [SettingsKey]
     let libraries: [SettingsLibrary]
     let libraryExtensions: [String]
+    let librarySources: SettingsLibrarySources?
     let licence: String
     let notice: String?
     let onlineServices: [OnlineService]
@@ -5024,6 +5044,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case keys = "keys"
         case libraries = "libraries"
         case libraryExtensions = "library_extensions"
+        case librarySources = "library_sources"
         case licence = "licence"
         case notice = "notice"
         case onlineServices = "online_services"

@@ -4819,6 +4819,46 @@ public sealed partial record SettingsLibrary(
     [property: JsonPropertyName("file")] string? File = null,
     [property: JsonPropertyName("fix")] SettingsFix? Fix = null);
 
+public sealed partial record SettingsLibrarySource(
+    [property: JsonPropertyName("id"), JsonRequired] SettingsLibrarySourceId Id,
+    [property: JsonPropertyName("label"), JsonRequired] string Label);
+
+[JsonConverter(typeof(SettingsLibrarySourceIdConverter))]
+public enum SettingsLibrarySourceId { PreviousZotero, Zotero, ZoteroWeb, File }
+
+internal sealed class SettingsLibrarySourceIdConverter : JsonConverter<SettingsLibrarySourceId>
+{
+    internal static SettingsLibrarySourceId? Parse(string? wire) => wire switch
+    {
+        "previous-zotero" => SettingsLibrarySourceId.PreviousZotero,
+        "zotero" => SettingsLibrarySourceId.Zotero,
+        "zotero-web" => SettingsLibrarySourceId.ZoteroWeb,
+        "file" => SettingsLibrarySourceId.File,
+        _ => null,
+    };
+
+    internal static string Wire(SettingsLibrarySourceId value) => value switch
+    {
+        SettingsLibrarySourceId.PreviousZotero => "previous-zotero",
+        SettingsLibrarySourceId.Zotero => "zotero",
+        SettingsLibrarySourceId.ZoteroWeb => "zotero-web",
+        SettingsLibrarySourceId.File => "file",
+        _ => throw new JsonException($"Unknown SettingsLibrarySourceId {value}"),
+    };
+
+    public override SettingsLibrarySourceId Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown SettingsLibrarySourceId");
+
+    public override void Write(Utf8JsonWriter writer, SettingsLibrarySourceId value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+public sealed partial record SettingsLibrarySources(
+    [property: JsonPropertyName("cancel"), JsonRequired] string Cancel,
+    [property: JsonPropertyName("hint"), JsonRequired] string Hint,
+    [property: JsonPropertyName("sources"), JsonRequired] SettingsLibrarySource[] Sources,
+    [property: JsonPropertyName("title"), JsonRequired] string Title);
+
 public sealed partial record SettingsLicence(
     [property: JsonPropertyName("expression"), JsonRequired] string Expression,
     [property: JsonPropertyName("id"), JsonRequired] string Id,
@@ -5063,6 +5103,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("found_libraries")] FoundLibrary[]? FoundLibraries = null,
     [property: JsonPropertyName("kept_bib")] string? KeptBib = null,
     [property: JsonPropertyName("key_refusal")] string? KeyRefusal = null,
+    [property: JsonPropertyName("library_sources")] SettingsLibrarySources? LibrarySources = null,
     [property: JsonPropertyName("notice")] string? Notice = null,
     [property: JsonPropertyName("previous_nightly_zotero")] PreviousNightlyZotero? PreviousNightlyZotero = null,
     [property: JsonPropertyName("projects")] SettingsProject[]? Projects = null,

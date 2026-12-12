@@ -100,6 +100,11 @@ public sealed partial class SettingsWindow : Window
     {
         Rows.Navigate = ShowPage;
         Rows.ShowDetail = ShowDetail;
+        Rows.ZoteroWeb = () =>
+        {
+            ShowPage(SettingsPageId.Libraries);
+            ShowDetail(new SettingsDetailTargetZoteroWeb());
+        };
         foreach (var page in SettingsDeclaration.Pages)
         {
             string title = Text(page.Title);

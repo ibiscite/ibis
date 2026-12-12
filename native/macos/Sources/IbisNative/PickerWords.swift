@@ -276,7 +276,6 @@ enum PickerWord {
     case usePreviousZotero
     case useReferences
     case useZotero
-    case useZoteroWeb
     case verifyAdd
     case verifyAdded
     case verifyCitations
@@ -310,7 +309,6 @@ enum PickerWord {
     case zenodoTokenSaved
     case zoteroLibraryHint
     case zoteroPresenceUnknown
-    case zoteroWebHint
     case aboutFactBill
     case aboutFactFlight
     case aboutFactLabel
@@ -1278,7 +1276,6 @@ enum PickerWords {
             .usePreviousZotero: "استخدم Zotero من الإصدار الليلي السابق",
             .useReferences: "استخدم المراجع",
             .useZotero: "استخدم Zotero",
-            .useZoteroWeb: "استخدم zotero.org…",
             .verifyAdd: "أضف",
             .verifyAdded: "أُضيف",
             .verifyCitations: "تحقّق من الاستشهادات",
@@ -1312,7 +1309,6 @@ enum PickerWords {
             .zenodoTokenSaved: "Token saved in Keychain",
             .zoteroLibraryHint: "مكتبتك في Zotero، مفتوحًا كان أو مغلقًا",
             .zoteroPresenceUnknown: "تعذّر التحقق من Zotero.",
-            .zoteroWebHint: "استخدم مكتبتك على zotero.org من دون تطبيق Zotero.",
             .aboutFactBill: "يجد أبو منجل طعامه باللمس، إذ يسبر الطين بمنقاره الطويل المعقوف.",
             .aboutFactFlight: "يطير أبو منجل في تشكيل على هيئة حرف V، ويتناوب على المقدمة.",
             .aboutFactLabel: "معلومة عن أبي منجل",
@@ -2216,7 +2212,6 @@ enum PickerWords {
             .usePreviousZotero: "Use Zotero from Previous Nightly",
             .useReferences: "Use References",
             .useZotero: "Use Zotero",
-            .useZoteroWeb: "Use zotero.org…",
             .verifyAdd: "Add",
             .verifyAdded: "Added",
             .verifyCitations: "Check Citations",
@@ -2250,7 +2245,6 @@ enum PickerWords {
             .zenodoTokenSaved: "Token saved in Keychain",
             .zoteroLibraryHint: "Your Zotero library, open or closed",
             .zoteroPresenceUnknown: "Zotero could not be checked.",
-            .zoteroWebHint: "Use your library on zotero.org, without the Zotero app.",
             .aboutFactBill: "An ibis finds food by touch, probing mud with its long curved bill.",
             .aboutFactFlight: "Ibises fly in a V, taking turns at the front.",
             .aboutFactLabel: "Ibis fact",
@@ -3154,7 +3148,6 @@ enum PickerWords {
             .usePreviousZotero: "Usar la biblioteca de Zotero de la versión Nightly anterior",
             .useReferences: "Usar referencias",
             .useZotero: "Usar Zotero",
-            .useZoteroWeb: "Usar zotero.org…",
             .verifyAdd: "Añadir",
             .verifyAdded: "Añadido",
             .verifyCitations: "Comprobar citas",
@@ -3188,7 +3181,6 @@ enum PickerWords {
             .zenodoTokenSaved: "Token saved in Keychain",
             .zoteroLibraryHint: "Tu biblioteca de Zotero, tanto si Zotero está abierto como si está cerrado",
             .zoteroPresenceUnknown: "No se pudo consultar el estado de Zotero.",
-            .zoteroWebHint: "Usa tu biblioteca de zotero.org sin la app de Zotero.",
             .aboutFactBill: "El ibis busca alimento al tacto: tantea el barro con su pico largo y curvo.",
             .aboutFactFlight: "Los ibis vuelan en formación de V y se turnan para ir delante.",
             .aboutFactLabel: "Curiosidad sobre el ibis",
@@ -4092,7 +4084,6 @@ enum PickerWords {
             .usePreviousZotero: "以前の NightlyのZoteroライブラリを使う",
             .useReferences: "参考文献を使用",
             .useZotero: "Zoteroを使用",
-            .useZoteroWeb: "zotero.org を使う…",
             .verifyAdd: "追加",
             .verifyAdded: "追加済み",
             .verifyCitations: "引用を確認",
@@ -4126,7 +4117,6 @@ enum PickerWords {
             .zenodoTokenSaved: "Token saved in Keychain",
             .zoteroLibraryHint: "Zoteroを開いていても、閉じていてもライブラリを利用できます",
             .zoteroPresenceUnknown: "Zoteroを確認できませんでした。",
-            .zoteroWebHint: "Zotero アプリなしで zotero.org のライブラリを使います。",
             .aboutFactBill: "トキは長く曲がったくちばしを泥に差し込み、手触りで餌を探します。",
             .aboutFactFlight: "トキはV字隊列で飛び、交代で先頭を務めます。",
             .aboutFactLabel: "トキの豆知識",
@@ -5030,7 +5020,6 @@ enum PickerWords {
             .usePreviousZotero: "使用上一个 Nightly 版本的 Zotero",
             .useReferences: "使用这些文献",
             .useZotero: "使用 Zotero",
-            .useZoteroWeb: "使用 zotero.org…",
             .verifyAdd: "添加",
             .verifyAdded: "已添加",
             .verifyCitations: "检查引用",
@@ -5064,7 +5053,6 @@ enum PickerWords {
             .zenodoTokenSaved: "Token saved in Keychain",
             .zoteroLibraryHint: "你的 Zotero 文献库，无论 Zotero 是否打开",
             .zoteroPresenceUnknown: "无法检查 Zotero。",
-            .zoteroWebHint: "无需 Zotero 应用，直接使用你在 zotero.org 上的文献库。",
             .aboutFactBill: "朱鹭靠触觉觅食，用长而弯的喙探入泥中。",
             .aboutFactFlight: "朱鹭排成 V 字形飞行，轮流领飞。",
             .aboutFactLabel: "朱鹭小知识",
