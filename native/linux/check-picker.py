@@ -673,23 +673,35 @@ def first_run(binary, zotero=False):
                 def on(label):
                     return switch(label).getState().contains(pyatspi.STATE_CHECKED)
 
-                def flip(label):
-                    # GTK gives a switch row no accessible action: click its switch.
+                def flip(label, want):
+                    # GTK gives a switch row no accessible action: click its switch once the
+                    # page has finished sliding in, and again if a click lands mid-move.
                     window = output("xdotool", "search", "--onlyvisible", "--name",
                                     f"^{say('onboarding-title')}$").split()[0]
-                    box = switch(label).queryComponent().getExtents(pyatspi.WINDOW_COORDS)
-                    output("xdotool", "windowactivate", "--sync", window)
-                    output("xdotool", "mousemove", "--window", window, str(box.x + box.width // 2),
-                           str(box.y + box.height // 2), "click", "1")
+                    for _ in range(3):
+                        def settled():
+                            first = switch(label).queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+                            time.sleep(0.3)
+                            box = switch(label).queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+                            return box if (first.x, first.y) == (box.x, box.y) and box.width else None
+                        box = wait(settled, f"{say(label)} kept moving")
+                        output("xdotool", "windowactivate", "--sync", window)
+                        output("xdotool", "mousemove", "--window", window, str(box.x + box.width // 2),
+                               str(box.y + box.height // 2), "click", "1")
+                        try:
+                            return wait(lambda: on(label) == want, "", seconds=3)
+                        except AssertionError:
+                            continue
+                    raise AssertionError(f"{say(label)} did not turn {'on' if want else 'off'}")
 
                 expected = environment.get("IBIS_ONLINE_DEFAULT") != "off"
                 assert on("settings-online-actions") == expected, "online lookups did not start as set"
                 # The one switch clears the bundle and applies it again, and its rows follow.
                 if on("recommended-title"):
-                    flip("recommended-title")
+                    flip("recommended-title", False)
                     wait(lambda: not on("settings-online-actions") and not on("recommended-title"),
                          "clearing the recommended settings left online lookups on")
-                flip("recommended-title")
+                flip("recommended-title", True)
                 wait(lambda: on("settings-online-actions") and on("recommended-title"),
                      "the recommended settings did not turn online lookups on")
                 print("Welcome's Settings page applies and clears the recommended settings with one switch.")
