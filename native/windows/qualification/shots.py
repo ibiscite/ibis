@@ -1,22 +1,35 @@
-"""Capture shared picker, Settings, and Welcome review states on a Windows desktop."""
+"""Capture shared picker, Settings, Welcome, and Home review states on a Windows desktop."""
 import argparse
 from contextlib import contextmanager
 import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
 from time import monotonic, sleep
 
 
-spec = importlib.util.spec_from_file_location("check_picker", Path(__file__).with_name("check-picker.py"))
-check = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(check)
+def load_check(name):
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(f"{name}.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+check = load_check("check-picker")
 REVIEW = json.loads((check.ROOT / "fixtures/review-scenarios.json").read_text(encoding="utf-8"))
-SUPPORTED = {"empty", "results", "chosen", "citation-details", "no-matches", "settings-general", "welcome"}
+EXTRA = (
+    "settings-picker", "settings-shortcuts", "settings-backup-folder", "settings-updates",
+    "settings-obsidian", "settings-citation-history", "home", "home-cited", "home-tidy",
+)
+SCENARIOS = [*REVIEW["scenarios"], *(dict(id=identifier, library="ready") for identifier in EXTRA)]
+SUPPORTED = {scenario["id"] for scenario in SCENARIOS}
 DOCUMENT_TITLE = "Ibis Review Document"
+CITED_TITLE = "Lantern gardens and the rhythm of imaginary cities"
+DOWN = 0x28
 
 
 def wait(process, condition, description, *, interval=.2):
@@ -42,11 +55,12 @@ def show_window(driver, process, title):
     return window
 
 
-def capture_window(window, owner, picture):
+def capture_window(window, owner, picture, *, include_popups=False):
     picture.parent.mkdir(parents=True, exist_ok=True)
     helper = Path(__file__).with_name("capture-window.ps1")
+    options = ["-IncludePopups"] if include_popups else []
     subprocess.run([str(check.windows_powershell()), "-NoProfile", "-NonInteractive", "-File", str(helper),
-                    "-Handle", str(window), "-Owner", str(owner), "-Output", str(picture)],
+                    "-Handle", str(window), "-Owner", str(owner), "-Output", str(picture), *options],
                    check=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
 
 
@@ -73,19 +87,65 @@ def review_document():
                 document.wait(timeout=5)
 
 
+def set_options(cli, environment, options):
+    for key, value in options:
+        subprocess.run([str(cli), "settings", "set", key, value], cwd=cli.parent, env=environment,
+                       check=True, capture_output=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
+
+
+def prepare_profile(cli, scenario, theme, profile, environment):
+    set_options(cli, environment, (("appearance", theme), ("output", REVIEW["format"]),
+                                    ("interface_language", "en-US"), ("paste", "false")))
+    identifier = scenario["id"]
+    fixture = check.ROOT / REVIEW["fixture"]
+    if identifier == "home":
+        manuscript = check.ROOT / "fixtures/manuscripts"
+        shutil.copyfile(manuscript / "lanterns.qmd", profile / "lanterns.qmd")
+        fixture = profile / "References.bib"
+        shutil.copyfile(manuscript / "lanterns.bib", fixture)
+        set_options(cli, environment, (("online_actions", "true"), ("online_services", "[]")))
+    elif identifier == "home-tidy":
+        fixture = profile / "Invented.bib"
+        shutil.copyfile(check.ROOT / "fixtures/manuscripts/untidy.bib", fixture)
+
+    if scenario["library"] == "ready":
+        check.save_fixture(cli, fixture, environment)
+    elif scenario["library"] == "missing":
+        moved = profile / "Moved library.csljson"
+        shutil.copyfile(fixture, moved)
+        check.save_fixture(cli, moved, environment)
+        moved.unlink()
+
+    if identifier in ("home-cited", "settings-citation-history"):
+        set_options(cli, environment, (("recent_citations", "true"),))
+        load_check("check-cited").seed_history(cli, environment, "notepad.exe", "lantern gardens", "lindqvist2018")
+    elif identifier == "settings-backup-folder":
+        folder = profile / "Cloud" / "Ibis"
+        folder.mkdir(parents=True)
+        other = dict(environment, IBIS_CONFIG_DIR=str(profile / "other"))
+        set_options(cli, other, (("backup_folder", str(folder)), ("show_tips", "false"), ("row_year", "false")))
+        set_options(cli, environment, (("backup_folder", str(folder)),))
+    elif identifier == "settings-obsidian":
+        vaults = {}
+        for number, name in enumerate(("Field Notes", "Thesis"), 1):
+            folder = profile / "Vaults" / name
+            (folder / ".obsidian").mkdir(parents=True)
+            vaults[f"v{number}"] = {"path": str(folder), "ts": number}
+        obsidian = Path(environment["APPDATA"]) / "obsidian"
+        obsidian.mkdir(parents=True)
+        (obsidian / "obsidian.json").write_text(json.dumps({"vaults": vaults}), encoding="utf-8")
+
+
 def capture(executable, scenario, theme, output, module, driver, document):
     identifier = scenario["id"]
     cli = executable.with_name("ibis.exe")
     with tempfile.TemporaryDirectory(prefix="ibis-winui-shots-") as profile:
-        environment = dict(os.environ, IBIS_CONFIG_DIR=profile)
+        profile = Path(profile)
+        environment = dict(os.environ, IBIS_CONFIG_DIR=str(profile), APPDATA=str(profile / "Roaming"),
+                           LOCALAPPDATA=str(profile / "Local"), USERPROFILE=str(profile),
+                           IBIS_TEST_PROFILE="shots")
         environment.pop("IBIS_PSEUDO_LANGUAGE", None)
-        for key, value in (("appearance", theme), ("output", REVIEW["format"]),
-                           ("interface_language", "en-US"), ("paste", "false")):
-            subprocess.run([str(cli), "settings", "set", key, value], cwd=cli.parent, env=environment,
-                           check=True, capture_output=True, timeout=20,
-                           creationflags=subprocess.CREATE_NO_WINDOW)
-        if scenario["library"] == "ready":
-            check.save_fixture(cli, check.ROOT / REVIEW["fixture"], environment)
+        prepare_profile(cli, scenario, theme, profile, environment)
 
         show_window(driver, document, DOCUMENT_TITLE)
         with check.open_picker(executable, environment, module, driver) as (process, automation):
@@ -94,7 +154,7 @@ def capture(executable, scenario, theme, output, module, driver, document):
             def send(keys):
                 if driver.foreground() != window or driver.owner(window) != process.pid:
                     raise check.Refused("Ibis left the foreground, so the screenshot run sent no more keys")
-                keys()
+                return keys()
 
             def press(*keys):
                 send(lambda: driver.send([(key, False) for key in keys] +
@@ -118,11 +178,38 @@ def capture(executable, scenario, theme, output, module, driver, document):
                 press(check.CTRL, 0x41)
                 send(lambda: driver.text(query))
 
+            def controls(**options):
+                return read(window, action="ReviewControls", reviewQuery=options)
+
+            def visible(*names, ids=(), text=""):
+                wait(process, lambda: all(controls(names=names, ids=ids, text=text).values()),
+                     ", ".join(item for item in (*names, *ids, text) if item))
+
+            def focus_and_press(control):
+                wait(process, lambda: send(lambda: controls(focus=control).get("focused")), f"focus on {control}")
+                press(check.ENTER)
+
+            def settings_search(label):
+                def state(**options):
+                    return read(window, action="SettingsSearch", reviewQuery=options)
+
+                for _ in range(18):
+                    if state().get("searchFocused"):
+                        break
+                    press(check.TAB)
+                else:
+                    raise AssertionError("Tab did not reach Search Settings")
+                search(label)
+                wait(process, lambda: state(suggestion=label).get("suggestion"), f"the {label} settings result")
+                press(DOWN)
+                press(check.ENTER)
+
             if identifier == "welcome":
                 window = show_window(driver, process, "Welcome to Ibis")
             else:
                 window = show_window(driver, process, "Ibis Picker")
-                wait(process, lambda: search_is(""), "the picker's empty search")
+                if identifier != "missing-library":
+                    wait(process, lambda: search_is(""), "the picker's empty search")
                 for count, term in enumerate(scenario.get("add", []), 1):
                     previous = read(window).get("preview") if count > 1 else None
                     search(term)
@@ -140,17 +227,90 @@ def capture(executable, scenario, theme, output, module, driver, document):
                     press(check.SHIFT, check.TAB)
                     press(check.ENTER)
                     sleep(1)
-                if identifier == "settings-general":
+                if identifier == "format-popover":
+                    press(check.CTRL, check.SHIFT, 0x46)
+
+                    def popover():
+                        return read(window, action="ReadFormatPreview", reviewQuery={"choice": "chicago-author-date"})
+
+                    wait(process, lambda: popover().get("searchFocused"), "format search focus")
+                    search(scenario["formatQuery"])
+
+                    def chicago():
+                        state = popover()
+                        return (state.get("highlight") == "Chicago (author-date)"
+                                and "(Okafor and Lin 2019)" in state.get("preview", {}).get("Sentence", ""))
+
+                    wait(process, chicago, "the Chicago author-date preview")
+                elif identifier == "palette":
+                    press(check.CTRL, 0x4B)
+                    visible("Search commands")
+                elif identifier == "peek":
+                    press(check.CTRL, 0x49)
+                    visible("Rendered in APA", "Bibliography")
+                elif identifier == "missing-library":
+                    visible(text="Moved library.csljson")
+                elif identifier.startswith("settings-"):
                     press(check.CTRL, 0xBC)  # Ctrl+comma
                     window = show_window(driver, process, "Ibis Settings")
-                    wait(process, lambda: read(window, settingsPage="General").get("settings"), "General settings")
+                    page = "Picker" if identifier == "settings-picker" else "General"
+                    wait(process, lambda: read(window, settingsPage=page).get("settings"), f"{page} settings")
+                    if identifier == "settings-shortcuts":
+                        settings_search("Why This Format?")
+                        visible("Why This Format?")
+                    elif identifier == "settings-backup-folder":
+                        settings_search("Backup folder")
+                        focus_and_press("Set Up…")
+                        visible("Apply · Use these settings here?", "Keep Mine · Use these settings here?")
+                    elif identifier == "settings-obsidian":
+                        settings_search("Obsidian")
+                        wait(process, lambda: read(window, action="SettingsSearch").get("focus") == "Obsidian",
+                             "focus on Obsidian")
+                        press(check.ENTER)
+                        visible("Thesis", "Field Notes")
+                    elif identifier == "settings-citation-history":
+                        settings_search("Clear citation history")
+                        visible("Clear · Clear citation history")
+                    elif identifier == "settings-updates":
+                        settings_search("Check for updates")
+                        focus_and_press("Check for updates")
+                        visible("Couldn’t check. Ibis tries again later.")
+                elif identifier.startswith("home"):
+                    press(check.CTRL, check.SHIFT, 0x4C)
+                    window = show_window(driver, process, "Ibis")
+                    if identifier == "home":
+                        send(lambda: wait(process, lambda: read(window, action="HomeChooseDocument").get("ready"),
+                                          "the Choose Document control"))
+                        press(check.ENTER)
+                        home = window
+
+                        def file_dialog():
+                            candidate = driver.foreground()
+                            if driver.owner(candidate) == process.pid and driver.kind(candidate) == "#32770":
+                                return candidate
+
+                        window = wait(process, file_dialog, "the native document picker")
+                        press(0x12, 0x4E)  # Alt+N focuses File name.
+                        wait(process, lambda: read(window, action="HomeDocumentDialog").get("ready"), "the file-name field")
+                        search(str(profile / "lanterns.qmd"))
+                        press(check.ENTER)
+                        window = home
+                        visible("lanterns.qmd", ids=("ReportNote",), text="clouds2052")
+                    else:
+                        send(lambda: wait(process, lambda: read(window, action="HomeSelectCited").get("selected"),
+                                          "the Cited page"))
+                        if identifier == "home-cited":
+                            visible(CITED_TITLE, "Export References", ids=("CitedBibliographyText",))
+                        else:
+                            focus_and_press("TidyFile")
+                            visible("Review Changes", text="{DNA}")
 
             picture = output / theme / f"{identifier}.png"
             # A window can lose the foreground while its page loads; bring it back to capture it.
             if driver.foreground() != window:
                 driver.bring_forward(window)
                 wait(process, lambda: driver.foreground() == window, f"{identifier} back in the foreground")
-            capture_window(window, process.pid, picture)
+            capture_window(window, process.pid, picture, include_popups=identifier in ("format-popover", "peek"))
             print(f"{theme}/{identifier}.png", flush=True)
 
 
@@ -169,8 +329,8 @@ def main():
     module = check.load_driver()
     driver = module.Windows()
     with review_document() as document:
-        for scenario in REVIEW["scenarios"]:
-            if scenario["id"] in SUPPORTED and (not args.only or scenario["id"] in args.only):
+        for scenario in SCENARIOS:
+            if not args.only or scenario["id"] in args.only:
                 for theme in ("light", "dark"):
                     capture(executable, scenario, theme, args.out.resolve(), module, driver, document)
 

@@ -43,6 +43,36 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             $root.FindFirst($descendants, $condition)
         }
 
+        if ($Action -ceq 'ReviewControls') {
+            $controls = @{}
+            foreach ($name in $ReviewQuery.names) {
+                $controls[$name] = [bool](Find-PopupItem $name)
+            }
+            foreach ($id in $ReviewQuery.ids) {
+                $controls[$id] = [bool](Find-PopupId $id)
+            }
+            if ($ReviewQuery.text) {
+                $controls.text = $false
+                foreach ($item in $root.FindAll($descendants, $any)) {
+                    if (-not $item.Current.IsOffscreen -and ([string]$item.Current.Name).Contains($ReviewQuery.text)) {
+                        $controls.text = $true
+                        break
+                    }
+                }
+            }
+            if ($ReviewQuery.focus) {
+                $target = Find-PopupId $ReviewQuery.focus
+                if (-not $target) {
+                    $target = Find-PopupItem $ReviewQuery.focus ([System.Windows.Automation.ControlType]::Button)
+                }
+                if ($target -and $target.Current.IsEnabled -and $target.Current.IsKeyboardFocusable) {
+                    $target.SetFocus()
+                    $controls.focused = $target.Current.HasKeyboardFocus
+                }
+            }
+            return $controls
+        }
+
         function Expand-Control($control) {
             if ($control -and $control.Current.IsEnabled) {
                 $menu = $control.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)

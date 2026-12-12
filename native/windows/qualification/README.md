@@ -74,12 +74,24 @@ the Windows picker and its engine as described above, then run:
 python -B native/windows/qualification/shots.py "$bundle/IbisPicker.exe" target/windows-shots
 ```
 
-The command uses the same invented library and IDs as the Mac and GTK
-galleries in `fixtures/review-scenarios.json`. It captures `empty`, `results`,
-`chosen`, `no-matches`, `settings-general` and `welcome` as PNGs under `light/`
-and `dark/`. Add `--only results settings-general` to capture specific states.
-Each state uses a fresh profile. The harness opens a disposable foreground
-document, drives the owned picker, and saves pixels from the owned window.
+The command uses invented fixtures and the same IDs as the Mac and GTK
+galleries. Each state uses a fresh offline profile and produces a PNG under
+both `light/` and `dark/`.
+
+- Picker and Welcome: `empty`, `results`, `chosen`, `citation-details`,
+  `format-popover`, `palette`, `missing-library`, `no-matches`, `peek`, `welcome`.
+- Settings: `settings-general`, `settings-picker`, `settings-shortcuts`,
+  `settings-backup-folder`, `settings-updates`, `settings-obsidian`,
+  `settings-citation-history`.
+- Ibis window: `home`, `home-cited`, `home-tidy`.
+
+Add `--only results settings-general` to capture specific states. The harness
+opens a disposable foreground document, drives the owned picker, and saves
+pixels from the owned window. The Updates card requires an engine built with
+`IBIS_BUNDLE_VERSION` set, as in a release build.
+
+While the chosen count check is pending, select states with `--only` and skip
+`chosen` and `citation-details`.
 
 On Windows 10 Education 22H2 x64, build `19045.6456`, the development app
 from `e45cb59a` passed the repeatable picker check and rendered all six review
