@@ -726,7 +726,7 @@ struct SettingsRowView: View {
                 SpotlightSettings(library: saved).focused(focus, equals: row.id)
             }
         } label: {
-            SettingsLibrarySources(libraries: libraries)
+            SavedLibrarySummary(libraries: libraries)
         }
         FoundLibraryRows(model: model, libraries: libraries)
     }

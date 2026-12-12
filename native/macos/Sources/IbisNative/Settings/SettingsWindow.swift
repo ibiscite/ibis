@@ -88,6 +88,12 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
         showWindow(nil)
     }
 
+    /// One page's detail, opened from outside Settings, with Back to the page.
+    func show(_ pane: SettingsPane, detail: SettingsDetailTarget) {
+        show(pane)
+        model.details = [detail]
+    }
+
     var pane: SettingsPane { model.pane }
 
     func loadForReview() -> Bool {

@@ -20,6 +20,7 @@ public sealed partial class WelcomeWindow : Window
 {
     private static readonly Onboarding Words = SettingsDeclaration.Onboarding;
     private readonly Action tryPractice;
+    private readonly Action zoteroWeb;
     private readonly Action<WritingPlace[]> choosePlaces;
     private readonly OnboardingStepId[] steps = Words.Steps.Select(step => step.Id).ToArray();
     private readonly Dictionary<OnboardingStepId, (UIElement Teach, UIElement Rows)> pages = [];
@@ -44,13 +45,13 @@ public sealed partial class WelcomeWindow : Window
     private ToggleSwitch? login;
     private bool confirming;
     private CommunityToolkit.WinUI.Controls.SettingsCard? zoteroChoice, fileChoice;
-    private FontIcon? zoteroCheck, fileCheck, sampleCheck;
+    private FontIcon? zoteroCheck, fileCheck, zoteroWebCheck, sampleCheck;
     private Border? zoteroPill;
     private ProgressRing? zoteroOpening;
     private bool sampling, openingZotero;
 
     internal WelcomeWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, string?> chooseFile,
-        Action reloadLibrary, OpeningShortcutHost opening, Action tryPractice)
+        Action reloadLibrary, OpeningShortcutHost opening, Action tryPractice, Action zoteroWeb)
     {
         InitializeComponent();
         found.Style = S("WelcomeFound");
@@ -58,6 +59,7 @@ public sealed partial class WelcomeWindow : Window
         SettingsDeclaration.Mirror(this);
         this.tryPractice = tryPractice;
         this.submit = submit;
+        this.zoteroWeb = zoteroWeb;
         choosePlaces = chosen => submit(Rows!, new SettingsChangeRequestChooseWritingPlaces(chosen));
         WindowChrome.Extend(this, WindowTitleBar, SettingsDeclaration.Text(Words.Title));
         if (AppWindow.Presenter is OverlappedPresenter presenter)
@@ -248,7 +250,7 @@ public sealed partial class WelcomeWindow : Window
     }
 
     /// <summary>The library choices, as on the Mac: Use Zotero (when found), Open a Library File,
-    /// Start Fresh and Try Sample References, each a clickable card, the active one checked.</summary>
+    /// Use zotero.org, Start Fresh and Try Sample References, with the active choice checked.</summary>
     private void LibraryChoices(StackPanel panel)
     {
         CommunityToolkit.WinUI.Controls.SettingsCard Choice(string title, string line, string glyph, out FontIcon check, Action click, bool opens)
@@ -291,6 +293,7 @@ public sealed partial class WelcomeWindow : Window
             sampling = false;
             Rows.ChooseLibraryFile();
         }, true);
+        var online = Choice(Words.ZoteroWeb, Words.ZoteroWebLine, "\uE774", out zoteroWebCheck, zoteroWeb, true);
         var create = Choice(Words.Create, "settings-welcome-create-line", "\uE8A5", out _, () =>
         {
             if (LibraryFilePicker.SaveNew(this, "bib", SettingsDeclaration.Text(Words.Create),
@@ -305,7 +308,7 @@ public sealed partial class WelcomeWindow : Window
             sampling = true;
             ShowLibraryChoices();
         }, false);
-        foreach (var card in new[] { zoteroChoice, fileChoice, create, sample })
+        foreach (var card in new[] { zoteroChoice, fileChoice, online, create, sample })
             panel.Children.Add(card);
         panel.Children.Add(Secondary(SettingsDeclaration.Text("settings-welcome-library-footer")));
         ShowLibraryChoices();
@@ -317,7 +320,7 @@ public sealed partial class WelcomeWindow : Window
         if (zoteroChoice is null || fileChoice is null)
             return;
         var saved = Rows.Saved?.Libraries.FirstOrDefault();
-        bool zoteroSaved = saved is not null && saved.File is null;
+        bool zoteroSaved = Rows.Saved?.ZoteroSelection is not null;
         openingZotero &= Rows.ChoosingLibrary;
         zoteroChoice.Visibility = zoteroSaved || Rows.ZoteroFound ? Visibility.Visible : Visibility.Collapsed;
         zoteroChoice.Description = SettingsDeclaration.Text(openingZotero ? Words.ZoteroOpening : Words.ZoteroFound);
@@ -327,6 +330,8 @@ public sealed partial class WelcomeWindow : Window
         bool fileSaved = saved?.File is not null && !sampling;
         fileCheck!.Visibility = fileSaved ? Visibility.Visible : Visibility.Collapsed;
         fileChoice.Description = fileSaved ? saved!.Name : SettingsDeclaration.Text("settings-welcome-file-line");
+        zoteroWebCheck!.Visibility = Rows.Saved is { ZoteroWeb.Length: > 0 } && !sampling
+            ? Visibility.Visible : Visibility.Collapsed;
         sampleCheck!.Visibility = sampling ? Visibility.Visible : Visibility.Collapsed;
     }
 
