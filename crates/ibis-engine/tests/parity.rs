@@ -85,3 +85,91 @@ fn every_gap_between_systems_is_written_down_and_the_list_only_shrinks() {
         "These gaps are closed. Delete their lines from {path}: {closed:#?}"
     );
 }
+
+/// The native apps' own source, without generated files.
+fn shell_sources() -> Vec<std::path::PathBuf> {
+    fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, out);
+            } else if path
+                .extension()
+                .is_some_and(|ext| ext == "swift" || ext == "cs" || ext == "rs")
+            {
+                out.push(path);
+            }
+        }
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut files = Vec::new();
+    for dir in ["native/macos/Sources", "native/windows/IbisPicker", "native/linux/src"] {
+        walk(&root.join(dir), &mut files);
+    }
+    files.retain(|path| {
+        let name = path.file_name().unwrap().to_string_lossy();
+        !(name.ends_with(".g.cs")
+            || [
+                "EngineContract.swift",
+                "PickerWords.swift",
+                "SettingsDeclaration.swift",
+                "LayoutTokens.swift",
+            ]
+            .contains(&name.as_ref()))
+    });
+    files.sort();
+    files
+}
+
+/// English an app writes itself instead of reading it from `locales/`: a
+/// capitalised phrase of two or more words in a string literal, outside
+/// comments and tests.
+fn shell_literals() -> BTreeSet<String> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let literal = regex::Regex::new(r#""((?:[^"\\]|\\.)*)""#).unwrap();
+    let phrase = regex::Regex::new(r"^[A-Z][a-z]+(?:[ ’'][A-Za-z…,.!?’'-]+)+[.…!?]?$").unwrap();
+    let mut found = BTreeSet::new();
+    for path in shell_sources() {
+        let relative = path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
+        for line in std::fs::read_to_string(&path).unwrap().lines() {
+            let code = line.trim_start();
+            if code.starts_with("#[cfg(test)]") || code.starts_with("mod tests") {
+                break;
+            }
+            if code.starts_with("//") || code.starts_with('*') || code.starts_with("///") {
+                continue;
+            }
+            for capture in literal.captures_iter(line) {
+                let text = &capture[1];
+                if phrase.is_match(text) {
+                    found.insert(format!("{relative}: {text}"));
+                }
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn the_apps_write_no_english_of_their_own_and_the_list_only_shrinks() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/shell-literals.txt");
+    let listed: BTreeSet<String> = std::fs::read_to_string(path)
+        .unwrap()
+        .lines()
+        .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
+        .map(str::to_owned)
+        .collect();
+    let found = shell_literals();
+    let new: Vec<_> = found.difference(&listed).collect();
+    let gone: Vec<_> = listed.difference(&found).collect();
+    assert!(
+        new.is_empty(),
+        "English written in an app. Put it in locales/en-US.ftl and read it through the generated words, \
+         or, for a name that is never translated (a file name, a font), add its line to {path}: {new:#?}"
+    );
+    assert!(
+        gone.is_empty(),
+        "These lines are gone from the apps. Delete them from {path}: {gone:#?}"
+    );
+}
