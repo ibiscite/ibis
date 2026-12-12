@@ -57,21 +57,17 @@
                                TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </Grid>
-                <Grid x:Name="CitedLibrary" ColumnSpacing="12" Visibility="Collapsed">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="CitedLibraryName" VerticalAlignment="Center" TextWrapping="Wrap"
+                <!-- The library's name on its own line, never broken mid-word; its tools in one row under it. -->
+                <StackPanel x:Name="CitedLibrary" Spacing="{StaticResource GapRelated}" Visibility="Collapsed">
+                    <TextBlock x:Name="CitedLibraryName" TextTrimming="CharacterEllipsis" MaxLines="1"
                                IsTextSelectionEnabled="True" />
-                    <Button x:Name="TidyFile" Grid.Column="1" Click="TidyFileClicked" />
-                    <Button x:Name="RenameFiles" Grid.Column="2" Click="RenameFilesClicked" />
-                    <Button x:Name="FreePdfs" Grid.Column="3" Click="FreePdfsClicked" />
-                    <Button x:Name="CheckLibrary" Grid.Column="4" Click="CheckLibraryClicked" />
-                </Grid>
+                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource GapRelated}">
+                        <Button x:Name="TidyFile" Click="TidyFileClicked" />
+                        <Button x:Name="RenameFiles" Click="RenameFilesClicked" />
+                        <Button x:Name="FreePdfs" Click="FreePdfsClicked" />
+                        <Button x:Name="CheckLibrary" Click="CheckLibraryClicked" />
+                    </StackPanel>
+                </StackPanel>
             </StackPanel>
             <StackPanel Grid.Row="1" Spacing="8">
                 <InfoBar x:Name="ChangeReceipt" Severity="Success" AutomationProperties.LiveSetting="Polite">
