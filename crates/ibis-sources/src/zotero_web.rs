@@ -338,6 +338,11 @@ impl WebCopy {
         self.version != 0
     }
 
+    /// A sync stopped part way and kept what it fetched, for the next one.
+    pub fn carrying_on(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
     pub fn library(&self) -> WebLibrary {
         self.library
     }
@@ -886,6 +891,7 @@ mod tests {
         let mut copy = WebCopy::new(LIBRARY);
         assert_eq!(copy.sync(&mut fake, 1, &|| false), Err(WebError::Busy { seconds: 60 }));
         assert!(!copy.complete());
+        assert!(copy.carrying_on());
         assert_eq!(copy.synced_at_ms(), None);
         // The kept progress travels with the copy file.
         let mut copy = WebCopy::from_bytes(&copy.to_bytes(), LIBRARY).unwrap();
