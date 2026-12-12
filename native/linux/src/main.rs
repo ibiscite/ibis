@@ -2139,6 +2139,10 @@ impl Picker {
                 .and_then(|app| app.active_window())
         {
             self.allow_paste(&window);
+        } else if state.preferences.paste && self.delivery.saved_grant() {
+            // After a restart or a login, a grant saved earlier comes back
+            // without a dialog, so the first summon pastes.
+            self.request_paste(None);
         }
     }
 
@@ -2154,7 +2158,12 @@ impl Picker {
     }
 
     fn allow_paste(self: &Rc<Self>, window: &gtk::Window) {
+        self.request_paste(Some(window));
+    }
+
+    fn request_paste(self: &Rc<Self>, window: Option<&gtk::Window>) {
         self.delivery.ask(
+            &self.search.display(),
             window,
             glib::clone!(
                 #[weak(rename_to = picker)]
