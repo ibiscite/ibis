@@ -13,7 +13,6 @@ gnome picker quick-look-pdf
 gnome picker reset-position
 gnome picker respond-to-notice
 gnome picker verify-citations
-mac menu search-from-screen
 windows menu add-reference
 windows menu ai-access
 windows menu paste-access

@@ -3287,6 +3287,7 @@ enum SettingsDeclaration {
 
     static let statusMenu: [StatusItem] = [
         StatusItem(command: .open, groupStart: false),
+        StatusItem(command: .searchFromScreen, groupStart: false),
         StatusItem(command: .ibisWindow, groupStart: false),
         StatusItem(command: .addReference, groupStart: false),
         StatusItem(command: .recentCitations, groupStart: true),

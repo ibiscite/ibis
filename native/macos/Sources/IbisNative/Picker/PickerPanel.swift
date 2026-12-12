@@ -229,6 +229,17 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         return result
     }
 
+    /// The menu can summon a closed picker. Wait for both the front app
+    /// capture and the engine's action list before running the picker's key.
+    func searchFromScreen() {
+        if !pickerIsOpen { summon() }
+        Task { [opening] in
+            await opening?.value
+            guard opening?.isCancelled != true, shown else { return }
+            await store.runWhenOpened(.searchFromScreen)
+        }
+    }
+
     func beginLookup(_ intent: PickerIntent) -> Bool {
         openForLookup { store.beginLookup(intent) }
     }

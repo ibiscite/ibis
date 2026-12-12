@@ -2364,7 +2364,7 @@ pub fn status_menu(platform: Platform) -> Vec<StatusItem> {
     let groups: [&[(StatusCommand, bool)]; 8] = [
         &[
             (Open, true),
-            (SearchFromScreen, !mac),
+            (SearchFromScreen, true),
             (IbisWindow, true),
             (AddReference, mac),
         ],
@@ -3919,7 +3919,16 @@ mod tests {
             Help,
             Quit,
         ];
-        let everywhere = [Open, IbisWindow, RecentCitations, Library, Settings, Help, Quit];
+        let everywhere = [
+            Open,
+            SearchFromScreen,
+            IbisWindow,
+            RecentCitations,
+            Library,
+            Settings,
+            Help,
+            Quit,
+        ];
         for platform in Platform::ALL {
             let items = status_menu(platform);
             let commands: Vec<_> = items.iter().map(|item| item.command).collect();

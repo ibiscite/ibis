@@ -1029,6 +1029,13 @@ final class PickerStore: ObservableObject {
         send(.type(query: text))
     }
 
+    func runWhenOpened(_ command: PickerCommand) async {
+        let generation = openingGeneration
+        await openingTask?.value
+        guard generation == openingGeneration else { return }
+        run(command)
+    }
+
     func searchFromScreen() {
         guard !isSearchingScreen, panel?.pickerIsOpen == true else { return }
         if ScreenSnip.canCapture {
