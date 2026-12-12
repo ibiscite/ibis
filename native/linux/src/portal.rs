@@ -114,9 +114,30 @@ fn accepted((answer, values): (u32, Options)) -> Result<Options> {
     }
 }
 
-/// GNOME's own screenshot tool, where the person draws the area; the address
-/// of the image it saved. Closing the tool without taking one is a refusal.
-pub async fn screenshot() -> std::result::Result<String, Failure> {
+/// Check whether the portal has a saved screenshot grant for Ibis.
+pub async fn screenshot_granted() -> bool {
+    const STORE: &str = "org.freedesktop.impl.portal.PermissionStore";
+    let permission = async {
+        let response = Connection::session()
+            .await?
+            .call_method(
+                Some(STORE),
+                "/org/freedesktop/impl/portal/PermissionStore",
+                Some(STORE),
+                "GetPermission",
+                &("screenshot", "screenshot", crate::application_id()),
+            )
+            .await?;
+        response.body().deserialize::<Vec<String>>()
+    };
+    matches!(
+        glib::future_with_timeout(Duration::from_secs(1), permission).await,
+        Ok(Ok(values)) if values == ["yes"]
+    )
+}
+
+/// Take a full-screen screenshot and return the URI of the saved image.
+pub async fn screenshot(parent: &str) -> std::result::Result<String, Failure> {
     let request = async {
         let portal = Portal::open().await.map_err(|_| Failure::Unavailable)?;
         let answer = portal
@@ -125,7 +146,7 @@ pub async fn screenshot() -> std::result::Result<String, Failure> {
                 // GNOME's interactive tool took no area in a real test.
                 let mut opts = options(&token);
                 opts.insert("interactive".into(), false.into());
-                ("", opts)
+                (parent, opts)
             })
             .await;
         match answer {
@@ -133,8 +154,8 @@ pub async fn screenshot() -> std::result::Result<String, Failure> {
                 .remove("uri")
                 .and_then(|uri| String::try_from(uri).ok())
                 .ok_or(Failure::Unavailable),
-            Ok(_) => Err(Failure::Refused),
-            Err(_) => Err(Failure::Unavailable),
+            Ok((1, _)) => Err(Failure::Refused),
+            _ => Err(Failure::Unavailable),
         }
     };
     // The first capture may wait on GNOME's permission question.
