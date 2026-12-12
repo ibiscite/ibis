@@ -809,6 +809,18 @@ mod picker {
             }
         }
 
+        pub fn restart(&mut self) {
+            let path = self.directory.path().join("settings.json");
+            let start = Instant::now();
+            while !path.with_file_name("zotero-local.json").is_file() {
+                assert!(start.elapsed() < Duration::from_secs(5));
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            self.checks = connection::Checks::default();
+            self.checks
+                .preload_zotero(Engine::with_zotero_port(self.server.port).unwrap(), path);
+        }
+
         /// Run `body` with a connection whose engines count themselves.
         pub fn connect<T>(&self, body: impl FnOnce(&mut Picker<'_>) -> T) -> T {
             let engine = || {
@@ -919,6 +931,60 @@ mod picker {
 
 fn harbour() -> serde_json::Value {
     json!({"itemType":"book","date":"2026","citationKey":"Harbour2026","title":"Invented harbour charts","creators":[]})
+}
+
+#[test]
+fn after_login_the_saved_library_is_searchable_while_zotero_is_stalled() {
+    let mut shared = picker::Shared::new();
+    shared.connect(|picker| assert!(picker.open(false).0));
+    shared.restart();
+    *shared.server.added.lock().unwrap() = Some(harbour());
+    shared.server.pause.store(true, Ordering::SeqCst);
+    shared.connect(|picker| {
+        assert!(picker.open(false).0);
+        shared.server.wait_for_payload();
+        assert_eq!(picker.search("atlas"), ["Invented atlas"]);
+        assert!(picker.search("harbour").is_empty());
+        shared.server.pause.store(false, Ordering::SeqCst);
+        picker.inner.finish_check();
+        assert_eq!(picker.search("harbour"), ["Invented harbour charts"]);
+    });
+}
+
+#[test]
+fn two_pickers_share_the_last_read_and_check_legacy_zotero_without_a_spare() {
+    let shared = picker::Shared::new();
+    shared.server.major.store(7, Ordering::SeqCst);
+    shared.connect(|first| {
+        assert!(first.open(false).0);
+        shared.server.requests.lock().unwrap().clear();
+        shared.connect(|second| {
+            assert!(second.open(false).0);
+            second.inner.finish_check();
+            assert_eq!(second.search("atlas"), ["Invented atlas"]);
+            let engines = shared.engines.load(Ordering::SeqCst);
+            for _ in 0..2 {
+                assert!(first.open(false).0);
+                first.inner.finish_check();
+                assert_eq!(first.search("atlas"), ["Invented atlas"]);
+            }
+            assert_eq!(shared.engines.load(Ordering::SeqCst), engines);
+            let requests = shared.server.requests.lock().unwrap().clone();
+            assert_eq!(requests.iter().filter(|r| r.contains("format=versions")).count(), 3);
+            assert!(!requests.iter().any(|r| r.contains("itemKey=")));
+            *shared.server.added.lock().unwrap() = Some(harbour());
+            shared.server.gone.store(true, Ordering::SeqCst);
+            first.open(false);
+            first.inner.finish_check();
+            assert_eq!(first.search("harbour"), ["Invented harbour charts"]);
+            assert!(first.search("atlas").is_empty());
+            assert_eq!(
+                second.search("atlas"),
+                ["Invented atlas"],
+                "its earlier turn stays intact"
+            );
+        });
+    });
 }
 
 #[test]
@@ -1097,6 +1163,7 @@ fn an_opening_while_another_picker_checks_runs_its_check_after() {
         assert!(first.open(false).0);
         shared.connect(|second| {
             assert!(second.open(false).0);
+            second.inner.finish_check();
             *shared.server.added.lock().unwrap() = Some(harbour());
             shared.server.pause.store(true, Ordering::SeqCst);
             first.open(false);
@@ -1206,12 +1273,12 @@ fn a_slow_first_read_answers_at_once_and_the_opening_arrives_once_read() {
         assert_eq!(picker.act(PickerIntent::Add).citation.len(), 1);
         picker.act(PickerIntent::Dismiss);
     });
-    // The next connection's first read stalls in Zotero for as long as the
-    // test holds it: longer than any one turn may take.
+    // Explicit Reload bypasses the shared snapshot. Hold that first
+    // read longer than any one turn may take.
     shared.server.pause.store(true, Ordering::SeqCst);
     shared.connect(|picker| {
         let started = Instant::now();
-        let opened = picker.opening(json!({"language": "en-US", "resume": true}));
+        let opened = picker.opening(json!({"language": "en-US", "resume": true, "reload": true}));
         assert!(
             started.elapsed() < Duration::from_secs(3),
             "the opening answers at once"

@@ -43,6 +43,17 @@ pub struct Services<'a> {
 pub struct Checks {
     running: Arc<AtomicBool>,
     full: Arc<Mutex<Option<Instant>>>,
+    zotero: Arc<crate::service::sources::picker::Cache>,
+}
+
+impl Checks {
+    /// Warm the host from disk without waiting on Zotero at startup.
+    pub fn preload_zotero(&self, engine: Engine, settings: PathBuf) {
+        let cache = self.zotero.clone();
+        let _ = std::thread::Builder::new()
+            .name("ibis-preload-zotero".into())
+            .spawn(move || cache.preload(&engine, &settings));
+    }
 }
 
 /// A check reads a whole Zotero library again at most this often, as a
@@ -71,16 +82,21 @@ struct Loading {
     revision: u64,
 }
 
+struct Loaded {
+    engine: Engine,
+    reused: bool,
+}
+
 /// Where a library read lands: the engine that read it, or why it could
 /// not be read. A cancelled read never lands.
 #[derive(Default)]
 struct Landing {
-    read: Mutex<Option<Result<Engine, EngineError>>>,
+    read: Mutex<Option<Result<Loaded, EngineError>>>,
     landed: Condvar,
 }
 
 impl Landing {
-    fn publish(&self, stop: &Cancellation, read: Result<Engine, EngineError>) {
+    fn publish(&self, stop: &Cancellation, read: Result<Loaded, EngineError>) {
         let mut landed = self.read.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if !stop.is_cancelled() {
             *landed = Some(read);
@@ -126,7 +142,7 @@ fn park(found: &Mutex<Option<Found>>, stop: &Cancellation, read: Option<Found>) 
     let mut found = found.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(read) = read
         && !stop.is_cancelled()
-        && !matches!(*found, Some(Found::Whole(_)))
+        && !matches!(*found, Some(Found::Whole(..)))
     {
         *found = Some(read);
     }
@@ -139,14 +155,14 @@ type Check = dyn FnOnce(&Cancellation) -> Option<Found> + Send;
 /// turns, so the rows a turn acts on are the rows the shell last showed.
 enum Found {
     /// What Zotero reports changed, for the connection's own engine.
-    Changes(PreparedZoteroReload),
+    Changes(PreparedZoteroReload, Instant),
     /// A file read again.
     File(PreparedFileReload),
     /// Zotero must be read whole again (it restarted, or sharing came back).
     StartsOver,
     /// A whole Zotero library read again on an engine of its own, for an
     /// opening with no citation in progress.
-    Whole(Engine),
+    Whole(Engine, Instant),
 }
 
 /// Who answers a connection, and whether its delivery may paste.
@@ -520,12 +536,12 @@ impl<'a> Connection<'a> {
     /// file only when it cannot be watched or failed to read. The check only
     /// reads; the connection takes up what it found at the next search or
     /// opening. A Zotero read that would start over (Zotero closed, refusing,
-    /// replaced or older than 10) stops before it begins, so copies stay
+    /// or replaced) stops before it begins, so copies stay
     /// ready, and reads the whole library on an engine of its own instead.
     fn start_check(&mut self, source: &settings::LibrarySetting) {
         if matches!(
             *self.found.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
-            Some(Found::Whole(_))
+            Some(Found::Whole(..))
         ) {
             // A whole read waits to be taken up: it holds every change.
             self.owed = false;
@@ -544,18 +560,13 @@ impl<'a> Connection<'a> {
         let check: Box<Check> = match source {
             settings::LibrarySetting::Zotero(libraries) => {
                 let libraries = libraries.libraries().to_vec();
-                Box::new(move |cancel| {
-                    let starts_over = std::cell::Cell::new(false);
-                    let refuse = |_: &mut dyn FnMut() -> Result<(), EngineError>| {
-                        starts_over.set(true);
-                        Err(ErrorCode::Cancelled.into())
-                    };
-                    match engine.prepare_zotero_reload_guarded(false, Some(&libraries), None, cancel, refuse) {
-                        Ok(read) => Some(Found::Changes(read)),
-                        Err(_) if starts_over.get() => Some(Found::StartsOver),
-                        Err(_) => None,
-                    }
-                })
+                let cache = self.services.checks.zotero.clone();
+                Box::new(
+                    move |cancel| match cache.check(&engine, &libraries, FULL_CHECK_EVERY, cancel) {
+                        Ok(read) => read.map(|read| Found::Changes(read, Instant::now())),
+                        Err(_) => Some(Found::StartsOver),
+                    },
+                )
             }
             // A due sync publishes on this engine itself; nothing is left to apply.
             settings::LibrarySetting::ZoteroWeb(libraries) => {
@@ -615,6 +626,11 @@ impl<'a> Connection<'a> {
             running.store(false, Ordering::Release);
             return Retry::No;
         };
+        let spare = spare.with_online_settings(self.settings.clone());
+        let profile = settings::load(&self.settings)
+            .cites()
+            .ok()
+            .and_then(|s| s.device.zotero_profile.clone());
         let libraries = libraries.libraries().to_vec();
         let found = self.found.clone();
         let cancel = Cancellation::default();
@@ -624,9 +640,9 @@ impl<'a> Connection<'a> {
             .name("ibis-picker-check".into())
             .spawn(crate::catalogue::carried(move || {
                 let read = spare
-                    .prepare_zotero_reload(true, Some(&libraries), None, &stop)
+                    .prepare_zotero_reload(true, Some(&libraries), profile.as_deref(), &stop)
                     .and_then(|read| spare.accept_zotero_reload(read));
-                park(&found, &stop, read.ok().map(|()| Found::Whole(spare)));
+                park(&found, &stop, read.ok().map(|()| Found::Whole(spare, Instant::now())));
                 done.store(false, Ordering::Release);
             }));
         match spawned {
@@ -649,10 +665,17 @@ impl<'a> Connection<'a> {
         let mut found = self.found.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         match found.take() {
             // A read the engine has moved past since is refused, and dropped.
-            Some(Found::Changes(read)) => self.engine.accept_zotero_reload(read).is_ok(),
+            Some(Found::Changes(read, at)) => {
+                if self.engine.accept_zotero_reload(read).is_err() {
+                    return false;
+                }
+                self.services.checks.zotero.remember(&self.engine, at);
+                true
+            }
             Some(Found::File(read)) => self.engine.accept_file_reload(read).is_ok(),
-            Some(Found::Whole(engine)) if whole => {
-                self.engine = engine.with_online_settings(self.settings.clone());
+            Some(Found::Whole(engine, at)) if whole => {
+                self.services.checks.zotero.remember(&engine, at);
+                self.engine = engine;
                 true
             }
             Some(Found::StartsOver) => {
@@ -1303,6 +1326,17 @@ impl<'a> Connection<'a> {
             }
         }
         let whole = resume.as_ref().is_none_or(|resume| resume.citation.is_empty());
+        let better_bibtex = saved
+            .cites()
+            .ok()
+            .and_then(|s| s.device.zotero_better_bibtex)
+            .unwrap_or(true);
+        if source == self.source
+            && matches!(source, Some(settings::LibrarySetting::Zotero(_)))
+            && !self.engine.picker_profile_matches(profile.as_deref(), better_bibtex)
+        {
+            self.source = None;
+        }
         let library = self.read_library(source.clone(), request.reload, profile, whole)?;
         let mut opening = Opening {
             language: request.language,
@@ -1383,20 +1417,26 @@ impl<'a> Connection<'a> {
         reload: bool,
         profile: Option<String>,
     ) -> Result<(), EngineError> {
-        let engine = (self.services.engine)()?.with_online_settings(self.settings.clone());
+        let mut engine = (self.services.engine)()?.with_online_settings(self.settings.clone());
+        let cache = self.services.checks.zotero.clone();
         let cancel = Cancellation::default();
         let landing = Arc::new(Landing::default());
         let (stop, landed, library) = (cancel.clone(), landing.clone(), source.clone());
         let spawned = std::thread::Builder::new()
             .name("ibis-picker-load".into())
             .spawn(crate::catalogue::carried(move || {
-                let open = || super::open_library(&engine, &library, reload, profile.as_deref(), &stop);
+                let mut open = || match &library {
+                    settings::LibrarySetting::Zotero(libraries) => {
+                        cache.open(&mut engine, libraries.libraries(), profile.as_deref(), reload, &stop)
+                    }
+                    _ => super::open_library(&engine, &library, reload, profile.as_deref(), &stop).map(|()| false),
+                };
                 // A cancelled check that published first retires this read once.
                 let opened = match open() {
                     Err(failure) if failure.code == ErrorCode::Cancelled && !stop.is_cancelled() => open(),
                     opened => opened,
                 };
-                landed.publish(&stop, opened.map(|()| engine));
+                landed.publish(&stop, opened.map(|reused| Loaded { engine, reused }));
             }));
         if spawned.is_err() {
             landing.publish(&cancel, Err(ErrorCode::SourceUnavailable.into()));
@@ -1421,7 +1461,7 @@ impl<'a> Connection<'a> {
 
     /// Wait up to `limit` for the library read, and take it once it landed.
     /// A draining engine stops waiting.
-    fn wait_loading(&mut self, limit: Duration) -> Option<(Loading, Result<Engine, EngineError>)> {
+    fn wait_loading(&mut self, limit: Duration) -> Option<(Loading, Result<Loaded, EngineError>)> {
         let draining = match &self.access {
             Access::Warm { draining, .. } => Some(*draining),
             Access::Private { .. } => None,
@@ -1450,11 +1490,14 @@ impl<'a> Connection<'a> {
 
     /// Use a library read that landed: its engine, or why it could not be
     /// read. A reload that failed keeps the last read while it still cites.
-    fn take_up(&mut self, source: settings::LibrarySetting, read: Result<Engine, EngineError>) -> Library {
+    fn take_up(&mut self, source: settings::LibrarySetting, read: Result<Loaded, EngineError>) -> Library {
         self.checked = None;
         match read {
-            Ok(engine) => {
+            Ok(Loaded { engine, reused }) => {
                 self.engine = engine;
+                if reused {
+                    self.start_check(&source);
+                }
                 self.source = Some(source);
                 Library::Read {
                     error: None,

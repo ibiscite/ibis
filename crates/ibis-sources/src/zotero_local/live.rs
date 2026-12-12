@@ -265,7 +265,7 @@ struct Server {
     major: u8,
     id: Option<String>,
 }
-#[derive(Clone)]
+#[derive(PartialEq, Eq)]
 struct Inventory {
     server: Server,
     version: u64,
@@ -277,8 +277,8 @@ struct Entry {
     item: Option<ItemData>,
     modified: Option<String>,
 }
-#[derive(Clone)]
 struct State {
+    read_at: Instant,
     inventory: Inventory,
     entries: BTreeMap<String, Arc<Entry>>,
     collections: Arc<BTreeMap<String, CollectionData>>,
@@ -289,7 +289,7 @@ struct State {
 #[derive(Clone)]
 pub struct LiveReader {
     library: Library,
-    state: Option<State>,
+    state: Option<Arc<State>>,
     limits: Limits,
 }
 impl fmt::Debug for LiveReader {
@@ -382,6 +382,30 @@ impl LiveReader {
         }
         (state.entries.len(), bytes)
     }
+    /// A picker may defer checking unsynced edits only until the next
+    /// periodic read. An inventory match must never move that deadline.
+    pub(crate) fn matches_inventory(
+        &self,
+        transport: &mut impl Transport,
+        max_age: Duration,
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<bool, LiveError> {
+        let Some(state) = &self.state else { return Ok(false) };
+        let mut budget = Budget {
+            limits: self.limits,
+            started: Instant::now(),
+            cancelled,
+        };
+        Ok(
+            (state.inventory.server.major == 10 || state.read_at.elapsed() < max_age)
+                && self.inventory(transport, &mut budget)? == state.inventory,
+        )
+    }
+
+    pub(crate) fn sync_versions(&self) -> bool {
+        self.state.as_ref().is_some_and(|s| s.inventory.server.major < 10)
+    }
+
     /// Zotero 10 reuses unchanged versions; older releases read all items.
     /// Reload and any server/counter discontinuity discard cached payloads.
     pub fn refresh(
@@ -431,7 +455,7 @@ impl LiveReader {
                     || old.collections != next.collections
                     || old.inventory.server != next.inventory.server
             });
-            let previous = self.state.replace(next);
+            let previous = self.state.replace(Arc::new(next));
             let (items, bytes) = self.retained_size();
             if items > self.limits.items || bytes > self.limits.bytes {
                 self.state = previous;
@@ -577,6 +601,7 @@ impl LiveReader {
             return Err(LiveError::Changing);
         }
         Ok(State {
+            read_at: Instant::now(),
             inventory: after,
             entries,
             collections,

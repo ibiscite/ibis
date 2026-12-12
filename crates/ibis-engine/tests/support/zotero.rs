@@ -12,6 +12,8 @@ use std::{
 };
 pub struct Server {
     pub port: u16,
+    #[allow(dead_code)]
+    pub major: Arc<AtomicU64>,
     #[allow(dead_code)] // The desktop's Zotero recovery scenarios change and pause the server.
     pub instance: Arc<AtomicU64>,
     #[allow(dead_code)]
@@ -64,6 +66,8 @@ impl Server {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         listener.set_nonblocking(true).unwrap();
         let port = listener.local_addr().unwrap().port();
+        let major = Arc::new(AtomicU64::new(10));
+        let release = major.clone();
         let instance = Arc::new(AtomicU64::new(1));
         let pause = Arc::new(AtomicBool::new(false));
         let paused = Arc::new(AtomicBool::new(false));
@@ -269,6 +273,7 @@ impl Server {
                 };
                 let body = serde_json::to_vec(&body).unwrap();
                 let id = id.load(Ordering::Relaxed);
+                let major = release.load(Ordering::Relaxed);
                 let status = if off.load(Ordering::Relaxed) {
                     "403 Forbidden"
                 } else if missing || no_text {
@@ -279,7 +284,7 @@ impl Server {
                 let version = if added_item.lock().unwrap().is_some() { 2 } else { 1 };
                 let _ = write!(
                     stream,
-                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\nZotero-API-Version: 3\r\nX-Zotero-Version: 10.0.6\r\nZotero-Server-ID: invented-{id}\r\nLast-Modified-Version: {version}\r\nTotal-Results: {total}\r\n\r\n",
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\nZotero-API-Version: 3\r\nX-Zotero-Version: {major}.0.6\r\nZotero-Server-ID: invented-{id}\r\nLast-Modified-Version: {version}\r\nTotal-Results: {total}\r\n\r\n",
                     body.len()
                 );
                 let _ = stream.write_all(&body);
@@ -287,6 +292,7 @@ impl Server {
         });
         Self {
             port,
+            major,
             instance,
             pause,
             paused,

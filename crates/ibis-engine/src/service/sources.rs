@@ -1,4 +1,5 @@
 //! Source handles stay outside Shared: callbacks upgrade only publication state.
+pub(crate) mod picker;
 use super::*;
 use ibis_os::sync::MutexExt;
 use ibis_sources::adapter::{AdapterError, SourceAdapter};
@@ -245,6 +246,11 @@ impl Engine {
         self.prepare_zotero_reload_guarded(reload, libraries, profile, cancel, |retire| retire())
     }
 
+    pub(crate) fn picker_profile_matches(&self, profile: Option<&str>, better_bibtex: bool) -> bool {
+        let source = self.resources.zotero.recover_lock();
+        source.profile() == profile && source.better_bibtex() == better_bibtex
+    }
+
     /// The client invokes `retire` while holding its current request/source
     /// guard. Only citation readiness changes during acquisition; data and
     /// health remain private until acceptance. An obsolete read must refuse
@@ -256,6 +262,17 @@ impl Engine {
         profile: Option<&str>,
         cancel: &Cancellation,
         mut guard: impl FnMut(&mut dyn FnMut() -> Result<(), EngineError>) -> Result<(), EngineError>,
+    ) -> Result<PreparedZoteroReload, EngineError> {
+        self.prepare_zotero(reload, libraries, profile, cancel, Some(&mut guard))
+    }
+
+    fn prepare_zotero(
+        &self,
+        reload: bool,
+        libraries: Option<&[ZoteroLibrary]>,
+        profile: Option<&str>,
+        cancel: &Cancellation,
+        mut guard: Option<&mut impl FnMut(&mut dyn FnMut() -> Result<(), EngineError>) -> Result<(), EngineError>>,
     ) -> Result<PreparedZoteroReload, EngineError> {
         cancel.check()?;
         let (base, resources) = {
@@ -295,6 +312,7 @@ impl Engine {
         let mut expected = base;
         let mut retirement_error = None;
         let outcome = candidate.read_zotero_observed(ZoteroRead::Refresh(reload), libraries, profile, cancel, || {
+            let Some(guard) = guard.as_mut() else { return Ok(()) };
             let retirement = (|| {
                 let mut retired = None;
                 guard(&mut || {
@@ -934,6 +952,14 @@ impl Engine {
         )
     }
 
+    fn better_bibtex(&self) -> bool {
+        self.online_settings
+            .as_ref()
+            .map(|path| crate::settings::load(path))
+            .and_then(|loaded| loaded.cites().ok()?.device.zotero_better_bibtex)
+            .unwrap_or(true)
+    }
+
     fn read_zotero_observed(
         &self,
         read: ZoteroRead,
@@ -950,12 +976,7 @@ impl Engine {
             None => source.libraries(),
         };
         let profile = profile.or(source.profile()).map(str::to_owned);
-        let better_bibtex = self
-            .online_settings
-            .as_ref()
-            .map(|path| crate::settings::load(path))
-            .and_then(|loaded| loaded.cites().ok()?.device.zotero_better_bibtex)
-            .unwrap_or(true);
+        let better_bibtex = self.better_bibtex();
         let mut chosen = (source.libraries() != wanted
             || source.profile() != profile.as_deref()
             || source.better_bibtex() != better_bibtex)
