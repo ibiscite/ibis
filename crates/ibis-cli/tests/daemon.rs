@@ -1204,19 +1204,9 @@ impl PrivateEngine {
     }
 
     fn call(&mut self, method: &str, params: Value) -> Value {
-        let mut response = self.reply(method, params);
+        let response = self.reply(method, params);
         assert!(response["result"].is_object(), "{response}");
-        let mut result = response["result"].take();
-        // Like a shell, finish an asynchronous open before acting on its library.
-        // Tests of the initial reply itself use reply() directly.
-        if method == "picker/open" {
-            let started = std::time::Instant::now();
-            while result["libraries"][0]["condition"] == "loading" {
-                assert!(started.elapsed() < READINESS_TIMEOUT, "library still loading: {result}");
-                result = self.call("picker/wait-library", json!({"revision":result["state"]["revision"]}));
-            }
-        }
-        result
+        response["result"].clone()
     }
 
     fn reply(&mut self, method: &str, params: Value) -> Value {
