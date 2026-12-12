@@ -165,6 +165,22 @@ struct PickerCitationDetails: View {
 
     private var references: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if store.action(.keepOrder)?.enabled == true {
+                let kept = store.state?.keepOrder == true
+                HStack {
+                    Text(PickerWords.text(kept ? .orderKept : .orderStyle))
+                        .macTextStyle(.subheadline).foregroundStyle(.secondary)
+                    Spacer()
+                    Toggle(store.title(.keepOrder), isOn: Binding(
+                        get: { store.state?.keepOrder == true }, set: store.keepOrder
+                    ))
+                    .toggleStyle(.checkbox)
+                    .disabled(!store.canRun(.keepOrder))
+                }
+                .padding(.leading, scale.titleInset)
+                .padding(.trailing, scale.inset)
+                .padding(.vertical, scale.tightSpacing)
+            }
             ForEach(Array(targets.enumerated()), id: \.element) { index, item in
                 let entry = store.citation[index]
                 let selected = currentReference == item

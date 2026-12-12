@@ -39,6 +39,7 @@ final class PickerStore: ObservableObject {
     /// A practice citation finished: Welcome's Try it page shows it where it would land.
     var practiceCompleted: ((String) -> Void)?
     @Published private(set) var isOpening = false
+    var isReloading: Bool { isOpening && opening?.reload == true }
     /// The opening's library is still being read: its loading card shows until it is.
     @Published private(set) var libraryLoading = false
     @Published private(set) var isDelivering = false

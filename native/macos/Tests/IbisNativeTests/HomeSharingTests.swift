@@ -26,8 +26,11 @@ final class HomeSharingTests: XCTestCase {
                              useLibrary: { _ in }, dropPDF: { _ in }, lookup: { _ in }, defaults: TestDefaults())
         await home.load()
         home.share([HomeReference(item: item, title: "Invented lanterns")])
+        XCTAssertTrue(home.needsPackPreview)
         home.pack(save: false)
         try await eventually { !home.busy }
+        XCTAssertTrue(home.packSummary?.contains("1 reference · 1 attachment") == true, home.packSummary ?? "")
+        XCTAssertFalse(home.needsPackPreview)
         let original = try XCTUnwrap(home.reports[.share]?.files.first { $0.hasPrefix("Attachments/") },
                                      home.messages[.share] ?? "")
         XCTAssertTrue(original.hasSuffix(".txt"))
@@ -45,8 +48,11 @@ final class HomeSharingTests: XCTestCase {
                        "Invented field notes")
 
         home.includeAttachments = false
+        XCTAssertNil(home.packSummary)
+        XCTAssertTrue(home.needsPackPreview)
         home.pack(save: false)
         try await eventually { !home.busy }
+        XCTAssertTrue(home.packSummary?.contains("0 attachments") == true, home.packSummary ?? "")
         let report = try XCTUnwrap(home.reports[.share])
         XCTAssertFalse(report.files.contains { $0.hasPrefix("Attachments/") })
     }
@@ -130,6 +136,7 @@ final class HomeSharingTests: XCTestCase {
         XCTAssertEqual(sent, token)
         let report = try XCTUnwrap(home.reports[.share])
         XCTAssertEqual(report.link, draft)
+        XCTAssertFalse(home.needsPackPreview, "A new preview would replace the upload link.")
         XCTAssertFalse(String(decoding: try JSONEncoder().encode(report), as: UTF8.self).contains(token))
 
         home.includeZenodoAttachments = true

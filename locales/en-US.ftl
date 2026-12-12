@@ -1568,6 +1568,7 @@ key-move-left = Move Left
 key-move-right = Move Right
 key-edit-citation = Show Citation Details
 key-go-to-citation = Go to Citation
+picker-order-style = Sorted by style
 picker-order-kept = Keeping your order
 picker-your-order = your order
 citation-details-prefix = Text before
@@ -2446,7 +2447,8 @@ verify-fix = Fix
 verify-fixed = Fixed
 verify-add = Add
 verify-added = Added
-verify-copy-corrected = Copy Corrected Text
+verify-copy-original = Copy Original Text
+verify-copy-corrected = Copy Corrected Text ({ $count })
 verify-copied = Copied
 verify-ambiguous = Several references match
 verify-year = Year differs
@@ -2544,6 +2546,13 @@ home-copy-hint-files = Return copies the pack as one file. Paste it into Mail, M
 home-recopy = Copy Citation
 home-open-reference = Open Reference
 home-refresh = Refresh
+home-pack-summary = { $references ->
+    [one] 1 reference
+   *[other] { $references } references
+    } · { $attachments ->
+    [one] 1 attachment
+   *[other] { $attachments } attachments
+    }
 home-current-draft = Current Draft
 home-chosen-references = Chosen References
 home-choose-references = Choose in Picker
@@ -3654,7 +3663,8 @@ picker-chosen-count = { $count } chosen
 picker-keyboard-help = Keyboard Shortcuts
 picker-key-move = Move Highlight
 picker-key-run-action = Run Action
-picker-key-next-control = Next Control
+picker-key-next-control = Add the highlighted search result, otherwise move to the next control
+picker-key-previous-control = Previous Control
 picker-key-close = Close or Clear
 picker-key-remove-last = Remove Last Reference
 picker-key-deliver-by-number = Deliver by Number

@@ -151,6 +151,8 @@ enum PickerWord {
     case openLibraryFile
     case openSource
     case openSystemSettings
+    case orderKept
+    case orderStyle
     case ownLibrary
     case packNumbered
     case page
@@ -200,6 +202,7 @@ enum PickerWord {
     case recordShortcut
     case references
     case reload
+    case reloading
     case rememberedFormat
     case remove
     case removeFilter
@@ -282,6 +285,7 @@ enum PickerWord {
     case verifyCitations
     case verifyCopied
     case verifyCopyCorrected
+    case verifyCopyOriginal
     case verifyFix
     case verifyFixed
     case versionCopied
@@ -1159,6 +1163,8 @@ enum PickerWords {
             .openLibraryFile: "افتح \u{2068}{IBIS_VALUE}\u{2069}",
             .openSource: "افتح المصدر",
             .openSystemSettings: "افتح إعدادات النظام",
+            .orderKept: "يُحافَظ على ترتيبك",
+            .orderStyle: "الترتيب حسب النمط",
             .ownLibrary: "استخدم مكتبتك",
             .packNumbered: "Numbered",
             .page: "صفحة",
@@ -1208,6 +1214,7 @@ enum PickerWords {
             .recordShortcut: "اكتب اختصارًا…",
             .references: "المراجع",
             .reload: "أعد تحميل المكتبة",
+            .reloading: "يُعاد تحميل المكتبة…",
             .rememberedFormat: "محفوظ لهذا التطبيق: \u{2068}{IBIS_VALUE}\u{2069}",
             .remove: "أزل من الاستشهاد",
             .removeFilter: "أزل \u{2068}{IBIS_VALUE}\u{2069}",
@@ -1289,7 +1296,8 @@ enum PickerWords {
             .verifyAdded: "أُضيف",
             .verifyCitations: "تحقّق من الاستشهادات",
             .verifyCopied: "نُسخ",
-            .verifyCopyCorrected: "انسخ النص المصحّح",
+            .verifyCopyCorrected: "انسخ النص المصحّح (\u{2068}{IBIS_VALUE}\u{2069})",
+            .verifyCopyOriginal: "انسخ النص الأصلي",
             .verifyFix: "أصلح",
             .verifyFixed: "أُصلح",
             .versionCopied: "نُسخ الإصدار.",
@@ -2103,6 +2111,8 @@ enum PickerWords {
             .openLibraryFile: "Open \u{2068}{IBIS_VALUE}\u{2069}",
             .openSource: "Open Source",
             .openSystemSettings: "Open System Settings",
+            .orderKept: "Keeping your order",
+            .orderStyle: "Sorted by style",
             .ownLibrary: "Use Your Own Library",
             .packNumbered: "Numbered",
             .page: "Page",
@@ -2152,6 +2162,7 @@ enum PickerWords {
             .recordShortcut: "Type a shortcut…",
             .references: "References",
             .reload: "Reload Library",
+            .reloading: "Reloading library…",
             .rememberedFormat: "Remembered for this app: \u{2068}{IBIS_VALUE}\u{2069}",
             .remove: "Remove from Citation",
             .removeFilter: "Remove \u{2068}{IBIS_VALUE}\u{2069}",
@@ -2233,7 +2244,8 @@ enum PickerWords {
             .verifyAdded: "Added",
             .verifyCitations: "Check Citations",
             .verifyCopied: "Copied",
-            .verifyCopyCorrected: "Copy Corrected Text",
+            .verifyCopyCorrected: "Copy Corrected Text (\u{2068}{IBIS_VALUE}\u{2069})",
+            .verifyCopyOriginal: "Copy Original Text",
             .verifyFix: "Fix",
             .verifyFixed: "Fixed",
             .versionCopied: "Version copied.",
@@ -3047,6 +3059,8 @@ enum PickerWords {
             .openLibraryFile: "Abrir \u{2068}{IBIS_VALUE}\u{2069}",
             .openSource: "Abrir la fuente",
             .openSystemSettings: "Abrir Ajustes del Sistema",
+            .orderKept: "Se conserva tu orden",
+            .orderStyle: "Orden según el estilo",
             .ownLibrary: "Usar tu propia biblioteca",
             .packNumbered: "Numbered",
             .page: "Página",
@@ -3096,6 +3110,7 @@ enum PickerWords {
             .recordShortcut: "Pulsa las teclas del atajo…",
             .references: "Referencias",
             .reload: "Volver a cargar la biblioteca",
+            .reloading: "Volviendo a cargar la biblioteca…",
             .rememberedFormat: "Formato guardado para esta app: \u{2068}{IBIS_VALUE}\u{2069}",
             .remove: "Eliminar de la cita",
             .removeFilter: "Quitar \u{2068}{IBIS_VALUE}\u{2069}",
@@ -3177,7 +3192,8 @@ enum PickerWords {
             .verifyAdded: "Añadido",
             .verifyCitations: "Comprobar citas",
             .verifyCopied: "Copiado",
-            .verifyCopyCorrected: "Copiar texto corregido",
+            .verifyCopyCorrected: "Copiar texto corregido (\u{2068}{IBIS_VALUE}\u{2069})",
+            .verifyCopyOriginal: "Copiar texto original",
             .verifyFix: "Corregir",
             .verifyFixed: "Corregido",
             .versionCopied: "Versión copiada.",
@@ -3991,6 +4007,8 @@ enum PickerWords {
             .openLibraryFile: "\u{2068}{IBIS_VALUE}\u{2069}を開く",
             .openSource: "出典を開く",
             .openSystemSettings: "システム設定を開く",
+            .orderKept: "指定した順序を保持",
+            .orderStyle: "スタイルに従って並べ替え",
             .ownLibrary: "自分のライブラリを使う",
             .packNumbered: "Numbered",
             .page: "ページ",
@@ -4040,6 +4058,7 @@ enum PickerWords {
             .recordShortcut: "ショートカットを入力…",
             .references: "参考文献",
             .reload: "ライブラリを再読み込み",
+            .reloading: "ライブラリを再読み込み中…",
             .rememberedFormat: "このアプリ用に記憶した形式：\u{2068}{IBIS_VALUE}\u{2069}",
             .remove: "引用から削除",
             .removeFilter: "\u{2068}{IBIS_VALUE}\u{2069}を解除",
@@ -4121,7 +4140,8 @@ enum PickerWords {
             .verifyAdded: "追加済み",
             .verifyCitations: "引用を確認",
             .verifyCopied: "コピー済み",
-            .verifyCopyCorrected: "修正したテキストをコピー",
+            .verifyCopyCorrected: "修正したテキストをコピー (\u{2068}{IBIS_VALUE}\u{2069})",
+            .verifyCopyOriginal: "元のテキストをコピー",
             .verifyFix: "修正",
             .verifyFixed: "修正済み",
             .versionCopied: "バージョンをコピーしました。",
@@ -4935,6 +4955,8 @@ enum PickerWords {
             .openLibraryFile: "打开 \u{2068}{IBIS_VALUE}\u{2069}",
             .openSource: "打开来源",
             .openSystemSettings: "打开“系统设置”",
+            .orderKept: "保持你的顺序",
+            .orderStyle: "按样式排序",
             .ownLibrary: "使用你自己的文献库",
             .packNumbered: "Numbered",
             .page: "页",
@@ -4984,6 +5006,7 @@ enum PickerWords {
             .recordShortcut: "输入快捷键…",
             .references: "参考文献",
             .reload: "重新载入文献库",
+            .reloading: "正在重新载入文献库…",
             .rememberedFormat: "为此应用记住的格式：\u{2068}{IBIS_VALUE}\u{2069}",
             .remove: "从引用中移除",
             .removeFilter: "移除 \u{2068}{IBIS_VALUE}\u{2069}",
@@ -5065,7 +5088,8 @@ enum PickerWords {
             .verifyAdded: "已添加",
             .verifyCitations: "检查引用",
             .verifyCopied: "已拷贝",
-            .verifyCopyCorrected: "拷贝更正后的文本",
+            .verifyCopyCorrected: "拷贝更正后的文本 (\u{2068}{IBIS_VALUE}\u{2069})",
+            .verifyCopyOriginal: "拷贝原文",
             .verifyFix: "修复",
             .verifyFixed: "已修复",
             .versionCopied: "已拷贝版本。",

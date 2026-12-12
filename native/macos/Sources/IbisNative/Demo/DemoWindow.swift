@@ -225,9 +225,10 @@ private struct DemoRoot: View {
                         DemoSlideView(slide: slide, declaration: declaration, scale: scale)
                     } else if let tab = document.selectedTab {
                         VStack(spacing: 0) {
-                            if document.presenting {
+                            // Manuscript scenes scroll their heading with the two cards.
+                            if document.presenting && tab.manuscript == nil {
                                 DemoStageHeading(tab: tab, scale: scale)
-                                    .padding(.top, MacLayout.formInset * scale)
+                                    .padding(.top, stageTop)
                             }
                             live(tab, stageTop: stageTop)
                         }
@@ -490,19 +491,15 @@ private struct DemoEditor: View {
             DemoTextView(scroll: document.editor(for: tab), scale: document.scale).id(tab.id)
         }
         if document.presenting {
-            GeometryReader { geometry in
-                // An essay has room for prose and a bibliography entry at the same zoom.
-                let lines = tab.id == .word ? 4 : 1
-                let page = (MacLayout.codePreviewHeight + MacLayout.settingsRowHeight * CGFloat(lines)) * scale
-                let room = geometry.size.height - stageTop - MacLayout.formInset
-                editor
-                    .frame(maxWidth: DemoMetrics.pageWidth * scale)
-                    .frame(height: max(0, min(page, room)))
-                    .modifier(DemoPaper())
-                    .padding(.horizontal, MacLayout.formInset)
-                    .padding(.top, stageTop)
-                    .frame(maxWidth: .infinity)
-            }
+            // Cap the page so the heading and editor centre together in the stage.
+            let lines = tab.id == .word ? 4 : 1
+            let page = (MacLayout.codePreviewHeight + MacLayout.settingsRowHeight * CGFloat(lines)) * scale
+            editor
+                .frame(maxWidth: DemoMetrics.pageWidth * scale, minHeight: 0, maxHeight: page)
+                .modifier(DemoPaper())
+                .padding(.horizontal, MacLayout.formInset)
+                .padding(.vertical, stageTop)
+                .frame(maxWidth: .infinity)
         } else if tab.id == .word {
             editor
                 .frame(maxWidth: DemoMetrics.pageWidth * scale)
@@ -577,7 +574,7 @@ private final class DemoTextViewport: NSView {
 /// a few words, one line on what comes next, and the key that does it.
 /// A live scene's heading while presenting: what it shows, in a few words,
 /// and one line on what to watch for.
-private struct DemoStageHeading: View {
+struct DemoStageHeading: View {
     let tab: DemoTab
     let scale: CGFloat
 

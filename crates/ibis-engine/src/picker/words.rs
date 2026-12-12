@@ -84,7 +84,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("verifyFixed", "verify-fixed"),
         ("verifyAdd", "verify-add"),
         ("verifyAdded", "verify-added"),
-        ("verifyCopyCorrected", "verify-copy-corrected"),
+        ("verifyCopyOriginal", "verify-copy-original"),
         ("verifyCopied", "verify-copied"),
         ("aiAdded", "ai-add-review"),
         ("aiKeep", "ai-add-keep"),
@@ -140,6 +140,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("chooseHint", "picker-native-choose-hint"),
         ("findSource", "picker-find-source-unnamed"),
         ("reload", "picker-reload-library"),
+        ("reloading", "library-reloading-unnamed"),
         ("library", "picker-library-region"),
         ("libraryPdfNotIndexed", "library-window-pdf-not-indexed"),
         ("libraryNoLocalPdf", "library-window-no-local-pdf"),
@@ -202,6 +203,8 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("peek", "palette-peek"),
         ("openSource", "picker-native-open-source"),
         ("keepOrder", "picker-keep-my-order"),
+        ("orderStyle", "picker-order-style"),
+        ("orderKept", "picker-order-kept"),
         ("undo", "picker-undo"),
         ("density", "picker-native-density"),
         ("compact", "general-density-compact"),
@@ -525,6 +528,7 @@ fn with_args() -> Vec<(&'static str, &'static str, &'static str, &'static str)> 
     vec![
         ("citedHere", "picker-recent-heading", "state", "cited"),
         ("removeFilter", "picker-remove-filter", "filter", VALUE),
+        ("verifyCopyCorrected", "verify-copy-corrected", "count", VALUE),
         ("checkDocument", "picker-native-check-document", "name", VALUE),
         (
             "recentBibliographyEntry",
