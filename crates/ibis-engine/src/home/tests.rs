@@ -302,16 +302,58 @@ fn check_library_offline_reports_bad_identifiers_and_hands_back_the_fixes_for_re
 
 #[test]
 fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib() {
-    let mut fixture = Fixture::new();
+    use crate::method::ShellMethod;
+    use crate::picker::connection::{Access, Checks, Connection, Histories, Services, Turned};
+    use crate::request::{BibRequest, CitedAs, ItemSelector};
+    use crate::write::bibtools::BibResult;
+    use serde_json::json;
+
+    let fixture = Fixture::new();
     let refs = fixture.path("refs.bib");
-    fs::write(&refs, "@book{kept2020, title={Kept}, year={2020}}\n").unwrap();
+    let existing = "@book{kept2020, title={Kept}, year={2020}}\n";
+    fs::write(&refs, existing).unwrap();
     let path = fixture.path("draft.tex");
-    fs::write(
-        &path,
-        "\\cite{vale2026lantern}, \\cite{kept2020}, \\cite{lantern2025}.\n\\bibliography{refs}\n",
-    )
-    .unwrap();
-    let report = fixture.report(HomeWork::CheckDocument { path });
+    let manuscript = "\\cite{vale2026lantern}, \\cite{kept2020}, \\cite{lantern2025}.\n\\bibliography{refs}\n";
+    fs::write(&path, manuscript).unwrap();
+
+    let owner = Arc::new(settings::Owner::open(fixture.settings.clone()));
+    let settings = |_| Arc::clone(&owner);
+    let services = Services {
+        engine: &|| Ok(Engine::new()?.with_documents_in_process()),
+        settings: &settings,
+        histories: &Histories::default(),
+        problems: &crate::diagnostics::Problems::default(),
+        checks: &Checks::default(),
+    };
+    let mut connection = Connection::new(services, Access::Private { paste: false }, fixture.settings.clone()).unwrap();
+    let mut turn = |method, params| match connection.answer(method, &params, |_| unreachable!()).unwrap() {
+        Turned::Reply(reply) => reply.unwrap(),
+        _ => panic!("Expected a reply to {method:?}"),
+    };
+    let mut run = |work| {
+        let started: HomeJobState = serde_json::from_value(turn(
+            ShellMethod::HomeStart,
+            json!(HomeStartRequest {
+                language: Language::default(),
+                library_file: Some(fixture.library.to_str().unwrap().into()),
+                work,
+            }),
+        ))
+        .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let job: HomeJobState =
+                serde_json::from_value(turn(ShellMethod::HomePoll, json!({ "id": started.id }))).unwrap();
+            if !job.running {
+                return job.result.unwrap_or_else(|| panic!("{}", job.status));
+            }
+            assert!(Instant::now() < deadline, "The window job did not finish");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let HomeResult::Report { report } = run(HomeWork::CheckDocument { path: path.clone() }) else {
+        panic!("Expected a document report");
+    };
     // The finding carries its own fix; the typo's finding carries none.
     let fixes: Vec<_> = report
         .findings
@@ -340,6 +382,70 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
     // The typo and the key the file already has are not offered.
     assert_eq!(keys, ["vale2026lantern"]);
     assert!(additions.entries[0].item.key.ends_with("lantern2026"));
+
+    // A follow-up job can run while the document report remains visible.
+    assert!(matches!(
+        run(HomeWork::ReviewBibliography {
+            items: vec![item.clone()],
+            style: None,
+        }),
+        HomeResult::Bibliography { .. }
+    ));
+
+    let mut add = |apply| {
+        serde_json::from_value(turn(
+            ShellMethod::Bib,
+            json!(BibRequest::Add {
+                path: file.into(),
+                entries: vec![CitedAs {
+                    key: key.clone(),
+                    item: ItemSelector::Id(item.clone()),
+                }],
+                apply,
+            }),
+        ))
+        .unwrap()
+    };
+    let BibResult::Preview(preview) = add(None) else {
+        panic!("Expected an Add preview");
+    };
+    assert_eq!(preview.changes.entries[0].key, *key);
+    assert_eq!(fs::read_to_string(&refs).unwrap(), existing);
+    assert_eq!(fs::read_to_string(&path).unwrap(), manuscript);
+    assert_eq!(fs::read_to_string(&fixture.library).unwrap(), LIBRARY);
+
+    // An edit in the source library cannot replace the reference in the preview.
+    let edited_library = LIBRARY.replace("An Invented Lantern", "A Different Work");
+    fs::write(&fixture.library, &edited_library).unwrap();
+    assert!(matches!(add(Some(preview.changes.confirm)), BibResult::Applied(_)));
+    let after = fs::read_to_string(&refs).unwrap();
+    assert!(after.starts_with(existing), "{after}");
+    assert!(after.contains("{vale2026lantern,"), "{after}");
+    assert!(after.contains("An Invented Lantern"), "{after}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), manuscript);
+    assert_eq!(fs::read_to_string(&fixture.library).unwrap(), edited_library);
+}
+
+#[test]
+fn a_typo_whose_words_name_the_same_reference_is_still_fixed() {
+    let mut fixture = Fixture::new();
+    fs::write(
+        &fixture.library,
+        "@book{okafor2019, author={Okafor, Nneka}, title={Tidal Gardens}, year={2019}}\n",
+    )
+    .unwrap();
+    let path = fixture.path("draft.md");
+    fs::write(&path, "See [@okafr2019].\n").unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path });
+    let [finding] = report.findings.as_slice() else {
+        panic!("{:?}", report.findings.iter().map(|f| &f.text).collect::<Vec<_>>());
+    };
+    // The key's words point to the very reference the typo is near.
+    assert!(finding.text.contains("Okafor (2019)"), "{}", finding.text);
+    let Some(HomeFix::Rename { label, to, .. }) = &finding.fix else {
+        panic!("No key change offered: {}", finding.text);
+    };
+    assert_eq!((label.as_str(), to.as_str()), ("Use okafor2019", "okafor2019"));
 }
 
 #[test]

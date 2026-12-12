@@ -148,7 +148,7 @@ pub fn take_attachment_grant(path: &Path, app: Option<&str>, library: &LibraryId
         settings.device.attachment_text_grants.remove(library);
         Ok::<_, SettingsError>(allowed)
     })
-    .map_err(|error| error.code())?;
+    .map_err(EngineError::from)?;
     Ok(allowed)
 }
 
@@ -196,7 +196,7 @@ pub(super) fn change_attachment(
             device.attachment_text_grants.insert(library, attribution(by));
             Ok::<_, SettingsError>(())
         })
-        .map_err(|error| error.code())?;
+        .map_err(EngineError::from)?;
     Ok(())
 }
 
@@ -230,7 +230,7 @@ pub fn note_connection(path: &Path, app: &str, connected: bool, by: Actor) -> Re
         }
         Ok::<_, SettingsError>(before)
     })
-    .map_err(|error| error.code())?;
+    .map_err(EngineError::from)?;
     Ok(before)
 }
 
@@ -247,7 +247,7 @@ pub fn restore_grants(path: &Path, app: &str, grants: Option<AppGrants>) -> Resu
         };
         Ok::<_, SettingsError>(())
     })
-    .map_err(|error| error.code())?;
+    .map_err(EngineError::from)?;
     Ok(())
 }
 
@@ -279,7 +279,7 @@ pub(crate) fn last_request(settings: &Path) -> Option<u64> {
 
 pub fn clear(settings: &Path, app: &str) -> Result<(), EngineError> {
     let path = activity_path(settings, app).ok_or(ErrorCode::BadInput)?;
-    let _lock = writer_lock(&path).map_err(|error| error.code())?;
+    let _lock = writer_lock(&path).map_err(EngineError::from)?;
     super::backup::save(&path, "[]", true).map_err(|_| ErrorCode::SourceUnavailable.into())
 }
 

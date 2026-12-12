@@ -131,6 +131,21 @@ fn delivery_rows_use_the_captured_app_name_or_a_readable_label() -> io::Result<(
     Ok(())
 }
 
+#[test]
+fn an_app_is_named_as_people_know_it_never_by_its_id() {
+    let directory = tempfile::tempdir().unwrap();
+    let grants = grants_in(&directory);
+    let windows = |id: &str| AppId {
+        system: System::Windows,
+        id: id.into(),
+    };
+    assert_eq!(grants.app_name(&windows(r"C:\Invented\Claude\claude.exe")), "Claude");
+    assert_eq!(grants.app_name(&word()), "Microsoft Word");
+    let captured = mac("org.example.app-173");
+    grants.remember(&captured, None, Some("Invented Writer"));
+    assert_eq!(grants.app_name(&captured), "Invented Writer");
+}
+
 /// The file is the only copy: one process's choice is seen by the next answer
 /// in another, and neither overwrites the other's apps.
 #[test]

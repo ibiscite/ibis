@@ -8118,6 +8118,11 @@
                 "help": null,
                 "hidden": false
               },
+              "libreoffice": {
+                "aliases": [],
+                "help": null,
+                "hidden": false
+              },
               "lookup": {
                 "aliases": [],
                 "help": null,
@@ -9532,6 +9537,451 @@
         "shortFlagAliases": [],
         "subcommandRequired": false,
         "subcommands": {}
+      },
+      "libreoffice": {
+        "aliases": [],
+        "arguments": {
+          "file": {
+            "action": "Append",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Open a BibTeX, BibLaTeX, CSL-JSON, RIS, CSV or EndNote XML file, or a folder of PDFs Ibis has kept; repeat for several libraries",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "file",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--file PATH",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "PATH"
+            ]
+          },
+          "help": {
+            "action": "Help",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 0,
+              "min": 0
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Print help",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "help",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": "h",
+            "shortAliases": [],
+            "spelling": "--help",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": []
+          },
+          "source": {
+            "action": "Append",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Read a library through a source adapter, such as endnote=Invented.enl or endnote=export.xml; repeat for several",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "source",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--source NAME[=LIBRARY]",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "NAME[=LIBRARY]"
+            ]
+          },
+          "zotero-group": {
+            "action": "Append",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Read a local Zotero group library by its group ID; repeat for several",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "zotero-group",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--zotero-group GROUP_ID",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "GROUP_ID"
+            ]
+          },
+          "zotero-profile": {
+            "action": "Set",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Which Zotero profile to read while Zotero is closed, when there are several",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "zotero-profile",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--zotero-profile NAME",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "NAME"
+            ]
+          }
+        },
+        "argumentsRequiredElseHelp": false,
+        "description": "Cite in LibreOffice Writer with the Ibis add-on",
+        "groups": {},
+        "hidden": false,
+        "longFlag": null,
+        "longFlagAliases": [],
+        "shortFlag": null,
+        "shortFlagAliases": [],
+        "subcommandRequired": true,
+        "subcommands": {
+          "edit": {
+            "aliases": [],
+            "arguments": {
+              "help": {
+                "action": "Help",
+                "allowHyphenValues": false,
+                "allowNegativeNumbers": false,
+                "arity": {
+                  "max": 0,
+                  "min": 0
+                },
+                "conflicts": [],
+                "default": [],
+                "delimiter": null,
+                "exclusive": false,
+                "global": false,
+                "help": "Print help",
+                "hidden": false,
+                "ignoreCase": false,
+                "index": null,
+                "last": false,
+                "long": "help",
+                "longAliases": [],
+                "possibleValues": {},
+                "requireEquals": false,
+                "required": false,
+                "short": "h",
+                "shortAliases": [],
+                "spelling": "--help",
+                "terminator": null,
+                "trailingVarArg": false,
+                "valueNames": []
+              }
+            },
+            "argumentsRequiredElseHelp": false,
+            "description": "Change the front Writer document; the Ibis add-on runs this",
+            "groups": {},
+            "hidden": true,
+            "longFlag": null,
+            "longFlagAliases": [],
+            "shortFlag": null,
+            "shortFlagAliases": [],
+            "subcommandRequired": true,
+            "subcommands": {
+              "bibliography": {
+                "aliases": [],
+                "arguments": {
+                  "help": {
+                    "action": "Help",
+                    "allowHyphenValues": false,
+                    "allowNegativeNumbers": false,
+                    "arity": {
+                      "max": 0,
+                      "min": 0
+                    },
+                    "conflicts": [],
+                    "default": [],
+                    "delimiter": null,
+                    "exclusive": false,
+                    "global": false,
+                    "help": "Print help",
+                    "hidden": false,
+                    "ignoreCase": false,
+                    "index": null,
+                    "last": false,
+                    "long": "help",
+                    "longAliases": [],
+                    "possibleValues": {},
+                    "requireEquals": false,
+                    "required": false,
+                    "short": "h",
+                    "shortAliases": [],
+                    "spelling": "--help",
+                    "terminator": null,
+                    "trailingVarArg": false,
+                    "valueNames": []
+                  }
+                },
+                "argumentsRequiredElseHelp": false,
+                "description": "A bibliography at the cursor",
+                "groups": {},
+                "hidden": false,
+                "longFlag": null,
+                "longFlagAliases": [],
+                "shortFlag": null,
+                "shortFlagAliases": [],
+                "subcommandRequired": false,
+                "subcommands": {}
+              },
+              "insert": {
+                "aliases": [],
+                "arguments": {
+                  "help": {
+                    "action": "Help",
+                    "allowHyphenValues": false,
+                    "allowNegativeNumbers": false,
+                    "arity": {
+                      "max": 0,
+                      "min": 0
+                    },
+                    "conflicts": [],
+                    "default": [],
+                    "delimiter": null,
+                    "exclusive": false,
+                    "global": false,
+                    "help": "Print help",
+                    "hidden": false,
+                    "ignoreCase": false,
+                    "index": null,
+                    "last": false,
+                    "long": "help",
+                    "longAliases": [],
+                    "possibleValues": {},
+                    "requireEquals": false,
+                    "required": false,
+                    "short": "h",
+                    "shortAliases": [],
+                    "spelling": "--help",
+                    "terminator": null,
+                    "trailingVarArg": false,
+                    "valueNames": []
+                  }
+                },
+                "argumentsRequiredElseHelp": false,
+                "description": "The citation the picker sent, at the cursor",
+                "groups": {},
+                "hidden": false,
+                "longFlag": null,
+                "longFlagAliases": [],
+                "shortFlag": null,
+                "shortFlagAliases": [],
+                "subcommandRequired": false,
+                "subcommands": {}
+              },
+              "refresh": {
+                "aliases": [],
+                "arguments": {
+                  "help": {
+                    "action": "Help",
+                    "allowHyphenValues": false,
+                    "allowNegativeNumbers": false,
+                    "arity": {
+                      "max": 0,
+                      "min": 0
+                    },
+                    "conflicts": [],
+                    "default": [],
+                    "delimiter": null,
+                    "exclusive": false,
+                    "global": false,
+                    "help": "Print help",
+                    "hidden": false,
+                    "ignoreCase": false,
+                    "index": null,
+                    "last": false,
+                    "long": "help",
+                    "longAliases": [],
+                    "possibleValues": {},
+                    "requireEquals": false,
+                    "required": false,
+                    "short": "h",
+                    "shortAliases": [],
+                    "spelling": "--help",
+                    "terminator": null,
+                    "trailingVarArg": false,
+                    "valueNames": []
+                  }
+                },
+                "argumentsRequiredElseHelp": false,
+                "description": "Every citation and bibliography brought up to date",
+                "groups": {},
+                "hidden": false,
+                "longFlag": null,
+                "longFlagAliases": [],
+                "shortFlag": null,
+                "shortFlagAliases": [],
+                "subcommandRequired": false,
+                "subcommands": {}
+              }
+            }
+          },
+          "setup": {
+            "aliases": [],
+            "arguments": {
+              "help": {
+                "action": "Help",
+                "allowHyphenValues": false,
+                "allowNegativeNumbers": false,
+                "arity": {
+                  "max": 0,
+                  "min": 0
+                },
+                "conflicts": [],
+                "default": [],
+                "delimiter": null,
+                "exclusive": false,
+                "global": false,
+                "help": "Print help",
+                "hidden": false,
+                "ignoreCase": false,
+                "index": null,
+                "last": false,
+                "long": "help",
+                "longAliases": [],
+                "possibleValues": {},
+                "requireEquals": false,
+                "required": false,
+                "short": "h",
+                "shortAliases": [],
+                "spelling": "--help",
+                "terminator": null,
+                "trailingVarArg": false,
+                "valueNames": []
+              }
+            },
+            "argumentsRequiredElseHelp": false,
+            "description": "Open the Ibis add-on in LibreOffice, which asks before installing it",
+            "groups": {},
+            "hidden": false,
+            "longFlag": null,
+            "longFlagAliases": [],
+            "shortFlag": null,
+            "shortFlagAliases": [],
+            "subcommandRequired": false,
+            "subcommands": {}
+          },
+          "status": {
+            "aliases": [],
+            "arguments": {
+              "help": {
+                "action": "Help",
+                "allowHyphenValues": false,
+                "allowNegativeNumbers": false,
+                "arity": {
+                  "max": 0,
+                  "min": 0
+                },
+                "conflicts": [],
+                "default": [],
+                "delimiter": null,
+                "exclusive": false,
+                "global": false,
+                "help": "Print help",
+                "hidden": false,
+                "ignoreCase": false,
+                "index": null,
+                "last": false,
+                "long": "help",
+                "longAliases": [],
+                "possibleValues": {},
+                "requireEquals": false,
+                "required": false,
+                "short": "h",
+                "shortAliases": [],
+                "spelling": "--help",
+                "terminator": null,
+                "trailingVarArg": false,
+                "valueNames": []
+              }
+            },
+            "argumentsRequiredElseHelp": false,
+            "description": "Say whether LibreOffice and the Ibis add-on are installed",
+            "groups": {},
+            "hidden": false,
+            "longFlag": null,
+            "longFlagAliases": [],
+            "shortFlag": null,
+            "shortFlagAliases": [],
+            "subcommandRequired": false,
+            "subcommands": {}
+          }
+        }
       },
       "lookup": {
         "aliases": [],

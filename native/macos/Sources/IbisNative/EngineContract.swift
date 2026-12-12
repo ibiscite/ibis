@@ -1174,6 +1174,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case zoteroWebKeyRefused = "zotero-web-key-refused"
     case zoteroWebKeyStore = "zotero-web-key-store"
     case zoteroWebUnfinished = "zotero-web-unfinished"
+    case settingsInvalid = "settings-invalid"
 }
 
 enum FeedbackKind: String, Codable, Hashable, Sendable {
@@ -3517,6 +3518,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
 }
 
 struct PickerSection: Codable, Hashable, Sendable {
+    let heading: Bool?
     let kind: PickerSectionKind
     let rows: [PickerRow]
     let title: String?
@@ -4803,7 +4805,6 @@ enum SettingsPageId: String, Codable, Hashable, Sendable {
     case advanced = "advanced"
     case about = "about"
     case word = "word"
-    case libreOffice = "libre-office"
     case editors = "editors"
     case ai = "ai"
     case online = "online"

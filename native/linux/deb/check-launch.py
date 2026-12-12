@@ -99,6 +99,19 @@ def choose_library(desktop, frame, button_id, path):
                            and node.getState().contains(pyatspi.STATE_FOCUSED) for node in check.walk(dialog)),
                "the library location field did not receive focus")
     check.type_text(str(path))
+
+    def typed():
+        for node in check.walk(dialog):
+            state = node.getState()
+            if state.contains(pyatspi.STATE_EDITABLE) and state.contains(pyatspi.STATE_FOCUSED):
+                try:
+                    return node.queryText().getText(0, -1) == str(path)
+                except NotImplementedError:
+                    return False
+        return False
+
+    # Click Open only once the whole path is in the field; a slow desktop may still be typing.
+    check.wait(typed, "the library path did not reach the location field")
     check.click(dialog, "Open")  # The stock GTK file chooser button.
     check.wait(lambda: not windows_named(title), "the library dialog did not close")
 
@@ -164,11 +177,15 @@ def cite_from_picker(desktop, title):
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=5)
     check.key("Return")
     check.wait(lambda: check.clipboard() == expected, "clipboard did not match the expected UTF-8 bytes")
-    check.wait(lambda: (search := shown(frame, check.say("picker-search-label")))
-               and search.queryText().getText(0, -1) == "", "copy did not clear Search in the open picker")
+    # A copy puts the picker away, as on the Mac and in check-picker.py.
+    check.wait(lambda: not frame.getState().contains(pyatspi.STATE_SHOWING), "the copy left the picker open")
     paste_in_editor(expected)
     print(f"Return copied {expected.decode()} and Ctrl+V delivered it to the blank editor.", flush=True)
-    check.output("xdotool", "windowactivate", "--sync", window)
+    # Opening it again shows the same picker with an empty search.
+    _, again, frame = launch(desktop, title)
+    assert again == pid, "opening again started a second picker"
+    check.wait(lambda: (search := shown(frame, check.say("picker-search-label")))
+               and search.queryText().getText(0, -1) == "", "the picker reopened with the old search")
     quit_picker(pid)
 
 

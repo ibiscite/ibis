@@ -654,6 +654,8 @@ public sealed partial class PickerWindow : Window
                 if (!active || !IsCurrent(source, input))
                     return 0;
                 bool pasting = grant.Plan.Action == DeliveryAction.Paste;
+                // An app that took the citation itself (LibreOffice, LyX) gets the keyboard back, as after a paste.
+                bool sent = grant.Plan.Reason == CopyReason.SentToApp;
                 if (grant.Editor is { } editor)
                 {
                     editorDelivering = true;
@@ -670,11 +672,11 @@ public sealed partial class PickerWindow : Window
                 input = BeginInput();
                 SetSearchText("");
                 ShowCitation(null);
-                if (pasting)
+                if (pasting || sent)
                 {
                     // The paste waits for the captured window to come back in front.
                     hidden = true;
-                    HidePopup(returnFocus: pasting, forDelivery: true);
+                    HidePopup(returnFocus: true, forDelivery: true);
                 }
                 return receipt;
             }, receipt => Task.Run(() => NativePaste.Paste(receipt, () => engine.Running)), closing.Token,

@@ -20,3 +20,6 @@ __pycache__/
 
 # The Tauri app was removed (#2581); its generated files must not come back.
 /apps/
+
+# Local package builds
+/dist-local/

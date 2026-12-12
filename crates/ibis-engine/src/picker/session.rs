@@ -1986,19 +1986,19 @@ impl PickerSession {
         });
         let search_empty = self.query.trim().is_empty();
         if palette.is_none() && screen.search_prompt.is_some() && search_empty && !self.added.is_empty() {
+            // The citation card holds what is chosen; the list keeps only what isn't.
             for section in &mut sections {
                 section.rows.retain(|row| self.added_index(&row.id, None).is_none());
             }
-            sections.insert(
-                0,
-                PickerSection {
-                    kind: PickerSectionKind::Chosen,
-                    title: None,
-                    rows: self.chosen_rows().cloned().collect(),
-                },
-            );
         }
         sections.retain(|section| !section.rows.is_empty());
+        // A lone list of matches needs no heading; any other list, or a command group, has one.
+        let several = sections.len() > 1;
+        for section in &mut sections {
+            section.heading = section.title.is_some()
+                || (palette.is_none()
+                    && (several || !matches!(section.kind, PickerSectionKind::Best | PickerSectionKind::Closest)));
+        }
         if palette.is_none() && screen.search_prompt.is_some() {
             if cfg!(target_os = "macos") && self.opening.ready() && !self.practice {
                 screen.scope_suggestions = engine.picker_scopes(&self.query);

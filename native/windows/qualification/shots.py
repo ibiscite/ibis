@@ -110,7 +110,7 @@ def capture(executable, scenario, theme, output, module, driver, document):
                     return False
                 if chosen == 1 and not state.get("inCitation"):
                     return False
-                if chosen is not None and chosen > 1 and state.get("references") != f"{chosen} chosen":
+                if chosen is not None and chosen > 1 and state.get("references") != chosen:
                     return False
                 return True
 

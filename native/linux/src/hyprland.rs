@@ -1,12 +1,12 @@
 //! Hyprland (as on Omarchy) has no RemoteDesktop portal and no portal that
 //! says which window is in front, so Ibis asks Hyprland itself, over the
-//! socket every Hyprland session opens, and types Ctrl+V with `wtype`
-//! through Wayland's virtual keyboard. Ibis never edits Hyprland's settings.
+//! socket every Hyprland session opens. Ctrl+V goes to one window by its
+//! address, so a citation can never land in a window that took focus in the
+//! meantime. Ibis never edits Hyprland's settings.
 use std::{
     io::{Read, Write},
     os::unix::net::UnixStream,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
     time::Duration,
 };
 
@@ -47,13 +47,7 @@ pub fn active() -> Option<Window> {
 }
 
 fn active_at(socket: &Path) -> Option<Window> {
-    let mut stream = UnixStream::connect(socket).ok()?;
-    stream.set_read_timeout(Some(TIMEOUT)).ok()?;
-    stream.set_write_timeout(Some(TIMEOUT)).ok()?;
-    stream.write_all(b"j/activewindow").ok()?;
-    let mut reply = Vec::new();
-    stream.take(MAX_REPLY).read_to_end(&mut reply).ok()?;
-    window(&reply)
+    window(ask(socket, "j/activewindow")?.as_bytes())
 }
 
 /// Hyprland's JSON for the active window; `{}` when none is.
@@ -62,30 +56,49 @@ fn window(reply: &[u8]) -> Option<Window> {
     let address = value["address"].as_str().filter(|address| !address.is_empty())?;
     Some(Window {
         address: address.to_owned(),
-        pid: value["pid"].as_u64().and_then(|pid| u32::try_from(pid).ok()).filter(|pid| *pid > 0),
+        pid: value["pid"]
+            .as_u64()
+            .and_then(|pid| u32::try_from(pid).ok())
+            .filter(|pid| *pid > 0),
     })
 }
 
-/// `wtype`, which Omarchy installs, found where Ibis finds its other tools.
-pub fn typist() -> Option<PathBuf> {
-    ibis_os::tools::find("wtype")
+/// Press Ctrl+V in one window, named by its address, and in no other.
+/// Hyprland sends the keys to that window even if another one took focus.
+pub fn paste_into(address: &str) -> bool {
+    socket().is_some_and(|socket| paste_at(&socket, address))
 }
 
-/// Whether Ibis can paste here without asking the desktop.
-pub fn can_paste() -> bool {
-    running() && typist().is_some()
+fn paste_at(socket: &Path, address: &str) -> bool {
+    shortcut_requests(address).is_some_and(|requests| {
+        requests
+            .iter()
+            .any(|request| ask(socket, request).is_some_and(|reply| reply.trim_start().starts_with("ok")))
+    })
 }
 
-/// Press Ctrl+V once in the window in front.
-pub fn paste() -> bool {
-    let Some(wtype) = typist() else { return false };
-    Command::new(wtype)
-        .args(["-M", "ctrl", "-k", "v", "-m", "ctrl"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+/// The same Ctrl+V, first as Hyprland's Lua settings spell it (0.55 on),
+/// then as older releases do. Each form fails harmlessly on the other.
+fn shortcut_requests(address: &str) -> Option<[String; 2]> {
+    let hex = address.strip_prefix("0x")?;
+    if hex.is_empty() || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some([
+        format!(r#"dispatch hl.dsp.send_shortcut({{ mods = "CTRL", key = "v", window = "address:{address}" }})"#),
+        format!("dispatch sendshortcut CTRL, V, address:{address}"),
+    ])
+}
+
+/// One request and its reply; Hyprland answers one request per connection.
+fn ask(socket: &Path, request: &str) -> Option<String> {
+    let mut stream = UnixStream::connect(socket).ok()?;
+    stream.set_read_timeout(Some(TIMEOUT)).ok()?;
+    stream.set_write_timeout(Some(TIMEOUT)).ok()?;
+    stream.write_all(request.as_bytes()).ok()?;
+    let mut reply = Vec::new();
+    stream.take(MAX_REPLY).read_to_end(&mut reply).ok()?;
+    String::from_utf8(reply).ok()
 }
 
 #[cfg(test)]
@@ -94,7 +107,8 @@ mod tests {
 
     #[test]
     fn reads_the_active_window_and_none() {
-        let reply = br#"{"address":"0x5581a2b3c4d0","mapped":true,"pid":4242,"class":"obsidian","title":"Invented notes"}"#;
+        let reply =
+            br#"{"address":"0x5581a2b3c4d0","mapped":true,"pid":4242,"class":"obsidian","title":"Invented notes"}"#;
         assert_eq!(
             window(reply),
             Some(Window {
@@ -137,6 +151,47 @@ mod tests {
             })
         );
         server.join().unwrap();
+        std::fs::remove_dir_all(runtime).unwrap();
+    }
+
+    #[test]
+    fn ctrl_v_names_one_window_and_nothing_else() {
+        let [lua, legacy] = shortcut_requests("0x5581a2b3c4d0").unwrap();
+        assert_eq!(
+            lua,
+            r#"dispatch hl.dsp.send_shortcut({ mods = "CTRL", key = "v", window = "address:0x5581a2b3c4d0" })"#
+        );
+        assert_eq!(legacy, "dispatch sendshortcut CTRL, V, address:0x5581a2b3c4d0");
+        for odd in ["", "0x", "5581", "0x12\"\nos.exit()", "0xzz", "0x1 2"] {
+            assert_eq!(shortcut_requests(odd), None, "{odd:?}");
+        }
+    }
+
+    #[test]
+    fn pastes_with_whichever_form_hyprland_takes() {
+        let runtime = std::env::temp_dir().join(format!("ibis-hypr-paste-{}", std::process::id()));
+        std::fs::create_dir_all(&runtime).unwrap();
+        let socket = runtime.join(".socket.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let server = std::thread::spawn(move || {
+            let mut seen = Vec::new();
+            for reply in ["Invalid dispatcher", "ok"] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = vec![0; 512];
+                let read = stream.read(&mut request).unwrap();
+                seen.push(String::from_utf8_lossy(&request[..read]).into_owned());
+                stream.write_all(reply.as_bytes()).unwrap();
+            }
+            seen
+        });
+        assert!(paste_at(&socket, "0xabc"));
+        let seen = server.join().unwrap();
+        assert!(seen[0].starts_with("dispatch hl.dsp.send_shortcut("), "{seen:?}");
+        assert_eq!(seen[1], "dispatch sendshortcut CTRL, V, address:0xabc");
+        assert!(
+            !paste_at(&socket, "not an address"),
+            "nothing is sent for a bad address"
+        );
         std::fs::remove_dir_all(runtime).unwrap();
     }
 }

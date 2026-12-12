@@ -61,7 +61,7 @@ case "$system:$command" in
   mac:run) exec bash scripts/native-macos.sh run --file "${1:-$library}" --show ;;
   mac:shots) out=${1:-.local/shots/mac}; shift || true
     only=(); for id in "$@"; do only+=(--only "$id"); done
-    exec bash scripts/native-macos.sh shots "$out" "${only[@]}" ;;
+    exec bash scripts/native-macos.sh shots "$out" ${only[@]+"${only[@]}"} ;;
   mac:smoke) bash scripts/native-macos.sh build
     exec python3 scripts/smoke-native.py --app target/native-macos/Ibis.app --output .local/smoke/mac.json ;;
 

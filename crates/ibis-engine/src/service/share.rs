@@ -162,19 +162,29 @@ impl Engine {
         destination: &Path,
         cancel: &Cancellation,
     ) -> Result<(), EngineError> {
+        use ibis_sources::zotero_local::closed::{ClosedError, open_resident_file};
         let source = self
             .reference_pdf_paths(item, Reach::Open, cancel)?
             .into_iter()
             .next()
             .ok_or_else(|| error(ErrorCode::NotFound))?;
         let destination = replaceable_path(destination)?;
+        let stopped = cancel.clone();
+        let mut original = open_resident_file(&source, Arc::new(move || stopped.is_cancelled()))
+            .map_err(|failure| match failure {
+                ClosedError::CloudOnly => {
+                    EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::OnlineOnlyFile)
+                }
+                ClosedError::Cancelled => error(ErrorCode::Cancelled),
+                _ => error(ErrorCode::SourceUnavailable),
+            })?
+            .ok_or_else(|| error(ErrorCode::SourceUnavailable))?;
         // Saving over the PDF itself leaves it as it is.
         if std::fs::canonicalize(&destination).is_ok_and(|existing| existing == source) {
             return Ok(());
         }
         let parent = destination.parent().ok_or_else(|| error(ErrorCode::Internal))?;
         let mut staged = tempfile::NamedTempFile::new_in(parent).map_err(|failure| written(&failure))?;
-        let mut original = std::fs::File::open(&source).map_err(|_| error(ErrorCode::SourceUnavailable))?;
         cancel.check()?;
         std::io::copy(&mut original, staged.as_file_mut()).map_err(|failure| written(&failure))?;
         staged.as_file().sync_all().map_err(|failure| written(&failure))?;

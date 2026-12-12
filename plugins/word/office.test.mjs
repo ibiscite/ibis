@@ -749,6 +749,20 @@ test("two citations side by side stay apart through a note style and back", asyn
   assert.equal(word.texts().join(""), text);
 });
 
+test("a refusal retains its reason when the new field cannot be removed", async () => {
+  const word = new Word();
+  const doc = {
+    ...document(word.context),
+    remove() { throw new Error("Test cleanup failure"); },
+  };
+  await assert.rejects(run("insert", { style: "apa", key: "absent" }, doc, ibis), (error) => {
+    assert.equal(error.word, "emptyLeft");
+    assert.equal(error.cause.word, "actionFieldsRefused");
+    assert.equal(error.cause.values.reason, "reference");
+    return true;
+  });
+});
+
 test("a reference Ibis cannot find leaves no empty field or footnote", async () => {
   for (const style of ["apa", "chicago-notes-bibliography"]) {
     const word = new Word();

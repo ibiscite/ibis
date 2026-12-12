@@ -62,7 +62,7 @@ reason-missing-file = The library file was moved, renamed or removed.
     .agent = Ask the user to locate the library file, then start a new session.
     .app = Locate the library file.
 reason-file-read-timeout = The library file didn’t finish reading in time.
-reason-online-only-file = The library file is online-only.
+reason-online-only-file = The file is kept online only.
     .cli = Download it to this computer, then try again.
     .agent = Ask the person to download the library file to this computer, then try again.
     .app = Download it to this computer, then try again.
@@ -177,6 +177,7 @@ reason-zotero-web-key-needed = Add your zotero.org API key in Settings › Libra
 reason-zotero-web-key-refused = zotero.org didn’t accept your API key. It may be mistyped, deleted, or no longer allowed to read this library. Add a new key in Settings › Libraries.
 reason-zotero-web-key-store = Ibis couldn’t get your zotero.org key from this computer's password store. Unlock it, or add the key again in Settings › Libraries.
 reason-zotero-web-unfinished = zotero.org is still sending your library. Ibis carries on where it stopped next time.
+reason-settings-invalid = Ibis couldn’t read its settings file. Open Settings to see what’s wrong or reset them. Your library is unchanged.
 reason-source-failed = The source adapter didn’t read the library: it couldn’t, it stopped, it took too long, or it answered in a way Ibis doesn’t accept.
     .cli = Try again; ibis sources check shows what the adapter answers.
     .agent = Ask the person to run ibis sources check for this source.
@@ -976,6 +977,7 @@ settings-backup-folder = Backup folder
 settings-backup-folder-line = Keeps a copy of your settings in a folder you choose, such as one in iCloud Drive, Dropbox or OneDrive. Your other computers offer it to you; nothing changes until you say so.
 settings-backup-folder-short = Keep your settings in a synced folder your other computers can use.
 settings-backup-folder-none = Not set
+settings-backup-folder-waiting = Newer settings waiting
 settings-backup-folder-choose = Choose Folder…
 settings-backup-folder-change = Change Folder…
 settings-backup-folder-stop = Stop
@@ -990,6 +992,12 @@ settings-backup-change = { $from } → { $to }
 settings-backup-default = Default
 settings-backup-on = On
 settings-backup-off = Off
+# A setting the copy keeps for another system, such as that system's opening shortcut.
+settings-backup-on-system = { $setting } on { $system ->
+        [macos] the Mac
+        [windows] Windows
+       *[linux] Linux
+    }
 settings-backup-review = Use these settings here?
 settings-backup-review-line = You can undo right after. Keep Mine leaves this computer as it is.
 settings-backup-review-body = Open Settings to review them. Nothing changes until you choose.
@@ -3245,7 +3253,11 @@ settings-backup-current-newer = { $reason }; update Ibis before trying again.
 settings-backup-current-repair = { $reason }; Open Ibis to repair them.
 settings-backup-exists = that file exists already; choose another name, or add --force to replace it.
 settings-backup-not-saved = the backup couldn’t be written there.
-settings-backup-not-downloaded = the backup isn’t downloaded to this computer yet; open it in Finder or File Explorer so it downloads, then try again.
+settings-backup-not-downloaded = the backup isn’t downloaded to this computer yet; open it in { $platform ->
+        [macos] Finder
+        [windows] File Explorer
+       *[other] Files
+    } so it downloads, then try again.
 settings-backup-no-file = there is no backup file at that path.
 settings-backup-unreadable = the backup file couldn’t be read.
 settings-backup-not-a-backup = that file isn’t an Ibis settings backup.
@@ -3677,7 +3689,12 @@ picker-spotlight-named-library = Show { $name } in Spotlight
 picker-spotlight-explanation = Spotlight can find these titles outside Ibis on this Mac.
 picker-larger-picker = Larger Picker
 picker-sort = Sort Results
-picker-sort-command = Sort by { $order }
+# Each sort as a command, in Commands, menus and Settings > Shortcuts alike.
+picker-sort-by-relevance = Sort by Relevance
+picker-sort-by-year = Sort by Year
+picker-sort-by-date-added = Sort by Date Added
+# The heading over a result list sorted another way than by relevance.
+picker-sorted-by = Sorted by { $order }
 picker-sort-relevance = Relevance
 picker-sort-year = Year
 picker-sort-date-added = Date Added
@@ -3820,6 +3837,7 @@ picker-native-read-more =
     }
 picker-native-engine-disconnected = The Ibis engine stopped. Try again.
 picker-native-engine-invalid = The Ibis engine sent an invalid response.
+picker-native-editor-delivery-unconfirmed = Ibis couldn’t confirm that the editor received the citation.
 picker-native-engine-peer = Ibis couldn’t verify its local engine.
 picker-native-engine-newer = A newer Ibis is running. Quit this Ibis and open the newer one.
 picker-native-engine-launch = Ibis couldn’t start its local engine.
@@ -3903,7 +3921,28 @@ settings-connection-writing = Writing apps
 settings-connection-services = Assistants and online services
 settings-connection-open = Open Details
 settings-libreoffice = LibreOffice
-settings-libreoffice-line = Use the picker to copy or paste citations into LibreOffice.
+## The Ibis add-on inside LibreOffice Writer: its menu, Undo steps and messages.
+libreoffice-addon-add-citation = Add Citation…
+libreoffice-addon-add-bibliography = Add Bibliography
+libreoffice-addon-refresh = Refresh Citations
+libreoffice-addon-step-insert = Add Citation
+libreoffice-addon-step-bibliography = Add Bibliography
+libreoffice-addon-step-refresh = Refresh Citations
+libreoffice-addon-not-writer = Ibis citations go into Writer documents. The citation is on the clipboard.
+libreoffice-addon-no-ibis = Ibis isn’t installed, or this add-on can’t find it. Install Ibis from ibiscite.org, then try again.
+libreoffice-addon-no-picker = Ibis couldn’t open its picker. Open Ibis, then press its shortcut.
+libreoffice-addon-failed = Ibis couldn’t finish. Nothing was changed.
+libreoffice-addon-selection = Put the cursor in the main text or a footnote, then try again.
+
+settings-libreoffice-line = Live citations in Writer, from the picker and an Ibis menu.
+settings-libreoffice-help = Add to LibreOffice opens the Ibis add-on in LibreOffice, which asks before installing it. Then restart LibreOffice. In Writer, the picker inserts citations you can update later, and the Ibis menu adds a bibliography and refreshes every citation. Citations are stored as Zotero stores them.
+settings-libreoffice-words = libreoffice writer odt add-on extension citations bibliography zotero
+settings-libreoffice-ready = Added. In Writer, open the picker or use the Ibis menu.
+settings-libreoffice-needed = Not added yet
+settings-libreoffice-outdated = An update for the add-on is ready
+settings-libreoffice-missing = LibreOffice isn’t installed on this computer.
+settings-libreoffice-add = Add to LibreOffice
+settings-libreoffice-update = Update Add-on
 settings-doi = DOI and PubMed lookup
 settings-doi-line = Looks up a DOI or PubMed identifier when you ask.
 settings-retractions = Crossref
@@ -4148,6 +4187,9 @@ obsidian-open-a-note = Open a note to see what it cites.
 obsidian-note-unreadable = Ibis couldn’t read this note’s citations: { $reason }
 obsidian-cites-nothing-yet = This note cites nothing yet.
 obsidian-cites-nothing = Ibis: this note cites nothing in your libraries yet.
+obsidian-note-cites-nothing = This note cites nothing in your libraries yet.
+obsidian-notes-cite-nothing = These notes cite nothing in your libraries yet.
+obsidian-notes-heading = Notes
 obsidian-copy-list = Copy reference list
 obsidian-list-copied = Ibis: reference list copied.
 obsidian-insert-list-text = Insert reference list as text
@@ -4362,6 +4404,22 @@ word-pane-reconnected = Ibis restarted, so the pane reloaded. Try that again.
 word-pane-word-error = Word couldn’t finish this action.
 word-pane-did-not-finish = Ibis couldn’t update the citations.
 word-pane-empty-left = { $message } An empty citation or bibliography may still be in the document.
+word-pane-action-engine-unavailable = Ibis couldn’t be reached.
+word-pane-action-engine-invalid-reply = Ibis returned an invalid answer.
+word-pane-action-engine-failed = Ibis failed: { $reason }
+word-pane-action-fields-refused = Ibis refused: { $reason }
+word-pane-action-document-changed = The document changed while Ibis worked. Run it again.
+word-pane-action-citation-changed = The selected citation changed. Read the citations again.
+word-pane-action-placeholder-changed = The document changed after placing the new field. Run it again.
+word-pane-action-style-placement = Choose a style that keeps citations in the same place, in the text or in notes.
+word-pane-action-choose-language = Choose a language from the list.
+word-pane-action-clues-changed = The document changed. Find Placeholders again.
+word-pane-action-field-missing = Word didn’t keep the new field.
+word-pane-action-clues-not-formatted = Ibis didn’t format every selected placeholder.
+# Diagnostics for the English command-line Word adapters.
+word-pane-action-automation-failed = { word-pane-word-error }
+word-pane-action-automation-code = Word couldn’t finish this action (error { $code }).
+word-pane-action-document-switched = Another document came to the front, so Ibis stopped making changes.
 word-pane-refusal-no-style = Choose a citation style for this document.
 word-pane-refusal-unknown-style = Ibis doesn’t recognise this citation style.
 word-pane-refusal-unreadable-prefs = Ibis couldn’t read the citation preferences in this document.

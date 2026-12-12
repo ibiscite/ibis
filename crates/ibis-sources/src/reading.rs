@@ -167,7 +167,8 @@ impl DocumentText {
 /// Zotero's text wins while its pages are trusted and cover the file; the PDF
 /// then gives only its labels, which count when its page count matches
 /// exactly. Otherwise the PDF's own text is read, and Zotero's partial or
-/// unpaged text is kept only when the PDF cannot be read.
+/// unpaged text is kept when the PDF cannot be read. An online-only file
+/// reports that state even when Zotero has indexed text for it.
 pub fn text_of(
     zotero: Option<DocumentText>,
     pdf: Option<(&PdfReader, &Path)>,
@@ -178,10 +179,11 @@ pub fn text_of(
     };
     let zotero = zotero.filter(DocumentText::has_searchable_text);
     match zotero {
-        Some(text) if text.complete() => TextState::Text(match reader.read(file, true, cancelled) {
-            Ok(document) => text.with_labels(&document),
-            Err(_) => text,
-        }),
+        Some(text) if text.complete() => match reader.read(file, true, cancelled) {
+            Ok(document) => TextState::Text(text.with_labels(&document)),
+            Err(Refusal::CloudOnly) => TextState::Refused(Refusal::CloudOnly),
+            Err(_) => TextState::Text(text),
+        },
         zotero => match reader.read(file, false, cancelled) {
             Ok(document) => {
                 let mut text = DocumentText::from_pdf(document);
@@ -192,6 +194,7 @@ pub fn text_of(
                 }
                 TextState::Text(text)
             }
+            Err(Refusal::CloudOnly) => TextState::Refused(Refusal::CloudOnly),
             Err(refusal) => zotero.map_or(TextState::Refused(refusal), TextState::Text),
         },
     }

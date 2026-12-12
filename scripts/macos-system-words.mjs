@@ -92,6 +92,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const ids = sourceIds(swiftFiles(join(root, "native/macos/Sources")).map((path) => readFileSync(path, "utf8")));
   const info = JSON.parse(execFileSync("plutil", ["-convert", "json", "-o", "-", join(app, "Contents/Info.plist")], { encoding: "utf8" }));
   const found = [...problems(english, strings, ids), ...plistProblems(english, info)];
+  // Check both directions so a new language cannot be left out of the bundle.
+  for (const localization of Object.keys(every)) {
+    if (!info.CFBundleLocalizations?.includes(localization)) {
+      found.push(`the bundle does not list localization ${localization}`);
+    }
+  }
   // Every localization the app lists carries every table, as macOS reads it.
   const plist = (path) => JSON.parse(execFileSync("plutil", ["-convert", "json", "-o", "-", path], { encoding: "utf8" }));
   for (const localization of info.CFBundleLocalizations ?? []) {

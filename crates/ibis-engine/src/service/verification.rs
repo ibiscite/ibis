@@ -269,11 +269,25 @@ fn title_words(title: &str) -> String {
                 .map(|_| &title[mark.len()..])
         })
         .unwrap_or(title);
+    let title = without_section_mark(title);
     normalize(&ibis_core::model::strip_markup(title))
         .split(|c: char| !c.is_alphanumeric())
         .filter(|word| !word.is_empty())
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// Old journals number their articles in the title, as Mind's "I.—COMPUTING
+/// MACHINERY AND INTELLIGENCE"; the cited title leaves the number out.
+fn without_section_mark(title: &str) -> &str {
+    let numeral = title.len() - title.trim_start_matches(['I', 'V', 'X', 'L', 'C']).len();
+    title
+        .get(numeral..)
+        .filter(|_| numeral > 0)
+        .and_then(|rest| rest.strip_prefix('.'))
+        .map(str::trim_start)
+        .and_then(|rest| rest.strip_prefix(['—', '–', '-']))
+        .map_or(title, str::trim_start)
 }
 
 /// Check only complete decimal ranges. Abbreviated ranges and edition-specific
@@ -1214,6 +1228,11 @@ mod tests {
         );
         assert_eq!(title_words("Retracted article: Invented lamps"), "invented lamps");
         assert_eq!(title_words("Retraction: Invented lamps"), "retraction invented lamps");
+        // An old journal's article number before the title.
+        assert_eq!(title_words("IV.—INVENTED LANTERN TRIALS"), "invented lantern trials");
+        assert_eq!(title_words("II. - Invented lamps"), "invented lamps");
+        assert_eq!(title_words("I. Invented lamps"), "i invented lamps");
+        assert_eq!(title_words("XL-5 lamps"), "xl 5 lamps");
     }
 
     #[test]

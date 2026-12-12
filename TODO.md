@@ -62,7 +62,7 @@ Unfinished or unchecked when work stopped. First things first.
 - [ ] Settings: hands-on check on Mac and Windows of the side-by-side choices, visual pickers and indented dependent rows (#2960).
 - [ ] Files: real-machine checks of Copy PDF Path, Save PDF As, Rename Attached Files and Get Free PDFs; file-action rules in docs/patterns.md.
 - [ ] Welcome (five pages): real Mac and Windows captures.
-- [ ] NixOS and Omarchy on a real machine or VM (the cloud has no GNOME Wayland or Hyprland session): on NixOS GNOME, the paste prompt, shortcut and tray; on Omarchy, `makepkg -si` from `native/linux/arch`, paste with wtype into Obsidian and LibreOffice, the Hyprland shortcut hint, the tray in the bar, and Start at Login. Publishing `ibis-git` to the AUR needs the maintainer's AUR account.
+- [ ] NixOS and Omarchy on a real machine or VM (the cloud has no GNOME Wayland or Hyprland session): on NixOS GNOME, the paste prompt, shortcut and tray; on Omarchy, `makepkg -si` from `native/linux/arch`, paste into Obsidian and LibreOffice, the Hyprland shortcut hint, the tray in the bar, and Start at Login. Publishing `ibis-git` to the AUR needs the maintainer's AUR account.
 
 ## 0. Tooling (make every change faster and safer)
 
@@ -84,6 +84,7 @@ Rethink order, each a small PR; delete what nothing uses as each lands.
 - [x] Cut test matrices and property tests; keep citation output, library reading and per-app end-to-end checks.
 - [x] Delete engine code that only tests reached.
 - [ ] Trim app leftovers: the Mac review-state harness, old experiments mixed with new code.
+  - The Mac `LibraryEngine` passage reader (`attachments`, `find`, `preview`, `quote(match)`, `LibraryAttachmentText` and its `library-window-pdf-*` words) is reached only by `LibraryEvidenceTests`; the Library window that drew it is gone, so no system shows a PDF's text status. Move that test's fingerprint and replaced-PDF checks to an engine test, then delete the Swift reader and the words.
 - [x] One dev command on every machine (`scripts/dev.sh build|run|shots`): build, start the app with an invented library, and capture the same named screens, so the three systems compare side by side.
 - [ ] Each app builds from a clean checkout on its OS with one command, and runs one hands-on journey: open the picker, search, cite into a text editor and Word, open Settings.
 
@@ -105,6 +106,7 @@ Rethink order, each a small PR; delete what nothing uses as each lands.
 - [ ] Word add-in in real Word on Windows and Mac: note where they differ. Then the pane's remaining gaps: the row menu (copy, open PDF) and the pane's daemons sharing the desktop picker's draft file. The lookup review and notices landed in #2926. Real Word check also covers the Zotero highlight card (a passage highlighted in the last 10 minutes shows at the top of the pane).
 - [ ] Word parity, remaining: caret editing, bibliography editor, delayed updates, Keep or Restore for manual edits, refresh against current libraries, notes, LibreOffice round trips.
 - [ ] Obsidian, editors and RStudio insertion on Windows and Linux as on macOS.
+- [ ] LibreOffice add-on in real Writer on Mac and Windows: Add to LibreOffice in Settings, the picker inserting at the cursor, the Ibis menu, Undo. Cloud-tested on Linux only (`plugins/libreoffice/addon.test.mjs`). Flatpak and Snap LibreOffice are not covered.
 - [ ] MCP setup in real AI clients.
 
 ## 4. Apps

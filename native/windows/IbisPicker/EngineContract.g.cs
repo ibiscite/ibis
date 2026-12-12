@@ -1195,7 +1195,7 @@ internal sealed class ErrorCodeConverter : JsonConverter<ErrorCode>
 }
 
 [JsonConverter(typeof(ErrorReasonConverter))]
-public enum ErrorReason { OnlineActionsOff, OnlineService, OnlineNotFound, OnlineInput, OnlinePdf, OnlineZotero, OnlineBib, AiAddingDisabled, AdditionDuplicate, AdditionChanged, ZoteroAddAuthorization, PdfIndexing, ImportFormat, StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, FilePermission, AppMissing, NotIbis, NoAnswer, SettingsReadTimeout, OnlineServiceOff, UnpaywallEmailMissing, OnlineOffline, OnlineLimited, UploadSignIn, NoLibraryChosen, ZoteroSharingOff, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, ZoteroReferenceNeeded, ZoteroPdfMissing, ZoteroPdfChoiceNeeded, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, NoPdfText, AttachmentOutsideLibrary, NoSuchPages, QuoteNotFound, QuoteNeedsPdf, QuoteMultiplePages, PageImagesUnavailable, DestinationExists, DestinationUnwritable, DocumentCitations, NoDocumentCitations, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed, ZoteroWebKeyNeeded, ZoteroWebKeyRefused, ZoteroWebKeyStore, ZoteroWebUnfinished }
+public enum ErrorReason { OnlineActionsOff, OnlineService, OnlineNotFound, OnlineInput, OnlinePdf, OnlineZotero, OnlineBib, AiAddingDisabled, AdditionDuplicate, AdditionChanged, ZoteroAddAuthorization, PdfIndexing, ImportFormat, StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, FilePermission, AppMissing, NotIbis, NoAnswer, SettingsReadTimeout, OnlineServiceOff, UnpaywallEmailMissing, OnlineOffline, OnlineLimited, UploadSignIn, NoLibraryChosen, ZoteroSharingOff, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, ZoteroReferenceNeeded, ZoteroPdfMissing, ZoteroPdfChoiceNeeded, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, NoPdfText, AttachmentOutsideLibrary, NoSuchPages, QuoteNotFound, QuoteNeedsPdf, QuoteMultiplePages, PageImagesUnavailable, DestinationExists, DestinationUnwritable, DocumentCitations, NoDocumentCitations, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed, ZoteroWebKeyNeeded, ZoteroWebKeyRefused, ZoteroWebKeyStore, ZoteroWebUnfinished, SettingsInvalid }
 
 internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
 {
@@ -1272,6 +1272,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         "zotero-web-key-refused" => ErrorReason.ZoteroWebKeyRefused,
         "zotero-web-key-store" => ErrorReason.ZoteroWebKeyStore,
         "zotero-web-unfinished" => ErrorReason.ZoteroWebUnfinished,
+        "settings-invalid" => ErrorReason.SettingsInvalid,
         _ => null,
     };
 
@@ -1348,6 +1349,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         ErrorReason.ZoteroWebKeyRefused => "zotero-web-key-refused",
         ErrorReason.ZoteroWebKeyStore => "zotero-web-key-store",
         ErrorReason.ZoteroWebUnfinished => "zotero-web-unfinished",
+        ErrorReason.SettingsInvalid => "settings-invalid",
         _ => throw new JsonException($"Unknown ErrorReason {value}"),
     };
 
@@ -3795,6 +3797,7 @@ public sealed partial record PickerScreen(
 public sealed partial record PickerSection(
     [property: JsonPropertyName("kind"), JsonRequired] PickerSectionKind Kind,
     [property: JsonPropertyName("rows"), JsonRequired] PickerRow[] Rows,
+    [property: JsonPropertyName("heading")] bool? Heading = null,
     [property: JsonPropertyName("title")] string? Title = null);
 
 [JsonConverter(typeof(PickerSectionKindConverter))]
@@ -4836,7 +4839,7 @@ public sealed partial record SettingsLicencesResult(
     [property: JsonPropertyName("text")] string? Text = null);
 
 [JsonConverter(typeof(SettingsPageIdConverter))]
-public enum SettingsPageId { General, Picker, Citing, Libraries, Connections, Shortcuts, Permissions, Advanced, About, Word, LibreOffice, Editors, Ai, Online, Doi, Retractions, Links }
+public enum SettingsPageId { General, Picker, Citing, Libraries, Connections, Shortcuts, Permissions, Advanced, About, Word, Editors, Ai, Online, Doi, Retractions, Links }
 
 internal sealed class SettingsPageIdConverter : JsonConverter<SettingsPageId>
 {
@@ -4852,7 +4855,6 @@ internal sealed class SettingsPageIdConverter : JsonConverter<SettingsPageId>
         "advanced" => SettingsPageId.Advanced,
         "about" => SettingsPageId.About,
         "word" => SettingsPageId.Word,
-        "libre-office" => SettingsPageId.LibreOffice,
         "editors" => SettingsPageId.Editors,
         "ai" => SettingsPageId.Ai,
         "online" => SettingsPageId.Online,
@@ -4874,7 +4876,6 @@ internal sealed class SettingsPageIdConverter : JsonConverter<SettingsPageId>
         SettingsPageId.Advanced => "advanced",
         SettingsPageId.About => "about",
         SettingsPageId.Word => "word",
-        SettingsPageId.LibreOffice => "libre-office",
         SettingsPageId.Editors => "editors",
         SettingsPageId.Ai => "ai",
         SettingsPageId.Online => "online",

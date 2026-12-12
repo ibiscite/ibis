@@ -8,6 +8,7 @@ export const OUTPUTS = Object.freeze({
   engineSwift: "native/macos/Sources/IbisNative/EngineContract.swift",
   pickerWords: "native/macos/Sources/IbisNative/PickerWords.swift",
   macSystemWords: "native/macos/SystemWords.json",
+  macInfo: "native/macos/Info.plist",
   macSettings: "native/macos/Sources/IbisNative/Settings/SettingsDeclaration.swift",
   windowsContract: "native/windows/IbisPicker/EngineContract.g.cs",
   windowsSettings: "native/windows/IbisPicker/SettingsContract.g.cs",
@@ -16,5 +17,6 @@ export const OUTPUTS = Object.freeze({
   linuxLayout: "native/linux/src/layout_tokens.rs",
   cli: "docs/cli.md",
   obsidianPlugin: "plugins/obsidian/main.js",
+  wordActionErrors: "plugins/word/action-errors.generated.mjs",
 });
 

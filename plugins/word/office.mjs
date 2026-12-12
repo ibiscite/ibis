@@ -6,7 +6,7 @@
 //
 // A field is `b<n>` (the nth field of the main text), `n<note>.<n>` (in a
 // footnote) or `e<note>.<n>` (in an endnote), counted from 1 as Word counts.
-import { checkUnchanged, editText, joinPrefs, PLACEHOLDER, PREF, prefPieces } from "./client.mjs";
+import { checkUnchanged, editText, joinPrefs, PLACEHOLDER, PREF, prefPieces, WordActionError } from "./client.mjs";
 
 const HANGING = 36;
 
@@ -264,7 +264,7 @@ async function writeAll(context, found, snapshot, answer, replacements) {
 function plan(found, clues, selected, notes) {
   const replacements = selected.map(({ index }) => {
     const clue = clues[index];
-    if (!clue) throw new Error("The document changed. Find Placeholders again.");
+    if (!clue) throw new WordActionError("actionCluesChanged");
     const newNote = notes && !clue.story.number;
     return {
       ...clue, id: `clue-${index}`, newNote, footnote: newNote || clue.story.kind === "n",
@@ -368,7 +368,7 @@ export async function placeholder(context, code, footnote, heading = null) {
   const places = found.map((entry) => entry.result.compareLocationWith(field.result));
   await context.sync();
   const at = places.findIndex((place) => place.value === "Equal");
-  if (at < 0) throw new Error("Word did not keep the new field.");
+  if (at < 0) throw new WordActionError("actionFieldMissing");
   return { id: found[at].id, made: { field, note, space, code, titled } };
 }
 
@@ -507,7 +507,7 @@ export function document(context) {
     async replaceClues(scan, selected, notes, format) {
       const current = await locateClues(context);
       const check = ({ revision }) => {
-        if (revision !== scan.revision) throw new Error("The document changed. Find Placeholders again.");
+        if (revision !== scan.revision) throw new WordActionError("actionCluesChanged");
       };
       check(current);
       const ordered = plan(current.found, current.clues, selected, notes);
@@ -516,7 +516,7 @@ export function document(context) {
       check(now);
       const ready = plan(now.found, now.clues, selected, notes);
       if (!ready.replacements.every(({ id }) => answer.edits.some((edit) => edit.id === id && edit.expect === PLACEHOLDER))) {
-        throw new Error("Ibis did not format every selected placeholder.");
+        throw new WordActionError("actionCluesNotFormatted");
       }
       return writeAll(context, now.found, snapshot(now.found), answer, ready.replacements);
     },

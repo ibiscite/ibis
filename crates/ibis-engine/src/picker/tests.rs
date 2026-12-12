@@ -731,7 +731,16 @@ fn repeated_reference_occurrences_keep_their_pages_through_delivery() {
     assert_eq!(repeated.citation[2].row.id, *item);
     assert_eq!(repeated.citation[2].details, PickerDetails::default());
     assert_eq!(repeated.screen.chosen_label.as_deref(), Some("3 chosen"));
-    assert_eq!(repeated.screen.sections[0].rows.len(), 2, "one search row per work");
+    let works: std::collections::BTreeSet<_> = repeated.citation.iter().map(|entry| entry.row.id.clone()).collect();
+    assert_eq!(works.len(), 2, "two works, one of them cited twice");
+    assert!(
+        repeated
+            .screen
+            .sections
+            .iter()
+            .all(|section| section.rows.iter().all(|row| row.id != *item)),
+        "a chosen work stays in the card, not the list"
+    );
 
     let page = |occurrence, value| {
         json!({"intent":"details", "item":item, "occurrence":occurrence,
@@ -1192,7 +1201,14 @@ fn a_typed_reference_is_decided_only_by_a_best_or_chosen_row() {
     let mut picker = with_recent(&engine, vec![bridges.clone()]);
     act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
     let state = act(&mut picker, &engine, json!({"intent":"add"}));
-    assert_eq!(state.screen.sections[0].kind, PickerSectionKind::Chosen);
+    assert!(
+        state
+            .screen
+            .sections
+            .iter()
+            .all(|section| section.kind != PickerSectionKind::Chosen),
+        "the citation card holds what is chosen, not a list"
+    );
     assert_eq!(state.highlight.as_ref(), Some(&state.citation[0].row.id));
     assert!(state.citation.iter().all(|entry| entry.added));
     assert!(decided(&state), "an added citation cites no guessed row");
@@ -2364,6 +2380,15 @@ fn browsing_commands_groups_them_by_job_and_typing_ranks_one_list() {
     let mut unique = titles.clone();
     unique.dedup();
     assert_eq!(unique, titles, "a group appears once");
+    let names: Vec<_> = citation.rows.iter().map(|row| row.title.clone()).collect();
+    let mut once = names.clone();
+    once.sort();
+    once.dedup();
+    assert_eq!(
+        once.len(),
+        names.len(),
+        "no command stands twice under one name: {names:?}"
+    );
     let typed = act(&mut picker, &engine, json!({"intent":"type","query":">settings"}));
     assert_eq!(typed.screen.sections.len(), 1);
     assert!(typed.screen.sections[0].title.is_none());
@@ -2583,4 +2608,13 @@ fn zoteros_retraction_mark_flags_a_row_offline_and_crossref_wins() {
     let (flag, page) = super::flag(Some(&kept), &record, true, Language::English).unwrap();
     assert!(flag.line.starts_with("Crossref"));
     assert_eq!(page.as_deref(), Some("https://doi.org/10.5555/notice"));
+}
+
+#[test]
+fn a_term_that_also_names_the_type_is_explained_by_the_other_field() {
+    use ibis_core::search::MatchField::{Container, ItemType};
+    let english = Language::default();
+    let said = |matched: &[ibis_core::search::MatchField]| super::match_reasons(matched, false, false, english);
+    assert_eq!(said(&[ItemType, Container]), ["Matched in the journal or book"]);
+    assert_eq!(said(&[ItemType]), ["Matched in the reference type"]);
 }

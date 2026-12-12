@@ -1263,8 +1263,13 @@ impl ZoteroReading {
                     .find(|found| found.key == attachment.key)
                     .and_then(|found| found.indexed);
                 match (counts, self.data.as_deref()) {
-                    (Some(counts), Some(data)) => closed::read_text_cache(data, &attachment.key, cancelled.clone())?
-                        .map(|text| (text, counts.indexed_pages, counts.total_pages, None)),
+                    (Some(counts), Some(data)) => {
+                        match closed::read_text_cache(data, &attachment.key, cancelled.clone()) {
+                            Ok(text) => text.map(|text| (text, counts.indexed_pages, counts.total_pages, None)),
+                            Err(closed::ClosedError::CloudOnly) => None,
+                            Err(error) => return Err(error.into()),
+                        }
+                    }
                     _ => None,
                 }
             }

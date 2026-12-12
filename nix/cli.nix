@@ -6,7 +6,6 @@
   installShellFiles,
   poppler-utils,
   tesseract,
-  wtype,
   # Read scanned PDF pages. Off leaves the helper looking only in the
   # system's own folders, as it does on other distributions.
   withOcr ? stdenv.hostPlatform.isLinux,
@@ -22,13 +21,11 @@
 }:
 let
   # The programs Ibis runs, found by their store paths: Poppler and
-  # Tesseract read PDF pages, and wtype pastes on Hyprland.
-  tools =
-    lib.optionals withOcr [
-      poppler-utils
-      (tesseract.override { enableLanguages = ocrLanguages; })
-    ]
-    ++ lib.optional stdenv.hostPlatform.isLinux wtype;
+  # Tesseract read PDF pages.
+  tools = lib.optionals withOcr [
+    poppler-utils
+    (tesseract.override { enableLanguages = ocrLanguages; })
+  ];
   # Nix updates this copy, so Ibis never offers to update itself.
   env = {
     IBIS_PACKAGER = "Nix";

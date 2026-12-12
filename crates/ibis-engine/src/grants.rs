@@ -108,10 +108,7 @@ impl Grants {
                 let known = lookup(&entry.app);
                 let can_paste = can_approve(&entry.app, entry.identity.as_deref());
                 AppDelivery {
-                    name: known.map_or_else(
-                        || entry.name.unwrap_or_else(|| unlisted_name(&entry.app)),
-                        |app| app.name.to_owned(),
-                    ),
+                    name: display_name(&entry.app, entry.name),
                     app: entry.app.id,
                     choice: if can_paste {
                         entry.paste.unwrap_or(if known.is_some() && !file.recovery {
@@ -128,6 +125,18 @@ impl Grants {
             .collect();
         apps.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.app.cmp(&b.app)));
         Ok(apps)
+    }
+
+    /// The name people know an app by: the listed name, else the one its
+    /// capture gave, else one made from its id. Never the raw id.
+    pub(crate) fn app_name(&self, app: &AppId) -> String {
+        let app = normalized(app);
+        let remembered = self
+            .current()
+            .ok()
+            .and_then(|file| file.apps.into_iter().find(|entry| normalized(&entry.app) == app))
+            .and_then(|entry| entry.name);
+        display_name(&app, remembered)
     }
 
     /// A successful native copy makes this app available in Settings. Learning
@@ -354,6 +363,13 @@ fn valid_app(app: &AppId) -> bool {
 
 fn valid_name(name: &str) -> bool {
     !name.is_empty() && name.len() <= 256 && !name.contains(['/', '\\']) && !name.chars().any(char::is_control)
+}
+
+fn display_name(app: &AppId, remembered: Option<String>) -> String {
+    lookup(app).map_or_else(
+        || remembered.unwrap_or_else(|| unlisted_name(app)),
+        |known| known.name.to_owned(),
+    )
 }
 
 /// The label for an app whose capture did not provide a display name.

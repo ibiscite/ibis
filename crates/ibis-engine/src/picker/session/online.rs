@@ -173,6 +173,7 @@ impl Online {
             Some(catalogue::say(language, "picker-online-not-held", &[]))
         };
         found.sections = vec![PickerSection {
+            heading: false,
             kind: PickerSectionKind::Best,
             title,
             rows: vec![row.clone()],

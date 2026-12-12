@@ -436,13 +436,33 @@ pub(super) fn deliver(
                 false,
             );
         }
+        // A Writer window with the Ibis add-on takes a live citation, sent
+        // through LibreOffice; the text is only copied.
+        let word_fields = saved.is_none_or(|settings| settings.portable.word_fields());
+        if plan.action == DeliveryAction::Paste
+            && bibliography.is_none()
+            && word_fields
+            && context
+                .destination
+                .is_some_and(|(app, _)| ibis_core::destination::is_libreoffice(app))
+            && let Some(citation) = checked.citation().word_citation()
+            && crate::libreoffice::cite(&citation)
+        {
+            plan = self::plan(
+                context.language,
+                context.system,
+                context.target_label.map(str::to_owned),
+                Some(CopyReason::SentToApp),
+                true,
+                false,
+            );
+        }
         let give_back = plan.action == DeliveryAction::Paste
             && context.system == System::Macos
             && saved.is_some_and(|settings| settings.portable.give_back_clipboard());
         // A paste into Word, or the Office pane's own write, carries the
         // citation for a live field, unless the person turned editable Word
         // citations off.
-        let word_fields = saved.is_none_or(|settings| settings.portable.word_fields());
         let into_word = context.word_pane
             || (plan.action == DeliveryAction::Paste
                 && context

@@ -355,6 +355,10 @@ pub struct PickerSection {
     /// Without one, shells name the section by its kind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// Whether a heading stands over the section: never over a lone list of
+    /// matches, nor over Commands while the person types.
+    #[serde(default)]
+    pub heading: bool,
     pub rows: Vec<PickerRow>,
 }
 

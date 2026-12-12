@@ -188,12 +188,20 @@ pub(super) fn page_input(input: &str) -> (&str, Option<NonZeroU32>) {
 pub(super) fn actions<'a>(screen: &'a PickerScreen, input: &str, language: Language) -> Vec<&'a PickerAction> {
     let terms = normalize(input);
     let page_terms = normalize(page_input(input).0);
+    // When Return copies too, Copy would stand twice under one name: keep Return's.
+    let deliver = screen
+        .actions
+        .iter()
+        .find(|action| action.id == PickerActionId::Deliver);
     let mut actions: Vec<_> = screen
         .actions
         .iter()
         .filter_map(|action| {
             use PickerActionId::*;
             if action.id == Actions || (cfg!(target_os = "macos") && action.id == LookupOnline) {
+                return None;
+            }
+            if action.id == Copy && deliver.is_some_and(|deliver| deliver.label == action.label) {
                 return None;
             }
             if input.is_empty() && !action.enabled {
@@ -256,6 +264,7 @@ pub(super) fn sections(
 ) -> Vec<PickerSection> {
     if !input.trim().is_empty() {
         return vec![PickerSection {
+            heading: false,
             kind: PickerSectionKind::Best,
             title: None,
             rows,
@@ -267,6 +276,7 @@ pub(super) fn sections(
         match sections.last_mut() {
             Some(section) if section.title == title => section.rows.push(row),
             _ => sections.push(PickerSection {
+                heading: false,
                 kind: PickerSectionKind::Best,
                 title,
                 rows: vec![row],

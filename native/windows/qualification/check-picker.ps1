@@ -345,9 +345,10 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                                 $chosen = $true
                             }
                         } else {
-                            $references = Find-Id 'ReferencesButton'
-                            if ($references -and -not $references.Current.IsOffscreen) {
-                                $references.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                            # With several references, the citation card opens their list.
+                            $card = Find-Id 'CitationPreviewButton'
+                            if ($card -and -not $card.Current.IsOffscreen) {
+                                $card.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
                             }
                         }
                     }
@@ -436,7 +437,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         if ($ownsFocus) {
             $evidence.focus = 'other'
             $known = @('Search', 'ActionsButton', 'Results', 'FormatChooser',
-                'CitationPreviewButton', 'ReferencesButton', 'CopyCitation')
+                'CitationPreviewButton', 'CopyCitation')
             $ancestor = $focused
             $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
             for ($depth = 0; $ancestor -and $depth -lt 20; $depth++) {
@@ -475,8 +476,28 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
 
         $preview = Find-Id 'CitationPreviewButton'
         if ($preview -and -not $preview.Current.IsOffscreen) {
+            # With several references the card shows a count badge, silent to screen readers (raw
+            # view), and its name ends with the engine's count label in the reading language, such as
+            # ", 2 chosen". The count comes from the badge's digits, so it holds in any language.
+            $name = $preview.Current.Name
+            $raw = [System.Windows.Automation.CacheRequest]::new()
+            $raw.TreeFilter = [System.Windows.Automation.Automation]::RawViewCondition
+            $raw.Add($a::NameProperty)
+            $raw.Add($a::IsOffscreenProperty)
+            $scope = $raw.Activate()
+            try {
+                $badge = $root.FindFirst($descendants,
+                    [System.Windows.Automation.PropertyCondition]::new($a::AutomationIdProperty, 'ReferencesLabel'))
+            } finally { $scope.Dispose() }
+            $count = 0
+            if ($badge -and -not $badge.Cached.IsOffscreen -and
+                [int]::TryParse($badge.Cached.Name, [System.Globalization.NumberStyles]::Integer,
+                    [System.Globalization.CultureInfo]::CurrentCulture, [ref]$count) -and $count -gt 1) {
+                $evidence.references = $count
+                $name = $name -creplace '(?s), [^,]*$', ''
+            }
             # Fluent wraps the citation variable in a bidirectional isolate.
-            $evidence.preview = $preview.Current.Name -creplace '^Citation: ', '' -creplace '(?s)^\u2068(.*)\u2069$', '$1'
+            $evidence.preview = $name -creplace '^Citation: ', '' -creplace '(?s)^\u2068(.*)\u2069$', '$1'
         }
         if ($null -ne $ReviewQuery) {
             $empty = Find-Id 'EmptyTitle'
@@ -488,8 +509,6 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         if ($readsAs -and -not $readsAs.Current.IsOffscreen) {
             $evidence.readsAs = $readsAs.Current.Name -creplace '[\u2066-\u2069]', ''
         }
-        $references = Find-Id 'ReferencesButton'
-        if ($references -and -not $references.Current.IsOffscreen) { $evidence.references = $references.Current.Name }
         $undo = Find-Named 'Undo' ([System.Windows.Automation.ControlType]::Button)
         $evidence.undo = [bool]($undo -and $undo.Current.IsEnabled -and -not $undo.Current.IsOffscreen)
         $resume = Find-Named 'Where you left off, just now'

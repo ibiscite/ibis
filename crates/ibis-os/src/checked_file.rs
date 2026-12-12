@@ -27,8 +27,33 @@ pub fn resident(metadata: &Metadata) -> bool {
 #[cfg(windows)]
 pub fn resident_windows_attributes(attributes: u32) -> bool {
     const REPARSE_POINT: u32 = 0x400;
-    const OFFLINE: u32 = 0x1000;
     const RECALL_ON_OPEN: u32 = 0x40000;
+    !windows_needs_download(attributes) && attributes & (REPARSE_POINT | RECALL_ON_OPEN) == 0
+}
+
+/// Whether Windows says this file's data is still remote.
+#[cfg(any(windows, test))]
+pub fn windows_needs_download(attributes: u32) -> bool {
+    const OFFLINE: u32 = 0x1000;
     const RECALL_ON_DATA_ACCESS: u32 = 0x400000;
-    attributes & (REPARSE_POINT | OFFLINE | RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS) == 0
+    // RECALL_ON_OPEN shares its bit with FILE_ATTRIBUTE_EA.
+    attributes & (OFFLINE | RECALL_ON_DATA_ACCESS) != 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::windows_needs_download;
+
+    #[test]
+    fn windows_cloud_placeholder_needs_either_offline_or_recall_on_data_access() {
+        const REPARSE_POINT: u32 = 0x400;
+        const UNPINNED: u32 = 0x100000;
+        const EA: u32 = 0x40000;
+        for attributes in [0, EA, REPARSE_POINT, REPARSE_POINT | UNPINNED] {
+            assert!(!windows_needs_download(attributes));
+        }
+        for attributes in [0x1000, 0x400000, REPARSE_POINT | UNPINNED | 0x1000 | 0x400000] {
+            assert!(windows_needs_download(attributes));
+        }
+    }
 }

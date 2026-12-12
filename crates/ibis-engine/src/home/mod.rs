@@ -7,6 +7,7 @@ mod library;
 mod references;
 
 use crate::catalogue::{self, Audience};
+use crate::request::{BibRequest, ItemSelector};
 use crate::{Cancellation, Engine, settings};
 use ibis_core::contract::home::*;
 use ibis_core::contract::{EngineError, ErrorCode, Language, Problem};
@@ -150,6 +151,13 @@ pub fn overview(
 pub(crate) struct Session {
     last: Option<Job>,
     next: u64,
+    /// The document report can stay visible while the window runs other jobs.
+    additions: Option<DocumentAdditions>,
+}
+
+struct DocumentAdditions {
+    offered: Box<HomeAdditions>,
+    engine: Engine,
 }
 
 struct Job {
@@ -157,7 +165,7 @@ struct Job {
     words: Words,
     cancel: Cancellation,
     progress: Arc<Mutex<Progress>>,
-    result: mpsc::Receiver<Result<HomeResult, String>>,
+    result: mpsc::Receiver<Result<(HomeResult, Option<Engine>), String>>,
     finished: Option<HomeJobState>,
 }
 
@@ -173,7 +181,7 @@ impl Drop for Job {
 }
 
 impl Job {
-    fn state(&mut self) -> HomeJobState {
+    fn state(&mut self, additions: &mut Option<DocumentAdditions>) -> HomeJobState {
         if let Some(finished) = &self.finished {
             return finished.clone();
         }
@@ -196,7 +204,15 @@ impl Job {
             }
         };
         let (status, result) = match result {
-            Ok(result) => (self.words.get("home-done"), Some(result)),
+            Ok((result, engine)) => {
+                if let (HomeResult::Report { report }, Some(engine)) = (&result, engine) {
+                    *additions = report
+                        .additions
+                        .clone()
+                        .map(|offered| DocumentAdditions { offered, engine });
+                }
+                (self.words.get("home-done"), Some(result))
+            }
             Err(message) => (message, None),
         };
         let state = HomeJobState {
@@ -213,6 +229,21 @@ impl Job {
 }
 
 impl Session {
+    pub(crate) fn addition_engine(&self, request: &BibRequest) -> Option<&Engine> {
+        let BibRequest::Add { path, entries, .. } = request else {
+            return None;
+        };
+        let additions = self.additions.as_ref()?;
+        let offered = &additions.offered;
+        (path == Path::new(&offered.file)
+            && entries.iter().all(|entry| {
+                offered.entries.iter().any(|fix| {
+                    entry.key == fix.key && matches!(&entry.item, ItemSelector::Id(item) if *item == fix.item)
+                })
+            }))
+        .then_some(&additions.engine)
+    }
+
     pub(crate) fn start(
         &mut self,
         request: HomeStartRequest,
@@ -220,7 +251,11 @@ impl Session {
         settings: PathBuf,
         opening: Option<Vec<crate::recents::RecentGroup>>,
     ) -> Result<HomeJobState, EngineError> {
-        if self.last.as_mut().is_some_and(|job| job.state().running) {
+        if self
+            .last
+            .as_mut()
+            .is_some_and(|job| job.state(&mut self.additions).running)
+        {
             return Err(ErrorCode::BadInput.into());
         }
         self.next = self.next.checked_add(1).ok_or(ErrorCode::ResourceLimit)?;
@@ -231,8 +266,22 @@ impl Session {
         }));
         let (send, result) = mpsc::sync_channel(1);
         let words = Words(request.language);
+        let checks_document = matches!(
+            request.work,
+            HomeWork::CheckDocument { .. }
+                | HomeWork::CheckDocumentLocal { .. }
+                | HomeWork::OpenDocument { .. }
+                | HomeWork::RenameKey { .. }
+                | HomeWork::UndoRename { .. }
+        );
+        let engine = engine()?.with_online_settings(settings.clone());
         let work = Work {
-            engine: engine()?.with_online_settings(settings.clone()),
+            // A finding, its preview and its apply use the same library snapshot.
+            engine: if checks_document {
+                engine.without_file_watches()
+            } else {
+                engine
+            },
             settings,
             opening,
             words,
@@ -246,7 +295,7 @@ impl Session {
                     let document = work.progress.recover_lock().opened_document.clone();
                     crate::wire::serialized_size(&(&result, document), crate::protocol::MAX_RESULT_BYTES - 8192)
                         .map_err(|_| words.error(ErrorCode::ResourceLimit.into()))?;
-                    Ok(result)
+                    Ok((result, checks_document.then_some(work.engine)))
                 });
                 let _ = send.send(result);
             })
@@ -271,7 +320,7 @@ impl Session {
         if cancel {
             job.cancel.cancel();
         }
-        Ok(job.state())
+        Ok(job.state(&mut self.additions))
     }
 }
 

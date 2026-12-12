@@ -49,6 +49,27 @@ Units below are points on macOS, effective pixels on Windows, and pixels on GTK.
 
 ## Picker
 
+### One structure on all three (2026-12-12)
+
+The Mac's picker is the reference for structure: the same parts sit in the same
+places on all three systems, drawn with each system's own controls. Where a
+line further down this page describes a different arrangement for Windows or
+Linux, this section wins.
+
+| Part | Structure, all three | Windows (WinUI 3) | Linux (GTK 4, libadwaita) |
+|---|---|---|---|
+| Search | Bird, search text, then the small tools (screen search, library) while empty, Clear while typing | TextBox without its underline | Header bar entry; the window close stays in the header |
+| Section headings | Only when there is more than one section; a lone "Best matches" is not shown | Caption, secondary ink | caption-heading, dim |
+| Result rows | Icon, title, then one byline: people · venue · date, match reason in italics after it. No date column. Trailing: chosen check, then Add and Peek on hover or selection | ListView item, selection pill | ListBox row, accent tint |
+| Citation card (shelf) | Rests above the footer: beak, the styled citation, a count when several are chosen, chevron. No chips at rest | Card with the brand quote | Card with ibis-quote-symbolic |
+| Chosen, nothing typed | Only the card. Opening the card shows the chosen references; there is no separate Chosen references list | | |
+| Citation details (card open) | Card rises under Search; rows show a leading check and a Remove button on hover or selection; no chevrons. Footer: Add Reference leading, Copy and the main action trailing. Keep My Order sits in the card's own menu | | |
+| Footer | Format button leading. Commands (a labelled button) and the main action trailing. One accent button | DropDownButton, Button, AccentButton | MenuButton, Button with label "Commands", suggested-action |
+| No matches, missing library | An inline card in the results area: symbol, title, one line, then its buttons under the text, main one first. Never a centred page | InfoBar-like card (Card style) | boxed card, not AdwStatusPage |
+| Format chooser | Search becomes the format search (a leading "Aa"), never a second field. List with headings and a pin star on the left, live sample on the right. Footer: Back to References, Format Options, Remember for This App, Use Once | | |
+| Commands | One-line rows: symbol, name, keycaps trailing. Headings by job | Keycaps as KeyboardAccelerator text | Keycaps as dim shortcut labels, trailing |
+| Peek | Beside the picker on Mac and Windows; inside the frame as a right pane on Linux (Wayland can't place a second window) | | |
+
 Frame
 - Width: Mac 640. Windows and Linux 680. The extra width covers native control padding and fits longer titles.
 - On Mac the picker fits its current content up to 432, or up to 600 in Large. Results scroll when they exceed the available height. The search and the window's top edge stay in place.
@@ -67,7 +88,7 @@ Search header
 
 Rows
 - Mac sizes rows from their title, byline and density. The date appears with the authors and venue. The chosen check has an accessible name and the active row uses the system accent with selected-control text.
-- On Windows and Linux, comfortable rows are 52 and compact rows are 44. Title is 14 semibold, with a 13 regular byline and a trailing year and chosen check.
+- On Windows and Linux, comfortable rows are 52 and compact rows are 44. Title is 14 semibold, with a 13 regular byline that ends with the date, and a trailing chosen check.
 - The active row uses the native selection fill and must be clearly visible:
   - Windows: Fluent fill plus the 3 px accent pill, at 3:1 or better.
   - Linux: accent-tinted fill.
@@ -76,20 +97,20 @@ Rows
 - Show the match reason ("Matched in the DOI") only when the match is outside the title or authors.
 
 Draft and preview
-- On Mac, the shelf shows the styled citation with the chosen count by the beak for several references. Click the shelf or press ⌘I to read or copy the full citation, see warnings or edit references. The bibliography entry expands below the references. Other shells show a Chosen references section when the query is empty and a count button while searching.
+- On Mac, the shelf shows the styled citation with the chosen count by the beak for several references. Click the shelf or press ⌘I to read or copy the full citation, see warnings or edit references. The bibliography entry expands below the references. The other shells do the same.
 - The shelf stays in place in secondary ink during a pending search. When no matches are confirmed, a chosen draft keeps its citation and an unchosen preview leaves with the results.
 - The Ibis beak leads the shelf above the independent action row. Warnings use the disclosure affordance and appear in the details popover.
 - With nothing to deliver there is no strip and no primary button. A disabled Copy never shows.
 
 Action row
 - Mac uses stock pop-up buttons for Format at the leading edge and Actions beside the delivery button. Paste is prominent and Copy uses a border.
-- The other shells use a 48-unit row with Format and Actions leading and delivery trailing. WinUI uses an AccentButton and GTK uses suggested-action.
+- The other shells use a 48-unit row with Format leading, and Commands and delivery trailing. WinUI uses an AccentButton and GTK uses suggested-action.
 - The disabled state is neutral grey, never tinted orange.
 - A tooltip, or the Option/Alt hint, shows "Copy instead".
 - Format opens an anchored, searchable popover with a live preview. It lists the engine's ranked choices and the grouped catalogue.
   - A "Remember for this app" checkbox and a labelled Format Options menu share the footer on Mac. The list uses the extra width for longer style names and the live sample. Project and language choices are in the menu.
   - A pick otherwise applies to this citation.
-  - On Mac the system places it next to the owning control. On Windows and Linux it fits between search and the action row.
+  - On Mac the system places it next to the owning control. On Windows and Linux it takes the results' place, under the same search, as on the Mac.
 
 Notices (one at a time, never duplicated)
 - A blocked library (missing, unreadable or unchosen) owns the body and gets one fix. Hide the search field, preview and action row, and show no notice bar.

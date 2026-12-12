@@ -2141,6 +2141,10 @@ impl Picker {
                 .and_then(|app| app.active_window())
         {
             self.allow_paste(&window);
+        } else if state.preferences.paste && self.delivery.saved_grant() {
+            // After a restart or a login, a grant saved earlier comes back
+            // without a dialog, so the first summon pastes.
+            self.request_paste(None);
         }
     }
 
@@ -2156,7 +2160,12 @@ impl Picker {
     }
 
     fn allow_paste(self: &Rc<Self>, window: &gtk::Window) {
+        self.request_paste(Some(window));
+    }
+
+    fn request_paste(self: &Rc<Self>, window: Option<&gtk::Window>) {
         self.delivery.ask(
+            &self.search.display(),
             window,
             glib::clone!(
                 #[weak(rename_to = picker)]
@@ -4806,7 +4815,10 @@ fn section_rows(sections: Vec<PickerSection>) -> (Vec<Row>, Vec<SectionHead>) {
     let mut rows = Vec::new();
     let mut heads = Vec::new();
     for section in sections.into_iter().filter(|section| !section.rows.is_empty()) {
-        heads.push((rows.len(), section.kind, section.title));
+        // The engine says which sections stand under a heading.
+        if section.heading {
+            heads.push((rows.len(), section.kind, section.title));
+        }
         rows.extend(section.rows);
     }
     (rows, heads)
