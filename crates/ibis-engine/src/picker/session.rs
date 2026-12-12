@@ -91,7 +91,7 @@ pub struct PickerSession {
     palette_from_key: bool,
     palette_rows: Vec<ItemRef>,
     palette_highlight: Option<ItemRef>,
-    palette_commands: HashMap<ItemRef, PickerPaletteEffect>,
+    palette_commands: HashMap<ItemRef, (PickerActionId, PickerEffect)>,
     palette_feedback: Option<String>,
     found: Option<PickerSearchResult>,
     highlight: Option<ItemRef>,
@@ -1953,15 +1953,12 @@ impl PickerSession {
                 .zip(&actions)
                 .filter(|(_, action)| action.enabled)
                 .map(|(row, action)| {
-                    let (uri, page) = links.for_action(action.id);
-                    (
-                        row.id.clone(),
-                        PickerPaletteEffect {
-                            action: action.id,
-                            uri,
-                            page,
-                        },
-                    )
+                    // A command that names a link opens it; any other runs as its key would.
+                    let effect = match links.for_action(action.id) {
+                        (Some(uri), page) => PickerEffect::Open { uri, page },
+                        (None, _) => PickerEffect::Run { action: action.id },
+                    };
+                    (row.id.clone(), (action.id, effect))
                 })
                 .collect();
             let selected = self
@@ -1974,7 +1971,7 @@ impl PickerSession {
             let action = highlight
                 .as_ref()
                 .and_then(|id| self.palette_commands.get(id))
-                .map(|effect| effect.action);
+                .map(|(action, _)| *action);
             reads_as = if rows.is_empty() {
                 Some(crate::catalogue::say(language, "palette-no-actions", &[]))
             } else {
@@ -2097,8 +2094,7 @@ impl PickerSession {
             suggestion_pending: self.suggestion_read.is_some(),
             reads_as,
             palette,
-            palette_effect: None,
-            row_effect: None,
+            effect: None,
             citation: entries,
             citation_decided,
             deliver: false,

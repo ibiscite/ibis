@@ -637,23 +637,22 @@ public sealed partial class PickerWindow
         var intent = new PickerIntentRunPalette();
         var state = await engine.ActAsync(intent, closing.Token);
         ApplyReply(state, source, input, intent);
-        if (!IsCurrent(source, input) || !AppWindow.IsVisible || state.PaletteEffect is not { } effect)
+        if (!IsCurrent(source, input) || !AppWindow.IsVisible || state.Effect is not { } effect)
             return;
 
-        if (effect.Uri is { } uri)
+        if (effect is not PickerEffectRun { Action: var action })
         {
-            if (!await LaunchAsync(uri, effect.Page))
-                SetStatus(SettingsDeclaration.Text("requestFailed"));
+            await PerformEffect(effect);
             return;
         }
 
-        if (effect.Action is PickerActionId.Copy or PickerActionId.Deliver)
-            await Copy(engine, source, input, effect.Action == PickerActionId.Copy, state.Highlight, shownPlan);
-        else if (effect.Action == PickerActionId.DeliverBibliography && CanRun(effect.Action) && preview is { } entryPreview)
-            await DeliverPreview(engine, source, input, entryPreview, shownPlan, effect.Action);
-        else if (CanRun(effect.Action))
+        if (action is PickerActionId.Copy or PickerActionId.Deliver)
+            await Copy(engine, source, input, action == PickerActionId.Copy, state.Highlight, shownPlan);
+        else if (action == PickerActionId.DeliverBibliography && CanRun(action) && preview is { } entryPreview)
+            await DeliverPreview(engine, source, input, entryPreview, shownPlan, action);
+        else if (CanRun(action))
             // As on the Mac, the palette runs native commands as their keys would.
-            Run(effect.Action, origin);
+            Run(action, origin);
     }
 
     /// <summary>Ctrl+K: every command that can run now, grouped, with its key.</summary>

@@ -10,7 +10,7 @@ impl PickerSession {
         use PickerActionId as Action;
         use PickerIntent as Intent;
 
-        let Some(command) = item
+        let Some((action, command)) = item
             .or(self.palette_highlight.as_ref())
             .and_then(|id| self.palette_commands.get(id))
             .cloned()
@@ -19,7 +19,7 @@ impl PickerSession {
         };
         self.close_palette(engine)?;
 
-        let (intent, feedback) = match command.action {
+        let (intent, feedback) = match action {
             Action::Toggle => {
                 let item = self.highlight.clone().ok_or(ErrorCode::BadInput)?;
                 let feedback = if self.added_index(&item, None).is_some() {
@@ -42,7 +42,7 @@ impl PickerSession {
             Action::StartOver => (Intent::StartOver, "palette-started-over"),
             Action::ClearSearch => (Intent::ClearSearch, "palette-cleared"),
             Action::SortRelevance | Action::SortYear | Action::SortDateAdded => {
-                let sort = match command.action {
+                let sort = match action {
                     Action::SortYear => PickerSort::Year,
                     Action::SortDateAdded => PickerSort::DateAdded,
                     _ => PickerSort::Relevance,
@@ -71,7 +71,7 @@ impl PickerSession {
                     }
                 };
                 let mut state = self.state(engine);
-                state.palette_effect = Some(command);
+                state.effect = Some(command);
                 return Ok(state);
             }
         };

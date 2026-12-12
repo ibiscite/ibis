@@ -32,7 +32,7 @@ use ibis_core::contract::picker::{
     DeliveryAction, DeliveryEffect, DeliveryIntent, NoticeFeedback, NoticePrompt, PasteUncertainty, PickerAction,
     PickerActionId, PickerChangeFormatRequest, PickerDeliveryReceiptRequest, PickerEntry, PickerForm,
     PickerFormsRequest, PickerIntent, PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind,
-    PickerPalette, PickerPaletteEffect, PickerRowEffect, PickerRowMenu, PickerPeek, PickerPeekRequest, PickerPracticeRequest, PickerSection,
+    PickerPalette, PickerEffect, PickerRowMenu, PickerPeek, PickerPeekRequest, PickerPracticeRequest, PickerSection,
     PickerSectionKind, PickerState, PickerStatusKind,
 };
 use ibis_core::contract::settings::{
@@ -3053,8 +3053,9 @@ impl Picker {
                 Ok(Reply::State(mut state)) => {
                     let current =
                         picker.search_revision.get() == submitted_revision && picker.presentation.get() == presentation;
-                    if !current {
-                        state.palette_effect = None;
+                    // A command waits for the search it ran in; a chosen link or copy still happens.
+                    if !current && matches!(state.effect, Some(PickerEffect::Run { .. })) {
+                        state.effect = None;
                     }
                     if sets_query && current && picker.search.text() != state.query {
                         picker.applying_query.set(true);
@@ -3285,9 +3286,6 @@ impl Picker {
         self.deliver.set(state.deliver);
         self.row_actions.replace(state.screen.actions.clone());
         self.row_menus.replace(std::mem::take(&mut state.screen.row_menus));
-        if let Some(effect) = state.row_effect.take() {
-            self.perform_row_effect(effect);
-        }
         self.ordering.set(
             action(&state.screen, PickerActionId::KeepOrder)
                 .filter(|action| action.enabled)
@@ -3659,8 +3657,8 @@ impl Picker {
         self.ticket.replace(ticket);
         self.preview_pending.set(pending);
         self.stream.set(Some(stream));
-        if let Some(effect) = state.palette_effect {
-            self.perform_palette_effect(effect);
+        if let Some(effect) = state.effect {
+            self.perform_effect(effect);
         }
         let menu = self.row_menu.take();
         if menu.is_some() && menu == *self.highlighted.borrow() {
@@ -3814,16 +3812,21 @@ impl Picker {
         popover.popup();
     }
 
-    /// Copy what a row command made, or open its PDF or Zotero item.
-    fn perform_row_effect(self: &Rc<Self>, effect: PickerRowEffect) {
+    /// The one executor for what a reply asks: run a command, copy what a row command
+    /// made, or open its PDF or Zotero item.
+    fn perform_effect(self: &Rc<Self>, effect: PickerEffect) {
         let done = match effect {
-            PickerRowEffect::Copy { text } => {
+            PickerEffect::Run { action } => {
+                self.run_effect_command(action);
+                true
+            }
+            PickerEffect::Copy { text } => {
                 self.search.clipboard().set_text(&text);
                 true
             }
-            PickerRowEffect::Open { uri, page } => open_link(&uri, page),
+            PickerEffect::Open { uri, page } => open_link(&uri, page),
             // The file manager selects the file, through the portal when sandboxed.
-            PickerRowEffect::Reveal { uri } => {
+            PickerEffect::Reveal { uri } => {
                 let status = self.status.clone();
                 let window = self.search.root().and_downcast::<gtk::Window>();
                 gtk::FileLauncher::new(Some(&gio::File::for_uri(&uri))).open_containing_folder(
@@ -3839,7 +3842,7 @@ impl Picker {
                 true
             }
             // The save dialog asks before replacing a file; the engine then copies.
-            PickerRowEffect::SaveCopy { item, name } => {
+            PickerEffect::SaveCopy { item, name } => {
                 let dialog = gtk::FileDialog::builder().initial_name(name).build();
                 let window = self.search.root().and_downcast::<gtk::Window>();
                 let picker = Rc::downgrade(self);
@@ -3853,26 +3856,21 @@ impl Picker {
                 true
             }
             // macOS only: the engine does not offer Quick Look on Linux.
-            PickerRowEffect::QuickLook { .. } => false,
+            PickerEffect::QuickLook { .. } => false,
         };
         if !done {
             self.set_status(&word("picker-native-request-failed"));
         }
     }
 
-    fn perform_palette_effect(self: &Rc<Self>, effect: PickerPaletteEffect) {
+    /// A command the palette or Return asked for, run as its key would.
+    fn run_effect_command(self: &Rc<Self>, action: PickerActionId) {
         use PickerActionId::*;
-        if let Some(uri) = effect.uri {
-            if !open_link(&uri, effect.page) {
-                self.set_status(&word("picker-native-request-failed"));
-            }
-            return;
-        }
-        match effect.action {
+        match action {
             Copy | Deliver => self.pending.borrow_mut().push_front(Input::Submit {
                 seen: self.highlighted.borrow().clone(),
                 activated_row: false,
-                copy_only: effect.action == Copy,
+                copy_only: action == Copy,
                 shown: self.delivery_shown.get(),
                 previewed: false,
             }),
@@ -3891,13 +3889,13 @@ impl Picker {
             Format | WhyFormat => {
                 if self.format.button.is_sensitive() {
                     self.format.button.popup();
-                    if effect.action == WhyFormat {
+                    if action == WhyFormat {
                         self.pending.borrow_mut().push_front(Input::WhyFormat);
                     }
                 }
             }
             Reload => self.pending.borrow_mut().push_front(Input::Reload),
-            _ => self.run_command(effect.action),
+            _ => self.run_command(action),
         }
     }
 
@@ -4119,7 +4117,7 @@ impl Picker {
                 }
             }
             Format => self.format.button.popup(),
-            WhyFormat => self.perform_palette_effect(PickerPaletteEffect { action: WhyFormat, uri: None, page: None }),
+            WhyFormat => self.run_effect_command(WhyFormat),
             Practice => self.enqueue(Input::StartPractice),
             ClearSearch => self.search.set_text(""),
             ChooseLibrary => self.open_chooser(false),

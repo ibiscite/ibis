@@ -2445,7 +2445,7 @@ fn picker_reopens_a_confirmed_citation_and_names_reference_actions() {
         "picker/act",
         json!({"intent":"row-action","item":item,"action":"copy-key"}),
     );
-    assert_eq!(copied["row_effect"], json!({"effect":"copy","text":"lantern"}));
+    assert_eq!(copied["effect"], json!({"effect":"copy","text":"lantern"}));
     let preview = &copied["screen"]["preview"];
     let grant = engine.call(
         "picker/deliver",
