@@ -26,6 +26,9 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<health::Checked<AttachmentFile>, EngineError> {
         let found = self.attachment_state(attachment, false, cancel)?;
+        if found.text == TextState::Refused(Refusal::CloudOnly) {
+            return Err(unreadable(found.text));
+        }
         if !found.current {
             return Err(error(ErrorCode::NotFound));
         }
@@ -36,6 +39,7 @@ impl Engine {
         let bytes = PdfReader::any_attachment_bytes(&path, max_bytes, Arc::new(move || cancelled.is_cancelled()))
             .map_err(|refusal| match refusal {
                 Refusal::TooLarge => error(ErrorCode::ResourceLimit),
+                Refusal::CloudOnly => unreadable(TextState::Refused(refusal)),
                 _ => EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::NoAttachmentText),
             })?;
         cancel.check()?;

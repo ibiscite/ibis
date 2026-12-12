@@ -198,12 +198,28 @@ pub struct AuthorityMark {
 
 /// The bytes of the document at `path`, at most `max` of them.
 pub fn read(path: &Path, max: u64, cancelled: Arc<dyn Fn() -> bool + Send + Sync>) -> Result<Vec<u8>, Refusal> {
+    read_attachment(path, max, cancelled).map_err(|why| match why {
+        crate::pdf::Refusal::Missing => Refusal::Missing,
+        crate::pdf::Refusal::TimedOut => Refusal::TimedOut,
+        crate::pdf::Refusal::TooLarge => Refusal::TooLarge,
+        _ => Refusal::NotLocal,
+    })
+}
+
+/// The same bounded read, with the reasons used for attachment availability.
+pub fn read_attachment(
+    path: &Path,
+    max: u64,
+    cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+) -> Result<Vec<u8>, crate::pdf::Refusal> {
+    use crate::pdf::Refusal;
     let read = with_local_file(path, cancelled, READ_BUDGET, move |file| {
         let mut bytes = Vec::new();
         file.take(max + 1).read_to_end(&mut bytes).map(|_| bytes)
     })
     .map_err(|error| match error {
         ClosedError::NotFound => Refusal::Missing,
+        ClosedError::CloudOnly => Refusal::CloudOnly,
         ClosedError::TimedOut | ClosedError::Cancelled => Refusal::TimedOut,
         _ => Refusal::NotLocal,
     })?

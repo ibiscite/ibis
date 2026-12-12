@@ -60,12 +60,10 @@ impl Engine {
                 width,
                 Arc::new(move || cancelled.is_cancelled()),
             )
-            .map_err(|refusal| {
-                error(if refusal == Refusal::TooLarge {
-                    ErrorCode::ResourceLimit
-                } else {
-                    ErrorCode::SourceUnavailable
-                })
+            .map_err(|refusal| match refusal {
+                Refusal::TooLarge => error(ErrorCode::ResourceLimit),
+                Refusal::CloudOnly => unreadable(TextState::Refused(refusal)),
+                _ => error(ErrorCode::SourceUnavailable),
             })?;
         cancel.check()?;
         let result = PageImageResult {
