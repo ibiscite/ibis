@@ -989,6 +989,17 @@ impl Identity {
     }
 }
 
+/// The record among `objects` that is the same work as the CSL `fields`, by
+/// the one duplicate rule, so a lookup can say whether the person already has it.
+pub(crate) fn held<'a>(
+    objects: impl IntoIterator<Item = &'a std::sync::Arc<ibis_core::contract::SnapshotObject>>,
+    fields: &Map<String, Value>,
+) -> Option<Box<Record>> {
+    existing(objects, &Identity::new(fields), &Cancellation::default())
+        .ok()
+        .flatten()
+}
+
 /// The one duplicate rule: the first record among `objects` that is the
 /// same work as `identity`.
 fn existing<'a>(

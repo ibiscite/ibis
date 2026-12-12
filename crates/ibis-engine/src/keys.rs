@@ -688,6 +688,33 @@ mod tests {
         }
     }
 
+    /// Command names read as titles in menus, Commands and Settings >
+    /// Shortcuts on every system: each word capitalised except short joining
+    /// words, as Apple and Microsoft style them.
+    #[test]
+    fn every_command_name_is_a_title() {
+        // Articles, joining words and prepositions of four letters or fewer (Apple's rule).
+        const JOINING: [&str; 19] = [
+            "a", "an", "the", "and", "but", "or", "nor", "for", "as", "at", "by", "from", "in", "into", "of", "on",
+            "to", "via", "with",
+        ];
+        for command in COMMANDS {
+            let name = crate::catalogue::say(None, label_id(command), &[]);
+            let words: Vec<&str> = name
+                .split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '’'))
+                .filter(|word| !word.is_empty())
+                .collect();
+            for (index, word) in words.iter().enumerate() {
+                let edge = index == 0 || index + 1 == words.len();
+                let lower = word.chars().next().is_some_and(char::is_lowercase);
+                assert!(
+                    !lower || (!edge && JOINING.contains(word)),
+                    "{command:?}: write “{name}” as a title"
+                );
+            }
+        }
+    }
+
     #[test]
     fn every_default_is_canonical_and_no_two_targets_share_a_key() {
         for system in SYSTEMS {

@@ -132,6 +132,9 @@ internal static class EngineMethods
     /// <summary>The diagnostics report, with the shell's own facts.</summary>
     internal static EngineMethod<DiagnosticsRequest, DiagnosticsReport> DiagnosticsReport { get; } =
         new("diagnostics/report", true, EngineContractJson.Default.DiagnosticsRequest, EngineContractJson.Default.DiagnosticsReport);
+    /// <summary>The public page for reporting a problem or suggesting an idea, filled with the version and system.</summary>
+    internal static EngineMethod<FeedbackRequest, FeedbackLink> AppFeedback { get; } =
+        new("app/feedback", true, EngineContractJson.Default.FeedbackRequest, EngineContractJson.Default.FeedbackLink);
     /// <summary>The window's sections, supported files and controls.</summary>
     internal static EngineMethod<HomeReadRequest, HomeModel> HomeModel { get; } =
         new("home/model", true, EngineContractJson.Default.HomeReadRequest, EngineContractJson.Default.HomeModel);
@@ -148,7 +151,7 @@ internal static class EngineMethods
     internal static EngineMethod<HomeJobRequest, HomeJobState> HomeCancel { get; } =
         new("home/cancel", false, EngineContractJson.Default.HomeJobRequest, EngineContractJson.Default.HomeJobState);
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "picker/capture-policy", "picker/open", "picker/editor-wait", "picker/wait-library", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/pdf-place", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "home/model", "home/overview", "home/start", "home/poll", "home/cancel"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "picker/capture-policy", "picker/open", "picker/editor-wait", "picker/wait-library", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/pdf-place", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/overview", "home/start", "home/poll", "home/cancel"];
 }
 
 // Computed members that shells add in partial records never reach the wire.
@@ -158,6 +161,8 @@ internal static class EngineMethods
 [JsonSerializable(typeof(DeliveryReceipt))]
 [JsonSerializable(typeof(DiagnosticsReport))]
 [JsonSerializable(typeof(DiagnosticsRequest))]
+[JsonSerializable(typeof(FeedbackLink))]
+[JsonSerializable(typeof(FeedbackRequest))]
 [JsonSerializable(typeof(FormDetails))]
 [JsonSerializable(typeof(HomeJobRequest))]
 [JsonSerializable(typeof(HomeJobState))]
@@ -816,7 +821,7 @@ internal sealed class CloudServiceConverter : JsonConverter<CloudService>
 }
 
 [JsonConverter(typeof(CopyReasonConverter))]
-public enum CopyReason { PasteOff, UnsupportedSystem, NoTarget, CopyOnly, TargetChanged, ClipboardChanged, PasteExpired, SecureField, ElevatedApp, Terminal, RemoteDesktop, VirtualMachine, NonstandardShortcut, NoPermission, SecureInput, PasteUnavailable, AccessibilityRequired, SelectionNotShown, CitationNotSelected, PriorPaste }
+public enum CopyReason { PasteOff, UnsupportedSystem, NoTarget, CopyOnly, TargetChanged, ClipboardChanged, PasteExpired, SecureField, ElevatedApp, Terminal, RemoteDesktop, VirtualMachine, NonstandardShortcut, NoPermission, SecureInput, PasteUnavailable, AccessibilityRequired, SelectionNotShown, CitationNotSelected, PriorPaste, SentToApp }
 
 internal sealed class CopyReasonConverter : JsonConverter<CopyReason>
 {
@@ -842,6 +847,7 @@ internal sealed class CopyReasonConverter : JsonConverter<CopyReason>
         "selection-not-shown" => CopyReason.SelectionNotShown,
         "citation-not-selected" => CopyReason.CitationNotSelected,
         "prior-paste" => CopyReason.PriorPaste,
+        "sent-to-app" => CopyReason.SentToApp,
         _ => null,
     };
 
@@ -867,6 +873,7 @@ internal sealed class CopyReasonConverter : JsonConverter<CopyReason>
         CopyReason.SelectionNotShown => "selection-not-shown",
         CopyReason.CitationNotSelected => "citation-not-selected",
         CopyReason.PriorPaste => "prior-paste",
+        CopyReason.SentToApp => "sent-to-app",
         _ => throw new JsonException($"Unknown CopyReason {value}"),
     };
 
@@ -1342,6 +1349,39 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
     public override void Write(Utf8JsonWriter writer, ErrorReason value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
+
+[JsonConverter(typeof(FeedbackKindConverter))]
+public enum FeedbackKind { Problem, Idea }
+
+internal sealed class FeedbackKindConverter : JsonConverter<FeedbackKind>
+{
+    internal static FeedbackKind? Parse(string? wire) => wire switch
+    {
+        "problem" => FeedbackKind.Problem,
+        "idea" => FeedbackKind.Idea,
+        _ => null,
+    };
+
+    internal static string Wire(FeedbackKind value) => value switch
+    {
+        FeedbackKind.Problem => "problem",
+        FeedbackKind.Idea => "idea",
+        _ => throw new JsonException($"Unknown FeedbackKind {value}"),
+    };
+
+    public override FeedbackKind Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown FeedbackKind");
+
+    public override void Write(Utf8JsonWriter writer, FeedbackKind value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+public sealed partial record FeedbackLink(
+    [property: JsonPropertyName("url"), JsonRequired] string Url);
+
+public sealed partial record FeedbackRequest(
+    [property: JsonPropertyName("kind"), JsonRequired] FeedbackKind Kind,
+    [property: JsonPropertyName("os_version")] string? OsVersion = null);
 
 public sealed partial record FieldChange(
     [property: JsonPropertyName("field"), JsonRequired] string Field,
@@ -4477,7 +4517,8 @@ public sealed partial record SettingsDetailChoice(
 public abstract partial record SettingsDetailControl;
 public sealed partial record SettingsDetailControlButton(
     [property: JsonPropertyName("action"), JsonRequired] SettingsDetailAction Action,
-    [property: JsonPropertyName("label"), JsonRequired] string Label) : SettingsDetailControl;
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("main"), JsonRequired] bool Main) : SettingsDetailControl;
 public sealed partial record SettingsDetailControlToggle(
     [property: JsonPropertyName("on"), JsonRequired] bool On,
     [property: JsonPropertyName("action")] SettingsDetailAction? Action = null) : SettingsDetailControl;

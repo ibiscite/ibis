@@ -275,6 +275,13 @@ enum DiagnosticsReportMethod: ReconnectableRPC {
     typealias Reply = DiagnosticsReport
 }
 
+/// The public page for reporting a problem or suggesting an idea, filled with the version and system.
+enum AppFeedbackMethod: ReconnectableRPC {
+    static let name = "app/feedback"
+    typealias Parameters = FeedbackRequest
+    typealias Reply = FeedbackLink
+}
+
 /// The window's sections, supported files and controls.
 enum HomeModelMethod: ReconnectableRPC {
     static let name = "home/model"
@@ -350,6 +357,7 @@ let pickerMethods: [any PickerRPC.Type] = [
     SettingsExportMethod.self,
     WelcomeLookupMethod.self,
     DiagnosticsReportMethod.self,
+    AppFeedbackMethod.self,
     HomeModelMethod.self,
     HomeOverviewMethod.self,
     HomeStartMethod.self,
@@ -818,6 +826,7 @@ enum CopyReason: String, Codable, Hashable, Sendable {
     case selectionNotShown = "selection-not-shown"
     case citationNotSelected = "citation-not-selected"
     case priorPaste = "prior-paste"
+    case sentToApp = "sent-to-app"
 }
 
 enum DeliveryAction: String, Codable, Hashable, Sendable {
@@ -1161,6 +1170,25 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case sourceLibraryNotFound = "source-library-not-found"
     case sourcePermission = "source-permission"
     case sourceFailed = "source-failed"
+}
+
+enum FeedbackKind: String, Codable, Hashable, Sendable {
+    case problem = "problem"
+    case idea = "idea"
+}
+
+struct FeedbackLink: Codable, Hashable, Sendable {
+    let url: String
+}
+
+struct FeedbackRequest: Codable, Hashable, Sendable {
+    let kind: FeedbackKind
+    let osVersion: DiagnosticToken?
+
+    enum CodingKeys: String, CodingKey {
+        case kind = "kind"
+        case osVersion = "os_version"
+    }
 }
 
 struct FieldChange: Codable, Hashable, Sendable {
@@ -4344,7 +4372,7 @@ struct SettingsDetailChoice: Codable, Hashable, Sendable {
 }
 
 enum SettingsDetailControl: Codable, Hashable, Sendable {
-    case button(action: SettingsDetailAction, label: String)
+    case button(action: SettingsDetailAction, label: String, main: Bool)
     case toggle(action: SettingsDetailAction?, on: Bool)
     case choice(options: [SettingsDetailChoice], selected: String)
 
@@ -4352,6 +4380,7 @@ enum SettingsDetailControl: Codable, Hashable, Sendable {
         case kind = "kind"
         case action = "action"
         case label = "label"
+        case main = "main"
         case on = "on"
         case options = "options"
         case selected = "selected"
@@ -4360,7 +4389,7 @@ enum SettingsDetailControl: Codable, Hashable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .kind) {
-        case "button": self = .button(action: try container.decode(SettingsDetailAction.self, forKey: .action), label: try container.decode(String.self, forKey: .label))
+        case "button": self = .button(action: try container.decode(SettingsDetailAction.self, forKey: .action), label: try container.decode(String.self, forKey: .label), main: try container.decode(Bool.self, forKey: .main))
         case "toggle": self = .toggle(action: try container.decodeIfPresent(SettingsDetailAction.self, forKey: .action), on: try container.decode(Bool.self, forKey: .on))
         case "choice": self = .choice(options: try container.decode([SettingsDetailChoice].self, forKey: .options), selected: try container.decode(String.self, forKey: .selected))
         default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown SettingsDetailControl")
@@ -4370,10 +4399,11 @@ enum SettingsDetailControl: Codable, Hashable, Sendable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case let .button(action, label):
+        case let .button(action, label, main):
             try container.encode("button", forKey: .kind)
             try container.encode(action, forKey: .action)
             try container.encode(label, forKey: .label)
+            try container.encode(main, forKey: .main)
         case let .toggle(action, on):
             try container.encode("toggle", forKey: .kind)
             try container.encodeIfPresent(action, forKey: .action)

@@ -387,13 +387,13 @@ public sealed partial class SettingsWindow : Window
 
     internal void ShowAbout() => ShowPage(SettingsPageId.About);
 
-    /// <summary>About from the notification area: the window lays out first.</summary>
-    internal void ShowAboutWhenReady()
+    /// <summary>A page from the notification area's Help: the window lays out first.</summary>
+    internal void ShowPageWhenReady(SettingsPageId page)
     {
         if (Navigation.IsLoaded)
-            ShowAbout();
+            ShowPage(page);
         else
-            Navigation.Loaded += (_, _) => DispatcherQueue.TryEnqueue(ShowAbout);
+            Navigation.Loaded += (_, _) => DispatcherQueue.TryEnqueue(() => ShowPage(page));
     }
 
     internal void ShowVersion(SettingsResult state)

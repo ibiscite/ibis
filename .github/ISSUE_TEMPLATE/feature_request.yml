@@ -21,3 +21,10 @@ body:
       description: Describe the change you would like to see.
     validations:
       required: true
+  - type: input
+    id: version
+    attributes:
+      label: Ibis version
+      description: "Filled in when you open this page from Help > Suggest an Idea in Ibis, or with ibis feedback --idea."
+    validations:
+      required: false

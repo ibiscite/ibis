@@ -287,7 +287,7 @@ picker-apply = 应用
 picker-shorthand-hint = “{ $word } 417”表示页码，“see { $word }”表示“参见”。
 picker-tip-page = 下次可按 { $key } 编辑页码。
 picker-tip-add = 下次可按 { $key } 添加参考文献。
-picker-tip-actions = 下次可按 { $key } 打开“操作”。
+picker-tip-actions = 下次可按 { $key } 打开“{ -commands-name }”。
 picker-tip-commands = 输入 > 查找命令。
 picker-tip-card-title = 你知道吗？
 picker-tip-card-commands = 在搜索框中输入 > 可运行任何命令。
@@ -937,7 +937,7 @@ palette-library = 此文献库
 palette-ibis = Ibis
 palette-word = 此 Word 文稿
 palette-peek = 速览参考文献
-palette-actions-title = 命令
+palette-actions-title = { -commands-name }
 palette-search-actions = 搜索命令
 palette-no-actions = 没有匹配的操作
 palette-running = { $action }…
@@ -2557,6 +2557,8 @@ ai-apps-propose-outputs-line = 在选取器中审阅提议的引用，并选择�
 ## Menus, notices and errors
 
 -library-formats = BibTeX、BibLaTeX、CSL-JSON、RIS、CSV 或 EndNote XML
+# The list of every command (Cmd+K or Ctrl+K, and >): one name wherever it is mentioned.
+-commands-name = 命令
 ai-apps-failed = 无法更改 AI 应用连接。请检查该应用的设置和文件夹权限，然后重试。
 app-share-page-title = 阅读清单
 app-share-page-import = References.bib 可将这些参考文献载入 Zotero、EndNote 或其他任何文献管理器。

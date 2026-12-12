@@ -1012,6 +1012,12 @@ impl<'a> Connection<'a> {
             ShellMethod::Diagnostics => {
                 answer::<shell_methods::Diagnostics>(params, |request| self.diagnostics(request))
             }
+            ShellMethod::Feedback => answer::<shell_methods::Feedback>(params, |request| {
+                Ok(crate::about::feedback(
+                    request.kind,
+                    request.os_version.as_ref().map(|version| version.as_str()),
+                ))
+            }),
             ShellMethod::HomeModel => {
                 answer::<shell_methods::HomeModel>(params, |request| Ok(crate::home::model(request)))
             }

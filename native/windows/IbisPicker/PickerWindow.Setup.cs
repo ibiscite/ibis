@@ -300,6 +300,7 @@ public sealed partial class PickerWindow
         SetAppearance(state.Preferences.Appearance);
         SetAccent(state.Preferences.Accent);
         ApplyLook(state.Preferences.TextSize, state.Preferences.Density, state.Preferences.PickerSize);
+        showItemType = state.Preferences.ShowItemType;
         if (previewPanel != state.Preferences.PreviewPanel)
         {
             previewPanel = state.Preferences.PreviewPanel;

@@ -336,7 +336,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 
 | Option | Does |
 | --- | --- |
-| `REFERENCE` | An identifier, software (pypi:NAME, cran:NAME, npm:NAME, github:OWNER/REPO, a Zenodo record or a CITATION.cff path), public URL, legal citation, pasted reference, title or search phrase |
+| `REFERENCE` | An identifier, software (pypi:NAME, cran:NAME, npm:NAME, github:OWNER/REPO, a Zenodo record or a CITATION.cff path), public URL, legal citation, BibTeX, RIS or CSL JSON, a reference copied from a reference list, title or search phrase |
 | `--pdf FILE` | Read the reference from this local PDF |
 | `--style STYLE` | CSL style ID, default APA |
 
@@ -623,6 +623,12 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | --- | --- |
 | `--config PATH` | Check a chosen Ibis settings file without repairing it or loading its libraries |
 | `--report` | Print the offline diagnostics report the Mac app copies, with no titles, keys or paths |
+
+**`ibis feedback`**: Report a problem or suggest an idea on the public issue page
+
+| Option | Does |
+| --- | --- |
+| `--idea` | Suggest an idea instead of reporting a problem |
 
 **`ibis agents`**: Connect Ibis to the AI apps on this computer, show them, or disconnect them
 

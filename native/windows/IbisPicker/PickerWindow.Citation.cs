@@ -32,16 +32,14 @@ public sealed partial class PickerWindow
         };
     }
 
+    private string? chosenLabel;
+
     private void ShowCitation(PickerState? state)
     {
         int added = state?.Citation.Count(entry => entry.Added) ?? 0;
-        ReferencesButton.Visibility = added > 1 ? Visibility.Visible : Visibility.Collapsed;
-        if (added > 1)
-        {
-            string label = state?.AddedLabel ?? "";
-            ReferencesLabel.Text = label;
-            AutomationProperties.SetName(ReferencesButton, label);
-        }
+        ReferencesBadge.Visibility = added > 1 ? Visibility.Visible : Visibility.Collapsed;
+        ReferencesLabel.Text = added > 1 ? added.ToString(System.Globalization.CultureInfo.CurrentCulture) : "";
+        chosenLabel = added > 1 ? state?.AddedLabel : null;
         ShowPreview(state);
         if (state is not null)
             ShowDetailForms(state);
@@ -67,7 +65,9 @@ public sealed partial class PickerWindow
 
         CitationPreviewButton.Visibility = Visibility.Visible;
         ShowStatusLine();
-        AutomationProperties.SetName(CitationPreviewButton, SettingsDeclaration.Text("token", text));
+        // The card says what it holds and, with several references, how many; the badge itself stays silent.
+        string name = SettingsDeclaration.Text("token", text);
+        AutomationProperties.SetName(CitationPreviewButton, chosenLabel is { } chosen ? $"{name}, {chosen}" : name);
         ToolTipService.SetToolTip(CitationPreviewButton, warnings.Length == 0 ? text : $"{text}\n{warnings}");
         AutomationProperties.SetHelpText(CitationPreviewButton, warnings);
         ShowDisplay(Preview, display, text, singleLine: true,
@@ -133,8 +133,6 @@ public sealed partial class PickerWindow
         else
             EditDetails();
     }
-
-    private void ReferencesClicked(object sender, RoutedEventArgs args) => OpenReferences(ReferencesButton);
 
     private void OpenReferences(FrameworkElement anchor)
     {
