@@ -2,6 +2,24 @@
 # this adds what the Linux app, its checks and the scripts need.
 { pkgs }:
 pkgs.mkShell {
+  # rustup's linker leaves no Nix library path in the app, so its tests and
+  # debug runs find GTK through this.
+  LD_LIBRARY_PATH = pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux (
+    pkgs.lib.makeLibraryPath (
+      with pkgs;
+      [
+        gtk4
+        libadwaita
+        glib
+        graphene
+        pango
+        harfbuzz
+        cairo
+        gdk-pixbuf
+        vulkan-loader
+      ]
+    )
+  );
   packages =
     with pkgs;
     [

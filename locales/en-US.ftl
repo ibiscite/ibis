@@ -1115,6 +1115,8 @@ shortcuts-record = Type a shortcut…
 shortcuts-use-default = Use Default
 shortcuts-change = Change…
 shortcuts-not-assigned = Not assigned
+# Hyprland (as on Omarchy). $command is the program that opens Ibis, such as ibis-gtk.
+shortcuts-hyprland = Hyprland keeps shortcuts in its own settings. Bind a key there to run { $command }, such as Super+I, and that key opens Ibis.
 shortcuts-awaiting-approval = The shortcut is waiting for approval in your desktop’s window.
 shortcuts-open-from-launcher = Open Ibis from your application launcher to set up the shortcut.
 shortcuts-parent-unavailable = Ibis could not open the desktop’s shortcut window.

@@ -5,6 +5,7 @@ mod details;
 mod engine;
 mod fitted;
 mod format;
+mod hyprland;
 mod ibis_window;
 mod icons;
 mod keys;
@@ -60,6 +61,27 @@ fn word_with(id: &str, args: &[(&str, &str)]) -> String {
 
 fn application_id() -> &'static str {
     env!("IBIS_GTK_APPLICATION_ID")
+}
+
+/// The command that opens Ibis, as its desktop entry starts it, such as
+/// `ibis-gtk` or `ibis-nightly`.
+fn launcher() -> String {
+    let desktop = format!("{}.desktop", application_id());
+    gio::AppInfo::all()
+        .into_iter()
+        .find(|app| app.id().is_some_and(|id| id == desktop))
+        .and_then(|app| app.executable())
+        .filter(|program| !program.as_os_str().is_empty())
+        .or_else(|| std::env::args_os().next().map(std::path::PathBuf::from))
+        .and_then(|program| program.file_name().map(|name| name.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| "ibis-gtk".to_owned())
+}
+
+/// Hyprland binds keys in its own settings, which Ibis never edits: say
+/// what to bind. Running the launcher again opens the picker.
+fn hyprland_shortcut() -> String {
+    let command = launcher();
+    catalogue::text("shortcuts-hyprland", None, &[("command", &command)]).unwrap_or(command)
 }
 
 /// The person's languages, best first, as gettext reads them: `LANGUAGE`'s
@@ -510,6 +532,9 @@ impl PickerApplication {
                             .unwrap_or_else(|| trigger.clone());
                         state.update_shortcut(&app, Some(trigger), status);
                     }
+                    Ok(Event::Trigger(None)) if hyprland::running() => {
+                        state.update_shortcut(&app, None, hyprland_shortcut())
+                    }
                     Ok(Event::Trigger(None)) => state.update_shortcut(&app, None, word("shortcuts-not-assigned")),
                     Ok(Event::Activated(token)) if state.hold.borrow().is_some() => {
                         state.show(&app, None, token.as_deref(), true);
@@ -519,6 +544,9 @@ impl PickerApplication {
                         state.update_shortcut(&app, None, word("shortcuts-open-from-launcher"));
                     }
                     Err(Failure::Denied) => state.update_shortcut(&app, None, word("shortcuts-not-assigned")),
+                    Err(Failure::Unavailable) if hyprland::running() => {
+                        state.update_shortcut(&app, None, hyprland_shortcut())
+                    }
                     Err(Failure::Unavailable) => {
                         state.update_shortcut(&app, None, word("shortcuts-refusal-unavailable"))
                     }

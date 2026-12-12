@@ -48,7 +48,7 @@ impl Delivery {
     }
 
     pub fn available(&self, display: &gtk::gdk::Display) -> bool {
-        desktop_focus::is_x11(display) || self.keyboard.borrow().is_some()
+        desktop_focus::is_x11(display) || self.keyboard.borrow().is_some() || crate::hyprland::can_paste()
     }
 
     pub fn ask(&self, window: &gtk::Window, finished: impl FnOnce(Option<Rc<Keyboard>>) + 'static) {

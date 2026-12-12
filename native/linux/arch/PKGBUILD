@@ -1,0 +1,80 @@
+# Arch Linux and Omarchy: the GNOME app and the `ibis` command, built from
+# the newest source. See docs/arch.md.
+pkgname=ibis-git
+pkgver=0.3.13.r0.g0000000
+pkgrel=1
+pkgdesc='Find and cite references from anywhere'
+arch=(x86_64 aarch64)
+url='https://ibiscite.org'
+license=(AGPL-3.0-or-later)
+depends=(gtk4 libadwaita glib2 cairo pango gdk-pixbuf2 graphene hicolor-icon-theme gcc-libs glibc)
+makedepends=(cargo git)
+optdepends=(
+  'poppler: read scanned PDF pages'
+  'tesseract: read scanned PDF pages and text on screen'
+  'tesseract-data-eng: English for tesseract'
+  'wtype: paste into the app in front on Hyprland, as Omarchy does'
+)
+provides=(ibis)
+conflicts=(ibis)
+source=('ibis::git+https://github.com/ibiscite/ibis.git')
+sha256sums=('SKIP')
+
+_id=org.ibiscite.Ibis.Development
+
+pkgver() {
+  cd ibis
+  local version
+  version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+  printf '%s.r%s.g%s' "$version" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+}
+
+prepare() {
+  cd ibis
+  cargo fetch --locked
+  cargo fetch --locked --manifest-path native/linux/Cargo.toml
+}
+
+build() {
+  cd ibis
+  # pacman updates this copy, so Ibis never offers its own download.
+  export IBIS_PACKAGER=pacman CARGO_TARGET_DIR=target
+  cargo build --frozen --release -p ibis
+  cargo build --frozen --release --manifest-path native/linux/Cargo.toml
+}
+
+package() {
+  cd ibis
+  local lib="$pkgdir/usr/lib/ibis"
+  # The app starts the `ibis` beside it, and `ibis` its page helper.
+  install -Dm755 target/release/ibis-gtk "$lib/ibis-gtk"
+  install -Dm755 target/release/ibis "$lib/ibis"
+  install -Dm755 target/release/IbisOCR "$lib/IbisOCR"
+  install -d "$pkgdir/usr/bin"
+  ln -s ../lib/ibis/ibis-gtk "$pkgdir/usr/bin/ibis-gtk"
+  ln -s ../lib/ibis/ibis "$pkgdir/usr/bin/ibis"
+
+  install -Dm644 "native/linux/deb/$_id.desktop" "$pkgdir/usr/share/applications/$_id.desktop"
+  sed -i 's/^Comment=.*/Comment=Find and cite references from anywhere/' "$pkgdir/usr/share/applications/$_id.desktop"
+  install -Dm644 brand/exports/png/ibis-app-icon-512.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/$_id.png"
+  install -Dm644 native/linux/ibis-mark-symbolic.svg "$pkgdir/usr/share/icons/hicolor/scalable/status/$_id-symbolic.svg"
+  install -Dm644 /dev/stdin "$pkgdir/usr/share/gnome-shell/search-providers/$_id.search-provider.ini" <<PROVIDER
+[Shell Search Provider]
+DesktopId=$_id.desktop
+BusName=$_id
+ObjectPath=/${_id//.//}/search
+Version=2
+PROVIDER
+  install -Dm644 /dev/stdin "$pkgdir/usr/share/dbus-1/services/$_id.service" <<SERVICE
+[D-BUS Service]
+Name=$_id
+Exec=/usr/bin/ibis-gtk --gapplication-service
+SERVICE
+
+  local completions="$pkgdir/usr/share"
+  install -d "$completions/bash-completion/completions" "$completions/zsh/site-functions" "$completions/fish/vendor_completions.d"
+  target/release/ibis completions bash > "$completions/bash-completion/completions/ibis"
+  target/release/ibis completions zsh > "$completions/zsh/site-functions/_ibis"
+  target/release/ibis completions fish > "$completions/fish/vendor_completions.d/ibis.fish"
+  install -Dm644 LICENSE NOTICE.md -t "$pkgdir/usr/share/licenses/$pkgname/"
+}
