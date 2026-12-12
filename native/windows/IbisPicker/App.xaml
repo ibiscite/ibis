@@ -6,6 +6,8 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
+                <!-- Fluent's gaps, corners and sizes as Ibis's design roles, generated from the engine. -->
+                <ResourceDictionary Source="ms-appx:///DesignTokens.g.xaml" />
             </ResourceDictionary.MergedDictionaries>
             <ResourceDictionary.ThemeDictionaries>
                 <!-- The bird is Ibis scarlet wherever it appears, as on the Mac. -->

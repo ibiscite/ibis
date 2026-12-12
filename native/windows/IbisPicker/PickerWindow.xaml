@@ -19,12 +19,12 @@
         </Grid.RowDefinitions>
         <!-- The query is the picker's headline, as in the Windows 11 Command Palette: large text on the window's own
              material with no field box, the Ibis mark leading it, and a divider under the header. -->
-        <Grid x:Name="SearchArea" Height="64" Padding="16,0" BorderThickness="0,0,0,1"
+        <Grid x:Name="SearchArea" Height="56" Padding="16,0" BorderThickness="0,0,0,1"
               BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
             <TextBox x:Name="Search"
-                     Height="48" FontSize="20"
+                     Height="{StaticResource SearchHeight}" FontSize="{StaticResource SearchText}"
                      VerticalAlignment="Center" VerticalContentAlignment="Center"
-                     Padding="46,8,8,0"
+                     Padding="40,4,8,4"
                      IsSpellCheckEnabled="False"
                      IsTextPredictionEnabled="False"
                      IsEnabled="False"
@@ -47,14 +47,14 @@
             <BitmapIcon x:Name="IbisSearchMark" UriSource="ms-appx:///Assets/PickerMark.png"
                         ShowAsMonochrome="True"
                         Foreground="{ThemeResource PickerMarkBrush}"
-                        Width="30" Height="30"
-                        Margin="6,0,0,0"
+                        Width="24" Height="24"
+                        Margin="8,0,0,0"
                         HorizontalAlignment="Left"
                         VerticalAlignment="Center"
                         IsHitTestVisible="False"
                         AutomationProperties.AccessibilityView="Raw" />
             <!-- Small tools at the end of the empty search; they fade once typing starts, where Clear appears. -->
-            <StackPanel x:Name="SearchTools" Orientation="Horizontal" Spacing="2" Margin="0,0,4,0"
+            <StackPanel x:Name="SearchTools" Orientation="Horizontal" Spacing="{StaticResource GapTight}" Margin="0,0,4,0"
                         HorizontalAlignment="Right" VerticalAlignment="Center">
                 <StackPanel.OpacityTransition>
                     <ScalarTransition Duration="0:0:0.15" />
@@ -71,13 +71,13 @@
             </StackPanel>
         </Grid>
         <StackPanel x:Name="SuggestionArea" Grid.Row="1">
-            <TextBlock x:Name="ReadsAs" Margin="58,0,16,8" Visibility="Collapsed"
+            <TextBlock x:Name="ReadsAs" Margin="56,0,16,8" Visibility="Collapsed"
                        MaxLines="1" TextTrimming="CharacterEllipsis"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                        Style="{StaticResource CaptionTextBlockStyle}" />
             <!-- The latest Zotero PDF highlight, as on the Mac: its words, page and citation, and one button to cite it. -->
             <Border x:Name="HighlightCard" Visibility="Collapsed"
-                    Margin="16,0,16,8" Padding="12,8" CornerRadius="6"
+                    Margin="16,0,16,8" Padding="12,8" CornerRadius="{StaticResource RadiusCard}"
                     Background="{ThemeResource SubtleFillColorSecondaryBrush}"
                     AutomationProperties.AutomationId="ZoteroHighlight">
                 <Grid ColumnSpacing="12" RowSpacing="4">
@@ -223,7 +223,7 @@
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         <!-- Alt+number, laid over the year while Alt is held, so nothing in the row moves. -->
                         <Border Grid.Column="4" Grid.ColumnSpan="2" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                Padding="6,1" CornerRadius="4" BorderThickness="1"
+                                Padding="4,0" CornerRadius="{StaticResource RadiusControl}" BorderThickness="1"
                                 Background="{ThemeResource ControlSolidFillColorDefaultBrush}"
                                 BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
                                 Visibility="{x:Bind NumberVisibility, Mode=OneWay}"
@@ -266,7 +266,7 @@
         <Grid x:Name="FormatArea" Grid.Row="2" Grid.RowSpan="2" Padding="16,8,16,8" Visibility="Collapsed" />
         <Border x:Name="PreviewStrip" Grid.Row="3" Padding="12,4,12,8" Visibility="Collapsed">
             <Grid x:Name="PreviewLine" VerticalAlignment="Center">
-                <Button x:Name="CitationPreviewButton" Visibility="Collapsed" MinHeight="44" Padding="12,6,8,6"
+                <Button x:Name="CitationPreviewButton" Visibility="Collapsed" MinHeight="44" Padding="12,8,8,8"
                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                         CornerRadius="{ThemeResource OverlayCornerRadius}"
                         Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
@@ -305,7 +305,7 @@
                     </Grid>
                 </Button>
                 <TextBlock x:Name="Status"
-                           Margin="4,6,0,2" VerticalAlignment="Center"
+                           Margin="4,0,0,0" VerticalAlignment="Center"
                            Visibility="Collapsed"
                            AutomationProperties.LiveSetting="Polite"
                            TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"

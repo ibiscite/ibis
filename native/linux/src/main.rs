@@ -1227,8 +1227,8 @@ impl Picker {
             .valign(gtk::Align::Center)
             .margin_start(24)
             .margin_end(24)
-            .margin_top(8)
-            .margin_bottom(8)
+            .margin_top(crate::layout_tokens::design::GAP_RELATED)
+            .margin_bottom(crate::layout_tokens::design::GAP_RELATED)
             .build();
         let sample_button = gtk::Button::builder()
             .visible(false)
@@ -1268,7 +1268,7 @@ impl Picker {
             .visible(false)
             .build();
         // Format and Actions lead, the one primary button trails, on all three systems.
-        let delivery = gtk::Box::builder().spacing(8).css_classes(["ibis-action-row"]).build();
+        let delivery = gtk::Box::builder().spacing(crate::layout_tokens::design::GAP_RELATED).css_classes(["ibis-action-row"]).build();
         format.button.set_valign(gtk::Align::Center);
         copy.set_valign(gtk::Align::Center);
         copy.set_visible(false);
@@ -1282,7 +1282,7 @@ impl Picker {
         delivery.append(&practice_button);
 
         // Full-width dividers part the bands, as on the Mac: header, list, preview strip, action row.
-        // Each band keeps the 16 side insets; the action row sits flush with the bottom edge.
+        // Each band keeps the picker inset at its sides; the action row sits flush with the bottom edge.
         let content = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
         let divider = |band: &gtk::Widget| {
             let line = gtk::Separator::new(gtk::Orientation::Horizontal);
@@ -1290,11 +1290,11 @@ impl Picker {
             line
         };
         for band in [scrolled.upcast_ref::<gtk::Widget>(), hint.upcast_ref(), details_button.upcast_ref(), delivery.upcast_ref()] {
-            band.set_margin_start(16);
-            band.set_margin_end(16);
+            band.set_margin_start(crate::layout_tokens::PICKER_INSET as i32);
+            band.set_margin_end(crate::layout_tokens::PICKER_INSET as i32);
         }
-        hint.set_margin_top(8);
-        hint.set_margin_bottom(8);
+        hint.set_margin_top(crate::layout_tokens::design::GAP_RELATED);
+        hint.set_margin_bottom(crate::layout_tokens::design::GAP_RELATED);
         let suggestion = suggestion::SuggestionRow::new();
         content.append(&suggestion.row);
         content.append(&divider(suggestion.row.upcast_ref()));
@@ -1302,8 +1302,8 @@ impl Picker {
         // list opens downward from the citation on every system.
         let details_page = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(8)
-            .margin_top(8)
+            .spacing(crate::layout_tokens::design::GAP_RELATED)
+            .margin_top(crate::layout_tokens::design::GAP_RELATED)
             .build();
         let result_stack = gtk::Stack::builder()
             .vexpand(true)
@@ -1327,11 +1327,11 @@ impl Picker {
             .build();
         notice_dismiss.update_property(&[gtk::accessible::Property::Label(&dismiss)]);
         let notice_line = gtk::Box::builder()
-            .spacing(8)
-            .margin_start(16)
-            .margin_end(16)
-            .margin_top(4)
-            .margin_bottom(4)
+            .spacing(crate::layout_tokens::design::GAP_RELATED)
+            .margin_start(crate::layout_tokens::PICKER_INSET as i32)
+            .margin_end(crate::layout_tokens::PICKER_INSET as i32)
+            .margin_top(crate::layout_tokens::design::GAP_TIGHT)
+            .margin_bottom(crate::layout_tokens::design::GAP_TIGHT)
             .build();
         notice_line.append(&status);
         status.bind_property("visible", &notice_line, "visible").sync_create().build();
@@ -4668,8 +4668,8 @@ impl Picker {
             .hscrollbar_policy(gtk::PolicyType::Never)
             .propagate_natural_height(true)
             .vexpand(true)
-            .margin_start(16)
-            .margin_end(16)
+            .margin_start(crate::layout_tokens::PICKER_INSET as i32)
+            .margin_end(crate::layout_tokens::PICKER_INSET as i32)
             .build();
         self.shelf_home.remove(&self.details_button);
         self.details_page.append(&self.details_button);

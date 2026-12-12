@@ -149,7 +149,7 @@ impl Selector {
         entry.set_visible(false);
         let sheet = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(8)
+            .spacing(crate::layout_tokens::design::GAP_RELATED)
             .css_classes(["card", "ibis-sample-page"])
             .build();
         sheet.append(&preview);
@@ -163,18 +163,18 @@ impl Selector {
             .build();
         let side = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(8)
+            .spacing(crate::layout_tokens::design::GAP_RELATED)
             .width_request(280)
             .build();
         side.append(&preview_title);
         side.append(&paper);
         let content = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
-            .spacing(16)
-            .margin_top(8)
-            .margin_bottom(8)
-            .margin_start(16)
-            .margin_end(16)
+            .spacing(crate::layout_tokens::design::GAP_SECTION)
+            .margin_top(crate::layout_tokens::design::GAP_RELATED)
+            .margin_bottom(crate::layout_tokens::design::GAP_RELATED)
+            .margin_start(crate::layout_tokens::design::GAP_GROUP)
+            .margin_end(crate::layout_tokens::design::GAP_GROUP)
             .build();
         content.append(&column);
         content.append(&gtk::Separator::new(gtk::Orientation::Vertical));

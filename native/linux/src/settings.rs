@@ -1518,10 +1518,10 @@ fn look(orientation: gtk::Orientation, picture: impl IsA<gtk::Widget>, word: &gt
     let shown = gtk::Box::builder()
         .orientation(orientation)
         .spacing(6)
-        .margin_top(4)
-        .margin_bottom(4)
-        .margin_start(4)
-        .margin_end(4)
+        .margin_top(crate::layout_tokens::design::GAP_TIGHT)
+        .margin_bottom(crate::layout_tokens::design::GAP_TIGHT)
+        .margin_start(crate::layout_tokens::design::GAP_TIGHT)
+        .margin_end(crate::layout_tokens::design::GAP_TIGHT)
         .build();
     shown.append(&picture);
     shown.append(word);
