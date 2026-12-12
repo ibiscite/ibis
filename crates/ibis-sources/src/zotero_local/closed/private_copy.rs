@@ -17,19 +17,16 @@ const STAMP_VERSION: u8 = 2;
 const MAX_STAMP: u64 = 16 * 1024;
 /// Only the main database must exist. Better BibTeX is acquired at the same
 /// quiet moment; SHM is activity evidence, never copied.
-const FILES: [&str; 8] = [
+const FILES: [&str; 5] = [
     "zotero.sqlite",
     "zotero.sqlite-wal",
     "zotero.sqlite-journal",
     "zotero.sqlite-shm",
-    "better-bibtex.sqlite",
-    "better-bibtex.sqlite-wal",
-    "better-bibtex.sqlite-journal",
     "better-bibtex/read-only.json",
 ];
 const BBT: usize = 4;
 const MAX_BBT_FILE: u64 = 256 * 1024 * 1024;
-const COPY_ORDER: [usize; 7] = [1, 2, 0, 5, 6, 4, 7];
+const COPY_ORDER: [usize; 4] = [1, 2, 0, BBT];
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -144,7 +141,7 @@ impl Store {
             return Err(ClosedError::Changing);
         }
         platform::closed(control)?;
-        let copy = store.prepare_query(&stamp.capture, control, &[(0, 1)])?;
+        let copy = store.prepare_query(&stamp.capture, control)?;
         database::newest_highlight(&copy, libraries, control)
     }
 
@@ -165,7 +162,7 @@ impl Store {
             return Err(ClosedError::Changing);
         }
         platform::closed(control)?;
-        let copy = store.prepare_query(&stamp.capture, control, &[(0, 1)])?;
+        let copy = store.prepare_query(&stamp.capture, control)?;
         database::annotations(&copy, library, parent, control)
     }
 
@@ -223,7 +220,7 @@ impl Store {
         if overlapping(&directory, &self.root)? {
             return Err(ClosedError::UnsafeSource);
         }
-        let mut left = (MAX_BYTES + MAX_BBT_FILE * (FILES.len() - BBT) as u64).saturating_mul(3);
+        let mut left = (MAX_BYTES + MAX_BBT_FILE).saturating_mul(3);
         let mut last = ClosedError::Changing;
         for _ in 0..3 {
             control.check()?;
@@ -401,8 +398,8 @@ impl Store {
                 }
                 (StampedFile::Missing | StampedFile::Skipped, None) => (),
                 // SQLite can need an empty WAL even when Zotero removed its own.
-                (StampedFile::Missing, Some(cached))
-                    if matches!(index, 1 | 5) && cached.metadata().is_ok_and(|m| m.len() == 0) => {}
+                (StampedFile::Missing, Some(cached)) if index == 1 && cached.metadata().is_ok_and(|m| m.len() == 0) => {
+                }
                 _ => return Ok(false),
             }
         }
@@ -410,42 +407,28 @@ impl Store {
     }
 
     fn query(&self, capture: &Capture, control: &Control) -> Result<ClosedSnapshot, ClosedError> {
-        let skipped = capture.files[BBT..].contains(&StampedFile::Skipped);
-        let copy = self.prepare_query(capture, control, &[(0, 1), (4, 5)])?;
-        let (mut snapshot, zotero) = database::read(&copy, control)?;
-        keys::attach(&copy, zotero, skipped, &mut snapshot, control)?;
+        let copy = self.prepare_query(capture, control)?;
+        let mut snapshot = database::read(&copy, control)?;
+        keys::attach(&copy, capture.files[BBT] == StampedFile::Skipped, &mut snapshot);
         control.check()?;
         Ok(snapshot)
     }
 
-    fn prepare_query(
-        &self,
-        capture: &Capture,
-        control: &Control,
-        databases: &[(usize, usize)],
-    ) -> Result<Copy, ClosedError> {
+    fn prepare_query(&self, capture: &Capture, control: &Control) -> Result<Copy, ClosedError> {
+        control.check()?;
         let copy = Copy {
             path: self.root.clone(),
         };
-        for &(main, wal) in databases {
-            control.check()?;
-            // SHM is SQLite's scratch index, never part of the committed
-            // files. Rebuild it from the validated WAL under the lease.
-            let shm = copy.file(&format!("{}-shm", FILES[main]));
-            remove(&shm)?;
-            if main == BBT && capture.files[BBT..].contains(&StampedFile::Skipped) {
-                continue;
-            }
-            let Some(mut database) = open_private_file(&copy.file(FILES[main]))? else {
-                continue;
-            };
-            if header(&mut database)?.get(19) == Some(&2) || matches!(capture.files[wal], StampedFile::Present { .. }) {
-                for path in [copy.file(FILES[wal]), shm] {
-                    if open_private_file(&path)?.is_none() {
-                        create_private(&path)
-                            .and_then(|f| f.sync_all())
-                            .map_err(|_| ClosedError::PrivateStorage)?;
-                    }
+        // SHM is SQLite's scratch index. Rebuild it from the validated WAL under the lease.
+        let shm = copy.file(FILES[3]);
+        remove(&shm)?;
+        let mut database = open_private_file(&copy.database_path())?.ok_or(ClosedError::PrivateStorage)?;
+        if header(&mut database)?.get(19) == Some(&2) || matches!(capture.files[1], StampedFile::Present { .. }) {
+            for path in [copy.file(FILES[1]), shm] {
+                if open_private_file(&path)?.is_none() {
+                    create_private(&path)
+                        .and_then(|f| f.sync_all())
+                        .map_err(|_| ClosedError::PrivateStorage)?;
                 }
             }
         }

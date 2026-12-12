@@ -292,9 +292,11 @@ fn refresh_failure(kind: LibraryKind, code: Option<ErrorCode>, reason: Option<Er
         (LibraryKind::File | LibraryKind::Folder | LibraryKind::Endnote, Some(code), Some(reason)) => {
             LoadError::file_refresh(EngineError::because(code, reason)).with_snapshot_context(true, false)
         }
-        (LibraryKind::Zotero, Some(code), Some(reason @ ErrorReason::ZoteroSharingOff)) => {
-            LoadError::Zotero(EngineError::because(code, reason)).with_snapshot_context(true, true)
-        }
+        (
+            LibraryKind::Zotero,
+            Some(code),
+            Some(reason @ (ErrorReason::ZoteroSharingOff | ErrorReason::ZoteroUpdateNeeded)),
+        ) => LoadError::Zotero(EngineError::because(code, reason)).with_snapshot_context(true, true),
         (LibraryKind::ZoteroWeb, Some(code), reason) => {
             let error = EngineError {
                 code,

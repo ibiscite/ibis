@@ -1,4 +1,4 @@
-//! Shared local API transport, presence checks and group-request validation.
+//! Shared local API transport, presence checks and response validation.
 //! Sending requests is left to a transport; this module never touches the network.
 
 use thiserror::Error;
@@ -14,6 +14,10 @@ pub struct Response {
 }
 
 impl Response {
+    fn major(&self) -> Option<u32> {
+        self.header("X-Zotero-Version")?.split('.').next()?.parse().ok()
+    }
+
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers
             .iter()
@@ -45,7 +49,7 @@ pub enum TransportError {
 /// Why a library could not be read. Messages are fixed text for users and
 /// diagnostics; they never include library content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-pub enum ZoteroError {
+pub enum LiveError {
     #[error(transparent)]
     Transport(#[from] TransportError),
     #[error(
@@ -57,14 +61,18 @@ pub enum ZoteroError {
     GroupNotFound,
     #[error("Zotero answered with an unexpected status ({0})")]
     Status(u16),
-    #[error("this version of Zotero speaks a different API version; update Zotero or Ibis")]
-    UnsupportedApi,
+    #[error("Ibis requires Zotero 10")]
+    TooOld,
+    #[error("this Zotero API version is not supported")]
+    UnsupportedVersion,
     #[error("Zotero's answer was incomplete")]
     Incomplete,
     #[error("the library kept changing while it was read; Ibis will try again")]
     Changing,
-    #[error("reading Zotero exceeded Ibis's size limit")]
-    TooLarge,
+    #[error("reading Zotero exceeded the work limit")]
+    Limit,
+    #[error("reading Zotero was cancelled")]
+    Cancelled,
 }
 
 /// Whether Zotero is there to read from, found without reading any library.
@@ -75,6 +83,8 @@ pub enum Presence {
     /// Zotero is open, but "Allow other applications on this computer to
     /// communicate with Zotero" is off.
     AccessOff,
+    /// Zotero answered but needs updating before its library can be read.
+    TooOld,
     /// Nothing answered as Zotero.
     Absent,
 }
@@ -83,25 +93,30 @@ pub enum Presence {
 /// library.
 pub fn presence(transport: &mut impl Transport) -> Presence {
     match transport.get("") {
+        Ok(response) if matches!(response.major(), Some(1..=9)) => Presence::TooOld,
         Ok(response) if response.status == 200 => Presence::Available,
         Ok(response) if response.status == 403 => Presence::AccessOff,
         _ => Presence::Absent,
     }
 }
 
-pub(super) fn request(transport: &mut impl Transport, library: Library, path: &str) -> Result<Response, ZoteroError> {
-    checked(transport.get(path)?, library)
+pub(crate) fn request(transport: &mut impl Transport, library: Library, path: &str) -> Result<Response, LiveError> {
+    checked(transport.get(path)?, matches!(library, Library::Group(_)))
 }
 
-fn checked(response: Response, library: Library) -> Result<Response, ZoteroError> {
+pub(super) fn checked(response: Response, group: bool) -> Result<Response, LiveError> {
+    let major = response.major();
+    if matches!(major, Some(1..=9)) {
+        return Err(LiveError::TooOld);
+    }
     match response.status {
         200 => {}
-        403 => return Err(ZoteroError::NotAllowed),
-        404 if matches!(library, Library::Group(_)) => return Err(ZoteroError::GroupNotFound),
-        status => return Err(ZoteroError::Status(status)),
+        403 => return Err(LiveError::NotAllowed),
+        404 if group => return Err(LiveError::GroupNotFound),
+        status => return Err(LiveError::Status(status)),
     }
-    if response.header("Zotero-API-Version") != Some("3") {
-        return Err(ZoteroError::UnsupportedApi);
+    if major != Some(10) || response.header("Zotero-API-Version") != Some("3") {
+        return Err(LiveError::UnsupportedVersion);
     }
     Ok(response)
 }
@@ -158,19 +173,25 @@ mod tests {
     fn refused_missing_and_foreign_answers_are_explained() {
         let response = |status, version: &str| Response {
             status,
-            headers: vec![("Zotero-API-Version".into(), version.into())],
+            headers: vec![
+                ("Zotero-API-Version".into(), version.into()),
+                ("X-Zotero-Version".into(), "10.0".into()),
+            ],
             ..Response::default()
         };
         let ask = |response, library| request(&mut Fake::default().answer(response), library, "users/0/items");
         assert_eq!(ask(response(200, "3"), Library::User).map(|_| ()), Ok(()));
-        assert_eq!(ask(response(403, "3"), Library::User), Err(ZoteroError::NotAllowed));
+        assert_eq!(ask(response(403, "3"), Library::User), Err(LiveError::NotAllowed));
         assert_eq!(
             ask(response(404, "3"), Library::Group(5)),
-            Err(ZoteroError::GroupNotFound)
+            Err(LiveError::GroupNotFound)
         );
-        assert_eq!(ask(response(404, "3"), Library::User), Err(ZoteroError::Status(404)));
-        assert_eq!(ask(response(302, "3"), Library::User), Err(ZoteroError::Status(302)));
-        assert_eq!(ask(response(200, "2"), Library::User), Err(ZoteroError::UnsupportedApi));
+        assert_eq!(ask(response(404, "3"), Library::User), Err(LiveError::Status(404)));
+        assert_eq!(ask(response(302, "3"), Library::User), Err(LiveError::Status(302)));
+        assert_eq!(
+            ask(response(200, "2"), Library::User),
+            Err(LiveError::UnsupportedVersion)
+        );
         assert_eq!(
             ask(
                 Response {
@@ -179,7 +200,7 @@ mod tests {
                 },
                 Library::User
             ),
-            Err(ZoteroError::UnsupportedApi)
+            Err(LiveError::UnsupportedVersion)
         );
         assert_eq!(
             request(
@@ -187,8 +208,8 @@ mod tests {
                 Library::User,
                 ""
             ),
-            Err(ZoteroError::Transport(TransportError::Unreachable))
+            Err(LiveError::Transport(TransportError::Unreachable))
         );
-        assert!(ZoteroError::NotAllowed.to_string().contains("Allow other applications"));
+        assert!(LiveError::NotAllowed.to_string().contains("Allow other applications"));
     }
 }

@@ -63,7 +63,7 @@ for (const [arch, nameSuffix] of platforms) {
       <title>Ibis ${version}</title>
       <sparkle:version>${build}</sparkle:version>
       <sparkle:shortVersionString>${version}</sparkle:shortVersionString>
-      <sparkle:minimumSystemVersion>26.0.0</sparkle:minimumSystemVersion>
+      <sparkle:minimumSystemVersion>27.0.0</sparkle:minimumSystemVersion>
       <enclosure url="${url}" length="${archive.length}" type="application/octet-stream"
                  sparkle:edSignature="${signature}" />
     </item>

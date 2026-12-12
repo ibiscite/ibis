@@ -1,6 +1,6 @@
 # Release test: from scratch, as a new user
 
-Run this on each system before a release: macOS 26, Windows 11 and Ubuntu
+Run this on each system before a release: macOS 27, Windows 11 and Ubuntu
 26.04 (GNOME 50, Wayland). Use a clean user account or a fresh test profile,
 the invented test library, and test copies of Zotero, Better BibTeX, Word,
 LibreOffice and Obsidian. Never use the maintainer's own library or documents.

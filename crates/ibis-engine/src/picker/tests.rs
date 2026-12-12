@@ -1683,6 +1683,69 @@ fn picker_open_names_the_library_and_offers_its_fix() {
 }
 
 #[test]
+fn an_older_zotero_gives_one_localized_update_message_on_open_and_refresh() {
+    use ibis_sources::zotero_local::api::{Response, Transport, TransportError};
+    use ibis_sources::zotero_source::ZoteroSource;
+
+    struct OldZotero;
+    impl Transport for OldZotero {
+        fn get(&mut self, path: &str) -> Result<Response, TransportError> {
+            assert!(path.ends_with("format=versions"));
+            Ok(Response {
+                status: 200,
+                headers: vec![("X-Zotero-Version".into(), "9.0".into())],
+                body: Vec::new(),
+            })
+        }
+    }
+
+    let Err(failure) = ZoteroSource::default().refresh(&mut OldZotero, false, &|| false) else {
+        panic!("an older server cannot supply a library")
+    };
+    let reason = failure.reason().unwrap();
+    assert_eq!(reason, ErrorReason::ZoteroUpdateNeeded);
+    let error = EngineError::because(ErrorCode::SourceUnavailable, reason);
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::new().unwrap();
+    let source = settings::LibrarySetting::Zotero(ibis_core::zotero::Library::User.into());
+    for language in Language::ALL {
+        let opened = open_result(
+            &dir.path().join("settings.json"),
+            Destination::App { app: None, site: None },
+            Some(&source),
+            LibraryRead::Read(Some(error)),
+            language,
+            |scope, opening| PickerSession::default().open(&engine, opening, scope.clone(), Vec::new(), language, None),
+        );
+        let [problem] = opened.status.as_slice() else {
+            panic!("one update message")
+        };
+        let empty = opened.state.screen.empty.unwrap();
+        assert_eq!(empty.title, problem.text);
+        assert!(empty.detail.is_none());
+        let health = health::SourceHealth {
+            status: health::HealthStatus::Findings,
+            findings: ["personal", "group"]
+                .map(|id| health::SourceFinding::RefreshFailed {
+                    library: ibis_core::contract::LibraryId::new(id).unwrap(),
+                    error: error.code,
+                    reason: error.reason,
+                    info: error.recovery_info(),
+                    last_successful_read_ms: 1,
+                })
+                .into(),
+        };
+        let notices = source_status(health, language);
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].text, problem.text);
+        assert_eq!(
+            problem.text == "Update to Zotero 10 to use your library in Ibis.",
+            language == Language::English
+        );
+    }
+}
+
+#[test]
 fn a_failed_refresh_names_what_went_away() {
     // A file gone since it was read asks to be found; its references can no longer be cited.
     let gone = refresh_failed(Language::English, Some(ErrorReason::MissingFile));

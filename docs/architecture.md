@@ -268,19 +268,21 @@ so each recognized page can be checkpointed. Model startup and recognition
 share a three-minute per-page limit in the worker. File access and MCP
 attachment grants are checked again when a client requests passages.
 
-Zotero reads use the same pinned Zotero-to-CSL mapping in both modes:
+Both local readers require Zotero 10 and use the same pinned Zotero-to-CSL
+mapping. An older local API or database prompts the person to update Zotero.
 
-- **Running:** the local API. Zotero 10 reconciles item versions and fetches
-  changed records; Zotero 7–9 reread records. A changed API instance or
-  backwards counter forces a full read.
+- **Running:** Ibis checks the server ID and local transaction counters,
+  including unsynced edits. A matching inventory skips item reads. Better
+  BibTeX keys outside Zotero’s own field are checked separately. A changed
+  API instance or backwards counter forces a full read.
 - **Closed:** reuse one private file set in the per-user app cache, shared by
-  the desktop and CLI. Refresh when the database, sidecars or Better BibTeX
-  files change in size, modification time or sampled SHA-256 fingerprint.
+  the desktop and CLI. Refresh when the database, sidecars or Better BibTeX’s
+  `read-only.json` change in size, modification time or sampled SHA-256 fingerprint.
   Refresh stages and flushes private files, checks the source stayed unchanged,
   then renames the set with its stamp published last under one cache lease.
   SQLite checks and reads only the cache; the live database is never opened.
   Changed copies are retried at most three times (5A).
-  Schemas newer than the tested ceiling read with a
+  Userdata schemas below 129 predate Zotero 10. Schemas above 131 read with a
   source warning after required table, column and lookup shapes validate;
   incompatible layouts are refused.
 

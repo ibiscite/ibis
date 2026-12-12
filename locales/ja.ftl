@@ -63,6 +63,7 @@ reason-online-bib = BibTeXファイルを変更できませんでした。書き
 reason-settings-read-timeout = Ibisアプリのライブラリ設定の読み込みがタイムアウトしました。
 reason-no-library-chosen = このコンピュータのIbisでライブラリが選択されていません。
     .app = ライブラリを選択してください。
+reason-zotero-update-needed = Ibisでライブラリを使うには、Zotero 10にアップデートしてください。
 reason-zotero-sharing-off = Zoteroは開いていますが、ほかのアプリとのライブラリ共有がオフになっています。
 reason-zotero-profile-needed = Zoteroは閉じています。Ibisで読み込むプロファイルを指定してください。
     .app = Zoteroを開くか、プロファイルを選択してください。
@@ -175,7 +176,6 @@ cause-tex-command = Ibisが認識できないTeXコマンドがあるため、�
 cause-unknown-field = この形式にないフィールドのため、省略しました。
     .field = { $field }はこの形式にないフィールドのため、省略しました。
 cause-value = 記載された値を読み取れません。
-cause-keys-not-moved = Better BibTeXのキーはまだZoteroに移行されていません。移行を完了するには、Zoteroを一度開いてください。
     .field = { $field }の記載内容を読み取れません。
 
 ## The command line’s own sentences about a refusal.

@@ -26,6 +26,12 @@ pub fn zotero_presence(
     let found = api::presence(transport);
     cancel.check()?;
     let found = match found {
+        Presence::TooOld => {
+            return Err(EngineError::because(
+                ErrorCode::SourceUnavailable,
+                ibis_core::contract::ErrorReason::ZoteroUpdateNeeded,
+            ));
+        }
         Presence::Available => ZoteroPresence::Available,
         Presence::AccessOff => ZoteroPresence::AccessOff,
         Presence::Absent if installed() => ZoteroPresence::Closed,

@@ -103,6 +103,7 @@ reason-no-library-chosen = No library is chosen in Ibis on this computer.
     .cli = Choose one in Ibis, or name one with --file PATH, --zotero or --zotero-group ID.
     .agent = Ask the person to open Ibis and choose their Zotero library or a reference file.
     .app = Choose a library.
+reason-zotero-update-needed = Update to Zotero 10 to use your library in Ibis.
 reason-zotero-sharing-off = Zotero is open but isn’t sharing your library with other apps.
     .cli = In Zotero, open Settings, Advanced, and turn on Allow other applications on this computer to communicate with Zotero.
     .agent = Ask the person to turn on Allow other applications in Zotero’s Advanced settings.
@@ -257,7 +258,6 @@ cause-tex-command = it uses a TeX command Ibis doesn’t understand, kept as wri
 cause-unknown-field = a field isn’t one the format has, so it is left out
     .field = { $field } isn’t a field the format has, so it is left out
 cause-value = a value can’t be read as written
-cause-keys-not-moved = Better BibTeX hasn’t yet moved its keys into Zotero; open Zotero once so it can finish
     .field = { $field } can’t be read as written
 
 ## The command line’s own sentences about a refusal.

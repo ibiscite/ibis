@@ -952,9 +952,29 @@ fn after_login_the_saved_library_is_searchable_while_zotero_is_stalled() {
 }
 
 #[test]
-fn two_pickers_share_the_last_read_and_check_legacy_zotero_without_a_spare() {
+fn a_saved_picker_shows_the_zotero_update_notice_until_the_next_successful_check() {
+    let mut shared = picker::Shared::new();
+    shared.connect(|picker| assert!(picker.open(false).0));
+    shared.restart();
+    shared.server.major.store(9, Ordering::SeqCst);
+    shared.connect(|picker| {
+        assert!(picker.open(false).0);
+        picker.inner.finish_check();
+        shared.server.major.store(10, Ordering::SeqCst);
+        let (ready, stale) = picker.open(false);
+        assert!(ready);
+        let notice = stale.screen.notice.and_then(|notice| notice.status).unwrap();
+        assert_eq!(notice.text, "Update to Zotero 10 to use your library in Ibis.");
+        picker.inner.finish_check();
+        let (_, fresh) = picker.open(false);
+        assert!(fresh.screen.notice.and_then(|notice| notice.status).is_none());
+        assert_eq!(picker.search("atlas"), ["Invented atlas"]);
+    });
+}
+
+#[test]
+fn two_pickers_share_the_last_read_and_check_zotero_without_a_spare() {
     let shared = picker::Shared::new();
-    shared.server.major.store(7, Ordering::SeqCst);
     shared.connect(|first| {
         assert!(first.open(false).0);
         shared.server.requests.lock().unwrap().clear();

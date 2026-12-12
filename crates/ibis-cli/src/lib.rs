@@ -202,7 +202,7 @@ pub fn command() -> Command {
             .action(ArgAction::SetTrue)
             .help_heading(LIBRARIES)
             .display_order(1001)
-            .help("Read the local Zotero personal library, open or closed"),
+            .help("Read the local Zotero 10 personal library, open or closed"),
     );
     root = root.arg(
         Arg::new("zotero-web")

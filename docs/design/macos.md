@@ -25,7 +25,7 @@ nothing that macOS already draws.
   open. The picker and Peek share AppKit's active popover material and a
   continuous window corner. Inner surfaces use concentric corners. The
   system draws anchored popovers. Reduce Transparency and Increase Contrast
-  follow the system. The app targets macOS 26 and later.
+  follow the system. The app targets macOS 27.
 - **Content:** SwiftUI. It uses standard buttons (`.borderedProminent` for
   the one default action, `.bordered` otherwise), `Menu`, `Picker`, popovers, `ProgressView`,
   `ContentUnavailableView`, `Form` with the grouped style and

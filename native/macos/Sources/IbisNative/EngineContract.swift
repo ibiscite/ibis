@@ -1140,6 +1140,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case uploadSignIn = "upload-sign-in"
     case noLibraryChosen = "no-library-chosen"
     case zoteroSharingOff = "zotero-sharing-off"
+    case zoteroUpdateNeeded = "zotero-update-needed"
     case zoteroProfileNeeded = "zotero-profile-needed"
     case zoteroNeedsOpening = "zotero-needs-opening"
     case zoteroNotFound = "zotero-not-found"

@@ -1356,6 +1356,11 @@
           "const": "zotero-sharing-off"
         },
         {
+          "description": "The local Zotero installation predates Zotero 10.",
+          "type": "string",
+          "const": "zotero-update-needed"
+        },
+        {
           "description": "Zotero is closed and which profile to read is not settled; name one.",
           "type": "string",
           "const": "zotero-profile-needed"

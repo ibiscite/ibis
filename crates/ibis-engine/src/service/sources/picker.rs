@@ -2,6 +2,7 @@
 //! its selection, citation registry and the point at which it takes up changes.
 use super::*;
 use crate::settings::{self, LibrarySetting};
+use ibis_sources::zotero_local::api::{Presence, presence};
 use std::io::Read;
 use std::time::Instant;
 
@@ -93,45 +94,76 @@ impl Cache {
         &self,
         engine: &Engine,
         libraries: &[Library],
-        max_age: std::time::Duration,
         cancel: &Cancellation,
     ) -> Result<Option<PreparedZoteroReload>, EngineError> {
         let base = engine.state()?;
         let source = engine.resources.zotero.recover_lock().clone();
+        let prepare = |next: State, source: ZoteroSource| PreparedZoteroReload {
+            origin: Arc::downgrade(&engine.shared),
+            base: base.clone(),
+            next,
+            closed_groups: source.closed_groups().map(<[_]>::to_vec),
+            source,
+            outcome: Ok(()),
+            cancel: cancel.clone(),
+        };
         if let Some(saved) = self.matching(engine, libraries, source.profile())
             && !Arc::ptr_eq(&base.accepted, &saved.state.accepted)
         {
-            return Ok(Some(PreparedZoteroReload {
-                origin: Arc::downgrade(&engine.shared),
-                base,
-                next: (*saved.state).clone(),
-                source: saved.source.clone(),
-                closed_groups: saved.source.closed_groups().map(<[_]>::to_vec),
-                outcome: Ok(()),
-                cancel: cancel.clone(),
-            }));
+            return Ok(Some(prepare((*saved.state).clone(), saved.source.clone())));
         }
-        // Matching inventories skip the candidate, mapping and child requests.
-        // A disk preview has no live reader yet. Like a periodic read on 7–9,
-        // refresh it privately without retiring the visible citation.
-        let mut transport = ibis_sources::zotero_source::LocalZotero::on_port(engine.zotero_port());
-        if source
-            .picker_unchanged(&mut transport, max_age, &|| cancel.is_cancelled())
-            .map_err(zotero_error)?
-        {
-            return Ok(None);
+        // An old Zotero cannot be fixed by starting over. Keep the last good
+        // references and publish the notice at the same boundary as edits.
+        let update = Some(ErrorReason::ZoteroUpdateNeeded);
+        let checking_update = base.libraries.values().any(|info| info.refresh_reason == update);
+        let check = || -> Result<_, EngineError> {
+            // Matching inventories skip the candidate, mapping and child requests.
+            let mut transport = ibis_sources::zotero_source::LocalZotero::on_port(engine.zotero_port());
+            if !checking_update
+                && source
+                    .picker_unchanged(&mut transport, &|| cancel.is_cancelled())
+                    .map_err(zotero_error)?
+            {
+                return Ok(None);
+            }
+            // A closed copy or independent Better BibTeX keys can skip the
+            // inventory probe. Before starting over, check the API root for
+            // an older Zotero without reading the library again.
+            let mut refuse = |_: &mut dyn FnMut() -> Result<(), EngineError>| {
+                cancel.check()?;
+                if presence(&mut transport) == Presence::TooOld {
+                    return Err(zotero_error(LiveError::TooOld.into()));
+                }
+                Err(error(ErrorCode::Cancelled))
+            };
+            let prepared = engine.prepare_zotero(
+                false,
+                Some(libraries),
+                None,
+                cancel,
+                (source.mode().is_some() && !checking_update).then_some(&mut refuse),
+            )?;
+            prepared.outcome?;
+            Ok(Some(prepared))
+        };
+        match check() {
+            Err(failure) if failure.reason == update => {
+                if checking_update {
+                    return Ok(None);
+                }
+                let mut next = (*base).clone();
+                for info in next
+                    .libraries
+                    .values_mut()
+                    .filter(|info| info.kind == LibraryKind::Zotero)
+                {
+                    info.refresh_error = Some(failure.code);
+                    info.refresh_reason = update;
+                }
+                Ok(Some(prepare(next, source)))
+            }
+            result => result,
         }
-        let background = source.mode().is_none() || source.sync_versions();
-        let mut refuse = |_: &mut dyn FnMut() -> Result<(), EngineError>| Err(error(ErrorCode::Cancelled));
-        let prepared = engine.prepare_zotero(
-            false,
-            Some(libraries),
-            None,
-            cancel,
-            (!background).then_some(&mut refuse),
-        )?;
-        prepared.outcome?;
-        Ok(Some(prepared))
     }
 
     pub(crate) fn remember(self: &Arc<Self>, engine: &Engine, at: Instant) {

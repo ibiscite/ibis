@@ -16,19 +16,18 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   Setup can inspect Zotero configuration and its local API greeting. When
   asked to look for libraries, it searches names and modification times of
   `.bib` files under Documents, Desktop and Downloads; it opens a file only
-  after selection. Closed Zotero databases and Better BibTeX key files are
-  read from one private copy in the app's per-user cache. It remains between
-  reads and is replaced when those source files change; clearing the app cache
-  removes it. No source database is opened by SQLite or modified by Ibis.
+  after selection. When Zotero 10 is closed, Ibis reads its database and
+  Better BibTeX’s `read-only.json` group keys from one private copy in the
+  app’s per-user cache. Ibis replaces the copy when those files change.
+  Clearing the app cache removes it. No source database is opened by SQLite or modified by Ibis.
 - **Local Zotero picker:** Ibis keeps the last successful selection in
   `zotero-local.json` beside `settings.json` in the [settings folder](#local-storage-locations).
   It contains reference metadata, citation keys, collections, tags and library
   details, including the selected profile name. It excludes attachment files,
   extracted text, child notes and API credentials. Ibis can search this copy
-  while it checks Zotero after startup. On Zotero 7–9, unsynced edits can
-  take until the next full check (on an opening after two minutes) to appear.
-  Reload checks immediately. To clear the copy, quit Ibis and delete the file.
-  The next successful local Zotero read in the picker can recreate it.
+  while it checks Zotero after startup. Reload checks immediately. To clear
+  the copy, quit Ibis and delete the file. The next successful local Zotero
+  read in the picker can recreate it.
 - With Zotero in front, Ibis reads your newest highlight from Zotero on this computer to offer it and keeps it only while the picker is open.
 - **Attachment text:** `ibis attachments`, `ibis read` and `ibis find` read
   the text Zotero keeps for the files it indexed: from Zotero while it runs,

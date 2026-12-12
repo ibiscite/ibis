@@ -140,6 +140,7 @@ impl LoadError {
                 _ => "app-library-file-not-utf8",
             },
             Self::Zotero(error) => match (error.reason, error.code) {
+                (Some(ErrorReason::ZoteroUpdateNeeded), _) => "reason-zotero-update-needed",
                 (Some(ErrorReason::ZoteroSharingOff), _) => "app-library-zotero-sharing-off",
                 (Some(ErrorReason::ZoteroProfileNeeded), _) => "app-library-zotero-profile-needed",
                 (Some(ErrorReason::ZoteroNeedsOpening), _) => "app-library-zotero-closed",

@@ -31,12 +31,7 @@ enum Membership {
     Invalid,
 }
 
-/// The snapshot and the major version of the Zotero that last opened the
-/// database, when it recorded one.
-pub(super) fn read(
-    copy: &super::private_copy::Copy,
-    control: &Control,
-) -> Result<(ClosedSnapshot, Option<u32>), ClosedError> {
+pub(super) fn read(copy: &super::private_copy::Copy, control: &Control) -> Result<ClosedSnapshot, ClosedError> {
     let (db, version) = database(copy, control)?;
     for &(table, fields) in TABLES {
         validate_table(&db, table.name(), fields).map_err(|error| match error {
@@ -45,17 +40,6 @@ pub(super) fn read(
         })?;
     }
     let settings = validate_table(&db, "settings", &["setting", "key", "value"]).is_ok();
-    let zotero = settings
-        .then(|| {
-            db.query_row(
-                "SELECT value FROM settings WHERE setting='client' AND key='lastVersion'",
-                [],
-                |r| r.get::<_, String>(0),
-            )
-            .ok()
-        })
-        .flatten()
-        .and_then(|version| version.split('.').next()?.parse().ok());
     let owner = owner(&db, settings)?;
     let budget = Budget {
         text: Cell::new(MAX_RETAINED_BYTES),
@@ -329,26 +313,22 @@ pub(super) fn read(
     let notes = notes(&db, &budget)?;
     let retracted = retracted(&db, &budget)?;
     control.check()?;
-    Ok((
-        ClosedSnapshot {
-            schema_version: version,
-            libraries: libraries
-                .into_values()
-                .filter_map(|membership| match membership {
-                    Membership::Included(library) => Some(library),
-                    Membership::Excluded | Membership::Invalid => None,
-                })
-                .collect(),
-            warnings,
-            better_bibtex_unknown: false,
-            better_bibtex_unmoved: false,
-            owner,
-            attachments,
-            notes,
-            retracted,
-        },
-        zotero,
-    ))
+    Ok(ClosedSnapshot {
+        schema_version: version,
+        libraries: libraries
+            .into_values()
+            .filter_map(|membership| match membership {
+                Membership::Included(library) => Some(library),
+                Membership::Excluded | Membership::Invalid => None,
+            })
+            .collect(),
+        warnings,
+        better_bibtex_unknown: false,
+        owner,
+        attachments,
+        notes,
+        retracted,
+    })
 }
 
 /// Items Zotero's retraction check (Retraction Watch data) marked. Optional
@@ -443,7 +423,8 @@ fn database(copy: &super::private_copy::Copy, control: &Control) -> Result<(Conn
     let version: i64 = db
         .query_row("SELECT version FROM version WHERE schema='userdata'", [], |r| r.get(0))
         .map_err(failure)?;
-    if version < 123 {
+    // Zotero 10.0 first shipped with userdata schema 129.
+    if version < 129 {
         return Err(ClosedError::TooOld);
     }
     Ok((db, version))
@@ -615,7 +596,7 @@ fn attachments(db: &Connection, budget: &Budget) -> Result<Option<Vec<ClosedAtta
     if validate_table(
         db,
         "itemAttachments",
-        &["itemID", "parentItemID", "linkMode", "contentType", "path"],
+        &["itemID", "parentItemID", "linkMode", "contentType", "path", "lastRead"],
     )
     .is_err()
         || validate_table(
@@ -634,15 +615,8 @@ fn attachments(db: &Connection, budget: &Budget) -> Result<Option<Vec<ClosedAtta
     {
         return Ok(None);
     }
-    // Zotero 9 added the reader's last-read time; older layouts read NULL.
-    let last_read = if validate_table(db, "itemAttachments", &["lastRead"]).is_ok() {
-        ",A.lastRead FROM itemAttachments A "
-    } else {
-        ",NULL FROM itemAttachments A "
-    };
-    let sql = ATTACHMENTS_SQL.replacen(" FROM itemAttachments A ", last_read, 1);
     let mut found = Vec::new();
-    let read = each(db, &sql, budget, |r| {
+    let read = each(db, ATTACHMENTS_SQL, budget, |r| {
         if found.len() >= MAX_ITEMS {
             return budget.limit();
         }
@@ -689,7 +663,7 @@ fn attachments(db: &Connection, budget: &Budget) -> Result<Option<Vec<ClosedAtta
     }
 }
 
-const ATTACHMENTS_SQL: &str = "SELECT I.libraryID,P.key,I.key,CASE WHEN typeof(A.contentType)='text' AND octet_length(A.contentType)<=255 THEN A.contentType ELSE '' END,A.linkMode,F.itemID IS NOT NULL,F.indexedPages,F.totalPages,(SELECT CASE WHEN typeof(V.value)='text' AND octet_length(V.value)<=1024 THEN V.value ELSE '' END FROM itemData D JOIN fieldsCombined C USING(fieldID) JOIN itemDataValues V USING(valueID) WHERE D.itemID=A.itemID AND C.fieldName='title' LIMIT 1),I.version,CASE WHEN typeof(I.dateModified)='text' AND octet_length(I.dateModified)<=64 THEN I.dateModified ELSE '' END,F.indexedChars,F.totalChars,F.version,CASE WHEN typeof(A.path)='text' AND octet_length(A.path)<=4096 THEN A.path ELSE '' END FROM itemAttachments A JOIN items I USING(itemID) JOIN items P ON P.itemID=A.parentItemID JOIN libraries L ON L.libraryID=I.libraryID LEFT JOIN fulltextItems F ON F.itemID=A.itemID WHERE L.type IN ('user','group') AND typeof(P.key)='text' AND typeof(I.key)='text' AND octet_length(P.key)<=128 AND octet_length(I.key)<=128 AND NOT EXISTS(SELECT 1 FROM deletedItems X WHERE X.itemID=A.itemID)";
+const ATTACHMENTS_SQL: &str = "SELECT I.libraryID,P.key,I.key,CASE WHEN typeof(A.contentType)='text' AND octet_length(A.contentType)<=255 THEN A.contentType ELSE '' END,A.linkMode,F.itemID IS NOT NULL,F.indexedPages,F.totalPages,(SELECT CASE WHEN typeof(V.value)='text' AND octet_length(V.value)<=1024 THEN V.value ELSE '' END FROM itemData D JOIN fieldsCombined C USING(fieldID) JOIN itemDataValues V USING(valueID) WHERE D.itemID=A.itemID AND C.fieldName='title' LIMIT 1),I.version,CASE WHEN typeof(I.dateModified)='text' AND octet_length(I.dateModified)<=64 THEN I.dateModified ELSE '' END,F.indexedChars,F.totalChars,F.version,CASE WHEN typeof(A.path)='text' AND octet_length(A.path)<=4096 THEN A.path ELSE '' END,A.lastRead FROM itemAttachments A JOIN items I USING(itemID) JOIN items P ON P.itemID=A.parentItemID JOIN libraries L ON L.libraryID=I.libraryID LEFT JOIN fulltextItems F ON F.itemID=A.itemID WHERE L.type IN ('user','group') AND typeof(P.key)='text' AND typeof(I.key)='text' AND octet_length(P.key)<=128 AND octet_length(I.key)<=128 AND NOT EXISTS(SELECT 1 FROM deletedItems X WHERE X.itemID=A.itemID)";
 
 /// Who the local API would say owns the personal library: it reads the owner
 /// from the first top-level item, which a trashed item, a child note or
@@ -730,7 +704,7 @@ fn byte_len(row: &Row<'_>, column: usize) -> rusqlite::Result<usize> {
     usize::try_from(row.get::<_, Option<i64>>(column)?.unwrap_or_default()).map_err(|_| rusqlite::Error::InvalidQuery)
 }
 
-pub(super) fn configure(db: &mut Connection, control: &Control) -> Result<(), ClosedError> {
+fn configure(db: &mut Connection, control: &Control) -> Result<(), ClosedError> {
     for (config, enabled) in [
         (DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true),
         (DbConfig::SQLITE_DBCONFIG_ENABLE_TRIGGER, false),
@@ -999,7 +973,7 @@ impl Budget {
         Ok(value.to_owned())
     }
 }
-pub(super) fn failure(error: rusqlite::Error) -> ClosedError {
+fn failure(error: rusqlite::Error) -> ClosedError {
     match error.sqlite_error_code() {
         Some(rusqlite::ErrorCode::TooBig | rusqlite::ErrorCode::OutOfMemory) => ClosedError::TooLarge,
         Some(rusqlite::ErrorCode::OperationInterrupted) => ClosedError::TimedOut,
