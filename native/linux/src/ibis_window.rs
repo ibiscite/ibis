@@ -1438,32 +1438,39 @@ impl Home {
                 .title(glib::markup_escape_text(&name).as_str())
                 .build();
             row.add_prefix(&gtk::Image::from_icon_name("accessories-dictionary-symbolic"));
+            // Four buttons beside the name crushed it on a narrow window, so they wrap below it.
+            let tools = adw::WrapBox::builder()
+                .child_spacing(6)
+                .line_spacing(6)
+                .margin_top(12)
+                .build();
             let tidy = gtk::Button::builder()
                 .label(&words.tidy_file)
                 .valign(gtk::Align::Center)
                 .build();
             self.on_click(&tidy, |home| home.tidy_library());
-            row.add_suffix(&tidy);
+            tools.append(&tidy);
             let rename = gtk::Button::builder()
                 .label(&words.rename_files)
                 .valign(gtk::Align::Center)
                 .build();
             self.on_click(&rename, |home| home.rename_files());
-            row.add_suffix(&rename);
+            tools.append(&rename);
             let free = gtk::Button::builder()
                 .label(&words.free_pdfs)
                 .valign(gtk::Align::Center)
                 .build();
             self.on_click(&free, |home| home.free_pdfs());
-            row.add_suffix(&free);
+            tools.append(&free);
             let check = gtk::Button::builder()
                 .label(&words.check_library)
                 .valign(gtk::Align::Center)
                 .build();
             self.on_click(&check, |home| home.run(HomeWork::CheckLibrary {}));
-            row.add_suffix(&check);
+            tools.append(&check);
             let group = adw::PreferencesGroup::new();
             group.add(&row);
+            group.add(&tools);
             self.page.append(&group);
         }
         for (group_index, group) in self.groups.borrow().iter().enumerate() {

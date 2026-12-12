@@ -248,6 +248,8 @@ pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static s
         // GNOME's own shortcut for an app's Keyboard Shortcuts window.
         KeyboardHelp if linux => &["Control+?"],
         KeyboardHelp => &["Control+/"],
+        // The Ibis window's key, which GNOME also binds for the whole app.
+        OpenIbisWindow if !mac => &["Control+Shift+l"],
         WhyFormat | RespondToNotice | DismissNotice | AllowPaste | AllowFileAccess | LocateLibrary | KeepOrder
         | StartOver | Library | Practice | OpenReference | OpenAtPage | RevealInZotero | LookupOnline
         | EnableOnlineLookup | RetractionCheck | FindFreeCopy | DeadLinkCheck | ArchiveLink | SaveArchiveLink
@@ -347,11 +349,11 @@ pub const fn available(command: PickerActionId, system: System) -> bool {
     let windows = matches!(system, System::Windows);
     let linux = matches!(system, System::Linux);
     match command {
-        OpenIbisWindow | ShareReferences | VerifyCitations | CitationDetails | AddReference | QuickLookPdf
-        | SortRelevance | SortYear | SortDateAdded | CitedSinceOpening | ResetPosition | LargerPicker
-        | ReferenceList => mac,
+        // Not built on Windows or GNOME yet: fixtures/parity-gaps.txt lists each.
+        VerifyCitations | CitationDetails | AddReference | QuickLookPdf | ResetPosition | LargerPicker => mac,
+        CitedSinceOpening => mac || windows,
+        ShareReferences => mac || linux,
         KeepOpen | RespondToNotice | DismissNotice => mac || windows,
-        KeyboardHelp => mac || linux,
         WordBibliography | WordRefresh | WordRestyle => windows,
         // The highlighted row's own commands and a notice's buttons act on
         // what is in front of the person, so they keep their buttons only.
@@ -854,10 +856,10 @@ mod tests {
             }
         }
         // A key is offered only where the picker can run the command.
-        assert!(rebindable(SortYear, System::Macos) && !rebindable(SortYear, System::Linux));
+        assert!(rebindable(CitedSinceOpening, System::Macos) && !rebindable(CitedSinceOpening, System::Linux));
         assert!(rebindable(WordRefresh, System::Windows) && !rebindable(WordRefresh, System::Macos));
-        let sorted = BTreeMap::from([(SortYear, "Control+Shift+w".to_owned())]);
-        assert!(picker_keys(System::Linux, None, &sorted)[&SortYear].is_empty());
+        let cited = BTreeMap::from([(CitedSinceOpening, "Control+Shift+w".to_owned())]);
+        assert!(picker_keys(System::Linux, None, &cited)[&CitedSinceOpening].is_empty());
     }
 
     #[test]

@@ -73,7 +73,7 @@ function nativeLayout(tokens) {
 /** The picker words Windows shows in the tray, Settings, and notices. */
 export const WINDOWS_PICKER_WORDS = ["open", "choose", "settings", "quit", "about", "closeWindow", "settingsSearch", "settingsNoResults",
   "chooseLibraryFile", "openLibrary", "findLibrary", "useZotero", "usePreviousZotero", "noLibrarySelected", "chooseHint",
-  "settingsReplaceLibrary", "missingShortcut", "tryAgain", "disconnected", "requestFailed", "settingsSaveFailed",
+  "settingsReplaceLibrary", "missingShortcut", "tryAgain", "disconnected", "requestFailed", "done", "settingsSaveFailed",
   "startupDisabledByUser", "startupDisabledByPolicy", "startupEnabledByPolicy", "startupReadFailed", "startupChangeFailed",
   "recordShortcut", "shortcutNotAssigned", "shortcutInvalid", "shortcutNeedsCtrlOrAlt", "shortcutAltGr",
   "shortcutReserved", "shortcutInUse", "shortcutNotSaved", "paste", "sampleReferences", "practiceConfirm", "practiceResult", "ownLibrary", "formatPreview", "formatPreviewUnavailable", "copyVersion", "versionCopied", "versionCopyFailed",
@@ -96,6 +96,7 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
     [platform, languages["en-US"].pages]));
   const onboarding = (platform) => settings[platform]["en-US"].onboarding;
   const help = (platform) => settings[platform]["en-US"].help;
+  const statusMenu = (platform) => settings[platform]["en-US"].status_menu;
   const settingsWords = (platform) => Object.fromEntries(Object.entries(settings[platform]).map(([language, settings]) =>
     [language, settings.words]));
   const macWords = settingsWords("macos");
@@ -131,9 +132,9 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
     [OUTPUTS.engineSwift]: swiftBindings(pickerSchema),
     [OUTPUTS.pickerWords]: swiftWords(pickerWords, JSON.parse(made("languages.json"))),
     [OUTPUTS.macSystemWords]: systemWords(JSON.parse(made("system-words.json"))),
-    [OUTPUTS.macSettings]: nativeSettings(settingsSchema, settingsPages.macos, macWords, false, contractTypes, onboarding("macos"), help("macos")),
+    [OUTPUTS.macSettings]: nativeSettings(settingsSchema, settingsPages.macos, macWords, false, contractTypes, onboarding("macos"), help("macos"), statusMenu("macos")),
     [OUTPUTS.windowsContract]: csharpBindings(pickerSchema),
-    [OUTPUTS.windowsSettings]: nativeSettings(settingsSchema, settingsPages.windows, windowsWords, true, contractTypes, onboarding("windows"), help("windows")),
+    [OUTPUTS.windowsSettings]: nativeSettings(settingsSchema, settingsPages.windows, windowsWords, true, contractTypes, onboarding("windows"), help("windows"), statusMenu("windows")),
     ...nativeLayout(JSON.parse(made("layout.json"))),
   };
   if (target === "native") return native;

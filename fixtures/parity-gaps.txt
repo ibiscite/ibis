@@ -1,0 +1,34 @@
+# What one system still lacks that another has. One line per gap:
+# system, surface, item. Close a gap by building it, then delete its line.
+# crates/ibis-engine/tests/parity.rs keeps this list exact; it may only shrink.
+gnome menu add-reference
+gnome menu paste-access
+gnome menu undo-project-append
+gnome menu update
+gnome picker add-reference
+gnome picker citation-details
+gnome picker cited-since-opening
+gnome picker dismiss-notice
+gnome picker keep-open
+gnome picker larger-picker
+gnome picker quick-look-pdf
+gnome picker reset-position
+gnome picker respond-to-notice
+gnome picker verify-citations
+mac menu search-from-screen
+mac picker word-bibliography
+mac picker word-refresh
+mac picker word-restyle
+windows menu add-reference
+windows menu ai-access
+windows menu paste-access
+windows menu review-ai-additions
+windows menu undo-project-append
+windows menu update
+windows picker add-reference
+windows picker citation-details
+windows picker larger-picker
+windows picker quick-look-pdf
+windows picker reset-position
+windows picker share-references
+windows picker verify-citations

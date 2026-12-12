@@ -273,24 +273,43 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         guard !tracking else { return }
         menu.removeAllItems()
 
-        // A calm stock menu: Cite…, Add Reference…, recent citations, the
-        // library's status, AI additions when there are any, then Settings….
-        let cite = PickerWords.text(.cite)
-        if let shortcut = state.shortcut {
-            let key = shortcut.menuKey
-            add(key.isEmpty ? "\(cite) (\(shortcut.label))" : cite, action: .open,
-                key: key, modifiers: shortcut.modifiers)
-        } else {
-            add(cite, action: .open)
+        // The menu as the engine declares it for every system: each place in its order, with a
+        // separator before each group that shows anything.
+        for item in SettingsDeclaration.statusMenu {
+            let before = menu.items.count
+            if item.groupStart, before > 0, menu.items.last?.isSeparatorItem == false { menu.addItem(.separator()) }
+            let start = menu.items.count
+            place(item.command, state: state, pending: pending)
+            if menu.items.count == start, start > before { menu.removeItem(at: before) }
         }
-        let issue = state.shortcutIssue ?? (state.shortcut == nil ? .missingShortcut : nil)
-        if state.secureInput { summary(PickerWords.text(.secureInputShortcut)) }
-        else if let issue { summary(PickerWords.text(issue)) }
-        if issue != nil { add(PickerWords.text(.shortcuts) + "…", action: .shortcuts) }
-        add(PickerWords.text(.addReferenceMenu), action: .addReference, key: "n", modifiers: .command)
+    }
 
-        if !state.recent.isEmpty {
-            menu.addItem(.separator())
+    /// What one declared place shows now; nothing when it has nothing to offer.
+    private func place(_ command: StatusCommand, state: Snapshot, pending: String?) {
+        switch command {
+        case .open:
+            // Cite…, with its key; a shortcut problem says so and offers Shortcuts.
+            let cite = PickerWords.text(.cite)
+            if let shortcut = state.shortcut {
+                let key = shortcut.menuKey
+                add(key.isEmpty ? "\(cite) (\(shortcut.label))" : cite, action: .open,
+                    key: key, modifiers: shortcut.modifiers)
+            } else {
+                add(cite, action: .open)
+            }
+            let issue = state.shortcutIssue ?? (state.shortcut == nil ? .missingShortcut : nil)
+            if state.secureInput { summary(PickerWords.text(.secureInputShortcut)) }
+            else if let issue { summary(PickerWords.text(issue)) }
+            if issue != nil { add(PickerWords.text(.shortcuts) + "…", action: .shortcuts) }
+        case .searchFromScreen:
+            // Not on the Mac's menu yet (fixtures/parity-gaps.txt): the picker's own key runs it.
+            break
+        case .ibisWindow:
+            add(PickerWords.text(.openIbisWindow), action: .openHome)
+        case .addReference:
+            add(PickerWords.text(.addReferenceMenu), action: .addReference, key: "n", modifiers: .command)
+        case .recentCitations:
+            guard !state.recent.isEmpty else { return }
             menu.addItem(.sectionHeader(title: PickerWords.text(.recentPickerCitations)))
             for citation in state.recent {
                 add(citation.label, action: .copyRecent(citation.id, bibliography: false))
@@ -298,51 +317,46 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
                                     action: .copyRecent(citation.id, bibliography: true), modifiers: .option)
                 alternate.isAlternate = true
             }
-        }
-
-        menu.addItem(.separator())
-        if case let .unavailable(problem, recovery) = state.library {
-            summary(problem)
-            add(recovery.title, action: .recover(recovery))
-        } else if let text = state.library.summary {
-            // The status line opens the library's own actions.
-            let line = NSMenuItem(title: text, action: nil, keyEquivalent: "")
-            let actions = NSMenu()
-            if case let .source(name, selection) = state.library {
-                let target = selection?.file?.lastPathComponent ?? name
-                add(PickerWords.text(.openLibraryFile, target), action: selection.map(Action.openLibrary) ?? .openSource,
-                    to: actions)
-                add(PickerWords.text(.reload), action: .reloadLibrary, key: "r", modifiers: .command, to: actions)
-                add(PickerWords.text(.switchLibrary), action: .recover(.choose), to: actions)
-            } else {
-                add(Recovery.choose.title, action: .recover(.choose), to: actions)
+        case .library:
+            if case let .unavailable(problem, recovery) = state.library {
+                summary(problem)
+                add(recovery.title, action: .recover(recovery))
+            } else if let text = state.library.summary {
+                // The status line opens the library's own actions.
+                let line = NSMenuItem(title: text, action: nil, keyEquivalent: "")
+                let actions = NSMenu()
+                if case let .source(name, selection) = state.library {
+                    let target = selection?.file?.lastPathComponent ?? name
+                    add(PickerWords.text(.openLibraryFile, target), action: selection.map(Action.openLibrary) ?? .openSource,
+                        to: actions)
+                    add(PickerWords.text(.reload), action: .reloadLibrary, key: "r", modifiers: .command, to: actions)
+                    add(PickerWords.text(.switchLibrary), action: .recover(.choose), to: actions)
+                } else {
+                    add(Recovery.choose.title, action: .recover(.choose), to: actions)
+                }
+                actions.addItem(.separator())
+                add(PickerWords.text(.verifyCitations), action: .verifyCitations, to: actions)
+                line.submenu = actions
+                menu.addItem(line)
             }
-            actions.addItem(.separator())
-            add(PickerWords.text(.openIbisWindow), action: .openHome, to: actions)
-            add(PickerWords.text(.verifyCitations), action: .verifyCitations, to: actions)
-            line.submenu = actions
-            menu.addItem(line)
-        }
-        if let pending {
+        case .reviewAiAdditions:
+            guard let pending else { return }
             summary(pending)
             add(PickerWords.text(.reviewAdditions), action: .reviewAiAdditions)
-        }
-        if let projectAppend { add(projectAppend.title, action: .undoProjectAppend) }
-
-        let needsPaste = state.pasteEnabled && !state.pasteGranted
-        let showAiControl = state.aiConnected || state.aiPaused
-        let lastRequest = state.aiPaused ? nil : state.lastAiRequest
-        menu.addItem(.separator())
-        if needsPaste { add(PickerWords.text(.allowPaste), action: .allowPaste) }
-        // Pasting is on by default; one click pauses it, and the same place resumes it.
-        add(SettingsDeclaration.text(state.pasteEnabled ? "settings-pause-paste" : "settings-resume-paste"),
-            action: .pausePaste(state.pasteEnabled))
-        if showAiControl || lastRequest != nil || state.pdfIndexStatus != nil {
+        case .undoProjectAppend:
+            if let projectAppend { add(projectAppend.title, action: .undoProjectAppend) }
+        case .pasteAccess:
+            if state.pasteEnabled && !state.pasteGranted { add(PickerWords.text(.allowPaste), action: .allowPaste) }
+            // Pasting is on by default; one click pauses it, and the same place resumes it.
+            add(SettingsDeclaration.text(state.pasteEnabled ? "settings-pause-paste" : "settings-resume-paste"),
+                action: .pausePaste(state.pasteEnabled))
+        case .aiAccess:
+            let showAiControl = state.aiConnected || state.aiPaused
             if showAiControl {
                 add(SettingsDeclaration.text(state.aiPaused ? "settings-resume-ai" : "settings-pause-ai"),
                     action: .pauseAi(!state.aiPaused))
             }
-            if let lastRequest {
+            if let lastRequest = state.aiPaused ? nil : state.lastAiRequest {
                 let formatter = RelativeDateTimeFormatter()
                 formatter.locale = PickerWords.locale
                 let time = formatter.localizedString(for: lastRequest, relativeTo: Date())
@@ -351,25 +365,26 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
             if let status = state.pdfIndexStatus {
                 for line in status.split(separator: "\n") { summary(String(line)) }
             }
+        case .settings:
+            // Another computer's settings wait in the backup folder: Settings shows them for review.
+            if let newer = state.newerSettings { add(newer + "…", action: .settings) }
+            add(PickerWords.text(.appTraySettings), action: .settings, key: ",", modifiers: .command)
+        case .update:
+            if let entry = updateEntry(), entry.action == .restartToUpdate {
+                add(entry.title, action: .update(entry.action)).isEnabled = entry.isEnabled
+            }
+        case .help:
+            let help = NSMenu(title: PickerWords.text(.helpMenu))
+            for item in SettingsDeclaration.help {
+                if item.groupStart, !help.items.isEmpty { help.addItem(.separator()) }
+                add(SettingsDeclaration.text(item.label), action: .help(item), to: help)
+            }
+            let helpItem = NSMenuItem(title: PickerWords.text(.helpMenu), action: nil, keyEquivalent: "")
+            helpItem.submenu = help
+            menu.addItem(helpItem)
+        case .quit:
+            add(PickerWords.text(.quit), action: .quit, key: "q", modifiers: .command)
         }
-        menu.addItem(.separator())
-        // Another computer's settings wait in the backup folder: Settings shows them for review.
-        if let newer = state.newerSettings { add(newer + "…", action: .settings) }
-        add(PickerWords.text(.appTraySettings), action: .settings, key: ",", modifiers: .command)
-        if let entry = updateEntry(), entry.action == .restartToUpdate {
-            add(entry.title, action: .update(entry.action)).isEnabled = entry.isEnabled
-        }
-        menu.addItem(.separator())
-        let help = NSMenu(title: PickerWords.text(.helpMenu))
-        for item in SettingsDeclaration.help {
-            if item.groupStart, !help.items.isEmpty { help.addItem(.separator()) }
-            add(SettingsDeclaration.text(item.label), action: .help(item), to: help)
-        }
-        let helpItem = NSMenuItem(title: PickerWords.text(.helpMenu), action: nil, keyEquivalent: "")
-        helpItem.submenu = help
-        menu.addItem(helpItem)
-        menu.addItem(.separator())
-        add(PickerWords.text(.quit), action: .quit, key: "q", modifiers: .command)
     }
 
     private func summary(_ title: String) {

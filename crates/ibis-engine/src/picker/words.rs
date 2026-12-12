@@ -237,6 +237,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("busy", "picker-native-engine-busy"),
         ("changed", "picker-native-engine-changed"),
         ("requestFailed", "picker-native-request-failed"),
+        ("done", "home-done"),
         ("aboutMission", "about-mission"),
         ("aboutLinks", "about-links"),
         ("aboutWebsite", "about-website"),

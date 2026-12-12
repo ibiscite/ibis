@@ -231,6 +231,14 @@ essential lives only in a tooltip.
 | --- | --- | --- |
 | `MenuBarExtra` with a monochrome template image | Notification-area icon; left click opens the picker, right click shows the menu | No tray in stock GNOME; Ubuntu ships the AppIndicator extension, so the icon is a bonus, never the only way in |
 
+The menu holds the same places in the same order everywhere, as
+`declaration::status_menu` declares them: open the picker, search from the
+screen, the Ibis window, add a reference; recent citations; the library and
+what fixes it; AI additions to review, Undo of a project append; paste and AI
+access; Settings and a waiting update; Help; Quit. A place with nothing to show
+is left out with its separator. What a system still lacks is in
+`fixtures/parity-gaps.txt`.
+
 ### Small touches from other pickers
 
 Easy wins taken from Raycast, Alfred, PowerToys and Spotlight. Tips and
@@ -387,9 +395,26 @@ case fails to build until all three show it.
 | Help (and where feedback goes) | `declaration::help` | Order test in the engine; exhaustive `HelpCommand` handling; the Mac status-menu test |
 | Messages: kind, weight, place, lifetime | `PickerNoticeKind` and [Messages](#messages) | One notice band per app |
 | Sizes shared across systems | `picker::layout` tokens | Generated layout constants |
+| Menu bar and tray menu: places and order | `declaration::status_menu` | Order test in the engine; exhaustive `StatusCommand` handling |
+| What one system still lacks | `fixtures/parity-gaps.txt` | `tests/parity.rs`: a new gap fails, a closed gap still listed fails |
 
 When a second app needs something the first app built by hand, move it into
 a declaration before copying it.
+
+### Building a feature
+
+- A feature lands on the Mac, Windows and GNOME in the same change. Its
+  logic lives in the engine: what to show, when it is allowed and what each
+  click does. Each app draws it with a few native building blocks (a list of
+  rows, a finding with its buttons, a before/after view, a settings row, a
+  menu item) and forwards the click.
+- If one system truly cannot do it yet, the change adds a line to
+  `fixtures/parity-gaps.txt` saying so. That list only shrinks; closing a gap
+  deletes its line.
+- One feature is one piece of work across all three systems. Work for a
+  single system is for what only that system has: its integration (Spotlight,
+  Windows Search, the portal) and its polish.
+- The apps stay native. Ibis does not move to a cross-platform UI toolkit.
 
 ### Help and feedback
 

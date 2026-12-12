@@ -70,7 +70,7 @@ pub struct TrialsRequest {
     pub document: std::path::PathBuf,
 }
 
-const MAX_TEXT: u64 = 8 << 20;
+pub(crate) const MAX_TEXT: u64 = 8 << 20;
 
 /// Each registry's prefix and the digits its numbers have, if fixed.
 const PREFIXED: &[(Registry, &str, Option<usize>)] = &[
