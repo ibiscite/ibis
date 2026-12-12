@@ -1087,6 +1087,7 @@ dependencies = [
  "icu_properties",
  "insta",
  "jiff",
+ "lopdf",
  "nix 0.32.0",
  "objc2",
  "objc2-app-kit",

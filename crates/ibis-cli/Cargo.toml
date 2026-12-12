@@ -48,6 +48,8 @@ windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Secur
 windows = { version = "0.62.2", default-features = false, features = ["std", "Data_Pdf", "Foundation", "Foundation_Collections", "Graphics_Imaging", "Media_Ocr", "Storage_Streams"] }
 
 [dev-dependencies]
+# Generates the invented preview documents in tests/preview.
+lopdf = { version = "0.47.0", default-features = false }
 rcgen = { version = "0.14.7", default-features = false, features = ["ring", "pem"] }
 ibis-engine = { path = "../ibis-engine", features = ["test-support"] }
 insta = "1.49.0"
