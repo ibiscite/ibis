@@ -240,6 +240,7 @@ private_debug!(
 /// Reads through a private copy root under `cache`, held only while a read runs.
 pub struct ClosedReader {
     cache: PathBuf,
+    check_closed: fn(&Control) -> Result<(), ClosedError>,
 }
 
 /// The snapshot from a committed private copy and when it was last checked
@@ -255,6 +256,7 @@ impl ClosedReader {
     pub fn new(cache: &Path) -> Self {
         Self {
             cache: cache.to_owned(),
+            check_closed: platform::closed,
         }
     }
 
@@ -293,7 +295,12 @@ impl ClosedReader {
         let control = Control::within(cancelled, LOCAL_FILE_BUDGET);
         let cache = self.cache.clone();
         let data = data.to_owned();
-        control.io(move |control| private_copy::Store::newest_highlight(&cache, &data, &libraries, control))
+        let check_closed = self.check_closed;
+        control.io(move |control| {
+            private_copy::Store::query_annotations(&cache, &data, control, check_closed, |copy| {
+                database::newest_highlight(copy, &libraries, control)
+            })
+        })
     }
 
     /// The reader annotations on item `parent`'s attachments, from the last
@@ -309,7 +316,12 @@ impl ClosedReader {
         let cache = self.cache.clone();
         let data = data.to_owned();
         let parent = parent.to_owned();
-        control.io(move |control| private_copy::Store::annotations(&cache, &data, library, &parent, control))
+        let check_closed = self.check_closed;
+        control.io(move |control| {
+            private_copy::Store::query_annotations(&cache, &data, control, check_closed, |copy| {
+                database::annotations(copy, library, &parent, control)
+            })
+        })
     }
 
     pub(crate) fn committed_profiles(
@@ -326,7 +338,11 @@ impl ClosedReader {
         control.check()?;
         let cache = self.cache.clone();
         let data = data.to_owned();
-        control.io(move |control| private_copy::Store::open(&cache, control)?.read(&data, control))
+        let check_closed = self.check_closed;
+        control.io(move |control| {
+            let store = private_copy::Store::open(&cache, control)?;
+            store.read_with(&data, control, &mut || Ok(()), &mut || check_closed(control))
+        })
     }
 }
 
