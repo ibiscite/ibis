@@ -327,8 +327,8 @@ def seed_backup_folder(ibis, environment, profile):
 
 def check_backup_folder(settings, window, out, appearance):
     """The other computer's settings wait for review and nothing changes on its own."""
-    open_settings_page(settings, check.say("settings-advanced-title"))
-    # The row sits at the foot of Advanced, below the fold: press its button through AT-SPI.
+    open_settings_page(settings, check.say("settings-general"))
+    # The row sits in General's backup group, below the fold: press its button through AT-SPI.
     press_button(settings, check.say("settings-backup-folder-button"))
     apply = check.say("settings-backup-apply")
     check.wait(lambda: check.named(settings, apply), "the other computer's settings were not offered")
@@ -353,7 +353,7 @@ def press_button(settings, label):
 
 def check_picker_page(settings, window, out, appearance):
     """Two or three choices sit side by side, and a press saves one."""
-    open_settings_page(settings, check.say("picker-native-settings-picker"))
+    open_settings_page(settings, check.say("settings-citing"))
     ibis_accent = check.say("settings-accent-ibis")
 
     def toggle():
@@ -425,7 +425,7 @@ def press_row(settings, window, name):
 
 def check_obsidian(settings, window, out, appearance, vault):
     """Turning a vault on puts the plugin in it and says to reopen it; off takes it out again."""
-    open_settings_page(settings, check.say("settings-connections"))
+    open_settings_page(settings, check.say("settings-citing"))
     press_row(settings, window, check.say("settings-obsidian"))
     states = {state: check.say(f"settings-obsidian-vault-{state}") for state in ("off", "on")}
 
@@ -465,7 +465,7 @@ def seed_libreoffice(profile, environment):
 
 def check_libreoffice(settings, window, out, appearance, handed):
     """Add to LibreOffice hands LibreOffice the add-on, which then asks the person."""
-    open_settings_page(settings, check.say("settings-connections"))
+    open_settings_page(settings, check.say("settings-citing"))
     add = check.say("settings-libreoffice-add")
     check.wait(lambda: check.named(settings, add), "Add to LibreOffice was absent")
     settle()
@@ -478,7 +478,7 @@ def check_libreoffice(settings, window, out, appearance, handed):
 
 
 def check_citation_history(settings, cited, window, out, appearance):
-    open_settings_page(settings, check.say("settings-permissions"))
+    open_settings_page(settings, check.say("settings-general"))
 
     history = check.say("settings-recent-citations")
     toggle = check.wait(lambda: next((node for node in check.walk(settings)

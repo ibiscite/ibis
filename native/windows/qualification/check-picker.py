@@ -367,17 +367,15 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
                                       if driver.owner(candidate) == process.pid and
                                       driver.title(candidate) == "Ibis Settings"), None),
                         "the Settings window")
-        for page in ("Shortcuts", "Libraries", "Picker"):
+        for page in ("General", "Libraries", "Citing"):
             wait(lambda: snapshot(settings, settings_page=page).get("settings"), f"the {page} control in Settings")
-        wait(lambda: snapshot(settings, settings_page="Privacy and Permissions").get("settings"),
-             "the Privacy and Permissions navigation row to wrap")
         if not foreground(settings):
             bring_forward(settings)
         send(lambda: press(ESCAPE), settings)
         wait(lambda: settings not in driver.windows(), "Settings to close")
         wait(lambda: focused(snapshot(), "invented"), "Settings to return to the picker's search")
         print("UIA verified Settings showed the opening shortcut, Replace Library, and Show authors, "
-              "wrapped Privacy and Permissions, and returned focus to the picker search", flush=True)
+              "and returned focus to the picker search", flush=True)
 
         wait(lambda: snapshot(action="ChoosePandoc").get("chosen"), "Pandoc in the Format menu")
         wait(lambda: focused(snapshot(), "invented") and last.get("preview") == "[@muller2019]",
