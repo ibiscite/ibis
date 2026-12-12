@@ -3821,6 +3821,7 @@ picker-native-read-more =
     }
 picker-native-engine-disconnected = The Ibis engine stopped. Try again.
 picker-native-engine-invalid = The Ibis engine sent an invalid response.
+picker-native-editor-delivery-unconfirmed = Ibis couldn’t confirm that the editor received the citation.
 picker-native-engine-peer = Ibis couldn’t verify its local engine.
 picker-native-engine-newer = A newer Ibis is running. Quit this Ibis and open the newer one.
 picker-native-engine-launch = Ibis couldn’t start its local engine.

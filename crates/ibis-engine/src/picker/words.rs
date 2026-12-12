@@ -231,6 +231,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("secureInputShortcut", "picker-native-secure-input-shortcut"),
         ("disconnected", "picker-native-engine-disconnected"),
         ("invalidFrame", "picker-native-engine-invalid"),
+        ("editorDeliveryUnconfirmed", "picker-native-editor-delivery-unconfirmed"),
         ("wrongPeer", "picker-native-engine-peer"),
         ("newerEngine", "picker-native-engine-newer"),
         ("noEngine", "picker-native-engine-launch"),

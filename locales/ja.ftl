@@ -2849,6 +2849,7 @@ picker-native-read-more =
     }
 picker-native-engine-disconnected = Ibisエンジンが停止しました。もう一度お試しください。
 picker-native-engine-invalid = Ibisエンジンは無効な応答を送信しました。
+picker-native-editor-delivery-unconfirmed = Ibisはエディターに引用が届いたことを確認できませんでした。
 picker-native-engine-peer = このコンピュータのIbisエンジンを確認できませんでした。
 picker-native-engine-newer = 新しいバージョンのIbisが起動しています。このIbisを終了し、新しいバージョンを開いてください。
 picker-native-engine-launch = このコンピュータのIbisエンジンを起動できませんでした。

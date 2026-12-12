@@ -786,6 +786,7 @@ picker-native-read-prefix = 前面是“{ $text }”
 picker-native-read-more = 然后还有 { $count } 条参考文献
 picker-native-engine-disconnected = Ibis 引擎已停止。请重试。
 picker-native-engine-invalid = Ibis 引擎发送了无效的响应。
+picker-native-editor-delivery-unconfirmed = Ibis 无法确认编辑器是否已收到引文。
 picker-native-engine-peer = Ibis 无法验证其本地引擎。
 picker-native-engine-newer = 有更新版本的 Ibis 正在运行。请退出此 Ibis 并打开较新的版本。
 picker-native-engine-launch = Ibis 无法启动其本地引擎。
