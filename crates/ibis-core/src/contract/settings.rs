@@ -1,7 +1,7 @@
 //! What the native Settings window and the engine say to each other.
 //! Shells decode these replies and send these requests; the engine answers
 //! them. Each type reads back what it writes.
-use super::Fingerprint;
+use super::{Fingerprint, language::interface_languages};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -274,7 +274,7 @@ pub struct OptionLabel {
 // The same variants define validation, storage ids and the labels in Settings.
 macro_rules! declared_choice {
     ($name:ident, default $default:ident,
-     $($variant:ident => ($id:literal, $label:literal)),+ $(,)?) => {
+     $($variant:ident => ($id:literal, $label:expr)),+ $(,)?) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
         pub enum $name {
             $(#[serde(rename = $id)] $variant,)+
@@ -522,15 +522,16 @@ declared_choice! {
     Ibis => ("ibis", "settings-accent-ibis"),
 }
 
-declared_choice! {
-    InterfaceLanguage, default System,
-    System => ("system", "look-system"),
-    English => ("en-US", "language-name-en-US"),
-    Arabic => ("ar", "language-name-ar"),
-    ChineseSimplified => ("zh-Hans", "language-name-zh-Hans"),
-    Spanish => ("es", "language-name-es"),
-    Japanese => ("ja", "language-name-ja"),
+macro_rules! interface_language_choice {
+    ($($variant:ident => $tag:literal, $name:literal, $direction:ident, $review:ident;)+) => {
+        declared_choice! {
+            InterfaceLanguage, default System,
+            System => ("system", "look-system"),
+            $($variant => ($tag, concat!("language-name-", $tag)),)+
+        }
+    };
 }
+interface_languages!(interface_language_choice);
 
 declared_choice! {
     BibliographyFormat, default RichText,

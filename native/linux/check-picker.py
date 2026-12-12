@@ -502,8 +502,8 @@ def details_and_headings(frame, _citation, _reopen):
     title = "Lantern gardens and the rhythm of imaginary cities"
     type_text("lantern")
     wait(lambda: selected(frame, title), "the lantern gardens result was not selected")
-    wait(lambda: named(frame, say("picker-best-matches"), pyatspi.ROLE_HEADING), "the section heading was not exposed")
-    assert not named(frame, say("picker-best-matches"), pyatspi.ROLE_LIST_ITEM)
+    # A lone list of matches stands without a heading, as the engine says.
+    assert not named(frame, say("picker-best-matches")), "a lone list of matches showed a heading"
     key("ctrl+l")
     wait(lambda: any(plain(node.name) == say("locator-page") and node.getState().contains(pyatspi.STATE_FOCUSED)
                      for node in walk(frame)),

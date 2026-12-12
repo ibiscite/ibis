@@ -514,11 +514,25 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
 
         $preview = Find-Id 'CitationPreviewButton'
         if ($preview -and -not $preview.Current.IsOffscreen) {
-            # The card's name ends with the count, such as ", 2 chosen", once it holds several references.
+            # With several references the card shows a count badge, silent to screen readers (raw
+            # view), and its name ends with the engine's count label in the reading language, such as
+            # ", 2 chosen". The count comes from the badge's digits, so it holds in any language.
             $name = $preview.Current.Name
-            if ($name -cmatch '(?s)^(.*), (\d+ chosen)$') {
-                $name = $Matches[1]
-                $evidence.references = $Matches[2]
+            $raw = [System.Windows.Automation.CacheRequest]::new()
+            $raw.TreeFilter = [System.Windows.Automation.Automation]::RawViewCondition
+            $raw.Add($a::NameProperty)
+            $raw.Add($a::IsOffscreenProperty)
+            $scope = $raw.Activate()
+            try {
+                $badge = $root.FindFirst($descendants,
+                    [System.Windows.Automation.PropertyCondition]::new($a::AutomationIdProperty, 'ReferencesLabel'))
+            } finally { $scope.Dispose() }
+            $count = 0
+            if ($badge -and -not $badge.Cached.IsOffscreen -and
+                [int]::TryParse($badge.Cached.Name, [System.Globalization.NumberStyles]::Integer,
+                    [System.Globalization.CultureInfo]::CurrentCulture, [ref]$count) -and $count -gt 1) {
+                $evidence.references = $count
+                $name = $name -creplace '(?s), [^,]*$', ''
             }
             # Fluent wraps the citation variable in a bidirectional isolate.
             $evidence.preview = $name -creplace '^Citation: ', '' -creplace '(?s)^\u2068(.*)\u2069$', '$1'

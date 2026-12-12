@@ -1100,6 +1100,7 @@ pub(crate) fn search(
         .into_iter()
         .filter(|(_, items)| !items.is_empty())
         .map(|(kind, items)| PickerSection {
+            heading: false,
             kind,
             title: None,
             rows: items
@@ -1146,6 +1147,7 @@ pub(crate) fn search(
             .collect();
         (
             vec![PickerSection {
+                heading: false,
                 kind,
                 // A sorted list says how it is sorted, rather than "Best matches".
                 title: (kind != PickerSectionKind::Pasted && sort != PickerSort::Relevance).then(|| {
