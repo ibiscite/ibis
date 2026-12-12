@@ -2325,7 +2325,7 @@ pub fn status_menu(platform: Platform) -> Vec<StatusItem> {
         &[(Library, true)],
         &[(ReviewAiAdditions, mac || linux), (UndoProjectAppend, mac)],
         &[(PasteAccess, mac), (AiAccess, mac || linux)],
-        &[(Settings, true), (Update, mac)],
+        &[(Settings, true), (Update, true)],
         &[(Help, true)],
         &[(Quit, true)],
     ];

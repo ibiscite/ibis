@@ -2809,6 +2809,29 @@ public sealed partial record PickerEditorWaitResult(
     [property: JsonPropertyName("generation"), JsonRequired] ulong Generation,
     [property: JsonPropertyName("request")] ulong? Request = null);
 
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "effect", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(PickerEffectRun), "run")]
+[JsonDerivedType(typeof(PickerEffectCopy), "copy")]
+[JsonDerivedType(typeof(PickerEffectOpen), "open")]
+[JsonDerivedType(typeof(PickerEffectQuickLook), "quick-look")]
+[JsonDerivedType(typeof(PickerEffectReveal), "reveal")]
+[JsonDerivedType(typeof(PickerEffectSaveCopy), "save-copy")]
+public abstract partial record PickerEffect;
+public sealed partial record PickerEffectRun(
+    [property: JsonPropertyName("action"), JsonRequired] PickerActionId Action) : PickerEffect;
+public sealed partial record PickerEffectCopy(
+    [property: JsonPropertyName("text"), JsonRequired] string Text) : PickerEffect;
+public sealed partial record PickerEffectOpen(
+    [property: JsonPropertyName("uri"), JsonRequired] string Uri,
+    [property: JsonPropertyName("page")] ulong? Page = null) : PickerEffect;
+public sealed partial record PickerEffectQuickLook(
+    [property: JsonPropertyName("uris"), JsonRequired] string[] Uris) : PickerEffect;
+public sealed partial record PickerEffectReveal(
+    [property: JsonPropertyName("uri"), JsonRequired] string Uri) : PickerEffect;
+public sealed partial record PickerEffectSaveCopy(
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("name"), JsonRequired] string Name) : PickerEffect;
+
 public sealed partial record PickerEmpty(
     [property: JsonPropertyName("kind"), JsonRequired] PickerEmptyKind Kind,
     [property: JsonPropertyName("title"), JsonRequired] string Title,
@@ -3407,11 +3430,6 @@ internal sealed class PickerOutputKindConverter : JsonConverter<PickerOutputKind
 public sealed partial record PickerPalette(
     [property: JsonPropertyName("action")] PickerActionId? Action = null);
 
-public sealed partial record PickerPaletteEffect(
-    [property: JsonPropertyName("action"), JsonRequired] PickerActionId Action,
-    [property: JsonPropertyName("page")] ulong? Page = null,
-    [property: JsonPropertyName("uri")] string? Uri = null);
-
 public sealed partial record PickerPdfPlace(
     [property: JsonPropertyName("key"), JsonRequired] string Key,
     [property: JsonPropertyName("offset")] long? Offset = null,
@@ -3662,26 +3680,6 @@ public sealed partial record PickerRowCommand(
     [property: JsonPropertyName("id"), JsonRequired] PickerRowAction Id,
     [property: JsonPropertyName("label"), JsonRequired] string Label);
 
-[JsonPolymorphic(TypeDiscriminatorPropertyName = "effect", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
-[JsonDerivedType(typeof(PickerRowEffectCopy), "copy")]
-[JsonDerivedType(typeof(PickerRowEffectOpen), "open")]
-[JsonDerivedType(typeof(PickerRowEffectQuickLook), "quick-look")]
-[JsonDerivedType(typeof(PickerRowEffectReveal), "reveal")]
-[JsonDerivedType(typeof(PickerRowEffectSaveCopy), "save-copy")]
-public abstract partial record PickerRowEffect;
-public sealed partial record PickerRowEffectCopy(
-    [property: JsonPropertyName("text"), JsonRequired] string Text) : PickerRowEffect;
-public sealed partial record PickerRowEffectOpen(
-    [property: JsonPropertyName("uri"), JsonRequired] string Uri,
-    [property: JsonPropertyName("page")] ulong? Page = null) : PickerRowEffect;
-public sealed partial record PickerRowEffectQuickLook(
-    [property: JsonPropertyName("uris"), JsonRequired] string[] Uris) : PickerRowEffect;
-public sealed partial record PickerRowEffectReveal(
-    [property: JsonPropertyName("uri"), JsonRequired] string Uri) : PickerRowEffect;
-public sealed partial record PickerRowEffectSaveCopy(
-    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
-    [property: JsonPropertyName("name"), JsonRequired] string Name) : PickerRowEffect;
-
 public sealed partial record PickerRowFlag(
     [property: JsonPropertyName("kind"), JsonRequired] PickerRowFlagKind Kind,
     [property: JsonPropertyName("line"), JsonRequired] string Line,
@@ -3791,7 +3789,8 @@ public sealed partial record PickerScreen(
     [property: JsonPropertyName("repeat_reference")] string? RepeatReference = null,
     [property: JsonPropertyName("scope_suggestions")] PickerScopeSuggestion[]? ScopeSuggestions = null,
     [property: JsonPropertyName("search_prompt")] string? SearchPrompt = null,
-    [property: JsonPropertyName("shown_preview")] PickerShownPreview? ShownPreview = null);
+    [property: JsonPropertyName("shown_preview")] PickerShownPreview? ShownPreview = null,
+    [property: JsonPropertyName("typed_add")] PickerKeyChord? TypedAdd = null);
 
 public sealed partial record PickerSection(
     [property: JsonPropertyName("kind"), JsonRequired] PickerSectionKind Kind,
@@ -3913,14 +3912,13 @@ public sealed partial record PickerState(
     [property: JsonPropertyName("suggestion_pending"), JsonRequired] bool SuggestionPending,
     [property: JsonPropertyName("added_label")] string? AddedLabel = null,
     [property: JsonPropertyName("count_label")] string? CountLabel = null,
+    [property: JsonPropertyName("effect")] PickerEffect? Effect = null,
     [property: JsonPropertyName("format")] string? Format = null,
     [property: JsonPropertyName("format_scope")] PickerFormatScope? FormatScope = null,
     [property: JsonPropertyName("highlight")] ItemRef? Highlight = null,
     [property: JsonPropertyName("palette")] PickerPalette? Palette = null,
-    [property: JsonPropertyName("palette_effect")] PickerPaletteEffect? PaletteEffect = null,
     [property: JsonPropertyName("reads_as")] string? ReadsAs = null,
     [property: JsonPropertyName("resumed")] string? Resumed = null,
-    [property: JsonPropertyName("row_effect")] PickerRowEffect? RowEffect = null,
     [property: JsonPropertyName("suggestion")] PickerSuggestion? Suggestion = null);
 
 public sealed partial record PickerStatus(
@@ -5693,6 +5691,7 @@ public sealed partial record UpdatesResult(
     [property: JsonPropertyName("checked_at")] ulong? CheckedAt = null,
     [property: JsonPropertyName("file")] string? File = null,
     [property: JsonPropertyName("managed_by")] string? ManagedBy = null,
+    [property: JsonPropertyName("menu_label")] string? MenuLabel = null,
     [property: JsonPropertyName("notes")] string? Notes = null,
     [property: JsonPropertyName("version")] string? Version = null);
 

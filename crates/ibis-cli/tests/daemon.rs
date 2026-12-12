@@ -43,7 +43,7 @@ impl Home {
             .env("XDG_CONFIG_HOME", root.join("config"))
             .env("XDG_RUNTIME_DIR", root)
             // A test home never reaches a real server.
-            .env("IBIS_ONLINE_DEFAULT", "off")
+            .env("IBIS_TEST_PROFILE", "1")
             .stdin(Stdio::null());
         command
     }
@@ -746,7 +746,7 @@ fn spawn_copy(command: &mut Command) -> Child {
             Ok(child) => Ok(child),
             // A simultaneous fork can still hold the fd from copying the binary.
             Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => Err(error),
-            Err(error) => panic!("could not run the copied build: {error}"),
+            Err(error) => panic!("couldn’t run the copied build: {error}"),
         }
     })
     .unwrap()
@@ -1133,7 +1133,7 @@ fn restoring_settings_honors_the_apps_writer_lock_and_clears_disabled_history() 
         || match file.try_lock() {
             Ok(()) => Ok(()),
             Err(error @ std::fs::TryLockError::WouldBlock) => Err(error),
-            Err(error) => panic!("could not acquire the settings writer lock: {error}"),
+            Err(error) => panic!("couldn’t acquire the settings writer lock: {error}"),
         },
     )
     .unwrap();
@@ -2445,7 +2445,7 @@ fn picker_reopens_a_confirmed_citation_and_names_reference_actions() {
         "picker/act",
         json!({"intent":"row-action","item":item,"action":"copy-key"}),
     );
-    assert_eq!(copied["row_effect"], json!({"effect":"copy","text":"lantern"}));
+    assert_eq!(copied["effect"], json!({"effect":"copy","text":"lantern"}));
     let preview = &copied["screen"]["preview"];
     let grant = engine.call(
         "picker/deliver",
@@ -3639,7 +3639,7 @@ fn a_citation_being_built_survives_its_engine() {
 
     let mut third = PrivateEngine::start(&home);
     let after = third.call("picker/open", open(true));
-    assert_eq!(added(&after["state"]), 0, "a delivered citation is not kept: {after}");
+    assert_eq!(added(&after["state"]), 0, "a delivered citation isn’t kept: {after}");
     third.close();
 }
 
@@ -3942,7 +3942,7 @@ fn first_run_paste_holds_app_policy_until_the_native_acknowledgement() {
         .expect("the app grants writer should signal startup");
     assert!(
         !writer.is_finished(),
-        "the writer cannot commit ahead of the native effect"
+        "the writer can’t commit ahead of the native effect"
     );
     write_frame(&mut engine.input, &json!(true)).unwrap();
     writer.join().unwrap();

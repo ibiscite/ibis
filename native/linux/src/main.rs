@@ -5,6 +5,7 @@ mod details;
 mod engine;
 mod fitted;
 mod format;
+mod hyprland;
 mod ibis_window;
 mod icons;
 mod keys;
@@ -32,7 +33,7 @@ use ibis_core::contract::picker::{
     DeliveryAction, DeliveryEffect, DeliveryIntent, NoticeFeedback, NoticePrompt, PasteUncertainty, PickerAction,
     PickerActionId, PickerChangeFormatRequest, PickerDeliveryReceiptRequest, PickerEntry, PickerForm,
     PickerFormsRequest, PickerIntent, PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind,
-    PickerPalette, PickerPaletteEffect, PickerRowEffect, PickerRowMenu, PickerPeek, PickerPeekRequest, PickerPracticeRequest, PickerSection,
+    PickerPalette, PickerEffect, PickerRowMenu, PickerPeek, PickerPeekRequest, PickerPracticeRequest, PickerSection,
     PickerSectionKind, PickerState, PickerStatusKind,
 };
 use ibis_core::contract::settings::{
@@ -60,6 +61,27 @@ fn word_with(id: &str, args: &[(&str, &str)]) -> String {
 
 fn application_id() -> &'static str {
     env!("IBIS_GTK_APPLICATION_ID")
+}
+
+/// The command that opens Ibis, as its desktop entry starts it, such as
+/// `ibis-gtk` or `ibis-nightly`.
+fn launcher() -> String {
+    let desktop = format!("{}.desktop", application_id());
+    gio::AppInfo::all()
+        .into_iter()
+        .find(|app| app.id().is_some_and(|id| id == desktop))
+        .and_then(|app| app.executable())
+        .filter(|program| !program.as_os_str().is_empty())
+        .or_else(|| std::env::args_os().next().map(std::path::PathBuf::from))
+        .and_then(|program| program.file_name().map(|name| name.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| "ibis-gtk".to_owned())
+}
+
+/// Hyprland binds keys in its own settings, which Ibis never edits: say
+/// what to bind. Running the launcher again opens the picker.
+fn hyprland_shortcut() -> String {
+    let command = launcher();
+    catalogue::text("shortcuts-hyprland", None, &[("command", &command)]).unwrap_or(command)
 }
 
 /// The person's languages, best first, as gettext reads them: `LANGUAGE`'s
@@ -510,6 +532,9 @@ impl PickerApplication {
                             .unwrap_or_else(|| trigger.clone());
                         state.update_shortcut(&app, Some(trigger), status);
                     }
+                    Ok(Event::Trigger(None)) if hyprland::running() => {
+                        state.update_shortcut(&app, None, hyprland_shortcut())
+                    }
                     Ok(Event::Trigger(None)) => state.update_shortcut(&app, None, word("shortcuts-not-assigned")),
                     Ok(Event::Activated(token)) if state.hold.borrow().is_some() => {
                         state.show(&app, None, token.as_deref(), true);
@@ -519,6 +544,9 @@ impl PickerApplication {
                         state.update_shortcut(&app, None, word("shortcuts-open-from-launcher"));
                     }
                     Err(Failure::Denied) => state.update_shortcut(&app, None, word("shortcuts-not-assigned")),
+                    Err(Failure::Unavailable) if hyprland::running() => {
+                        state.update_shortcut(&app, None, hyprland_shortcut())
+                    }
                     Err(Failure::Unavailable) => {
                         state.update_shortcut(&app, None, word("shortcuts-refusal-unavailable"))
                     }
@@ -997,6 +1025,8 @@ struct Picker {
     delivery: delivery::Delivery,
     delivery_shown: Cell<Option<(DeliveryAction, Option<CopyReason>)>>,
     copy_keys: RefCell<Vec<Binding>>,
+    /// The engine's Tab-to-add key, present only while it adds.
+    typed_add_keys: RefCell<Vec<Binding>>,
     status: gtk::Label,
     /// The notice's one fix and its Dismiss, as on the Mac.
     notice_fix: gtk::Button,
@@ -1422,6 +1452,7 @@ impl Picker {
             delivery: delivery::Delivery::default(),
             delivery_shown: Cell::default(),
             copy_keys: RefCell::default(),
+            typed_add_keys: RefCell::default(),
             status,
             empty_title,
             empty_detail,
@@ -1846,14 +1877,10 @@ impl Picker {
                     picker.enqueue(Input::Edit(PickerIntent::Add));
                     return glib::Propagation::Stop;
                 }
-                // Tab in search adds what is typed and highlighted, as on every system and in the Word
-                // pane. With nothing typed it moves to the next control.
-                if !picker.practice.get()
-                    && modifiers.is_empty()
-                    && key == gdk::Key::Tab
-                    && picker.palette.borrow().is_none()
-                    && !picker.search.text().trim().is_empty()
-                    && picker.highlighted.borrow().is_some()
+                // The engine says when Tab adds (typed search, highlight, no palette or practice);
+                // the field's own text is checked live. Otherwise Tab moves to the next control.
+                if !picker.search.text().trim().is_empty()
+                    && keys::matches(&picker.typed_add_keys.borrow(), key, modifiers)
                 {
                     held_submit.set(Some(code));
                     picker.enqueue(Input::Edit(PickerIntent::Add));
@@ -3076,8 +3103,9 @@ impl Picker {
                 Ok(Reply::State(mut state)) => {
                     let current =
                         picker.search_revision.get() == submitted_revision && picker.presentation.get() == presentation;
-                    if !current {
-                        state.palette_effect = None;
+                    // A command waits for the search it ran in; a chosen link or copy still happens.
+                    if !current && matches!(state.effect, Some(PickerEffect::Run { .. })) {
+                        state.effect = None;
                     }
                     if sets_query && current && picker.search.text() != state.query {
                         picker.applying_query.set(true);
@@ -3299,9 +3327,6 @@ impl Picker {
         self.deliver.set(state.deliver);
         self.row_actions.replace(state.screen.actions.clone());
         self.row_menus.replace(std::mem::take(&mut state.screen.row_menus));
-        if let Some(effect) = state.row_effect.take() {
-            self.perform_row_effect(effect);
-        }
         self.ordering.set(
             action(&state.screen, PickerActionId::KeepOrder)
                 .filter(|action| action.enabled)
@@ -3382,6 +3407,8 @@ impl Picker {
                 .map(Binding::from)
                 .collect(),
         );
+        self.typed_add_keys
+            .replace(state.screen.typed_add.iter().map(Binding::from).collect());
         self.screen_tool.replace(
             action(&state.screen, PickerActionId::SearchFromScreen)
                 .filter(|action| action.enabled)
@@ -3674,8 +3701,8 @@ impl Picker {
         self.ticket.replace(ticket);
         self.preview_pending.set(pending);
         self.stream.set(Some(stream));
-        if let Some(effect) = state.palette_effect {
-            self.perform_palette_effect(effect);
+        if let Some(effect) = state.effect {
+            self.perform_effect(effect);
         }
         let menu = self.row_menu.take();
         if menu.is_some() && menu == *self.highlighted.borrow() {
@@ -3829,16 +3856,21 @@ impl Picker {
         popover.popup();
     }
 
-    /// Copy what a row command made, or open its PDF or Zotero item.
-    fn perform_row_effect(self: &Rc<Self>, effect: PickerRowEffect) {
+    /// The one executor for what a reply asks: run a command, copy what a row command
+    /// made, or open its PDF or Zotero item.
+    fn perform_effect(self: &Rc<Self>, effect: PickerEffect) {
         let done = match effect {
-            PickerRowEffect::Copy { text } => {
+            PickerEffect::Run { action } => {
+                self.run_effect_command(action);
+                true
+            }
+            PickerEffect::Copy { text } => {
                 self.search.clipboard().set_text(&text);
                 true
             }
-            PickerRowEffect::Open { uri, page } => open_link(&uri, page),
+            PickerEffect::Open { uri, page } => open_link(&uri, page),
             // The file manager selects the file, through the portal when sandboxed.
-            PickerRowEffect::Reveal { uri } => {
+            PickerEffect::Reveal { uri } => {
                 let status = self.status.clone();
                 let window = self.search.root().and_downcast::<gtk::Window>();
                 gtk::FileLauncher::new(Some(&gio::File::for_uri(&uri))).open_containing_folder(
@@ -3854,7 +3886,7 @@ impl Picker {
                 true
             }
             // The save dialog asks before replacing a file; the engine then copies.
-            PickerRowEffect::SaveCopy { item, name } => {
+            PickerEffect::SaveCopy { item, name } => {
                 let dialog = gtk::FileDialog::builder().initial_name(name).build();
                 let window = self.search.root().and_downcast::<gtk::Window>();
                 let picker = Rc::downgrade(self);
@@ -3868,26 +3900,21 @@ impl Picker {
                 true
             }
             // macOS only: the engine does not offer Quick Look on Linux.
-            PickerRowEffect::QuickLook { .. } => false,
+            PickerEffect::QuickLook { .. } => false,
         };
         if !done {
             self.set_status(&word("picker-native-request-failed"));
         }
     }
 
-    fn perform_palette_effect(self: &Rc<Self>, effect: PickerPaletteEffect) {
+    /// A command the palette or Return asked for, run as its key would.
+    fn run_effect_command(self: &Rc<Self>, action: PickerActionId) {
         use PickerActionId::*;
-        if let Some(uri) = effect.uri {
-            if !open_link(&uri, effect.page) {
-                self.set_status(&word("picker-native-request-failed"));
-            }
-            return;
-        }
-        match effect.action {
+        match action {
             Copy | Deliver => self.pending.borrow_mut().push_front(Input::Submit {
                 seen: self.highlighted.borrow().clone(),
                 activated_row: false,
-                copy_only: effect.action == Copy,
+                copy_only: action == Copy,
                 shown: self.delivery_shown.get(),
                 previewed: false,
             }),
@@ -3906,13 +3933,13 @@ impl Picker {
             Format | WhyFormat => {
                 if self.format.button.is_sensitive() {
                     self.format.popup();
-                    if effect.action == WhyFormat {
+                    if action == WhyFormat {
                         self.pending.borrow_mut().push_front(Input::WhyFormat);
                     }
                 }
             }
             Reload => self.pending.borrow_mut().push_front(Input::Reload),
-            _ => self.run_command(effect.action),
+            _ => self.run_command(action),
         }
     }
 
@@ -4139,7 +4166,7 @@ impl Picker {
                     self.format.popup();
                 }
             }
-            WhyFormat => self.perform_palette_effect(PickerPaletteEffect { action: WhyFormat, uri: None, page: None }),
+            WhyFormat => self.run_effect_command(WhyFormat),
             Practice => self.enqueue(Input::StartPractice),
             ClearSearch => self.search.set_text(""),
             ChooseLibrary => self.open_chooser(false),
@@ -4205,8 +4232,7 @@ impl Picker {
         self.search.set_icon_tooltip_text(gtk::EntryIconPosition::Secondary, shown);
     }
 
-    /// Hide the picker while GNOME takes the screen and the person picks an area, then search
-    /// for the lines Tesseract reads there.
+    /// Search for the lines Tesseract reads from the selected screen area.
     fn search_from_screen(self: &Rc<Self>) {
         if self.reading_screen.replace(true) {
             return;
@@ -4219,14 +4245,11 @@ impl Picker {
             self.reading_screen.set(false);
             return;
         };
-        window.set_visible(false);
         glib::spawn_future_local(glib::clone!(
             #[weak(rename_to = picker)]
             self,
             async move {
-                // Let the compositor take the picker off the screen before the capture.
-                glib::timeout_future(Duration::from_millis(200)).await;
-                let read = screen_text::read(&app, catalogue::language().tag()).await;
+                let read = screen_text::read(&window, &app, catalogue::language().tag()).await;
                 picker.reading_screen.set(false);
                 window.present();
                 picker.search.grab_focus_without_selecting();

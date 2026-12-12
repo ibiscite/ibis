@@ -2491,6 +2491,65 @@ struct PickerEditorWaitResult: Codable, Hashable, Sendable {
     let request: UInt64?
 }
 
+enum PickerEffect: Codable, Hashable, Sendable {
+    case run(action: PickerActionId)
+    case copy(text: String)
+    case open(page: UInt64?, uri: String)
+    case quickLook(uris: [String])
+    case reveal(uri: String)
+    case saveCopy(item: ItemRef, name: String)
+
+    private enum CodingKeys: String, CodingKey {
+        case effect = "effect"
+        case action = "action"
+        case text = "text"
+        case page = "page"
+        case uri = "uri"
+        case uris = "uris"
+        case item = "item"
+        case name = "name"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .effect) {
+        case "run": self = .run(action: try container.decode(PickerActionId.self, forKey: .action))
+        case "copy": self = .copy(text: try container.decode(String.self, forKey: .text))
+        case "open": self = .open(page: try container.decodeIfPresent(UInt64.self, forKey: .page), uri: try container.decode(String.self, forKey: .uri))
+        case "quick-look": self = .quickLook(uris: try container.decode([String].self, forKey: .uris))
+        case "reveal": self = .reveal(uri: try container.decode(String.self, forKey: .uri))
+        case "save-copy": self = .saveCopy(item: try container.decode(ItemRef.self, forKey: .item), name: try container.decode(String.self, forKey: .name))
+        default: throw DecodingError.dataCorruptedError(forKey: .effect, in: container, debugDescription: "Unknown PickerEffect")
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .run(action):
+            try container.encode("run", forKey: .effect)
+            try container.encode(action, forKey: .action)
+        case let .copy(text):
+            try container.encode("copy", forKey: .effect)
+            try container.encode(text, forKey: .text)
+        case let .open(page, uri):
+            try container.encode("open", forKey: .effect)
+            try container.encodeIfPresent(page, forKey: .page)
+            try container.encode(uri, forKey: .uri)
+        case let .quickLook(uris):
+            try container.encode("quick-look", forKey: .effect)
+            try container.encode(uris, forKey: .uris)
+        case let .reveal(uri):
+            try container.encode("reveal", forKey: .effect)
+            try container.encode(uri, forKey: .uri)
+        case let .saveCopy(item, name):
+            try container.encode("save-copy", forKey: .effect)
+            try container.encode(item, forKey: .item)
+            try container.encode(name, forKey: .name)
+        }
+    }
+}
+
 struct PickerEmpty: Codable, Hashable, Sendable {
     let detail: String?
     let kind: PickerEmptyKind
@@ -3094,12 +3153,6 @@ struct PickerPalette: Codable, Hashable, Sendable {
     let action: PickerActionId?
 }
 
-struct PickerPaletteEffect: Codable, Hashable, Sendable {
-    let action: PickerActionId
-    let page: UInt64?
-    let uri: String?
-}
-
 struct PickerPdfPlace: Codable, Hashable, Sendable {
     let key: Fingerprint
     let offset: Int64?
@@ -3360,59 +3413,6 @@ struct PickerRowCommand: Codable, Hashable, Sendable {
     let label: String
 }
 
-enum PickerRowEffect: Codable, Hashable, Sendable {
-    case copy(text: String)
-    case open(page: UInt64?, uri: String)
-    case quickLook(uris: [String])
-    case reveal(uri: String)
-    case saveCopy(item: ItemRef, name: String)
-
-    private enum CodingKeys: String, CodingKey {
-        case effect = "effect"
-        case text = "text"
-        case page = "page"
-        case uri = "uri"
-        case uris = "uris"
-        case item = "item"
-        case name = "name"
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        switch try container.decode(String.self, forKey: .effect) {
-        case "copy": self = .copy(text: try container.decode(String.self, forKey: .text))
-        case "open": self = .open(page: try container.decodeIfPresent(UInt64.self, forKey: .page), uri: try container.decode(String.self, forKey: .uri))
-        case "quick-look": self = .quickLook(uris: try container.decode([String].self, forKey: .uris))
-        case "reveal": self = .reveal(uri: try container.decode(String.self, forKey: .uri))
-        case "save-copy": self = .saveCopy(item: try container.decode(ItemRef.self, forKey: .item), name: try container.decode(String.self, forKey: .name))
-        default: throw DecodingError.dataCorruptedError(forKey: .effect, in: container, debugDescription: "Unknown PickerRowEffect")
-        }
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        switch self {
-        case let .copy(text):
-            try container.encode("copy", forKey: .effect)
-            try container.encode(text, forKey: .text)
-        case let .open(page, uri):
-            try container.encode("open", forKey: .effect)
-            try container.encodeIfPresent(page, forKey: .page)
-            try container.encode(uri, forKey: .uri)
-        case let .quickLook(uris):
-            try container.encode("quick-look", forKey: .effect)
-            try container.encode(uris, forKey: .uris)
-        case let .reveal(uri):
-            try container.encode("reveal", forKey: .effect)
-            try container.encode(uri, forKey: .uri)
-        case let .saveCopy(item, name):
-            try container.encode("save-copy", forKey: .effect)
-            try container.encode(item, forKey: .item)
-            try container.encode(name, forKey: .name)
-        }
-    }
-}
-
 struct PickerRowFlag: Codable, Hashable, Sendable {
     let action: PickerRowCommand?
     let kind: PickerRowFlagKind
@@ -3478,6 +3478,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
     let sort: PickerSort
     let sortOptions: [PickerSortOption]
     let tokens: [PickerCitationToken]
+    let typedAdd: PickerKeyChord?
 
     enum CodingKeys: String, CodingKey {
         case actions = "actions"
@@ -3511,6 +3512,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
         case sort = "sort"
         case sortOptions = "sort_options"
         case tokens = "tokens"
+        case typedAdd = "typed_add"
     }
 }
 
@@ -3560,6 +3562,7 @@ struct PickerState: Codable, Hashable, Sendable {
     let citationDecided: Bool
     let countLabel: String?
     let deliver: Bool
+    let effect: PickerEffect?
     let format: String?
     let formatHeld: Bool
     let formatScope: PickerFormatScope?
@@ -3567,12 +3570,10 @@ struct PickerState: Codable, Hashable, Sendable {
     let highlight: ItemRef?
     let keepOrder: Bool
     let palette: PickerPalette?
-    let paletteEffect: PickerPaletteEffect?
     let query: String
     let readsAs: String?
     let resumed: String?
     let revision: UInt64
-    let rowEffect: PickerRowEffect?
     let screen: PickerScreen
     let status: [PickerStatus]
     let suggestion: PickerSuggestion?
@@ -3587,6 +3588,7 @@ struct PickerState: Codable, Hashable, Sendable {
         case citationDecided = "citation_decided"
         case countLabel = "count_label"
         case deliver = "deliver"
+        case effect = "effect"
         case format = "format"
         case formatHeld = "format_held"
         case formatScope = "format_scope"
@@ -3594,12 +3596,10 @@ struct PickerState: Codable, Hashable, Sendable {
         case highlight = "highlight"
         case keepOrder = "keep_order"
         case palette = "palette"
-        case paletteEffect = "palette_effect"
         case query = "query"
         case readsAs = "reads_as"
         case resumed = "resumed"
         case revision = "revision"
-        case rowEffect = "row_effect"
         case screen = "screen"
         case status = "status"
         case suggestion = "suggestion"
@@ -5649,6 +5649,7 @@ struct UpdatesResult: Codable, Hashable, Sendable {
     let checks: Bool
     let file: String?
     let managedBy: String?
+    let menuLabel: String?
     let notes: String?
     let restart: Bool
     let state: UpdatesState
@@ -5662,6 +5663,7 @@ struct UpdatesResult: Codable, Hashable, Sendable {
         case checks = "checks"
         case file = "file"
         case managedBy = "managed_by"
+        case menuLabel = "menu_label"
         case notes = "notes"
         case restart = "restart"
         case state = "state"

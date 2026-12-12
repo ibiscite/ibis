@@ -165,7 +165,7 @@ def isolated_environment(profile):
         LANGUAGE="en",
         PATH="/usr/bin:/bin",
         # Checks never look anything up online unless asked to.
-        IBIS_ONLINE_DEFAULT=os.environ.get("IBIS_ONLINE_DEFAULT", "off"),
+        IBIS_TEST_PROFILE=os.environ.get("IBIS_TEST_PROFILE", "1"),
     )
 
 
@@ -694,7 +694,7 @@ def first_run(binary, zotero=False):
                             continue
                     raise AssertionError(f"{say(label)} did not turn {'on' if want else 'off'}")
 
-                expected = environment.get("IBIS_ONLINE_DEFAULT") != "off"
+                expected = environment.get("IBIS_TEST_PROFILE") != "1"
                 assert on("settings-online-actions") == expected, "online lookups did not start as set"
                 # The one switch clears the bundle and applies it again, and its rows follow.
                 if on("recommended-title"):

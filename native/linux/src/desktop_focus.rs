@@ -42,6 +42,8 @@ pub struct App {
 enum Target {
     X11(u32),
     Wayland(String, String),
+    /// Hyprland's address for the window, from its own socket.
+    Hyprland(String),
 }
 
 #[derive(Default)]
@@ -104,6 +106,10 @@ impl Focus {
                         .is_none_or(|surface| *target != surface.xid() as u32)
                 })
                 .map_or((None, None), |(target, pid)| (Some(Target::X11(target)), pid))
+        } else if crate::hyprland::running() {
+            crate::hyprland::active()
+                .filter(|front| front.pid != Some(std::process::id()))
+                .map_or((None, None), |front| (Some(Target::Hyprland(front.address)), front.pid))
         } else {
             let target = self.wayland.borrow().clone();
             let pid = target.is_some().then(|| self.wayland_pid.get()).flatten();
@@ -158,6 +164,24 @@ impl Focus {
                 while still_hidden() && Instant::now() < until {
                     if focused() {
                         return keyboard.paste(focused).await;
+                    }
+                    glib::timeout_future(std::time::Duration::from_millis(15)).await;
+                }
+                Paste::Refused(CopyReason::TargetChanged)
+            }
+            Some(Target::Hyprland(address)) => {
+                if crate::hyprland::typist().is_none() {
+                    return Paste::Refused(CopyReason::PasteUnavailable);
+                }
+                // Hyprland gives focus back once the picker is gone.
+                while still_hidden() && Instant::now() < until {
+                    if crate::hyprland::active().is_some_and(|front| front.address == address) {
+                        let sent = gtk::gio::spawn_blocking(crate::hyprland::paste).await;
+                        return if sent.unwrap_or(false) {
+                            Paste::Sent
+                        } else {
+                            Paste::Refused(CopyReason::PasteUnavailable)
+                        };
                     }
                     glib::timeout_future(std::time::Duration::from_millis(15)).await;
                 }
