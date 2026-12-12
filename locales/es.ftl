@@ -2920,6 +2920,7 @@ picker-native-read-more =
     }
 picker-native-engine-disconnected = El motor de Ibis se ha detenido. Inténtalo de nuevo.
 picker-native-engine-invalid = El motor de Ibis ha enviado una respuesta no válida.
+picker-native-editor-delivery-unconfirmed = Ibis no pudo confirmar que el editor recibiera la cita.
 picker-native-engine-peer = Ibis no pudo verificar su motor local.
 picker-native-engine-newer = Hay una versión más reciente de Ibis en ejecución. Sal de esta versión y abre la más reciente.
 picker-native-engine-launch = Ibis no pudo arrancar su motor local.

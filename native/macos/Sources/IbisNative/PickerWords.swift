@@ -89,6 +89,7 @@ enum PickerWord {
     case editPaste
     case editRedo
     case editSelectAll
+    case editorDeliveryUnconfirmed
     case findLibrary
     case findSource
     case format
@@ -1086,6 +1087,7 @@ enum PickerWords {
             .editPaste: "لصق",
             .editRedo: "إعادة",
             .editSelectAll: "تحديد الكل",
+            .editorDeliveryUnconfirmed: "تعذّر على Ibis التأكّد من وصول الاستشهاد إلى المحرّر.",
             .findLibrary: "اعثر على \u{2068}{IBIS_VALUE}\u{2069}…",
             .findSource: "ابحث…",
             .format: "التنسيق",
@@ -2019,6 +2021,7 @@ enum PickerWords {
             .editPaste: "Paste",
             .editRedo: "Redo",
             .editSelectAll: "Select All",
+            .editorDeliveryUnconfirmed: "Ibis couldn’t confirm that the editor received the citation.",
             .findLibrary: "Find \u{2068}{IBIS_VALUE}\u{2069}…",
             .findSource: "Find…",
             .format: "Format",
@@ -2952,6 +2955,7 @@ enum PickerWords {
             .editPaste: "Pegar",
             .editRedo: "Rehacer",
             .editSelectAll: "Seleccionar todo",
+            .editorDeliveryUnconfirmed: "Ibis no pudo confirmar que el editor recibiera la cita.",
             .findLibrary: "Localizar \u{2068}{IBIS_VALUE}\u{2069}…",
             .findSource: "Localizar…",
             .format: "Formato",
@@ -3885,6 +3889,7 @@ enum PickerWords {
             .editPaste: "ペースト",
             .editRedo: "やり直す",
             .editSelectAll: "すべてを選択",
+            .editorDeliveryUnconfirmed: "Ibisはエディターに引用が届いたことを確認できませんでした。",
             .findLibrary: "\u{2068}{IBIS_VALUE}\u{2069} を探す…",
             .findSource: "場所を探す…",
             .format: "形式",
@@ -4818,6 +4823,7 @@ enum PickerWords {
             .editPaste: "粘贴",
             .editRedo: "重做",
             .editSelectAll: "全选",
+            .editorDeliveryUnconfirmed: "Ibis 无法确认编辑器是否已收到引文。",
             .findLibrary: "查找 \u{2068}{IBIS_VALUE}\u{2069}…",
             .findSource: "查找…",
             .format: "格式",

@@ -910,6 +910,7 @@ picker-native-read-more =
     }
 picker-native-engine-disconnected = توقف محرك Ibis. حاول مجددًا.
 picker-native-engine-invalid = أرسل محرك Ibis استجابة غير صالحة.
+picker-native-editor-delivery-unconfirmed = تعذّر على Ibis التأكّد من وصول الاستشهاد إلى المحرّر.
 picker-native-engine-peer = تعذّر على Ibis التحقق من محركه المحلي.
 picker-native-engine-newer = نسخة أحدث من Ibis قيد التشغيل. أنهِ هذه النسخة وافتح الأحدث.
 picker-native-engine-launch = تعذّر على Ibis تشغيل محركه المحلي.
