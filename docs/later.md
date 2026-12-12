@@ -4,38 +4,23 @@ These are planned, not started. Each brief stands alone. An agent can take one c
 
 ## 1. Languages
 
-**Goal.** Every word a person reads comes from `locales/`. Adding or finishing a language is then one change in the core, and the Mac, Windows, GNOME, the Word pane, Obsidian and the command line all pick it up.
+**Goal.** Interface text comes from the shared Fluent catalogue. Mac, Windows, GNOME, Word and Obsidian use the same registered languages. The CLI and MCP use the catalogue’s English.
 
-**Where things are.**
-- The language list is the `languages!` macro in `crates/ibis-core/src/contract/language.rs`. Each entry has a tag, its own name, its direction and its review state. Today there are five: English (`en-US`, reviewed) and four machine drafts, Arabic (right to left), Simplified Chinese, Spanish and Japanese.
-- Messages live in `locales/<tag>.ftl` (Fluent). `locales/<tag>.from.json` records which English each translation follows. `node scripts/translations.mjs stale|record` lists or records messages whose English has changed since they were translated.
-- `node scripts/gen.mjs` writes the words into the apps:
-  - Mac: `PickerWords.swift` and `SettingsDeclaration.swift`.
-  - Windows: `SettingsContract.g.cs`.
-  - GNOME reads `ibis_engine::catalogue` directly.
-  - The Word pane gets its words from the engine (`words.mjs`).
-- The person's choice is the `InterfaceLanguage` setting, which defaults to the system language.
-- `fixtures/shell-literals.txt` lists every English phrase an app or plugin still writes itself. `crates/ibis-engine/tests/parity.rs` keeps that list exact and lets it only shrink, so new hard-coded English fails CI. It scans:
-  - Swift, C#, XAML and Rust in `native/`;
-  - `plugins/word`, `plugins/obsidian` and `plugins/libreoffice`.
+**Add an interface language.** Register a tag, its own name, direction and review state in the `interface_languages!` list in [language.rs](../crates/ibis-core/src/contract/language.rs). Add `locales/<tag>.ftl` and put its `language-name-<tag>` entry in `locales/en-US.ftl` so every Settings language menu displays the name as its readers know it. Add the Fluent plural forms for the language. Run `node scripts/translations.mjs record <tag>` and `node scripts/gen.mjs`. The same registration defines the wire language, Settings choice and path to the embedded catalogue. Each shell consumes those definitions or their generated output.
 
-**Steps.**
-1. Empty `fixtures/shell-literals.txt`. Move each sentence into `locales/en-US.ftl` and read it through the generated words. Product and file names may stay.
-   - The largest block is `plugins/obsidian/main.js`, which carries its own English and Spanish table. Serve those words from the engine, as the Word pane does.
-   - Mac App Intents and Shortcuts titles (`System/IbisIntents.swift`, `IbisShortcuts.swift`) must be static. Generate them as a String Catalog from `locales/` in `gen.mjs`.
-   - Windows engine errors in `PickerEngine.cs` and the LibreOffice macro messages also need catalogue entries.
-2. Add a language: add one line to `languages!`, then add `locales/<tag>.ftl`, then run `translations.mjs record <tag>`. Each language needs its CLDR plural categories; `catalogue/parity.rs` checks this.
-3. Right to left: Arabic already sets the direction in each app (Mac layoutDirection, Windows FlowDirection, GTK default direction). Check mirrored icons, key-cap order and the citation shelf.
+| Surface | How it picks up the registration |
+| --- | --- |
+| macOS | Generated Swift picker and Settings tables plus `SystemWords.json`. The generator puts the same system-word tags in `CFBundleLocalizations` so the app and control each bundle their `.lproj` files. macOS chooses the app language in System Settings. |
+| Windows | Generated C# contract and Settings tables. The Rust FFI negotiates the language and returns its direction. |
+| GNOME | The GTK app reads the core catalogue, Settings declaration and direction at runtime. |
+| Word | The pane server returns the chosen language’s words and direction in `words.mjs`. |
+| Obsidian | The plugin bundles a generated word table, including for mobile. The engine matches Obsidian’s host language tags to the registered languages. |
 
-**Test on each system.** For each language, set Settings > Language. Then check the picker, Settings, Welcome, the tray or menu bar, the Word pane, Obsidian, and `ibis --help`. Take screenshots with `scripts/dev.sh shots` (GNOME) and the Mac and Windows shot scripts, and compare them with `scripts/dev.sh compare`. On every system, look for:
-- clipped text at 200 percent text size;
-- mixed-direction text in Arabic;
-- CJK line breaking.
+**Check propagation.** Run `cargo test -p ibis-engine --lib catalogue::tests` to check that all registrations have matching catalogue files, Settings choices and own names, that translations fit Fluent and its plural rules, and that arguments retain their direction. Run `node scripts/gen.mjs --check` to compare the checked-in outputs with fresh generation. That generation compiles each platform’s Settings for every language and emits the platform and plugin resources. On Mac, `node scripts/macos-system-words.mjs PATH_TO_BUILT_IBIS_APP` additionally checks the packaged locales, App Intents metadata and strings files.
 
-**Done when:**
-- `shell-literals.txt` holds only names;
-- every language passes the catalogue tests;
-- one screenshot pass per system shows no English in a non-English interface.
+**Check the device layouts.** Select each interface language through macOS Language & Region or the existing Language setting on Windows and GNOME. Check the picker, Settings, Welcome and tray or menu bar. Check the Word pane and the Obsidian plugin in their host apps. At 200 percent text size, look for clipping, Arabic text mixed with Latin names and numbers, mirrored icons and key-cap order, and Chinese and Japanese line breaks. Use the existing review capture scripts and `scripts/dev.sh compare` where available.
+
+**Remaining catalogue work.** Put shell and plugin messages into the catalogue as the English literal list in `fixtures/shell-literals.txt` shrinks. Generated tables and system metadata have their own checks. Use `node scripts/translations.mjs stale` to find translations that follow older English. Review the draft translations with fluent speakers before marking them reviewed.
 
 ## 2. Signing and notarization
 
