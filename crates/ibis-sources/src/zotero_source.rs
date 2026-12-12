@@ -231,6 +231,11 @@ impl ZoteroSource {
         self.profile = Profile::Known(identity.to_vec());
         self
     }
+    /// Only a uniquely identified local profile can validate a saved
+    /// snapshot before the running owner has answered.
+    pub fn use_native_profile(&mut self) {
+        self.profile = read_profile(here().as_ref().map_err(|error| *error));
+    }
     /// Resolve live/closed identity from read-only, caller-supplied discovery.
     pub fn use_discovery(&mut self, found: &discovery::Discovery) {
         self.profile = read_profile(Ok(found));
@@ -276,6 +281,48 @@ impl ZoteroSource {
     pub fn mode(&self) -> Option<ZoteroMode> {
         self.mode
     }
+    /// A cheap check between picker openings. Sync versions miss local
+    /// edits, so 7–9 still need periodic reads. On 10, independent Better
+    /// BibTeX keys still need their ordinary refresh.
+    pub fn picker_unchanged(
+        &self,
+        transport: &mut impl Transport,
+        max_age: Duration,
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<bool, ZoteroError> {
+        if self.mode != Some(ZoteroMode::Live) {
+            return Ok(false);
+        }
+        if self.profile == Profile::Running {
+            let owner = running_owner(transport)?;
+            if self
+                .readers
+                .iter()
+                .zip(&self.current)
+                .any(|(reader, loaded)| library_id(&owner, reader.library()) != loaded.library)
+            {
+                return Ok(false);
+            }
+        }
+        for reader in &self.readers {
+            if self.better_bibtex
+                && !reader.sync_versions()
+                && reader
+                    .items()
+                    .iter()
+                    .any(|raw| raw.fields.get("citationKey").is_none_or(|key| key.trim().is_empty()))
+                || !reader.matches_inventory(transport, max_age, cancelled)?
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    pub fn sync_versions(&self) -> bool {
+        self.readers.iter().any(LiveReader::sync_versions)
+    }
+
     pub fn refresh_local(
         &mut self,
         port: u16,

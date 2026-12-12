@@ -25,6 +25,8 @@ enum Fault {
 }
 
 struct Api {
+    major: u8,
+    requests: usize,
     rows: Vec<Value>,
     fault: Fault,
 }
@@ -33,6 +35,8 @@ impl Api {
     fn new(rows: Vec<Value>) -> Self {
         Self {
             rows,
+            major: 10,
+            requests: 0,
             fault: Fault::None,
         }
     }
@@ -54,6 +58,20 @@ fn response(body: &Value, total: usize) -> Response {
 
 impl Transport for Api {
     fn get(&mut self, path: &str) -> Result<Response, TransportError> {
+        self.requests += 1;
+        let mut reply = self.answer(path)?;
+        reply
+            .headers
+            .iter_mut()
+            .find(|(name, _)| name == "X-Zotero-Version")
+            .unwrap()
+            .1 = self.major.to_string();
+        Ok(reply)
+    }
+}
+
+impl Api {
+    fn answer(&mut self, path: &str) -> Result<Response, TransportError> {
         if path.contains("/collections?") {
             return Ok(response(&json!([]), 0));
         }
@@ -115,6 +133,58 @@ fn book(number: usize) -> Value {
         &key(number),
         json!({"itemType": "book", "title": "Synthetic pagination record"}),
     )
+}
+
+#[test]
+fn repeat_picker_checks_for_five_thousand_items() {
+    use std::time::{Duration, Instant};
+    let mut api = Api::new((0..5000).map(book).collect());
+    api.major = 7;
+    let mut source = ZoteroSource::default();
+    source.refresh(&mut api, false, &|| false).unwrap();
+    api.requests = 0;
+    // Baseline: repeat the ordinary 7–9 read with the previous state in hand.
+    let start = Instant::now();
+    source.refresh(&mut api, false, &|| false).unwrap();
+    let full = std::mem::take(&mut api.requests);
+    let elapsed = start.elapsed();
+    let start = Instant::now();
+    for _ in 0..3 {
+        assert!(
+            source
+                .picker_unchanged(&mut api, Duration::from_secs(120), &|| false)
+                .unwrap()
+        );
+    }
+    eprintln!(
+        "5,000 items: full {full} requests in {elapsed:?}, three repeat checks {} in {:?}",
+        api.requests,
+        start.elapsed()
+    );
+    assert_eq!((full, api.requests), (103, 3));
+}
+
+#[test]
+fn sync_versions_detect_membership_and_periodically_recheck_unsynced_edits() {
+    use std::time::Duration;
+    for major in 7..=9 {
+        let mut api = Api::new(vec![book(0)]);
+        api.major = major;
+        let mut source = ZoteroSource::default();
+        source.refresh(&mut api, false, &|| false).unwrap();
+        let matches = |api: &mut Api| source.picker_unchanged(api, Duration::MAX, &|| false).unwrap();
+        api.rows.push(book(1));
+        assert!(!matches(&mut api));
+        api.rows.clear();
+        assert!(!matches(&mut api));
+        let mut edited = book(0);
+        edited["data"]["title"] = json!("Edited offline");
+        api.rows.push(edited);
+        assert!(matches(&mut api));
+        assert!(!source.picker_unchanged(&mut api, Duration::ZERO, &|| false).unwrap());
+        let changed = source.refresh(&mut api, false, &|| false).unwrap();
+        assert_eq!(records(&changed[0])[0].csl["title"], "Edited offline");
+    }
 }
 
 fn refresh(api: &mut Api) -> Result<std::sync::Arc<LoadedLibrary>, ZoteroError> {

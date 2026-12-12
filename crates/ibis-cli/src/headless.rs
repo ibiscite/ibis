@@ -267,8 +267,10 @@ impl Host {
         };
         if let Ok((_, path)) = settings_backup::settings_file()
             && crate::bounded(move || path.is_file() || path.with_extension("json.bak").is_file()) == Some(true)
+            && let Ok(settings) = host.settings()
         {
-            let _ = host.settings();
+            host.picker_checks
+                .preload_zotero(host.rpc_engine(), settings.path().to_owned());
         }
         Ok(host)
     }
