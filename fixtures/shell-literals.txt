@@ -159,18 +159,4 @@ plugins/obsidian/main.js: Type three or more letters of the words to quote
 plugins/obsidian/main.js: Type to search your references
 plugins/obsidian/main.js: Where Open reference note keeps one note for each reference, named by its citation key.
 plugins/obsidian/main.js: Written out in full.
-plugins/word/client.mjs: Choose a language from the list.
-plugins/word/client.mjs: Choose a style that keeps citations in the same place, in the text or in notes.
-plugins/word/client.mjs: Ibis could not be asked.
-plugins/word/client.mjs: Ibis returned an invalid answer.
-plugins/word/client.mjs: The document changed after placing the new field. Run it again.
-plugins/word/client.mjs: The document changed while Ibis worked. Run it again.
-plugins/word/client.mjs: The document changed. Find Placeholders again.
-plugins/word/client.mjs: The selected citation changed. Read the citations again.
 plugins/word/mac.mjs: Microsoft Word
-plugins/word/mac.mjs: No Reference
-plugins/word/office.mjs: Ibis did not format every selected placeholder.
-plugins/word/office.mjs: The document changed. Find Placeholders again.
-plugins/word/office.mjs: Word did not keep the new field.
-plugins/word/taskpane.mjs: Its empty field
-plugins/word/windows.mjs: Word did not do it.

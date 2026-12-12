@@ -3,7 +3,7 @@
 // Drive the active Word document through COM. See README.md for commands.
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { desktop, desktopSnapshot, PREF } from "./client.mjs";
+import { desktop, desktopSnapshot, PREF, WordActionError } from "./client.mjs";
 
 const SCRIPT = String.raw`
 $ErrorActionPreference = 'Stop'
@@ -252,10 +252,14 @@ function word(action, data = {}) {
     });
     reply = JSON.parse(output);
   } catch {
-    throw new Error("Word did not do it.");
+    throw new WordActionError("actionAutomationFailed");
   }
-  if (reply.switched) throw new Error("Another document came to the front; nothing more was changed.");
-  if ("error" in reply) throw new Error(`Word did not do it${Number.isInteger(reply.error) ? ` (error ${reply.error})` : ""}.`);
+  if (reply.switched) throw new WordActionError("actionDocumentSwitched");
+  if ("error" in reply) {
+    throw Number.isInteger(reply.error)
+      ? new WordActionError("actionAutomationCode", { code: reply.error })
+      : new WordActionError("actionAutomationFailed");
+  }
   return reply.data;
 }
 

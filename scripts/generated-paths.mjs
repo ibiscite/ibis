@@ -16,5 +16,6 @@ export const OUTPUTS = Object.freeze({
   linuxLayout: "native/linux/src/layout_tokens.rs",
   cli: "docs/cli.md",
   obsidianPlugin: "plugins/obsidian/main.js",
+  wordActionErrors: "plugins/word/action-errors.generated.mjs",
 });
 

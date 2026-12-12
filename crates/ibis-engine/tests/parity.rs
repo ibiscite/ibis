@@ -125,6 +125,7 @@ fn shell_sources() -> Vec<std::path::PathBuf> {
                 "PickerWords.swift",
                 "SettingsDeclaration.swift",
                 "LayoutTokens.swift",
+                "action-errors.generated.mjs",
             ]
             .contains(&name.as_ref()))
     });
