@@ -366,7 +366,10 @@ fn valid_name(name: &str) -> bool {
 }
 
 fn display_name(app: &AppId, remembered: Option<String>) -> String {
-    lookup(app).map_or_else(|| remembered.unwrap_or_else(|| unlisted_name(app)), |known| known.name.to_owned())
+    lookup(app).map_or_else(
+        || remembered.unwrap_or_else(|| unlisted_name(app)),
+        |known| known.name.to_owned(),
+    )
 }
 
 /// The label for an app whose capture did not provide a display name.

@@ -1230,7 +1230,8 @@ fn ensure_file(path: &Path) -> Result<(), SettingsError> {
     write_editor_schema(path)?;
     let before = snapshot(path);
     if let Ok(bytes) = &before {
-        if let Ok(mut value) = serde_json::from_slice::<Value>(bytes.strip_prefix("\u{feff}".as_bytes()).unwrap_or(bytes))
+        if let Ok(mut value) =
+            serde_json::from_slice::<Value>(bytes.strip_prefix("\u{feff}".as_bytes()).unwrap_or(bytes))
             && let Some(fields) = value.as_object_mut()
             && fields.get("$schema").and_then(Value::as_str) != Some(EDITOR_SCHEMA)
             && parse_value(value.clone()).is_ok()
