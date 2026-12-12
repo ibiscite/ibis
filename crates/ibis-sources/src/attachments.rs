@@ -306,16 +306,21 @@ fn decode(text: &str) -> Option<(String, String, String)> {
         return (!text[2..].contains(':')).then(|| (String::new(), text.into(), mime(text)));
     }
     let fields = split_escaped(text, ':')?;
-    let (title, location, media_type) = match fields.as_slice() {
-        [path] => (String::new(), path.trim().to_owned(), mime(path)),
+    let (title, location, kind) = match fields.as_slice() {
+        [path] => (String::new(), path.trim().to_owned(), None),
         // Mendeley Desktop on macOS and Linux drops an absolute path's first slash.
         [title, path, kind] if title.is_empty() && is_media_type(kind) && mendeley_absolute(path) => {
-            (String::new(), format!("/{}", path.trim()), normalize_media(kind))
+            (String::new(), format!("/{}", path.trim()), Some(kind))
         }
-        [title, path, kind] if is_media_type(kind) => {
-            (title.trim().to_owned(), path.trim().to_owned(), normalize_media(kind))
+        [title, path, kind] if is_media_type(kind) => (title.trim().to_owned(), path.trim().to_owned(), Some(kind)),
+        // For JabRef labels, infer the media type from the path. A scheme-like
+        // title needs a path with a separator or extension to disambiguate it.
+        [title, path, _]
+            if scheme(text).is_none() || path.contains(['/', '\\']) || Path::new(path.trim()).extension().is_some() =>
+        {
+            (title.trim().to_owned(), path.trim().to_owned(), None)
         }
-        [path, kind] if is_media_type(kind) => (String::new(), path.trim().to_owned(), normalize_media(kind)),
+        [path, kind] if is_media_type(kind) => (String::new(), path.trim().to_owned(), Some(kind)),
         _ => return None,
     };
     // JabRef and BibDesk may keep a `file:` link inside the field.
@@ -327,6 +332,7 @@ fn decode(text: &str) -> Option<(String, String, String)> {
     if location.is_empty() {
         None
     } else {
+        let media_type = kind.map_or_else(|| mime(&location), |kind| normalize_media(kind));
         Some((title, location, media_type))
     }
 }
@@ -438,6 +444,30 @@ mod tests {
             split_escaped(r"one\;two.pdf;three.pdf", ';'),
             Some(vec!["one;two.pdf".into(), "three.pdf".into()])
         );
+    }
+
+    #[test]
+    fn jabref_attachments_infer_media_type_for_unknown_and_empty_labels() {
+        let docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        for (field, title, path, media_type) in [
+            (":coast.docx:Word 2007+", "", "coast.docx", docx),
+            (":coast.docx:Word", "", "coast.docx", docx),
+            (":coast.docx:", "", "coast.docx", docx),
+            (
+                "Coast:coast.odt:OpenDocument text",
+                "Coast",
+                "coast.odt",
+                "application/vnd.oasis.opendocument.text",
+            ),
+            (r":C\:/x/coast.docx:Word 2007+", "", "C:/x/coast.docx", docx),
+            (":coast.data:Custom", "", "coast.data", "application/octet-stream"),
+        ] {
+            assert_eq!(
+                decode(field),
+                Some((title.into(), path.into(), media_type.into())),
+                "{field}"
+            );
+        }
     }
 
     fn check(text: &str) -> (Vec<LibraryObject>, usize, Vec<SourceWarning>) {
