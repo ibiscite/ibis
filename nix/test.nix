@@ -1,6 +1,6 @@
 # A NixOS machine with `programs.ibis.enable`: the command searches and
 # cites an invented library, reads a PDF page with the Nix-built Poppler and
-# Tesseract, says Nix updates it, and the GNOME app opens on a desktop.
+# Tesseract, says Nix updates it, and the GTK app opens on X11.
 # Run with `nix build .#checks.x86_64-linux.nixos -L`.
 {
   self,
@@ -8,14 +8,7 @@
   package ? self.packages.${pkgs.stdenv.hostPlatform.system}.ibis-desktop,
 }:
 let
-  library = pkgs.writeText "invented.bib" ''
-    @article{Taylor2026,
-      author = {Taylor, Ada and Ruiz, Ben},
-      title = {Synthetic signals in invented tides},
-      journal = {Journal of Made-Up Results},
-      year = {2026}
-    }
-  '';
+  library = ./invented.bib;
   # One page that says INVENTED TIDES, for the page helper to read.
   page = pkgs.runCommand "page.pdf" { nativeBuildInputs = [ pkgs.python3 ]; } ''
     python3 ${./test-page.py} $out
@@ -63,7 +56,7 @@ pkgs.testers.runNixOSTest {
         machine.succeed("test -e /run/current-system/sw/share/icons/hicolor/512x512/apps/org.ibiscite.Ibis.Development.png")
         machine.succeed("grep -q 'Exec=/nix/store/.*/bin/ibis-gtk' /run/current-system/sw/share/dbus-1/services/org.ibiscite.Ibis.Development.service")
 
-    with subtest("the GNOME app opens"):
+    with subtest("the GTK app opens on X11"):
         machine.wait_for_x()
         machine.succeed("su - alice -c 'DISPLAY=:0 GSK_RENDERER=cairo ibis-gtk >&2 &'")
         machine.wait_until_succeeds("su - alice -c 'DISPLAY=:0 xdotool search --name Ibis'", timeout=600)

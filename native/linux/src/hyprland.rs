@@ -37,8 +37,26 @@ fn socket_in(instance: &str, runtime: &Path) -> Option<PathBuf> {
     socket.exists().then_some(socket)
 }
 
-pub fn running() -> bool {
-    socket().is_some()
+/// An idle workspace answers with an empty object. A stale socket is not a session.
+pub fn answers() -> bool {
+    socket()
+        .and_then(|path| ask(&path, "j/activewindow"))
+        .and_then(|reply| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&reply).ok())
+        .is_some()
+}
+
+/// Running Ibis again activates its existing picker, even without a tray host.
+pub fn binding() -> &'static str {
+    static BINDING: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    BINDING.get_or_init(|| bind_line(&crate::launcher()))
+}
+
+fn bind_line(launcher: &str) -> String {
+    let program = match launcher {
+        "ibis-nightly" => "ibis-nightly",
+        _ => "ibis-gtk",
+    };
+    format!(r#"hl.bind("SUPER + I", hl.dsp.exec_cmd("{program}"))"#)
 }
 
 /// The window Hyprland has in front, if any.
@@ -104,6 +122,16 @@ fn ask(socket: &Path, request: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_lua_binding_for_the_installed_launcher() {
+        let line = bind_line("ibis-gtk");
+        assert_eq!(line, r#"hl.bind("SUPER + I", hl.dsp.exec_cmd("ibis-gtk"))"#);
+        assert_eq!(bind_line("ibis-nightly"), line.replace("ibis-gtk", "ibis-nightly"));
+        assert_eq!(bind_line("unexpected\ncommand"), line);
+        let hint = crate::word_with("shortcuts-hyprland", &[("binding", &line)]);
+        assert_eq!(hint.lines().last(), Some(line.as_str()));
+    }
 
     #[test]
     fn reads_the_active_window_and_none() {
