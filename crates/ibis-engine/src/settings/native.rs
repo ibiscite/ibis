@@ -1168,7 +1168,9 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
         citation_locale: portable.citation_locale.clone(),
         zotero_profile: settings.device.zotero_profile.clone(),
         zotero_web: match &portable.library {
-            Some(LibrarySetting::ZoteroWeb(libraries)) => libraries.libraries().iter().map(ToString::to_string).collect(),
+            Some(LibrarySetting::ZoteroWeb(libraries)) => {
+                libraries.libraries().iter().map(ToString::to_string).collect()
+            }
             _ => Vec::new(),
         },
         zotero_selection: match &portable.library {
@@ -2118,6 +2120,10 @@ mod tests {
                 file: file.to_string_lossy().into_owned(),
             },
             SettingsChangeRequest::ChooseZotero {},
+            SettingsChangeRequest::SetZoteroWebLibrary {
+                library: "user/475".into(),
+                include: true,
+            },
             #[cfg(target_os = "macos")]
             SettingsChangeRequest::RestoreNightly {},
         ] {
@@ -2170,7 +2176,12 @@ mod tests {
                 | SettingsChangeRequest::SetBackupFolder { .. }
                 | SettingsChangeRequest::ApplyFolderBackup {}
                 | SettingsChangeRequest::KeepMySettings {}
+                | SettingsChangeRequest::ForgetZoteroWebKey {}
+                | SettingsChangeRequest::Enter { .. }
                 | SettingsChangeRequest::UndoReset { .. } => None,
+                SettingsChangeRequest::SetZoteroWebLibrary { .. } => Some(LibrarySetting::ZoteroWeb(
+                    crate::settings::WebLibraries::new(vec![crate::settings::WebLibrary::User(475)]).unwrap(),
+                )),
                 SettingsChangeRequest::ChooseFile { .. } | SettingsChangeRequest::CreateFile { .. } => {
                     Some(LibrarySetting::Bibtex(file.clone()))
                 }

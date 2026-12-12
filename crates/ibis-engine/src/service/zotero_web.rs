@@ -468,7 +468,7 @@ fn account(
     if access.all_groups || !access.groups.is_empty() {
         let mut groups = zotero_web::groups(&mut transport, access.user_id, &cancelled).map_err(web_error)?;
         groups.retain(|group| access.reads(WebLibrary::Group(group.id)));
-        groups.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        groups.sort_by_key(|group| group.name.to_lowercase());
         libraries.extend(groups.into_iter().map(|group| ZoteroWebChoice {
             library: WebLibrary::Group(group.id),
             name: group.name,

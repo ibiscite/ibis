@@ -800,11 +800,21 @@ fn row_key(row: &Value) -> Result<Option<&str>, LiveError> {
 /// One item row from Zotero's local API or zotero.org, which answer alike:
 /// its key, its data (none for a note, attachment, annotation or trashed
 /// item, or one too large to keep), a warning, and its version.
-pub(crate) fn item_row(
-    row: Value,
-) -> Result<(Option<String>, Option<ItemData>, Option<LiveWarning>, Option<u64>), LiveError> {
+pub(crate) fn item_row(row: Value) -> Result<ItemRow, LiveError> {
     let (key, entry, version) = entry(row)?;
-    Ok((key, entry.item, entry.warning, version))
+    Ok(ItemRow {
+        key,
+        item: entry.item,
+        warning: entry.warning,
+        version,
+    })
+}
+
+pub(crate) struct ItemRow {
+    pub(crate) key: Option<String>,
+    pub(crate) item: Option<ItemData>,
+    pub(crate) warning: Option<LiveWarning>,
+    pub(crate) version: Option<u64>,
 }
 
 fn entry(row: Value) -> Result<(Option<String>, Entry, Option<u64>), LiveError> {

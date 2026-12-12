@@ -519,7 +519,12 @@ impl WebCopy {
             let rows = rows.as_array().ok_or(WebError::Incomplete)?;
             let mut answered = 0;
             for row in rows {
-                let (key, item, warning, row_version) = live::item_row(row.clone()).map_err(WebError::from)?;
+                let live::ItemRow {
+                    key,
+                    item,
+                    warning,
+                    version: row_version,
+                } = live::item_row(row.clone()).map_err(WebError::from)?;
                 let Some(key) = key.filter(|key| keys.contains(&key.as_str())) else {
                     return Err(WebError::Incomplete);
                 };
@@ -603,8 +608,10 @@ impl WebCopy {
         let mut items = Vec::with_capacity(self.items.len());
         for row in self.items.values() {
             match live::item_row(row.clone()) {
-                Ok((_, Some(item), _, _)) => items.push(crate::zotero::ZoteroItem::from(&item)),
-                Ok((_, None, warning, _)) => warnings.push(SourceWarning {
+                Ok(live::ItemRow { item: Some(item), .. }) => items.push(crate::zotero::ZoteroItem::from(&item)),
+                Ok(live::ItemRow {
+                    item: None, warning, ..
+                }) => warnings.push(SourceWarning {
                     code: match warning {
                         Some(LiveWarning::ItemTooLarge) => WarningCode::WorkLimit,
                         _ => WarningCode::Field,

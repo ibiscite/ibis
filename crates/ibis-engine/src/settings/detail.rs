@@ -661,10 +661,16 @@ fn zotero_web(saved: &SettingsResult, engine: &crate::Engine) -> Page {
         rows.push(
             Row::new("forget-key", say("settings-zotero-web-forget"))
                 .help(say("settings-zotero-web-forget-line"))
-                .button("settings-zotero-web-forget-button", change(Change::ForgetZoteroWebKey {})),
+                .button(
+                    "settings-zotero-web-forget-button",
+                    change(Change::ForgetZoteroWebKey {}),
+                ),
         );
-        let chosen: Vec<crate::settings::WebLibrary> =
-            saved.zotero_web.iter().filter_map(|library| library.parse().ok()).collect();
+        let chosen: Vec<crate::settings::WebLibrary> = saved
+            .zotero_web
+            .iter()
+            .filter_map(|library| library.parse().ok())
+            .collect();
         let chosen = &chosen;
         let only = chosen.len() == 1;
         let switch = |library: crate::settings::WebLibrary, name: String| {
@@ -682,7 +688,12 @@ fn zotero_web(saved: &SettingsResult, engine: &crate::Engine) -> Page {
         let mut libraries = Vec::new();
         match engine.zotero_web_account(&crate::Cancellation::default()) {
             Ok(account) => {
-                libraries.extend(account.libraries.iter().map(|choice| switch(choice.library, choice.name.clone())));
+                libraries.extend(
+                    account
+                        .libraries
+                        .iter()
+                        .map(|choice| switch(choice.library, choice.name.clone())),
+                );
                 for library in chosen {
                     if !account.libraries.iter().any(|choice| choice.library == *library) {
                         libraries.push(switch(*library, library.to_string()));
@@ -691,9 +702,8 @@ fn zotero_web(saved: &SettingsResult, engine: &crate::Engine) -> Page {
             }
             Err(error) => {
                 libraries.push(
-                    Row::new("unavailable", say("settings-zotero-web-unreachable")).help(
-                        crate::library::LoadError::ZoteroWeb(error).to_string(),
-                    ),
+                    Row::new("unavailable", say("settings-zotero-web-unreachable"))
+                        .help(crate::library::LoadError::ZoteroWeb(error).to_string()),
                 );
                 libraries.extend(chosen.iter().map(|library| switch(*library, library.to_string())));
             }
@@ -719,10 +729,13 @@ fn zotero_web(saved: &SettingsResult, engine: &crate::Engine) -> Page {
                 .map(|ms| ms / 1000);
             let mut sync = Row::new("sync", say("settings-zotero-web-sync"))
                 .help(say("settings-zotero-web-sync-line"))
-                .button("settings-zotero-web-sync-button", Effect::Library {
-                    fix: PickerFix::ReloadLibrary,
-                    file: None,
-                });
+                .button(
+                    "settings-zotero-web-sync-button",
+                    Effect::Library {
+                        fix: PickerFix::ReloadLibrary,
+                        file: None,
+                    },
+                );
             sync.timestamp = synced;
             groups.push(Group {
                 title: None,

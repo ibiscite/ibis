@@ -182,7 +182,7 @@ pub(crate) fn run(
                     "library": library,
                     "references": info.objects,
                     "synced_at_ms": info.updated_at_ms,
-                    "problem": problem.map(|error| sentence(error)),
+                    "problem": problem.map(sentence),
                 }));
             }
             Ok(DispatchResult {
