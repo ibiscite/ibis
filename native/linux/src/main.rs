@@ -4161,11 +4161,14 @@ impl Picker {
                 );
                 let _ = self.search.activate_action("app.ibis-window", None);
             }
-            // Run before this by Return, the palette and notices, or not on GNOME yet (TODO.md, Linux
-            // app). Every command is named, so a new one fails to build until GNOME decides.
-            RespondToNotice | DismissNotice | QuickLookPdf | Library | VerifyCitations | OpenReference | OpenAtPage
-            | RevealInZotero | Settings | Actions | LargerPicker | Copy | Deliver
-            | FocusFooter | AllowPaste | AllowFileAccess | WordBibliography | WordRefresh | WordRestyle
+            // Run before this by Return, the palette, a row and notices. Every command is named, so a
+            // new one fails to build until GNOME decides.
+            Library | OpenReference | OpenAtPage | RevealInZotero | Settings | Actions | Copy | Deliver | FocusFooter
+            | AllowPaste | AllowFileAccess => {}
+            // Word has no Linux version.
+            WordBibliography | WordRefresh | WordRestyle => {}
+            // Not built on this system yet: fixtures/parity-gaps.txt lists each.
+            RespondToNotice | DismissNotice | QuickLookPdf | VerifyCitations | LargerPicker
             | AddReference | CitedSinceOpening | KeepOpen | ResetPosition => {}
         }
     }

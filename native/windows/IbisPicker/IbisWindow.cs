@@ -52,7 +52,16 @@ public sealed partial class IbisWindow : Window
     {
         Navigation.Loaded -= WindowLoaded;
         SizeOnOpen();
+        await LoadAsync();
+    }
+
+    /// <summary>Read the window's model, then show what the picker asked for once nothing else runs.</summary>
+    private async Task LoadAsync()
+    {
         await LoadModelAsync();
+        // Selecting Cited reads it; inside the load that read would find the window busy and skip.
+        if (showSinceOpening && model is not null)
+            Navigation.SelectedItem = CitedItem;
     }
 
     private Task LoadModelAsync() => RunAsync(async client =>
@@ -84,8 +93,6 @@ public sealed partial class IbisWindow : Window
         UndoChange.Content = words.Undo;
         LibraryChanges.Header = words.ReviewChanges;
         CitedBibliographyHeading.Text = words.Bibliography;
-        if (showSinceOpening)
-            Navigation.SelectedItem = CitedItem;
     });
 
     /// <summary>The picker's Cited Since Opening: Cited, narrowed to this run of Ibis.</summary>
@@ -94,11 +101,15 @@ public sealed partial class IbisWindow : Window
         showSinceOpening = true;
         if (model is null)
             return;
+        // Changing either selection reads Cited again; asked again while it shows, read it here.
+        bool shown = ReferenceEquals(Navigation.SelectedItem, CitedItem) && ReferenceEquals(CitedHistory.SelectedItem, CitedSinceOpening);
         CitedHistory.SelectedItem = CitedSinceOpening;
         Navigation.SelectedItem = CitedItem;
+        if (shown)
+            _ = ReadCitedAsync();
     }
 
-    private async void RetryClicked(object sender, RoutedEventArgs args) => await LoadModelAsync();
+    private async void RetryClicked(object sender, RoutedEventArgs args) => await LoadAsync();
 
     private async void ChooseDocumentClicked(object sender, RoutedEventArgs args) => await ChooseDocumentAsync();
 
