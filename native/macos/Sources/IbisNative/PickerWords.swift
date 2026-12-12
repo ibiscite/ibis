@@ -561,6 +561,17 @@ enum PickerWord {
     case pickerWordNotDone
     case pickerWordRefresh
     case pickerWordRestyle
+    case recommendedExtras
+    case recommendedLine
+    case recommendedTitle
+    case recommendedWhyLearn
+    case recommendedWhyLogin
+    case recommendedWhyOnline
+    case recommendedWhyPreview
+    case recommendedWhyRecent
+    case recommendedWhyRemember
+    case recommendedWhyRows
+    case recommendedWhyServices
     case settingsAboutAppName
     case settingsAboutCreator
     case settingsAboutLicence
@@ -1546,6 +1557,17 @@ enum PickerWords {
             .pickerWordNotDone: "Word did not do it.",
             .pickerWordRefresh: "حدّث الاستشهادات",
             .pickerWordRestyle: "غيّر نمط المستند",
+            .recommendedExtras: "Not needed for most people",
+            .recommendedLine: "What most people want. Change any of them now or later in Settings.",
+            .recommendedTitle: "Recommended settings",
+            .recommendedWhyLearn: "Learns from your searches to rank results. Nothing is sent.",
+            .recommendedWhyLogin: "Your shortcut works as soon as you sign in.",
+            .recommendedWhyOnline: "Looks up only the identifier or title you add, and checks a new DOI for retractions.",
+            .recommendedWhyPreview: "A wider picker that shows each reference beside the list.",
+            .recommendedWhyRecent: "Puts what you cite often first. Kept on this computer.",
+            .recommendedWhyRemember: "Opens with your last search instead of an empty box.",
+            .recommendedWhyRows: "Shows more on each result, so rows get busier.",
+            .recommendedWhyServices: "Unpaywall needs your email, link checks contact every linked site, and Wayback publishes the link.",
             .settingsAboutAppName: "Ibis",
             .settingsAboutCreator: "أنشأه Diyanko Bhowmik",
             .settingsAboutLicence: "ترخيص Ibis",
@@ -2467,6 +2489,17 @@ enum PickerWords {
             .pickerWordNotDone: "Word did not do it.",
             .pickerWordRefresh: "Update Citations",
             .pickerWordRestyle: "Restyle Document",
+            .recommendedExtras: "Not needed for most people",
+            .recommendedLine: "What most people want. Change any of them now or later in Settings.",
+            .recommendedTitle: "Recommended settings",
+            .recommendedWhyLearn: "Learns from your searches to rank results. Nothing is sent.",
+            .recommendedWhyLogin: "Your shortcut works as soon as you sign in.",
+            .recommendedWhyOnline: "Looks up only the identifier or title you add, and checks a new DOI for retractions.",
+            .recommendedWhyPreview: "A wider picker that shows each reference beside the list.",
+            .recommendedWhyRecent: "Puts what you cite often first. Kept on this computer.",
+            .recommendedWhyRemember: "Opens with your last search instead of an empty box.",
+            .recommendedWhyRows: "Shows more on each result, so rows get busier.",
+            .recommendedWhyServices: "Unpaywall needs your email, link checks contact every linked site, and Wayback publishes the link.",
             .settingsAboutAppName: "Ibis",
             .settingsAboutCreator: "Created by Diyanko Bhowmik",
             .settingsAboutLicence: "Ibis licence",
@@ -3388,6 +3421,17 @@ enum PickerWords {
             .pickerWordNotDone: "Word did not do it.",
             .pickerWordRefresh: "Actualizar citas",
             .pickerWordRestyle: "Cambiar el estilo del documento",
+            .recommendedExtras: "Not needed for most people",
+            .recommendedLine: "What most people want. Change any of them now or later in Settings.",
+            .recommendedTitle: "Recommended settings",
+            .recommendedWhyLearn: "Learns from your searches to rank results. Nothing is sent.",
+            .recommendedWhyLogin: "Your shortcut works as soon as you sign in.",
+            .recommendedWhyOnline: "Looks up only the identifier or title you add, and checks a new DOI for retractions.",
+            .recommendedWhyPreview: "A wider picker that shows each reference beside the list.",
+            .recommendedWhyRecent: "Puts what you cite often first. Kept on this computer.",
+            .recommendedWhyRemember: "Opens with your last search instead of an empty box.",
+            .recommendedWhyRows: "Shows more on each result, so rows get busier.",
+            .recommendedWhyServices: "Unpaywall needs your email, link checks contact every linked site, and Wayback publishes the link.",
             .settingsAboutAppName: "Ibis",
             .settingsAboutCreator: "Creado por Diyanko Bhowmik",
             .settingsAboutLicence: "Licencia de Ibis",
@@ -4309,6 +4353,17 @@ enum PickerWords {
             .pickerWordNotDone: "Word did not do it.",
             .pickerWordRefresh: "引用を更新",
             .pickerWordRestyle: "書類の引用スタイルを変更",
+            .recommendedExtras: "Not needed for most people",
+            .recommendedLine: "What most people want. Change any of them now or later in Settings.",
+            .recommendedTitle: "Recommended settings",
+            .recommendedWhyLearn: "Learns from your searches to rank results. Nothing is sent.",
+            .recommendedWhyLogin: "Your shortcut works as soon as you sign in.",
+            .recommendedWhyOnline: "Looks up only the identifier or title you add, and checks a new DOI for retractions.",
+            .recommendedWhyPreview: "A wider picker that shows each reference beside the list.",
+            .recommendedWhyRecent: "Puts what you cite often first. Kept on this computer.",
+            .recommendedWhyRemember: "Opens with your last search instead of an empty box.",
+            .recommendedWhyRows: "Shows more on each result, so rows get busier.",
+            .recommendedWhyServices: "Unpaywall needs your email, link checks contact every linked site, and Wayback publishes the link.",
             .settingsAboutAppName: "Ibis",
             .settingsAboutCreator: "開発者：Diyanko Bhowmik",
             .settingsAboutLicence: "Ibisライセンス",
@@ -5230,6 +5285,17 @@ enum PickerWords {
             .pickerWordNotDone: "Word did not do it.",
             .pickerWordRefresh: "更新引用",
             .pickerWordRestyle: "更改文稿样式",
+            .recommendedExtras: "Not needed for most people",
+            .recommendedLine: "What most people want. Change any of them now or later in Settings.",
+            .recommendedTitle: "Recommended settings",
+            .recommendedWhyLearn: "Learns from your searches to rank results. Nothing is sent.",
+            .recommendedWhyLogin: "Your shortcut works as soon as you sign in.",
+            .recommendedWhyOnline: "Looks up only the identifier or title you add, and checks a new DOI for retractions.",
+            .recommendedWhyPreview: "A wider picker that shows each reference beside the list.",
+            .recommendedWhyRecent: "Puts what you cite often first. Kept on this computer.",
+            .recommendedWhyRemember: "Opens with your last search instead of an empty box.",
+            .recommendedWhyRows: "Shows more on each result, so rows get busier.",
+            .recommendedWhyServices: "Unpaywall needs your email, link checks contact every linked site, and Wayback publishes the link.",
             .settingsAboutAppName: "Ibis",
             .settingsAboutCreator: "由 Diyanko Bhowmik 创建",
             .settingsAboutLicence: "Ibis 许可证",

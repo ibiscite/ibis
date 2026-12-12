@@ -17,6 +17,7 @@ namespace IbisPicker;
 public sealed partial class WelcomeWindow : Window
 {
     private static readonly Onboarding Words = SettingsDeclaration.Onboarding;
+    private readonly ToggleSwitch login = new() { IsOn = true, OnContent = "", OffContent = "" };
     private readonly Action tryPractice;
     private readonly Action<WritingPlace[]> choosePlaces;
     private readonly OnboardingStepId[] steps = Words.Steps.Select(step => step.Id).ToArray();
@@ -128,6 +129,14 @@ public sealed partial class WelcomeWindow : Window
                 panel.Children.Add(Tour());
                 foreach (var item in Words.Optional.Where(item => item.Action == SettingsAction.AllowPaste))
                     Rows.Add(item.Row, panel);
+                // Open at Login is on, as recommended, and takes effect when Welcome finishes.
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(login, SettingsDeclaration.Text(Words.Login));
+                panel.Children.Add(new CommunityToolkit.WinUI.Controls.SettingsCard
+                {
+                    Header = SettingsDeclaration.Text(Words.Login),
+                    Description = SettingsDeclaration.Text(Words.LoginLine),
+                    Content = login,
+                });
                 // Basic lookups are on from the first run; the line says what they send.
                 Rows.Add(Words.Online, panel);
                 panel.Children.Add(Secondary(SettingsDeclaration.Text(Words.Home)));
@@ -312,6 +321,8 @@ public sealed partial class WelcomeWindow : Window
     {
         if (index == steps.Length - 1)
         {
+            if (login.IsOn)
+                _ = WindowsLoginItem.SetAsync(true);
             Close();
             return;
         }

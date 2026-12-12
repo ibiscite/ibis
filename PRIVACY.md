@@ -207,10 +207,29 @@ the Welcome window says so beside its switch. It stays on this computer and is
 left out of exported settings backups. It permits the requests below only
 when you run an action, such as adding a reference or checking a library, and
 only to the services switched on under Settings › Online › Online services,
-each with one line on what it receives. Adding a reference that has a DOI
+each with one line on what it receives. Software lookups (`pypi:`, `cran:`,
+`npm:`, `github:` and Zenodo) need only Online actions, because you name the
+package or record yourself. Adding a reference that has a DOI
 also sends that DOI to Crossref to check for a retraction. Wayback, link
 checks, Unpaywall and ORCID stay off until you switch each on. Turning Online
-actions off stops every request below, and Ibis keeps that choice. A
+actions off stops every request below, and Ibis keeps that choice.
+
+Welcome offers these as **Recommended settings**, one choice you can change
+there or later in Settings:
+
+| Recommended, on | Why |
+|---|---|
+| Online actions, with the basic lookups | Sends only the identifier or title you add, and a new reference's DOI for a retraction check |
+| Recent citations | Puts what you cite often first; kept on this computer |
+| Learn from searches | Ranks results; nothing is sent |
+| Open at Login | The shortcut works as soon as you sign in |
+
+| Not needed for most people, off | Why |
+|---|---|
+| Unpaywall, link checks, Wayback, ORCID | Unpaywall needs your email, link checks contact every linked site, Wayback publishes the link, ORCID is rarely needed |
+| DOI and tags on each result | Busier rows |
+| Remember the last search | Opens with your last search instead of an empty box |
+| Preview beside the list | A wider picker | A
 library or manuscript check extracts the identifiers or links locally and
 sends them individually. If your system names an HTTPS proxy (the
 `HTTPS_PROXY` environment, Windows Internet Options or macOS System

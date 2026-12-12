@@ -145,6 +145,7 @@ struct Onboarding: Hashable, Sendable {
     let optional: [OnboardingAction]
     let optionalTitle: String
     let practice: String
+    let recommended: SettingsRecommended
     let sample: String
     let shortcut: SettingsRow
     let skip: String
@@ -309,6 +310,13 @@ enum SettingsNative: String, Hashable, Sendable {
 struct SettingsOption: Hashable, Sendable {
     let id: String
     let label: String
+}
+struct SettingsRecommended: Hashable, Sendable {
+    let extras: [SettingsRow]
+    let extrasTitle: String
+    let line: String
+    let rows: [SettingsRow]
+    let title: String
 }
 struct SettingsRow: Hashable, Sendable {
     let binding: SettingsBinding
@@ -3024,6 +3032,132 @@ enum SettingsDeclaration {
         ],
         optionalTitle: "settings-welcome-optional",
         practice: "settings-welcome-practice",
+        recommended: SettingsRecommended(
+            extras: [
+                SettingsRow(
+                    binding: .action(key: .openOnline),
+                    capability: .always,
+                    control: .detail(button: nil, target: .onlineServices),
+                    enabledWhen: .on(key: .onlineActions),
+                    help: "settings-online-services-help",
+                    helpLine: "recommended-why-services",
+                    id: .onlineServices,
+                    label: "settings-online-services",
+                    searchWords: ["settings-online-services-words"],
+                    settingsKey: nil,
+                    target: nil
+                ),
+                SettingsRow(
+                    binding: .preference(key: .rowDoi),
+                    capability: .always,
+                    control: .toggle(default: false),
+                    enabledWhen: nil,
+                    help: "settings-row-doi-line",
+                    helpLine: "recommended-why-rows",
+                    id: .rowDoi,
+                    label: "settings-row-doi",
+                    searchWords: [],
+                    settingsKey: "row_doi",
+                    target: nil
+                ),
+                SettingsRow(
+                    binding: .preference(key: .rowTags),
+                    capability: .always,
+                    control: .toggle(default: false),
+                    enabledWhen: nil,
+                    help: "settings-row-tags-line",
+                    helpLine: "recommended-why-rows",
+                    id: .rowTags,
+                    label: "settings-row-tags",
+                    searchWords: [],
+                    settingsKey: "row_tags",
+                    target: nil
+                ),
+                SettingsRow(
+                    binding: .preference(key: .rememberSearch),
+                    capability: .always,
+                    control: .toggle(default: false),
+                    enabledWhen: nil,
+                    help: "settings-remember-search-line",
+                    helpLine: "recommended-why-remember",
+                    id: .rememberSearch,
+                    label: "settings-remember-search",
+                    searchWords: ["settings-remember-search-words"],
+                    settingsKey: "remember_search",
+                    target: nil
+                ),
+                SettingsRow(
+                    binding: .preference(key: .previewPanel),
+                    capability: .previewPanel,
+                    control: .toggle(default: false),
+                    enabledWhen: nil,
+                    help: "settings-preview-panel-line",
+                    helpLine: "recommended-why-preview",
+                    id: .previewPanel,
+                    label: "settings-preview-panel",
+                    searchWords: ["settings-preview-panel-words"],
+                    settingsKey: "preview_panel",
+                    target: nil
+                )
+            ],
+            extrasTitle: "recommended-extras",
+            line: "recommended-line",
+            rows: [
+                SettingsRow(
+                    binding: .preference(key: .onlineActions),
+                    capability: .always,
+                    control: .toggle(default: true),
+                    enabledWhen: nil,
+                    help: "settings-online-actions-help",
+                    helpLine: "recommended-why-online",
+                    id: .onlineActions,
+                    label: "settings-online-actions",
+                    searchWords: ["settings-online-actions-words"],
+                    settingsKey: "online_actions",
+                    target: nil
+                ),
+                SettingsRow(
+                    binding: .preference(key: .recentCitations),
+                    capability: .always,
+                    control: .toggle(default: true),
+                    enabledWhen: nil,
+                    help: "settings-recent-citations-line",
+                    helpLine: "recommended-why-recent",
+                    id: .recentCitations,
+                    label: "settings-recent-citations",
+                    searchWords: [],
+                    settingsKey: "recent_citations",
+                    target: nil
+                ),
+                SettingsRow(
+                    binding: .preference(key: .learnSearch),
+                    capability: .always,
+                    control: .toggle(default: true),
+                    enabledWhen: nil,
+                    help: "settings-learn-search-line",
+                    helpLine: "recommended-why-learn",
+                    id: .learnSearch,
+                    label: "settings-learn-search",
+                    searchWords: [],
+                    settingsKey: "learn_search",
+                    target: nil
+                ),
+                SettingsRow(
+                    binding: .native(key: .loginItem),
+                    capability: .loginItem,
+                    control: .toggle(default: false),
+                    enabledWhen: nil,
+                    help: "general-login-description",
+                    helpLine: "recommended-why-login",
+                    id: .loginItem,
+                    label: "general-login-label",
+                    searchWords: ["settings-startup-words"],
+                    settingsKey: nil,
+                    target: nil
+                )
+            ],
+            title: "recommended-title"
+        ),
         sample: "setup-samples",
         shortcut: SettingsRow(
             binding: .native(key: .openingShortcut),
@@ -3442,6 +3576,17 @@ enum SettingsDeclaration {
         "picker-word-not-done": .pickerWordNotDone,
         "picker-word-refresh": .pickerWordRefresh,
         "picker-word-restyle": .pickerWordRestyle,
+        "recommended-extras": .recommendedExtras,
+        "recommended-line": .recommendedLine,
+        "recommended-title": .recommendedTitle,
+        "recommended-why-learn": .recommendedWhyLearn,
+        "recommended-why-login": .recommendedWhyLogin,
+        "recommended-why-online": .recommendedWhyOnline,
+        "recommended-why-preview": .recommendedWhyPreview,
+        "recommended-why-recent": .recommendedWhyRecent,
+        "recommended-why-remember": .recommendedWhyRemember,
+        "recommended-why-rows": .recommendedWhyRows,
+        "recommended-why-services": .recommendedWhyServices,
         "settings-about-app-name": .settingsAboutAppName,
         "settings-about-creator": .settingsAboutCreator,
         "settings-about-licence": .settingsAboutLicence,

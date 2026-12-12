@@ -166,7 +166,6 @@ impl Http {
         });
         #[cfg(test)]
         let url = local.as_ref().unwrap_or(url);
-        #[cfg(test)]
         offline_in_tests(url)?;
         let authorization = format!("Bearer {token}");
         let request = match method {
@@ -195,7 +194,6 @@ impl Http {
         });
         #[cfg(test)]
         let url = local.as_ref().unwrap_or(url);
-        #[cfg(test)]
         offline_in_tests(url)?;
         let request = self.agent.get(url.as_str()).header("Accept", accept);
         // The Wayback Machine often takes 4-8 seconds to answer the first time.
@@ -258,9 +256,13 @@ fn system_proxy() -> Option<Proxy> {
     })
 }
 
-/// Unit tests never reach a real server, whatever a test's settings allow.
-#[cfg(test)]
-fn offline_in_tests(url: &Url) -> Result<(), EngineError> {
+/// Tests never reach a real server, whatever a test's settings allow: unit
+/// tests, and any engine started with `IBIS_ONLINE_DEFAULT=off`, as every
+/// shell's test fixture does. Loopback servers stand in for real ones.
+pub(crate) fn offline_in_tests(url: &Url) -> Result<(), EngineError> {
+    if !cfg!(test) && !crate::settings::test_profile() {
+        return Ok(());
+    }
     match url.host() {
         Some(url::Host::Ipv4(ip)) if ip.is_loopback() => Ok(()),
         Some(url::Host::Ipv6(ip)) if ip.is_loopback() => Ok(()),

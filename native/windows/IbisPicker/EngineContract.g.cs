@@ -4097,6 +4097,34 @@ public sealed partial record ProjectUndoResult(
     [property: JsonPropertyName("message"), JsonRequired] string Message,
     [property: JsonPropertyName("undone"), JsonRequired] bool Undone);
 
+[JsonConverter(typeof(RecommendedStateConverter))]
+public enum RecommendedState { On, Customised, Off }
+
+internal sealed class RecommendedStateConverter : JsonConverter<RecommendedState>
+{
+    internal static RecommendedState? Parse(string? wire) => wire switch
+    {
+        "on" => RecommendedState.On,
+        "customised" => RecommendedState.Customised,
+        "off" => RecommendedState.Off,
+        _ => null,
+    };
+
+    internal static string Wire(RecommendedState value) => value switch
+    {
+        RecommendedState.On => "on",
+        RecommendedState.Customised => "customised",
+        RecommendedState.Off => "off",
+        _ => throw new JsonException($"Unknown RecommendedState {value}"),
+    };
+
+    public override RecommendedState Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown RecommendedState");
+
+    public override void Write(Utf8JsonWriter writer, RecommendedState value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
 public sealed partial record RenamedFile(
     [property: JsonPropertyName("from"), JsonRequired] string From,
     [property: JsonPropertyName("key"), JsonRequired] string Key,
@@ -4353,6 +4381,7 @@ public sealed partial record SettingsCatalogueResult(
 [JsonDerivedType(typeof(SettingsChangeRequestSetDefaultFormat), "set-default-format")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetDefaultKeyFormat), "set-default-key-format")]
 [JsonDerivedType(typeof(SettingsChangeRequestChooseWritingPlaces), "choose-writing-places")]
+[JsonDerivedType(typeof(SettingsChangeRequestUseRecommended), "use-recommended")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetCitationLocale), "set-citation-locale")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetAppFormat), "set-app-format")]
 [JsonDerivedType(typeof(SettingsChangeRequestForgetApp), "forget-app")]
@@ -4443,6 +4472,8 @@ public sealed partial record SettingsChangeRequestSetDefaultKeyFormat(
     [property: JsonPropertyName("format")] string? Format = null) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestChooseWritingPlaces(
     [property: JsonPropertyName("places"), JsonRequired] WritingPlace[] Places) : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestUseRecommended(
+    [property: JsonPropertyName("on"), JsonRequired] bool On) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSetCitationLocale(
     [property: JsonPropertyName("locale")] string? Locale = null) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSetAppFormat(
@@ -4942,6 +4973,10 @@ public abstract partial record SettingsReadRequest;
 public sealed partial record SettingsReadRequestRead : SettingsReadRequest;
 public sealed partial record SettingsReadRequestDiscover : SettingsReadRequest;
 
+public sealed partial record SettingsRecommendedState(
+    [property: JsonPropertyName("state"), JsonRequired] RecommendedState State,
+    [property: JsonPropertyName("text"), JsonRequired] string Text);
+
 public sealed partial record SettingsResult(
     [property: JsonPropertyName("about_links"), JsonRequired] AboutLink[] AboutLinks,
     [property: JsonPropertyName("app_deliveries"), JsonRequired] AppDelivery[] AppDeliveries,
@@ -4959,6 +4994,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("pause_ai"), JsonRequired] bool PauseAi,
     [property: JsonPropertyName("pinned_styles"), JsonRequired] SettingsCatalogueOption[] PinnedStyles,
     [property: JsonPropertyName("preferences"), JsonRequired] SettingsPreferences Preferences,
+    [property: JsonPropertyName("recommended"), JsonRequired] SettingsRecommendedState Recommended,
     [property: JsonPropertyName("version"), JsonRequired] string Version,
     [property: JsonPropertyName("version_label"), JsonRequired] string VersionLabel,
     [property: JsonPropertyName("zotero_better_bibtex"), JsonRequired] bool ZoteroBetterBibtex,

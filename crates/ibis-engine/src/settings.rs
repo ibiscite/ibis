@@ -718,15 +718,19 @@ impl Settings {
 
 /// `IBIS_ONLINE_DEFAULT=off` starts Online actions off until a person turns
 /// them on: for test homes and continuous integration.
+/// Whether this engine runs for a test: `IBIS_ONLINE_DEFAULT=off`, which every
+/// shell's test fixture and the CI set. It starts offline and never reaches an
+/// outside host, even after a test turns lookups on.
+pub(crate) fn test_profile() -> bool {
+    std::env::var_os("IBIS_ONLINE_DEFAULT").is_some_and(|value| value == "off")
+}
+
 fn online_default() -> bool {
     // Unit tests check the real default; their HTTP client refuses every outside host.
     if cfg!(test) {
         return DEFAULTS.online_actions;
     }
-    match std::env::var_os("IBIS_ONLINE_DEFAULT") {
-        Some(value) if value == "off" => false,
-        _ => DEFAULTS.online_actions,
-    }
+    !test_profile() && DEFAULTS.online_actions
 }
 
 impl Portable {

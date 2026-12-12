@@ -2154,6 +2154,71 @@ pub fn help(platform: Platform) -> Vec<HelpItem> {
     items
 }
 
+/// The settings most people want, offered as one choice: `rows` are on in
+/// the bundle and `extras` are off, each with its reason as the help line.
+/// `settings/change` `use-recommended` applies the bundle or clears it, and
+/// the settings result's `recommended` names its state. A row bound to a
+/// native setting (Open at Login) is the shell's to change with it.
+#[derive(Serialize, JsonSchema)]
+#[schemars(rename = "SettingsRecommended")]
+pub struct Recommended {
+    pub title: &'static str,
+    pub line: &'static str,
+    pub rows: Vec<Row>,
+    /// Under "Not needed for most people".
+    pub extras_title: &'static str,
+    pub extras: Vec<Row>,
+}
+
+/// The bundle's engine-held switches: on in the bundle, off when it is cleared.
+pub const RECOMMENDED_ON: [Preference; 3] = [
+    Preference::OnlineActions,
+    Preference::RecentCitations,
+    Preference::LearnSearch,
+];
+
+/// The extras' switches, off in the bundle.
+pub const RECOMMENDED_OFF: [Preference; 4] = [
+    Preference::RowDoi,
+    Preference::RowTags,
+    Preference::RememberSearch,
+    Preference::PreviewPanel,
+];
+
+fn recommended(platform: Platform) -> Recommended {
+    let why = |preference, help_line| Row {
+        help_line,
+        ..row(preference)
+    };
+    let mut rows = vec![
+        why(Preference::OnlineActions, "recommended-why-online"),
+        why(Preference::RecentCitations, "recommended-why-recent"),
+        why(Preference::LearnSearch, "recommended-why-learn"),
+    ];
+    if platform.supports(Capability::LoginItem) {
+        rows.push(Row {
+            help_line: "recommended-why-login",
+            ..login_row()
+        });
+    }
+    Recommended {
+        title: "recommended-title",
+        line: "recommended-line",
+        rows,
+        extras_title: "recommended-extras",
+        extras: vec![
+            Row {
+                help_line: "recommended-why-services",
+                ..online_services_row()
+            },
+            why(Preference::RowDoi, "recommended-why-rows"),
+            why(Preference::RowTags, "recommended-why-rows"),
+            why(Preference::RememberSearch, "recommended-why-remember"),
+            why(Preference::PreviewPanel, "recommended-why-preview"),
+        ],
+    }
+}
+
 /// The first-run window and the optional actions it offers on this system.
 #[derive(Serialize, JsonSchema)]
 pub struct Onboarding {
@@ -2181,6 +2246,8 @@ pub struct Onboarding {
     /// On the last page: basic online lookups, on from the first run, with
     /// what they send.
     pub online: Row,
+    /// The recommended settings, offered in Welcome as one choice.
+    pub recommended: Recommended,
     /// Welcome's pages in order, the same on every system: hello, library,
     /// try it, where you write, then the tour.
     pub steps: Vec<OnboardingStep>,
@@ -2315,6 +2382,7 @@ fn onboarding(platform: Platform) -> Onboarding {
             help_line: "settings-welcome-online-line",
             ..row(Preference::OnlineActions)
         },
+        recommended: recommended(platform),
         steps: steps(),
         hello_found: "settings-welcome-hello-found",
         hello_note: "settings-welcome-intro-note",
@@ -3106,6 +3174,13 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         add(id)?;
     }
     for row in [&onboarding.library, &onboarding.shortcut, &onboarding.online] {
+        row_words(row).into_iter().try_for_each(&mut add)?;
+    }
+    let recommended = &onboarding.recommended;
+    for id in [recommended.title, recommended.line, recommended.extras_title] {
+        add(id)?;
+    }
+    for row in recommended.rows.iter().chain(&recommended.extras) {
         row_words(row).into_iter().try_for_each(&mut add)?;
     }
     for item in &onboarding.optional {

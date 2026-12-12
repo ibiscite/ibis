@@ -15,7 +15,7 @@ internal enum DemoTabId { Latex, Markdown, Word, Check, Share, Ai }
 internal sealed record DemoTurn(DemoRole Role, string Text, string? Tool);
 internal enum HelpCommand { Welcome, Demo, KeyboardShortcuts, WhatsNew, ReportProblem, SuggestIdea, CopyDiagnostics, About }
 internal sealed record HelpItem(HelpCommand Command, bool GroupStart, string Label, string? Link);
-internal sealed record Onboarding(string Change, string Create, Demo Demo, string Done, string File, string Finish, string HelloFound, string HelloNote, string Home, string Job, SettingsRow Library, string Login, string LoginLine, string Office, string OfficeButton, string OfficeLine, SettingsRow Online, string Open, OnboardingAction[] Optional, string OptionalTitle, string Practice, string Sample, SettingsRow Shortcut, string Skip, OnboardingStep[] Steps, string Title, OnboardingTip[] Tour, string TryDone, string TryDoneButton, string TryDoneOpen, string TryOpen, string TryPrompt, string TryPromptButton, string TrySentence, OnboardingWriting[] Writing, string WritingFooter, string Zotero);
+internal sealed record Onboarding(string Change, string Create, Demo Demo, string Done, string File, string Finish, string HelloFound, string HelloNote, string Home, string Job, SettingsRow Library, string Login, string LoginLine, string Office, string OfficeButton, string OfficeLine, SettingsRow Online, string Open, OnboardingAction[] Optional, string OptionalTitle, string Practice, SettingsRecommended Recommended, string Sample, SettingsRow Shortcut, string Skip, OnboardingStep[] Steps, string Title, OnboardingTip[] Tour, string TryDone, string TryDoneButton, string TryDoneOpen, string TryOpen, string TryPrompt, string TryPromptButton, string TrySentence, OnboardingWriting[] Writing, string WritingFooter, string Zotero);
 internal sealed record OnboardingAction(SettingsAction Action, string Button, SettingsRow Row);
 internal sealed record OnboardingStep(OnboardingStepId Id, string Line, string Title);
 internal enum OnboardingStepId { Hello, Library, Practice, Writing, Tour }
@@ -81,6 +81,7 @@ internal abstract record SettingsControl {
 internal sealed record SettingsGroup(bool Collapsed, string? Footer, string Id, SettingsRow[] Rows, string? Title);
 internal enum SettingsNative { OpeningShortcut, PasteAccess, ShortcutPortal, ScreenReading, AiPermission, OnlinePermission, EditorPermission, LoginItem, Updates, AutomaticUpdates, UpdateChannel, WordPane }
 internal sealed record SettingsOption(string Id, string Label);
+internal sealed record SettingsRecommended(SettingsRow[] Extras, string ExtrasTitle, string Line, SettingsRow[] Rows, string Title);
 internal sealed record SettingsRow(SettingsBinding Binding, SettingsCapability Capability, SettingsControl Control, SettingsCondition? EnabledWhen, string Help, string HelpLine, SettingsRowId Id, string Label, string[] SearchWords, string? SettingsKey, SettingsPageId? Target);
 internal sealed record SettingsStatusAction(SettingsAction Id, string Label);
 internal sealed record SettingsStatusState(SettingsStatusAction? Action, string Id, string Text);
@@ -2762,6 +2763,132 @@ internal static partial class SettingsDeclaration {
         ],
         "settings-welcome-optional",
         "settings-welcome-practice",
+        new SettingsRecommended(
+            [
+                new SettingsRow(
+                    new SettingsBinding.Action(SettingsAction.OpenOnline),
+                    SettingsCapability.Always,
+                    new SettingsControl.Detail(null, new SettingsDetailTargetOnlineServices()),
+                    new SettingsCondition.On(SettingsPreference.OnlineActions),
+                    "settings-online-services-help",
+                    "recommended-why-services",
+                    SettingsRowId.OnlineServices,
+                    "settings-online-services",
+                    ["settings-online-services-words"],
+                    null,
+                    null
+                ),
+                new SettingsRow(
+                    new SettingsBinding.Preference(SettingsPreference.RowDoi),
+                    SettingsCapability.Always,
+                    new SettingsControl.Toggle(false),
+                    null,
+                    "settings-row-doi-line",
+                    "recommended-why-rows",
+                    SettingsRowId.RowDoi,
+                    "settings-row-doi",
+                    [],
+                    "row_doi",
+                    null
+                ),
+                new SettingsRow(
+                    new SettingsBinding.Preference(SettingsPreference.RowTags),
+                    SettingsCapability.Always,
+                    new SettingsControl.Toggle(false),
+                    null,
+                    "settings-row-tags-line",
+                    "recommended-why-rows",
+                    SettingsRowId.RowTags,
+                    "settings-row-tags",
+                    [],
+                    "row_tags",
+                    null
+                ),
+                new SettingsRow(
+                    new SettingsBinding.Preference(SettingsPreference.RememberSearch),
+                    SettingsCapability.Always,
+                    new SettingsControl.Toggle(false),
+                    null,
+                    "settings-remember-search-line",
+                    "recommended-why-remember",
+                    SettingsRowId.RememberSearch,
+                    "settings-remember-search",
+                    ["settings-remember-search-words"],
+                    "remember_search",
+                    null
+                ),
+                new SettingsRow(
+                    new SettingsBinding.Preference(SettingsPreference.PreviewPanel),
+                    SettingsCapability.PreviewPanel,
+                    new SettingsControl.Toggle(false),
+                    null,
+                    "settings-preview-panel-line",
+                    "recommended-why-preview",
+                    SettingsRowId.PreviewPanel,
+                    "settings-preview-panel",
+                    ["settings-preview-panel-words"],
+                    "preview_panel",
+                    null
+                )
+            ],
+            "recommended-extras",
+            "recommended-line",
+            [
+                new SettingsRow(
+                    new SettingsBinding.Preference(SettingsPreference.OnlineActions),
+                    SettingsCapability.Always,
+                    new SettingsControl.Toggle(true),
+                    null,
+                    "settings-online-actions-help",
+                    "recommended-why-online",
+                    SettingsRowId.OnlineActions,
+                    "settings-online-actions",
+                    ["settings-online-actions-words"],
+                    "online_actions",
+                    null
+                ),
+                new SettingsRow(
+                    new SettingsBinding.Preference(SettingsPreference.RecentCitations),
+                    SettingsCapability.Always,
+                    new SettingsControl.Toggle(true),
+                    null,
+                    "settings-recent-citations-line",
+                    "recommended-why-recent",
+                    SettingsRowId.RecentCitations,
+                    "settings-recent-citations",
+                    [],
+                    "recent_citations",
+                    null
+                ),
+                new SettingsRow(
+                    new SettingsBinding.Preference(SettingsPreference.LearnSearch),
+                    SettingsCapability.Always,
+                    new SettingsControl.Toggle(true),
+                    null,
+                    "settings-learn-search-line",
+                    "recommended-why-learn",
+                    SettingsRowId.LearnSearch,
+                    "settings-learn-search",
+                    [],
+                    "learn_search",
+                    null
+                ),
+                new SettingsRow(
+                    new SettingsBinding.Native(SettingsNative.LoginItem),
+                    SettingsCapability.LoginItem,
+                    new SettingsControl.Toggle(false),
+                    null,
+                    "general-login-description",
+                    "recommended-why-login",
+                    SettingsRowId.LoginItem,
+                    "general-login-label",
+                    ["settings-startup-words"],
+                    null,
+                    null
+                )
+            ],
+            "recommended-title"
+        ),
         "setup-samples",
         new SettingsRow(
             new SettingsBinding.Native(SettingsNative.OpeningShortcut),
@@ -3140,6 +3267,17 @@ internal static partial class SettingsDeclaration {
             ["picker-word-not-done"] = "Word did not do it.",
             ["picker-word-refresh"] = "حدّث الاستشهادات",
             ["picker-word-restyle"] = "غيّر نمط المستند",
+            ["recommended-extras"] = "Not needed for most people",
+            ["recommended-line"] = "What most people want. Change any of them now or later in Settings.",
+            ["recommended-title"] = "Recommended settings",
+            ["recommended-why-learn"] = "Learns from your searches to rank results. Nothing is sent.",
+            ["recommended-why-login"] = "Your shortcut works as soon as you sign in.",
+            ["recommended-why-online"] = "Looks up only the identifier or title you add, and checks a new DOI for retractions.",
+            ["recommended-why-preview"] = "A wider picker that shows each reference beside the list.",
+            ["recommended-why-recent"] = "Puts what you cite often first. Kept on this computer.",
+            ["recommended-why-remember"] = "Opens with your last search instead of an empty box.",
+            ["recommended-why-rows"] = "Shows more on each result, so rows get busier.",
+            ["recommended-why-services"] = "Unpaywall needs your email, link checks contact every linked site, and Wayback publishes the link.",
             ["settings-about"] = "حول Ibis",
             ["settings-about-app-name"] = "Ibis",
             ["settings-about-creator"] = "أنشأه Diyanko Bhowmik",
@@ -3854,6 +3992,17 @@ internal static partial class SettingsDeclaration {
             ["picker-word-not-done"] = "Word did not do it.",
             ["picker-word-refresh"] = "Update Citations",
             ["picker-word-restyle"] = "Restyle Document",
+            ["recommended-extras"] = "Not needed for most people",
+            ["recommended-line"] = "What most people want. Change any of them now or later in Settings.",
+            ["recommended-title"] = "Recommended settings",
+            ["recommended-why-learn"] = "Learns from your searches to rank results. Nothing is sent.",
+            ["recommended-why-login"] = "Your shortcut works as soon as you sign in.",
+            ["recommended-why-online"] = "Looks up only the identifier or title you add, and checks a new DOI for retractions.",
+            ["recommended-why-preview"] = "A wider picker that shows each reference beside the list.",
+            ["recommended-why-recent"] = "Puts what you cite often first. Kept on this computer.",
+            ["recommended-why-remember"] = "Opens with your last search instead of an empty box.",
+            ["recommended-why-rows"] = "Shows more on each result, so rows get busier.",
+            ["recommended-why-services"] = "Unpaywall needs your email, link checks contact every linked site, and Wayback publishes the link.",
             ["settings-about"] = "About Ibis",
             ["settings-about-app-name"] = "Ibis",
             ["settings-about-creator"] = "Created by Diyanko Bhowmik",
@@ -4568,6 +4717,17 @@ internal static partial class SettingsDeclaration {
             ["picker-word-not-done"] = "Word did not do it.",
             ["picker-word-refresh"] = "Actualizar citas",
             ["picker-word-restyle"] = "Cambiar el estilo del documento",
+            ["recommended-extras"] = "Not needed for most people",
+            ["recommended-line"] = "What most people want. Change any of them now or later in Settings.",
+            ["recommended-title"] = "Recommended settings",
+            ["recommended-why-learn"] = "Learns from your searches to rank results. Nothing is sent.",
+            ["recommended-why-login"] = "Your shortcut works as soon as you sign in.",
+            ["recommended-why-online"] = "Looks up only the identifier or title you add, and checks a new DOI for retractions.",
+            ["recommended-why-preview"] = "A wider picker that shows each reference beside the list.",
+            ["recommended-why-recent"] = "Puts what you cite often first. Kept on this computer.",
+            ["recommended-why-remember"] = "Opens with your last search instead of an empty box.",
+            ["recommended-why-rows"] = "Shows more on each result, so rows get busier.",
+            ["recommended-why-services"] = "Unpaywall needs your email, link checks contact every linked site, and Wayback publishes the link.",
             ["settings-about"] = "Acerca de Ibis",
             ["settings-about-app-name"] = "Ibis",
             ["settings-about-creator"] = "Creado por Diyanko Bhowmik",
@@ -5282,6 +5442,17 @@ internal static partial class SettingsDeclaration {
             ["picker-word-not-done"] = "Word did not do it.",
             ["picker-word-refresh"] = "引用を更新",
             ["picker-word-restyle"] = "書類の引用スタイルを変更",
+            ["recommended-extras"] = "Not needed for most people",
+            ["recommended-line"] = "What most people want. Change any of them now or later in Settings.",
+            ["recommended-title"] = "Recommended settings",
+            ["recommended-why-learn"] = "Learns from your searches to rank results. Nothing is sent.",
+            ["recommended-why-login"] = "Your shortcut works as soon as you sign in.",
+            ["recommended-why-online"] = "Looks up only the identifier or title you add, and checks a new DOI for retractions.",
+            ["recommended-why-preview"] = "A wider picker that shows each reference beside the list.",
+            ["recommended-why-recent"] = "Puts what you cite often first. Kept on this computer.",
+            ["recommended-why-remember"] = "Opens with your last search instead of an empty box.",
+            ["recommended-why-rows"] = "Shows more on each result, so rows get busier.",
+            ["recommended-why-services"] = "Unpaywall needs your email, link checks contact every linked site, and Wayback publishes the link.",
             ["settings-about"] = "Ibisについて",
             ["settings-about-app-name"] = "Ibis",
             ["settings-about-creator"] = "開発者：Diyanko Bhowmik",
@@ -5996,6 +6167,17 @@ internal static partial class SettingsDeclaration {
             ["picker-word-not-done"] = "Word did not do it.",
             ["picker-word-refresh"] = "更新引用",
             ["picker-word-restyle"] = "更改文稿样式",
+            ["recommended-extras"] = "Not needed for most people",
+            ["recommended-line"] = "What most people want. Change any of them now or later in Settings.",
+            ["recommended-title"] = "Recommended settings",
+            ["recommended-why-learn"] = "Learns from your searches to rank results. Nothing is sent.",
+            ["recommended-why-login"] = "Your shortcut works as soon as you sign in.",
+            ["recommended-why-online"] = "Looks up only the identifier or title you add, and checks a new DOI for retractions.",
+            ["recommended-why-preview"] = "A wider picker that shows each reference beside the list.",
+            ["recommended-why-recent"] = "Puts what you cite often first. Kept on this computer.",
+            ["recommended-why-remember"] = "Opens with your last search instead of an empty box.",
+            ["recommended-why-rows"] = "Shows more on each result, so rows get busier.",
+            ["recommended-why-services"] = "Unpaywall needs your email, link checks contact every linked site, and Wayback publishes the link.",
             ["settings-about"] = "关于 Ibis",
             ["settings-about-app-name"] = "Ibis",
             ["settings-about-creator"] = "由 Diyanko Bhowmik 创建",
