@@ -491,13 +491,7 @@ enum PickerWord {
     case onboardingPartPractice
     case onboardingPartSetUp
     case onboardingPartYours
-    case onboardingPracticeButton
-    case onboardingPracticeHelp
-    case onboardingPracticeLabel
     case onboardingProgress
-    case onboardingShowKeys
-    case onboardingShowKeysLabel
-    case onboardingShowKeysLine
     case onboardingTitle
     case onboardingTryShortcut
     case paletteActionsTitle
@@ -521,7 +515,6 @@ enum PickerWord {
     case pickerNativeDensity
     case pickerNativeEditPage
     case pickerNativeLocateFile
-    case pickerNativeLoginOfferTurnOn
     case pickerNativeNoticeDismiss
     case pickerNativeOpen
     case pickerNativeOpenSource
@@ -703,7 +696,6 @@ enum PickerWord {
     case settingsPauseAiLine
     case settingsPausePaste
     case settingsPermissionCiting
-    case settingsPermissionConnections
     case settingsPermissionEditorUnavailable
     case settingsPermissionOff
     case settingsPermissionOn
@@ -846,18 +838,12 @@ enum PickerWord {
     case settingsWelcomeIntroNote
     case settingsWelcomeLibraryFooter
     case settingsWelcomeLibraryLine
-    case settingsWelcomeLogin
-    case settingsWelcomeLoginLine
     case settingsWelcomeMovesLine
     case settingsWelcomeMovesTitle
     case settingsWelcomeObsidianMore
-    case settingsWelcomeOffice
     case settingsWelcomeOfficeButton
     case settingsWelcomeOfficeFooter
-    case settingsWelcomeOfficeLine
-    case settingsWelcomeOptional
     case settingsWelcomePasteSentence
-    case settingsWelcomePractice
     case settingsWelcomePracticePrompt
     case settingsWelcomeReadyHelp
     case settingsWelcomeReadyLine
@@ -869,7 +855,6 @@ enum PickerWord {
     case settingsWelcomeSetup
     case settingsWelcomeShortcutCardDone
     case settingsWelcomeShortcutChange
-    case settingsWelcomeSkip
     case settingsWelcomeSkipPractice
     case settingsWelcomeStart
     case settingsWelcomeTipAgain
@@ -883,11 +868,7 @@ enum PickerWord {
     case settingsWelcomeTipSeveral
     case settingsWelcomeTipSeveralLine
     case settingsWelcomeTryAgain
-    case settingsWelcomeTryDone
-    case settingsWelcomeTryDoneOpen
     case settingsWelcomeTryLine
-    case settingsWelcomeTryPrompt
-    case settingsWelcomeTryPromptButton
     case settingsWelcomeTryStepButton
     case settingsWelcomeTryStepOpen
     case settingsWelcomeTryStepReturn
@@ -1490,13 +1471,7 @@ enum PickerWords {
             .onboardingPartPractice: "Practice",
             .onboardingPartSetUp: "Set up",
             .onboardingPartYours: "Make it yours",
-            .onboardingPracticeButton: "جرّبه",
-            .onboardingPracticeHelp: "جرّب بحثًا واستشهادًا داخل Ibis.",
-            .onboardingPracticeLabel: "تمرّن بمراجع نموذجية",
             .onboardingProgress: "الخطوة {IBIS_VALUE} من {IBIS_COUNT}",
-            .onboardingShowKeys: "اعرض المفاتيح",
-            .onboardingShowKeysLabel: "جرّب الاختصار",
-            .onboardingShowKeysLine: "تبقى البطاقة ظاهرة أثناء تنقّلك بين التطبيقات.",
             .onboardingTitle: "مرحبًا بك في Ibis",
             .onboardingTryShortcut: "اضغط {IBIS_VALUE} في أي تطبيق.",
             .paletteActionsTitle: "الأوامر",
@@ -1520,7 +1495,6 @@ enum PickerWords {
             .pickerNativeDensity: "كثافة الصفوف",
             .pickerNativeEditPage: "عدّل الصفحة أو المحدِّد",
             .pickerNativeLocateFile: "اعثر على الملف…",
-            .pickerNativeLoginOfferTurnOn: "فعّل",
             .pickerNativeNoticeDismiss: "تجاهل الإشعار",
             .pickerNativeOpen: "افتح Ibis",
             .pickerNativeOpenSource: "افتح المصدر",
@@ -1702,7 +1676,6 @@ enum PickerWords {
             .settingsPauseAiLine: "أوقف طلبات المساعدين في Ibis كله حتى تستأنف الوصول.",
             .settingsPausePaste: "أوقف اللصق مؤقتًا",
             .settingsPermissionCiting: "راجع اللصق",
-            .settingsPermissionConnections: "أدِر الاتصالات",
             .settingsPermissionEditorUnavailable: "مفعّل · المستمع غير متاح",
             .settingsPermissionOff: "معطّل",
             .settingsPermissionOn: "مسموح",
@@ -1845,18 +1818,12 @@ enum PickerWords {
             .settingsWelcomeIntroNote: "ليس Ibis مدير مراجع. إنه يستشهد من المدير الذي تستخدمه بالفعل.",
             .settingsWelcomeLibraryFooter: "يمكنك تغيير هذا لاحقًا في الإعدادات.",
             .settingsWelcomeLibraryLine: "اختر مكان مراجعك.",
-            .settingsWelcomeLogin: "افتح عند تسجيل الدخول",
-            .settingsWelcomeLoginLine: "ينتظر Ibis اختصارك في شريط القوائم، فيُفتح فورًا.",
             .settingsWelcomeMovesLine: "Try them in the practice picker. Each one works the same in your own library.",
             .settingsWelcomeMovesTitle: "A few more moves",
             .settingsWelcomeObsidianMore: "توجد خزائن أخرى في الإعدادات › الاستشهاد.",
-            .settingsWelcomeOffice: "وظيفة Office الإضافية",
             .settingsWelcomeOfficeButton: "أضف إلى Office",
             .settingsWelcomeOfficeFooter: "يطلب جهاز Mac كلمة مرورك مرة واحدة. ثم أعد فتح Word أو PowerPoint أو Excel واختر Ibis في علامة التبويب «الصفحة الرئيسية».",
-            .settingsWelcomeOfficeLine: "استشهد من Word وPowerPoint وExcel. يجب أن يكون Ibis قيد التشغيل.",
-            .settingsWelcomeOptional: "إعداد اختياري",
             .settingsWelcomePasteSentence: "كما أظهرت نظرية المعلومات",
-            .settingsWelcomePractice: "جرّب استشهادًا",
             .settingsWelcomePracticePrompt: "ابحث عن «shannon»",
             .settingsWelcomeReadyHelp: "Welcome stays in Help if you want to see it again.",
             .settingsWelcomeReadyLine: "Three keys are all you need to remember.",
@@ -1868,7 +1835,6 @@ enum PickerWords {
             .settingsWelcomeSetup: "اختر مكتبتك",
             .settingsWelcomeShortcutCardDone: "عُرضت بطاقة الاختصار",
             .settingsWelcomeShortcutChange: "غيّره هنا الآن، أو في الإعدادات في أي وقت.",
-            .settingsWelcomeSkip: "Skip",
             .settingsWelcomeSkipPractice: "Skip Practice",
             .settingsWelcomeStart: "اختصارك",
             .settingsWelcomeTipAgain: "Cite again",
@@ -1882,11 +1848,7 @@ enum PickerWords {
             .settingsWelcomeTipSeveral: "Cite several",
             .settingsWelcomeTipSeveralLine: "Type, then Tab adds the highlighted paper. Keep typing for the next.",
             .settingsWelcomeTryAgain: "Try Again",
-            .settingsWelcomeTryDone: "That’s it. Press {IBIS_VALUE} in any app to cite from your own library.",
-            .settingsWelcomeTryDoneOpen: "That’s it. Open Ibis any time to cite from your own library.",
             .settingsWelcomeTryLine: "This one uses sample papers, so nothing of yours changes.",
-            .settingsWelcomeTryPrompt: "Press {IBIS_VALUE}, type “shannon”, then press Return.",
-            .settingsWelcomeTryPromptButton: "Click Open Ibis, type “shannon”, then press Return.",
             .settingsWelcomeTryStepButton: "Click Open Ibis",
             .settingsWelcomeTryStepOpen: "Press {IBIS_VALUE}",
             .settingsWelcomeTryStepReturn: "Press Return to cite",
@@ -2425,13 +2387,7 @@ enum PickerWords {
             .onboardingPartPractice: "Practice",
             .onboardingPartSetUp: "Set up",
             .onboardingPartYours: "Make it yours",
-            .onboardingPracticeButton: "Try It",
-            .onboardingPracticeHelp: "Try a search and citation inside Ibis.",
-            .onboardingPracticeLabel: "Practice with sample references",
             .onboardingProgress: "Step {IBIS_VALUE} of {IBIS_COUNT}",
-            .onboardingShowKeys: "Show the Keys",
-            .onboardingShowKeysLabel: "Try the shortcut",
-            .onboardingShowKeysLine: "The card stays in view as you switch apps.",
             .onboardingTitle: "Welcome to Ibis",
             .onboardingTryShortcut: "Press {IBIS_VALUE} in any app.",
             .paletteActionsTitle: "Commands",
@@ -2455,7 +2411,6 @@ enum PickerWords {
             .pickerNativeDensity: "Row density",
             .pickerNativeEditPage: "Edit Page or Locator",
             .pickerNativeLocateFile: "Find File…",
-            .pickerNativeLoginOfferTurnOn: "Turn On",
             .pickerNativeNoticeDismiss: "Dismiss Notice",
             .pickerNativeOpen: "Open Ibis",
             .pickerNativeOpenSource: "Open Source",
@@ -2637,7 +2592,6 @@ enum PickerWords {
             .settingsPauseAiLine: "Stop assistant requests across Ibis until you resume access.",
             .settingsPausePaste: "Pause Pasting",
             .settingsPermissionCiting: "Review Pasting",
-            .settingsPermissionConnections: "Manage Connections",
             .settingsPermissionEditorUnavailable: "Enabled · listener unavailable",
             .settingsPermissionOff: "Off",
             .settingsPermissionOn: "Allowed",
@@ -2780,18 +2734,12 @@ enum PickerWords {
             .settingsWelcomeIntroNote: "Ibis isn’t a reference manager. It cites from the one you already use.",
             .settingsWelcomeLibraryFooter: "You can change this later in Settings.",
             .settingsWelcomeLibraryLine: "Pick where your references live.",
-            .settingsWelcomeLogin: "Open at Login",
-            .settingsWelcomeLoginLine: "Ibis waits in the menu bar for your shortcut, so it opens at once.",
             .settingsWelcomeMovesLine: "Try them in the practice picker. Each one works the same in your own library.",
             .settingsWelcomeMovesTitle: "A few more moves",
             .settingsWelcomeObsidianMore: "More vaults are in Settings › Citing.",
-            .settingsWelcomeOffice: "Office Add-in",
             .settingsWelcomeOfficeButton: "Add to Office",
             .settingsWelcomeOfficeFooter: "Your Mac asks for your password once. Then reopen Word, PowerPoint or Excel and choose Ibis on the Home tab.",
-            .settingsWelcomeOfficeLine: "Cite from Word, PowerPoint and Excel. Ibis needs to be running.",
-            .settingsWelcomeOptional: "Optional Setup",
             .settingsWelcomePasteSentence: "as information theory showed",
-            .settingsWelcomePractice: "Try a Citation",
             .settingsWelcomePracticePrompt: "Search for “shannon”",
             .settingsWelcomeReadyHelp: "Welcome stays in Help if you want to see it again.",
             .settingsWelcomeReadyLine: "Three keys are all you need to remember.",
@@ -2803,7 +2751,6 @@ enum PickerWords {
             .settingsWelcomeSetup: "Choose your library",
             .settingsWelcomeShortcutCardDone: "Shortcut card shown",
             .settingsWelcomeShortcutChange: "Change it here now, or in Settings at any time.",
-            .settingsWelcomeSkip: "Skip",
             .settingsWelcomeSkipPractice: "Skip Practice",
             .settingsWelcomeStart: "Your shortcut",
             .settingsWelcomeTipAgain: "Cite again",
@@ -2817,11 +2764,7 @@ enum PickerWords {
             .settingsWelcomeTipSeveral: "Cite several",
             .settingsWelcomeTipSeveralLine: "Type, then Tab adds the highlighted paper. Keep typing for the next.",
             .settingsWelcomeTryAgain: "Try Again",
-            .settingsWelcomeTryDone: "That’s it. Press {IBIS_VALUE} in any app to cite from your own library.",
-            .settingsWelcomeTryDoneOpen: "That’s it. Open Ibis any time to cite from your own library.",
             .settingsWelcomeTryLine: "This one uses sample papers, so nothing of yours changes.",
-            .settingsWelcomeTryPrompt: "Press {IBIS_VALUE}, type “shannon”, then press Return.",
-            .settingsWelcomeTryPromptButton: "Click Open Ibis, type “shannon”, then press Return.",
             .settingsWelcomeTryStepButton: "Click Open Ibis",
             .settingsWelcomeTryStepOpen: "Press {IBIS_VALUE}",
             .settingsWelcomeTryStepReturn: "Press Return to cite",
@@ -3360,13 +3303,7 @@ enum PickerWords {
             .onboardingPartPractice: "Practice",
             .onboardingPartSetUp: "Set up",
             .onboardingPartYours: "Make it yours",
-            .onboardingPracticeButton: "Pruébalo",
-            .onboardingPracticeHelp: "Prueba a buscar y citar en Ibis.",
-            .onboardingPracticeLabel: "Practica con referencias de muestra",
             .onboardingProgress: "Paso {IBIS_VALUE} de {IBIS_COUNT}",
-            .onboardingShowKeys: "Mostrar las teclas",
-            .onboardingShowKeysLabel: "Prueba el atajo",
-            .onboardingShowKeysLine: "La tarjeta permanece a la vista mientras cambias de app.",
             .onboardingTitle: "Te damos la bienvenida a Ibis",
             .onboardingTryShortcut: "Pulsa {IBIS_VALUE} en cualquier app.",
             .paletteActionsTitle: "Comandos",
@@ -3390,7 +3327,6 @@ enum PickerWords {
             .pickerNativeDensity: "Densidad de las filas",
             .pickerNativeEditPage: "Editar página o localizador",
             .pickerNativeLocateFile: "Buscar archivo…",
-            .pickerNativeLoginOfferTurnOn: "Activar",
             .pickerNativeNoticeDismiss: "Descartar aviso",
             .pickerNativeOpen: "Abrir Ibis",
             .pickerNativeOpenSource: "Abrir la fuente",
@@ -3572,7 +3508,6 @@ enum PickerWords {
             .settingsPauseAiLine: "Detiene las solicitudes de asistentes hasta que vuelvas a permitir el acceso a Ibis.",
             .settingsPausePaste: "Pausar el pegado",
             .settingsPermissionCiting: "Revisar permisos para pegar",
-            .settingsPermissionConnections: "Administrar conexiones",
             .settingsPermissionEditorUnavailable: "Activado · No se pueden recibir solicitudes",
             .settingsPermissionOff: "Desactivado",
             .settingsPermissionOn: "Permitido",
@@ -3715,18 +3650,12 @@ enum PickerWords {
             .settingsWelcomeIntroNote: "Ibis trabaja con tu gestor de referencias habitual y cita desde esa biblioteca.",
             .settingsWelcomeLibraryFooter: "Puedes cambiar tu elección más tarde en Ajustes.",
             .settingsWelcomeLibraryLine: "Elige dónde guardas tus referencias.",
-            .settingsWelcomeLogin: "Abrir al iniciar sesión",
-            .settingsWelcomeLoginLine: "Ibis permanece en la barra de menús para que puedas abrirlo de inmediato con tu atajo.",
             .settingsWelcomeMovesLine: "Try them in the practice picker. Each one works the same in your own library.",
             .settingsWelcomeMovesTitle: "A few more moves",
             .settingsWelcomeObsidianMore: "Encontrarás más bóvedas en Ajustes › Citas.",
-            .settingsWelcomeOffice: "Complemento de Office",
             .settingsWelcomeOfficeButton: "Añadir a Office",
             .settingsWelcomeOfficeFooter: "El Mac te pide la contraseña una vez. Después, vuelve a abrir Word, PowerPoint o Excel y elige Ibis en la pestaña Inicio.",
-            .settingsWelcomeOfficeLine: "Cita desde Word, PowerPoint y Excel. Ibis debe estar abierto.",
-            .settingsWelcomeOptional: "Configuración opcional",
             .settingsWelcomePasteSentence: "como lo demostró la teoría de la información",
-            .settingsWelcomePractice: "Prueba una cita",
             .settingsWelcomePracticePrompt: "Buscar “shannon”",
             .settingsWelcomeReadyHelp: "Welcome stays in Help if you want to see it again.",
             .settingsWelcomeReadyLine: "Three keys are all you need to remember.",
@@ -3738,7 +3667,6 @@ enum PickerWords {
             .settingsWelcomeSetup: "Elige tu biblioteca",
             .settingsWelcomeShortcutCardDone: "Tarjeta de atajo mostrada",
             .settingsWelcomeShortcutChange: "Cámbialo aquí ahora o en Ajustes en cualquier momento.",
-            .settingsWelcomeSkip: "Skip",
             .settingsWelcomeSkipPractice: "Skip Practice",
             .settingsWelcomeStart: "Tu atajo",
             .settingsWelcomeTipAgain: "Cite again",
@@ -3752,11 +3680,7 @@ enum PickerWords {
             .settingsWelcomeTipSeveral: "Cite several",
             .settingsWelcomeTipSeveralLine: "Type, then Tab adds the highlighted paper. Keep typing for the next.",
             .settingsWelcomeTryAgain: "Try Again",
-            .settingsWelcomeTryDone: "That’s it. Press {IBIS_VALUE} in any app to cite from your own library.",
-            .settingsWelcomeTryDoneOpen: "That’s it. Open Ibis any time to cite from your own library.",
             .settingsWelcomeTryLine: "This one uses sample papers, so nothing of yours changes.",
-            .settingsWelcomeTryPrompt: "Press {IBIS_VALUE}, type “shannon”, then press Return.",
-            .settingsWelcomeTryPromptButton: "Click Open Ibis, type “shannon”, then press Return.",
             .settingsWelcomeTryStepButton: "Click Open Ibis",
             .settingsWelcomeTryStepOpen: "Press {IBIS_VALUE}",
             .settingsWelcomeTryStepReturn: "Press Return to cite",
@@ -4295,13 +4219,7 @@ enum PickerWords {
             .onboardingPartPractice: "Practice",
             .onboardingPartSetUp: "Set up",
             .onboardingPartYours: "Make it yours",
-            .onboardingPracticeButton: "試す",
-            .onboardingPracticeHelp: "Ibis内で検索と引用を試せます。",
-            .onboardingPracticeLabel: "サンプルの参考文献で練習",
             .onboardingProgress: "ステップ {IBIS_VALUE}／{IBIS_COUNT}",
-            .onboardingShowKeys: "キーを表示",
-            .onboardingShowKeysLabel: "ショートカットを試す",
-            .onboardingShowKeysLine: "別のアプリに切り替えると、画面にカードが表示されます。",
             .onboardingTitle: "Ibisへようこそ",
             .onboardingTryShortcut: "任意のアプリで {IBIS_VALUE} を押してください。",
             .paletteActionsTitle: "コマンド",
@@ -4325,7 +4243,6 @@ enum PickerWords {
             .pickerNativeDensity: "行の間隔",
             .pickerNativeEditPage: "ページや引用箇所を編集",
             .pickerNativeLocateFile: "ファイルを探す…",
-            .pickerNativeLoginOfferTurnOn: "オンにする",
             .pickerNativeNoticeDismiss: "通知を閉じる",
             .pickerNativeOpen: "Ibisを開く",
             .pickerNativeOpenSource: "出典を開く",
@@ -4507,7 +4424,6 @@ enum PickerWords {
             .settingsPauseAiLine: "アクセスを再開するまで、IbisはすべてのAIアプリからのリクエストを受け付けません。",
             .settingsPausePaste: "ペーストを一時停止",
             .settingsPermissionCiting: "ペーストの許可を確認",
-            .settingsPermissionConnections: "接続の管理",
             .settingsPermissionEditorUnavailable: "有効 · リクエストを受信できません",
             .settingsPermissionOff: "オフ",
             .settingsPermissionOn: "許可済み",
@@ -4650,18 +4566,12 @@ enum PickerWords {
             .settingsWelcomeIntroNote: "Ibisは、普段お使いの文献管理ツールのライブラリから引用します。",
             .settingsWelcomeLibraryFooter: "あとから「設定」で変更できます。",
             .settingsWelcomeLibraryLine: "参考文献の保存場所を選んでください。",
-            .settingsWelcomeLogin: "ログイン時に開く",
-            .settingsWelcomeLoginLine: "メニューバーでIbisが待機し、ショートカットですぐに開けます。",
             .settingsWelcomeMovesLine: "Try them in the practice picker. Each one works the same in your own library.",
             .settingsWelcomeMovesTitle: "A few more moves",
             .settingsWelcomeObsidianMore: "ほかの保管庫は「設定」＞「引用」にあります。",
-            .settingsWelcomeOffice: "Officeアドイン",
             .settingsWelcomeOfficeButton: "Officeに追加",
             .settingsWelcomeOfficeFooter: "Macのパスワードを1回入力します。その後、Word、PowerPoint、Excelのいずれかを開き直し、「ホーム」タブのIbisを選びます。",
-            .settingsWelcomeOfficeLine: "Word、PowerPoint、Excelで引用できます。Ibisを起動しておいてください。",
-            .settingsWelcomeOptional: "オプションの設定",
             .settingsWelcomePasteSentence: "情報理論が示したように",
-            .settingsWelcomePractice: "引用を試す",
             .settingsWelcomePracticePrompt: "「shannon」を検索",
             .settingsWelcomeReadyHelp: "Welcome stays in Help if you want to see it again.",
             .settingsWelcomeReadyLine: "Three keys are all you need to remember.",
@@ -4673,7 +4583,6 @@ enum PickerWords {
             .settingsWelcomeSetup: "ライブラリを選択",
             .settingsWelcomeShortcutCardDone: "ショートカットカードが表示されています",
             .settingsWelcomeShortcutChange: "ここで変更するか、あとで「設定」から変更できます。",
-            .settingsWelcomeSkip: "Skip",
             .settingsWelcomeSkipPractice: "Skip Practice",
             .settingsWelcomeStart: "起動用のショートカット",
             .settingsWelcomeTipAgain: "Cite again",
@@ -4687,11 +4596,7 @@ enum PickerWords {
             .settingsWelcomeTipSeveral: "Cite several",
             .settingsWelcomeTipSeveralLine: "Type, then Tab adds the highlighted paper. Keep typing for the next.",
             .settingsWelcomeTryAgain: "Try Again",
-            .settingsWelcomeTryDone: "That’s it. Press {IBIS_VALUE} in any app to cite from your own library.",
-            .settingsWelcomeTryDoneOpen: "That’s it. Open Ibis any time to cite from your own library.",
             .settingsWelcomeTryLine: "This one uses sample papers, so nothing of yours changes.",
-            .settingsWelcomeTryPrompt: "Press {IBIS_VALUE}, type “shannon”, then press Return.",
-            .settingsWelcomeTryPromptButton: "Click Open Ibis, type “shannon”, then press Return.",
             .settingsWelcomeTryStepButton: "Click Open Ibis",
             .settingsWelcomeTryStepOpen: "Press {IBIS_VALUE}",
             .settingsWelcomeTryStepReturn: "Press Return to cite",
@@ -5230,13 +5135,7 @@ enum PickerWords {
             .onboardingPartPractice: "Practice",
             .onboardingPartSetUp: "Set up",
             .onboardingPartYours: "Make it yours",
-            .onboardingPracticeButton: "试一试",
-            .onboardingPracticeHelp: "在 Ibis 中试一次搜索和引用。",
-            .onboardingPracticeLabel: "用示例参考文献练习",
             .onboardingProgress: "第 {IBIS_VALUE} 步，共 {IBIS_COUNT} 步",
-            .onboardingShowKeys: "显示按键",
-            .onboardingShowKeysLabel: "试试快捷键",
-            .onboardingShowKeysLine: "切换应用时，这张卡片会一直显示。",
             .onboardingTitle: "欢迎使用 Ibis",
             .onboardingTryShortcut: "在任意应用中按 {IBIS_VALUE}。",
             .paletteActionsTitle: "命令",
@@ -5260,7 +5159,6 @@ enum PickerWords {
             .pickerNativeDensity: "行密度",
             .pickerNativeEditPage: "编辑页码或定位",
             .pickerNativeLocateFile: "查找文件…",
-            .pickerNativeLoginOfferTurnOn: "打开",
             .pickerNativeNoticeDismiss: "关闭通知",
             .pickerNativeOpen: "打开 Ibis",
             .pickerNativeOpenSource: "打开来源",
@@ -5442,7 +5340,6 @@ enum PickerWords {
             .settingsPauseAiLine: "在你恢复访问之前，停止 Ibis 中所有助手请求。",
             .settingsPausePaste: "暂停粘贴",
             .settingsPermissionCiting: "检查粘贴设置",
-            .settingsPermissionConnections: "管理连接",
             .settingsPermissionEditorUnavailable: "已启用 · 监听器不可用",
             .settingsPermissionOff: "关闭",
             .settingsPermissionOn: "已允许",
@@ -5585,18 +5482,12 @@ enum PickerWords {
             .settingsWelcomeIntroNote: "Ibis 不是文献管理器。它从你已在使用的文献管理器中引用。",
             .settingsWelcomeLibraryFooter: "你之后可以在“设置”中更改。",
             .settingsWelcomeLibraryLine: "选择你的参考文献存放的位置。",
-            .settingsWelcomeLogin: "登录时打开",
-            .settingsWelcomeLoginLine: "Ibis 会在菜单栏中等待你的快捷键，因此能立即打开。",
             .settingsWelcomeMovesLine: "Try them in the practice picker. Each one works the same in your own library.",
             .settingsWelcomeMovesTitle: "A few more moves",
             .settingsWelcomeObsidianMore: "更多仓库在“设置”›“引用”中。",
-            .settingsWelcomeOffice: "Office 加载项",
             .settingsWelcomeOfficeButton: "添加到 Office",
             .settingsWelcomeOfficeFooter: "你的 Mac 会询问一次密码。然后重新打开 Word、PowerPoint 或 Excel，并在“开始”选项卡上选择 Ibis。",
-            .settingsWelcomeOfficeLine: "在 Word、PowerPoint 和 Excel 中引用。需要 Ibis 正在运行。",
-            .settingsWelcomeOptional: "可选设置",
             .settingsWelcomePasteSentence: "正如信息论所表明的",
-            .settingsWelcomePractice: "试一次引用",
             .settingsWelcomePracticePrompt: "搜索“shannon”",
             .settingsWelcomeReadyHelp: "Welcome stays in Help if you want to see it again.",
             .settingsWelcomeReadyLine: "Three keys are all you need to remember.",
@@ -5608,7 +5499,6 @@ enum PickerWords {
             .settingsWelcomeSetup: "选择你的文献库",
             .settingsWelcomeShortcutCardDone: "已显示快捷键卡片",
             .settingsWelcomeShortcutChange: "现在就在这里更改，或随时在“设置”中更改。",
-            .settingsWelcomeSkip: "Skip",
             .settingsWelcomeSkipPractice: "Skip Practice",
             .settingsWelcomeStart: "你的快捷键",
             .settingsWelcomeTipAgain: "Cite again",
@@ -5622,11 +5512,7 @@ enum PickerWords {
             .settingsWelcomeTipSeveral: "Cite several",
             .settingsWelcomeTipSeveralLine: "Type, then Tab adds the highlighted paper. Keep typing for the next.",
             .settingsWelcomeTryAgain: "Try Again",
-            .settingsWelcomeTryDone: "That’s it. Press {IBIS_VALUE} in any app to cite from your own library.",
-            .settingsWelcomeTryDoneOpen: "That’s it. Open Ibis any time to cite from your own library.",
             .settingsWelcomeTryLine: "This one uses sample papers, so nothing of yours changes.",
-            .settingsWelcomeTryPrompt: "Press {IBIS_VALUE}, type “shannon”, then press Return.",
-            .settingsWelcomeTryPromptButton: "Click Open Ibis, type “shannon”, then press Return.",
             .settingsWelcomeTryStepButton: "Click Open Ibis",
             .settingsWelcomeTryStepOpen: "Press {IBIS_VALUE}",
             .settingsWelcomeTryStepReturn: "Press Return to cite",

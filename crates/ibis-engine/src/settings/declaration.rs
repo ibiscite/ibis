@@ -200,7 +200,6 @@ pub enum Capability {
     PreviewPanel,
     // The menu bar or tray icon is drawn in colour, so one colour is a choice.
     ColourMenuBar,
-    ShortcutCard,
     ShortcutPortal,
     ScreenReading,
     Updates,
@@ -238,7 +237,6 @@ pub enum Native {
 #[serde(rename_all = "kebab-case")]
 #[schemars(rename = "SettingsAction")]
 pub enum Action {
-    ShowShortcutCard,
     ChooseLibrary,
     ReloadLibrary,
     ChooseZoteroProfile,
@@ -269,7 +267,6 @@ pub enum Action {
     ViewLicence,
     OpenSourceLicences,
     OpenAboutLinks,
-    SetUpLogin,
     AllowPaste,
     CheckForUpdates,
     InstallUpdate,
@@ -292,7 +289,6 @@ pub enum Action {
     // Mac: shows the new add-in file and Word's older copy that macOS kept
     // Ibis from replacing.
     RevealWordAddIn,
-    TryPractice,
     SetEditorEndpoint,
     // Saves the text the person typed as the Unpaywall email.
     SetUnpaywallEmail,
@@ -2242,26 +2238,17 @@ pub fn status_menu(platform: Platform) -> Vec<StatusItem> {
 #[derive(Serialize, JsonSchema)]
 pub struct Onboarding {
     pub title: &'static str,
-    pub job: &'static str,
     pub library: Row,
     pub shortcut: Row,
     pub zotero: &'static str,
     pub file: &'static str,
     pub sample: &'static str,
     pub create: &'static str,
-    pub practice: &'static str,
     pub change: &'static str,
     pub open: &'static str,
-    pub optional_title: &'static str,
     pub done: &'static str,
-    /// Open at Login, on by default in Welcome.
-    pub login: &'static str,
-    pub login_line: &'static str,
-    /// The step shown when Word, PowerPoint or Excel is installed.
-    pub office: &'static str,
-    pub office_line: &'static str,
+    /// Where you write: the button that sets up Word, PowerPoint and Excel.
     pub office_button: &'static str,
-    pub optional: Vec<OnboardingAction>,
     /// Welcome's pages in order, the same on every system, in three parts:
     /// set up (hello, library), practice (first citation, more moves) and
     /// make it yours (where you write, settings, ready).
@@ -2289,17 +2276,9 @@ pub struct Onboarding {
     pub hello_note: &'static str,
     /// The Try it page: a practice line in Welcome, filled by the real picker over sample references.
     pub try_sentence: &'static str,
-    /// What to do, with the opening shortcut as `{ $value }`.
-    pub try_prompt: &'static str,
-    /// What to do when no shortcut is set.
-    pub try_prompt_button: &'static str,
     pub try_open: &'static str,
-    /// After the citation lands, with the opening shortcut as `{ $value }`.
-    pub try_done: &'static str,
-    /// After the citation lands, when no shortcut is set.
-    pub try_done_open: &'static str,
+    /// After the citation lands: practise again.
     pub try_done_button: &'static str,
-    pub skip: &'static str,
     /// Where do you write? Several may be chosen; the first that takes keys
     /// sets the key format, and Word adds the Office row.
     pub writing_footer: &'static str,
@@ -2395,74 +2374,25 @@ pub struct OnboardingWriting {
     pub office: bool,
 }
 
-/// The row's descriptor also supplies the status words used in Settings.
-#[derive(Serialize, JsonSchema)]
-pub struct OnboardingAction {
-    pub row: Row,
-    pub button: &'static str,
-    pub action: Action,
-}
-
 fn onboarding(platform: Platform) -> Onboarding {
-    let shortcut_card = Row {
-        capability: Capability::ShortcutCard,
-        ..action(
-            RowId::ShowShortcutCard,
-            "onboarding-show-keys-label",
-            "onboarding-show-keys-line",
-            "onboarding-show-keys",
-            Action::ShowShortcutCard,
-        )
-    };
-    let practice = action(
-        RowId::TryPractice,
-        "onboarding-practice-label",
-        "onboarding-practice-help",
-        "onboarding-practice-button",
-        Action::TryPractice,
-    );
-    let option = |row, button, action| OnboardingAction { row, button, action };
     Onboarding {
         title: "onboarding-title",
-        job: "about-mission",
         library: library_row(),
         shortcut: shortcut_row(platform),
         zotero: "picker-use-zotero",
         file: "settings-welcome-file",
         sample: "setup-samples",
         create: "settings-welcome-create",
-        practice: "settings-welcome-practice",
         change: "settings-welcome-change",
         open: "picker-native-open",
-        optional_title: "settings-welcome-optional",
         done: "settings-welcome-done",
-        login: "settings-welcome-login",
-        login_line: "settings-welcome-login-line",
-        office: "settings-welcome-office",
-        office_line: "settings-welcome-office-line",
         office_button: "settings-welcome-office-button",
-        optional: vec![
-            option(paste_row(platform), "general-paste-open", Action::AllowPaste),
-            option(login_row(), "picker-native-login-offer-turn-on", Action::SetUpLogin),
-            option(word_pane_row(), "settings-word-set-up", Action::SetUpWord),
-            option(ai_row(), "settings-permission-connections", Action::OpenIntegrations),
-            option(practice, "onboarding-practice-button", Action::TryPractice),
-            option(shortcut_card, "onboarding-show-keys", Action::ShowShortcutCard),
-        ]
-        .into_iter()
-        .filter(|item| platform.supports(item.row.capability))
-        .collect(),
         steps: steps(),
         hello_found: "settings-welcome-hello-found",
         hello_note: "settings-welcome-intro-note",
         try_sentence: "settings-welcome-paste-sentence",
-        try_prompt: "settings-welcome-try-prompt",
-        try_prompt_button: "settings-welcome-try-prompt-button",
         try_open: "picker-native-open",
-        try_done: "settings-welcome-try-done",
-        try_done_open: "settings-welcome-try-done-open",
         try_done_button: "settings-welcome-try-again",
-        skip: "settings-welcome-skip",
         writing_footer: "settings-welcome-writing-footer",
         writing: writing(),
         parts: vec![
@@ -2572,12 +2502,54 @@ fn steps() -> Vec<OnboardingStep> {
     };
     vec![
         step(Hello, SetUp, "onboarding-title", "about-mission", false, 3),
-        step(Library, SetUp, "settings-welcome-setup", "settings-welcome-library-line", false, 5),
-        step(Practice, practice, "settings-welcome-try-title", "settings-welcome-try-line", true, 3),
-        step(Moves, practice, "settings-welcome-moves-title", "settings-welcome-moves-line", true, 4),
-        step(Writing, Yours, "settings-welcome-writing-title", "settings-welcome-writing-line", false, 5),
-        step(Settings, Yours, "settings-welcome-settings-title", "settings-welcome-settings-line", false, 5),
-        step(Ready, Yours, "settings-welcome-ready-title", "settings-welcome-ready-line", false, 3),
+        step(
+            Library,
+            SetUp,
+            "settings-welcome-setup",
+            "settings-welcome-library-line",
+            false,
+            5,
+        ),
+        step(
+            Practice,
+            practice,
+            "settings-welcome-try-title",
+            "settings-welcome-try-line",
+            true,
+            3,
+        ),
+        step(
+            Moves,
+            practice,
+            "settings-welcome-moves-title",
+            "settings-welcome-moves-line",
+            true,
+            4,
+        ),
+        step(
+            Writing,
+            Yours,
+            "settings-welcome-writing-title",
+            "settings-welcome-writing-line",
+            false,
+            5,
+        ),
+        step(
+            Settings,
+            Yours,
+            "settings-welcome-settings-title",
+            "settings-welcome-settings-line",
+            false,
+            5,
+        ),
+        step(
+            Ready,
+            Yours,
+            "settings-welcome-ready-title",
+            "settings-welcome-ready-line",
+            false,
+            3,
+        ),
     ]
 }
 
@@ -2619,10 +2591,30 @@ fn tip(platform: Platform, command: PickerActionId, title: &'static str, line: &
 fn moves(platform: Platform) -> Vec<OnboardingTip> {
     use PickerActionId::*;
     vec![
-        tip(platform, Toggle, "settings-welcome-tip-several", "settings-welcome-tip-several-line"),
-        tip(platform, Peek, "settings-welcome-tip-peek", "settings-welcome-tip-peek-line"),
-        tip(platform, Format, "settings-welcome-tip-format", "settings-welcome-tip-format-line"),
-        tip(platform, Actions, "settings-welcome-tip-commands", "settings-welcome-tip-commands-line"),
+        tip(
+            platform,
+            Toggle,
+            "settings-welcome-tip-several",
+            "settings-welcome-tip-several-line",
+        ),
+        tip(
+            platform,
+            Peek,
+            "settings-welcome-tip-peek",
+            "settings-welcome-tip-peek-line",
+        ),
+        tip(
+            platform,
+            Format,
+            "settings-welcome-tip-format",
+            "settings-welcome-tip-format-line",
+        ),
+        tip(
+            platform,
+            Actions,
+            "settings-welcome-tip-commands",
+            "settings-welcome-tip-commands-line",
+        ),
     ]
 }
 
@@ -2630,8 +2622,18 @@ fn moves(platform: Platform) -> Vec<OnboardingTip> {
 fn keep(platform: Platform) -> Vec<OnboardingTip> {
     use PickerActionId::*;
     vec![
-        tip(platform, Actions, "settings-welcome-tip-commands", "settings-welcome-tip-commands-line"),
-        tip(platform, ReopenLast, "settings-welcome-tip-again", "settings-welcome-tip-again-line"),
+        tip(
+            platform,
+            Actions,
+            "settings-welcome-tip-commands",
+            "settings-welcome-tip-commands-line",
+        ),
+        tip(
+            platform,
+            ReopenLast,
+            "settings-welcome-tip-again",
+            "settings-welcome-tip-again-line",
+        ),
     ]
 }
 
@@ -2692,7 +2694,7 @@ impl Platform {
             Capability::ScreenReading => matches!(self, Self::MacOS),
             Capability::WordPane => matches!(self, Self::MacOS | Self::Windows),
             Capability::PreviewPanel => matches!(self, Self::MacOS | Self::Windows),
-            Capability::ShortcutCard | Capability::ColourMenuBar => matches!(self, Self::MacOS),
+            Capability::ColourMenuBar => matches!(self, Self::MacOS),
             Capability::ShortcutPortal => matches!(self, Self::Linux),
             Capability::PickerPlacement => matches!(self, Self::MacOS),
         }
@@ -3193,20 +3195,13 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
     }
     for id in [
         onboarding.title,
-        onboarding.job,
         onboarding.zotero,
         onboarding.file,
         onboarding.sample,
         onboarding.change,
         onboarding.open,
-        onboarding.optional_title,
         onboarding.done,
         onboarding.create,
-        onboarding.practice,
-        onboarding.login,
-        onboarding.login_line,
-        onboarding.office,
-        onboarding.office_line,
         onboarding.office_button,
         "settings-welcome-practice-prompt",
         "settings-welcome-filename",
@@ -3301,10 +3296,6 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
     for row in [&onboarding.library, &onboarding.shortcut] {
         row_words(row).into_iter().try_for_each(&mut add)?;
     }
-    for item in &onboarding.optional {
-        add(item.button)?;
-        row_words(&item.row).into_iter().try_for_each(&mut add)?;
-    }
     for step in &onboarding.steps {
         add(step.title)?;
         add(step.line)?;
@@ -3313,13 +3304,8 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         onboarding.hello_found,
         onboarding.hello_note,
         onboarding.try_sentence,
-        onboarding.try_prompt,
-        onboarding.try_prompt_button,
         onboarding.try_open,
-        onboarding.try_done,
-        onboarding.try_done_open,
         onboarding.try_done_button,
-        onboarding.skip,
         onboarding.writing_footer,
         onboarding.home,
         onboarding.finish,
@@ -3637,14 +3623,6 @@ mod tests {
             let welcome = &declaration.onboarding;
             assert_eq!(welcome.library.id, RowId::Library);
             assert_eq!(welcome.shortcut.id, RowId::Shortcut);
-            let optional = welcome.optional.iter().map(|item| item.row.id).collect::<Vec<_>>();
-            assert!(optional.contains(&RowId::LoginItem));
-            assert!(optional.contains(&RowId::AiApps));
-            assert!(optional.contains(&RowId::TryPractice));
-            assert_eq!(
-                optional.contains(&RowId::ShowShortcutCard),
-                matches!(platform, Platform::MacOS)
-            );
             assert_eq!(
                 row_ids.contains(&RowId::ShortcutPortal),
                 matches!(platform, Platform::Linux)
@@ -3660,7 +3638,10 @@ mod tests {
             let mut runs = parts.clone();
             runs.dedup();
             let named = welcome.parts.iter().map(|part| part.id).collect::<Vec<_>>();
-            assert_eq!(runs, named, "{platform:?}: each part's pages sit together, in the header's order");
+            assert_eq!(
+                runs, named,
+                "{platform:?}: each part's pages sit together, in the header's order"
+            );
             for step in &welcome.steps {
                 // Only practice can be skipped; every other page has a default, so Continue works.
                 assert_eq!(step.skippable, step.part == OnboardingPart::Practice, "{platform:?}");
@@ -3673,11 +3654,25 @@ mod tests {
                     OnboardingStepId::Ready => welcome.keep.len() + 1,
                     OnboardingStepId::Library => continue,
                 };
-                assert!(rows <= usize::from(step.rows), "{platform:?} {:?} overflows its page", step.id);
+                assert!(
+                    rows <= usize::from(step.rows),
+                    "{platform:?} {:?} overflows its page",
+                    step.id
+                );
             }
-            let add = welcome.moves.iter().find(|tip| tip.command == PickerActionId::Toggle).unwrap();
-            let tab = crate::keys::Binding::parse(crate::keys::ADD_KEY).unwrap().label(platform.system());
-            assert_eq!(add.keys.as_deref(), Some(tab.as_str()), "{platform:?}: Welcome teaches the add key");
+            let add = welcome
+                .moves
+                .iter()
+                .find(|tip| tip.command == PickerActionId::Toggle)
+                .unwrap();
+            let tab = crate::keys::Binding::parse(crate::keys::ADD_KEY)
+                .unwrap()
+                .label(platform.system());
+            assert_eq!(
+                add.keys.as_deref(),
+                Some(tab.as_str()),
+                "{platform:?}: Welcome teaches the add key"
+            );
             assert!(welcome.settings.iter().all(|row| platform.supports(row.capability)));
         }
     }

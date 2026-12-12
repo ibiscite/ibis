@@ -15,8 +15,7 @@ internal enum DemoTabId { Latex, Markdown, Word, Check, Share, Ai }
 internal sealed record DemoTurn(DemoRole Role, string Text, string? Tool);
 internal enum HelpCommand { Welcome, Demo, KeyboardShortcuts, WhatsNew, ReportProblem, SuggestIdea, CopyDiagnostics, About }
 internal sealed record HelpItem(HelpCommand Command, bool GroupStart, string Label, string? Link);
-internal sealed record Onboarding(string Change, string Create, Demo Demo, string Done, OnboardingFact[] Facts, string File, string Finish, string HelloFound, string HelloNote, string Home, string Job, OnboardingTip[] Keep, SettingsRow Library, string Login, string LoginLine, OnboardingTip[] Moves, string Office, string OfficeButton, string OfficeLine, string Open, OnboardingAction[] Optional, string OptionalTitle, OnboardingPartWords[] Parts, string Practice, string ReadyHelp, string Sample, SettingsRow[] Settings, SettingsRow Shortcut, string Skip, string SkipPractice, OnboardingStep[] Steps, string Title, string TryDone, string TryDoneButton, string TryDoneOpen, string TryOpen, string TryPrompt, string TryPromptButton, string TrySentence, string TryStepButton, string[] TrySteps, OnboardingWriting[] Writing, string WritingFooter, string Zotero);
-internal sealed record OnboardingAction(SettingsAction Action, string Button, SettingsRow Row);
+internal sealed record Onboarding(string Change, string Create, Demo Demo, string Done, OnboardingFact[] Facts, string File, string Finish, string HelloFound, string HelloNote, string Home, OnboardingTip[] Keep, SettingsRow Library, OnboardingTip[] Moves, string OfficeButton, string Open, OnboardingPartWords[] Parts, string ReadyHelp, string Sample, SettingsRow[] Settings, SettingsRow Shortcut, string SkipPractice, OnboardingStep[] Steps, string Title, string TryDoneButton, string TryOpen, string TrySentence, string TryStepButton, string[] TrySteps, OnboardingWriting[] Writing, string WritingFooter, string Zotero);
 internal sealed record OnboardingFact(OnboardingFactId Id, string Line, string Title);
 internal enum OnboardingFactId { Library, Anywhere, Local }
 internal enum OnboardingPart { SetUp, Practice, Yours }
@@ -25,7 +24,7 @@ internal sealed record OnboardingStep(OnboardingStepId Id, string Line, Onboardi
 internal enum OnboardingStepId { Hello, Library, Practice, Moves, Writing, Settings, Ready }
 internal sealed record OnboardingTip(PickerActionId Command, string? Keys, string Line, string Title);
 internal sealed record OnboardingWriting(string? Example, WritingPlace Id, string? Line, bool Office, string Title);
-internal enum SettingsAction { ShowShortcutCard, ChooseLibrary, ReloadLibrary, ChooseZoteroProfile, ChooseDefaultFormat, ChooseDefaultKeyFormat, EditAppFormats, ChooseCitationLocale, OpenIntegrations, OpenPage, ShowScreenAccess, OpenLanguageSettings, PauseAi, ClearHistory, ClearSearchHistory, InstallCli, ManagePinnedStyles, ManageCustomStyles, ManageProjects, OpenOnline, OpenCiting, OpenShortcuts, ResetPickerKeys, ImportSettings, ExportSettings, CopyDiagnostics, CopyVersion, ViewLicence, OpenSourceLicences, OpenAboutLinks, SetUpLogin, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate, OpenSettingsFile, ResetSettings, RepairIbis, RemoveIbis, OpenPicker, SetUpWord, RemoveWord, RevealWordAddIn, TryPractice, SetEditorEndpoint, SetUnpaywallEmail }
+internal enum SettingsAction { ChooseLibrary, ReloadLibrary, ChooseZoteroProfile, ChooseDefaultFormat, ChooseDefaultKeyFormat, EditAppFormats, ChooseCitationLocale, OpenIntegrations, OpenPage, ShowScreenAccess, OpenLanguageSettings, PauseAi, ClearHistory, ClearSearchHistory, InstallCli, ManagePinnedStyles, ManageCustomStyles, ManageProjects, OpenOnline, OpenCiting, OpenShortcuts, ResetPickerKeys, ImportSettings, ExportSettings, CopyDiagnostics, CopyVersion, ViewLicence, OpenSourceLicences, OpenAboutLinks, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate, OpenSettingsFile, ResetSettings, RepairIbis, RemoveIbis, OpenPicker, SetUpWord, RemoveWord, RevealWordAddIn, SetEditorEndpoint, SetUnpaywallEmail }
 internal abstract record SettingsBinding {
     internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey);
     internal sealed record Preference(SettingsPreference Key) : SettingsBinding {
@@ -44,7 +43,7 @@ internal abstract record SettingsBinding {
         internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<AiApps> onAiApps, System.Action<PickerKey> onPickerKey) => onPickerKey(this);
     }
 }
-internal enum SettingsCapability { Always, NativePaste, PastePermission, ClipboardRestore, LoginItem, PickerAppearance, PreviewPanel, ColourMenuBar, ShortcutCard, ShortcutPortal, ScreenReading, Updates, SettingsFile, WordPane, PickerPlacement }
+internal enum SettingsCapability { Always, NativePaste, PastePermission, ClipboardRestore, LoginItem, PickerAppearance, PreviewPanel, ColourMenuBar, ShortcutPortal, ScreenReading, Updates, SettingsFile, WordPane, PickerPlacement }
 internal enum SettingsChoiceStyle { Menu, Segmented, Swatches, Thumbnails, Samples }
 internal abstract record SettingsCondition {
     internal abstract void Match(System.Action<On> onOn);
@@ -2709,7 +2708,6 @@ internal static partial class SettingsDeclaration {
         "settings-welcome-hello-found",
         "settings-welcome-intro-note",
         "settings-welcome-home-windows",
-        "about-mission",
         [
             new OnboardingTip(
                 PickerActionId.Actions,
@@ -2741,8 +2739,6 @@ internal static partial class SettingsDeclaration {
             null,
             null
         ),
-        "settings-welcome-login",
-        "settings-welcome-login-line",
         [
             new OnboardingTip(
                 PickerActionId.Toggle,
@@ -2769,145 +2765,13 @@ internal static partial class SettingsDeclaration {
                 "settings-welcome-tip-commands"
             )
         ],
-        "settings-welcome-office",
         "settings-welcome-office-button",
-        "settings-welcome-office-line",
         "picker-native-open",
-        [
-            new OnboardingAction(
-                SettingsAction.AllowPaste,
-                "general-paste-open",
-                new SettingsRow(
-                    new SettingsBinding.Preference(SettingsPreference.Paste),
-                    SettingsCapability.NativePaste,
-                    new SettingsControl.Toggle(true),
-                    null,
-                    "general-paste-description",
-                    "general-paste-description",
-                    SettingsRowId.Paste,
-                    "general-paste-label",
-                    ["settings-paste-words"],
-                    "paste",
-                    null
-                )
-            ),
-            new OnboardingAction(
-                SettingsAction.SetUpLogin,
-                "picker-native-login-offer-turn-on",
-                new SettingsRow(
-                    new SettingsBinding.Native(SettingsNative.LoginItem),
-                    SettingsCapability.LoginItem,
-                    new SettingsControl.Toggle(false),
-                    null,
-                    "general-login-description",
-                    "general-login-description",
-                    SettingsRowId.LoginItem,
-                    "general-login-label",
-                    ["settings-startup-words"],
-                    null,
-                    null
-                )
-            ),
-            new OnboardingAction(
-                SettingsAction.SetUpWord,
-                "settings-word-set-up",
-                new SettingsRow(
-                    new SettingsBinding.Native(SettingsNative.WordPane),
-                    SettingsCapability.WordPane,
-                    new SettingsControl.Status(
-                        [
-                            new SettingsStatusState(
-                                new SettingsStatusAction(SettingsAction.RemoveWord, "settings-word-remove"),
-                                "ready",
-                                "settings-word-ready"
-                            ),
-                            new SettingsStatusState(
-                                new SettingsStatusAction(SettingsAction.SetUpWord, "settings-word-set-up"),
-                                "needed",
-                                "settings-word-needed"
-                            ),
-                            new SettingsStatusState(null, "working", "settings-word-working"),
-                            new SettingsStatusState(null, "removing", "settings-word-removing"),
-                            new SettingsStatusState(null, "no-word", "settings-word-missing"),
-                            new SettingsStatusState(
-                                new SettingsStatusAction(SettingsAction.SetUpWord, "settings-word-restart"),
-                                "stopped",
-                                "settings-word-stopped"
-                            ),
-                            new SettingsStatusState(
-                                new SettingsStatusAction(SettingsAction.SetUpWord, "settings-word-try-again"),
-                                "port-busy",
-                                "settings-word-port-busy"
-                            ),
-                            new SettingsStatusState(
-                                new SettingsStatusAction(SettingsAction.SetUpWord, "settings-word-renew"),
-                                "expired",
-                                "settings-word-expired"
-                            ),
-                            new SettingsStatusState(
-                                new SettingsStatusAction(SettingsAction.SetUpWord, "settings-word-update"),
-                                "outdated",
-                                "settings-word-outdated"
-                            ),
-                            new SettingsStatusState(
-                                new SettingsStatusAction(SettingsAction.RevealWordAddIn, "settings-word-show-files"),
-                                "refresh-blocked",
-                                "settings-word-refresh-blocked"
-                            )
-                        ]
-                    ),
-                    null,
-                    "settings-word-help",
-                    "settings-word-line",
-                    SettingsRowId.WordPane,
-                    "settings-word",
-                    ["settings-word-words"],
-                    null,
-                    null
-                )
-            ),
-            new OnboardingAction(
-                SettingsAction.OpenIntegrations,
-                "settings-permission-connections",
-                new SettingsRow(
-                    new SettingsBinding.AiApps(),
-                    SettingsCapability.Always,
-                    new SettingsControl.Detail(null, new SettingsDetailTargetAssistants()),
-                    null,
-                    "ai-apps-description",
-                    "ai-apps-description",
-                    SettingsRowId.AiApps,
-                    "ai-apps-group",
-                    ["ai-apps-words"],
-                    null,
-                    null
-                )
-            ),
-            new OnboardingAction(
-                SettingsAction.TryPractice,
-                "onboarding-practice-button",
-                new SettingsRow(
-                    new SettingsBinding.Action(SettingsAction.TryPractice),
-                    SettingsCapability.Always,
-                    new SettingsControl.Action("onboarding-practice-button"),
-                    null,
-                    "onboarding-practice-help",
-                    "onboarding-practice-help",
-                    SettingsRowId.TryPractice,
-                    "onboarding-practice-label",
-                    [],
-                    null,
-                    null
-                )
-            )
-        ],
-        "settings-welcome-optional",
         [
             new OnboardingPartWords(OnboardingPart.SetUp, "onboarding-part-set-up"),
             new OnboardingPartWords(OnboardingPart.Practice, "onboarding-part-practice"),
             new OnboardingPartWords(OnboardingPart.Yours, "onboarding-part-yours")
         ],
-        "settings-welcome-practice",
         "settings-welcome-ready-help",
         "setup-samples",
         [
@@ -2990,7 +2854,6 @@ internal static partial class SettingsDeclaration {
             null,
             null
         ),
-        "settings-welcome-skip",
         "settings-welcome-skip-practice",
         [
             new OnboardingStep(
@@ -3051,12 +2914,8 @@ internal static partial class SettingsDeclaration {
             )
         ],
         "onboarding-title",
-        "settings-welcome-try-done",
         "settings-welcome-try-again",
-        "settings-welcome-try-done-open",
         "picker-native-open",
-        "settings-welcome-try-prompt",
-        "settings-welcome-try-prompt-button",
         "settings-welcome-paste-sentence",
         "settings-welcome-try-step-button",
         [
@@ -3290,7 +3149,6 @@ internal static partial class SettingsDeclaration {
             ["general-login-label"] = "شغّل Ibis عند تسجيل الدخول",
             ["general-paste-description"] = "وإلا فإن Ibis ينسخ وتضغط أنت Ctrl+V.",
             ["general-paste-label"] = "الصق في التطبيق الذي أتيت منه",
-            ["general-paste-open"] = "افتح إعدادات النظام",
             ["general-paste-title"] = "اللصق",
             ["general-rows-description"] = "تعرض الصفوف المريحة سطرين لكل مرجع؛ وتعرض الصفوف المضغوطة سطرًا واحدًا، فيتسع المزيد.",
             ["general-show-copied-text-description"] = "يعرض إيصال النسخ الاستشهاد الذي نسخه.",
@@ -3326,9 +3184,6 @@ internal static partial class SettingsDeclaration {
             ["onboarding-part-practice"] = "Practice",
             ["onboarding-part-set-up"] = "Set up",
             ["onboarding-part-yours"] = "Make it yours",
-            ["onboarding-practice-button"] = "جرّبه",
-            ["onboarding-practice-help"] = "جرّب بحثًا واستشهادًا داخل Ibis.",
-            ["onboarding-practice-label"] = "تمرّن بمراجع نموذجية",
             ["onboarding-progress"] = "الخطوة {IBIS_VALUE} من {IBIS_COUNT}",
             ["onboarding-title"] = "مرحبًا بك في Ibis",
             ["onboarding-try-shortcut"] = "اضغط {IBIS_VALUE} في أي تطبيق.",
@@ -3350,7 +3205,6 @@ internal static partial class SettingsDeclaration {
             ["picker-native-density"] = "كثافة الصفوف",
             ["picker-native-edit-page"] = "عدّل الصفحة أو المحدِّد",
             ["picker-native-locate-file"] = "اعثر على الملف…",
-            ["picker-native-login-offer-turn-on"] = "فعّل",
             ["picker-native-notice-dismiss"] = "تجاهل الإشعار",
             ["picker-native-open"] = "افتح Ibis",
             ["picker-native-open-source"] = "افتح المصدر",
@@ -3535,7 +3389,6 @@ internal static partial class SettingsDeclaration {
             ["settings-pause-ai-line"] = "أوقف طلبات المساعدين في Ibis كله حتى تستأنف الوصول.",
             ["settings-pause-paste"] = "أوقف اللصق مؤقتًا",
             ["settings-permission-ai-line"] = "يتيح لتطبيقات الذكاء الاصطناعي المتصلة إرسال طلبات إلى Ibis على هذا الحاسوب.",
-            ["settings-permission-connections"] = "أدِر الاتصالات",
             ["settings-permission-editor-line"] = "يتيح للمحررات المحلية طلب استشهاد عبر Ibis.",
             ["settings-permission-editor-unavailable"] = "مفعّل · المستمع غير متاح",
             ["settings-permission-online-line"] = "يسمح لعمليات بحث مختارة بإرسال معرّف أو عبارة بحثك.",
@@ -3680,18 +3533,12 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-intro-note"] = "ليس Ibis مدير مراجع. إنه يستشهد من المدير الذي تستخدمه بالفعل.",
             ["settings-welcome-library-footer"] = "يمكنك تغيير هذا لاحقًا في الإعدادات.",
             ["settings-welcome-library-line"] = "اختر مكان مراجعك.",
-            ["settings-welcome-login"] = "افتح عند تسجيل الدخول",
-            ["settings-welcome-login-line"] = "ينتظر Ibis اختصارك في شريط القوائم، فيُفتح فورًا.",
             ["settings-welcome-moves-line"] = "Try them in the practice picker. Each one works the same in your own library.",
             ["settings-welcome-moves-title"] = "A few more moves",
             ["settings-welcome-obsidian-more"] = "توجد خزائن أخرى في الإعدادات › الاستشهاد.",
-            ["settings-welcome-office"] = "وظيفة Office الإضافية",
             ["settings-welcome-office-button"] = "أضف إلى Office",
             ["settings-welcome-office-footer"] = "يطلب جهاز Mac كلمة مرورك مرة واحدة. ثم أعد فتح Word أو PowerPoint أو Excel واختر Ibis في علامة التبويب «الصفحة الرئيسية».",
-            ["settings-welcome-office-line"] = "استشهد من Word وPowerPoint وExcel. يجب أن يكون Ibis قيد التشغيل.",
-            ["settings-welcome-optional"] = "إعداد اختياري",
             ["settings-welcome-paste-sentence"] = "كما أظهرت نظرية المعلومات",
-            ["settings-welcome-practice"] = "جرّب استشهادًا",
             ["settings-welcome-practice-prompt"] = "ابحث عن «shannon»",
             ["settings-welcome-ready-help"] = "Welcome stays in Help if you want to see it again.",
             ["settings-welcome-ready-line"] = "Three keys are all you need to remember.",
@@ -3703,7 +3550,6 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-setup"] = "اختر مكتبتك",
             ["settings-welcome-shortcut-card-done"] = "عُرضت بطاقة الاختصار",
             ["settings-welcome-shortcut-change"] = "غيّره هنا الآن، أو في الإعدادات في أي وقت.",
-            ["settings-welcome-skip"] = "Skip",
             ["settings-welcome-skip-practice"] = "Skip Practice",
             ["settings-welcome-start"] = "اختصارك",
             ["settings-welcome-tip-again"] = "Cite again",
@@ -3717,11 +3563,7 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-tip-several"] = "Cite several",
             ["settings-welcome-tip-several-line"] = "Type, then Tab adds the highlighted paper. Keep typing for the next.",
             ["settings-welcome-try-again"] = "Try Again",
-            ["settings-welcome-try-done"] = "That’s it. Press {IBIS_VALUE} in any app to cite from your own library.",
-            ["settings-welcome-try-done-open"] = "That’s it. Open Ibis any time to cite from your own library.",
             ["settings-welcome-try-line"] = "This one uses sample papers, so nothing of yours changes.",
-            ["settings-welcome-try-prompt"] = "Press {IBIS_VALUE}, type “shannon”, then press Return.",
-            ["settings-welcome-try-prompt-button"] = "Click Open Ibis, type “shannon”, then press Return.",
             ["settings-welcome-try-step-button"] = "Click Open Ibis",
             ["settings-welcome-try-step-open"] = "Press {IBIS_VALUE}",
             ["settings-welcome-try-step-return"] = "Press Return to cite",
@@ -4028,7 +3870,6 @@ internal static partial class SettingsDeclaration {
             ["general-login-label"] = "Start Ibis when you sign in",
             ["general-paste-description"] = "Otherwise Ibis copies and you press Ctrl+V.",
             ["general-paste-label"] = "Paste into the app you came from",
-            ["general-paste-open"] = "Open System Settings",
             ["general-paste-title"] = "Pasting",
             ["general-rows-description"] = "Comfortable rows show two lines for each reference; compact rows show one, so more fit.",
             ["general-show-copied-text-description"] = "The copy receipt shows the citation it copied.",
@@ -4064,9 +3905,6 @@ internal static partial class SettingsDeclaration {
             ["onboarding-part-practice"] = "Practice",
             ["onboarding-part-set-up"] = "Set up",
             ["onboarding-part-yours"] = "Make it yours",
-            ["onboarding-practice-button"] = "Try It",
-            ["onboarding-practice-help"] = "Try a search and citation inside Ibis.",
-            ["onboarding-practice-label"] = "Practice with sample references",
             ["onboarding-progress"] = "Step {IBIS_VALUE} of {IBIS_COUNT}",
             ["onboarding-title"] = "Welcome to Ibis",
             ["onboarding-try-shortcut"] = "Press {IBIS_VALUE} in any app.",
@@ -4088,7 +3926,6 @@ internal static partial class SettingsDeclaration {
             ["picker-native-density"] = "Row density",
             ["picker-native-edit-page"] = "Edit Page or Locator",
             ["picker-native-locate-file"] = "Find File…",
-            ["picker-native-login-offer-turn-on"] = "Turn On",
             ["picker-native-notice-dismiss"] = "Dismiss Notice",
             ["picker-native-open"] = "Open Ibis",
             ["picker-native-open-source"] = "Open Source",
@@ -4273,7 +4110,6 @@ internal static partial class SettingsDeclaration {
             ["settings-pause-ai-line"] = "Stop assistant requests across Ibis until you resume access.",
             ["settings-pause-paste"] = "Pause Pasting",
             ["settings-permission-ai-line"] = "Lets connected AI apps make requests to Ibis on this computer.",
-            ["settings-permission-connections"] = "Manage Connections",
             ["settings-permission-editor-line"] = "Lets local editors request a citation through Ibis.",
             ["settings-permission-editor-unavailable"] = "Enabled · listener unavailable",
             ["settings-permission-online-line"] = "Allows selected lookups to send an identifier or your search phrase.",
@@ -4418,18 +4254,12 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-intro-note"] = "Ibis isn’t a reference manager. It cites from the one you already use.",
             ["settings-welcome-library-footer"] = "You can change this later in Settings.",
             ["settings-welcome-library-line"] = "Pick where your references live.",
-            ["settings-welcome-login"] = "Open at Login",
-            ["settings-welcome-login-line"] = "Ibis waits in the menu bar for your shortcut, so it opens at once.",
             ["settings-welcome-moves-line"] = "Try them in the practice picker. Each one works the same in your own library.",
             ["settings-welcome-moves-title"] = "A few more moves",
             ["settings-welcome-obsidian-more"] = "More vaults are in Settings › Citing.",
-            ["settings-welcome-office"] = "Office Add-in",
             ["settings-welcome-office-button"] = "Add to Office",
             ["settings-welcome-office-footer"] = "Your Mac asks for your password once. Then reopen Word, PowerPoint or Excel and choose Ibis on the Home tab.",
-            ["settings-welcome-office-line"] = "Cite from Word, PowerPoint and Excel. Ibis needs to be running.",
-            ["settings-welcome-optional"] = "Optional Setup",
             ["settings-welcome-paste-sentence"] = "as information theory showed",
-            ["settings-welcome-practice"] = "Try a Citation",
             ["settings-welcome-practice-prompt"] = "Search for “shannon”",
             ["settings-welcome-ready-help"] = "Welcome stays in Help if you want to see it again.",
             ["settings-welcome-ready-line"] = "Three keys are all you need to remember.",
@@ -4441,7 +4271,6 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-setup"] = "Choose your library",
             ["settings-welcome-shortcut-card-done"] = "Shortcut card shown",
             ["settings-welcome-shortcut-change"] = "Change it here now, or in Settings at any time.",
-            ["settings-welcome-skip"] = "Skip",
             ["settings-welcome-skip-practice"] = "Skip Practice",
             ["settings-welcome-start"] = "Your shortcut",
             ["settings-welcome-tip-again"] = "Cite again",
@@ -4455,11 +4284,7 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-tip-several"] = "Cite several",
             ["settings-welcome-tip-several-line"] = "Type, then Tab adds the highlighted paper. Keep typing for the next.",
             ["settings-welcome-try-again"] = "Try Again",
-            ["settings-welcome-try-done"] = "That’s it. Press {IBIS_VALUE} in any app to cite from your own library.",
-            ["settings-welcome-try-done-open"] = "That’s it. Open Ibis any time to cite from your own library.",
             ["settings-welcome-try-line"] = "This one uses sample papers, so nothing of yours changes.",
-            ["settings-welcome-try-prompt"] = "Press {IBIS_VALUE}, type “shannon”, then press Return.",
-            ["settings-welcome-try-prompt-button"] = "Click Open Ibis, type “shannon”, then press Return.",
             ["settings-welcome-try-step-button"] = "Click Open Ibis",
             ["settings-welcome-try-step-open"] = "Press {IBIS_VALUE}",
             ["settings-welcome-try-step-return"] = "Press Return to cite",
@@ -4766,7 +4591,6 @@ internal static partial class SettingsDeclaration {
             ["general-login-label"] = "Abrir Ibis al iniciar sesión",
             ["general-paste-description"] = "Si está desactivado, Ibis copia la cita y tú pulsas Ctrl+V.",
             ["general-paste-label"] = "Pegar en la app anterior",
-            ["general-paste-open"] = "Abrir Ajustes del Sistema",
             ["general-paste-title"] = "Pegar",
             ["general-rows-description"] = "La vista cómoda muestra dos líneas por referencia. La vista compacta muestra una sola línea para que quepan más referencias.",
             ["general-show-copied-text-description"] = "El aviso de copia muestra la cita copiada.",
@@ -4802,9 +4626,6 @@ internal static partial class SettingsDeclaration {
             ["onboarding-part-practice"] = "Practice",
             ["onboarding-part-set-up"] = "Set up",
             ["onboarding-part-yours"] = "Make it yours",
-            ["onboarding-practice-button"] = "Pruébalo",
-            ["onboarding-practice-help"] = "Prueba a buscar y citar en Ibis.",
-            ["onboarding-practice-label"] = "Practica con referencias de muestra",
             ["onboarding-progress"] = "Paso {IBIS_VALUE} de {IBIS_COUNT}",
             ["onboarding-title"] = "Te damos la bienvenida a Ibis",
             ["onboarding-try-shortcut"] = "Pulsa {IBIS_VALUE} en cualquier app.",
@@ -4826,7 +4647,6 @@ internal static partial class SettingsDeclaration {
             ["picker-native-density"] = "Densidad de las filas",
             ["picker-native-edit-page"] = "Editar página o localizador",
             ["picker-native-locate-file"] = "Buscar archivo…",
-            ["picker-native-login-offer-turn-on"] = "Activar",
             ["picker-native-notice-dismiss"] = "Descartar aviso",
             ["picker-native-open"] = "Abrir Ibis",
             ["picker-native-open-source"] = "Abrir la fuente",
@@ -5011,7 +4831,6 @@ internal static partial class SettingsDeclaration {
             ["settings-pause-ai-line"] = "Detiene las solicitudes de asistentes hasta que vuelvas a permitir el acceso a Ibis.",
             ["settings-pause-paste"] = "Pausar el pegado",
             ["settings-permission-ai-line"] = "Permite que las apps de IA conectadas realicen solicitudes a Ibis en este equipo.",
-            ["settings-permission-connections"] = "Administrar conexiones",
             ["settings-permission-editor-line"] = "Permite a los editores locales solicitar una cita a través de Ibis.",
             ["settings-permission-editor-unavailable"] = "Activado · No se pueden recibir solicitudes",
             ["settings-permission-online-line"] = "Permite enviar un identificador o las palabras que buscas cuando haces determinadas consultas.",
@@ -5156,18 +4975,12 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-intro-note"] = "Ibis trabaja con tu gestor de referencias habitual y cita desde esa biblioteca.",
             ["settings-welcome-library-footer"] = "Puedes cambiar tu elección más tarde en Ajustes.",
             ["settings-welcome-library-line"] = "Elige dónde guardas tus referencias.",
-            ["settings-welcome-login"] = "Abrir al iniciar sesión",
-            ["settings-welcome-login-line"] = "Ibis permanece en la barra de menús para que puedas abrirlo de inmediato con tu atajo.",
             ["settings-welcome-moves-line"] = "Try them in the practice picker. Each one works the same in your own library.",
             ["settings-welcome-moves-title"] = "A few more moves",
             ["settings-welcome-obsidian-more"] = "Encontrarás más bóvedas en Ajustes › Citas.",
-            ["settings-welcome-office"] = "Complemento de Office",
             ["settings-welcome-office-button"] = "Añadir a Office",
             ["settings-welcome-office-footer"] = "El Mac te pide la contraseña una vez. Después, vuelve a abrir Word, PowerPoint o Excel y elige Ibis en la pestaña Inicio.",
-            ["settings-welcome-office-line"] = "Cita desde Word, PowerPoint y Excel. Ibis debe estar abierto.",
-            ["settings-welcome-optional"] = "Configuración opcional",
             ["settings-welcome-paste-sentence"] = "como lo demostró la teoría de la información",
-            ["settings-welcome-practice"] = "Prueba una cita",
             ["settings-welcome-practice-prompt"] = "Buscar “shannon”",
             ["settings-welcome-ready-help"] = "Welcome stays in Help if you want to see it again.",
             ["settings-welcome-ready-line"] = "Three keys are all you need to remember.",
@@ -5179,7 +4992,6 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-setup"] = "Elige tu biblioteca",
             ["settings-welcome-shortcut-card-done"] = "Tarjeta de atajo mostrada",
             ["settings-welcome-shortcut-change"] = "Cámbialo aquí ahora o en Ajustes en cualquier momento.",
-            ["settings-welcome-skip"] = "Skip",
             ["settings-welcome-skip-practice"] = "Skip Practice",
             ["settings-welcome-start"] = "Tu atajo",
             ["settings-welcome-tip-again"] = "Cite again",
@@ -5193,11 +5005,7 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-tip-several"] = "Cite several",
             ["settings-welcome-tip-several-line"] = "Type, then Tab adds the highlighted paper. Keep typing for the next.",
             ["settings-welcome-try-again"] = "Try Again",
-            ["settings-welcome-try-done"] = "That’s it. Press {IBIS_VALUE} in any app to cite from your own library.",
-            ["settings-welcome-try-done-open"] = "That’s it. Open Ibis any time to cite from your own library.",
             ["settings-welcome-try-line"] = "This one uses sample papers, so nothing of yours changes.",
-            ["settings-welcome-try-prompt"] = "Press {IBIS_VALUE}, type “shannon”, then press Return.",
-            ["settings-welcome-try-prompt-button"] = "Click Open Ibis, type “shannon”, then press Return.",
             ["settings-welcome-try-step-button"] = "Click Open Ibis",
             ["settings-welcome-try-step-open"] = "Press {IBIS_VALUE}",
             ["settings-welcome-try-step-return"] = "Press Return to cite",
@@ -5504,7 +5312,6 @@ internal static partial class SettingsDeclaration {
             ["general-login-label"] = "サインイン時に Ibis を起動",
             ["general-paste-description"] = "オフの場合はIbisがコピーします。Ctrl+V でペーストしてください。",
             ["general-paste-label"] = "元のアプリにペースト",
-            ["general-paste-open"] = "システム設定を開く",
             ["general-paste-title"] = "ペースト",
             ["general-rows-description"] = "「ゆったり」では参考文献1件を2行で表示します。「コンパクト」では1行で表示するため、一度に多くの結果が表示されます。",
             ["general-show-copied-text-description"] = "コピーの確認メッセージに、コピーした引用を表示します。",
@@ -5540,9 +5347,6 @@ internal static partial class SettingsDeclaration {
             ["onboarding-part-practice"] = "Practice",
             ["onboarding-part-set-up"] = "Set up",
             ["onboarding-part-yours"] = "Make it yours",
-            ["onboarding-practice-button"] = "試す",
-            ["onboarding-practice-help"] = "Ibis内で検索と引用を試せます。",
-            ["onboarding-practice-label"] = "サンプルの参考文献で練習",
             ["onboarding-progress"] = "ステップ {IBIS_VALUE}／{IBIS_COUNT}",
             ["onboarding-title"] = "Ibisへようこそ",
             ["onboarding-try-shortcut"] = "任意のアプリで {IBIS_VALUE} を押してください。",
@@ -5564,7 +5368,6 @@ internal static partial class SettingsDeclaration {
             ["picker-native-density"] = "行の間隔",
             ["picker-native-edit-page"] = "ページや引用箇所を編集",
             ["picker-native-locate-file"] = "ファイルを探す…",
-            ["picker-native-login-offer-turn-on"] = "オンにする",
             ["picker-native-notice-dismiss"] = "通知を閉じる",
             ["picker-native-open"] = "Ibisを開く",
             ["picker-native-open-source"] = "出典を開く",
@@ -5749,7 +5552,6 @@ internal static partial class SettingsDeclaration {
             ["settings-pause-ai-line"] = "アクセスを再開するまで、IbisはすべてのAIアプリからのリクエストを受け付けません。",
             ["settings-pause-paste"] = "ペーストを一時停止",
             ["settings-permission-ai-line"] = "接続したAIアプリが、このコンピュータ上のIbisにリクエストを送れるようにします。",
-            ["settings-permission-connections"] = "接続の管理",
             ["settings-permission-editor-line"] = "このコンピュータのエディタからIbisに引用をリクエストできるようにします。",
             ["settings-permission-editor-unavailable"] = "有効 · リクエストを受信できません",
             ["settings-permission-online-line"] = "指定したオンライン照会で、識別子や検索語を送信できるようにします。",
@@ -5894,18 +5696,12 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-intro-note"] = "Ibisは、普段お使いの文献管理ツールのライブラリから引用します。",
             ["settings-welcome-library-footer"] = "あとから「設定」で変更できます。",
             ["settings-welcome-library-line"] = "参考文献の保存場所を選んでください。",
-            ["settings-welcome-login"] = "ログイン時に開く",
-            ["settings-welcome-login-line"] = "メニューバーでIbisが待機し、ショートカットですぐに開けます。",
             ["settings-welcome-moves-line"] = "Try them in the practice picker. Each one works the same in your own library.",
             ["settings-welcome-moves-title"] = "A few more moves",
             ["settings-welcome-obsidian-more"] = "ほかの保管庫は「設定」＞「引用」にあります。",
-            ["settings-welcome-office"] = "Officeアドイン",
             ["settings-welcome-office-button"] = "Officeに追加",
             ["settings-welcome-office-footer"] = "Macのパスワードを1回入力します。その後、Word、PowerPoint、Excelのいずれかを開き直し、「ホーム」タブのIbisを選びます。",
-            ["settings-welcome-office-line"] = "Word、PowerPoint、Excelで引用できます。Ibisを起動しておいてください。",
-            ["settings-welcome-optional"] = "オプションの設定",
             ["settings-welcome-paste-sentence"] = "情報理論が示したように",
-            ["settings-welcome-practice"] = "引用を試す",
             ["settings-welcome-practice-prompt"] = "「shannon」を検索",
             ["settings-welcome-ready-help"] = "Welcome stays in Help if you want to see it again.",
             ["settings-welcome-ready-line"] = "Three keys are all you need to remember.",
@@ -5917,7 +5713,6 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-setup"] = "ライブラリを選択",
             ["settings-welcome-shortcut-card-done"] = "ショートカットカードが表示されています",
             ["settings-welcome-shortcut-change"] = "ここで変更するか、あとで「設定」から変更できます。",
-            ["settings-welcome-skip"] = "Skip",
             ["settings-welcome-skip-practice"] = "Skip Practice",
             ["settings-welcome-start"] = "起動用のショートカット",
             ["settings-welcome-tip-again"] = "Cite again",
@@ -5931,11 +5726,7 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-tip-several"] = "Cite several",
             ["settings-welcome-tip-several-line"] = "Type, then Tab adds the highlighted paper. Keep typing for the next.",
             ["settings-welcome-try-again"] = "Try Again",
-            ["settings-welcome-try-done"] = "That’s it. Press {IBIS_VALUE} in any app to cite from your own library.",
-            ["settings-welcome-try-done-open"] = "That’s it. Open Ibis any time to cite from your own library.",
             ["settings-welcome-try-line"] = "This one uses sample papers, so nothing of yours changes.",
-            ["settings-welcome-try-prompt"] = "Press {IBIS_VALUE}, type “shannon”, then press Return.",
-            ["settings-welcome-try-prompt-button"] = "Click Open Ibis, type “shannon”, then press Return.",
             ["settings-welcome-try-step-button"] = "Click Open Ibis",
             ["settings-welcome-try-step-open"] = "Press {IBIS_VALUE}",
             ["settings-welcome-try-step-return"] = "Press Return to cite",
@@ -6242,7 +6033,6 @@ internal static partial class SettingsDeclaration {
             ["general-login-label"] = "登录时启动 Ibis",
             ["general-paste-description"] = "否则 Ibis 会拷贝，由你按 Ctrl+V。",
             ["general-paste-label"] = "粘贴到你来自的应用",
-            ["general-paste-open"] = "打开“系统设置”",
             ["general-paste-title"] = "粘贴",
             ["general-rows-description"] = "舒适行为每条参考文献显示两行；紧凑行只显示一行，可容纳更多。",
             ["general-show-copied-text-description"] = "拷贝确认会显示所拷贝的引用。",
@@ -6278,9 +6068,6 @@ internal static partial class SettingsDeclaration {
             ["onboarding-part-practice"] = "Practice",
             ["onboarding-part-set-up"] = "Set up",
             ["onboarding-part-yours"] = "Make it yours",
-            ["onboarding-practice-button"] = "试一试",
-            ["onboarding-practice-help"] = "在 Ibis 中试一次搜索和引用。",
-            ["onboarding-practice-label"] = "用示例参考文献练习",
             ["onboarding-progress"] = "第 {IBIS_VALUE} 步，共 {IBIS_COUNT} 步",
             ["onboarding-title"] = "欢迎使用 Ibis",
             ["onboarding-try-shortcut"] = "在任意应用中按 {IBIS_VALUE}。",
@@ -6302,7 +6089,6 @@ internal static partial class SettingsDeclaration {
             ["picker-native-density"] = "行密度",
             ["picker-native-edit-page"] = "编辑页码或定位",
             ["picker-native-locate-file"] = "查找文件…",
-            ["picker-native-login-offer-turn-on"] = "打开",
             ["picker-native-notice-dismiss"] = "关闭通知",
             ["picker-native-open"] = "打开 Ibis",
             ["picker-native-open-source"] = "打开来源",
@@ -6487,7 +6273,6 @@ internal static partial class SettingsDeclaration {
             ["settings-pause-ai-line"] = "在你恢复访问之前，停止 Ibis 中所有助手请求。",
             ["settings-pause-paste"] = "暂停粘贴",
             ["settings-permission-ai-line"] = "允许已连接的 AI 应用在这台电脑上向 Ibis 发出请求。",
-            ["settings-permission-connections"] = "管理连接",
             ["settings-permission-editor-line"] = "允许本地编辑器通过 Ibis 请求引用。",
             ["settings-permission-editor-unavailable"] = "已启用 · 监听器不可用",
             ["settings-permission-online-line"] = "允许所选的查询发送标识符或你的搜索短语。",
@@ -6632,18 +6417,12 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-intro-note"] = "Ibis 不是文献管理器。它从你已在使用的文献管理器中引用。",
             ["settings-welcome-library-footer"] = "你之后可以在“设置”中更改。",
             ["settings-welcome-library-line"] = "选择你的参考文献存放的位置。",
-            ["settings-welcome-login"] = "登录时打开",
-            ["settings-welcome-login-line"] = "Ibis 会在菜单栏中等待你的快捷键，因此能立即打开。",
             ["settings-welcome-moves-line"] = "Try them in the practice picker. Each one works the same in your own library.",
             ["settings-welcome-moves-title"] = "A few more moves",
             ["settings-welcome-obsidian-more"] = "更多仓库在“设置”›“引用”中。",
-            ["settings-welcome-office"] = "Office 加载项",
             ["settings-welcome-office-button"] = "添加到 Office",
             ["settings-welcome-office-footer"] = "你的 Mac 会询问一次密码。然后重新打开 Word、PowerPoint 或 Excel，并在“开始”选项卡上选择 Ibis。",
-            ["settings-welcome-office-line"] = "在 Word、PowerPoint 和 Excel 中引用。需要 Ibis 正在运行。",
-            ["settings-welcome-optional"] = "可选设置",
             ["settings-welcome-paste-sentence"] = "正如信息论所表明的",
-            ["settings-welcome-practice"] = "试一次引用",
             ["settings-welcome-practice-prompt"] = "搜索“shannon”",
             ["settings-welcome-ready-help"] = "Welcome stays in Help if you want to see it again.",
             ["settings-welcome-ready-line"] = "Three keys are all you need to remember.",
@@ -6655,7 +6434,6 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-setup"] = "选择你的文献库",
             ["settings-welcome-shortcut-card-done"] = "已显示快捷键卡片",
             ["settings-welcome-shortcut-change"] = "现在就在这里更改，或随时在“设置”中更改。",
-            ["settings-welcome-skip"] = "Skip",
             ["settings-welcome-skip-practice"] = "Skip Practice",
             ["settings-welcome-start"] = "你的快捷键",
             ["settings-welcome-tip-again"] = "Cite again",
@@ -6669,11 +6447,7 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-tip-several"] = "Cite several",
             ["settings-welcome-tip-several-line"] = "Type, then Tab adds the highlighted paper. Keep typing for the next.",
             ["settings-welcome-try-again"] = "Try Again",
-            ["settings-welcome-try-done"] = "That’s it. Press {IBIS_VALUE} in any app to cite from your own library.",
-            ["settings-welcome-try-done-open"] = "That’s it. Open Ibis any time to cite from your own library.",
             ["settings-welcome-try-line"] = "This one uses sample papers, so nothing of yours changes.",
-            ["settings-welcome-try-prompt"] = "Press {IBIS_VALUE}, type “shannon”, then press Return.",
-            ["settings-welcome-try-prompt-button"] = "Click Open Ibis, type “shannon”, then press Return.",
             ["settings-welcome-try-step-button"] = "Click Open Ibis",
             ["settings-welcome-try-step-open"] = "Press {IBIS_VALUE}",
             ["settings-welcome-try-step-return"] = "Press Return to cite",

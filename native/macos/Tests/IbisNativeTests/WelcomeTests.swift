@@ -4,10 +4,11 @@ import XCTest
 @testable import IbisNative
 
 final class WelcomeTests: XCTestCase {
-    func testOptionalSetupKeepsEveryAction() {
-        XCTAssertEqual(SettingsDeclaration.onboarding.steps.map(\.id), [.hello, .library, .practice, .writing, .tour])
-        let actions = SettingsDeclaration.onboarding.optional.map(\.action)
-        XCTAssertEqual(actions, [.allowPaste, .setUpLogin, .setUpWord, .openIntegrations, .tryPractice, .showShortcutCard])
+    func testWelcomeIsSevenPagesInThreeParts() {
+        XCTAssertEqual(SettingsDeclaration.onboarding.steps.map(\.id),
+                       [.hello, .library, .practice, .moves, .writing, .settings, .ready])
+        XCTAssertEqual(SettingsDeclaration.onboarding.parts.map(\.id), [.setUp, .practice, .yours])
+        XCTAssertTrue(SettingsDeclaration.onboarding.settings.contains { $0.id == .loginItem })
     }
 
     @MainActor

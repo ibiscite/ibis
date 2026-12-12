@@ -6,6 +6,7 @@
           TabFocusNavigation="Cycle" Background="{ThemeResource SettingsBackgroundBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -15,34 +16,41 @@
                 <ImageIconSource ImageSource="ms-appx:///Assets/Window.ico" />
             </TitleBar.IconSource>
         </TitleBar>
-        <!-- One page at a time: the hero, title and line over the page's own cards, centred. -->
-        <ScrollViewer x:Name="Scroller" Grid.Row="1" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
-            <StackPanel Padding="32,28,32,20" Spacing="12" MaxWidth="560" VerticalAlignment="Center">
-                <ContentControl x:Name="Hero" HorizontalAlignment="Center" IsTabStop="False" Margin="0,0,0,4" />
+        <!-- The three parts by name, each over one pip per page. -->
+        <StackPanel x:Name="Parts" Grid.Row="1" Orientation="Horizontal" Spacing="32"
+                    HorizontalAlignment="Center" Margin="0,0,0,4" />
+        <!-- One page at a time, two equal columns: what it teaches, then its own rows. Nothing scrolls. -->
+        <Grid Grid.Row="2" Padding="40,8,40,8" ColumnSpacing="36">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Spacing="10" VerticalAlignment="Center">
+                <ContentControl x:Name="Hero" HorizontalAlignment="Left" IsTabStop="False" Margin="0,0,0,6" />
                 <TextBlock x:Name="Heading" Style="{StaticResource TitleTextBlockStyle}"
-                           AutomationProperties.HeadingLevel="Level1"
-                           TextWrapping="Wrap" TextAlignment="Center" />
-                <TextBlock x:Name="Line" TextWrapping="Wrap" TextAlignment="Center"
+                           AutomationProperties.HeadingLevel="Level1" TextWrapping="Wrap" />
+                <TextBlock x:Name="Line" TextWrapping="Wrap"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                <ContentControl x:Name="StepRows" HorizontalContentAlignment="Stretch" IsTabStop="False"
-                                Margin="0,8,0,0" />
+                <ContentControl x:Name="Teach" HorizontalContentAlignment="Stretch" IsTabStop="False"
+                                Margin="0,6,0,0" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Spacing="8" VerticalAlignment="Center">
+                <ContentControl x:Name="StepRows" HorizontalContentAlignment="Stretch" IsTabStop="False" />
                 <InfoBar x:Name="Status" Severity="Error" IsClosable="False"
                          AutomationProperties.LiveSetting="Polite" />
             </StackPanel>
-        </ScrollViewer>
-        <Border Grid.Row="2" BorderThickness="0,1,0,0"
+        </Grid>
+        <Border Grid.Row="3" BorderThickness="0,1,0,0"
                 BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
             <Grid Padding="24,14" ColumnSpacing="8">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <Button x:Name="Back" Click="GoBack" MinWidth="72" HorizontalAlignment="Left" />
-                <PipsPager x:Name="Pips" Grid.Column="1" VerticalAlignment="Center" IsTabStop="False"
-                           PreviousButtonVisibility="Collapsed" NextButtonVisibility="Collapsed"
-                           IsHitTestVisible="False" />
-                <Button x:Name="Next" Grid.Column="2" Click="GoNext" MinWidth="96" HorizontalAlignment="Right"
+                <HyperlinkButton x:Name="Skip" Grid.Column="1" Click="SkipPractice" Visibility="Collapsed" />
+                <Button x:Name="Next" Grid.Column="2" Click="GoNext" MinWidth="96"
                         Style="{StaticResource AccentButtonStyle}" />
             </Grid>
         </Border>

@@ -144,9 +144,7 @@ pub enum SettingsRowId {
     RemoveIbis,
     OpenPicker,
     WordPane,
-    TryPractice,
     EditorEndpoint,
-    ShowShortcutCard,
     // One row per picker command a person may give a key.
     KeyPage,
     KeyPeek,

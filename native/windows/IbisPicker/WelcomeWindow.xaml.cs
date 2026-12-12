@@ -9,10 +9,13 @@ using Windows.System;
 namespace IbisPicker;
 
 /// <summary>
-/// Welcome: the engine's five pages, the same on every system. Hello, choose a
-/// library, try one citation in the real picker over sample papers, where you
-/// write, then the keys worth knowing. Back and an accent Continue sit in the
-/// footer with pips between them; closing at any page leaves a working Ibis.
+/// Welcome: the engine's seven pages in three parts, the same on every system.
+/// Set up (hello, library), practice (one citation in the real picker over sample
+/// papers, then a few more moves) and make it yours (where you write, everyday
+/// settings, ready). Each page is two equal columns in a fixed window, so nothing
+/// scrolls: the left teaches, the right sets something up or lets the person try
+/// it. The parts sit under the title bar; Back, Skip Practice and an accent
+/// Continue sit in the footer. Closing at any page leaves a working Ibis.
 /// </summary>
 public sealed partial class WelcomeWindow : Window
 {
@@ -20,19 +23,23 @@ public sealed partial class WelcomeWindow : Window
     private readonly Action tryPractice;
     private readonly Action<WritingPlace[]> choosePlaces;
     private readonly OnboardingStepId[] steps = Words.Steps.Select(step => step.Id).ToArray();
-    private readonly Dictionary<OnboardingStepId, UIElement> pages = [];
+    private readonly Dictionary<OnboardingStepId, (UIElement Teach, UIElement Rows)> pages = [];
     private readonly List<WritingPlace> places = [];
-    private readonly TextBlock prompt = new() { TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
+    private readonly List<(OnboardingPart Part, TextBlock Name, List<Border> Pips)> parts = [];
+    private readonly List<TextBlock> tryMarks = [];
+    private readonly TextBlock firstStep = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock landedText = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly Border landedChip = new() { Visibility = Visibility.Collapsed, Padding = new Thickness(6, 1, 6, 1) };
-    private readonly Button tryButton = new();
+    private readonly Border practicePage = new();
+    private readonly Button tryButton = new() { Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+    private readonly Border keepOpen = Keycap("");
     private readonly TextBlock found = new()
     {
-        TextAlignment = TextAlignment.Center,
         Visibility = Visibility.Collapsed,
         Foreground = (Brush)Application.Current.Resources["SystemFillColorSuccessBrush"],
     };
     private int index;
+    private bool opened;
     private string? landed;
     internal SettingsRows Rows { get; }
 
@@ -48,10 +55,14 @@ public sealed partial class WelcomeWindow : Window
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Window.ico"));
         WindowChrome.Extend(this, WindowTitleBar, Title, tall: false);
         if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
             presenter.IsMaximizable = false;
+            presenter.IsResizable = false;
+        }
         Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, opening, tryPractice);
         Back.Content = SettingsDeclaration.Text("onboarding-back");
-        Pips.NumberOfPages = steps.Length;
+        Skip.Content = SettingsDeclaration.Text(Words.SkipPractice);
+        BuildParts();
         foreach (var step in steps)
             pages[step] = Page(step);
         Rows.OnSaved = () =>
@@ -63,10 +74,17 @@ public sealed partial class WelcomeWindow : Window
         Show(0);
     }
 
-    /// <summary>On the Try it page the opening shortcut opens the practice picker.</summary>
-    internal bool WaitingForShortcut => steps[index] == OnboardingStepId.Practice;
+    /// <summary>On the practice pages the opening shortcut opens the practice picker.</summary>
+    internal bool WaitingForShortcut => steps[index] is OnboardingStepId.Practice or OnboardingStepId.Moves;
 
-    /// <summary>The practice citation lands in the Try it page; false when Welcome is on another page.</summary>
+    /// <summary>The practice picker opened from Welcome: the first step ticks.</summary>
+    internal void PracticeOpened()
+    {
+        opened = true;
+        Update();
+    }
+
+    /// <summary>The practice citation lands in the first citation's page; false when Welcome is on another page.</summary>
     internal bool PracticeLanded(string citation)
     {
         if (!WaitingForShortcut)
@@ -77,37 +95,86 @@ public sealed partial class WelcomeWindow : Window
         return true;
     }
 
-    private UIElement Page(OnboardingStepId step)
+    /// <summary>Each part's name over one pip per page.</summary>
+    private void BuildParts()
     {
-        var panel = new StackPanel { Spacing = 12 };
+        foreach (var part in Words.Parts)
+        {
+            var column = new StackPanel { Spacing = 4 };
+            var name = new TextBlock
+            {
+                Text = SettingsDeclaration.Text(part.Title),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+            };
+            var pipRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center };
+            var pips = new List<Border>();
+            foreach (var _ in Words.Steps.Where(step => step.Part == part.Id))
+            {
+                var pip = new Border { Width = 6, Height = 6, CornerRadius = new CornerRadius(3) };
+                pips.Add(pip);
+                pipRow.Children.Add(pip);
+            }
+            column.Children.Add(name);
+            column.Children.Add(pipRow);
+            Parts.Children.Add(column);
+            parts.Add((part.Id, name, pips));
+        }
+    }
+
+    private (UIElement Teach, UIElement Rows) Page(OnboardingStepId step)
+    {
+        var teach = new StackPanel { Spacing = 8 };
+        var panel = new StackPanel { Spacing = 8 };
         switch (step)
         {
             case OnboardingStepId.Hello:
                 found.Text = "✓ " + SettingsDeclaration.Text(Words.HelloFound);
                 panel.Children.Add(found);
-                panel.Children.Add(Secondary(SettingsDeclaration.Text(Words.HelloNote)));
+                foreach (var fact in Words.Facts)
+                {
+                    panel.Children.Add(new CommunityToolkit.WinUI.Controls.SettingsCard
+                    {
+                        Header = SettingsDeclaration.Text(fact.Title),
+                        Description = SettingsDeclaration.Text(fact.Line),
+                        HeaderIcon = new FontIcon
+                        {
+                            Glyph = fact.Id switch
+                            {
+                                OnboardingFactId.Library => "",
+                                OnboardingFactId.Anywhere => "",
+                                _ => "",
+                            },
+                        },
+                    });
+                }
                 break;
             case OnboardingStepId.Library:
+                teach.Children.Add(Secondary(SettingsDeclaration.Text(Words.HelloNote)));
                 Rows.Add(Words.Library, panel);
                 break;
             case OnboardingStepId.Practice:
-                prompt.Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"];
-                panel.Children.Add(prompt);
-                Rows.Add(Words.Shortcut, panel);
+                teach.Children.Add(TrySteps());
+                panel.Children.Add(PracticePage());
                 tryButton.Click += (_, _) =>
                 {
                     landed = null;
+                    opened = true;
                     Update();
                     tryPractice();
                 };
-                panel.Children.Add(new CommunityToolkit.WinUI.Controls.SettingsCard
-                {
-                    Header = SettingsDeclaration.Text(Words.Sample),
-                    Description = SettingsDeclaration.Text("settings-welcome-sample-line"),
-                    Content = tryButton,
-                });
+                panel.Children.Add(tryButton);
+                Rows.Add(Words.Shortcut, panel);
+                break;
+            case OnboardingStepId.Moves:
+                foreach (var tip in Words.Moves)
+                    panel.Children.Add(TipCard(tip));
+                var again = new Button { Content = SettingsDeclaration.Text(Words.TryOpen) };
+                again.Click += (_, _) => tryPractice();
+                panel.Children.Add(again);
                 break;
             case OnboardingStepId.Writing:
+                teach.Children.Add(Secondary(SettingsDeclaration.Text(Words.WritingFooter)));
                 foreach (var place in Words.Writing)
                 {
                     var check = new CheckBox { MinWidth = 0 };
@@ -122,124 +189,141 @@ public sealed partial class WelcomeWindow : Window
                         Content = check,
                     });
                 }
-                panel.Children.Add(Secondary(SettingsDeclaration.Text(Words.WritingFooter)));
                 break;
-            case OnboardingStepId.Tour:
-                panel.Children.Add(Tour());
-                foreach (var item in Words.Optional.Where(item => item.Action == SettingsAction.AllowPaste))
-                    Rows.Add(item.Row, panel);
-                panel.Children.Add(Secondary(SettingsDeclaration.Text(Words.Home)));
+            case OnboardingStepId.Settings:
+                foreach (var row in Words.Settings)
+                    Rows.Add(row, panel);
+                break;
+            case OnboardingStepId.Ready:
+                teach.Children.Add(Secondary(SettingsDeclaration.Text(Words.ReadyHelp)));
+                panel.Children.Add(new CommunityToolkit.WinUI.Controls.SettingsCard
+                {
+                    Header = SettingsDeclaration.Text(Words.Open),
+                    Description = SettingsDeclaration.Text(Words.Home),
+                    Content = keepOpen,
+                });
+                foreach (var tip in Words.Keep)
+                    panel.Children.Add(TipCard(tip));
                 break;
         }
-        return panel;
+        return (teach, panel);
     }
 
-    /// <summary>The keys worth knowing: each key in a keycap, then what it does.</summary>
-    private static Grid Tour()
+    /// <summary>The first citation's steps: each number turns into a tick as it happens.</summary>
+    private Grid TrySteps()
     {
-        var grid = new Grid { ColumnSpacing = 12, RowSpacing = 10, HorizontalAlignment = HorizontalAlignment.Center };
+        var grid = new Grid { ColumnSpacing = 10, RowSpacing = 10 };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        int row = 0;
-        foreach (var tip in Words.Tour)
+        for (int row = 0; row < Words.TrySteps.Length; row++)
         {
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            if (tip.Keys is { } keys)
+            var mark = new TextBlock
             {
-                var key = new Border
-                {
-                    Padding = new Thickness(6, 1, 6, 2),
-                    CornerRadius = new CornerRadius(4),
-                    BorderThickness = new Thickness(1),
-                    BorderBrush = (Brush)Application.Current.Resources["ControlStrokeColorDefaultBrush"],
-                    Background = (Brush)Application.Current.Resources["ControlFillColorDefaultBrush"],
-                    HorizontalAlignment = HorizontalAlignment.Right,
-                    VerticalAlignment = VerticalAlignment.Top,
-                    Child = new TextBlock { Text = keys, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] },
-                };
-                Grid.SetRow(key, row);
-                grid.Children.Add(key);
-            }
-            var about = new StackPanel();
-            about.Children.Add(new TextBlock
-            {
-                Text = SettingsDeclaration.Text(tip.Title),
+                Text = (row + 1).ToString(System.Globalization.CultureInfo.CurrentCulture),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
                 Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
-            });
-            about.Children.Add(new TextBlock
+            };
+            tryMarks.Add(mark);
+            var circle = new Border
             {
-                Text = SettingsDeclaration.Text(tip.Line),
+                Width = 24,
+                Height = 24,
+                CornerRadius = new CornerRadius(12),
+                Background = (Brush)Application.Current.Resources["ControlFillColorSecondaryBrush"],
+                Child = mark,
+            };
+            Grid.SetRow(circle, row);
+            grid.Children.Add(circle);
+            var label = row == 0 ? firstStep : new TextBlock
+            {
+                Text = SettingsDeclaration.Text(Words.TrySteps[row]),
                 TextWrapping = TextWrapping.Wrap,
-                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-                Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
-            });
-            Grid.SetRow(about, row);
-            Grid.SetColumn(about, 1);
-            grid.Children.Add(about);
-            row++;
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            Grid.SetRow(label, row);
+            Grid.SetColumn(label, 1);
+            grid.Children.Add(label);
         }
         return grid;
     }
+
+    /// <summary>A page of a document: the practice citation lands at its end.</summary>
+    private Border PracticePage()
+    {
+        var sentence = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        sentence.Children.Add(new TextBlock
+        {
+            Text = SettingsDeclaration.Text(Words.TrySentence),
+            FontFamily = new FontFamily("Cambria"),
+            Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"],
+            Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+        });
+        landedText.Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"];
+        landedText.FontFamily = new FontFamily("Cambria");
+        landedChip.Child = landedText;
+        landedChip.CornerRadius = new CornerRadius(4);
+        landedChip.Background = (Brush)Application.Current.Resources["AccentFillColorSelectedTextBackgroundBrush"];
+        landedText.Foreground = (Brush)Application.Current.Resources["TextOnAccentFillColorSelectedTextBrush"];
+        sentence.Children.Add(landedChip);
+        practicePage.Padding = new Thickness(18, 14, 18, 14);
+        practicePage.CornerRadius = new CornerRadius(8);
+        practicePage.BorderThickness = new Thickness(1);
+        practicePage.Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"];
+        practicePage.Child = sentence;
+        return practicePage;
+    }
+
+    private static CommunityToolkit.WinUI.Controls.SettingsCard TipCard(OnboardingTip tip) => new()
+    {
+        Header = SettingsDeclaration.Text(tip.Title),
+        Description = SettingsDeclaration.Text(tip.Line),
+        Content = tip.Keys is { } keys ? Keycap(keys) : null,
+    };
+
+    private static Border Keycap(string keys) => new()
+    {
+        Padding = new Thickness(6, 1, 6, 2),
+        CornerRadius = new CornerRadius(4),
+        BorderThickness = new Thickness(1),
+        BorderBrush = (Brush)Application.Current.Resources["ControlStrokeColorDefaultBrush"],
+        Background = (Brush)Application.Current.Resources["ControlFillColorDefaultBrush"],
+        Child = new TextBlock { Text = keys, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] },
+    };
 
     private static TextBlock Secondary(string text) => new()
     {
         Text = text,
         TextWrapping = TextWrapping.Wrap,
-        TextAlignment = TextAlignment.Center,
         Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
     };
 
-    /// <summary>The page's hero: the bird first, the practice sentence on Try it, a Fluent symbol elsewhere.</summary>
+    /// <summary>The page's illustration: the bird on Hello and Ready, a Fluent symbol elsewhere.</summary>
     private UIElement MakeHero(OnboardingStepId step)
     {
-        if (step == OnboardingStepId.Hello)
+        if (step is OnboardingStepId.Hello or OnboardingStepId.Ready)
         {
             string mark = Layout.ActualTheme == ElementTheme.Dark ? "WelcomeMarkDark" : "WelcomeMark";
             return new Image
             {
                 Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri($"ms-appx:///Assets/{mark}.png")),
-                Width = 72,
-                Height = 72,
-            };
-        }
-        if (step == OnboardingStepId.Practice)
-        {
-            var sentence = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-            sentence.Children.Add(new TextBlock
-            {
-                Text = SettingsDeclaration.Text(Words.TrySentence),
-                Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"],
-                Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
-            });
-            landedText.Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"];
-            // The chip moves to this page's new sentence from the last one drawn.
-            if (landedChip.Parent is Panel previous)
-                previous.Children.Remove(landedChip);
-            landedChip.Child = landedText;
-            landedChip.CornerRadius = new CornerRadius(4);
-            landedChip.Background = (Brush)Application.Current.Resources["AccentFillColorSelectedTextBackgroundBrush"];
-            landedText.Foreground = (Brush)Application.Current.Resources["TextOnAccentFillColorSelectedTextBrush"];
-            sentence.Children.Add(landedChip);
-            return new Border
-            {
-                Padding = new Thickness(18, 12, 18, 12),
-                CornerRadius = new CornerRadius(8),
-                BorderThickness = new Thickness(1),
-                BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
-                Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"],
-                Child = sentence,
+                Width = 64,
+                Height = 64,
             };
         }
         string glyph = step switch
         {
-            OnboardingStepId.Library => "",
+            OnboardingStepId.Library => "",
+            OnboardingStepId.Practice => "",
+            OnboardingStepId.Moves => "",
             OnboardingStepId.Writing => "",
-            _ => "",
+            _ => "",
         };
         return new FontIcon
         {
             Glyph = glyph,
-            FontSize = 48,
+            FontSize = 40,
             Foreground = (Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"],
         };
     }
@@ -251,43 +335,66 @@ public sealed partial class WelcomeWindow : Window
         Hero.Content = MakeHero(step.Id);
         Heading.Text = SettingsDeclaration.Text(step.Title);
         Line.Text = SettingsDeclaration.Text(step.Line);
-        // A page's panel moves between pages' hosts only through this one slot.
+        // A page's panels move between pages' hosts only through these slots.
+        Teach.Content = null;
         StepRows.Content = null;
-        StepRows.Content = pages[step.Id];
-        Pips.SelectedPageIndex = index;
-        Scroller.ChangeView(null, 0, null, disableAnimation: true);
+        Teach.Content = pages[step.Id].Teach;
+        StepRows.Content = pages[step.Id].Rows;
         Update();
     }
 
-    /// <summary>Continue's words: Get Started first, Skip on Try it until the citation lands, the finish last.</summary>
+    /// <summary>The parts, the footer and the first citation's ticks, from where the person is.</summary>
     private void Update()
     {
         bool last = index == steps.Length - 1;
-        var step = steps[index];
+        var current = Words.Steps[index];
+        var accent = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
+        var quiet = (Brush)Application.Current.Resources["ControlStrongFillColorDisabledBrush"];
+        foreach (var (part, name, pips) in parts)
+        {
+            bool here = part == current.Part;
+            name.Foreground = (Brush)Application.Current.Resources[here ? "TextFillColorPrimaryBrush" : "TextFillColorSecondaryBrush"];
+            name.FontWeight = here ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+            int first = Array.FindIndex(Words.Steps, step => step.Part == part);
+            for (int offset = 0; offset < pips.Count; offset++)
+            {
+                int page = first + offset;
+                pips[offset].Width = page == index ? 16 : 6;
+                pips[offset].Background = page <= index ? accent : quiet;
+            }
+        }
         Back.Visibility = index > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Skip.Visibility = current.Skippable && landed is null ? Visibility.Visible : Visibility.Collapsed;
         Next.Content = SettingsDeclaration.Text(
             last ? Words.Finish
-            : step == OnboardingStepId.Hello ? "settings-welcome-get-started"
-            : step == OnboardingStepId.Practice && landed is null ? Words.Skip
+            : current.Id == OnboardingStepId.Hello ? "settings-welcome-get-started"
             : "onboarding-next");
         string? keys = Rows.LiveShortcut;
-        prompt.Text = (landed, keys) switch
+        firstStep.Text = keys is { } live ? SettingsDeclaration.Text(Words.TrySteps[0], live) : SettingsDeclaration.Text(Words.TryStepButton);
+        ((TextBlock)keepOpen.Child).Text = keys ?? "";
+        keepOpen.Visibility = keys is null ? Visibility.Collapsed : Visibility.Visible;
+        bool[] done = [opened || landed is not null, landed is not null, landed is not null];
+        for (int step = 0; step < tryMarks.Count; step++)
         {
-            (not null, { } live) => SettingsDeclaration.Text(Words.TryDone, live),
-            (not null, null) => SettingsDeclaration.Text(Words.TryDoneOpen),
-            (null, { } live) => SettingsDeclaration.Text(Words.TryPrompt, live),
-            _ => SettingsDeclaration.Text(Words.TryPromptButton),
-        };
+            bool ticked = step < done.Length && done[step];
+            tryMarks[step].Text = ticked ? "✓" : (step + 1).ToString(System.Globalization.CultureInfo.CurrentCulture);
+            if (tryMarks[step].Parent is Border circle)
+                circle.Background = (Brush)Application.Current.Resources[ticked ? "SystemFillColorSuccessBrush" : "ControlFillColorSecondaryBrush"];
+            tryMarks[step].Foreground = (Brush)Application.Current.Resources[ticked ? "TextOnAccentFillColorPrimaryBrush" : "TextFillColorPrimaryBrush"];
+        }
         landedText.Text = landed ?? "";
         landedChip.Visibility = landed is null ? Visibility.Collapsed : Visibility.Visible;
+        practicePage.BorderBrush = (Brush)Application.Current.Resources[landed is null ? "CardStrokeColorDefaultBrush" : "AccentFillColorDefaultBrush"];
         tryButton.Content = SettingsDeclaration.Text(landed is null ? Words.TryOpen : Words.TryDoneButton);
     }
 
+    /// <summary>The engine's fixed size, under the title bar, centred in the work area.</summary>
     private void SizeOnOpen(object sender, RoutedEventArgs args)
     {
         Layout.Loaded -= SizeOnOpen;
         double scale = Layout.XamlRoot.RasterizationScale;
-        AppWindow.ResizeClient(new SizeInt32((int)Math.Ceiling(600 * scale), (int)Math.Ceiling((620 + WindowChrome.Height(tall: false)) * scale)));
+        AppWindow.ResizeClient(new SizeInt32((int)Math.Ceiling(LayoutTokens.WelcomeWidth * scale),
+            (int)Math.Ceiling((LayoutTokens.WelcomeHeight + WindowChrome.Height(tall: false)) * scale)));
         var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
         var size = AppWindow.Size;
         AppWindow.Move(new PointInt32(work.X + Math.Max(0, (work.Width - size.Width) / 2),
@@ -295,6 +402,10 @@ public sealed partial class WelcomeWindow : Window
     }
 
     private void GoBack(object sender, RoutedEventArgs args) => Show(index - 1);
+
+    /// <summary>Skip Practice goes on to the first page after the practice part.</summary>
+    private void SkipPractice(object sender, RoutedEventArgs args) =>
+        Show(Array.FindLastIndex(Words.Steps, step => step.Part == OnboardingPart.Practice) + 1);
 
     private void GoNext(object sender, RoutedEventArgs args)
     {

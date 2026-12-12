@@ -15,7 +15,7 @@ system and what Ibis does today.
 | Write into the front app | Put text on the clipboard, send Cmd+V, put the old clipboard back; terminals get a copy | Same with `SendInput` Ctrl+V | Remote desktop portal for the key press | All three; restore is the rule |
 | System search | Spotlight items and App Intents | Windows search or Command Palette extension | Search provider over D-Bus, activatable before the app runs | GNOME done; Mac and Windows on the ideas list |
 | Settings | One window, sidebar of panes, controls from the system (SwiftUI `Form`) | Settings page with `SettingsCard` and `SettingsExpander` (WinUI community toolkit look) | `AdwPreferencesDialog` with pages and groups | All three, from one engine declaration |
-| First run | A short welcome that asks for permissions only when needed, with a way to skip | Same | Same | Welcome on all three |
+| First run | Welcome: seven pages in three parts (Set up, Practice, Make it yours), two columns, one fixed size that fits 1280x720 at any scale, never scrolls; only Practice can be skipped | Same | Same | Welcome on all three |
 | Updates | Sparkle-style check in Settings with a channel picker | MSIX or an installer that updates itself (winget for discovery) | Distribution package or Flatpak; the app does not update itself | Mac (Sparkle); Windows and GNOME: Ibis checks GitHub and says when a version is out; Windows swaps in the checked files and relaunches, GNOME hands the checked `.deb` to App Center or Software |
 | Uninstall and reset | Drag to Bin plus a Reset in Settings; remove what the app added to other apps first | Settings > Apps runs the uninstaller | Package manager | Settings > Troubleshooting: Repair Ibis and Remove Ibis (takes out what Ibis added, turns off login, then hands over to the system's way); `ibis uninstall` and `ibis repair` |
 | Office add-in | Task pane add-in from a manifest; ribbon buttons on Home and the tab that fits (References); sideloaded add-ins open once from Add-ins > Developer Add-ins | Same | n/a | Done; first-open help in Settings |
@@ -391,7 +391,7 @@ case fails to build until all three show it.
 | Words, in every language | `locales/*.ftl` | Catalogue tests; apps read generated word lists, never literals |
 | Picker commands, their keys and where each runs | `keys.rs` (`defaults`, `available`) | Key tests; Settings > Shortcuts and the keyboard help read the same table |
 | Settings pages, rows, controls and actions | `settings/declaration.rs` | Generated per system; exhaustive `Action` handling |
-| Welcome's pages and tour | `declaration::onboarding` | Same |
+| Welcome's pages, parts, row budgets and keys | `declaration::onboarding` | Same |
 | Help (and where feedback goes) | `declaration::help` | Order test in the engine; exhaustive `HelpCommand` handling; the Mac status-menu test |
 | Messages: kind, weight, place, lifetime | `PickerNoticeKind` and [Messages](#messages) | One notice band per app |
 | Sizes shared across systems | `picker::layout` tokens | Generated layout constants |

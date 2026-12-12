@@ -134,45 +134,27 @@ struct Onboarding: Hashable, Sendable {
     let helloFound: String
     let helloNote: String
     let home: String
-    let job: String
     let keep: [OnboardingTip]
     let library: SettingsRow
-    let login: String
-    let loginLine: String
     let moves: [OnboardingTip]
-    let office: String
     let officeButton: String
-    let officeLine: String
     let open: String
-    let optional: [OnboardingAction]
-    let optionalTitle: String
     let parts: [OnboardingPartWords]
-    let practice: String
     let readyHelp: String
     let sample: String
     let settings: [SettingsRow]
     let shortcut: SettingsRow
-    let skip: String
     let skipPractice: String
     let steps: [OnboardingStep]
     let title: String
-    let tryDone: String
     let tryDoneButton: String
-    let tryDoneOpen: String
     let tryOpen: String
-    let tryPrompt: String
-    let tryPromptButton: String
     let trySentence: String
     let tryStepButton: String
     let trySteps: [String]
     let writing: [OnboardingWriting]
     let writingFooter: String
     let zotero: String
-}
-struct OnboardingAction: Hashable, Sendable {
-    let action: SettingsAction
-    let button: String
-    let row: SettingsRow
 }
 struct OnboardingFact: Hashable, Sendable {
     let id: OnboardingFactId
@@ -224,7 +206,6 @@ struct OnboardingWriting: Hashable, Sendable {
     let title: String
 }
 enum SettingsAction: String, Hashable, Sendable {
-    case showShortcutCard = "show-shortcut-card"
     case chooseLibrary = "choose-library"
     case reloadLibrary = "reload-library"
     case chooseZoteroProfile = "choose-zotero-profile"
@@ -254,7 +235,6 @@ enum SettingsAction: String, Hashable, Sendable {
     case viewLicence = "view-licence"
     case openSourceLicences = "open-source-licences"
     case openAboutLinks = "open-about-links"
-    case setUpLogin = "set-up-login"
     case allowPaste = "allow-paste"
     case checkForUpdates = "check-for-updates"
     case installUpdate = "install-update"
@@ -267,7 +247,6 @@ enum SettingsAction: String, Hashable, Sendable {
     case setUpWord = "set-up-word"
     case removeWord = "remove-word"
     case revealWordAddIn = "reveal-word-add-in"
-    case tryPractice = "try-practice"
     case setEditorEndpoint = "set-editor-endpoint"
     case setUnpaywallEmail = "set-unpaywall-email"
 }
@@ -287,7 +266,6 @@ enum SettingsCapability: String, Hashable, Sendable {
     case pickerAppearance = "picker-appearance"
     case previewPanel = "preview-panel"
     case colourMenuBar = "colour-menu-bar"
-    case shortcutCard = "shortcut-card"
     case shortcutPortal = "shortcut-portal"
     case screenReading = "screen-reading"
     case updates = "updates"
@@ -2866,7 +2844,6 @@ enum SettingsDeclaration {
         helloFound: "settings-welcome-hello-found",
         helloNote: "settings-welcome-intro-note",
         home: "settings-welcome-home-mac",
-        job: "about-mission",
         keep: [
             OnboardingTip(
                 command: .actions,
@@ -2898,8 +2875,6 @@ enum SettingsDeclaration {
             settingsKey: nil,
             target: nil
         ),
-        login: "settings-welcome-login",
-        loginLine: "settings-welcome-login-line",
         moves: [
             OnboardingTip(
                 command: .toggle,
@@ -2926,162 +2901,13 @@ enum SettingsDeclaration {
                 title: "settings-welcome-tip-commands"
             )
         ],
-        office: "settings-welcome-office",
         officeButton: "settings-welcome-office-button",
-        officeLine: "settings-welcome-office-line",
         open: "picker-native-open",
-        optional: [
-            OnboardingAction(
-                action: .allowPaste,
-                button: "general-paste-open",
-                row: SettingsRow(
-                    binding: .preference(key: .paste),
-                    capability: .nativePaste,
-                    control: .toggle(default: true),
-                    enabledWhen: nil,
-                    help: "general-paste-description",
-                    helpLine: "general-paste-description",
-                    id: .paste,
-                    label: "general-paste-label",
-                    searchWords: ["settings-paste-words"],
-                    settingsKey: "paste",
-                    target: nil
-                )
-            ),
-            OnboardingAction(
-                action: .setUpLogin,
-                button: "picker-native-login-offer-turn-on",
-                row: SettingsRow(
-                    binding: .native(key: .loginItem),
-                    capability: .loginItem,
-                    control: .toggle(default: false),
-                    enabledWhen: nil,
-                    help: "general-login-description",
-                    helpLine: "general-login-description",
-                    id: .loginItem,
-                    label: "general-login-label",
-                    searchWords: ["settings-startup-words"],
-                    settingsKey: nil,
-                    target: nil
-                )
-            ),
-            OnboardingAction(
-                action: .setUpWord,
-                button: "settings-word-set-up",
-                row: SettingsRow(
-                    binding: .native(key: .wordPane),
-                    capability: .wordPane,
-                    control: .status(
-                        states: [
-                            SettingsStatusState(
-                                action: SettingsStatusAction(id: .removeWord, label: "settings-word-remove"),
-                                id: "ready",
-                                text: "settings-word-ready"
-                            ),
-                            SettingsStatusState(
-                                action: SettingsStatusAction(id: .setUpWord, label: "settings-word-set-up"),
-                                id: "needed",
-                                text: "settings-word-needed"
-                            ),
-                            SettingsStatusState(action: nil, id: "working", text: "settings-word-working"),
-                            SettingsStatusState(action: nil, id: "removing", text: "settings-word-removing"),
-                            SettingsStatusState(action: nil, id: "no-word", text: "settings-word-missing"),
-                            SettingsStatusState(
-                                action: SettingsStatusAction(id: .setUpWord, label: "settings-word-restart"),
-                                id: "stopped",
-                                text: "settings-word-stopped"
-                            ),
-                            SettingsStatusState(
-                                action: SettingsStatusAction(id: .setUpWord, label: "settings-word-try-again"),
-                                id: "port-busy",
-                                text: "settings-word-port-busy"
-                            ),
-                            SettingsStatusState(
-                                action: SettingsStatusAction(id: .setUpWord, label: "settings-word-renew"),
-                                id: "expired",
-                                text: "settings-word-expired"
-                            ),
-                            SettingsStatusState(
-                                action: SettingsStatusAction(id: .setUpWord, label: "settings-word-update"),
-                                id: "outdated",
-                                text: "settings-word-outdated"
-                            ),
-                            SettingsStatusState(
-                                action: SettingsStatusAction(id: .revealWordAddIn, label: "settings-word-show-files"),
-                                id: "refresh-blocked",
-                                text: "settings-word-refresh-blocked"
-                            )
-                        ]
-                    ),
-                    enabledWhen: nil,
-                    help: "settings-word-help",
-                    helpLine: "settings-word-line",
-                    id: .wordPane,
-                    label: "settings-word",
-                    searchWords: ["settings-word-words"],
-                    settingsKey: nil,
-                    target: nil
-                )
-            ),
-            OnboardingAction(
-                action: .openIntegrations,
-                button: "settings-permission-connections",
-                row: SettingsRow(
-                    binding: .aiApps,
-                    capability: .always,
-                    control: .detail(button: nil, target: .assistants),
-                    enabledWhen: nil,
-                    help: "ai-apps-description",
-                    helpLine: "ai-apps-description",
-                    id: .aiApps,
-                    label: "ai-apps-group",
-                    searchWords: ["ai-apps-words"],
-                    settingsKey: nil,
-                    target: nil
-                )
-            ),
-            OnboardingAction(
-                action: .tryPractice,
-                button: "onboarding-practice-button",
-                row: SettingsRow(
-                    binding: .action(key: .tryPractice),
-                    capability: .always,
-                    control: .action(button: "onboarding-practice-button"),
-                    enabledWhen: nil,
-                    help: "onboarding-practice-help",
-                    helpLine: "onboarding-practice-help",
-                    id: .tryPractice,
-                    label: "onboarding-practice-label",
-                    searchWords: [],
-                    settingsKey: nil,
-                    target: nil
-                )
-            ),
-            OnboardingAction(
-                action: .showShortcutCard,
-                button: "onboarding-show-keys",
-                row: SettingsRow(
-                    binding: .action(key: .showShortcutCard),
-                    capability: .shortcutCard,
-                    control: .action(button: "onboarding-show-keys"),
-                    enabledWhen: nil,
-                    help: "onboarding-show-keys-line",
-                    helpLine: "onboarding-show-keys-line",
-                    id: .showShortcutCard,
-                    label: "onboarding-show-keys-label",
-                    searchWords: [],
-                    settingsKey: nil,
-                    target: nil
-                )
-            )
-        ],
-        optionalTitle: "settings-welcome-optional",
         parts: [
             OnboardingPartWords(id: .setUp, title: "onboarding-part-set-up"),
             OnboardingPartWords(id: .practice, title: "onboarding-part-practice"),
             OnboardingPartWords(id: .yours, title: "onboarding-part-yours")
         ],
-        practice: "settings-welcome-practice",
         readyHelp: "settings-welcome-ready-help",
         sample: "setup-samples",
         settings: [
@@ -3164,7 +2990,6 @@ enum SettingsDeclaration {
             settingsKey: nil,
             target: nil
         ),
-        skip: "settings-welcome-skip",
         skipPractice: "settings-welcome-skip-practice",
         steps: [
             OnboardingStep(
@@ -3225,12 +3050,8 @@ enum SettingsDeclaration {
             )
         ],
         title: "onboarding-title",
-        tryDone: "settings-welcome-try-done",
         tryDoneButton: "settings-welcome-try-again",
-        tryDoneOpen: "settings-welcome-try-done-open",
         tryOpen: "picker-native-open",
-        tryPrompt: "settings-welcome-try-prompt",
-        tryPromptButton: "settings-welcome-try-prompt-button",
         trySentence: "settings-welcome-paste-sentence",
         tryStepButton: "settings-welcome-try-step-button",
         trySteps: [
@@ -3523,13 +3344,7 @@ enum SettingsDeclaration {
         "onboarding-part-practice": .onboardingPartPractice,
         "onboarding-part-set-up": .onboardingPartSetUp,
         "onboarding-part-yours": .onboardingPartYours,
-        "onboarding-practice-button": .onboardingPracticeButton,
-        "onboarding-practice-help": .onboardingPracticeHelp,
-        "onboarding-practice-label": .onboardingPracticeLabel,
         "onboarding-progress": .onboardingProgress,
-        "onboarding-show-keys": .onboardingShowKeys,
-        "onboarding-show-keys-label": .onboardingShowKeysLabel,
-        "onboarding-show-keys-line": .onboardingShowKeysLine,
         "onboarding-title": .onboardingTitle,
         "onboarding-try-shortcut": .onboardingTryShortcut,
         "palette-actions-title": .paletteActionsTitle,
@@ -3553,7 +3368,6 @@ enum SettingsDeclaration {
         "picker-native-density": .pickerNativeDensity,
         "picker-native-edit-page": .pickerNativeEditPage,
         "picker-native-locate-file": .pickerNativeLocateFile,
-        "picker-native-login-offer-turn-on": .pickerNativeLoginOfferTurnOn,
         "picker-native-notice-dismiss": .pickerNativeNoticeDismiss,
         "picker-native-open": .pickerNativeOpen,
         "picker-native-open-source": .pickerNativeOpenSource,
@@ -3735,7 +3549,6 @@ enum SettingsDeclaration {
         "settings-pause-ai-line": .settingsPauseAiLine,
         "settings-pause-paste": .settingsPausePaste,
         "settings-permission-citing": .settingsPermissionCiting,
-        "settings-permission-connections": .settingsPermissionConnections,
         "settings-permission-editor-unavailable": .settingsPermissionEditorUnavailable,
         "settings-permission-off": .settingsPermissionOff,
         "settings-permission-on": .settingsPermissionOn,
@@ -3878,18 +3691,12 @@ enum SettingsDeclaration {
         "settings-welcome-intro-note": .settingsWelcomeIntroNote,
         "settings-welcome-library-footer": .settingsWelcomeLibraryFooter,
         "settings-welcome-library-line": .settingsWelcomeLibraryLine,
-        "settings-welcome-login": .settingsWelcomeLogin,
-        "settings-welcome-login-line": .settingsWelcomeLoginLine,
         "settings-welcome-moves-line": .settingsWelcomeMovesLine,
         "settings-welcome-moves-title": .settingsWelcomeMovesTitle,
         "settings-welcome-obsidian-more": .settingsWelcomeObsidianMore,
-        "settings-welcome-office": .settingsWelcomeOffice,
         "settings-welcome-office-button": .settingsWelcomeOfficeButton,
         "settings-welcome-office-footer": .settingsWelcomeOfficeFooter,
-        "settings-welcome-office-line": .settingsWelcomeOfficeLine,
-        "settings-welcome-optional": .settingsWelcomeOptional,
         "settings-welcome-paste-sentence": .settingsWelcomePasteSentence,
-        "settings-welcome-practice": .settingsWelcomePractice,
         "settings-welcome-practice-prompt": .settingsWelcomePracticePrompt,
         "settings-welcome-ready-help": .settingsWelcomeReadyHelp,
         "settings-welcome-ready-line": .settingsWelcomeReadyLine,
@@ -3901,7 +3708,6 @@ enum SettingsDeclaration {
         "settings-welcome-setup": .settingsWelcomeSetup,
         "settings-welcome-shortcut-card-done": .settingsWelcomeShortcutCardDone,
         "settings-welcome-shortcut-change": .settingsWelcomeShortcutChange,
-        "settings-welcome-skip": .settingsWelcomeSkip,
         "settings-welcome-skip-practice": .settingsWelcomeSkipPractice,
         "settings-welcome-start": .settingsWelcomeStart,
         "settings-welcome-tip-again": .settingsWelcomeTipAgain,
@@ -3915,11 +3721,7 @@ enum SettingsDeclaration {
         "settings-welcome-tip-several": .settingsWelcomeTipSeveral,
         "settings-welcome-tip-several-line": .settingsWelcomeTipSeveralLine,
         "settings-welcome-try-again": .settingsWelcomeTryAgain,
-        "settings-welcome-try-done": .settingsWelcomeTryDone,
-        "settings-welcome-try-done-open": .settingsWelcomeTryDoneOpen,
         "settings-welcome-try-line": .settingsWelcomeTryLine,
-        "settings-welcome-try-prompt": .settingsWelcomeTryPrompt,
-        "settings-welcome-try-prompt-button": .settingsWelcomeTryPromptButton,
         "settings-welcome-try-step-button": .settingsWelcomeTryStepButton,
         "settings-welcome-try-step-open": .settingsWelcomeTryStepOpen,
         "settings-welcome-try-step-return": .settingsWelcomeTryStepReturn,

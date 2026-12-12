@@ -467,6 +467,19 @@ struct SettingsRowView: View {
     let focus: FocusState<SettingsRowId?>.Binding
     @State private var confirmingReset = false
 
+    /// Settings and Welcome draw declared rows with this one view.
+    init(row: SettingsRow, model: SettingsModel, shortcuts: OpeningShortcuts, loginItem: LoginItem,
+         libraries: LibrarySources, fixLibrary: @escaping (PickerFix) -> Void,
+         focus: FocusState<SettingsRowId?>.Binding) {
+        self.row = row
+        self.model = model
+        self.shortcuts = shortcuts
+        self.loginItem = loginItem
+        self.libraries = libraries
+        self.fixLibrary = fixLibrary
+        self.focus = focus
+    }
+
     private var title: String { SettingsDeclaration.text(row.label) }
     private var helpLine: String { SettingsDeclaration.text(row.helpLine) }
     private var help: String {
@@ -769,8 +782,7 @@ struct SettingsRowView: View {
              .manageCustomStyles, .manageProjects, .editAppFormats, .openAboutLinks, .viewLicence, .openSourceLicences,
              .importSettings, .exportSettings, .installCli, .copyDiagnostics, .copyVersion, .pauseAi,
              .clearHistory, .clearSearchHistory, .resetPickerKeys, .setUnpaywallEmail,
-             .openPicker, .showShortcutCard, .tryPractice: break
-        case .setUpLogin: loginItem.setEnabled(true)
+             .openPicker: break
         }
     }
     private func copy(_ text: String) {

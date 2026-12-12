@@ -3,9 +3,10 @@ import CIbisNative
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Welcome: five pages, the same on every system. Hello, choose a library,
-/// try one citation in the real picker over sample papers, say where you
-/// write, then the keys worth knowing. Closing at any page leaves a working
+/// Welcome: the engine's seven pages in three parts, the same on every
+/// system. Set up (hello, library), practice (one citation in the real picker
+/// over sample papers, then a few more moves) and make it yours (where you
+/// write, everyday settings, ready). Closing at any page leaves a working
 /// Ibis; Help › Welcome to Ibis opens it again. Paste access is asked at the
 /// first paste into another app, not here.
 @MainActor
@@ -49,6 +50,7 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
             },
             practice: { [setup] in
                 setup.landed = nil
+                setup.opened = true
                 tryPractice()
             },
             finish: { [weak self] in self?.close() }
@@ -61,6 +63,7 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
         if window?.isVisible != true {
             setup.step = .hello
             setup.landed = nil
+            setup.opened = false
             window?.center()
         }
         super.showWindow(sender)
@@ -69,16 +72,19 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
         model.discoverLibrary()
     }
 
-    /// On the Try it page the opening shortcut opens the practice picker, so
+    /// On the practice pages the opening shortcut opens the practice picker, so
     /// the first press of the real key ends in Welcome, not in another app.
     var answersShortcut: Bool {
-        window?.isVisible == true && setup.step == .practice && !shortcuts.recording
+        window?.isVisible == true && (setup.step == .practice || setup.step == .moves) && !shortcuts.recording
     }
 
-    /// The practice citation lands in the Try it page's sentence. False when
-    /// Welcome isn't on that page, so a practice from elsewhere stays in the picker.
+    /// The practice picker opened from the shortcut: the first step ticks.
+    func practiceOpened() { setup.opened = true }
+
+    /// The practice citation lands in the first citation's sentence. False when
+    /// Welcome isn't on a practice page, so a practice from elsewhere stays in the picker.
     func practiceLanded(_ citation: String) -> Bool {
-        guard window?.isVisible == true, setup.step == .practice else { return false }
+        guard window?.isVisible == true, setup.step == .practice || setup.step == .moves else { return false }
         setup.landed = citation
         return true
     }
@@ -161,7 +167,9 @@ private final class WelcomeSetup: ObservableObject {
     @Published var step = OnboardingStepId.hello
     /// Where the person writes, in the order chosen.
     @Published var places: [WritingPlace] = []
-    /// The practice citation, once it has landed on the Try it page.
+    /// The practice picker opened from Welcome: the first step ticks.
+    @Published var opened = false
+    /// The practice citation, once it has landed on the first citation's page.
     @Published var landed: String?
     /// A review capture of the writing page shows the Office row on a Mac without Office too.
     @Published var reviewOffice = false
@@ -191,6 +199,7 @@ private struct WelcomeView: View {
     let practice: () -> Void
     let finish: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var focusedRow: SettingsRowId?
 
     private var declaration: Onboarding { SettingsDeclaration.onboarding }
     private var text: (String) -> String { SettingsDeclaration.text }
@@ -201,6 +210,7 @@ private struct WelcomeView: View {
     private var index: Int { steps.firstIndex(of: setup.step) ?? 0 }
     private var isLast: Bool { index == steps.count - 1 }
     private func words(_ step: OnboardingStepId) -> OnboardingStep? { declaration.steps.first { $0.id == step } }
+    private var current: OnboardingStep? { words(setup.step) }
 
     /// The Office row shows when a chosen place brings it and an Office app is installed.
     private var showsOffice: Bool {
@@ -208,12 +218,14 @@ private struct WelcomeView: View {
             || (!Self.officeApps.isEmpty && declaration.writing.contains { $0.office && setup.places.contains($0.id) })
     }
 
-    /// Every page is a hero (illustration, title, one line) over the page's
-    /// content, centred in a fixed 3:2 window over a soft wash of the bird's
-    /// colour, then the page dots with Back and Continue. Pages trade places
-    /// with a short blur; the window never resizes.
+    /// Every page is two columns in a fixed window over a soft wash of the
+    /// bird's colour: the left one teaches (illustration, title, one line and
+    /// what to know), the right one sets something up or lets the person try
+    /// it. The parts' names sit above, Back and Continue below. Pages trade
+    /// places with a short blur; the window never resizes and nothing scrolls.
     var body: some View {
         VStack(spacing: 0) {
+            parts
             page
                 .id(setup.step)
                 .transition(reduceMotion ? AnyTransition.opacity : AnyTransition(BlurReplaceTransition(configuration: .downUp)))
@@ -238,33 +250,85 @@ private struct WelcomeView: View {
         withAnimation(reduceMotion ? nil : .smooth) { setup.step = step }
     }
 
+    // MARK: Parts
+
+    /// The three parts by name, each over one dot per page: the current page's
+    /// dot is a short bar, pages done are filled.
+    private var parts: some View {
+        HStack(spacing: MacLayout.columnGap * 2) {
+            ForEach(declaration.parts, id: \.self) { part in
+                let pages = declaration.steps.indices.filter { declaration.steps[$0].part == part.id }
+                VStack(spacing: MacLayout.spacing / 2) {
+                    Text(text(part.title))
+                        .macTextStyle(.subheadline)
+                        .fontWeight(current?.part == part.id ? .semibold : .regular)
+                        .foregroundStyle(current?.part == part.id ? AnyShapeStyle(.primary) : AnyShapeStyle(supportingInk))
+                    HStack(spacing: 4) {
+                        ForEach(pages, id: \.self) { page in
+                            Capsule()
+                                .fill(page <= index ? AnyShapeStyle(MacLayout.welcomeInk) : AnyShapeStyle(.quaternary))
+                                .frame(width: page == index ? 16 : 6, height: 6)
+                        }
+                    }
+                }
+            }
+        }
+        .animation(reduceMotion ? nil : .smooth, value: index)
+        .padding(.top, MacLayout.spacing)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(SettingsDeclaration.text("onboarding-progress", "\(index + 1)")
+            .replacingOccurrences(of: "{IBIS_COUNT}", with: "\(steps.count)"))
+    }
+
+    // MARK: Pages
+
     @ViewBuilder private var page: some View {
-        let title = words(setup.step).map { text($0.title) } ?? ""
-        let line = words(setup.step).map { text($0.line) } ?? ""
+        let title = current.map { text($0.title) } ?? ""
+        let line = current.map { text($0.line) } ?? ""
         switch setup.step {
         case .hello:
-            WelcomePage(title: title, line: line, hero: MacLayout.welcomeHero) {
-                MacBrandMark(size: MacLayout.welcomeHero)
+            WelcomePage(title: title, line: line) {
+                MacBrandMark(size: MacLayout.welcomeMark)
+            } teach: {
+                EmptyView()
             } content: {
                 hello
             }
         case .library:
-            WelcomePage(title: title, line: line, hero: MacLayout.appIconWidth) {
-                Image(systemName: "books.vertical.fill").resizable().scaledToFit()
-                    .foregroundStyle(MacLayout.welcomeInk)
+            WelcomePage(title: title, line: line) {
+                symbol("books.vertical.fill")
+            } teach: {
+                note(text(declaration.helloNote))
             } content: {
                 WelcomeForm { librarySetup }
             }
         case .practice:
-            WelcomePage(title: title, line: line, hero: MacLayout.welcomeMark) {
-                practiceBox
+            WelcomePage(title: title, line: line) {
+                symbol("text.cursor")
+            } teach: {
+                trySteps
             } content: {
                 practiceSetup
             }
+        case .moves:
+            WelcomePage(title: title, line: line) {
+                symbol("keyboard")
+            } teach: {
+                EmptyView()
+            } content: {
+                VStack(alignment: .leading, spacing: MacLayout.spacing) {
+                    WelcomeForm { Section { ForEach(declaration.moves, id: \.self) { tipRow($0) } } }
+                    Button(text(declaration.tryOpen), action: practice)
+                        .buttonStyle(.glass)
+                        .disabled(model.busy)
+                        .padding(.horizontal, MacLayout.formInset)
+                }
+            }
         case .writing:
-            WelcomePage(title: title, line: line, hero: MacLayout.appIconWidth) {
-                Image(systemName: "square.and.pencil").resizable().scaledToFit()
-                    .foregroundStyle(MacLayout.welcomeInk)
+            WelcomePage(title: title, line: line) {
+                symbol("square.and.pencil")
+            } teach: {
+                note(text(declaration.writingFooter))
             } content: {
                 WelcomeForm {
                     writing
@@ -273,22 +337,47 @@ private struct WelcomeView: View {
                 }
                 .onAppear { obsidian.refresh() }
             }
-        case .tour:
-            WelcomePage(title: title, line: line, hero: MacLayout.appIconWidth) {
-                Image(systemName: "keyboard").resizable().scaledToFit()
-                    .foregroundStyle(MacLayout.welcomeInk)
+        case .settings:
+            WelcomePage(title: title, line: line) {
+                symbol("gearshape")
+            } teach: {
+                EmptyView()
             } content: {
-                tour
-                WelcomeForm { home }
+                WelcomeForm {
+                    Section {
+                        ForEach(declaration.settings, id: \.id) { row in
+                            SettingsRowView(row: row, model: model, shortcuts: shortcuts, loginItem: loginItem,
+                                            libraries: libraries, fixLibrary: { _ in }, focus: $focusedRow)
+                        }
+                    }
+                }
+            }
+        case .ready:
+            WelcomePage(title: title, line: line) {
+                MacBrandMark(size: MacLayout.welcomeMark)
+            } teach: {
+                note(text(declaration.readyHelp))
+            } content: {
+                WelcomeForm { ready }
             }
         }
     }
 
+    private func symbol(_ name: String) -> some View {
+        Image(systemName: name).resizable().scaledToFit().foregroundStyle(MacLayout.welcomeInk)
+            .frame(height: MacLayout.appIconWidth)
+    }
+
+    private func note(_ words: String) -> some View {
+        Text(words).macTextStyle(.subheadline).foregroundStyle(supportingInk)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
     // MARK: Hello
 
-    /// What Ibis found, as a quiet glass line, then what Ibis is not.
+    /// What Ibis found, as a quiet glass line, then its three facts.
     private var hello: some View {
-        VStack(spacing: MacLayout.windowInset) {
+        VStack(alignment: .leading, spacing: MacLayout.spacing) {
             if savedZotero || model.zoteroPresence.map({ $0 != .absent }) == true {
                 Label {
                     Text(text(declaration.helloFound))
@@ -298,17 +387,64 @@ private struct WelcomeView: View {
                 .padding(.vertical, MacLayout.spacing)
                 .padding(.horizontal, MacLayout.inset)
                 .glassEffect(.regular, in: Capsule())
+                .padding(.horizontal, MacLayout.formInset)
                 .transition(.opacity)
             }
-            Text(text(declaration.helloNote)).macTextStyle(.subheadline).foregroundStyle(supportingInk)
-                .fixedSize(horizontal: false, vertical: true)
+            WelcomeForm {
+                Section {
+                    ForEach(declaration.facts, id: \.self) { fact in
+                        Label {
+                            Text(text(fact.title))
+                            Text(text(fact.line)).foregroundStyle(supportingInk)
+                        } icon: {
+                            Image(systemName: Self.factSymbol(fact.id))
+                                .foregroundStyle(MacLayout.welcomeInk)
+                                .frame(width: MacLayout.iconWidth)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
         }
         .macTextStyle(.body)
-        .padding(.top, MacLayout.formInset)
         .animation(reduceMotion ? nil : .smooth, value: model.zoteroPresence)
     }
 
-    // MARK: Try it
+    private static func factSymbol(_ id: OnboardingFactId) -> String {
+        switch id {
+        case .library: "books.vertical"
+        case .anywhere: "keyboard"
+        case .local: "lock.laptopcomputer"
+        }
+    }
+
+    // MARK: First citation
+
+    /// The numbered steps: each number turns into a tick, with a bounce, as it happens.
+    private var trySteps: some View {
+        let done = [setup.opened || setup.landed != nil, setup.landed != nil, setup.landed != nil]
+        return VStack(alignment: .leading, spacing: MacLayout.spacing) {
+            ForEach(Array(declaration.trySteps.enumerated()), id: \.offset) { number, id in
+                let ticked = done.indices.contains(number) && done[number]
+                Label {
+                    Text(number == 0 ? firstStep : text(id))
+                } icon: {
+                    Image(systemName: ticked ? "checkmark.circle.fill" : "\(number + 1).circle")
+                        .foregroundStyle(ticked ? AnyShapeStyle(.green) : AnyShapeStyle(supportingInk))
+                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                        .symbolEffect(.bounce, options: .nonRepeating, value: ticked)
+                }
+                .accessibilityAddTraits(ticked ? .isSelected : [])
+            }
+        }
+        .macTextStyle(.body)
+        .animation(reduceMotion ? nil : .smooth, value: setup.landed)
+    }
+
+    private var firstStep: String {
+        if let keys = shortcuts.active?.label { return SettingsDeclaration.text(declaration.trySteps[0], keys) }
+        return text(declaration.tryStepButton)
+    }
 
     /// A sentence in a glass field, as a document shows it; the practice
     /// citation lands at the caret.
@@ -325,38 +461,22 @@ private struct WelcomeView: View {
             }
             WelcomeCaret(height: scale.iconWidth, still: reduceMotion)
         }
-        .font(scale.font(.title2))
+        .font(scale.font(.title3))
         .environment(\.pickerScale, scale)
         .padding(.vertical, scale.spacing)
         .padding(.horizontal, scale.inset)
-        .fixedSize()
-        .glassEffect(.regular, in: Capsule())
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: MacLayout.corner))
         .animation(reduceMotion ? nil : .bouncy, value: setup.landed)
         .accessibilityElement(children: .combine)
     }
 
-    /// What to do, then the shortcut (changeable in place) and a button for
-    /// those who would rather click. Once the citation lands, the line says so.
+    /// The practice page, then the shortcut (changeable in place) and a button for those who would rather click.
     private var practiceSetup: some View {
         let keys = shortcuts.active?.label
-        return VStack(spacing: MacLayout.spacing) {
-            Group {
-                if setup.landed != nil {
-                    Label {
-                        Text(keys.map { SettingsDeclaration.text(declaration.tryDone, $0) } ?? text(declaration.tryDoneOpen))
-                    } icon: {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                            .symbolEffect(.bounce, options: .nonRepeating, isActive: !reduceMotion)
-                    }
-                } else if let keys {
-                    Text(SettingsDeclaration.text(declaration.tryPrompt, keys))
-                } else {
-                    Text(text(declaration.tryPromptButton))
-                }
-            }
-            .macTextStyle(.title3)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityAddTraits(.updatesFrequently)
+        return VStack(alignment: .leading, spacing: MacLayout.spacing) {
+            practiceBox
+                .padding(.horizontal, MacLayout.formInset)
             WelcomeForm {
                 Section {
                     LabeledContent {
@@ -380,12 +500,20 @@ private struct WelcomeView: View {
                         Text(text(declaration.sample))
                         Text(text("settings-welcome-sample-line")).foregroundStyle(supportingInk)
                     }
-                } footer: {
-                    Text(text("settings-welcome-shortcut-change")).foregroundStyle(supportingInk)
                 }
             }
         }
-        .animation(reduceMotion ? nil : .smooth, value: setup.landed)
+    }
+
+    /// One key: what it does, then its keycap.
+    private func tipRow(_ tip: OnboardingTip) -> some View {
+        LabeledContent {
+            if let keys = tip.keys { PickerKeycap(glyph: keys) }
+        } label: {
+            Text(text(tip.title))
+            Text(text(tip.line)).foregroundStyle(supportingInk)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: Library
@@ -421,7 +549,9 @@ private struct WelcomeView: View {
                 .foregroundStyle(supportingInk)
         }
         .disabled(model.busy || libraries.isReplacing)
-        if model.foundLibraries.contains(where: { $0.file != libraries.saved?.file }) {
+        // The page never scrolls: other libraries found wait in Settings when the page is full.
+        if model.foundLibraries.contains(where: { $0.file != libraries.saved?.file }),
+           model.previousNightlyZotero != .available {
             Section(text("settings-found-title")) {
                 FoundLibraryRows(model: model, libraries: libraries) { setup.sample = false }
             }
@@ -439,8 +569,6 @@ private struct WelcomeView: View {
                     if chosen { setup.places.removeAll { $0 == place.id } } else { setup.places.append(place.id) }
                 }
             }
-        } footer: {
-            Text(text(declaration.writingFooter)).foregroundStyle(supportingInk)
         }
     }
 
@@ -466,32 +594,44 @@ private struct WelcomeView: View {
             .buttonStyle(.plain)
             .disabled(word.state == "ready" || word.state == "working")
             .onAppear { word.refresh() }
-        } footer: {
-            Text(text("settings-welcome-office-footer")).foregroundStyle(supportingInk)
         }
     }
 
     /// Obsidian lists vaults: offer the plugin in each, the switches Settings shows.
-    /// The page never resizes, so only the newest fit: two beside Office, three alone;
+    /// The page never resizes, so only the newest fit: one beside Office, two alone;
     /// the footer then says the others are in Settings.
     private var obsidianSetup: some View {
-        let limit = showsOffice ? 2 : 3
+        let limit = showsOffice ? 1 : 2
         return Section {
             ObsidianVaultRows(pane: obsidian, limit: limit)
         } header: {
             // Beside Office, the vaults need their app's name; alone, the title says it.
             if showsOffice { Text(PickerWords.text(.settingsObsidian)) }
         } footer: {
-            // When some vaults wait in Settings, that line takes the footer's place, so it fits.
-            Text(PickerWords.text(obsidian.vaults.count > limit ? .settingsWelcomeObsidianMore : .settingsObsidianFooter))
-                .foregroundStyle(supportingInk)
+            if obsidian.vaults.count > limit {
+                Text(PickerWords.text(.settingsWelcomeObsidianMore)).foregroundStyle(supportingInk)
+            }
+        }
+    }
+
+    // MARK: Ready
+
+    /// Where Ibis waits and the opening shortcut, then the engine's keys to keep.
+    @ViewBuilder private var ready: some View {
+        Section {
+            LabeledContent {
+                if let keys = shortcuts.active?.label { PickerKeycap(glyph: keys) }
+            } label: {
+                Text(text(declaration.open))
+                Text(text(declaration.home)).foregroundStyle(supportingInk)
+            }
+            .accessibilityElement(children: .combine)
+            ForEach(declaration.keep, id: \.self) { tipRow($0) }
         }
     }
 
     /// The installed Office apps, in their usual order.
     private static let officeApps = ["com.microsoft.Word", "com.microsoft.Powerpoint", "com.microsoft.Excel"]
-        .compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }
-    private static let obsidianApp = ["md.obsidian"]
         .compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }
     private static let zoteroIcon = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "org.zotero.zotero")
         .map { NSWorkspace.shared.icon(forFile: $0.path) }
@@ -542,79 +682,23 @@ private struct WelcomeView: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    // MARK: Tour
-
-    /// The keys a newcomer reaches for first: the key, then what it does,
-    /// one row each, keys right-aligned in their own column.
-    private var tour: some View {
-        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: MacLayout.columnGap,
-             verticalSpacing: MacLayout.spacing) {
-            ForEach(declaration.tour, id: \.self) { tip in
-                GridRow {
-                    Group {
-                        if let keys = tip.keys { PickerKeycap(glyph: keys) } else { Color.clear.frame(width: 0, height: 0) }
-                    }
-                    .gridColumnAlignment(.trailing)
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(text(tip.title)).fontWeight(.semibold)
-                        Text(text(tip.line)).macTextStyle(.subheadline).foregroundStyle(supportingInk)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .accessibilityElement(children: .combine)
-            }
-        }
-        .macTextStyle(.body)
-        .multilineTextAlignment(.leading)
-        .padding(.top, MacLayout.spacing)
-        .padding(.horizontal, MacLayout.formInset)
-    }
-
-    /// Open at Login, on, so Ibis is there when the shortcut is pressed; the footer says where it waits.
-    private var home: some View {
-        Section {
-            if loginItem.status != .unavailable {
-                LabeledContent {
-                    // macOS holds the answer: a fresh install registered before Welcome showed.
-                    Toggle(isOn: Binding(get: { loginItem.status.isOn }, set: loginItem.setEnabled)) {
-                        Text(text(declaration.login))
-                    }
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .disabled(loginItem.status == .needsApproval)
-                } label: {
-                    Text(text(declaration.login))
-                }
-                // When macOS refuses or waits for approval, say so, as Settings does.
-                LoginItemNotice(item: loginItem)
-            }
-        } footer: {
-            Text(text(declaration.home)).foregroundStyle(supportingInk)
-        }
-    }
-
     // MARK: Navigation
 
-    /// The page dots, then Back and Continue in the standard place. Try it
-    /// can be skipped: its Continue reads Skip until the citation lands.
+    /// Back and Continue in the standard place; practice pages add Skip
+    /// Practice, which goes on to Where you write, until the citation lands.
     private var navigation: some View {
         HStack {
-            HStack(spacing: MacLayout.spacing) {
-                ForEach(steps.indices, id: \.self) { step in
-                    Image(systemName: "circle.fill")
-                        .imageScale(.small)
-                        .font(.caption2)
-                        .foregroundStyle(step == index ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
-                }
-            }
-            .animation(reduceMotion ? nil : .smooth, value: index)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(SettingsDeclaration.text("onboarding-progress", "\(index + 1)")
-                .replacingOccurrences(of: "{IBIS_COUNT}", with: "\(steps.count)"))
-            Spacer()
             if index > 0 {
                 Button(text("onboarding-back")) { go(to: steps[index - 1]) }
                     .buttonStyle(.glass)
+            }
+            Spacer()
+            if current?.skippable == true, setup.landed == nil,
+               let after = steps.indices.last(where: { declaration.steps[$0].part == .practice }).map({ $0 + 1 }),
+               after < steps.count {
+                Button(text(declaration.skipPractice)) { go(to: steps[after]) }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(supportingInk)
             }
             Button(continueTitle) {
                 if isLast { finish() } else { go(to: steps[index + 1]) }
@@ -632,7 +716,6 @@ private struct WelcomeView: View {
         switch setup.step {
         case _ where isLast: text(declaration.finish)
         case .hello: text("settings-welcome-get-started")
-        case .practice where setup.landed == nil: text(declaration.skip)
         default: text("onboarding-next")
         }
     }
@@ -642,34 +725,38 @@ private struct WelcomeView: View {
     }
 }
 
-/// One Welcome step: the hero over the step's content, the two centred
-/// together in a column above the navigation, with equal space above and below.
-private struct WelcomePage<Illustration: View, Content: View>: View {
+/// One Welcome page in two equal columns, centred together above the
+/// navigation: the illustration, title, line and what to know on the left;
+/// the page's own rows on the right.
+private struct WelcomePage<Illustration: View, Teach: View, Content: View>: View {
     let title: String
     let line: String
-    /// The illustration's height: larger on light steps, smaller on dense ones.
-    let hero: CGFloat
     @ViewBuilder let illustration: Illustration
+    @ViewBuilder let teach: Teach
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(spacing: MacLayout.spacing) {
-            Spacer(minLength: 0)
-            illustration
-                .frame(height: hero)
-                .padding(.bottom, MacLayout.spacing)
-                .accessibilityHidden(true)
-            Text(title).macTextStyle(.largeTitle)
-                .accessibilityAddTraits(.isHeader)
-            Text(line).macTextStyle(.body)
-                .foregroundStyle(supportingInk)
-                .fixedSize(horizontal: false, vertical: true)
+        HStack(alignment: .center, spacing: MacLayout.columnGap * 2) {
+            VStack(alignment: .leading, spacing: MacLayout.spacing) {
+                illustration
+                    .padding(.bottom, MacLayout.spacing)
+                    .accessibilityHidden(true)
+                Text(title).macTextStyle(.largeTitle)
+                    .accessibilityAddTraits(.isHeader)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(line).macTextStyle(.body)
+                    .foregroundStyle(supportingInk)
+                    .fixedSize(horizontal: false, vertical: true)
+                teach
+                    .padding(.top, MacLayout.spacing)
+            }
+            .frame(width: CGFloat(LayoutTokens.welcomeColumn), alignment: .leading)
             content
-            Spacer(minLength: 0)
+                .frame(maxWidth: .infinity)
         }
-        .multilineTextAlignment(.center)
-        .frame(width: CGFloat(LayoutTokens.welcomeWidth))
-        .frame(maxWidth: .infinity)
+        .multilineTextAlignment(.leading)
+        .padding(.horizontal, MacLayout.formInset * 2)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
