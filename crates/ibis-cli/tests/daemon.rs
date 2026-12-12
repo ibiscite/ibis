@@ -43,7 +43,7 @@ impl Home {
             .env("XDG_CONFIG_HOME", root.join("config"))
             .env("XDG_RUNTIME_DIR", root)
             // A test home never reaches a real server.
-            .env("IBIS_ONLINE_DEFAULT", "off")
+            .env("IBIS_TEST_PROFILE", "1")
             .stdin(Stdio::null());
         command
     }

@@ -544,7 +544,8 @@ pub fn answer(
         _ => {}
     }
     let device = saved(owner)?;
-    let checks = device.update_checks.unwrap_or(true);
+    // A test profile checks only when a test asks.
+    let checks = device.update_checks.unwrap_or(!crate::settings::test_profile());
     let channel = device.update_channel.unwrap_or_else(built_channel);
     if let Some(manager) = ibis_core::PACKAGER {
         return Ok(managed(manager, checks, channel));

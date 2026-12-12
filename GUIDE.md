@@ -49,6 +49,12 @@ After a contract change, regenerate the Swift and C# bindings with
 runs format, Clippy and every Rust test; `cargo nextest run -p CRATE FILTER`
 runs one. Test the changed path with invented data, never a real library.
 
+`IBIS_TEST_PROFILE=1` marks an engine as a test's: Online actions start off,
+no outside host is reached even after a test turns them on, and update
+checks wait to be asked. The CI, `scripts/check.sh`, `scripts/dev.sh`, the
+Rust test homes and every app's test fixture set it; set `0` to try real
+lookups.
+
 On a pull request, Quick check runs the Rust tests and script checks on
 Linux. A desktop app builds in CI only when its own `native/` folder changes.
 Engine changes are checked by hand on the real Mac, Windows and Ubuntu

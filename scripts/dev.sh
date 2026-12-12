@@ -12,8 +12,8 @@
 # GNOME 50 container (native/linux/Containerfile) under Docker.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-# The invented library is never looked up online; IBIS_ONLINE_DEFAULT=on to try lookups.
-export IBIS_ONLINE_DEFAULT="${IBIS_ONLINE_DEFAULT:-off}"
+# The invented library is never looked up online; IBIS_TEST_PROFILE=0 to try lookups.
+export IBIS_TEST_PROFILE="${IBIS_TEST_PROFILE:-1}"
 
 command=${1:-}
 shift || true
@@ -40,7 +40,7 @@ gnome() {
     docker build -q --network host --build-arg https_proxy="${HTTPS_PROXY:-}" -t ibis-gnome50 "$context"
     rm -rf "$context"
   fi
-  docker run --rm --init --network host -e HTTPS_PROXY -e https_proxy="${HTTPS_PROXY:-}" -e LC_ALL=C.UTF-8 -e IBIS_ONLINE_DEFAULT \
+  docker run --rm --init --network host -e HTTPS_PROXY -e https_proxy="${HTTPS_PROXY:-}" -e LC_ALL=C.UTF-8 -e IBIS_TEST_PROFILE \
     -e CARGO_TARGET_DIR=/work/target/gnome50 -e CARGO_PROFILE_DEV_DEBUG=0 \
     ${IBIS_BUNDLE_VERSION:+-e IBIS_BUNDLE_VERSION} \
     ${SSL_CERT_FILE:+-e CARGO_HTTP_CAINFO=/etc/ssl/certs/ca-certificates.crt} \

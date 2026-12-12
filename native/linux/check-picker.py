@@ -159,7 +159,7 @@ def isolated_environment(profile):
         LANGUAGE="en",
         PATH="/usr/bin:/bin",
         # Checks never look anything up online unless asked to.
-        IBIS_ONLINE_DEFAULT=os.environ.get("IBIS_ONLINE_DEFAULT", "off"),
+        IBIS_TEST_PROFILE=os.environ.get("IBIS_TEST_PROFILE", "1"),
     )
 
 
@@ -658,7 +658,7 @@ def first_run(binary, zotero=False):
                                             if node.getRoleName() in ("switch", "toggle button")
                                             and plain(node.name) == say("settings-online-actions")), None),
                               "Welcome's online lookups had no switch")
-                expected = environment.get("IBIS_ONLINE_DEFAULT") != "off"
+                expected = environment.get("IBIS_TEST_PROFILE") != "1"
                 assert switch.getState().contains(pyatspi.STATE_CHECKED) == expected, "online lookups did not start as set"
                 print("Welcome's last page shows online lookups, on, with what they send.")
             finally:
