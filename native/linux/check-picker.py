@@ -152,6 +152,8 @@ def isolated_environment(profile):
         GSK_RENDERER="cairo",
         LANGUAGE="en",
         PATH="/usr/bin:/bin",
+        # Checks never look anything up online unless asked to.
+        IBIS_ONLINE_DEFAULT=os.environ.get("IBIS_ONLINE_DEFAULT", "off"),
     )
 
 

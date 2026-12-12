@@ -758,6 +758,11 @@ mod windows {
         fn convert(&mut self, notes: bool) -> Result<(), Problem> {
             self.ask("convert", json!({ "notes": notes })).map(|_| ())
         }
+
+        fn undo_step(&mut self, open: bool) {
+            // Word without UndoRecord still writes; only the grouping is lost.
+            let _ = self.ask(if open { "begin" } else { "end" }, json!({}));
+        }
     }
 
     #[cfg(test)]

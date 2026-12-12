@@ -719,6 +719,10 @@ impl Settings {
 /// `IBIS_ONLINE_DEFAULT=off` starts Online actions off until a person turns
 /// them on: for test homes and continuous integration.
 fn online_default() -> bool {
+    // Unit tests check the real default; their HTTP client refuses every outside host.
+    if cfg!(test) {
+        return DEFAULTS.online_actions;
+    }
     match std::env::var_os("IBIS_ONLINE_DEFAULT") {
         Some(value) if value == "off" => false,
         _ => DEFAULTS.online_actions,

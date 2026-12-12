@@ -3090,6 +3090,7 @@ struct PickerPalette: Codable, Hashable, Sendable {
 
 struct PickerPaletteEffect: Codable, Hashable, Sendable {
     let action: PickerActionId
+    let page: UInt64?
     let uri: String?
 }
 
@@ -3355,7 +3356,7 @@ struct PickerRowCommand: Codable, Hashable, Sendable {
 
 enum PickerRowEffect: Codable, Hashable, Sendable {
     case copy(text: String)
-    case open(uri: String)
+    case open(page: UInt64?, uri: String)
     case quickLook(uris: [String])
     case reveal(uri: String)
     case saveCopy(item: ItemRef, name: String)
@@ -3363,6 +3364,7 @@ enum PickerRowEffect: Codable, Hashable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case effect = "effect"
         case text = "text"
+        case page = "page"
         case uri = "uri"
         case uris = "uris"
         case item = "item"
@@ -3373,7 +3375,7 @@ enum PickerRowEffect: Codable, Hashable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .effect) {
         case "copy": self = .copy(text: try container.decode(String.self, forKey: .text))
-        case "open": self = .open(uri: try container.decode(String.self, forKey: .uri))
+        case "open": self = .open(page: try container.decodeIfPresent(UInt64.self, forKey: .page), uri: try container.decode(String.self, forKey: .uri))
         case "quick-look": self = .quickLook(uris: try container.decode([String].self, forKey: .uris))
         case "reveal": self = .reveal(uri: try container.decode(String.self, forKey: .uri))
         case "save-copy": self = .saveCopy(item: try container.decode(ItemRef.self, forKey: .item), name: try container.decode(String.self, forKey: .name))
@@ -3387,8 +3389,9 @@ enum PickerRowEffect: Codable, Hashable, Sendable {
         case let .copy(text):
             try container.encode("copy", forKey: .effect)
             try container.encode(text, forKey: .text)
-        case let .open(uri):
+        case let .open(page, uri):
             try container.encode("open", forKey: .effect)
+            try container.encodeIfPresent(page, forKey: .page)
             try container.encode(uri, forKey: .uri)
         case let .quickLook(uris):
             try container.encode("quick-look", forKey: .effect)

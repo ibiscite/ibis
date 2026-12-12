@@ -196,6 +196,13 @@ function style(range, run) {
 
 /** Replace a field's visible text with the edit's styled runs. */
 function write(field, edit) {
+  // The hanging indent goes on the field's paragraph before the text, so each
+  // entry's new paragraph takes it on and Word keeps the whole write as one Undo step.
+  const indent = (paragraph) => {
+    paragraph.leftIndent = HANGING;
+    paragraph.firstLineIndent = -HANGING;
+  };
+  if (edit.hanging_indent) indent(field.result.paragraphs.getFirst());
   let first = true;
   edit.paragraphs.forEach((runs, paragraph) => {
     runs.forEach((run, index) => {
@@ -208,11 +215,9 @@ function write(field, edit) {
   });
   if (first) field.result.insertText(editText(edit), "Replace");
   if (edit.hanging_indent) {
-    const paragraphs = field.result.paragraphs;
-    paragraphs.load("items");
-    return paragraphs;
+    indent(field.result.paragraphs.getFirst());
+    indent(field.result.paragraphs.getLast());
   }
-  return null;
 }
 
 /** Store the answer, writing each edit only into a field that still has the code it was read with. */
@@ -231,7 +236,6 @@ async function writeAll(context, found, snapshot, answer, replacements) {
   const newById = new Map(replacements.map((entry) => [entry.id, entry]));
   const texts = new Map(snapshot.fields.map((field) => [field.id, field.text]));
   const changed = [];
-  const indents = [];
   for (const edit of answer.edits) {
     const replacement = newById.get(edit.id);
     if (replacement) {
@@ -251,17 +255,9 @@ async function writeAll(context, found, snapshot, answer, replacements) {
     entry.field.code = edit.code;
     entry.field.showCodes = false;
     if (edit.code_only) continue;
-    const paragraphs = write(entry.field, edit);
-    if (paragraphs) indents.push(paragraphs);
+    write(entry.field, edit);
   }
   await context.sync();
-  for (const paragraphs of indents) {
-    for (const paragraph of paragraphs.items) {
-      paragraph.leftIndent = HANGING;
-      paragraph.firstLineIndent = -HANGING;
-    }
-  }
-  if (indents.length) await context.sync();
   return { written: answer.edits.length - changed.length, changed, kept: answer.kept };
 }
 

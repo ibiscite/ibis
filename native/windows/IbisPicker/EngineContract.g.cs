@@ -3397,6 +3397,7 @@ public sealed partial record PickerPalette(
 
 public sealed partial record PickerPaletteEffect(
     [property: JsonPropertyName("action"), JsonRequired] PickerActionId Action,
+    [property: JsonPropertyName("page")] ulong? Page = null,
     [property: JsonPropertyName("uri")] string? Uri = null);
 
 public sealed partial record PickerPdfPlace(
@@ -3659,7 +3660,8 @@ public abstract partial record PickerRowEffect;
 public sealed partial record PickerRowEffectCopy(
     [property: JsonPropertyName("text"), JsonRequired] string Text) : PickerRowEffect;
 public sealed partial record PickerRowEffectOpen(
-    [property: JsonPropertyName("uri"), JsonRequired] string Uri) : PickerRowEffect;
+    [property: JsonPropertyName("uri"), JsonRequired] string Uri,
+    [property: JsonPropertyName("page")] ulong? Page = null) : PickerRowEffect;
 public sealed partial record PickerRowEffectQuickLook(
     [property: JsonPropertyName("uris"), JsonRequired] string[] Uris) : PickerRowEffect;
 public sealed partial record PickerRowEffectReveal(

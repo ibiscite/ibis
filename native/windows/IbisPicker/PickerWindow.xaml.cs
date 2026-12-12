@@ -547,7 +547,7 @@ public sealed partial class PickerWindow : Window
                         CopyText(copy.Text);
                         break;
                     case PickerRowEffectOpen open:
-                        if (!await LaunchAsync(open.Uri))
+                        if (!await LaunchAsync(open.Uri, open.Page))
                             SetStatus(SettingsDeclaration.Text("requestFailed"));
                         break;
                     case PickerRowEffectReveal reveal:

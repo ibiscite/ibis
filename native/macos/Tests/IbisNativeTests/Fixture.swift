@@ -27,6 +27,9 @@ final class Fixture {
         configuration = root.appendingPathComponent("Config")
         try FileManager.default.createDirectory(at: configuration, withIntermediateDirectories: true)
         try Data(Self.records.utf8).write(to: library)
+        // Tests never look anything up online; the engine starts offline, as a person
+        // who turned online lookups off would see it.
+        setenv("IBIS_ONLINE_DEFAULT", "off", 0)
     }
 
     deinit {
@@ -35,7 +38,7 @@ final class Fixture {
     }
 
     /// The environment that keeps a child command on this fixture's settings, never the machine's.
-    var sealed: [String: String] { ["IBIS_CONFIG_DIR": configuration.path] }
+    var sealed: [String: String] { ["IBIS_CONFIG_DIR": configuration.path, "IBIS_ONLINE_DEFAULT": "off"] }
 
     func client(binary: URL? = nil) -> EngineClient {
         EngineClient(binary: binary ?? self.binary, configuration: configuration)

@@ -110,9 +110,6 @@ function Add-Placeholder($doc, $request) {
   if ($range.StoryType -ne 1) { throw 'Place the selection in the main text.' }
   $range.Collapse(0) # wdCollapseEnd
   $titled = $null
-  # One Undo takes away the heading and the field together.
-  $undo = $null
-  try { $undo = $doc.Application.UndoRecord; $undo.StartCustomRecord('Ibis') } catch { $undo = $null }
   try {
     if ($request.footnote) {
       $note = $doc.Footnotes.Add($range)
@@ -161,8 +158,6 @@ function Add-Placeholder($doc, $request) {
     if ($note) { $note.Delete() } elseif ($field) { $field.Delete() }
     if ($titled) { $null = $titled.Delete() }
     throw
-  } finally {
-    if ($undo -and $undo.IsRecordingCustomRecord) { $undo.EndCustomRecord() }
   }
 }
 
@@ -327,6 +322,10 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     }
     $data = $null
     switch ($request.action) {
+      # One Undo takes away everything a command wrote: the heading, the
+      # field, its text and its formatting.
+      'begin' { if (!$word.UndoRecord.IsRecordingCustomRecord) { $word.UndoRecord.StartCustomRecord('Ibis') } }
+      'end' { if ($word.UndoRecord.IsRecordingCustomRecord) { $word.UndoRecord.EndCustomRecord() } }
       'read' {
         $data = Read-Document $doc $request.pref
         if (!$identity) { $identity = $doc.FullName }

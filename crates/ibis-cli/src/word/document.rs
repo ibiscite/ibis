@@ -217,6 +217,9 @@ pub(crate) trait Document {
     /// of its note to the note's reference otherwise, as Zotero does when a
     /// document changes between note and in-text styles. A note left empty goes.
     fn convert(&mut self, notes: bool) -> Result<(), Problem>;
+    /// Starts (`true`) or ends one Undo step around a command's writes, where
+    /// the app can group them.
+    fn undo_step(&mut self, _open: bool) {}
 }
 
 /// Whether a citation sits on the other side of the text/notes line from where
@@ -251,6 +254,19 @@ pub(crate) enum Outcome {
 /// Runs `command` on `document`, asking `fields` what to write. `style` is
 /// used only for a document that has no style yet, unless `restyle`.
 pub(crate) fn run(
+    document: &mut dyn Document,
+    command: Command,
+    style: Option<&str>,
+    restyle: bool,
+    fields: &mut dyn FnMut(&FieldsRequest) -> Result<FieldsResult, Problem>,
+) -> Result<Outcome, Problem> {
+    document.undo_step(true);
+    let outcome = run_steps(document, command, style, restyle, fields);
+    document.undo_step(false);
+    outcome
+}
+
+fn run_steps(
     document: &mut dyn Document,
     command: Command,
     style: Option<&str>,

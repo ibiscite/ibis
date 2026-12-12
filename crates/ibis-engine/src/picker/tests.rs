@@ -2421,7 +2421,7 @@ fn reference_actions_copy_each_export_format_and_open_the_doi() {
             action,
         };
         match picker.act(&engine, intent).unwrap().row_effect {
-            Some(PickerRowEffect::Copy { text } | PickerRowEffect::Open { uri: text }) => text,
+            Some(PickerRowEffect::Copy { text } | PickerRowEffect::Open { uri: text, .. }) => text,
             _ => panic!("no effect"),
         }
     };
@@ -2484,7 +2484,7 @@ fn flagged_rows_name_the_notice_before_a_dead_link_and_open_it() {
             action: PickerRowAction::OpenFlagged,
         };
         match picker.act(&engine, intent).unwrap().row_effect {
-            Some(PickerRowEffect::Open { uri }) => uri,
+            Some(PickerRowEffect::Open { uri, .. }) => uri,
             _ => panic!("no page opened"),
         }
     };

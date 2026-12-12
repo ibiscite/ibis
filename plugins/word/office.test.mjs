@@ -41,7 +41,9 @@ async function lookup(params) {
 class Result {
   constructor(text) {
     this.runs = [{ text, font: {} }];
-    this.indents = [];
+    // Each paragraph's [left, first line] indent. A paragraph break copies
+    // the format of the paragraph it splits, as in Word.
+    this.indents = [[0, 0]];
   }
   get text() {
     return this.runs.map((run) => run.text).join("").replaceAll("\n", "\r");
@@ -56,9 +58,12 @@ class Result {
   }
   insertText(text, where) {
     const run = { text, font: {} };
-    if (where === "Replace") this.runs = [run];
-    else if (where === "End") this.runs.push(run);
+    if (where === "Replace") {
+      this.runs = [run];
+      this.indents = [this.indents[0]];
+    } else if (where === "End") this.runs.push(run);
     else throw new Error(`unexpected ${where}`);
+    for (const _ of text.matchAll(/\n/g)) this.indents.push([...this.indents.at(-1)]);
     return this.part(run);
   }
   // Word for Windows puts text inserted after a run outside the field, so the
@@ -67,15 +72,11 @@ class Result {
     return { font: { set: (font) => Object.assign(run.font, font) } };
   }
   get paragraphs() {
-    const count = this.text.split("\r").length;
-    const indents = (this.indents = Array.from({ length: count }, () => [0, 0]));
-    return {
-      load() {},
-      items: indents.map((indent) => ({
-        set leftIndent(value) { indent[0] = value; },
-        set firstLineIndent(value) { indent[1] = value; },
-      })),
-    };
+    const paragraph = (indent) => ({
+      set leftIndent(value) { indent[0] = value; },
+      set firstLineIndent(value) { indent[1] = value; },
+    });
+    return { getFirst: () => paragraph(this.indents[0]), getLast: () => paragraph(this.indents.at(-1)) };
   }
 }
 

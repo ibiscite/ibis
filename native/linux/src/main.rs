@@ -3733,9 +3733,7 @@ impl Picker {
                 self.search.clipboard().set_text(&text);
                 true
             }
-            PickerRowEffect::Open { uri } => {
-                gio::AppInfo::launch_default_for_uri(&uri, None::<&gio::AppLaunchContext>).is_ok()
-            }
+            PickerRowEffect::Open { uri, page } => open_link(&uri, page),
             // The file manager selects the file, through the portal when sandboxed.
             PickerRowEffect::Reveal { uri } => {
                 let status = self.status.clone();
@@ -3777,7 +3775,7 @@ impl Picker {
     fn perform_palette_effect(self: &Rc<Self>, effect: PickerPaletteEffect) {
         use PickerActionId::*;
         if let Some(uri) = effect.uri {
-            if gio::AppInfo::launch_default_for_uri(&uri, None::<&gio::AppLaunchContext>).is_err() {
+            if !open_link(&uri, effect.page) {
                 self.set_status(&word("picker-native-request-failed"));
             }
             return;
@@ -4026,7 +4024,7 @@ impl Picker {
             }
             Peek => self.toggle_peek(),
             Format => self.format.button.popup(),
-            WhyFormat => self.perform_palette_effect(PickerPaletteEffect { action: WhyFormat, uri: None }),
+            WhyFormat => self.perform_palette_effect(PickerPaletteEffect { action: WhyFormat, uri: None, page: None }),
             Practice => self.enqueue(Input::StartPractice),
             ClearSearch => self.search.set_text(""),
             ChooseLibrary => self.open_chooser(false),
@@ -5371,4 +5369,30 @@ mod language_tests {
         assert_eq!(pick(&[("LANGUAGE", ":"), ("LANG", "zh_CN.UTF-8")]), Language::ChineseSimplified);
         assert_eq!(pick(&[("LC_ALL", "zh_CN.UTF-8"), ("LANG", "en_US.UTF-8")]), Language::ChineseSimplified);
     }
+}
+
+/// Opens a link, or a local PDF at `page` when the desktop's PDF app takes a
+/// page on its command line (Papers, Evince and their forks, Okular); any
+/// other app opens the file at its start.
+fn open_link(uri: &str, page: Option<std::num::NonZeroU32>) -> bool {
+    use gio::prelude::*;
+    let launch = || gio::AppInfo::launch_default_for_uri(uri, None::<&gio::AppLaunchContext>).is_ok();
+    let Some(page) = page.filter(|_| uri.starts_with("file:")) else {
+        return launch();
+    };
+    let Some(app) = gio::AppInfo::default_for_type("application/pdf", false) else {
+        return launch();
+    };
+    let Some(program) = app.executable() else {
+        return launch();
+    };
+    let flag = match program.file_name().and_then(|name| name.to_str()) {
+        Some("papers" | "evince" | "atril" | "xreader") => format!("--page-index={page}"),
+        Some("okular") => format!("--page={page}"),
+        _ => return launch(),
+    };
+    let command = format!("{} {flag}", glib::shell_quote(&program).to_string_lossy());
+    gio::AppInfo::create_from_commandline(command, None, gio::AppInfoCreateFlags::NONE)
+        .and_then(|opener| opener.launch_uris(&[uri], None::<&gio::AppLaunchContext>))
+        .map_or_else(|_| launch(), |()| true)
 }

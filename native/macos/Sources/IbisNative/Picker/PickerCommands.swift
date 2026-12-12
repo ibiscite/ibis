@@ -161,8 +161,8 @@ extension PickerStore {
     }
 
     func performPaletteEffect(_ effect: PickerPaletteEffect) {
-        if let uri = effect.uri, let url = URL(string: uri) {
-            if !NSWorkspace.shared.open(url) { reportFailedAction() }
+        if let uri = effect.uri {
+            if !PDFPageOpener.open(uri, page: effect.page) { reportFailedAction() }
         } else {
             run(effect.action)
         }
@@ -171,7 +171,7 @@ extension PickerStore {
     func performRowEffect(_ effect: PickerRowEffect) {
         let succeeded = switch effect {
         case .copy(let text): copyText(text)
-        case .open(let uri): URL(string: uri).map { NSWorkspace.shared.open($0) } ?? false
+        case .open(let page, let uri): PDFPageOpener.open(uri, page: page)
         case .quickLook(let uris): panel?.showQuickLook(uris) ?? false
         case .reveal(let uri):
             URL(string: uri).map { file in
