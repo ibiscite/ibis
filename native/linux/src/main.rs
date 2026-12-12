@@ -219,6 +219,12 @@ impl PickerApplication {
                     }
                     tray::Action::Help(command, link) => state.run_help(&app, command, link),
                     tray::Action::IbisWindow => app.activate_action("ibis-window", None),
+                    tray::Action::SearchFromScreen => {
+                        state.show(&app, None, None, false);
+                        if let Some(window) = state.window.borrow().as_ref() {
+                            window.picker.run_command(PickerActionId::SearchFromScreen);
+                        }
+                    }
                     tray::Action::ReviewAiAdditions => {
                         state.show_ibis_window(&app, Vec::new(), Some(HomeSection::AddedByAi));
                     }

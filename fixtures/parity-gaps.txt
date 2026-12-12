@@ -15,6 +15,7 @@ gnome picker quick-look-pdf
 gnome picker reset-position
 gnome picker respond-to-notice
 gnome picker verify-citations
+mac menu search-from-screen
 mac picker word-bibliography
 mac picker word-refresh
 mac picker word-restyle

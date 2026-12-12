@@ -248,6 +248,8 @@ pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static s
         // GNOME's own shortcut for an app's Keyboard Shortcuts window.
         KeyboardHelp if linux => &["Control+?"],
         KeyboardHelp => &["Control+/"],
+        // The Ibis window's key, which GNOME also binds for the whole app.
+        OpenIbisWindow if !mac => &["Control+Shift+l"],
         WhyFormat | RespondToNotice | DismissNotice | AllowPaste | AllowFileAccess | LocateLibrary | KeepOrder
         | StartOver | Library | Practice | OpenReference | OpenAtPage | RevealInZotero | LookupOnline
         | EnableOnlineLookup | RetractionCheck | FindFreeCopy | DeadLinkCheck | ArchiveLink | SaveArchiveLink

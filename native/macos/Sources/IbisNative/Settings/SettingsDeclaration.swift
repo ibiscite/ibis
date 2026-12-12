@@ -3147,6 +3147,22 @@ enum SettingsDeclaration {
         )
     ]
 
+    static let statusMenu: [StatusItem] = [
+        StatusItem(command: .open, groupStart: false),
+        StatusItem(command: .ibisWindow, groupStart: false),
+        StatusItem(command: .addReference, groupStart: false),
+        StatusItem(command: .recentCitations, groupStart: true),
+        StatusItem(command: .library, groupStart: true),
+        StatusItem(command: .reviewAiAdditions, groupStart: true),
+        StatusItem(command: .undoProjectAppend, groupStart: false),
+        StatusItem(command: .pasteAccess, groupStart: true),
+        StatusItem(command: .aiAccess, groupStart: false),
+        StatusItem(command: .settings, groupStart: true),
+        StatusItem(command: .update, groupStart: false),
+        StatusItem(command: .help, groupStart: true),
+        StatusItem(command: .quit, groupStart: true)
+    ]
+
     static func text(_ id: String) -> String {
         words[id].map { PickerWords.text($0) } ?? id
     }

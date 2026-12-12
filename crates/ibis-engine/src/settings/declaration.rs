@@ -2210,7 +2210,7 @@ pub fn status_menu(platform: Platform) -> Vec<StatusItem> {
     let groups: [&[(StatusCommand, bool)]; 8] = [
         &[
             (Open, true),
-            (SearchFromScreen, true),
+            (SearchFromScreen, !mac),
             (IbisWindow, true),
             (AddReference, mac),
         ],
@@ -3573,39 +3573,38 @@ mod tests {
     #[test]
     fn the_status_menu_is_one_order_on_every_system() {
         use StatusCommand::*;
-        let order = |platform| {
-            status_menu(platform)
-                .into_iter()
-                .map(|item| item.command)
-                .collect::<Vec<_>>()
-        };
-        let everywhere = [
+        // Every place, in the one order. A system may leave a place out
+        // (fixtures/parity-gaps.txt lists each) but never moves one.
+        let full = [
             Open,
             SearchFromScreen,
             IbisWindow,
+            AddReference,
             RecentCitations,
             Library,
+            ReviewAiAdditions,
+            UndoProjectAppend,
+            PasteAccess,
+            AiAccess,
             Settings,
+            Update,
             Help,
             Quit,
         ];
-        let mac = order(Platform::MacOS);
+        let everywhere = [Open, IbisWindow, RecentCitations, Library, Settings, Help, Quit];
         for platform in Platform::ALL {
-            let commands = order(platform);
-            let shared: Vec<_> = commands
-                .iter()
-                .copied()
-                .filter(|command| everywhere.contains(command))
-                .collect();
-            assert_eq!(shared, everywhere, "{platform:?}");
-            // Every system keeps the Mac's order; it may only leave places out.
-            let on_mac: Vec<_> = mac
+            let items = status_menu(platform);
+            let commands: Vec<_> = items.iter().map(|item| item.command).collect();
+            let declared: Vec<_> = full
                 .iter()
                 .copied()
                 .filter(|command| commands.contains(command))
                 .collect();
-            assert_eq!(on_mac, commands, "{platform:?}");
-            let items = status_menu(platform);
+            assert_eq!(declared, commands, "{platform:?}");
+            assert!(
+                everywhere.iter().all(|command| commands.contains(command)),
+                "{platform:?}"
+            );
             assert!(!items[0].group_start);
             assert!(
                 items
@@ -3614,27 +3613,5 @@ mod tests {
                     .all(|item| item.group_start)
             );
         }
-        // The gaps, written down: each one is a place Windows or GNOME still lacks.
-        assert_eq!(
-            mac.iter()
-                .copied()
-                .filter(|command| !order(Platform::Windows).contains(command))
-                .collect::<Vec<_>>(),
-            [
-                AddReference,
-                ReviewAiAdditions,
-                UndoProjectAppend,
-                PasteAccess,
-                AiAccess,
-                Update
-            ]
-        );
-        assert_eq!(
-            mac.iter()
-                .copied()
-                .filter(|command| !order(Platform::Linux).contains(command))
-                .collect::<Vec<_>>(),
-            [AddReference, UndoProjectAppend, PasteAccess, Update]
-        );
     }
 }

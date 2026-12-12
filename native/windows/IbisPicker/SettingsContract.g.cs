@@ -1282,6 +1282,19 @@ internal static partial class SettingsDeclaration {
                             ["settings-key-words"],
                             "keys.keyboard-help.windows",
                             null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.OpenIbisWindow),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyOpenIbisWindow,
+                            "home-open",
+                            ["settings-key-words"],
+                            "keys.open-ibis-window.windows",
+                            null
                         )
                     ],
                     "settings-keys-help"
@@ -1588,19 +1601,6 @@ internal static partial class SettingsDeclaration {
                             "picker-keep-open",
                             ["settings-key-words"],
                             "keys.keep-open.windows",
-                            null
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.OpenIbisWindow),
-                            SettingsCapability.Always,
-                            new SettingsControl.Shortcut(true, null),
-                            null,
-                            "settings-key-help",
-                            "settings-key-line",
-                            SettingsRowId.KeyOpenIbisWindow,
-                            "home-open",
-                            ["settings-key-words"],
-                            "keys.open-ibis-window.windows",
                             null
                         ),
                         new SettingsRow(
@@ -2989,6 +2989,17 @@ internal static partial class SettingsDeclaration {
             null
         ),
         new HelpItem(HelpCommand.About, true, "settings-about", null)
+    ];
+
+    internal static readonly StatusItem[] StatusMenu = [
+        new StatusItem(StatusCommand.Open, false),
+        new StatusItem(StatusCommand.SearchFromScreen, false),
+        new StatusItem(StatusCommand.IbisWindow, false),
+        new StatusItem(StatusCommand.RecentCitations, true),
+        new StatusItem(StatusCommand.Library, true),
+        new StatusItem(StatusCommand.Settings, true),
+        new StatusItem(StatusCommand.Help, true),
+        new StatusItem(StatusCommand.Quit, true)
     ];
 
     private static readonly Dictionary<string, Dictionary<string, string>> Words = new() {

@@ -460,12 +460,6 @@ public sealed partial class PickerWindow
                 dispatcher.TryEnqueue(() => ShowRowMenu(row));
             return true;
         }
-        if (string.Equals(pressed, "Control+Shift+L", StringComparison.OrdinalIgnoreCase))
-        {
-            if (!args.KeyStatus.WasKeyDown)
-                OpenIbisWindow();
-            return true;
-        }
         if (pressed is ['A', 'l', 't', '+', >= '1' and <= '9'] && inSearch)
             return args.KeyStatus.WasKeyDown || QuickPick(pressed[^1] - '0');
         if (pressed == "Backspace" && inSearch && RemoveLastReference(args))
@@ -652,13 +646,10 @@ public sealed partial class PickerWindow
                 actionsMenu.Items.Add(new MenuFlyoutSeparator());
             group = heading;
             actionsMenu.Items.Add(CommandItem(action));
-            // The window's own size sits with the text sizes and Settings.
+            // The window's own size sits with the text sizes and Settings; Open Ibis Window comes from the engine's list.
             if (action.Id == PickerActionId.Settings)
             {
                 actionsMenu.Items.Add(LargerPickerItem());
-                var window = MenuItem(SettingsDeclaration.Text("openIbisWindow"), OpenIbisWindow);
-                window.KeyboardAcceleratorTextOverride = "Ctrl+Shift+L";
-                actionsMenu.Items.Add(window);
             }
         }
         if (actionsMenu.Items.Count != 0)
