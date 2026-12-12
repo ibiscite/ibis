@@ -697,6 +697,12 @@ def editor():
     return app.run([])
 
 
+def after_editor(writer, command, environment):
+    wait(lambda: output("xdotool", "search", "--onlyvisible", "--pid", str(writer.pid), "--name", "^Invented editor$"),
+         "the editor did not open")
+    return subprocess.Popen(command, env=environment)
+
+
 def x11_paste(binary):
     with tempfile.TemporaryDirectory(prefix="ibis-gtk-paste-") as profile:
         environment = isolated_environment(profile)
@@ -708,7 +714,8 @@ def x11_paste(binary):
         # Open Settings against a disposable engine profile to opt in.
         with (
             subprocess.Popen([sys.executable, __file__, "--editor"], env=environment) as writer,
-            subprocess.Popen([binary, library], env=environment) as app,
+            # The editor opens first: a window that takes focus after the picker shows is a click away.
+            after_editor(writer, [binary, library], environment) as app,
         ):
             try:
                 desktop = pyatspi.Registry.getDesktop(0)

@@ -89,6 +89,8 @@ struct Home {
     cited_refresh_pending: Cell<bool>,
     /// Cited lists only what was cited since Ibis opened, as Cited Since Opening asks.
     since_opening: Cell<bool>,
+    /// Add Reference asked for the input's focus; it takes it once the box is on screen.
+    focus_input: Cell<bool>,
     ai_additions: RefCell<Option<AiAdditionState>>,
     ai_offset: Cell<usize>,
     reports: RefCell<[Option<HomeReport>; 4]>,
@@ -253,6 +255,7 @@ impl IbisWindow {
             pending_document: RefCell::default(),
             paste_open: Cell::new(false),
             since_opening: Cell::new(false),
+            focus_input: Cell::new(false),
             input_blank: Cell::new(true),
             process: RefCell::default(),
             stream: Cell::new(None),
@@ -293,24 +296,16 @@ impl IbisWindow {
 
     /// Cited, filtered to what was cited since Ibis opened, as the picker's Cited Since Opening asks.
     pub fn show_cited_since_opening(&self) {
-        let home = &self.0;
-        home.since_opening.set(true);
-        if home.section.get() == HomeSection::Cited && home.model.borrow().is_some() {
-            // A read already running (all of Cited) is followed by this one.
-            if home.busy.get() {
-                home.cited_refresh_pending.set(true);
-            } else {
-                home.refresh();
-            }
-        }
+        self.0.set_since_opening(true);
     }
 
     /// The Library page with Paste to Add open and its box focused, as Add Reference asks.
     pub fn open_add_reference(&self) {
         let home = &self.0;
         home.paste_open.set(true);
+        home.focus_input.set(true);
+        home.select(HomeSection::ThisDocument);
         home.render();
-        home.input.grab_focus();
     }
 
     pub fn set_library_file(&self, file: Option<String>) {
@@ -535,6 +530,23 @@ impl Home {
             }
             home.render();
         });
+    }
+
+    /// Switches Cited's filter. The old list goes at once, so a failed read never leaves
+    /// older citations to act on under the new filter.
+    fn set_since_opening(self: &Rc<Self>, since: bool) {
+        if self.since_opening.replace(since) == since {
+            return;
+        }
+        self.groups.borrow_mut().clear();
+        if self.section.get() == HomeSection::Cited && self.model.borrow().is_some() {
+            // A read already running is followed by this one.
+            if self.busy.get() {
+                self.cited_refresh_pending.set(true);
+            } else {
+                self.refresh();
+            }
+        }
     }
 
     fn select(self: &Rc<Self>, section: HomeSection) {
@@ -1406,6 +1418,9 @@ impl Home {
             });
             holder.append(&lookup);
             self.page.append(&holder);
+            if self.focus_input.take() {
+                self.input.grab_focus();
+            }
         }
     }
 
@@ -1508,13 +1523,8 @@ impl Home {
         let home = Rc::downgrade(self);
         filter.connect_active_name_notify(move |filter| {
             let since = filter.active_name().as_deref() == Some("since-opening");
-            if let Some(home) = home.upgrade()
-                && home.since_opening.get() != since
-            {
-                home.since_opening.set(since);
-                if !home.busy.get() {
-                    home.refresh();
-                }
+            if let Some(home) = home.upgrade() {
+                home.set_since_opening(since);
             }
         });
         let history = adw::ActionRow::builder().title(&words.history).build();

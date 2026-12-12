@@ -485,12 +485,14 @@ impl PickerApplication {
                 #[weak(rename_to = state)]
                 self,
                 move |_, _| {
-                    if let Some(picker) = state.window.borrow().as_ref().map(|window| window.window.clone())
-                        && picker.is_visible()
+                    // Cloned first: hiding runs GTK handlers that may borrow the picker slot again.
+                    let shown = state.window.borrow().clone();
+                    if let Some(shown) = shown
+                        && shown.window.is_visible()
                     {
-                        picker.close();
+                        shown.picker.step_aside(&shown.window);
                     }
-                    state.show_ibis_window(&app, Vec::new(), (!add).then_some(HomeSection::Cited));
+                    state.show_ibis_window(&app, Vec::new(), Some(if add { HomeSection::ThisDocument } else { HomeSection::Cited }));
                     if let Some(window) = state.ibis_window.borrow().as_ref() {
                         if add {
                             window.open_add_reference();
@@ -805,12 +807,7 @@ impl PickerApplication {
                 window.window.connect_close_request(move |window| {
                     if let Some(state) = state.upgrade() {
                         if state.hold.borrow().is_some() {
-                            picker.editor.set(None);
-                            picker.hide();
-                            window.set_visible(false);
-                            if !picker.practice.get() {
-                                picker.enqueue(Input::Edit(PickerIntent::Dismiss));
-                            }
+                            picker.step_aside(window);
                             return glib::Propagation::Stop;
                         }
                         state.window.take();
@@ -832,13 +829,7 @@ impl PickerApplication {
                             && !shown.is_active()
                             && !picker.stays_on_click_away()
                         {
-                            // Hidden, not closed: the draft waits to resume, as after a copy.
-                            picker.editor.set(None);
-                            picker.hide();
-                            shown.set_visible(false);
-                            if !picker.practice.get() {
-                                picker.enqueue(Input::Edit(PickerIntent::Dismiss));
-                            }
+                            picker.step_aside(&shown);
                         }
                     });
                 });
@@ -2319,8 +2310,20 @@ impl Picker {
         }
     }
 
+    /// Hides the picker without closing it: the draft waits to resume, as after a copy.
+    fn step_aside(self: &Rc<Self>, window: &impl IsA<gtk::Widget>) {
+        self.editor.set(None);
+        self.hide();
+        window.set_visible(false);
+        if !self.practice.get() {
+            self.enqueue(Input::Edit(PickerIntent::Dismiss));
+        }
+    }
+
     fn hide(&self) {
         self.set_keep_open(false);
+        // Larger Picker lasts only while the picker is open, as on the Mac.
+        self.larger.set(false);
         self.format.dismiss();
         self.close_details();
         self.close_peek();
