@@ -6,29 +6,44 @@
   installShellFiles,
   poppler-utils,
   tesseract,
+  wtype,
   # Read scanned PDF pages. Off leaves the helper looking only in the
   # system's own folders, as it does on other distributions.
   withOcr ? stdenv.hostPlatform.isLinux,
   # Tesseract data for English and the languages Ibis speaks.
-  ocrLanguages ? [ "eng" "osd" "ara" "spa" "jpn" "chi_sim" ],
+  ocrLanguages ? [
+    "eng"
+    "osd"
+    "ara"
+    "spa"
+    "jpn"
+    "chi_sim"
+  ],
 }:
 let
-  ocrTools = [
-    poppler-utils
-    (tesseract.override { enableLanguages = ocrLanguages; })
-  ];
+  # The programs Ibis runs, found by their store paths: Poppler and
+  # Tesseract read PDF pages, and wtype pastes on Hyprland.
+  tools =
+    lib.optionals withOcr [
+      poppler-utils
+      (tesseract.override { enableLanguages = ocrLanguages; })
+    ]
+    ++ lib.optional stdenv.hostPlatform.isLinux wtype;
   # Nix updates this copy, so Ibis never offers to update itself.
   env = {
     IBIS_PACKAGER = "Nix";
   }
-  // lib.optionalAttrs withOcr { IBIS_TOOL_PATH = lib.makeBinPath ocrTools; };
+  // lib.optionalAttrs (tools != [ ]) { IBIS_TOOL_PATH = lib.makeBinPath tools; };
 in
 rustPlatform.buildRustPackage {
   pname = "ibis";
   version = (lib.importTOML ../Cargo.toml).workspace.package.version;
   src = import ./source.nix { inherit lib; };
   cargoLock.lockFile = ../Cargo.lock;
-  cargoBuildFlags = [ "--package" "ibis" ];
+  cargoBuildFlags = [
+    "--package"
+    "ibis"
+  ];
 
   inherit env;
   # The engine's build script runs `cargo metadata` for its licence list,
@@ -54,7 +69,7 @@ rustPlatform.buildRustPackage {
       --fish <($out/bin/ibis completions fish)
   '';
 
-  passthru = { inherit env ocrTools; };
+  passthru = { inherit env tools; };
 
   meta = {
     description = "Search reference libraries and prepare citations from the command line";
