@@ -296,8 +296,7 @@ def seed_backup_folder(ibis, environment, profile):
 def check_backup_folder(settings, window, out, appearance):
     """The other computer's settings wait for review and nothing changes on its own."""
     open_settings_page(settings, check.say("settings-advanced-title"))
-    # The row sits at the foot of Advanced, below the fold: press its button through AT-SPI.
-    press_button(settings, check.say("settings-backup-folder-button"))
+    press_row(settings, window, check.say("settings-backup-folder"))
     apply = check.say("settings-backup-apply")
     check.wait(lambda: check.named(settings, apply), "the other computer's settings were not offered")
     assert check.named(settings, check.say("settings-backup-keep-mine")), "Keep Mine was absent"

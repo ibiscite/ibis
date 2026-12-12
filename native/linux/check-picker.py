@@ -169,16 +169,23 @@ def isolated_environment(profile):
     )
 
 
+def picker_window(app):
+    def visible():
+        if (status := app.poll()) is not None:
+            raise AssertionError(f"Ibis (pid {app.pid}) exited with status {status} before opening its window")
+        return output("xdotool", "search", "--all", "--onlyvisible", "--pid", str(app.pid), "--name", "^Ibis$")
+
+    # Allow a cold GTK launch more time than an interaction with an open window.
+    return wait(visible, f"Ibis (pid {app.pid}) did not show its window within 30 seconds", seconds=30).splitlines()[0]
+
+
 def exercise(binary, fixture, drive, close_key, restart=False):
     with tempfile.TemporaryDirectory(prefix="ibis-gtk-check-") as profile:
         environment = isolated_environment(profile)
         fixture = ROOT / "fixtures" / fixture
         with subprocess.Popen([binary, fixture], env=environment) as app:
             try:
-                window = wait(
-                    lambda: output("xdotool", "search", "--all", "--onlyvisible", "--pid", str(app.pid), "--name", "^Ibis$"),
-                    "the Ibis window did not open",
-                ).splitlines()[0]
+                window = picker_window(app)
                 output("xdotool", "windowactivate", "--sync", window)
                 desktop = pyatspi.Registry.getDesktop(0)
                 frame = wait(lambda: named(desktop, "Ibis", pyatspi.ROLE_FRAME), "Ibis was absent from AT-SPI")
@@ -581,8 +588,7 @@ def resume_draft(binary):
         desktop = pyatspi.Registry.getDesktop(0)
 
         def frame_for(app):
-            window = wait(lambda: output("xdotool", "search", "--onlyvisible", "--pid", str(app.pid), "--name", "^Ibis$"),
-                          "the picker did not open").splitlines()[0]
+            window = picker_window(app)
             output("xdotool", "windowactivate", "--sync", window)
             return wait(lambda: named(desktop, "Ibis", pyatspi.ROLE_FRAME), "the picker frame was missing")
 
@@ -733,8 +739,7 @@ def x11_paste(binary):
         ):
             try:
                 desktop = pyatspi.Registry.getDesktop(0)
-                window = wait(lambda: output("xdotool", "search", "--onlyvisible", "--pid", str(app.pid), "--name", "^Ibis$"),
-                              "the picker did not open").splitlines()[0]
+                window = picker_window(app)
                 output("xdotool", "windowactivate", "--sync", window)
                 output("gapplication", "action", output(binary, "--application-id"), "settings", env=environment)
                 settings = wait(lambda: named(desktop, say("shortcuts-command-settings"), pyatspi.ROLE_FRAME),
