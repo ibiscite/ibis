@@ -3161,7 +3161,7 @@ enum SettingsDeclaration {
         ],
         title: "onboarding-title",
         tryDoneButton: "settings-welcome-try-again",
-        tryOpen: "picker-native-open",
+        tryOpen: "settings-welcome-try-open",
         trySentence: "settings-welcome-paste-sentence",
         tryStepButton: "settings-welcome-try-step-button",
         trySteps: [
@@ -3848,6 +3848,7 @@ enum SettingsDeclaration {
         "settings-welcome-tip-several-line": .settingsWelcomeTipSeveralLine,
         "settings-welcome-try-again": .settingsWelcomeTryAgain,
         "settings-welcome-try-line": .settingsWelcomeTryLine,
+        "settings-welcome-try-open": .settingsWelcomeTryOpen,
         "settings-welcome-try-step-button": .settingsWelcomeTryStepButton,
         "settings-welcome-try-step-open": .settingsWelcomeTryStepOpen,
         "settings-welcome-try-step-return": .settingsWelcomeTryStepReturn,

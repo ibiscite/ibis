@@ -2503,7 +2503,7 @@ fn onboarding(platform: Platform) -> Onboarding {
         hello_found: "settings-welcome-hello-found",
         hello_note: "settings-welcome-intro-note",
         try_sentence: "settings-welcome-paste-sentence",
-        try_open: "picker-native-open",
+        try_open: "settings-welcome-try-open",
         try_done_button: "settings-welcome-try-again",
         writing_footer: "settings-welcome-writing-footer",
         writing: writing(),

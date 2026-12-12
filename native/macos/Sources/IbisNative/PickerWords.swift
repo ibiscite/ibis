@@ -885,6 +885,7 @@ enum PickerWord {
     case settingsWelcomeTipSeveralLine
     case settingsWelcomeTryAgain
     case settingsWelcomeTryLine
+    case settingsWelcomeTryOpen
     case settingsWelcomeTryStepButton
     case settingsWelcomeTryStepOpen
     case settingsWelcomeTryStepReturn
@@ -1881,7 +1882,8 @@ enum PickerWords {
             .settingsWelcomeTipSeveralLine: "Type, then Tab adds the highlighted paper. Keep typing for the next.",
             .settingsWelcomeTryAgain: "Try Again",
             .settingsWelcomeTryLine: "This one uses sample papers, so nothing of yours changes.",
-            .settingsWelcomeTryStepButton: "Click Open Ibis",
+            .settingsWelcomeTryOpen: "Try It",
+            .settingsWelcomeTryStepButton: "Click Try It",
             .settingsWelcomeTryStepOpen: "Press {IBIS_VALUE}",
             .settingsWelcomeTryStepReturn: "Press Return to cite",
             .settingsWelcomeTryStepType: "Type “shannon”",
@@ -2813,7 +2815,8 @@ enum PickerWords {
             .settingsWelcomeTipSeveralLine: "Type, then Tab adds the highlighted paper. Keep typing for the next.",
             .settingsWelcomeTryAgain: "Try Again",
             .settingsWelcomeTryLine: "This one uses sample papers, so nothing of yours changes.",
-            .settingsWelcomeTryStepButton: "Click Open Ibis",
+            .settingsWelcomeTryOpen: "Try It",
+            .settingsWelcomeTryStepButton: "Click Try It",
             .settingsWelcomeTryStepOpen: "Press {IBIS_VALUE}",
             .settingsWelcomeTryStepReturn: "Press Return to cite",
             .settingsWelcomeTryStepType: "Type “shannon”",
@@ -3745,7 +3748,8 @@ enum PickerWords {
             .settingsWelcomeTipSeveralLine: "Type, then Tab adds the highlighted paper. Keep typing for the next.",
             .settingsWelcomeTryAgain: "Try Again",
             .settingsWelcomeTryLine: "This one uses sample papers, so nothing of yours changes.",
-            .settingsWelcomeTryStepButton: "Click Open Ibis",
+            .settingsWelcomeTryOpen: "Try It",
+            .settingsWelcomeTryStepButton: "Click Try It",
             .settingsWelcomeTryStepOpen: "Press {IBIS_VALUE}",
             .settingsWelcomeTryStepReturn: "Press Return to cite",
             .settingsWelcomeTryStepType: "Type “shannon”",
@@ -4677,7 +4681,8 @@ enum PickerWords {
             .settingsWelcomeTipSeveralLine: "Type, then Tab adds the highlighted paper. Keep typing for the next.",
             .settingsWelcomeTryAgain: "Try Again",
             .settingsWelcomeTryLine: "This one uses sample papers, so nothing of yours changes.",
-            .settingsWelcomeTryStepButton: "Click Open Ibis",
+            .settingsWelcomeTryOpen: "Try It",
+            .settingsWelcomeTryStepButton: "Click Try It",
             .settingsWelcomeTryStepOpen: "Press {IBIS_VALUE}",
             .settingsWelcomeTryStepReturn: "Press Return to cite",
             .settingsWelcomeTryStepType: "Type “shannon”",
@@ -5609,7 +5614,8 @@ enum PickerWords {
             .settingsWelcomeTipSeveralLine: "Type, then Tab adds the highlighted paper. Keep typing for the next.",
             .settingsWelcomeTryAgain: "Try Again",
             .settingsWelcomeTryLine: "This one uses sample papers, so nothing of yours changes.",
-            .settingsWelcomeTryStepButton: "Click Open Ibis",
+            .settingsWelcomeTryOpen: "Try It",
+            .settingsWelcomeTryStepButton: "Click Try It",
             .settingsWelcomeTryStepOpen: "Press {IBIS_VALUE}",
             .settingsWelcomeTryStepReturn: "Press Return to cite",
             .settingsWelcomeTryStepType: "Type “shannon”",

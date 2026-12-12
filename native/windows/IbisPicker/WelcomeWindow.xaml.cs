@@ -32,12 +32,8 @@ public sealed partial class WelcomeWindow : Window
     private readonly Border landedChip = new() { Visibility = Visibility.Collapsed, Padding = new Thickness(6, 1, 6, 1) };
     private readonly Border practicePage = new();
     private readonly Button tryButton = new() { Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
-    private readonly Border keepOpen = Keycap("");
-    private readonly TextBlock found = new()
-    {
-        Visibility = Visibility.Collapsed,
-        Foreground = (Brush)Application.Current.Resources["SystemFillColorSuccessBrush"],
-    };
+    private readonly Border keepOpen;
+    private readonly TextBlock found = new() { Visibility = Visibility.Collapsed };
     private int index;
     private bool opened;
     private string? landed;
@@ -53,6 +49,8 @@ public sealed partial class WelcomeWindow : Window
         Action reloadLibrary, OpeningShortcutHost opening, Action tryPractice)
     {
         InitializeComponent();
+        found.Style = S("WelcomeFound");
+        keepOpen = Keycap("");
         SettingsDeclaration.Mirror(this);
         this.tryPractice = tryPractice;
         this.submit = submit;
@@ -113,7 +111,7 @@ public sealed partial class WelcomeWindow : Window
             {
                 Text = SettingsDeclaration.Text(part.Title),
                 HorizontalAlignment = HorizontalAlignment.Center,
-                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+                Style = S("WelcomePart"),
             };
             var pipRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center };
             var pips = new List<Border>();
@@ -274,7 +272,7 @@ public sealed partial class WelcomeWindow : Window
                 Text = (row + 1).ToString(System.Globalization.CultureInfo.CurrentCulture),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
-                Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
+                Style = S("WelcomeStepMark"),
             };
             tryMarks.Add(mark);
             var circle = new Border
@@ -282,7 +280,7 @@ public sealed partial class WelcomeWindow : Window
                 Width = 24,
                 Height = 24,
                 CornerRadius = new CornerRadius(12),
-                Background = (Brush)Application.Current.Resources["ControlFillColorSecondaryBrush"],
+                Style = S("WelcomeStep"),
                 Child = mark,
             };
             Grid.SetRow(circle, row);
@@ -307,48 +305,41 @@ public sealed partial class WelcomeWindow : Window
         sentence.Children.Add(new TextBlock
         {
             Text = SettingsDeclaration.Text(Words.TrySentence),
-            FontFamily = new FontFamily("Cambria"),
-            Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"],
-            Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+            Style = S("WelcomeSentence"),
         });
-        landedText.Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"];
-        landedText.FontFamily = new FontFamily("Cambria");
+        landedText.Style = S("WelcomeLanded");
         landedChip.Child = landedText;
         landedChip.CornerRadius = new CornerRadius(4);
-        landedChip.Background = (Brush)Application.Current.Resources["AccentFillColorSelectedTextBackgroundBrush"];
-        landedText.Foreground = (Brush)Application.Current.Resources["TextOnAccentFillColorSelectedTextBrush"];
+        landedChip.Style = S("WelcomeChip");
         sentence.Children.Add(landedChip);
         practicePage.Padding = new Thickness(18, 14, 18, 14);
         practicePage.CornerRadius = new CornerRadius(8);
         practicePage.BorderThickness = new Thickness(1);
-        practicePage.Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"];
+        practicePage.Style = S("WelcomePage");
         practicePage.Child = sentence;
         return practicePage;
     }
 
-    private static CommunityToolkit.WinUI.Controls.SettingsCard TipCard(OnboardingTip tip) => new()
+    /// <summary>One of this window's styles, whose brushes follow its light or dark.</summary>
+    private Style S(string key) => (Style)Layout.Resources[key];
+
+    private CommunityToolkit.WinUI.Controls.SettingsCard TipCard(OnboardingTip tip) => new()
     {
         Header = SettingsDeclaration.Text(tip.Title),
         Description = SettingsDeclaration.Text(tip.Line),
         Content = tip.Keys is { } keys ? Keycap(keys) : null,
     };
 
-    private static Border Keycap(string keys) => new()
+    private Border Keycap(string keys) => new()
     {
         Padding = new Thickness(6, 1, 6, 2),
         CornerRadius = new CornerRadius(4),
         BorderThickness = new Thickness(1),
-        BorderBrush = (Brush)Application.Current.Resources["ControlStrokeColorDefaultBrush"],
-        Background = (Brush)Application.Current.Resources["ControlFillColorDefaultBrush"],
+        Style = S("WelcomeKeycap"),
         Child = new TextBlock { Text = keys, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] },
     };
 
-    private static TextBlock Secondary(string text) => new()
-    {
-        Text = text,
-        TextWrapping = TextWrapping.Wrap,
-        Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
-    };
+    private TextBlock Secondary(string text) => new() { Text = text, Style = S("WelcomeSecondary") };
 
     /// <summary>The page's illustration: the bird on Hello and Ready, a Fluent symbol elsewhere.</summary>
     private UIElement MakeHero(OnboardingStepId step)
@@ -371,12 +362,7 @@ public sealed partial class WelcomeWindow : Window
             OnboardingStepId.Writing => "",
             _ => "",
         };
-        return new FontIcon
-        {
-            Glyph = glyph,
-            FontSize = 40,
-            Foreground = (Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"],
-        };
+        return new FontIcon { Glyph = glyph, Style = S("WelcomeHero") };
     }
 
     private void Show(int page)
@@ -399,19 +385,16 @@ public sealed partial class WelcomeWindow : Window
     {
         bool last = index == steps.Length - 1;
         var current = Words.Steps[index];
-        var accent = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
-        var quiet = (Brush)Application.Current.Resources["ControlStrongFillColorDisabledBrush"];
         foreach (var (part, name, pips) in parts)
         {
             bool here = part == current.Part;
-            name.Foreground = (Brush)Application.Current.Resources[here ? "TextFillColorPrimaryBrush" : "TextFillColorSecondaryBrush"];
-            name.FontWeight = here ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+            name.Style = S(here ? "WelcomePartHere" : "WelcomePart");
             int first = Array.FindIndex(Words.Steps, step => step.Part == part);
             for (int offset = 0; offset < pips.Count; offset++)
             {
                 int page = first + offset;
                 pips[offset].Width = page == index ? 16 : 6;
-                pips[offset].Background = page <= index ? accent : quiet;
+                pips[offset].Style = S(page <= index ? "WelcomePipOn" : "WelcomePip");
             }
         }
         Back.Visibility = index > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -430,12 +413,12 @@ public sealed partial class WelcomeWindow : Window
             bool ticked = step < done.Length && done[step];
             tryMarks[step].Text = ticked ? "✓" : (step + 1).ToString(System.Globalization.CultureInfo.CurrentCulture);
             if (tryMarks[step].Parent is Border circle)
-                circle.Background = (Brush)Application.Current.Resources[ticked ? "SystemFillColorSuccessBrush" : "ControlFillColorSecondaryBrush"];
-            tryMarks[step].Foreground = (Brush)Application.Current.Resources[ticked ? "TextOnAccentFillColorPrimaryBrush" : "TextFillColorPrimaryBrush"];
+                circle.Style = S(ticked ? "WelcomeStepDone" : "WelcomeStep");
+            tryMarks[step].Style = S(ticked ? "WelcomeStepMarkDone" : "WelcomeStepMark");
         }
         landedText.Text = landed ?? "";
         landedChip.Visibility = landed is null ? Visibility.Collapsed : Visibility.Visible;
-        practicePage.BorderBrush = (Brush)Application.Current.Resources[landed is null ? "CardStrokeColorDefaultBrush" : "AccentFillColorDefaultBrush"];
+        practicePage.Style = S(landed is null ? "WelcomePage" : "WelcomePageLanded");
         tryButton.Content = SettingsDeclaration.Text(landed is null ? Words.TryOpen : Words.TryDoneButton);
     }
 

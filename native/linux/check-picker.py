@@ -641,7 +641,7 @@ def first_run(binary, zotero=False):
                 before = b"practice clipboard sentinel"
                 subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=before,
                                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
-                click(welcome, say("picker-native-open"))
+                click(welcome, say("settings-welcome-try-open"))
                 frame = wait(lambda: named(desktop, "Ibis", pyatspi.ROLE_FRAME), "Try it did not open the picker")
                 wait(lambda: named(frame, say("picker-sample-card-line")), "practice did not show the engine's help")
                 type_text("shannon")
